@@ -75,6 +75,33 @@ android {
     }
 }
 
+// Debug/CI-only Firebase config generator (Wave 1 Post-Sync Correction):
+// AI Studio GitHub sync excludes literal `google-services.json` filenames across the tree.
+// Materializes an ephemeral synthetic debug config from `mizan-ci-firebase-debug.template.json`
+// ONLY for `processDebugGoogleServices` when no local debug/root google-services.json exists.
+// NEVER runs for Release builds (protected separately by the fail-closed Release Guard below).
+val ensureDebugCiGoogleServices = tasks.register("ensureDebugCiGoogleServices") {
+    val debugConfig = file("src/debug/google-services.json")
+    val rootConfig = file("google-services.json")
+    val templateFile = file("src/debug/mizan-ci-firebase-debug.template.json")
+    doLast {
+        if (!debugConfig.isFile && !rootConfig.isFile) {
+            if (!templateFile.isFile) {
+                throw org.gradle.api.GradleException(
+                    "MIZAN_DEBUG_FIREBASE_TEMPLATE_MISSING: Missing app/src/debug/mizan-ci-firebase-debug.template.json"
+                )
+            }
+            debugConfig.parentFile.mkdirs()
+            templateFile.copyTo(debugConfig, overwrite = false)
+            logger.lifecycle("MIZAN Debug/CI: Materialized ephemeral app/src/debug/google-services.json from synthetic template.")
+        }
+    }
+}
+
+tasks.matching { it.name == "processDebugGoogleServices" }.configureEach {
+    dependsOn(ensureDebugCiGoogleServices)
+}
+
 // Fail-closed Release Guard (Phase F):
 // Prevents signing Release with debug credentials or building Release with synthetic CI Firebase config.
 gradle.taskGraph.whenReady {

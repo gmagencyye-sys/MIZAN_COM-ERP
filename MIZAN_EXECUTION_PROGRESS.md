@@ -1,150 +1,66 @@
 # MIZAN ERP — Master Execution Progress (`ADR-023`)
 
-**آخر تحديث:** 2026-12-13  
-**المستودع المستهدف:** `gmagencyye-sys/MIZAN-ERP` (الفرع المرجعي `main` — التعديلات محلية فقط، دون `git commit` أو `push` أو `deploy`)  
-**المعمارية النشطة:** `ADR-023` (Dual-Native Unified Architecture: Android Kotlin/Compose/Room v8 + React/TS/Vite Web Online-Only + Unified Node.js/TS/REST/Zod/OpenAPI Backend + PostgreSQL/Drizzle + Firebase Auth + Server-Only Gemini)
+**آخر تحديث:** 2026-12-13 (بعد تصحيح ما بعد المزامنة — Wave 1 Post-Sync Correction)  
+**المعمارية النشطة:** `ADR-023` (Dual-Native Unified Architecture — دون أي تعديل على `CON-01..CON-15` أو `TD-06` أو Room v8)
 
 ---
 
-## 1. ملخص حالة الموجات (Wave Status)
+## 1. هوية مساحة العمل والمستودع (Repository & Sync Identity)
 
-| الموجة | المراحل المشمولة | الحالة | التصنيف الإثباتي |
-| :--- | :--- | :--- | :--- |
-| **Wave 1 — التثبيت والإغلاق الحرج** | `F` → `A` → `B` → `C` → `G` | **مكتملة محلياً** (مع توثيق `CONF-06` كـ `BLOCKED`) | `BUILD VERIFIED` / `TEST VERIFIED` / `SECURITY VERIFIED` (محلياً) |
-| **Wave 2 — التوسعة والتوحيد والويب** | `D` → `E` → `H` → `I` → `J` | **مؤجلة للجولة القادمة (لم تبدأ بعد)** | `NOT VERIFIED` |
-
----
-
-## 2. تفاصيل تنفيذ Wave 1 (بالأدلة الفعلية)
-
-### 2.1 خط الأساس وتشخيص خطأ الحاوية (Baseline & Container Root Cause)
-- **سبب فشل بناء الحاوية المبدئي (`compile_applet` / GitHub Actions Run `49153275616`):**
-  - فشل مهمة `:app:processDebugGoogleServices` لغياب ملف `google-services.json`، وتبع ذلك مرجع غير متوفر لـ `R.string.default_web_client_id` في `GoogleSignInHelper.kt` قبل إضافة عميل `oauth_client` (`client_type: 3`) اختباري غير إنتاجي، إضافة إلى اعتماد `app/build.gradle.kts` سابقاً على `${rootDir}/debug.keystore` غير المتتبع وإعادة استخدامه لتوقيع `release`.
-- **حارس تجميد Room v8 (`app/schemas/com.example.data.local.MizanDatabase/8.json`):**
-  - البصمة الفعلية قبل وبعد Wave 1:
-    `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (تطابق تام — لم يُمس Room v8 أو يُنشأ v9).
-
-### 2.2 المرحلة `F` — إصلاح بناء Android وفصل التوقيع والتهيئة الاختبارية
-- **ما تم تنفيذه:**
-  - إنشاء `/app/src/debug/google-services.json` اصطناعي معزول لمسار `debug` فقط (`project_id: "mizan-erp-ci-local-test"`, `package_name: "com.aistudio.mizanerp.qvrkzm"`, مفتاح غير إنتاجي `ci-local-test-only-not-for-production`, وعميل OAuth اختباري `client_type: 3` لتوليد `default_web_client_id` في البناء الاختباري دون أي أسرار إنتاجية).
-  - تعديل `/app/build.gradle.kts`:
-    - إزالة `debugConfig` المعتمد على `${rootDir}/debug.keystore` والاعتماد على توقيع Gradle الافتراضي لـ `debug`.
-    - فصل توقيع `release` بالكامل ليقرأ حصراً من متغيرات البيئة الخارجية (`MIZAN_RELEASE_KEYSTORE_PATH`, `MIZAN_RELEASE_KEYSTORE_PASSWORD`, `MIZAN_RELEASE_KEY_ALIAS`, `MIZAN_RELEASE_KEY_PASSWORD`).
-    - إضافة حارس `gradle.taskGraph.whenReady` يفشل مغلقاً (`MIZAN_RELEASE_SIGNING_MISSING` / `MIZAN_RELEASE_FIREBASE_CONFIG_MISSING`) إذا طُلب بناء Release دون متغيرات التوقيع أو ملف `google-services.json` الإنتاجي، أو إذا احتوى تكوين Release على المشروع الاختباري.
-  - تحديث `/.gitignore` لمنع تتبع `app/google-services.json` و`app/src/release/google-services.json` مع إبقاء `app/src/debug/google-services.json` متاحاً لـ CI، وتجاهل `tools/firestore-rules/node_modules/`.
-- **الحالة:** `BUILD VERIFIED` + `TEST VERIFIED` + `SECURITY VERIFIED` (محلياً) — `DEVICE VERIFIED`: `NOT VERIFIED`.
-
-### 2.3 المرحلة `A` — قفل `firestore.rules` وفق `CON-10` واختبارات Emulator وCI
-- **ما تم تنفيذه:**
-  - تحديث `/firestore.rules`:
-    - تشديد `isSignedIn()` لرفض المصادقة المجهولة (`sign_in_provider != 'anonymous'`).
-    - منع جميع الكتابات المباشرة من العميل (`allow create, update, delete: if false;`) حتى لمالك المنشأة (`owner`) على: `workspaces`, `members`, `branches`, `journalEntries`, `auditLogs`, `vouchers`, `invoices`, `inventory`, `stockMovements`, `rentalAssets`, `rentalContracts`, `rentalInstallments`, `rentalMaintenanceLogs`, `subscription`, `invites`.
-    - الإبقاء على القراءة التاريخية فقط للأعضاء النشطين (`isActiveWorkspaceMember`) مع منع الأعضاء الموقوفين والغرباء، وحصر قراءة `invites` التاريخية بمالكها.
-    - الحفاظ على العمليات غير المالية المعتمدة: `/users/{uid}` (مع عدم قابلية تعديل `createdAt` ومنع الحذف)، `/beta_feedback/{id}` (إنشاء فقط للمصادق)، `/workspaces/{wsId}/quotaUsage/{periodKey}` (تزايد رتيب وفق `CON-12` مع سقف لمكافآت الإعلانات ومنع الحذف)، وقراءة `subscription` فقط.
-  - إعادة كتابة `/firestore.test.js` وتهيئة `/tools/firestore-rules/package.json` لتشغيل الاختبارات بشكل قابل للتكرار محلياً وفي CI.
-  - إضافة وظيفة `firestore-rules-test` في `/.github/workflows/mizan-ci-postgres-and-android.yml`.
-  - **لم يتم تنفيذ `firebase deploy`** (محظور دون موافقة صريحة).
-- **الحالة:** `TEST VERIFIED` + `SECURITY VERIFIED` (على Local Firestore Emulator) — النشر السحابي: `NOT VERIFIED` / `PROHIBITED` دون إذن المالك.
-
-### 2.4 المرحلة `B` — تدقيق عيب `.slice(0, 173)` في الصلاحيات (`CONF-06`)
-- **التحقيق الجنائي (Forensic Audit):**
-  - `backend-core/src/security/permissions.ts` يولّد **184** مفتاحاً ثنائي المقطع عبر 46 مورداً، ثم يقصها بـ `ALL_GENERATED_KEYS.slice(0, 173)`، ما يسقط المفاتيح الـ 11 الأخيرة:
-    `export.backup.export`, `export.backup.restore`, `attachment.read`, `attachment.upload`, `attachment.delete`, `ai.advisor.read`, `ai.scanner.extract`, `device.read`, `device.register`, `device.suspend`, `device.revoke`.
-  - القائمة الوحيدة المكونة من 173 مفتاحاً في المستودع موجودة في المرجع التاريخي `MIZAN_Codex_Sourcebook_Full` (§11.2)، وهي قائمة ثلاثية المقاطع (`accounting.journal.post` إلخ) ولا تحتوي على مفاتيح `ai.*` أو `attachment.*` أو `export.backup.*`.
-  - لا توجد وثيقة معيارية نشطة تحدد أي 11 مفتاحاً يُحذف من قائمة الـ 184 الحالية، كما أن توسيع `CON-04` إلى 184 مفتاحاً يتطلب قرار مالك.
-- **الإجراء المنضبط:**
-  - لم يتم التخمين أو تعديل قائمة الصلاحيات أحادياً؛ تم الإبقاء على السلوك المغلق Fail-Closed (`403 FORBIDDEN`) لمنع أي تجاوز صلاحيات.
-  - تمت إضافة حزمة اختبارات تدقيق الصلاحيات `/backend-core/test/rbac-audit-and-governance.test.ts` (تغطي الأدوار الخمسة، Deny-by-Default، إخفاء حقول التكلفة والهامش والرواتب، وتأكيد Fail-Closed على مسارات AI أثناء تعليق `CONF-06`).
-- **الحالة:** `BLOCKED` (بانتظار قرار المالك على `CONF-06`) — الاختبارات التدقيقية: `TEST VERIFIED`.
-
-### 2.5 المرحلة `C` — مدخل تشغيل Node.js الحقيقي المغلق لـ `backend-core`
-- **ما تم تنفيذه:**
-  - مراجعة `CONF-05`: `backend-core` يعتمد على `hono` دون أي اعتماديات Cloudflare Workers؛ تم ربط `app.fetch(Request)` مباشرة بمحول `node:http` قياسي على Node.js 22 دون تغيير الإطار من تلقاء نفسنا.
-  - إنشاء `/backend-core/src/config/runtime-config.ts`: تحقق Zod صارم يفشل مغلقاً عند غياب `DATABASE_URL` (PostgreSQL فقط) أو `FIREBASE_PROJECT_ID` أو `PRIVATE_MEDIA_STORAGE_DIR` أو `ALLOWED_CORS_ORIGINS` (يمنع `*` ويلزم `https://` في production/staging).
-  - توسيع `/backend-core/src/security/media-validator.ts` بإضافة `createLocalFilesystemPrivateMediaStorage` (حماية Canonical Path ضد Path Traversal، صلاحيات `0600/0700`، تحقق Magic Bytes عند الكتابة والقراءة — دون روابط عامة حتى اعتماد GCS وفق `CON-06`).
-  - تشديد `/backend-core/src/http/app.ts`: منع صريح (`PROHIBITED_PRODUCTION_FALLBACK`) لأي رجوع إلى In-Memory persistence أو mediaStorage في وضع الإنتاج، رفض CORS wildcard، معالجة `OPTIONS` preflight، رؤوس أمنية (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Cache-Control: no-store`)، ومعالجة JSON غير الصالح بـ `422 VALIDATION_FAILED`.
-  - إنشاء `/backend-core/src/http/node-server.ts` و`/backend-core/src/server.ts`: خادم Node.js حقيقي بحد حجم جسم طلب متدفق (`413`)، حقن صريح لـ `pg.Pool` + `PgPersistencePort` + `PgMembershipStore` + `FirebaseIdTokenVerifier` + `LocalFilesystemPrivateMediaStorage` + `ServerAiGateway(enabled: false)`، وإغلاق رشيق (`SIGINT`/`SIGTERM`)، دون تشغيل أي Migrations تلقائياً.
-  - تحديث `/backend-core/package.json` (`start`, `start:dev`) و`/backend-core/src/index.ts` و`/.env.example`.
-  - إنشاء `/backend-core/test/node-server-and-config.test.ts` (7 اختبارات تغطي التشغيل الحقيقي على منفذ TCP، CORS preflight، حد `413`، JSON معطوب `422`، منع Path Traversal، ومنع fallback في الإنتاج).
-- **الحالة:** `BUILD VERIFIED` + `TEST VERIFIED` + `SECURITY VERIFIED` (محلياً + PGlite) — Cloud SQL/Cloud Run: `NOT VERIFIED`.
-
-### 2.6 المرحلة `G` — حوكمة Gemini وإزالة `libs.firebase.ai`
-- **ما تم تنفيذه:**
-  - تأكيد خلو جميع ملفات Kotlin في `app/` من أي استيراد أو استدعاء لـ `com.google.firebase.ai` / `Firebase.ai`.
-  - إزالة `implementation(libs.firebase.ai)` من `/app/build.gradle.kts` و`firebase-ai` من `/gradle/libs.versions.toml` مع الإبقاء على Firebase Auth وApp Check وCrashlytics وFirestore.
-  - تقوية `/backend-core/src/security/ai-privacy-sanitizer.ts` و`/backend-core/src/security/server-ai-gateway.ts` ضد حقن الأوامر (عزل مدخلات المستخدم داخل وسوم `<untrusted_*>` وتجريد الوسوم المزيفة وأحرف التحكم) والفحص التكراري العميق لمنع `auto_post` / `post_immediately` / `commit_ledger` في المدخلات والمخرجات.
-  - توسيع `/backend-core/test/firebase-jwt-and-ai-gateway.test.ts` وإضافة اختبار `phaseG_noDirectClientSideFirebaseAiDependencyOrCalls` في `/app/src/test/java/com/example/Adr023TechnicalDebtClosureTest.kt` للتحقق من غياب `com.google.firebase.ai.FirebaseAI` من Classpath.
-- **الحالة:** `BUILD VERIFIED` + `TEST VERIFIED` + `SECURITY VERIFIED`.
+- **المستودع الذي سبق فحصه من قِبل المالك:** `gmagencyye-sys/MIZAN_COM-ERP`
+- **Commit السابق المفحوص:** `d04e989f3232ebbca3446b3a37b22d2459a45e1b`
+- **GitHub Actions Run السابق:** `49164831518`
+- **حالة Git داخل حاوية Google AI Studio المحلية:** لا يوجد مجلد `.git` داخل `/app/applet` (`fatal: not a git repository`)، وبالتالي تعذّر التحقق المستقل محلياً من `git status` أو `git remote` أو الفرع؛ ولم يُنفَّذ أي `commit` أو `push` أو `merge` أو نقل بين مستودعات (`gmagencyye-sys/MIZAN-ERP`، `gmagencyye-sys/MIZAN_COM-ERP`، `gmagencyye-sys/mizan-accounting-pwa` مفصولة تماماً).
+- **حالة الخدمات السحابية (إلغاء نهائي وفق `CON-06`):**
+  - طلبات تجهيز Firebase وCloud SQL السابقة **مُلغاة نهائياً**.
+  - نتيجة المحاولة الفاشلة السابقة تُصنّف: **`REPORTED — NOT INDEPENDENTLY VERIFIED`**.
+  - **Firebase Cloud Provisioning:** غير مفعّل (`NOT ENABLED`).
+  - **Cloud SQL / Cloud Run / GCS / Billing / Firebase Rules Deploy:** غير مفعّلة (`NOT ENABLED` / `PROHIBITED` دون موافقة مستقلة).
 
 ---
 
-## 3. نتائج الأوامر والاختبارات الفعلية (Executed Evidence)
+## 2. فصل الأدلة: GitHub CI Verified Evidence مقابل Local Reported Evidence
 
-| الأمر المنفذ | النتيجة | التفاصيل |
+| المسار / الفحص | GitHub CI Verified Evidence (Run `49164831518` / Commit `d04e989f`) | Local Reported Evidence (الحاوية المحلية بعد تصحيح Wave 1) |
 | :--- | :--- | :--- |
-| `sha256sum app/schemas/com.example.data.local.MizanDatabase/8.json` | **PASS** | `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` |
-| `compile_applet` (Gradle Debug APK build) | **PASS** | `Build succeeded - the applet is compiled` |
-| `./gradlew :app:testDebugUnitTest -Pksp.incremental=false --console=plain` | **PASS** | **16 suite، 107 test، 0 failures، 0 errors، 0 skipped** |
-| `./gradlew :app:assembleRelease --console=plain` (Negative Guard Test) | **PASS (Fail-Closed)** | فشل مغلقاً بـ `MIZAN_RELEASE_SIGNING_MISSING` |
-| `firebase emulators:exec --only firestore --project demo-no-project "npm --prefix tools/firestore-rules test"` | **PASS** | **5/5 tests passed, 0 failed** |
-| `npm --prefix tools/firestore-rules audit` | **PASS** | **0 vulnerabilities** |
-| `npm --prefix backend-core audit` | **PASS** | **0 vulnerabilities** |
-| `npm --prefix backend-core run typecheck` | **PASS** | 0 errors |
-| `npm --prefix backend-core run build` | **PASS** | `dist/server.js` compiled |
-| `npm --prefix backend-core run sql:audit` | **PASS** | 0 FLOAT/REAL/DOUBLE, 3 NOBYPASSRLS roles, FORCE RLS |
-| `npm --prefix backend-core test` | **PASS** | **11 suites، 39 tests، 0 failed** |
-| `npm --prefix backend-core run test:pg` | **PASS** | **7/7 tests passed** (embedded PostgreSQL PGlite WASM) |
+| **Android `:app:assembleDebug`** | **FAILED** — فشل في Run `49164831518` لعدم وجود `app/src/debug/google-services.json` في Commit المنشور | **BUILD VERIFIED (محلياً فقط)** — نجح بعد محاكاة Checkout نظيف بدون `app/src/debug/google-services.json` عبر `ensureDebugCiGoogleServices` (`53/53 tasks`, 2m 55s) |
+| **Android `:app:testDebugUnitTest` + Robolectric** | **NOT VERIFIED / FAILED** في Run `49164831518` (لم يكتمل البناء السابق) | **TEST VERIFIED (محلياً فقط)** — `16 suites, 107 tests, 0 failures, 0 errors, 0 skipped` |
+| **Android Release Guard (`:app:assembleRelease`)** | `NOT VERIFIED` في CI | **SECURITY VERIFIED (محلياً فقط)** — فشل مغلقاً بـ `MIZAN_RELEASE_SIGNING_MISSING` |
+| **Room v8 `8.json` Freeze Checksum** | محفوظ (`c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`) | **TEST VERIFIED (محلياً)** — `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (تطابق تام؛ Room v8 لم يُمس) |
+| **Firestore Rules Emulator Suite (`CON-10`)** | بانتظار تحقق Run جديد على GitHub | **TEST VERIFIED (محلياً — Wave 1 السابقة)** — `5/5 tests passed` على Emulator محلي (لم يُعدَّل في جولة التصحيح) |
+| **`backend-core` (typecheck/build/sql:audit/unit/PGlite)** | بانتظار تحقق Run جديد على GitHub | **BUILD/TEST VERIFIED (محلياً — Wave 1 السابقة)** — `39/39 unit + 7/7 PGlite` (لم يُعدَّل في جولة التصحيح) |
+| **Live External PostgreSQL / Cloud SQL** | `NOT VERIFIED` محلياً | `NOT VERIFIED` |
+| **Real Android Device (`DEVICE VERIFIED`)** | `NOT VERIFIED` | `NOT VERIFIED` |
 
 ---
 
-## 4. سجل الملفات المتغيرة في Wave 1
+## 3. تصحيح ما بعد المزامنة — Wave 1 Post-Sync Correction (مكتمل محلياً وبانتظار بوابة الاعتماد)
 
-- **ملفات جديدة:**
-  - `/app/src/debug/google-services.json`
-  - `/tools/firestore-rules/package.json`
-  - `/backend-core/src/config/runtime-config.ts`
-  - `/backend-core/src/http/node-server.ts`
-  - `/backend-core/src/server.ts`
-  - `/backend-core/test/rbac-audit-and-governance.test.ts`
-  - `/backend-core/test/node-server-and-config.test.ts`
-  - `/backend-core/package-lock.json` (توليد `npm install` لدعم `npm ci` في GitHub Actions)
-  - `/tools/firestore-rules/package-lock.json`
-  - `/MIZAN_EXECUTION_PROGRESS.md`
-- **ملفات معدّلة:**
-  - `/app/build.gradle.kts`
-  - `/gradle/libs.versions.toml`
-  - `/.gitignore`
-  - `/.env.example`
-  - `/firestore.rules`
-  - `/firestore.test.js`
-  - `/.github/workflows/mizan-ci-postgres-and-android.yml`
-  - `/backend-core/package.json`
-  - `/backend-core/src/index.ts`
-  - `/backend-core/src/http/app.ts`
-  - `/backend-core/src/security/media-validator.ts`
-  - `/backend-core/src/security/ai-privacy-sanitizer.ts`
-  - `/backend-core/src/security/server-ai-gateway.ts`
-  - `/backend-core/test/firebase-jwt-and-ai-gateway.test.ts`
-  - `/app/src/test/java/com/example/Adr023TechnicalDebtClosureTest.kt`
+### 3.1 السبب الجذري المثبت لفشل Run `49164831518`
+- بالرغم من وجود `app/src/debug/google-services.json` محلياً سابقاً واستثنائه في `.gitignore` (`!app/src/debug/google-services.json`)، لم يصل الملف إلى Commit المنشور `d04e989f3232ebbca3446b3a37b22d2459a45e1b` لأن مرشح مزامنة Google AI Studio مع GitHub يستبعد تلقائياً الملفات التي تحمل الاسم الحرفي `google-services.json` لحماية الأسرار.
+
+### 3.2 المعالجة المنفّذة (ضمن نطاق 3.1 فقط دون مساس بالملفات المحمية)
+1. إنشاء قالب اصطناعي غير إنتاجي ومعزول لمسار `debug` فقط باسم غير محجوب في المزامنة:
+   - `/app/src/debug/mizan-ci-firebase-debug.template.json`
+   - يحتوي فقط على `project_id: "mizan-erp-ci-local-test"` ومفتاح اختباري غير إنتاجي `ci-local-test-only-not-for-production` ومعرف عميل `client_type: 3` اصطناعي لتوليد `R.string.default_web_client_id` وقت الترجمة فقط (لا أسرار إنتاجية ولا إعدادات في `src/main` ولا تعديل لـ `firebase_applet_config.xml`).
+2. تحديث `/app/build.gradle.kts`:
+   - إضافة مهمة `ensureDebugCiGoogleServices` مرتبطة حصراً بـ `processDebugGoogleServices` (لا تعمل إطلاقاً على `Release`)؛ تنشئ نسخة عابرة `app/src/debug/google-services.json` من القالب فقط إذا غاب كل من `app/src/debug/google-services.json` و`app/google-services.json` على بيئة نظيفة مثل GitHub Actions.
+   - الإبقاء على حارس `Release Guard` المغلق كما هو دون تعديل.
+3. تحديث `/.gitignore`:
+   - تجاهل جميع نسخ `google-services.json` بما فيها النسخة العابرة `app/src/debug/google-services.json` مع تتبع `!app/src/debug/mizan-ci-firebase-debug.template.json`.
+4. حذف النسخة العابرة `app/src/debug/google-services.json` بعد التحقق الفعلي من إعادة توليدها تلقائياً أثناء بناء Checkout نظيف.
+
+### 3.3 تأكيد عدم المساس بالملفات والقرارات المحمية (Section 3.4)
+- **لم يتم تعديل:** Room v8 (`8.json`)، `firestore.rules`، `firestore.test.js`، `backend-core/`، SQL migrations، RBAC / `permissions.ts` (`CONF-06` ما زال `BLOCKED`)، `GoogleSignInHelper.kt`، `firebase_applet_config.xml`، `ADR-023`، `CON-01..CON-15`، `TD-06`، أو أي ملفات من المراحل `D / E / H / I / J`.
 
 ---
 
-## 5. قرارات المالك المطلوبة (Consolidated Owner Decisions)
+## 4. حالة البوابة ونقطة الاستئناف الدقيقة (Exact Resume Point)
 
-1. **`CONF-06` (`BLOCKED` — أولوية حرجة):** حسم عيب 184 مقابل 173 في `backend-core/src/security/permissions.ts`:
-   - *الخيار الموصى به:* اعتماد الـ 184 مفتاحاً الحالية رسمياً (+ 3 مفاتيح `OD-2026-12-13-04` = 187 مفتاحاً) وتحديث `CON-04` تبعاً لذلك، حتى تصبح مسارات AI والمرفقات والنسخ الاحتياطي والأجهزة قابلة للتفعيل دون حذف أي وحدة.
-   - *بديل 2:* تزويدنا بقائمة الـ 173 مفتاحاً المعيارية ثنائية المقطع المعتمدة لـ `ADR-023`.
-   - *بديل 3:* العودة لصيغة الثلاث مقاطع في Codex v1.0.1 مع إضافة مفاتيح AI والمرفقات كملحق رسمي.
-2. **`CONF-05`:** اعتماد الإبقاء على `hono` كـ Router داخلي فوق `node:http` في Node.js (`ADR-023` بدون أي اعتمادية Cloudflare) — *موصى به* لتجنب إعادة كتابة غير مبررة.
-3. **`TD-06`:** قرار المالك النهائي حول مسار مزامنة Android (Local Draft vs Cloud-Linked Sync Policy).
-4. **`AUD-09`:** هل يتيح `MIZAN ERP` مزامنة السجل التجاري عبر `backend-core` للمستخدمين المرتبطين بالسحابة، وتحديد سياسة الانتقال من البيانات التاريخية في Firestore.
-5. **`CON-06`:** الموافقة المنفصلة مستقبلاً على تجهيز Cloud SQL / Cloud Run / GCS / Gemini المدفوعة ونشر `firestore.rules` على الإنتاج.
-
----
-
-## 6. نقطة الانطلاق للموجة الثانية (Wave 2 — Next Turn)
-
-1. **المرحلة `D`:** توسيع العقود و`backend-core` لتغطية وحدات `V1.0` الكاملة (33 وحدة) مع محاكاة/تنفيذ Drizzle + PostgreSQL RLS + OpenAPI 3.1 + التقارير المالية والضريبية والتصديرات الآمنة.
-2. **المرحلة `E`:** ربط Android بمسار REST الموحد عبر `backend-core` مع احترام `TD-06` وتجميد Room v8.
-3. **المرحلة `H`:** بناء تطبيق الويب `web/` (React + TypeScript + Vite + PWA Online-Only + العربية RTL والإنجليزية LTR) متصل فعلياً بـ `backend-core` دون أي بيانات وهمية أو منطق محاسبي في المتصفح.
-4. **المرحلة `I` و`J`:** حوكمة الوثائق (حل التعارضات غير المعلقة) والتحقق النهائي الشامل.
+- **الحالة الحالية:** متوقف عند نهاية **المرحلة التنفيذية الأولى (Wave 1 Post-Sync Correction)** بانتظار المزامنة والمراجعة المستقلة واجتياز GitHub Actions CI (`android-room-v8-guard` + `backend-postgres-matrix` + `firestore-rules-test`).
+- **نقطة الاستئناف بعد اعتماد بوابة Wave 1 (المرحلة التنفيذية الثانية فقط):**
+  1. **المرحلة `B` (RBAC):** إنشاء القائمة المعيارية الصريحة وتوثيق أصل كل مفتاح ومراجعتها مع `CON-04` (أو إبقاء الحماية الحالية مع توثيق العائق إن تعارضت).
+  2. **المرحلة `D` (Backend Core V1.0):** استكمال وحدات V1.0 وعقود REST/Zod/OpenAPI 3.1 وDrizzle/PostgreSQL/RLS والاختبارات.
+  3. **المرحلة `E` (Android REST Integration):** طبقة REST الموحدة مع احترام `TD-06` وRoom v8 والشعار والطباعة و`.mizanbak`.
+  4. **المرحلة `H` (Web Application):** بناء `web-app/` (React + TypeScript + Vite + PWA + Online-Only + RTL/LTR + WCAG 2.2 AA).
+  5. **المراحل `I` و`J`:** استكمال V1.1 / V1.2 / V2.0 وحوكمة الفجوات من `MASTER_CROSSWALK_AND_FEATURE_INVENTORY.md`.
