@@ -1,0 +1,102 @@
+name: MIZAN ERP — Batch 4 PostgreSQL (17 & 16) RLS + Android Room v8 Guard CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+
+jobs:
+  backend-postgres-matrix:
+    name: Backend Core + Live PostgreSQL ${{ matrix.pg_version }} RLS & Concurrency
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        pg_version: [ "17", "16" ]
+    services:
+      postgres:
+        image: postgres:${{ matrix.pg_version }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: mizan_ci_ephemeral_password
+          POSTGRES_DB: mizan_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: backend-core/package-lock.json
+
+      - name: Install backend-core dependencies
+        run: npm --prefix backend-core ci
+
+      - name: Security dependency audit (0 vulnerabilities)
+        run: npm --prefix backend-core audit
+
+      - name: Typecheck, Build, OpenAPI & Static SQL Audit
+        run: |
+          npm --prefix backend-core run typecheck
+          npm --prefix backend-core run build
+          npm --prefix backend-core run sql:audit
+
+      - name: Run Unit, Contract, Golden-22, JWT & AI Gateway Tests
+        run: npm --prefix backend-core test
+
+      - name: Run Live Multi-Connection PostgreSQL ${{ matrix.pg_version }} RLS & Adversarial Tests
+        env:
+          DATABASE_URL: postgres://postgres:mizan_ci_ephemeral_password@127.0.0.1:5432/mizan_test
+        run: npm --prefix backend-core run test:pg
+
+  android-room-v8-guard:
+    name: Android Build, Robolectric Suite & Room v8 Freeze Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify Room v8 8.json Freeze Checksum
+        run: |
+          EXPECTED="c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d"
+          ACTUAL=$(sha256sum app/schemas/com.example.data.local.MizanDatabase/8.json | awk '{print $1}')
+          echo "8.json SHA-256: $ACTUAL"
+          test "$ACTUAL" = "$EXPECTED"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Assemble Debug & Run All Unit/Robolectric Tests
+        run: ./gradlew :app:assembleDebug :app:testDebugUnitTest --rerun-tasks --console=plain
+
+  firestore-rules-test:
+    name: Firestore CON-10 Lockdown Security Rules Emulator Suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Firestore rules test runner dependencies
+        run: npm --prefix tools/firestore-rules install --no-audit
+
+      - name: Run Firestore Security Rules Tests on Local Emulator
+        run: npx --yes firebase-tools emulators:exec --only firestore --project demo-no-project "npm --prefix tools/firestore-rules test"
+
