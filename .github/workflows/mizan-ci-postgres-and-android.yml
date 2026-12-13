@@ -76,8 +76,61 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Assemble Debug & Run All Unit/Robolectric Tests
-        run: ./gradlew :app:assembleDebug :app:testDebugUnitTest --rerun-tasks --console=plain
+      - name: Cache Robolectric runtime artifacts (~/.m2/repository/org/robolectric)
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ runner.os }}-robolectric-m2-${{ hashFiles('gradle/libs.versions.toml', 'app/build.gradle.kts') }}
+          restore-keys: |
+            ${{ runner.os }}-robolectric-m2-
+
+      - name: Assemble Debug APK
+        run: ./gradlew :app:assembleDebug --console=plain
+
+      - name: Run All Android Unit & Robolectric Tests (Bounded HTTP-429-Only Retry)
+        shell: bash
+        run: |
+          set -euo pipefail
+          MAX_ATTEMPTS=3
+          BACKOFF_SECONDS=(20 45)
+          LOG_DIR="$(mktemp -d)"
+
+          for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
+            LOG_FILE="${LOG_DIR}/attempt-${attempt}.log"
+            echo "=== [android-room-v8-guard] :app:testDebugUnitTest Attempt ${attempt}/${MAX_ATTEMPTS} ==="
+
+            set +e
+            ./gradlew :app:testDebugUnitTest --rerun-tasks --console=plain 2>&1 | tee "$LOG_FILE"
+            EXIT_CODE=${PIPESTATUS[0]}
+            set -e
+
+            echo "=== [android-room-v8-guard] Attempt ${attempt} exited with code ${EXIT_CODE} ==="
+
+            if [ "$EXIT_CODE" -eq 0 ]; then
+              exit 0
+            fi
+
+            # Never retry actual unit/Robolectric test failures.
+            if grep -Eqi "There were failing tests" "$LOG_FILE"; then
+              echo "FAIL-FAST: Real unit/Robolectric test failure detected; aborting without retry."
+              exit "$EXIT_CODE"
+            fi
+
+            # Retry ONLY on transient upstream Maven/repository HTTP 429 rate-limiting.
+            if grep -Eqi "Received status code 429|HTTP 429|Too Many Requests" "$LOG_FILE"; then
+              if [ "$attempt" -lt "$MAX_ATTEMPTS" ]; then
+                SLEEP_SEC="${BACKOFF_SECONDS[$((attempt - 1))]}"
+                echo "TRANSIENT HTTP 429 DETECTED during dependency download on attempt ${attempt}/${MAX_ATTEMPTS}. Backing off ${SLEEP_SEC}s before retry..."
+                sleep "$SLEEP_SEC"
+                continue
+              fi
+              echo "EXHAUSTED: HTTP 429 persisted across all ${MAX_ATTEMPTS} attempts."
+              exit "$EXIT_CODE"
+            fi
+
+            echo "FAIL-FAST: Non-429 failure detected; aborting without retry."
+            exit "$EXIT_CODE"
+          done
 
   firestore-rules-test:
     name: Firestore CON-10 Lockdown Security Rules Emulator Suite
