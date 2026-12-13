@@ -72,7 +72,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: "temurin"
-          java-version: "17"
+          java-version: "21"
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -93,7 +93,8 @@ jobs:
           set -euo pipefail
           MAX_ATTEMPTS=3
           BACKOFF_SECONDS=(20 45)
-          LOG_DIR="$(mktemp -d)"
+          LOG_DIR="app/build/ci-android-test-logs"
+          mkdir -p "$LOG_DIR"
 
           for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
             LOG_FILE="${LOG_DIR}/attempt-${attempt}.log"
@@ -131,6 +132,18 @@ jobs:
             echo "FAIL-FAST: Non-429 failure detected; aborting without retry."
             exit "$EXIT_CODE"
           done
+
+      - name: Upload Android Test Reports & Diagnostic Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-debug-unit-test-reports
+          path: |
+            app/build/test-results/testDebugUnitTest
+            app/build/reports/tests/testDebugUnitTest
+            app/build/ci-android-test-logs
+          if-no-files-found: warn
+          retention-days: 14
 
   firestore-rules-test:
     name: Firestore CON-10 Lockdown Security Rules Emulator Suite
