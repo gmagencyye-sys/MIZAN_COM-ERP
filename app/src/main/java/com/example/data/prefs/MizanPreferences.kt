@@ -41,7 +41,8 @@ data class AppPreferencesState(
     val lastReminderDismissedAtOps: Int = 0,
     val lastBackupEpochMs: Long = 0L,
     val lastBackupTarget: String = "",
-    val hasDismissedGuideBanner: Boolean = false
+    val hasDismissedGuideBanner: Boolean = false,
+    val backendBaseUrl: String = ""
 ) {
     val shouldShowLocalProtectionReminder: Boolean
         get() {
@@ -77,6 +78,7 @@ class MizanPreferences(private val context: Context) {
     private val keyLastBackupEpochMs = longPreferencesKey("last_backup_epoch_ms")
     private val keyLastBackupTarget = stringPreferencesKey("last_backup_target")
     private val keyDismissedGuideBanner = booleanPreferencesKey("dismissed_guide_banner")
+    private val keyBackendBaseUrl = stringPreferencesKey("backend_base_url")
 
     val preferencesFlow: Flow<AppPreferencesState> = context.mizanDataStore.data.map { prefs ->
         val installationId = prefs[keyDeviceInstallationId]?.takeIf { it.isNotBlank() }.orEmpty()
@@ -99,7 +101,8 @@ class MizanPreferences(private val context: Context) {
             lastReminderDismissedAtOps = prefs[keyLastReminderDismissedAtOps] ?: 0,
             lastBackupEpochMs = prefs[keyLastBackupEpochMs] ?: 0L,
             lastBackupTarget = prefs[keyLastBackupTarget] ?: "",
-            hasDismissedGuideBanner = prefs[keyDismissedGuideBanner] ?: false
+            hasDismissedGuideBanner = prefs[keyDismissedGuideBanner] ?: false,
+            backendBaseUrl = prefs[keyBackendBaseUrl]?.trim()?.trimEnd('/') ?: ""
         )
     }
 
@@ -222,5 +225,14 @@ class MizanPreferences(private val context: Context) {
 
     suspend fun dismissGuideBanner() {
         context.mizanDataStore.edit { it[keyDismissedGuideBanner] = true }
+    }
+
+    /**
+     * Stores only the non-secret backend REST base URL (never stores Firebase ID tokens or credentials).
+     * Blank value fails closed per CON-06.
+     */
+    suspend fun setBackendBaseUrl(url: String) {
+        val clean = url.trim().trimEnd('/')
+        context.mizanDataStore.edit { it[keyBackendBaseUrl] = clean }
     }
 }

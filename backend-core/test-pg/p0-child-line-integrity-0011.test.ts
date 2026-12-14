@@ -409,18 +409,20 @@ describe("Execution 0011 — P0-A Child-Line Integrity Guard (sales_invoice_line
         [legacyCrId, t.aeId, t.siteId, t.principalId]
       );
 
-      // Upgrade 0001..0010 -> 0011..0012
+      // Upgrade 0001..0010 -> 0011..0013
       const upgradeRes = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(upgradeRes.length, 12);
+      assert.equal(upgradeRes.length, 13);
       assert.ok(upgradeRes.slice(0, 10).every((r) => r.newlyApplied === false));
       assert.equal(upgradeRes[10]!.filename, "0011_p0_child_line_integrity_guard.sql");
       assert.equal(upgradeRes[10]!.newlyApplied, true);
       assert.equal(upgradeRes[11]!.filename, "0012_p0_final_accounting_lockdown.sql");
       assert.equal(upgradeRes[11]!.newlyApplied, true);
+      assert.equal(upgradeRes[12]!.filename, "0013_o2c_operational_cycle.sql");
+      assert.equal(upgradeRes[12]!.newlyApplied, true);
 
       // Idempotent re-run
       const idempRes = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(idempRes.length, 12);
+      assert.equal(idempRes.length, 13);
       assert.ok(idempRes.every((r) => r.newlyApplied === false));
 
       // Historical cash_receipt MUST have created_xid8 IS NULL and MUST reject late voucher_lines

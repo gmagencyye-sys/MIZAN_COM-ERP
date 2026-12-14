@@ -195,13 +195,13 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
     harness = await createTestDbHarness();
     console.log(`[Batch4 PG Suite] mode=${harness.mode} | ${harness.pgVersion}`);
 
-    // Apply all 12 forward-only migrations and verify idempotent re-run
+    // Apply all 13 forward-only migrations and verify idempotent re-run
     const firstRun = await runForwardOnlyMigrations(harness.adminExec);
-    assert.equal(firstRun.length, 12);
+    assert.equal(firstRun.length, 13);
     assert.ok(firstRun.every((m) => m.newlyApplied === true));
 
     const secondRun = await runForwardOnlyMigrations(harness.adminExec);
-    assert.equal(secondRun.length, 12);
+    assert.equal(secondRun.length, 13);
     assert.ok(secondRun.every((m) => m.newlyApplied === false));
 
     // Seed Principals, Workspaces, Accounting Entities A & B, Legal Entity, Site, Periods, CoA, Party, Warehouse, Item
@@ -365,7 +365,7 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
          AND c.relrowsecurity = true
          AND c.relforcerowsecurity = true`
     );
-    assert.equal(rlsRes.rows[0]?.forced_count, 82);
+    assert.equal(rlsRes.rows[0]?.forced_count, 84);
   });
 
   it("Scenario 1 & 2 & 3: posts balanced journal via HTTP->PostgreSQL, replays Idempotency-Key, blocks 409 hash conflict, rejects unbalanced COMMIT, and proves live FORCE RLS + security_invoker view isolation", async () => {
@@ -1119,7 +1119,13 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
     assert.equal(tenantBDnCount.rows[0]?.c, 0);
 
     // 6. Verify AP reconciliation = 12000 - 5000 = 7000 subledger AND 7000 GL -> variance = 0, reconciled = true!
-    // Meanwhile AR has a posted sales invoice (23000) with no AR GL posting -> AR fails closed with variance = 23000!
+    // P1 enforces draft-first on POST /sales-invoices; explicitly flip that test draft to 'posted' without GL to prove fail-closed AR mismatch detection (variance = 23000)!
+    await harness.adminExec.query(
+      `UPDATE public.sales_invoices
+       SET status = 'posted'
+       WHERE accounting_entity_id = $1 AND status = 'draft' AND grand_total_minor = 23000`,
+      [aeA]
+    );
     const reconAfter = await app.request(`/api/v1/entities/${aeA}/reconciliation/subledger-to-gl`, {
       method: "GET",
       headers: { Authorization: tokenOwnerA },

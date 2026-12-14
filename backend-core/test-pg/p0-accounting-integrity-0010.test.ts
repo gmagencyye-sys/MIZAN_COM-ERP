@@ -393,11 +393,12 @@ describe("Phase 2-D P0 Accounting Integrity Remediation (Migration 0010)", () =>
     const cleanDb = await createIsolatedDb("clean");
     try {
       const cleanRes = await runForwardOnlyMigrations(cleanDb.adminExec);
-      assert.equal(cleanRes.length, 12);
+      assert.equal(cleanRes.length, 13);
       assert.ok(cleanRes.every((r) => r.newlyApplied === true));
       assert.equal(cleanRes[9]!.filename, "0010_p0_accounting_integrity_remediation.sql");
       assert.equal(cleanRes[10]!.filename, "0011_p0_child_line_integrity_guard.sql");
       assert.equal(cleanRes[11]!.filename, "0012_p0_final_accounting_lockdown.sql");
+      assert.equal(cleanRes[12]!.filename, "0013_o2c_operational_cycle.sql");
     } finally {
       await cleanDb.close();
     }
@@ -465,17 +466,18 @@ describe("Phase 2-D P0 Accounting Integrity Remediation (Migration 0010)", () =>
         [supInvId, s.aeId, s.siteId, s.suppPartyLinkId, s.periodId, jeAp, s.principalId]
       );
 
-      // Now apply 0010..0012 via real pg-migrator.ts
+      // Now apply 0010..0013 via real pg-migrator.ts
       const upgradeRes = await runForwardOnlyMigrations(upgradeDb.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(upgradeRes.length, 12);
+      assert.equal(upgradeRes.length, 13);
       assert.ok(upgradeRes.slice(0, 9).every((r) => r.newlyApplied === false));
       assert.equal(upgradeRes[9]!.newlyApplied, true);
       assert.equal(upgradeRes[10]!.newlyApplied, true);
       assert.equal(upgradeRes[11]!.newlyApplied, true);
+      assert.equal(upgradeRes[12]!.newlyApplied, true);
 
       // Path C: Idempotent re-run
       const idempRes = await runForwardOnlyMigrations(upgradeDb.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(idempRes.length, 12);
+      assert.equal(idempRes.length, 13);
       assert.ok(idempRes.every((r) => r.newlyApplied === false));
 
       // Verify legacy data preserved AND accurately backfilled!

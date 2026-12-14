@@ -36,11 +36,36 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED.",
   };
 
+  const requestHashHeaderParam = {
+    name: "X-Request-Hash",
+    in: "header",
+    required: false,
+    schema: { type: "string", pattern: "^[a-f0-9]{64}$" },
+    description:
+      "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED.",
+  };
+
   const aeIdParam = {
     name: "ae_id",
     in: "path",
     required: true,
     schema: { type: "string", format: "uuid" },
+  };
+
+  const uuidPathParam = (name: string) => ({
+    name,
+    in: "path",
+    required: true,
+    schema: { type: "string", format: "uuid" },
+  });
+
+  const commandRequestBody = {
+    required: true,
+    content: {
+      "application/json": {
+        schema: { $ref: "#/components/schemas/CommandEnvelope" },
+      },
+    },
   };
 
   const doc: Record<string, unknown> = {
@@ -186,22 +211,315 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
         },
       },
       "/entities/{ae_id}/sales-invoices": {
-        post: {
-          operationId: "createSalesInvoice",
-          summary: "Create sales invoice with mandatory server-derived DocumentAttribution (OD-2026-12-13-03)",
-          parameters: [aeIdParam, idempotencyHeaderParam],
-          requestBody: {
-            required: true,
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/CommandEnvelope" },
-              },
-            },
-          },
+        get: {
+          operationId: "listSalesInvoices",
+          summary: "List sales invoices for the active accounting entity (optional status filter)",
+          parameters: [
+            aeIdParam,
+            { name: "status", in: "query", required: false, schema: { type: "string", enum: ["draft", "posted", "reversed"] } },
+          ],
           responses: {
-            "201": { description: "Sales invoice recorded with server DocumentAttribution and projected fields" },
+            "200": { description: "Sales invoices list with RBAC cost/margin projection" },
             ...standardErrorResponses,
           },
+        },
+        post: {
+          operationId: "createSalesInvoice",
+          summary: "Create draft sales invoice with mandatory server-derived DocumentAttribution (OD-2026-12-13-03)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: {
+            "201": { description: "Draft sales invoice recorded with server DocumentAttribution and projected fields" },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      "/entities/{ae_id}/context": {
+        get: {
+          operationId: "getEntityContext",
+          summary: "Load authoritative entity context (base currency, currencies, periods, taxes, COA, cash/bank accounts, UOMs, actor permissions)",
+          parameters: [aeIdParam],
+          responses: {
+            "200": { description: "Authoritative entity context bootstrap payload" },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      "/entities/{ae_id}/customers": {
+        get: {
+          operationId: "listCustomers",
+          summary: "List customers linked to the accounting entity",
+          parameters: [
+            aeIdParam,
+            { name: "include_inactive", in: "query", required: false, schema: { type: "boolean" } },
+          ],
+          responses: { "200": { description: "Customer list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createCustomer",
+          summary: "Create a customer (workspace party identity + accounting entity party link)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Customer created" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/customers/{customer_id}": {
+        get: {
+          operationId: "getCustomer",
+          summary: "Get a single customer by ID within tenant scope",
+          parameters: [aeIdParam, uuidPathParam("customer_id")],
+          responses: { "200": { description: "Customer detail" }, ...standardErrorResponses },
+        },
+        patch: {
+          operationId: "updateCustomer",
+          summary: "Update a customer with optimistic concurrency (expected_version)",
+          parameters: [aeIdParam, uuidPathParam("customer_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Customer updated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/customers/{customer_id}/archive": {
+        post: {
+          operationId: "archiveCustomer",
+          summary: "Archive (deactivate) a customer without deleting historical documents",
+          parameters: [aeIdParam, uuidPathParam("customer_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Customer archived" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/customers/{customer_id}/activate": {
+        post: {
+          operationId: "activateCustomer",
+          summary: "Reactivate an archived customer",
+          parameters: [aeIdParam, uuidPathParam("customer_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Customer activated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/uoms": {
+        get: {
+          operationId: "listUoms",
+          summary: "List units of measure for the accounting entity",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "UOM list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createUom",
+          summary: "Create a unit of measure",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "UOM created" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/items": {
+        get: {
+          operationId: "listItems",
+          summary: "List stock and service items for the accounting entity",
+          parameters: [
+            aeIdParam,
+            { name: "include_inactive", in: "query", required: false, schema: { type: "boolean" } },
+          ],
+          responses: { "200": { description: "Item list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createItem",
+          summary: "Create a stock or service item with GL account mappings",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Item created" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/items/{item_id}": {
+        get: {
+          operationId: "getItem",
+          summary: "Get a single item by ID within tenant scope",
+          parameters: [aeIdParam, uuidPathParam("item_id")],
+          responses: { "200": { description: "Item detail" }, ...standardErrorResponses },
+        },
+        patch: {
+          operationId: "updateItem",
+          summary: "Update item attributes (valuation/UOM/type/GL locked once stock movements exist)",
+          parameters: [aeIdParam, uuidPathParam("item_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Item updated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/items/{item_id}/deactivate": {
+        post: {
+          operationId: "deactivateItem",
+          summary: "Deactivate an item so it cannot be added to new sales documents",
+          parameters: [aeIdParam, uuidPathParam("item_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Item deactivated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/warehouses": {
+        get: {
+          operationId: "listWarehouses",
+          summary: "List warehouses for the accounting entity",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Warehouse list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createWarehouse",
+          summary: "Create a warehouse",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Warehouse created" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/warehouses/{warehouse_id}": {
+        get: {
+          operationId: "getWarehouse",
+          summary: "Get warehouse detail by ID",
+          parameters: [aeIdParam, uuidPathParam("warehouse_id")],
+          responses: { "200": { description: "Warehouse detail" }, ...standardErrorResponses },
+        },
+        patch: {
+          operationId: "updateWarehouse",
+          summary: "Update warehouse name/code/site/negative-stock policy",
+          parameters: [aeIdParam, uuidPathParam("warehouse_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Warehouse updated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/warehouses/{warehouse_id}/lifecycle": {
+        post: {
+          operationId: "transitionWarehouseLifecycle",
+          summary: "Transition warehouse lifecycle (draft->active, active<->suspended, ->closed with zero stock check)",
+          parameters: [aeIdParam, uuidPathParam("warehouse_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Warehouse lifecycle transitioned" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/sales-invoices/{invoice_id}": {
+        get: {
+          operationId: "getSalesInvoice",
+          summary: "Get sales invoice detail including lines, returnable quantities, and allocated/outstanding balances",
+          parameters: [aeIdParam, uuidPathParam("invoice_id")],
+          responses: { "200": { description: "Sales invoice detail" }, ...standardErrorResponses },
+        },
+        patch: {
+          operationId: "updateSalesInvoiceDraft",
+          summary: "Edit a draft sales invoice header and/or lines (posted invoices fail closed with 409)",
+          parameters: [aeIdParam, uuidPathParam("invoice_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Sales invoice draft updated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/sales-invoices/{invoice_id}/validate": {
+        post: {
+          operationId: "validateSalesInvoice",
+          summary: "Validate a draft sales invoice before posting (checks customer, period, lines, stock, accounts)",
+          parameters: [aeIdParam, uuidPathParam("invoice_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Sales invoice validated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/sales-invoices/{invoice_id}/post": {
+        post: {
+          operationId: "postSalesInvoice",
+          summary: "Atomically post a sales invoice: balanced GL (DR AR / CR Revenue + Tax, DR COGS / CR Inventory) + FIFO stock issue",
+          parameters: [aeIdParam, uuidPathParam("invoice_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Sales invoice posted (CLOUD_POSTED)" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/sales-returns": {
+        get: {
+          operationId: "listSalesReturns",
+          summary: "List sales returns for the accounting entity",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Sales returns list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createSalesReturnDraft",
+          summary: "Create a draft sales return linked to a posted sales invoice (prevents over-return)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Sales return draft created" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/sales-returns/{return_id}": {
+        get: {
+          operationId: "getSalesReturn",
+          summary: "Get sales return detail with lines",
+          parameters: [aeIdParam, uuidPathParam("return_id")],
+          responses: { "200": { description: "Sales return detail" }, ...standardErrorResponses },
+        },
+        patch: {
+          operationId: "updateSalesReturnDraft",
+          summary: "Update a draft sales return (posted returns fail closed with 409)",
+          parameters: [aeIdParam, uuidPathParam("return_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Sales return draft updated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/sales-returns/{return_id}/post": {
+        post: {
+          operationId: "postSalesReturn",
+          summary: "Atomically post a sales return: independent reversal GL + return_in stock movement + FIFO layer restoration",
+          parameters: [aeIdParam, uuidPathParam("return_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Sales return posted (CLOUD_POSTED)" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/cash-receipts": {
+        get: {
+          operationId: "listCashReceipts",
+          summary: "List cash receipt drafts and posted receipts with allocated/unallocated balances",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Cash receipts list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createCashReceiptDraft",
+          summary: "Create a draft cash receipt",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Cash receipt draft created" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/cash-receipts/{receipt_id}": {
+        get: {
+          operationId: "getCashReceipt",
+          summary: "Get a cash receipt (draft or posted) by ID",
+          parameters: [aeIdParam, uuidPathParam("receipt_id")],
+          responses: { "200": { description: "Cash receipt detail" }, ...standardErrorResponses },
+        },
+        patch: {
+          operationId: "updateCashReceiptDraft",
+          summary: "Update a draft cash receipt (posted cash receipts are Append-Only and fail closed with 409)",
+          parameters: [aeIdParam, uuidPathParam("receipt_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Cash receipt draft updated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/cash-receipts/{receipt_id}/post": {
+        post: {
+          operationId: "postCashReceipt",
+          summary: "Atomically post a draft cash receipt: balanced GL (DR Cash/Bank / CR AR) + immutable cash_receipts record",
+          parameters: [aeIdParam, uuidPathParam("receipt_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Cash receipt posted (CLOUD_POSTED)" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/allocations": {
+        get: {
+          operationId: "listAllocations",
+          summary: "List invoice payment allocations (filterable by cash_receipt_id or sales_invoice_id)",
+          parameters: [
+            aeIdParam,
+            { name: "cash_receipt_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+            { name: "sales_invoice_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+          ],
+          responses: { "200": { description: "Allocations list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "applyAllocations",
+          summary: "Atomically allocate a posted cash receipt across one or more posted sales invoices (locks invoices + receipt; prevents over-allocation)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Allocations applied atomically" }, ...standardErrorResponses },
         },
       },
       "/entities/{ae_id}/audit-events": {

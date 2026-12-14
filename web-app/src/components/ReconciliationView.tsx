@@ -181,10 +181,14 @@ export const ReconciliationView: React.FC<ReconciliationViewProps> = ({
                           : "Unmapped"}
                     </td>
                     <td className="py-2.5 px-4 text-end font-mono-tabular">
-                      {formatMinorBigInt(row.subledger_minor, tenantContext.currencyScale)}
+                      {tenantContext.currencyScale !== null
+                        ? formatMinorBigInt(row.subledger_minor, tenantContext.currencyScale)
+                        : row.subledger_minor}
                     </td>
                     <td className="py-2.5 px-4 text-end font-mono-tabular">
-                      {formatMinorBigInt(row.gl_minor, tenantContext.currencyScale)}
+                      {tenantContext.currencyScale !== null
+                        ? formatMinorBigInt(row.gl_minor, tenantContext.currencyScale)
+                        : row.gl_minor}
                     </td>
                     <td
                       className={`py-2.5 px-4 text-end font-mono-tabular font-semibold ${
@@ -193,11 +197,13 @@ export const ReconciliationView: React.FC<ReconciliationViewProps> = ({
                           : "text-rose-700 dark:text-rose-400"
                       }`}
                     >
-                      {formatMinorBigInt(
-                        row.variance_minor,
-                        tenantContext.currencyScale,
-                        tenantContext.currencyCode
-                      )}
+                      {tenantContext.currencyScale !== null && tenantContext.currencyCode
+                        ? formatMinorBigInt(
+                            row.variance_minor,
+                            tenantContext.currencyScale,
+                            tenantContext.currencyCode
+                          )
+                        : `${row.variance_minor} minor`}
                     </td>
                     <td className="py-2.5 px-4 font-mono-tabular text-slate-600 dark:text-slate-300">
                       {row.reconciled

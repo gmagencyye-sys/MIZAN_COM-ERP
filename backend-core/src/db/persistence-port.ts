@@ -44,6 +44,7 @@ import { MizanApiError, type ResponseMeta } from "../contracts/error-catalog.js"
 import type { AllowedImageMimeType } from "../security/media-validator.js";
 import { projectSensitiveFields } from "../security/permissions.js";
 import type { AuthenticatedPrincipalContext, TrustedRequestContext } from "../security/trusted-context.js";
+import type { MizanO2cPersistencePort } from "./o2c-port.js";
 
 /**
  * MIZAN ERP — Hexagonal Persistence Port (ADR-023 / Batch 4)
@@ -242,6 +243,8 @@ export interface MizanPersistencePort {
     readonly accountingEntityId: string;
     readonly limit: number;
   }): Promise<readonly Record<string, unknown>[]>;
+
+  readonly o2c?: MizanO2cPersistencePort;
 }
 
 export function formatDocumentNumber(seriesCode: string, siteCode: string | null, seq: number | bigint): string {
@@ -706,11 +709,11 @@ export function createInMemoryPersistencePort(repo: BackendCoreRepository): Miza
         nowUtcIso,
       });
 
-      const isDraft = executionMode === "CLOUD_LINKED_LOCAL_DRAFT";
+      const isLocalDraft = executionMode === "CLOUD_LINKED_LOCAL_DRAFT";
       const fullRecord: Record<string, unknown> = {
         id: invoiceId,
         document_number: docNum,
-        status: isDraft ? "draft" : "posted",
+        status: "draft",
         party_id: payload.party_id,
         issue_date: payload.issue_date,
         due_date: payload.due_date,
@@ -732,10 +735,10 @@ export function createInMemoryPersistencePort(repo: BackendCoreRepository): Miza
         command_id: commandId,
         resource_id: invoiceId,
         result_version: 1,
-        operation_state: isDraft ? ("LOCAL_DRAFT_STORED" as const) : ("CLOUD_POSTED" as const),
+        operation_state: isLocalDraft ? ("LOCAL_DRAFT_STORED" as const) : ("SERVER_ACCEPTED" as const),
         attribution,
         data: projected,
-        effects: [{ type: isDraft ? "sales_invoice.draft_saved" : "sales_invoice.posted", resource_id: invoiceId }],
+        effects: [{ type: "sales_invoice.draft_saved", resource_id: invoiceId }],
         meta,
       };
 

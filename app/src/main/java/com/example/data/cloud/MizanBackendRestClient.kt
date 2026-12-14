@@ -1,21 +1,30 @@
 package com.example.data.cloud
 
 import com.example.data.local.entity.CompanyEntity
+import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.BufferedReader
+import java.io.IOException
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.text.Normalizer
 import java.util.UUID
 
 /**
@@ -27,10 +36,12 @@ import java.util.UUID
  *    - `STANDALONE_LOCAL` (`company.cloudWorkspaceId.isNullOrBlank()`, `LOCAL_COMMITTED`) NEVER calls cloud APIs.
  *    - `CLOUD_LINKED_LOCAL_DRAFT` NEVER auto-posts (`TD-06 = OPEN / UNDECIDED`).
  *    - Only explicit `CLOUD_LINKED_ONLINE_CENTRAL` commands post to PostgreSQL and receive `CLOUD_POSTED`.
- * 3. Every request carries a verified Firebase Auth ID Token (`Authorization: Bearer <idToken>`) and
- *    every mutating financial command carries `Idempotency-Key` + canonical SHA-256 `X-Request-Hash`.
- * 4. Fails closed when `baseUrl` is blank/unconfigured (CON-06 — zero fabricated production endpoints).
- * 5. Pure BigInt minor units serialized strictly as decimal integer strings (ZERO Float/Double).
+ * 3. Every request carries a verified non-anonymous Firebase Auth ID Token (`Authorization: Bearer <idToken>`)
+ *    obtained dynamically from FirebaseAuth (NEVER stored in SharedPreferences/DataStore/Room/logs).
+ * 4. Every mutating financial command carries `Idempotency-Key` + Canonical Request Hash v1 (`X-Request-Hash`)
+ *    matching Backend & Web bit-for-bit across all 6 Golden Vectors.
+ * 5. Fails closed when `baseUrl` is blank/unconfigured (CON-06 — zero fabricated production endpoints).
+ * 6. Pure BigInt minor units serialized strictly as decimal integer strings (ZERO Float/Double).
  */
 
 enum class AndroidExecutionMode(val wireValue: String) {
@@ -60,6 +71,152 @@ class MizanBackendClientException(
     val httpStatus: Int,
     override val message: String
 ) : RuntimeException("$code ($httpStatus): $message")
+
+data class CanonicalHashResult(
+    val canonicalJson: String,
+    val requestHash: String,
+    val version: Int = 1
+)
+
+/**
+ * Shared Canonical Request Hash v1 algorithm (identical across Backend, Web, Android).
+ */
+object MizanCanonicalRequestHashV1 {
+    const val VERSION = 1
+
+    private val FINANCIAL_STRING_KEYS = setOf(
+        "amount_minor",
+        "unit_price_minor",
+        "unit_cost_minor",
+        "allocated_minor",
+        "quantity_scaled",
+        "credit_limit_minor",
+        "default_unit_price_minor",
+        "exchange_rate"
+    )
+
+    fun sha256Hex(input: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun nfc(value: String): String = Normalizer.normalize(value, Normalizer.Form.NFC)
+
+    private fun escapeJsonString(raw: String): String {
+        val normalized = nfc(raw)
+        val sb = StringBuilder(normalized.length + 2)
+        sb.append('"')
+        for (i in 0 until normalized.length) {
+            when (val ch = normalized[i]) {
+                '"' -> sb.append("\\\"")
+                '\\' -> sb.append("\\\\")
+                '\b' -> sb.append("\\b")
+                '\u000C' -> sb.append("\\f")
+                '\n' -> sb.append("\\n")
+                '\r' -> sb.append("\\r")
+                '\t' -> sb.append("\\t")
+                else -> {
+                    if (ch.code < 0x20) {
+                        sb.append("\\u%04x".format(ch.code))
+                    } else {
+                        sb.append(ch)
+                    }
+                }
+            }
+        }
+        sb.append('"')
+        return sb.toString()
+    }
+
+    private fun serializeElement(element: JsonElement, keyContext: String? = null): String {
+        return when (element) {
+            is JsonNull -> "null"
+            is JsonPrimitive -> {
+                if (element.isString) {
+                    escapeJsonString(element.content)
+                } else {
+                    val raw = element.content
+                    if (raw == "true" || raw == "false") {
+                        raw
+                    } else {
+                        if (keyContext != null && keyContext in FINANCIAL_STRING_KEYS) {
+                            throw MizanBackendClientException(
+                                code = "FLOAT_OR_NUMBER_FORBIDDEN_FOR_MONEY",
+                                httpStatus = 422,
+                                message = "Financial field '$keyContext' must be serialized as a canonical string, never a JSON number."
+                            )
+                        }
+                        val parsedDouble = raw.toDoubleOrNull()
+                            ?: throw MizanBackendClientException("INVALID_CANONICAL_NUMBER", 422, "Invalid JSON number: $raw")
+                        if (!parsedDouble.isFinite()) {
+                            throw MizanBackendClientException("NON_FINITE_NUMBER", 422, "Non-finite numbers are forbidden.")
+                        }
+                        if (raw.contains('.') || raw.contains('e', ignoreCase = true)) {
+                            throw MizanBackendClientException(
+                                code = "FLOAT_FORBIDDEN_IN_CANONICAL_HASH",
+                                httpStatus = 422,
+                                message = "Floating-point JSON number '$raw' is forbidden in canonical request hashing."
+                            )
+                        }
+                        val longVal = raw.toLongOrNull()
+                            ?: throw MizanBackendClientException("INVALID_INTEGER", 422, "Integer out of range: $raw")
+                        if (longVal == 0L) "0" else longVal.toString()
+                    }
+                }
+            }
+            is JsonArray -> {
+                element.joinToString(prefix = "[", postfix = "]", separator = ",") { item ->
+                    serializeElement(item, null)
+                }
+            }
+            is JsonObject -> {
+                val normalizedEntries = element.entries
+                    .map { (k, v) -> nfc(k) to v }
+                    .sortedWith { a, b -> a.first.compareTo(b.first) }
+                normalizedEntries.joinToString(prefix = "{", postfix = "}", separator = ",") { (k, v) ->
+                    "${escapeJsonString(k)}:${serializeElement(v, k)}"
+                }
+            }
+        }
+    }
+
+    fun compute(
+        method: String,
+        path: String,
+        accountingEntityId: String,
+        payload: JsonElement,
+        expectedVersion: Int? = null
+    ): CanonicalHashResult {
+        val normMethod = nfc(method.trim().uppercase())
+        val normPath = nfc(path.trim())
+        val normAeId = nfc(accountingEntityId.trim())
+        val versionToken = expectedVersion?.toString() ?: "null"
+        val payloadCanonical = serializeElement(payload, null)
+        // Keys strictly in UTF-16 ascending order:
+        // accounting_entity_id, expected_version, method, path, payload, v
+        val canonicalJson =
+            """{"accounting_entity_id":${escapeJsonString(normAeId)},"expected_version":$versionToken,"method":${escapeJsonString(normMethod)},"path":${escapeJsonString(normPath)},"payload":$payloadCanonical,"v":$VERSION}"""
+        return CanonicalHashResult(
+            canonicalJson = canonicalJson,
+            requestHash = sha256Hex(canonicalJson),
+            version = VERSION
+        )
+    }
+}
+
+/**
+ * Dynamic Firebase Auth ID Token provider for Android runtime.
+ * Never persists tokens; rejects anonymous/signed-out sessions fail-closed.
+ */
+object FirebaseRuntimeBearerTokenProvider {
+    suspend fun getIdToken(forceRefresh: Boolean = false): String? {
+        val user = runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull() ?: return null
+        if (user.isAnonymous) return null
+        return runCatching { user.getIdToken(forceRefresh).await().token }.getOrNull()
+    }
+}
+
+// --- Command & Entity DTOs ---
 
 @Serializable
 data class RestJournalPostingLine(
@@ -97,11 +254,160 @@ data class RestPostDebitNotePayload(
     val reason: String
 )
 
+// --- P1 V1.0 O2C Payloads ---
+
+@Serializable
+data class RestCreateCustomerPayload(
+    val code: String,
+    val display_name: String,
+    val party_role: String = "customer",
+    val tax_number: String? = null,
+    val phone: String? = null,
+    val email: String? = null,
+    val credit_limit_minor: String = "0",
+    val payment_terms_days: Int = 0,
+    val ar_account_id: String? = null,
+    val notes: String? = null
+)
+
+@Serializable
+data class RestUpdateCustomerPayload(
+    val code: String? = null,
+    val display_name: String? = null,
+    val tax_number: String? = null,
+    val phone: String? = null,
+    val email: String? = null,
+    val credit_limit_minor: String? = null,
+    val payment_terms_days: Int? = null,
+    val ar_account_id: String? = null,
+    val notes: String? = null
+)
+
+@Serializable
+data class RestCreateUomPayload(
+    val code: String,
+    val name: String,
+    val unit_scale: Int = 2
+)
+
+@Serializable
+data class RestCreateItemPayload(
+    val sku: String,
+    val name: String,
+    val item_type: String = "stock",
+    val uom_id: String,
+    val valuation_method: String = "fifo",
+    val default_unit_price_minor: String = "0",
+    val inventory_account_id: String? = null,
+    val cogs_account_id: String? = null,
+    val revenue_account_id: String
+)
+
+@Serializable
+data class RestCreateWarehousePayload(
+    val code: String,
+    val name: String,
+    val site_id: String? = null,
+    val status: String = "active",
+    val allow_negative_stock: Boolean = false
+)
+
+@Serializable
+data class RestSalesInvoiceLineInput(
+    val item_id: String? = null,
+    val warehouse_id: String? = null,
+    val description: String,
+    val quantity_scaled: String,
+    val unit_scale: Int = 2,
+    val unit_price_minor: String,
+    val tax_rate_bps: Int = 0
+)
+
+@Serializable
+data class RestCreateSalesInvoicePayload(
+    val party_id: String,
+    val fiscal_period_id: String,
+    val site_id: String? = null,
+    val issue_date: String,
+    val due_date: String,
+    val currency_code: String,
+    val exchange_rate: String = "1.000000",
+    val notes: String? = null,
+    val lines: List<RestSalesInvoiceLineInput>
+)
+
+@Serializable
+data class RestUpdateSalesInvoiceDraftPayload(
+    val party_id: String? = null,
+    val fiscal_period_id: String? = null,
+    val issue_date: String? = null,
+    val due_date: String? = null,
+    val currency_code: String? = null,
+    val exchange_rate: String? = null,
+    val notes: String? = null,
+    val lines: List<RestSalesInvoiceLineInput>? = null
+)
+
+@Serializable
+data class RestConfirmActionPayload(
+    val confirm_post: Boolean = true
+)
+
+@Serializable
+data class RestValidateInvoicePayload(
+    val confirm_validate: Boolean = true
+)
+
+@Serializable
+data class RestSalesReturnLineInput(
+    val sales_invoice_line_id: String,
+    val quantity_scaled: String,
+    val warehouse_id: String? = null
+)
+
+@Serializable
+data class RestCreateSalesReturnPayload(
+    val sales_invoice_id: String,
+    val fiscal_period_id: String,
+    val site_id: String? = null,
+    val return_date: String,
+    val reason: String,
+    val lines: List<RestSalesReturnLineInput>
+)
+
+@Serializable
+data class RestCreateCashReceiptPayload(
+    val party_id: String,
+    val fiscal_period_id: String,
+    val site_id: String? = null,
+    val receipt_date: String,
+    val currency_code: String,
+    val exchange_rate: String = "1.000000",
+    val amount_minor: String,
+    val cash_account_id: String? = null,
+    val bank_account_id: String? = null,
+    val reference: String? = null,
+    val notes: String? = null
+)
+
+@Serializable
+data class RestAllocationItemInput(
+    val sales_invoice_id: String,
+    val allocated_minor: String
+)
+
+@Serializable
+data class RestApplyAllocationsPayload(
+    val cash_receipt_id: String,
+    val allocations: List<RestAllocationItemInput>
+)
+
 @Serializable
 data class RestCommandEnvelope<T>(
     val command_id: String,
     val execution_mode: String,
     val schema_version: Int = 1,
+    val expected_version: Int? = null,
     val payload: T
 )
 
@@ -112,6 +418,33 @@ data class RestCommandOutcome(
     val operationState: String,
     val replayed: Boolean,
     val rawBody: String
+)
+
+data class RestCurrencyInfo(
+    val code: String,
+    val name: String,
+    val minorUnitScale: Int,
+    val isBase: Boolean
+)
+
+data class RestFiscalPeriodInfo(
+    val id: String,
+    val periodCode: String,
+    val startDate: String,
+    val endDate: String,
+    val status: String
+)
+
+data class RestEntityContext(
+    val accountingEntityId: String,
+    val accountingEntityName: String,
+    val workspaceId: String,
+    val countryCode: String?,
+    val baseCurrency: RestCurrencyInfo?,
+    val currencies: List<RestCurrencyInfo>,
+    val fiscalPeriods: List<RestFiscalPeriodInfo>,
+    val actorRoleCode: String,
+    val actorPermissions: Set<String>
 )
 
 data class RestReconciliationRow(
@@ -132,16 +465,29 @@ data class RestSubledgerReconciliationReport(
 
 object DefaultUrlConnectionTransport : RestHttpTransport {
     override suspend fun execute(request: RestHttpRequest): RestHttpResponse = withContext(Dispatchers.IO) {
-        val conn = (URL(request.url).openConnection() as HttpURLConnection).apply {
-            requestMethod = request.method
-            connectTimeout = 15_000
-            readTimeout = 20_000
-            useCaches = false
-            doInput = true
-            request.headers.forEach { (k, v) -> setRequestProperty(k, v) }
-            if (request.bodyJson != null) {
-                doOutput = true
+        val conn = try {
+            (URL(request.url).openConnection() as HttpURLConnection).apply {
+                if (request.method == "PATCH") {
+                    try {
+                        requestMethod = "PATCH"
+                    } catch (_: Exception) {
+                        requestMethod = "POST"
+                        setRequestProperty("X-HTTP-Method-Override", "PATCH")
+                    }
+                } else {
+                    requestMethod = request.method
+                }
+                connectTimeout = 15_000
+                readTimeout = 20_000
+                useCaches = false
+                doInput = true
+                request.headers.forEach { (k, v) -> setRequestProperty(k, v) }
+                if (request.bodyJson != null) {
+                    doOutput = true
+                }
             }
+        } catch (ioe: IOException) {
+            throw MizanBackendClientException("NETWORK_ERROR", 0, ioe.message ?: "Network connection failed.")
         }
         try {
             if (request.bodyJson != null) {
@@ -156,6 +502,8 @@ object DefaultUrlConnectionTransport : RestHttpTransport {
                 BufferedReader(InputStreamReader(input, Charsets.UTF_8)).readText()
             }.orEmpty()
             RestHttpResponse(statusCode = code, body = body)
+        } catch (ioe: IOException) {
+            throw MizanBackendClientException("NETWORK_ERROR", 0, ioe.message ?: "Network I/O error.")
         } finally {
             conn.disconnect()
         }
@@ -170,6 +518,7 @@ class MizanBackendRestClient(
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
+        explicitNulls = false
     }
 
     companion object {
@@ -178,10 +527,7 @@ class MizanBackendRestClient(
         const val ERR_STANDALONE_ISOLATED = "STANDALONE_LOCAL_LEDGER_ISOLATED"
         const val ERR_TD06_DRAFT_BLOCKED = "TD06_OFFLINE_DRAFT_AUTO_POST_BLOCKED"
 
-        fun sha256Hex(input: String): String {
-            val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
-            return digest.joinToString("") { "%02x".format(it) }
-        }
+        fun sha256Hex(input: String): String = MizanCanonicalRequestHashV1.sha256Hex(input)
 
         fun resolveExecutionModeForCompany(company: CompanyEntity, isExplicitOnlineAction: Boolean): AndroidExecutionMode {
             if (company.isDemo || company.cloudWorkspaceId.isNullOrBlank()) {
@@ -235,12 +581,15 @@ class MizanBackendRestClient(
         }
     }
 
-    suspend fun postJournalEntry(
+    private suspend inline fun <reified T> executeSignedCommand(
+        method: String,
         accountingEntityId: String,
+        path: String,
         executionMode: AndroidExecutionMode,
         idempotencyKey: String,
-        payload: RestPostJournalPayload,
-        commandId: String = UUID.randomUUID().toString()
+        payload: T,
+        commandId: String = UUID.randomUUID().toString(),
+        expectedVersion: Int? = null
     ): RestCommandOutcome {
         assertOnlineCloudExecution(executionMode)
         val cleanKey = idempotencyKey.trim()
@@ -252,26 +601,121 @@ class MizanBackendRestClient(
             command_id = commandId,
             execution_mode = executionMode.wireValue,
             schema_version = 1,
+            expected_version = expectedVersion,
             payload = payload
         )
         val bodyJson = json.encodeToString(envelope)
-        val requestHash = sha256Hex("POST|/api/v1/entities/$accountingEntityId/journal-entries|$bodyJson")
+        val payloadElement = json.parseToJsonElement(bodyJson).jsonObject["payload"] ?: JsonNull
+        val hashResult = MizanCanonicalRequestHashV1.compute(
+            method = method,
+            path = path,
+            accountingEntityId = accountingEntityId,
+            payload = payloadElement,
+            expectedVersion = expectedVersion
+        )
 
         val response = transport.execute(
             RestHttpRequest(
-                method = "POST",
-                url = "$base/api/v1/entities/$accountingEntityId/journal-entries",
+                method = method,
+                url = "$base$path",
                 headers = mapOf(
                     "Authorization" to "Bearer $token",
                     "Content-Type" to "application/json",
                     "Idempotency-Key" to cleanKey,
-                    "X-Request-Hash" to requestHash
+                    "X-Request-Hash" to hashResult.requestHash
                 ),
                 bodyJson = bodyJson
             )
         )
         return parseCommandOutcome(response)
     }
+
+    private suspend fun executeGet(path: String): JsonObject {
+        val base = requireConfiguredBaseUrl()
+        val token = requireBearerToken()
+        val response = transport.execute(
+            RestHttpRequest(
+                method = "GET",
+                url = "$base$path",
+                headers = mapOf("Authorization" to "Bearer $token")
+            )
+        )
+        if (response.statusCode !in 200..299) {
+            throw parseApiError(response)
+        }
+        return json.parseToJsonElement(response.body).jsonObject
+    }
+
+    // --- Authoritative Entity Context (Zero hardcoded USD!) ---
+
+    suspend fun getEntityContext(accountingEntityId: String): RestEntityContext {
+        val root = executeGet("/api/v1/entities/$accountingEntityId/context")
+        val data = root["data"]?.jsonObject
+            ?: throw MizanBackendClientException("INVALID_RESPONSE", 500, "Missing data object in /context response.")
+        val baseCurrObj = data["base_currency"]?.takeIf { it !is JsonNull }?.jsonObject
+        val baseCurrency = baseCurrObj?.let {
+            RestCurrencyInfo(
+                code = it["code"]?.jsonPrimitive?.content.orEmpty(),
+                name = it["name"]?.jsonPrimitive?.content.orEmpty(),
+                minorUnitScale = it["minor_unit_scale"]?.jsonPrimitive?.intOrNull ?: 2,
+                isBase = true
+            )
+        }
+        val currencies = data["currencies"]?.jsonArray?.map { el ->
+            val obj = el.jsonObject
+            RestCurrencyInfo(
+                code = obj["code"]?.jsonPrimitive?.content.orEmpty(),
+                name = obj["name"]?.jsonPrimitive?.content.orEmpty(),
+                minorUnitScale = obj["minor_unit_scale"]?.jsonPrimitive?.intOrNull ?: 2,
+                isBase = obj["is_base"]?.jsonPrimitive?.booleanOrNull ?: false
+            )
+        }.orEmpty()
+        val periods = data["fiscal_periods"]?.jsonArray?.map { el ->
+            val obj = el.jsonObject
+            RestFiscalPeriodInfo(
+                id = obj["id"]?.jsonPrimitive?.content.orEmpty(),
+                periodCode = obj["period_code"]?.jsonPrimitive?.content.orEmpty(),
+                startDate = obj["start_date"]?.jsonPrimitive?.content.orEmpty(),
+                endDate = obj["end_date"]?.jsonPrimitive?.content.orEmpty(),
+                status = obj["status"]?.jsonPrimitive?.content.orEmpty()
+            )
+        }.orEmpty()
+        val actorObj = data["actor"]?.jsonObject
+        val perms = actorObj?.get("permissions")?.jsonArray
+            ?.mapNotNull { it.jsonPrimitive.content }
+            ?.toSet()
+            .orEmpty()
+
+        return RestEntityContext(
+            accountingEntityId = data["accounting_entity_id"]?.jsonPrimitive?.content ?: accountingEntityId,
+            accountingEntityName = data["accounting_entity_name"]?.jsonPrimitive?.content.orEmpty(),
+            workspaceId = data["workspace_id"]?.jsonPrimitive?.content.orEmpty(),
+            countryCode = data["country_code"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content,
+            baseCurrency = baseCurrency,
+            currencies = currencies,
+            fiscalPeriods = periods,
+            actorRoleCode = actorObj?.get("role_code")?.jsonPrimitive?.content.orEmpty(),
+            actorPermissions = perms
+        )
+    }
+
+    // --- Core GL & Debit Note ---
+
+    suspend fun postJournalEntry(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestPostJournalPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/journal-entries",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
 
     suspend fun postDebitNote(
         accountingEntityId: String,
@@ -279,57 +723,285 @@ class MizanBackendRestClient(
         idempotencyKey: String,
         payload: RestPostDebitNotePayload,
         commandId: String = UUID.randomUUID().toString()
-    ): RestCommandOutcome {
-        assertOnlineCloudExecution(executionMode)
-        val cleanKey = idempotencyKey.trim()
-        require(cleanKey.length >= 8) { "Idempotency-Key must be at least 8 characters." }
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/debit-notes",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
 
-        val base = requireConfiguredBaseUrl()
-        val token = requireBearerToken()
-        val envelope = RestCommandEnvelope(
-            command_id = commandId,
-            execution_mode = executionMode.wireValue,
-            schema_version = 1,
-            payload = payload
-        )
-        val bodyJson = json.encodeToString(envelope)
-        val requestHash = sha256Hex("POST|/api/v1/entities/$accountingEntityId/debit-notes|$bodyJson")
+    // --- P1 V1.0 O2C Operations ---
 
-        val response = transport.execute(
-            RestHttpRequest(
-                method = "POST",
-                url = "$base/api/v1/entities/$accountingEntityId/debit-notes",
-                headers = mapOf(
-                    "Authorization" to "Bearer $token",
-                    "Content-Type" to "application/json",
-                    "Idempotency-Key" to cleanKey,
-                    "X-Request-Hash" to requestHash
-                ),
-                bodyJson = bodyJson
-            )
-        )
-        return parseCommandOutcome(response)
+    suspend fun listCustomers(accountingEntityId: String, includeInactive: Boolean = false): JsonArray {
+        val q = if (includeInactive) "?include_inactive=true" else ""
+        return executeGet("/api/v1/entities/$accountingEntityId/customers$q")["data"]?.jsonArray ?: JsonArray(emptyList())
     }
+
+    suspend fun createCustomer(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreateCustomerPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/customers",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun updateCustomer(
+        accountingEntityId: String,
+        customerId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        expectedVersion: Int,
+        payload: RestUpdateCustomerPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "PATCH",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/customers/$customerId",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId,
+        expectedVersion = expectedVersion
+    )
+
+    suspend fun createUom(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreateUomPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/uoms",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun listItems(accountingEntityId: String, includeInactive: Boolean = false): JsonArray {
+        val q = if (includeInactive) "?include_inactive=true" else ""
+        return executeGet("/api/v1/entities/$accountingEntityId/items$q")["data"]?.jsonArray ?: JsonArray(emptyList())
+    }
+
+    suspend fun createItem(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreateItemPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/items",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun listWarehouses(accountingEntityId: String): JsonArray =
+        executeGet("/api/v1/entities/$accountingEntityId/warehouses")["data"]?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun createWarehouse(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreateWarehousePayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/warehouses",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun listSalesInvoices(accountingEntityId: String, status: String? = null): JsonArray {
+        val q = if (!status.isNullOrBlank()) "?status=${status.trim()}" else ""
+        return executeGet("/api/v1/entities/$accountingEntityId/sales-invoices$q")["data"]?.jsonArray ?: JsonArray(emptyList())
+    }
+
+    suspend fun getSalesInvoice(accountingEntityId: String, invoiceId: String): JsonObject =
+        executeGet("/api/v1/entities/$accountingEntityId/sales-invoices/$invoiceId")["data"]?.jsonObject ?: JsonObject(emptyMap())
+
+    suspend fun createSalesInvoiceDraft(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreateSalesInvoicePayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/sales-invoices",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun updateSalesInvoiceDraft(
+        accountingEntityId: String,
+        invoiceId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        expectedVersion: Int,
+        payload: RestUpdateSalesInvoiceDraftPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "PATCH",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/sales-invoices/$invoiceId",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId,
+        expectedVersion = expectedVersion
+    )
+
+    suspend fun validateSalesInvoice(
+        accountingEntityId: String,
+        invoiceId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/sales-invoices/$invoiceId/validate",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = RestValidateInvoicePayload(confirm_validate = true),
+        commandId = commandId
+    )
+
+    suspend fun postSalesInvoice(
+        accountingEntityId: String,
+        invoiceId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/sales-invoices/$invoiceId/post",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = RestConfirmActionPayload(confirm_post = true),
+        commandId = commandId
+    )
+
+    suspend fun listSalesReturns(accountingEntityId: String): JsonArray =
+        executeGet("/api/v1/entities/$accountingEntityId/sales-returns")["data"]?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun createSalesReturnDraft(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreateSalesReturnPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/sales-returns",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun postSalesReturn(
+        accountingEntityId: String,
+        returnId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/sales-returns/$returnId/post",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = RestConfirmActionPayload(confirm_post = true),
+        commandId = commandId
+    )
+
+    suspend fun listCashReceipts(accountingEntityId: String): JsonArray =
+        executeGet("/api/v1/entities/$accountingEntityId/cash-receipts")["data"]?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun createCashReceiptDraft(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreateCashReceiptPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/cash-receipts",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun postCashReceipt(
+        accountingEntityId: String,
+        draftId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/cash-receipts/$draftId/post",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = RestConfirmActionPayload(confirm_post = true),
+        commandId = commandId
+    )
+
+    suspend fun listAllocations(accountingEntityId: String): JsonArray =
+        executeGet("/api/v1/entities/$accountingEntityId/allocations")["data"]?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun applyAllocations(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestApplyAllocationsPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/allocations",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
 
     suspend fun getSubledgerReconciliation(
         accountingEntityId: String,
         strict: Boolean = false
     ): RestSubledgerReconciliationReport {
-        val base = requireConfiguredBaseUrl()
-        val token = requireBearerToken()
         val query = if (strict) "?strict=true" else ""
-        val response = transport.execute(
-            RestHttpRequest(
-                method = "GET",
-                url = "$base/api/v1/entities/$accountingEntityId/reconciliation/subledger-to-gl$query",
-                headers = mapOf("Authorization" to "Bearer $token")
-            )
-        )
-        if (response.statusCode !in 200..299) {
-            throw parseApiError(response)
-        }
-        val root = json.parseToJsonElement(response.body).jsonObject
-        val data = root["data"]?.jsonObject ?: throw MizanBackendClientException("INVALID_RESPONSE", response.statusCode, "Missing data object.")
+        val root = executeGet("/api/v1/entities/$accountingEntityId/reconciliation/subledger-to-gl$query")
+        val data = root["data"]?.jsonObject ?: throw MizanBackendClientException("INVALID_RESPONSE", 500, "Missing data object.")
         val rows = data["rows"]?.jsonArray?.map { el ->
             val obj = el.jsonObject
             RestReconciliationRow(
@@ -339,7 +1011,7 @@ class MizanBackendRestClient(
                 glMinor = obj["gl_minor"]?.jsonPrimitive?.content ?: "0",
                 varianceMinor = obj["variance_minor"]?.jsonPrimitive?.content ?: "0",
                 reconciled = obj["reconciled"]?.jsonPrimitive?.booleanOrNull ?: false,
-                failClosedReason = obj["fail_closed_reason"]?.jsonPrimitive?.content?.takeIf { it != "null" }
+                failClosedReason = obj["fail_closed_reason"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
             )
         }.orEmpty()
         return RestSubledgerReconciliationReport(
@@ -369,8 +1041,9 @@ class MizanBackendRestClient(
             throw parseApiError(response)
         }
         val root = json.parseToJsonElement(response.body).jsonObject
-        val data = root["data"]?.jsonObject
-        val attribution = root["attribution"]?.jsonObject ?: data?.get("attribution")?.jsonObject
+        val data = root["data"]?.takeIf { it !is JsonNull }?.jsonObject
+        val attribution = root["attribution"]?.takeIf { it !is JsonNull }?.jsonObject
+            ?: data?.get("attribution")?.takeIf { it !is JsonNull }?.jsonObject
         return RestCommandOutcome(
             httpStatus = response.statusCode,
             resourceId = root["resource_id"]?.jsonPrimitive?.content
@@ -385,7 +1058,7 @@ class MizanBackendRestClient(
 
     private fun parseApiError(response: RestHttpResponse): MizanBackendClientException {
         val parsed: JsonObject? = runCatching { json.parseToJsonElement(response.body).jsonObject }.getOrNull()
-        val errObj = parsed?.get("error")?.jsonObject
+        val errObj = parsed?.get("error")?.takeIf { it !is JsonNull }?.jsonObject
         val code = errObj?.get("code")?.jsonPrimitive?.content ?: "HTTP_${response.statusCode}"
         val message = errObj?.get("message")?.jsonPrimitive?.content ?: response.body.take(240)
         return MizanBackendClientException(code = code, httpStatus = response.statusCode, message = message)

@@ -46,6 +46,10 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isOnline || !summary.isBalanced) return;
+    if (!tenantContext.currencyCode || tenantContext.currencyScale === null) {
+      setSubmitMessage("ENTITY_BASE_CURRENCY_REQUIRED: Sync /context before posting.");
+      return;
+    }
     setSubmitting(true);
     try {
       const result = await onPostJournal({
@@ -247,19 +251,23 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
 
             <span>
               DR:{" "}
-              {formatMinorBigInt(
-                summary.totalDebitMinor,
-                tenantContext.currencyScale,
-                tenantContext.currencyCode
-              )}
+              {tenantContext.currencyScale !== null && tenantContext.currencyCode
+                ? formatMinorBigInt(
+                    summary.totalDebitMinor,
+                    tenantContext.currencyScale,
+                    tenantContext.currencyCode
+                  )
+                : `${summary.totalDebitMinor.toString()} minor`}
             </span>
             <span>
               CR:{" "}
-              {formatMinorBigInt(
-                summary.totalCreditMinor,
-                tenantContext.currencyScale,
-                tenantContext.currencyCode
-              )}
+              {tenantContext.currencyScale !== null && tenantContext.currencyCode
+                ? formatMinorBigInt(
+                    summary.totalCreditMinor,
+                    tenantContext.currencyScale,
+                    tenantContext.currencyCode
+                  )
+                : `${summary.totalCreditMinor.toString()} minor`}
             </span>
             <span
               className={`font-sans font-semibold ${
@@ -355,17 +363,23 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
                     </td>
                     <td className="py-2.5 px-4">{row.account_name}</td>
                     <td className="py-2.5 px-4 text-end font-mono-tabular">
-                      {formatMinorBigInt(row.total_debit_minor, tenantContext.currencyScale)}
+                      {tenantContext.currencyScale !== null
+                        ? formatMinorBigInt(row.total_debit_minor, tenantContext.currencyScale)
+                        : row.total_debit_minor}
                     </td>
                     <td className="py-2.5 px-4 text-end font-mono-tabular">
-                      {formatMinorBigInt(row.total_credit_minor, tenantContext.currencyScale)}
+                      {tenantContext.currencyScale !== null
+                        ? formatMinorBigInt(row.total_credit_minor, tenantContext.currencyScale)
+                        : row.total_credit_minor}
                     </td>
                     <td className="py-2.5 px-4 text-end font-mono-tabular font-semibold">
-                      {formatMinorBigInt(
-                        row.net_minor,
-                        tenantContext.currencyScale,
-                        tenantContext.currencyCode
-                      )}
+                      {tenantContext.currencyScale !== null && tenantContext.currencyCode
+                        ? formatMinorBigInt(
+                            row.net_minor,
+                            tenantContext.currencyScale,
+                            tenantContext.currencyCode
+                          )
+                        : `${row.net_minor} minor`}
                     </td>
                   </tr>
                 ))}

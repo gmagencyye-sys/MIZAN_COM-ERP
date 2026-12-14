@@ -33,6 +33,11 @@ export const DebitNoteView: React.FC<DebitNoteViewProps> = ({
     e.preventDefault();
     if (!isOnline) return;
 
+    if (!tenantContext.currencyCode) {
+      setStatusMessage("ENTITY_BASE_CURRENCY_REQUIRED: Sync /context before posting.");
+      return;
+    }
+
     const raw = {
       party_link_id: partyLinkId,
       supplier_invoice_id: supplierInvoiceId || undefined,
@@ -160,8 +165,8 @@ export const DebitNoteView: React.FC<DebitNoteViewProps> = ({
             <div>
               <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                 {locale === "ar"
-                  ? `المبلغ بالوحدات الصغرى (${tenantContext.currencyCode})`
-                  : `Amount in Minor Units (${tenantContext.currencyCode})`}
+                  ? `المبلغ بالوحدات الصغرى (${tenantContext.currencyCode ?? "—"})`
+                  : `Amount in Minor Units (${tenantContext.currencyCode ?? "—"})`}
               </label>
               <input
                 type="text"

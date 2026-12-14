@@ -7,8 +7,12 @@ import {
   SystemUtcClock,
   type ServerClock,
 } from "../contracts/attribution.js";
-import { computeCanonicalRequestHash } from "../contracts/canonical-hash.js";
+import {
+  computeCanonicalRequestHash,
+  verifyOptionalClientRequestHash,
+} from "../contracts/canonical-hash.js";
 import { createCommandEnvelopeSchema } from "../contracts/command-envelope.js";
+import { registerO2cRoutes } from "./o2c-routes.js";
 import {
   AiFinancialAdvisorPayloadSchema,
   AiInvoiceDraftExtractPayloadSchema,
@@ -171,7 +175,7 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
       c.header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
       c.header(
         "Access-Control-Allow-Headers",
-        "Authorization, Content-Type, Idempotency-Key, X-Request-Id, X-Correlation-Id"
+        "Authorization, Content-Type, Idempotency-Key, X-Request-Id, X-Correlation-Id, X-Request-Hash"
       );
       c.header("Access-Control-Max-Age", "600");
     }
@@ -270,13 +274,15 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
     });
     assertPermission(ctx.actor.role_code, "exchange_rate.append");
 
+    const rawWirePayload = (rawBody as Record<string, unknown>)["payload"];
     const { requestHash } = computeCanonicalRequestHash({
       method: "POST",
       path: `/api/v1/entities/${aeId}/exchange-rates`,
       accountingEntityId: aeId,
-      payload: env.payload,
+      payload: rawWirePayload,
       ...(env.expected_version !== undefined ? { expectedVersion: env.expected_version } : {}),
     });
+    verifyOptionalClientRequestHash(c.req.header("X-Request-Hash"), requestHash);
 
     const result = await persistence.appendExchangeRate({
       ctx,
@@ -340,13 +346,15 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
     });
     assertPermission(ctx.actor.role_code, "journal_entry.post");
 
+    const rawWirePayload = (rawBody as Record<string, unknown>)["payload"];
     const { requestHash } = computeCanonicalRequestHash({
       method: "POST",
       path: `/api/v1/entities/${aeId}/journal-entries`,
       accountingEntityId: aeId,
-      payload: env.payload,
+      payload: rawWirePayload,
       ...(env.expected_version !== undefined ? { expectedVersion: env.expected_version } : {}),
     });
+    verifyOptionalClientRequestHash(c.req.header("X-Request-Hash"), requestHash);
 
     const result = await persistence.postJournalEntry({
       ctx,
@@ -389,12 +397,15 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
     });
     assertPermission(ctx.actor.role_code, "journal_entry.reverse");
 
+    const rawWirePayload = (rawBody as Record<string, unknown>)["payload"];
     const { requestHash } = computeCanonicalRequestHash({
       method: "POST",
       path: `/api/v1/entities/${aeId}/journal-entries/${entryId}/reverse`,
       accountingEntityId: aeId,
-      payload: env.payload,
+      payload: rawWirePayload,
+      ...(env.expected_version !== undefined ? { expectedVersion: env.expected_version } : {}),
     });
+    verifyOptionalClientRequestHash(c.req.header("X-Request-Hash"), requestHash);
 
     const result = await persistence.reverseJournalEntry({
       ctx,
@@ -438,12 +449,15 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
     });
     assertPermission(ctx.actor.role_code, "sales_invoice.create");
 
+    const rawWirePayload = (rawBody as Record<string, unknown>)["payload"];
     const { requestHash } = computeCanonicalRequestHash({
       method: "POST",
       path: `/api/v1/entities/${aeId}/sales-invoices`,
       accountingEntityId: aeId,
-      payload: env.payload,
+      payload: rawWirePayload,
+      ...(env.expected_version !== undefined ? { expectedVersion: env.expected_version } : {}),
     });
+    verifyOptionalClientRequestHash(c.req.header("X-Request-Hash"), requestHash);
 
     const result = await persistence.createSalesInvoice({
       ctx,
@@ -749,13 +763,15 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
       throw new MizanApiError("DEPENDENCY_UNAVAILABLE", "Debit note persistence port is not enabled.");
     }
 
+    const rawWirePayload = (rawBody as Record<string, unknown>)["payload"];
     const { requestHash } = computeCanonicalRequestHash({
       method: "POST",
       path: `/api/v1/entities/${aeId}/debit-notes`,
       accountingEntityId: aeId,
-      payload: env.payload,
+      payload: rawWirePayload,
       ...(env.expected_version !== undefined ? { expectedVersion: env.expected_version } : {}),
     });
+    verifyOptionalClientRequestHash(c.req.header("X-Request-Hash"), requestHash);
 
     const result = await persistence.postDebitNote({
       ctx,
@@ -954,6 +970,17 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
       },
       200
     );
+  });
+
+  // --- P1 V1.0 O2C Operational Routes (Context, Master Data, Invoices, Returns, Receipts, Allocations) ---
+  registerO2cRoutes({
+    app,
+    tokenVerifier: deps.tokenVerifier,
+    membershipStore: deps.membershipStore,
+    persistence,
+    clock,
+    buildMeta,
+    requireIdempotencyKeyHeader,
   });
 
   return app;

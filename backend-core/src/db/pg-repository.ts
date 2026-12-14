@@ -38,6 +38,7 @@ import {
   type StoredIdempotencyRecord,
   type StoredMediaAsset,
 } from "./persistence-port.js";
+import { createPgO2cPersistencePort } from "./pg-o2c-repository.js";
 
 /**
  * MIZAN ERP — Real PostgreSQL 16/17/18 Transactional Repository & Membership Store
@@ -1041,18 +1042,73 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
             return { statusCode: 200, body: existing.responseBody };
           }
 
-          const periodRes = await tx.query<{ id: string }>(
-            `SELECT id FROM public.fiscal_periods
-             WHERE accounting_entity_id = $1 AND status = 'open'
-               AND $2::date BETWEEN start_date AND end_date
+          if (payload.due_date < payload.issue_date) {
+            throw new MizanApiError("VALIDATION_FAILED", "due_date cannot precede issue_date.", {
+              field_errors: [{ path: "payload.due_date", code: "DATE_ORDER", message: "due_date must be >= issue_date." }],
+            });
+          }
+
+          const periodRes = await tx.query<{ id: string; status: string; start_date: string; end_date: string }>(
+            `SELECT id, status, start_date::text, end_date::text FROM public.fiscal_periods
+             WHERE accounting_entity_id = $1 AND id = $2
              LIMIT 1`,
-            [aeId, payload.issue_date]
+            [aeId, payload.fiscal_period_id]
           );
           const period = periodRes.rows[0];
           if (!period) {
-            throw new MizanApiError("PERIOD_CLOSED", `No open fiscal period covers ${payload.issue_date}.`, {
+            throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Fiscal period not found within authorized entity scope.", {
+              resource_type: "fiscal_period",
+            });
+          }
+          if (period.status !== "open") {
+            throw new MizanApiError("PERIOD_CLOSED", `Fiscal period ${period.id} is '${period.status}' and closed for invoicing.`, {
+              fiscal_period_id: period.id,
+              period_status: period.status,
+            });
+          }
+          if (payload.issue_date < period.start_date || payload.issue_date > period.end_date) {
+            throw new MizanApiError("PERIOD_CLOSED", `Issue date ${payload.issue_date} falls outside fiscal period bounds.`, {
               accounting_date: payload.issue_date,
             });
+          }
+
+          const partyRes = await tx.query<{ id: string; is_active: boolean; party_kind: string }>(
+            `SELECT id, is_active, party_kind FROM public.accounting_entity_party_links
+             WHERE accounting_entity_id = $1 AND id = $2`,
+            [aeId, payload.party_id]
+          );
+          const party = partyRes.rows[0];
+          if (!party) {
+            throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Customer not found within authorized entity scope.", {
+              resource_type: "customer",
+            });
+          }
+          if (!party.is_active) {
+            throw new MizanApiError("VALIDATION_FAILED", "Customer is archived/inactive and cannot be invoiced.");
+          }
+          if (party.party_kind !== "customer" && party.party_kind !== "both") {
+            throw new MizanApiError("VALIDATION_FAILED", "Party link must have role 'customer' or 'both' for sales invoices.");
+          }
+
+          const currRes = await tx.query<{ code: string; minor_unit_scale: number; is_base: boolean }>(
+            `SELECT code, minor_unit_scale, is_base FROM public.currencies WHERE accounting_entity_id = $1`,
+            [aeId]
+          );
+          const baseCurrencies = currRes.rows.filter((c) => c.is_base);
+          if (baseCurrencies.length !== 1) {
+            throw new MizanApiError("CONFLICT", "Accounting entity must have exactly one configured base currency.", {
+              conflict_reason: "BASE_CURRENCY_NOT_CONFIGURED",
+            });
+          }
+          const txnCurrency = currRes.rows.find((c) => c.code === payload.currency_code);
+          if (!txnCurrency) {
+            throw new MizanApiError("CONFLICT", `Currency '${payload.currency_code}' is not configured for this accounting entity.`, {
+              conflict_reason: "CURRENCY_NOT_CONFIGURED",
+            });
+          }
+          const normalizedFx = normalizeExchangeRate(payload.exchange_rate);
+          if (txnCurrency.is_base && normalizedFx !== "1.000000") {
+            throw new MizanApiError("VALIDATION_FAILED", "Base currency invoices must have exchange_rate = 1.000000.");
           }
 
           let subtotal = 0n;
@@ -1060,6 +1116,8 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
           let totalCost = 0n;
           const computedLines: {
             readonly lineNo: number;
+            readonly itemId: string | null;
+            readonly warehouseId: string | null;
             readonly description: string;
             readonly quantityScaled: bigint;
             readonly unitScale: number;
@@ -1067,22 +1125,70 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
             readonly lineGrossMinor: bigint;
             readonly taxRateBps: number;
             readonly taxAmountMinor: bigint;
+            readonly unitCostMinor: bigint | null;
+            readonly lineCostMinor: bigint;
           }[] = [];
 
           for (let i = 0; i < payload.lines.length; i++) {
             const line = payload.lines[i]!;
+            let itemId: string | null = line.item_id ?? null;
+            let warehouseId: string | null = line.warehouse_id ?? null;
+
+            if (itemId) {
+              const itemRes = await tx.query<{ id: string; is_active: boolean; item_type: string }>(
+                `SELECT id, is_active, item_type FROM public.items
+                 WHERE accounting_entity_id = $1 AND id = $2`,
+                [aeId, itemId]
+              );
+              const item = itemRes.rows[0];
+              if (!item) {
+                throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Item ${itemId} not found in entity.`, {
+                  resource_type: "item",
+                });
+              }
+              if (!item.is_active) {
+                throw new MizanApiError("VALIDATION_FAILED", `Item ${itemId} is deactivated and cannot be sold.`);
+              }
+              if (item.item_type === "stock" && !warehouseId) {
+                throw new MizanApiError("VALIDATION_FAILED", `Stock item line ${i + 1} requires a warehouse_id.`);
+              }
+            }
+            if (warehouseId) {
+              const whRes = await tx.query<{ id: string; status: string }>(
+                `SELECT id, status FROM public.warehouses
+                 WHERE accounting_entity_id = $1 AND id = $2`,
+                [aeId, warehouseId]
+              );
+              const wh = whRes.rows[0];
+              if (!wh) {
+                throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Warehouse ${warehouseId} not found in entity.`, {
+                  resource_type: "warehouse",
+                });
+              }
+              if (wh.status !== "active") {
+                throw new MizanApiError("CONFLICT", `Warehouse ${warehouseId} is '${wh.status}' and cannot be used for sales.`, {
+                  conflict_reason: "WAREHOUSE_NOT_ACTIVE",
+                });
+              }
+            }
+
             const qtyScaled = parseBigIntMinorString(line.quantity_scaled, "quantity_scaled");
             const unitPrice = parseBigIntMinorString(line.unit_price_minor, "unit_price_minor");
             const lineGross = computeLineGrossMinor(qtyScaled, unitPrice, line.unit_scale);
             const lineTax = computeTaxMinor(lineGross, line.tax_rate_bps);
             subtotal = safeAdd(subtotal, lineGross);
             taxTotal = safeAdd(taxTotal, lineTax);
+            let unitCostMinor: bigint | null = null;
+            let lineCostMinor = 0n;
             if (line.unit_cost_minor !== undefined) {
-              const unitCost = parseBigIntMinorString(line.unit_cost_minor, "unit_cost_minor");
-              totalCost = safeAdd(totalCost, computeLineGrossMinor(qtyScaled, unitCost, line.unit_scale));
+              unitCostMinor = parseBigIntMinorString(line.unit_cost_minor, "unit_cost_minor");
+              lineCostMinor = computeLineGrossMinor(qtyScaled, unitCostMinor, line.unit_scale);
+              totalCost = safeAdd(totalCost, lineCostMinor);
             }
             computedLines.push({
               lineNo: i + 1,
+              itemId,
+              warehouseId,
               description: line.description.trim(),
               quantityScaled: qtyScaled,
               unitScale: line.unit_scale,
@@ -1090,6 +1196,8 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
               lineGrossMinor: lineGross,
               taxRateBps: line.tax_rate_bps,
               taxAmountMinor: lineTax,
+              unitCostMinor,
+              lineCostMinor,
             });
           }
           const grandTotal = safeAdd(subtotal, taxTotal);
@@ -1104,32 +1212,26 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
             actor: ctx.actor,
             nowUtcIso,
           });
-          const isDraft = executionMode === "CLOUD_LINKED_LOCAL_DRAFT";
-          const normalizedFx = normalizeExchangeRate(payload.exchange_rate);
-
-          const currRes = await tx.query<{ code: string; minor_unit_scale: number; is_base: boolean }>(
-            `SELECT code, minor_unit_scale, is_base FROM public.currencies WHERE accounting_entity_id = $1`,
-            [aeId]
+          const isLocalDraft = executionMode === "CLOUD_LINKED_LOCAL_DRAFT";
+          const baseAmountMinor = convertMinorToBase(
+            grandTotal,
+            normalizedFx,
+            txnCurrency.minor_unit_scale,
+            baseCurrencies[0]!.minor_unit_scale
           );
-          const baseCurrencies = currRes.rows.filter((c) => c.is_base);
-          const txnCurrency = currRes.rows.find((c) => c.code === payload.currency_code);
-          const baseAmountMinor =
-            baseCurrencies.length === 1 && txnCurrency
-              ? convertMinorToBase(grandTotal, normalizedFx, txnCurrency.minor_unit_scale, baseCurrencies[0]!.minor_unit_scale)
-              : null;
 
           await tx.query(
             `INSERT INTO public.sales_invoices (
                id, accounting_entity_id, site_id, document_number, status,
                party_link_id, fiscal_period_id, issue_date, due_date,
                currency_code, exchange_rate, subtotal_minor, tax_total_minor,
-               grand_total_minor, base_amount_minor, total_cost_minor, idempotency_key, request_hash,
+               grand_total_minor, base_amount_minor, total_cost_minor, notes, idempotency_key, request_hash,
                entity_name_snapshot, legal_entity_id, legal_entity_name_snapshot,
                site_code_snapshot, site_name_snapshot,
                created_by_user_id, created_by_name, created_by_role, created_at_utc,
                updated_by_user_id, updated_by_name, updated_at_utc
              ) VALUES (
-               $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
+               $1,$2,$3,$4,'draft',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
                $19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30
              )`,
             [
@@ -1137,7 +1239,6 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
               aeId,
               ctx.entity.site_id,
               docNum,
-              "draft",
               payload.party_id,
               period.id,
               payload.issue_date,
@@ -1147,8 +1248,9 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
               subtotal.toString(),
               taxTotal.toString(),
               grandTotal.toString(),
-              baseAmountMinor !== null ? baseAmountMinor.toString() : null,
+              baseAmountMinor.toString(),
               totalCost.toString(),
+              payload.notes ?? null,
               idempotencyKey,
               requestHash,
               ctx.entity.accounting_entity_name,
@@ -1169,14 +1271,16 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
           for (const line of computedLines) {
             await tx.query(
               `INSERT INTO public.sales_invoice_lines (
-                 accounting_entity_id, sales_invoice_id, line_no, description,
+                 accounting_entity_id, sales_invoice_id, line_no, item_id, warehouse_id, description,
                  quantity_scaled, unit_scale, unit_price_minor, line_gross_minor,
-                 tax_rate_bps, tax_amount_minor
-               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+                 tax_rate_bps, tax_amount_minor, unit_cost_minor, line_cost_minor
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
               [
                 aeId,
                 invoiceId,
                 line.lineNo,
+                line.itemId,
+                line.warehouseId,
                 line.description,
                 line.quantityScaled.toString(),
                 line.unitScale,
@@ -1184,16 +1288,9 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
                 line.lineGrossMinor.toString(),
                 line.taxRateBps,
                 line.taxAmountMinor.toString(),
+                line.unitCostMinor !== null ? line.unitCostMinor.toString() : "0",
+                line.lineCostMinor.toString(),
               ]
-            );
-          }
-
-          if (!isDraft) {
-            await tx.query(
-              `UPDATE public.sales_invoices
-               SET status = 'posted'
-               WHERE accounting_entity_id = $1 AND id = $2`,
-              [aeId, invoiceId]
             );
           }
 
@@ -1207,14 +1304,14 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
             entityTable: "sales_invoices",
             entityId: invoiceId,
             documentNumber: docNum,
-            summary: `Created sales invoice ${docNum} total=${grandTotal.toString()} ${payload.currency_code}`,
+            summary: `Created draft sales invoice ${docNum} total=${grandTotal.toString()} ${payload.currency_code}`,
             requestId: meta.request_id,
           });
 
           const fullRecord: Record<string, unknown> = {
             id: invoiceId,
             document_number: docNum,
-            status: isDraft ? "draft" : "posted",
+            status: "draft",
             party_id: payload.party_id,
             issue_date: payload.issue_date,
             due_date: payload.due_date,
@@ -1234,10 +1331,10 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
             command_id: commandId,
             resource_id: invoiceId,
             result_version: 1,
-            operation_state: isDraft ? ("LOCAL_DRAFT_STORED" as const) : ("CLOUD_POSTED" as const),
+            operation_state: isLocalDraft ? ("LOCAL_DRAFT_STORED" as const) : ("SERVER_ACCEPTED" as const),
             attribution,
             data: projected,
-            effects: [{ type: isDraft ? "sales_invoice.draft_saved" : "sales_invoice.posted", resource_id: invoiceId }],
+            effects: [{ type: "sales_invoice.draft_saved", resource_id: invoiceId }],
             meta,
           };
 
@@ -1847,5 +1944,7 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
         return res.rows;
       });
     },
+
+    o2c: createPgO2cPersistencePort(runner),
   };
 }

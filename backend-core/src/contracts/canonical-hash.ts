@@ -64,13 +64,15 @@ function canonicalizeValue(value: unknown, path: string): string {
   }
   if (typeof value === "object") {
     const record = value as Record<string, unknown>;
-    const sortedKeys = Object.keys(record)
-      .filter((k) => record[k] !== undefined)
-      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-    const entries = sortedKeys.map((key) => {
-      const normalizedKey = key.normalize("NFC");
+    const normalizedEntries: [string, unknown][] = [];
+    for (const key of Object.keys(record)) {
+      if (record[key] === undefined) continue;
+      normalizedEntries.push([key.normalize("NFC"), record[key]]);
+    }
+    normalizedEntries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    const entries = normalizedEntries.map(([normalizedKey, val]) => {
       const childPath = path ? `${path}.${normalizedKey}` : normalizedKey;
-      return `${JSON.stringify(normalizedKey)}:${canonicalizeValue(record[key], childPath)}`;
+      return `${JSON.stringify(normalizedKey)}:${canonicalizeValue(val, childPath)}`;
     });
     return `{${entries.join(",")}}`;
   }
@@ -103,6 +105,35 @@ export function computeCanonicalRequestHash(params: {
     requestHash: digest,
     requestHashVersion: REQUEST_HASH_VERSION,
   };
+}
+
+/**
+ * Verifies an optional client-supplied `X-Request-Hash` header against the
+ * authoritative server-computed canonical SHA-256 request hash.
+ * Fails closed with 422 VALIDATION_FAILED on format or digest mismatch.
+ */
+export function verifyOptionalClientRequestHash(
+  clientHashHeader: string | undefined,
+  serverHash: string
+): void {
+  if (clientHashHeader === undefined) return;
+  const trimmed = clientHashHeader.trim().toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(trimmed) || trimmed !== serverHash) {
+    throw new MizanApiError(
+      "VALIDATION_FAILED",
+      "Header 'X-Request-Hash' does not match server-computed canonical request hash (v1).",
+      {
+        field_errors: [
+          {
+            path: "header.X-Request-Hash",
+            code: "REQUEST_HASH_MISMATCH",
+            message: "Client X-Request-Hash must match canonical v1 SHA-256 digest.",
+          },
+        ],
+        request_hash_version: REQUEST_HASH_VERSION,
+      }
+    );
+  }
 }
 
 /**

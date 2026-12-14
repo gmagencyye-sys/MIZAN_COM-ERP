@@ -207,7 +207,9 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
               </span>
               <span className="hidden xl:inline text-slate-300 dark:text-slate-700">/</span>
               <span className="hidden xl:inline font-mono-tabular text-slate-700 dark:text-slate-300">
-                {tenantContext.currencyCode} (10^{tenantContext.currencyScale})
+                {tenantContext.currencyCode && tenantContext.currencyScale !== null
+                  ? `${tenantContext.currencyCode} (10^${tenantContext.currencyScale})`
+                  : "—"}
               </span>
             </div>
           </div>

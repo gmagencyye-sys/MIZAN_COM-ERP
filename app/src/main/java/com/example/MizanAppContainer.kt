@@ -4,8 +4,12 @@ import android.content.Context
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
 import com.example.data.cloud.CloudSyncRepository
+import com.example.data.cloud.FirebaseRuntimeBearerTokenProvider
+import com.example.data.cloud.MizanBackendRestClient
 import com.example.data.local.MizanDatabase
 import com.example.data.prefs.MizanPreferences
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import com.example.data.repository.AdvancedAccountingRepository
 import com.example.data.repository.BranchAndRecurringRepository
 import com.example.data.repository.CommercialRepository
@@ -38,6 +42,7 @@ import com.example.ui.viewmodel.LearningGuideViewModel
 import com.example.ui.viewmodel.LocalAccountLockViewModel
 import com.example.ui.viewmodel.MizanErpViewModel
 import com.example.ui.viewmodel.MonetizationViewModel
+import com.example.ui.viewmodel.O2cCloudViewModel
 import com.example.ui.viewmodel.OnboardingWizardViewModel
 import com.example.ui.viewmodel.PosCheckoutViewModel
 import com.example.ui.viewmodel.QuickCurrencyExchangeViewModel
@@ -107,6 +112,18 @@ class MizanAppContainer(private val appContext: Context) {
     // Lazy so FirebaseFirestore is never touched before MainActivity.onCreate() calls configureAppCheck()
     val cloudSyncRepository: CloudSyncRepository by lazy {
         CloudSyncRepository(appContext, database, companyProvisioningRepository)
+    }
+
+    // ADR-023 Unified Backend REST Client (fail-closed if backendBaseUrl blank; real FirebaseAuth ID token, never stored)
+    val backendRestClient: MizanBackendRestClient by lazy {
+        MizanBackendRestClient(
+            baseUrlProvider = {
+                runCatching { runBlocking { preferences.preferencesFlow.first().backendBaseUrl } }.getOrDefault("")
+            },
+            bearerTokenProvider = {
+                FirebaseRuntimeBearerTokenProvider.getIdToken(forceRefresh = false)
+            }
+        )
     }
 
     val syncOutboxRepository: SyncOutboxRepository =
@@ -266,7 +283,11 @@ class MizanAppContainer(private val appContext: Context) {
                     syncOutboxRepository = syncOutboxRepository
                 )
             )[QuickCurrencyExchangeViewModel::class.java],
-            dailyReview = ViewModelProvider(owner)[DailyMovementsReviewViewModel::class.java]
+            dailyReview = ViewModelProvider(owner)[DailyMovementsReviewViewModel::class.java],
+            o2cCloud = ViewModelProvider(
+                owner,
+                O2cCloudViewModel.Factory(backendRestClient)
+            )[O2cCloudViewModel::class.java]
         )
     }
 }
@@ -294,5 +315,6 @@ data class MizanViewModels(
     val documentAttachments: DocumentAttachmentsViewModel,
     val syncOutbox: SyncOutboxViewModel,
     val quickExchange: QuickCurrencyExchangeViewModel,
-    val dailyReview: DailyMovementsReviewViewModel
+    val dailyReview: DailyMovementsReviewViewModel,
+    val o2cCloud: O2cCloudViewModel
 )
