@@ -159,7 +159,8 @@ function mapPgErrorToMizanApiError(err: unknown): never {
     msg.includes("APPEND_ONLY_VIOLATION") ||
     msg.includes("POSTED_DOCUMENT_IMMUTABLE") ||
     msg.includes("INVALID_REVERSAL_MUTATION") ||
-    msg.includes("DOCUMENT_IDENTITY_IMMUTABLE")
+    msg.includes("DOCUMENT_IDENTITY_IMMUTABLE") ||
+    msg.includes("CHILD_LINE_REPARENT_FORBIDDEN")
   ) {
     throw new MizanApiError("CONFLICT", msg, { conflict_reason: "APPEND_ONLY_VIOLATION", sqlstate: code });
   }
@@ -171,6 +172,7 @@ function mapPgErrorToMizanApiError(err: unknown): never {
     msg.includes("INVENTORY_VALUATION_OVERFLOW") ||
     msg.includes("ACCOUNTING_BIGINT_OVERFLOW") ||
     msg.includes("INVALID_NEGATIVE_INVENTORY_VALUE") ||
+    msg.includes("PARENT_DOCUMENT_NOT_FOUND") ||
     code === "22003"
   ) {
     throw new MizanApiError("VALIDATION_FAILED", msg, { sqlstate: code });
@@ -1135,7 +1137,7 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
               aeId,
               ctx.entity.site_id,
               docNum,
-              isDraft ? "draft" : "posted",
+              "draft",
               payload.party_id,
               period.id,
               payload.issue_date,
@@ -1183,6 +1185,15 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
                 line.taxRateBps,
                 line.taxAmountMinor.toString(),
               ]
+            );
+          }
+
+          if (!isDraft) {
+            await tx.query(
+              `UPDATE public.sales_invoices
+               SET status = 'posted'
+               WHERE accounting_entity_id = $1 AND id = $2`,
+              [aeId, invoiceId]
             );
           }
 

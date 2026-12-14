@@ -293,23 +293,24 @@ async function postBalancedGl(
 
 describe("Phase 2-D P0 Accounting Integrity Remediation (Migration 0010)", () => {
   it("3-Path Migration Verification: clean 0001..0010, seeded 0001..0009 -> 0010 upgrade preserving data, and idempotent re-run", async () => {
-    // --- Path A: Clean 0001..0010 ---
+    // --- Path A: Clean 0001..0011 ---
     const cleanDb = await createIsolatedDb("clean");
     try {
       const cleanRes = await runForwardOnlyMigrations(cleanDb.adminExec);
-      assert.equal(cleanRes.length, 10);
+      assert.equal(cleanRes.length, 11);
       assert.ok(cleanRes.every((r) => r.newlyApplied === true));
       assert.equal(cleanRes[9]!.filename, "0010_p0_accounting_integrity_remediation.sql");
+      assert.equal(cleanRes[10]!.filename, "0011_p0_child_line_integrity_guard.sql");
     } finally {
       await cleanDb.close();
     }
 
-    // --- Path B & C: Pre-0010 (0001..0009) -> seed legacy data -> upgrade to 0010 -> idempotent re-run ---
+    // --- Path B & C: Pre-0010 (0001..0009) -> seed legacy data -> upgrade through 0011 -> idempotent re-run ---
     const tempPre0010Dir = mkdtempSync(join(tmpdir(), "mizan-pre-0010-"));
     const upgradeDb = await createIsolatedDb("upgrade");
     try {
       const allFiles = listMigrationFiles(DEFAULT_MIGRATIONS_DIR);
-      const pre0010Files = allFiles.filter((f) => !f.startsWith("0010_"));
+      const pre0010Files = allFiles.filter((f) => f < "0010_");
       assert.equal(pre0010Files.length, 9);
       for (const f of pre0010Files) {
         copyFileSync(join(DEFAULT_MIGRATIONS_DIR, f), join(tempPre0010Dir, f));
@@ -367,15 +368,16 @@ describe("Phase 2-D P0 Accounting Integrity Remediation (Migration 0010)", () =>
         [supInvId, s.aeId, s.siteId, s.suppPartyLinkId, s.periodId, jeAp, s.principalId]
       );
 
-      // Now apply 0010 via real pg-migrator.ts
+      // Now apply 0010..0011 via real pg-migrator.ts
       const upgradeRes = await runForwardOnlyMigrations(upgradeDb.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(upgradeRes.length, 10);
+      assert.equal(upgradeRes.length, 11);
       assert.ok(upgradeRes.slice(0, 9).every((r) => r.newlyApplied === false));
       assert.equal(upgradeRes[9]!.newlyApplied, true);
+      assert.equal(upgradeRes[10]!.newlyApplied, true);
 
       // Path C: Idempotent re-run
       const idempRes = await runForwardOnlyMigrations(upgradeDb.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(idempRes.length, 10);
+      assert.equal(idempRes.length, 11);
       assert.ok(idempRes.every((r) => r.newlyApplied === false));
 
       // Verify legacy data preserved AND accurately backfilled!
