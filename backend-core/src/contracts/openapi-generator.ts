@@ -64,6 +64,16 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           },
         },
       },
+      "/openapi.json": {
+        get: {
+          operationId: "getOpenApiSpec",
+          security: [],
+          summary: "Authoritative OpenAPI 3.1.0 specification matching live runtime routes 1:1",
+          responses: {
+            "200": { description: "OpenAPI 3.1.0 JSON document" },
+          },
+        },
+      },
       "/entities/{ae_id}/idempotency/{key}": {
         get: {
           operationId: "getIdempotencyRecord",
@@ -94,6 +104,41 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           responses: {
             "201": { description: "Exchange rate revision appended with server DocumentAttribution" },
             ...standardErrorResponses,
+          },
+        },
+      },
+      "/entities/{ae_id}/exchange-rates/{rate_id}": {
+        put: {
+          operationId: "rejectExchangeRatePut",
+          summary: "Explicitly rejects exchange rate overwrite with HTTP 405 (AUD-04 / OD-2026-12-13-01 Append-Only)",
+          parameters: [
+            aeIdParam,
+            { name: "rate_id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+          ],
+          responses: {
+            "405": { description: "METHOD_NOT_ALLOWED — exchange_rates is strictly Append-Only; POST a new revision instead." },
+          },
+        },
+        patch: {
+          operationId: "rejectExchangeRatePatch",
+          summary: "Explicitly rejects exchange rate patch with HTTP 405 (AUD-04 / OD-2026-12-13-01 Append-Only)",
+          parameters: [
+            aeIdParam,
+            { name: "rate_id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+          ],
+          responses: {
+            "405": { description: "METHOD_NOT_ALLOWED — exchange_rates is strictly Append-Only; POST a new revision instead." },
+          },
+        },
+        delete: {
+          operationId: "rejectExchangeRateDelete",
+          summary: "Explicitly rejects exchange rate deletion with HTTP 405 (AUD-04 / OD-2026-12-13-01 Append-Only)",
+          parameters: [
+            aeIdParam,
+            { name: "rate_id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+          ],
+          responses: {
+            "405": { description: "METHOD_NOT_ALLOWED — exchange_rates is strictly Append-Only; historical revisions are immutable." },
           },
         },
       },
@@ -159,30 +204,6 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           },
         },
       },
-      "/entities/{ae_id}/sales-returns": {
-        post: {
-          operationId: "createSalesReturn",
-          summary: "Canonical CON-08 sales return endpoint",
-          parameters: [aeIdParam, idempotencyHeaderParam],
-          responses: { "201": { description: "Sales return recorded" }, ...standardErrorResponses },
-        },
-      },
-      "/entities/{ae_id}/purchase-returns": {
-        post: {
-          operationId: "createPurchaseReturn",
-          summary: "Canonical CON-08 purchase return endpoint",
-          parameters: [aeIdParam, idempotencyHeaderParam],
-          responses: { "201": { description: "Purchase return recorded" }, ...standardErrorResponses },
-        },
-      },
-      "/entities/{ae_id}/cash-receipts": {
-        post: {
-          operationId: "createCashReceipt",
-          summary: "Canonical CON-08 cash receipt endpoint",
-          parameters: [aeIdParam, idempotencyHeaderParam],
-          responses: { "201": { description: "Cash receipt recorded" }, ...standardErrorResponses },
-        },
-      },
       "/entities/{ae_id}/audit-events": {
         get: {
           operationId: "listAuditEvents",
@@ -245,7 +266,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       "/entities/{ae_id}/debit-notes": {
         post: {
           operationId: "postDebitNote",
-          summary: "Post pure financial Debit Note reducing AP (NO item_id permitted; atomic double-entry GL + AP subledger)",
+          summary: "Post pure financial Debit Note reducing AP (NO item_id permitted; atomic double-entry GL + AP subledger; enforces canonical M17 permission purchase_return.post within 187-key catalog)",
           parameters: [aeIdParam, idempotencyHeaderParam],
           requestBody: {
             required: true,
@@ -326,22 +347,6 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
             "200": { description: "60-module enterprise catalog" },
             ...standardErrorResponses,
           },
-        },
-      },
-      "/entities/{ae_id}/supplier-invoices": {
-        post: {
-          operationId: "createSupplierInvoice",
-          summary: "Canonical CON-08 supplier invoice endpoint (M16)",
-          parameters: [aeIdParam, idempotencyHeaderParam],
-          responses: { "201": { description: "Supplier invoice recorded" }, ...standardErrorResponses },
-        },
-      },
-      "/entities/{ae_id}/payments": {
-        post: {
-          operationId: "createPayment",
-          summary: "Canonical CON-08 outbound payment voucher endpoint (M28)",
-          parameters: [aeIdParam, idempotencyHeaderParam],
-          responses: { "201": { description: "Payment recorded" }, ...standardErrorResponses },
         },
       },
     },

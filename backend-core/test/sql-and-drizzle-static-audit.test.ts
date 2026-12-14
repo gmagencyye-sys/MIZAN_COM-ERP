@@ -19,7 +19,7 @@ describe("PostgreSQL Forward-Only Migrations & Drizzle Schema Static Security Au
   const drizzleSchema = readFileSync(schemaPath, "utf8");
 
   it("contains zero FLOAT / REAL / DOUBLE PRECISION columns in SQL migrations and Drizzle schema", () => {
-    assert.equal(sqlFiles.length, 9);
+    assert.equal(sqlFiles.length, 10);
     assert.equal(/\b(FLOAT|FLOAT4|FLOAT8|REAL|DOUBLE\s+PRECISION|DOUBLE)\b/i.test(sqlWithoutComments), false);
     assert.equal(/\b(real|doublePrecision)\s*\(/.test(drizzleSchema), false);
   });
@@ -36,16 +36,21 @@ describe("PostgreSQL Forward-Only Migrations & Drizzle Schema Static Security Au
     // Every SECURITY DEFINER function must pin search_path = pg_catalog, pg_temp
     const definerMatches = combinedSql.match(/SECURITY DEFINER/g) ?? [];
     const pinnedMatches = combinedSql.match(/SECURITY DEFINER\s+SET search_path = pg_catalog, pg_temp/g) ?? [];
-    assert.ok(definerMatches.length >= 8);
+    assert.ok(definerMatches.length >= 13);
     assert.equal(definerMatches.length, pinnedMatches.length, "Every SECURITY DEFINER function must pin search_path");
   });
 
-  it("enforces Append-Only triggers (including AUD-04 exchange_rates), DEFERRABLE balance check, btree_gist, concurrency guards, and security_invoker=true views", () => {
+  it("enforces Append-Only triggers (including AUD-04 exchange_rates and 0010 posted immutability), DEFERRABLE balance check, btree_gist, concurrency guards, and security_invoker=true views", () => {
     assert.match(combinedSql, /trg_exchange_rates_append_only/);
     assert.match(combinedSql, /trg_journal_entries_append_only/);
     assert.match(combinedSql, /trg_postings_append_only/);
     assert.match(combinedSql, /trg_audit_logs_append_only/);
     assert.match(combinedSql, /trg_stock_movements_append_only/);
+    assert.match(combinedSql, /trg_fx_revaluation_runs_append_only/);
+    assert.match(combinedSql, /fn_enforce_posted_document_immutability/);
+    assert.match(combinedSql, /fn_convert_minor_to_base_numeric/);
+    assert.match(combinedSql, /fn_checked_inventory_valuation_bigint/);
+    assert.match(combinedSql, /BEFORE TRUNCATE/);
     assert.match(combinedSql, /trg_journal_entry_rules/);
     assert.match(combinedSql, /trg_stock_negative_balance/);
     assert.match(combinedSql, /fn_allocate_document_sequence/);

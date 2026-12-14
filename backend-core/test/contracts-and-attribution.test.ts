@@ -189,11 +189,13 @@ describe("REST Contracts, Canonical Hash, Attribution & OpenAPI 3.1", () => {
     const spec = buildMizanOpenApi31Document();
     assert.doesNotThrow(() => validateOpenApiContractInvariants(spec));
     const paths = Object.keys(spec["paths"] as Record<string, unknown>);
+    assert.ok(paths.includes("/health"));
+    assert.ok(paths.includes("/openapi.json"));
     assert.ok(paths.includes("/entities/{ae_id}/sales-invoices"));
-    assert.ok(paths.includes("/entities/{ae_id}/sales-returns"));
-    assert.ok(paths.includes("/entities/{ae_id}/purchase-returns"));
-    assert.ok(paths.includes("/entities/{ae_id}/cash-receipts"));
+    assert.ok(paths.includes("/entities/{ae_id}/debit-notes"));
+    assert.ok(paths.includes("/entities/{ae_id}/reconciliation/subledger-to-gl"));
     assert.ok(paths.includes("/entities/{ae_id}/audit-events"));
     assert.ok(paths.includes("/entities/{ae_id}/exchange-rates"));
+    assert.ok(paths.includes("/entities/{ae_id}/exchange-rates/{rate_id}"));
   });
 });

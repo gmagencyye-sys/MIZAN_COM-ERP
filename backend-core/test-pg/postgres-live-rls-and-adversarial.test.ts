@@ -155,13 +155,13 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
     harness = await createTestDbHarness();
     console.log(`[Batch4 PG Suite] mode=${harness.mode} | ${harness.pgVersion}`);
 
-    // Apply all 9 forward-only migrations and verify idempotent re-run
+    // Apply all 10 forward-only migrations and verify idempotent re-run
     const firstRun = await runForwardOnlyMigrations(harness.adminExec);
-    assert.equal(firstRun.length, 9);
+    assert.equal(firstRun.length, 10);
     assert.ok(firstRun.every((m) => m.newlyApplied === true));
 
     const secondRun = await runForwardOnlyMigrations(harness.adminExec);
-    assert.equal(secondRun.length, 9);
+    assert.equal(secondRun.length, 10);
     assert.ok(secondRun.every((m) => m.newlyApplied === false));
 
     // Seed Principals, Workspaces, Accounting Entities A & B, Legal Entity, Site, Periods, CoA, Party, Warehouse, Item
@@ -297,7 +297,7 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
     await harness.close();
   });
 
-  it("verifies live 3 NOBYPASSRLS roles and ENABLE + FORCE ROW LEVEL SECURITY across all 23 tenant tables", async () => {
+  it("verifies live 3 NOBYPASSRLS roles and ENABLE + FORCE ROW LEVEL SECURITY across all 82 tenant tables", async () => {
     const roles = await harness.adminExec.query<{
       rolname: string;
       rolsuper: boolean;

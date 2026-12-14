@@ -29,6 +29,18 @@
         }
       }
     },
+    "/openapi.json": {
+      "get": {
+        "operationId": "getOpenApiSpec",
+        "security": [],
+        "summary": "Authoritative OpenAPI 3.1.0 specification matching live runtime routes 1:1",
+        "responses": {
+          "200": {
+            "description": "OpenAPI 3.1.0 JSON document"
+          }
+        }
+      }
+    },
     "/entities/{ae_id}/idempotency/{key}": {
       "get": {
         "operationId": "getIdempotencyRecord",
@@ -148,6 +160,95 @@
           },
           "503": {
             "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/exchange-rates/{rate_id}": {
+      "put": {
+        "operationId": "rejectExchangeRatePut",
+        "summary": "Explicitly rejects exchange rate overwrite with HTTP 405 (AUD-04 / OD-2026-12-13-01 Append-Only)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rate_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "405": {
+            "description": "METHOD_NOT_ALLOWED — exchange_rates is strictly Append-Only; POST a new revision instead."
+          }
+        }
+      },
+      "patch": {
+        "operationId": "rejectExchangeRatePatch",
+        "summary": "Explicitly rejects exchange rate patch with HTTP 405 (AUD-04 / OD-2026-12-13-01 Append-Only)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rate_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "405": {
+            "description": "METHOD_NOT_ALLOWED — exchange_rates is strictly Append-Only; POST a new revision instead."
+          }
+        }
+      },
+      "delete": {
+        "operationId": "rejectExchangeRateDelete",
+        "summary": "Explicitly rejects exchange rate deletion with HTTP 405 (AUD-04 / OD-2026-12-13-01 Append-Only)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rate_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "405": {
+            "description": "METHOD_NOT_ALLOWED — exchange_rates is strictly Append-Only; historical revisions are immutable."
           }
         }
       }
@@ -337,177 +438,6 @@
         "responses": {
           "201": {
             "description": "Sales invoice recorded with server DocumentAttribution and projected fields"
-          },
-          "401": {
-            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
-          },
-          "403": {
-            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
-          },
-          "404": {
-            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
-          },
-          "409": {
-            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
-          },
-          "422": {
-            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
-          },
-          "429": {
-            "description": "RATE_LIMITED — Retry-After header present."
-          },
-          "500": {
-            "description": "INTERNAL — Sanitized server error with correlation_id."
-          },
-          "503": {
-            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
-          }
-        }
-      }
-    },
-    "/entities/{ae_id}/sales-returns": {
-      "post": {
-        "operationId": "createSalesReturn",
-        "summary": "Canonical CON-08 sales return endpoint",
-        "parameters": [
-          {
-            "name": "ae_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 8,
-              "maxLength": 128
-            },
-            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "Sales return recorded"
-          },
-          "401": {
-            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
-          },
-          "403": {
-            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
-          },
-          "404": {
-            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
-          },
-          "409": {
-            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
-          },
-          "422": {
-            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
-          },
-          "429": {
-            "description": "RATE_LIMITED — Retry-After header present."
-          },
-          "500": {
-            "description": "INTERNAL — Sanitized server error with correlation_id."
-          },
-          "503": {
-            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
-          }
-        }
-      }
-    },
-    "/entities/{ae_id}/purchase-returns": {
-      "post": {
-        "operationId": "createPurchaseReturn",
-        "summary": "Canonical CON-08 purchase return endpoint",
-        "parameters": [
-          {
-            "name": "ae_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 8,
-              "maxLength": 128
-            },
-            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "Purchase return recorded"
-          },
-          "401": {
-            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
-          },
-          "403": {
-            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
-          },
-          "404": {
-            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
-          },
-          "409": {
-            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
-          },
-          "422": {
-            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
-          },
-          "429": {
-            "description": "RATE_LIMITED — Retry-After header present."
-          },
-          "500": {
-            "description": "INTERNAL — Sanitized server error with correlation_id."
-          },
-          "503": {
-            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
-          }
-        }
-      }
-    },
-    "/entities/{ae_id}/cash-receipts": {
-      "post": {
-        "operationId": "createCashReceipt",
-        "summary": "Canonical CON-08 cash receipt endpoint",
-        "parameters": [
-          {
-            "name": "ae_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 8,
-              "maxLength": 128
-            },
-            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "Cash receipt recorded"
           },
           "401": {
             "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
@@ -813,7 +743,7 @@
     "/entities/{ae_id}/debit-notes": {
       "post": {
         "operationId": "postDebitNote",
-        "summary": "Post pure financial Debit Note reducing AP (NO item_id permitted; atomic double-entry GL + AP subledger)",
+        "summary": "Post pure financial Debit Note reducing AP (NO item_id permitted; atomic double-entry GL + AP subledger; enforces canonical M17 permission purchase_return.post within 187-key catalog)",
         "parameters": [
           {
             "name": "ae_id",
@@ -1104,120 +1034,6 @@
         "responses": {
           "200": {
             "description": "60-module enterprise catalog"
-          },
-          "401": {
-            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
-          },
-          "403": {
-            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
-          },
-          "404": {
-            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
-          },
-          "409": {
-            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
-          },
-          "422": {
-            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
-          },
-          "429": {
-            "description": "RATE_LIMITED — Retry-After header present."
-          },
-          "500": {
-            "description": "INTERNAL — Sanitized server error with correlation_id."
-          },
-          "503": {
-            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
-          }
-        }
-      }
-    },
-    "/entities/{ae_id}/supplier-invoices": {
-      "post": {
-        "operationId": "createSupplierInvoice",
-        "summary": "Canonical CON-08 supplier invoice endpoint (M16)",
-        "parameters": [
-          {
-            "name": "ae_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 8,
-              "maxLength": 128
-            },
-            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "Supplier invoice recorded"
-          },
-          "401": {
-            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
-          },
-          "403": {
-            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
-          },
-          "404": {
-            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
-          },
-          "409": {
-            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
-          },
-          "422": {
-            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
-          },
-          "429": {
-            "description": "RATE_LIMITED — Retry-After header present."
-          },
-          "500": {
-            "description": "INTERNAL — Sanitized server error with correlation_id."
-          },
-          "503": {
-            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
-          }
-        }
-      }
-    },
-    "/entities/{ae_id}/payments": {
-      "post": {
-        "operationId": "createPayment",
-        "summary": "Canonical CON-08 outbound payment voucher endpoint (M28)",
-        "parameters": [
-          {
-            "name": "ae_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 8,
-              "maxLength": 128
-            },
-            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "Payment recorded"
           },
           "401": {
             "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."

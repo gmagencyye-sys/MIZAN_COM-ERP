@@ -155,13 +155,24 @@ function mapPgErrorToMizanApiError(err: unknown): never {
   if (msg.includes("PERIOD_CLOSED")) {
     throw new MizanApiError("PERIOD_CLOSED", msg, { sqlstate: code });
   }
-  if (msg.includes("APPEND_ONLY_VIOLATION")) {
+  if (
+    msg.includes("APPEND_ONLY_VIOLATION") ||
+    msg.includes("POSTED_DOCUMENT_IMMUTABLE") ||
+    msg.includes("INVALID_REVERSAL_MUTATION") ||
+    msg.includes("DOCUMENT_IDENTITY_IMMUTABLE")
+  ) {
     throw new MizanApiError("CONFLICT", msg, { conflict_reason: "APPEND_ONLY_VIOLATION", sqlstate: code });
   }
   if (msg.includes("DOUBLE_REVERSAL_FORBIDDEN") || msg.includes("ALREADY_REVERSED") || pgErr?.constraint?.includes("reversal_of_id")) {
     throw new MizanApiError("CONFLICT", msg, { conflict_reason: "ALREADY_REVERSED", sqlstate: code });
   }
-  if (msg.includes("DOUBLE_ENTRY_VIOLATION")) {
+  if (
+    msg.includes("DOUBLE_ENTRY_VIOLATION") ||
+    msg.includes("INVENTORY_VALUATION_OVERFLOW") ||
+    msg.includes("ACCOUNTING_BIGINT_OVERFLOW") ||
+    msg.includes("INVALID_NEGATIVE_INVENTORY_VALUE") ||
+    code === "22003"
+  ) {
     throw new MizanApiError("VALIDATION_FAILED", msg, { sqlstate: code });
   }
   if (msg.includes("NEGATIVE_STOCK_FORBIDDEN")) {
@@ -1094,19 +1105,30 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
           const isDraft = executionMode === "CLOUD_LINKED_LOCAL_DRAFT";
           const normalizedFx = normalizeExchangeRate(payload.exchange_rate);
 
+          const currRes = await tx.query<{ code: string; minor_unit_scale: number; is_base: boolean }>(
+            `SELECT code, minor_unit_scale, is_base FROM public.currencies WHERE accounting_entity_id = $1`,
+            [aeId]
+          );
+          const baseCurrencies = currRes.rows.filter((c) => c.is_base);
+          const txnCurrency = currRes.rows.find((c) => c.code === payload.currency_code);
+          const baseAmountMinor =
+            baseCurrencies.length === 1 && txnCurrency
+              ? convertMinorToBase(grandTotal, normalizedFx, txnCurrency.minor_unit_scale, baseCurrencies[0]!.minor_unit_scale)
+              : null;
+
           await tx.query(
             `INSERT INTO public.sales_invoices (
                id, accounting_entity_id, site_id, document_number, status,
                party_link_id, fiscal_period_id, issue_date, due_date,
                currency_code, exchange_rate, subtotal_minor, tax_total_minor,
-               grand_total_minor, total_cost_minor, idempotency_key, request_hash,
+               grand_total_minor, base_amount_minor, total_cost_minor, idempotency_key, request_hash,
                entity_name_snapshot, legal_entity_id, legal_entity_name_snapshot,
                site_code_snapshot, site_name_snapshot,
                created_by_user_id, created_by_name, created_by_role, created_at_utc,
                updated_by_user_id, updated_by_name, updated_at_utc
              ) VALUES (
-               $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,
-               $18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29
+               $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
+               $19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30
              )`,
             [
               invoiceId,
@@ -1123,6 +1145,7 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
               subtotal.toString(),
               taxTotal.toString(),
               grandTotal.toString(),
+              baseAmountMinor !== null ? baseAmountMinor.toString() : null,
               totalCost.toString(),
               idempotencyKey,
               requestHash,
@@ -1721,54 +1744,61 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
     },
 
     async getSubledgerReconciliation({ accountingEntityId, nowUtcIso }): Promise<SubledgerReconciliationReport> {
-      return withTenantAppTransaction(runner, accountingEntityId, async (tx) => {
-        const res = await tx.query<{
-          subledger_code: "AR" | "AP" | "INVENTORY" | "CASH";
-          control_account_mapped: boolean;
-          subledger_minor: string;
-          gl_minor: string;
-          variance_minor: string;
-          reconciled: boolean;
-        }>(
-          `SELECT subledger_code, control_account_mapped, subledger_minor::text, gl_minor::text, variance_minor::text, reconciled
-           FROM public.v_reconciliation_ar
-           UNION ALL
-           SELECT subledger_code, control_account_mapped, subledger_minor::text, gl_minor::text, variance_minor::text, reconciled
-           FROM public.v_reconciliation_ap
-           UNION ALL
-           SELECT subledger_code, control_account_mapped, subledger_minor::text, gl_minor::text, variance_minor::text, reconciled
-           FROM public.v_reconciliation_inventory
-           UNION ALL
-           SELECT subledger_code, control_account_mapped, subledger_minor::text, gl_minor::text, variance_minor::text, reconciled
-           FROM public.v_reconciliation_cash`
-        );
+      try {
+        return await withTenantAppTransaction(runner, accountingEntityId, async (tx) => {
+          const res = await tx.query<{
+            subledger_code: "AR" | "AP" | "INVENTORY" | "CASH";
+            control_account_mapped: boolean;
+            subledger_minor: string;
+            gl_minor: string;
+            variance_minor: string;
+            reconciled: boolean;
+            fail_closed_reason: string | null;
+          }>(
+            `SELECT subledger_code, control_account_mapped, subledger_minor::text, gl_minor::text, variance_minor::text, reconciled, fail_closed_reason
+             FROM public.v_reconciliation_ar
+             UNION ALL
+             SELECT subledger_code, control_account_mapped, subledger_minor::text, gl_minor::text, variance_minor::text, reconciled, fail_closed_reason
+             FROM public.v_reconciliation_ap
+             UNION ALL
+             SELECT subledger_code, control_account_mapped, subledger_minor::text, gl_minor::text, variance_minor::text, reconciled, fail_closed_reason
+             FROM public.v_reconciliation_inventory
+             UNION ALL
+             SELECT subledger_code, control_account_mapped, subledger_minor::text, gl_minor::text, variance_minor::text, reconciled, fail_closed_reason
+             FROM public.v_reconciliation_cash`
+          );
 
-        const rows = res.rows.map((r) => {
-          let failReason: string | null = null;
-          if (!r.control_account_mapped) {
-            failReason = `Control account posting_map for ${r.subledger_code} is not configured (fail-closed).`;
-          } else if (!r.reconciled) {
-            failReason = `Subledger-to-GL mismatch detected for ${r.subledger_code}: variance_minor=${r.variance_minor}.`;
-          }
-          return {
-            subledger_code: r.subledger_code,
-            control_account_mapped: r.control_account_mapped,
-            subledger_minor: r.subledger_minor,
-            gl_minor: r.gl_minor,
-            variance_minor: r.variance_minor,
-            reconciled: r.reconciled,
-            fail_closed_reason: failReason,
-          };
-        });
+          const rows = res.rows.map((r) => {
+            let failReason: string | null = r.fail_closed_reason;
+            if (!r.control_account_mapped) {
+              failReason = `Control account posting_map for ${r.subledger_code} is not configured (fail-closed: ${r.fail_closed_reason ?? "CONTROL_ACCOUNT_UNMAPPED"}).`;
+            } else if (!r.reconciled && !failReason) {
+              failReason = `Subledger-to-GL mismatch detected for ${r.subledger_code}: variance_minor=${r.variance_minor}.`;
+            } else if (!r.reconciled && failReason === "SUBLEDGER_GL_VARIANCE_MISMATCH") {
+              failReason = `Subledger-to-GL mismatch detected for ${r.subledger_code}: variance_minor=${r.variance_minor}.`;
+            }
+            return {
+              subledger_code: r.subledger_code,
+              control_account_mapped: r.control_account_mapped,
+              subledger_minor: r.subledger_minor,
+              gl_minor: r.gl_minor,
+              variance_minor: r.variance_minor,
+              reconciled: r.reconciled,
+              fail_closed_reason: failReason,
+            };
+          });
 
-        const allReconciled = rows.length === 4 && rows.every((r) => r.reconciled);
-        return SubledgerReconciliationReportSchema.parse({
-          accounting_entity_id: accountingEntityId,
-          generated_at_utc: nowUtcIso,
-          overall_status: allReconciled ? "RECONCILED" : "UNRECONCILED_FAIL_CLOSED",
-          rows,
+          const allReconciled = rows.length === 4 && rows.every((r) => r.reconciled);
+          return SubledgerReconciliationReportSchema.parse({
+            accounting_entity_id: accountingEntityId,
+            generated_at_utc: nowUtcIso,
+            overall_status: allReconciled ? "RECONCILED" : "UNRECONCILED_FAIL_CLOSED",
+            rows,
+          });
         });
-      });
+      } catch (err) {
+        mapPgErrorToMizanApiError(err);
+      }
     },
 
     async getTrialBalance({ accountingEntityId }) {
