@@ -1,9 +1,10 @@
 # MIZAN ERP — Master Execution Progress (`ADR-023`)
 
-**آخر تحديث:** 2026-12-13 (المعالجة النهائية للموجة الأولى واستعادة السجل التاريخي الكامل — Wave 1 Final Remediation & Historical Restoration)  
-**المعمارية النشطة:** `ADR-023` (Dual-Native Unified Architecture — مع احترام `CON-01..CON-15`، تجميد Room v8، وإبقاء `TD-06 = OPEN / UNDECIDED`)  
-**حالة بوابة الموجة الأولى (Gate Status):** **`WAVE 1 = READY FOR OWNER SYNC / NOT YET INDEPENDENTLY CERTIFIED`**  
-**المرحلة التنفيذية الثانية (`B → D → E → H → I → J`):** **لم تبدأ بعد** (موقوفة ببوابة صارمة بانتظار المزامنة والتحقق المستقل عبر GitHub Actions CI).
+**آخر تحديث:** 2026-12-13 (اعتماد بوابة `Wave 1 = ACCEPTED` + إتمام القسم (1) توحيد الحوكمة والأدلة قبل بدء القسم (2) `B → D → E → H → I → J`)  
+**المعمارية النشطة:** `ADR-023` (Dual-Native Unified Architecture — مع احترام `CON-01..CON-15` و`OD-2026-12-13-01..06`، تجميد Room v8، وإبقاء `TD-06 = OPEN / UNDECIDED`)  
+**حالة بوابة الموجة الأولى (Gate Status):** **`WAVE 1 = ACCEPTED`** *(اعتماد رسمي من المالك استناداً إلى `INDEPENDENT GITHUB CI VERIFIED EVIDENCE` — Run `49174797018` على `gmagencyye-sys/MIZAN_COM-ERP` فقط)*  
+**حالة القسم (1) — توحيد الحوكمة والأدلة:** مكتمل قبل لمس أي سطر كود (مُدقّق بـ `Unified Diff` و`SHA-256` وثبات `0` تغييرات في الكود/الاختبارات/`8.json`).  
+**المرحلة التنفيذية الثانية (`B → D → E → H → I → J`):** مفتوحة للتنفيذ المتواصل بدءاً من **`Phase 2-B`** *(توضيح التسمية: تُميَّز تسمية `Phase 2-B` في أمر التنفيذ الموحّد عن تسمية `Batch 6` التاريخية في `MIZAN_UNIFIED_EXECUTION_PLAN.md` دون افتراض تطابقهما الحرفي)*.
 
 ---
 
@@ -12,7 +13,7 @@
 - يُحظر حذف أو طمس السجل التاريخي للمراحل السابقة في هذا الملف.
 - تُضاف كل جولة تصحيح أو تحقق بقسم مؤرّخ ومستقل، مع الفصل الصارم بين:
   1. `HISTORICAL EVIDENCE`
-  2. `GITHUB CI VERIFIED EVIDENCE`
+  2. `INDEPENDENT GITHUB CI VERIFIED EVIDENCE` *(مقدمة من المراجعة المستقلة لـ GitHub؛ لم ينفذها المنفذ المحلي ولم يتصل بـ GitHub)*
   3. `LOCAL REPORTED EVIDENCE`
   4. `CURRENT IMPLEMENTATION STATUS`
   5. `OWNER DECISIONS`
@@ -23,13 +24,13 @@
 ## 1. HISTORICAL EVIDENCE (السجل التاريخي المستعاد بالكامل)
 
 ### 1.1 هوية المستودعات والفحص الجنائي للـ Commits
-- **المستودعات المفصولة تماماً (لا دمج ولا استيراد ولا خلط):**
-  - `gmagencyye-sys/MIZAN-ERP` (سُجّل تاريخياً في المسودة الأولى للموجة الأولى).
-  - `gmagencyye-sys/MIZAN_COM-ERP` (المستودع الذي فُحصت عليه تشغيلات GitHub Actions `49164831518` و`49166680020`).
-  - `gmagencyye-sys/mizan-accounting-pwa` (مستودع مستقل — معزول تماماً ومحظور استيراده أو دمجه).
+- **المستودعات المفصولة تماماً (لا دمج ولا استيراد ولا خلط — ويُحظر نقل أدلة مستودع لآخر):**
+  - `gmagencyye-sys/MIZAN-ERP` (سُجّل تاريخياً في المسودة الأولى للموجة الأولى وتشغيل CI التاريخي `49153275616`).
+  - `gmagencyye-sys/MIZAN_COM-ERP` (**المستودع الحصري** لأدلة تشغيلات GitHub Actions `49164831518`، `49166680020`، وتشغيل الاعتماد `49174797018`).
+  - `gmagencyye-sys/mizan-accounting-pwa` (مستودع مستقل — معزول تماماً ومحظور استيراده أو دمجه وفق `CON-15`).
 - **حالة Git داخل حاوية Google AI Studio المحلية (`/app/applet`):**
   - لا يوجد مجلد `.git` داخل `/app/applet` (`ls: cannot access '.git': No such file or directory`).
-  - نتيجة لذلك: **تعذّر التحقق المستقل محلياً (`NOT VERIFIED`)** من الفرع النشط أو `git remote` أو `git log` أو العلاقة التاريخية بين الـ Commit المرجعي المصرّح به (`0ea0f939eabfe2c9cb8e2b7db5974f7a895dbe04`) والـ Commit الذي ظهر داخل تشغيل GitHub Actions `49166680020` (`b8a594ea514ff44cadb5342986c68b1eac6e22ed`). لا يُفترض تطابقهما دون تحقق مستقل على GitHub.
+  - نتيجة لذلك: **تعذّر التحقق المستقل محلياً (`NOT VERIFIED LOCALLY`)** من الفرع النشط أو `git remote` أو `git log` أو العلاقة التاريخية بين الـ Commits المحلية والبعيدة (`0ea0f939...` مقابل `b8a594ea...` مقابل `d9151eeb...`). أدلة GitHub أدناه مقدمة من المراجعة المستقلة للمالك والمهندس المعماري وليست ناتج اتصال محلي من الحاوية.
 - **ملاحظة سحابية تاريخية (`CON-06`):**
   - محاولة تجهيز Firebase / Cloud SQL السابقة التي جرت بالخطأ أُلغيت نهائياً.
   - نتيجة تلك المحاولة تُصنّف: **`REPORTED — NOT INDEPENDENTLY VERIFIED`**.
@@ -69,10 +70,10 @@
 3. **المرحلة `B` (التدقيق الجنائي في الموجة الأولى — `CONF-06`):**
    - فحص `/backend-core/src/security/permissions.ts`: اكتشاف وجود `184` مفتاح صلاحية ثنائي المقطع عبر `46` مورداً يتم اقتطاعها تعسفياً بـ `ALL_GENERATED_KEYS.slice(0, 173)`، ما أسقط `11` مفتاحاً فعلياً (`export.backup.export`، `export.backup.restore`، `attachment.read`، `attachment.upload`، `attachment.delete`، `ai.advisor.read`، `ai.scanner.extract`، `device.read`، `device.register`، `device.suspend`، `device.revoke`).
    - مقارنتها مع مرجع Codex v1.0.1 §11.2 (`173` مفتاحاً ثلاثي المقطع دون `ai.*`/`attachment.*`/`export.backup.*`).
-   - إضافة اختبار حوكمة مغلق `/backend-core/test/rbac-audit-and-governance.test.ts` مع الإبقاء على `permissions.ts` دون تغيير تعسفي ورفع `CONF-06` لقرار المالك (انظر قرار المالك المعتمد في القسم `5.1` للتنفيذ في المرحلة الثانية `B`).
+   - إضافة اختبار حوكمة مغلق `/backend-core/test/rbac-audit-and-governance.test.ts` مع الإبقاء على `permissions.ts` دون تغيير تعسفي ورفع `CONF-06` لقرار المالك (اعتُمِد لاحقاً بقرار `OD-2026-12-13-05` لتنفيذه في `Phase 2-B`).
 
 4. **المرحلة `C` — مدخل تشغيل Node.js الحقيقي المغلق لـ `backend-core` (`ADR-023`):**
-   - فحص `hono` وإثبات خلوّه الكامل من أي ارتباط بـ Cloudflare Workers (`CONF-05` — اعتُمِد لاحقاً بقرار المالك في القسم `5.2`).
+   - فحص `hono` وإثبات خلوّه الكامل من أي ارتباط بـ Cloudflare Workers (`CONF-05` — اعتُمِد لاحقاً بقرار المالك `OD-2026-12-13-06`).
    - إنشاء `/backend-core/src/config/runtime-config.ts`: تحقق صارم بـ Zod، رفض التشغيل عند غياب الأسرار/الإعدادات، وفرض HTTPS-only لـ CORS في `production`/`staging` ومنع `*`.
    - إضافة `createLocalFilesystemPrivateMediaStorage` في `/backend-core/src/security/media-validator.ts` (حارس المسار القانوني `canonical path`، صلاحيات `0600/0700`، تحقق Magic Bytes).
    - تشديد `/backend-core/src/http/app.ts`: رفض الرجوع إلى In-Memory persistence/media في الإنتاج (`PROHIBITED_PRODUCTION_FALLBACK`)، دعم `OPTIONS` لـ CORS، رؤوس الأمان، ورمز `422` لـ JSON المشوّه.
@@ -117,35 +118,34 @@
   1. إنشاء القالب الاصطناعي غير المحجوب في المزامنة: `/app/src/debug/mizan-ci-firebase-debug.template.json` (مسار `debug` فقط، `project_id: "mizan-erp-ci-local-test"`، مفتاح غير إنتاجي، و`client_type: 3` اصطناعي).
   2. إضافة مهمة Gradle `ensureDebugCiGoogleServices` في `/app/build.gradle.kts` مربوطة حصراً بـ `processDebugGoogleServices` (لا تعمل إطلاقاً على `Release`) لتوليد نسخة عابرة `app/src/debug/google-services.json` عند غيابها في Checkout نظيف.
   3. تحديث `/.gitignore` لتجاهل جميع نسخ `google-services.json` وتتبع `!app/src/debug/mizan-ci-firebase-debug.template.json`، وحذف النسخة العابرة من شجرة المشروع.
-- **تأكيد الأثر في Run `49166680020` اللاحق:** نجح `:app:assembleDebug` على GitHub Actions (تأكيد عملي لنجاح معالجة القالب).
+- **تأكيد الأثر في Run `49166680020` وRun `49174797018`:** نجح `:app:assembleDebug` على GitHub Actions.
 
 ---
 
-### 1.4 المعالجة النهائية للموجة الأولى — Wave 1 Final Remediation (بعد تشغيل CI `49166680020`)
+### 1.4 المعالجة النهائية للموجة الأولى — Wave 1 Final Remediation (HTTP 429 + JDK 21 لـ Robolectric SDK 36 + رفع تقارير CI)
 
-- **السبب الجذري المثبت لفشل `:app:testDebugUnitTest` في Run `49166680020`:**
-  - فحص ذاكرة Gradle المحلية كشف أن `org.robolectric:nativeruntime-dist-compat:1.0.18` هو اعتماد متعدٍّ (`transitive dependency`) قياسي لحزمة `org.robolectric:robolectric:4.16.1` بحجم **`152 MB`** (`/opt/gradle/.gradle/caches/modules-2/files-2.1/org.robolectric/nativeruntime-dist-compat/1.0.18/.../nativeruntime-dist-compat-1.0.18.jar`) يُنزَّل عبر Gradle من `mavenCentral()` (`settings.gradle.kts`) عند حل `testDebugUnitTestRuntimeClasspath` فقط (وليس في `:app:assembleDebug`).
-  - على عُقد GitHub Actions المشتركة، أدى تنزيل الاعتماديات المتوازي من Maven Central إلى خطأ عابر `Received status code 429 from server: Too Many Requests`.
-  - إضافةً إلى ذلك، يقوم Robolectric وقت تشغيل الاختبارات بتنزيل `android-all-instrumented-16-robolectric-13921718-i7.jar` في `~/.m2/repository/org/robolectric` (وهو مسار لا تخزّنه `gradle/actions/setup-gradle@v4`).
-- **المعالجة المنفّذة بدقة وفق السياسة الصارمة (دون أي تغيير على الإصدارات أو الاختبارات أو المستودعات):**
-  - الملف المعدّل وحده تقنياً: `/.github/workflows/mizan-ci-postgres-and-android.yml` (وظيفة `android-room-v8-guard`):
-    1. إضافة `actions/cache@v4` لتخزين `~/.m2/repository/org/robolectric` (بمفتاح مبني على `gradle/libs.versions.toml` و`app/build.gradle.kts`).
-    2. فصل خطوة `:app:assembleDebug --console=plain` عن خطوة `:app:testDebugUnitTest --rerun-tasks --console=plain`.
-    3. إضافة إعادة محاولة محدودة (`MAX_ATTEMPTS=3`، انتظار متدرّج `20s` ثم `45s`) مقيّدة حصراً بوجود خطأ `Received status code 429` / `HTTP 429` / `Too Many Requests` ومع استثناء صريح لعدم إعادة المحاولة عند أي فشل اختبارات حقيقي (`There were failing tests`) أو أي خطأ غير `429`، مع حفظ وطباعة السجل الكامل لكل محاولة عبر `set -o pipefail` و`tee`.
-  - **لم يتم تعديل:** `gradle/libs.versions.toml`، `settings.gradle.kts`، `app/build.gradle.kts`، أي ملف اختبار، Room v8 (`8.json`)، `firestore.rules`، `backend-core/`، أو أي ملف من المرحلة الثانية (`B / D / E / H / I / J`).
+- **السبب الجذري الأول (Run `49166680020`):** فشل `:app:testDebugUnitTest` بسبب خطأ عابر `HTTP 429 Too Many Requests` أثناء تنزيل `org.robolectric:nativeruntime-dist-compat:1.0.18` (`152 MB`) من `mavenCentral()`؛ وعولج في `.github/workflows/mizan-ci-postgres-and-android.yml` عبر تخزين `~/.m2/repository/org/robolectric` وإعادة محاولة محصورة بـ `HTTP 429` (`MAX_ATTEMPTS=3`، انتظار `20s`/`45s`، إيقاف فوري عند فشل اختبار حقيقي).
+- **السبب الجذري الثاني (`UnsupportedOperationException at DefaultSdkProvider.java:170`):** أثبت الفحص الجنائي لـ Bytecode حزمة `robolectric-4.16.1.jar` (`DefaultSdkProvider.populateSdks` و`verifySupportedSdk`) أن Android API `36` (`@Config(sdk = [36])` على حزم Robolectric الست و`compileSdk/targetSdk = 36`) يشترط **`requiredJavaVersion = 21`** بينما كانت وظيفة `android-room-v8-guard` مضبوطة على `java-version: "17"`.
+- **المعالجة الختامية في `.github/workflows/mizan-ci-postgres-and-android.yml`:** تحديث `java-version` إلى `"21"` في `android-room-v8-guard`، نقل `LOG_DIR` إلى `app/build/ci-android-test-logs`، وإضافة خطوة `actions/upload-artifact@v4` بشرط `if: always()` لرفع JUnit XML وHTML Reports وسجلات المحاولات التشخيصية.
 
 ---
 
-## 2. GITHUB CI VERIFIED EVIDENCE (الأدلة المثبتة على GitHub Actions فقط)
+## 2. INDEPENDENT GITHUB CI VERIFIED EVIDENCE (الأدلة المثبتة على GitHub Actions — مقدمة من المراجعة المستقلة)
 
-| تشغيل GitHub Actions | الـ Commit المبلَّغ/المرصود | `:app:assembleDebug` | Room v8 Checksum | `:app:testDebugUnitTest` (Robolectric) | Firestore Emulator (`CON-10`) | Backend PostgreSQL 16 | Backend PostgreSQL 17 |
+> **ضابط أمانة:** النتائج التالية لـ `Run 49174797018` مقدمة من المراجعة المستقلة للمالك والمهندس المعماري على المستودع الحصري **`gmagencyye-sys/MIZAN_COM-ERP`** فقط (ولم يتصل المنفذ المحلي بـ GitHub). يُحظر نقل هذه الأدلة إلى `gmagencyye-sys/MIZAN-ERP` أو `gmagencyye-sys/mizan-accounting-pwa`.
+
+| تشغيل GitHub Actions | المستودع / الفرع / الـ Commit | `:app:assembleDebug` | Room v8 Checksum | `:app:testDebugUnitTest` (Robolectric) | Firestore Emulator (`CON-10`) | Backend PostgreSQL 16 | Backend PostgreSQL 17 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| Run `49153275616` *(تاريخي)* | قبل Wave 1 | **FAILED** (`processDebugGoogleServices`) | — | **FAILED** | — | — | — |
-| Run `49164831518` *(تاريخي)* | `d04e989f3232ebbca3446b3a37b22d2459a45e1b` | **FAILED** (غياب `app/src/debug/google-services.json` بعد المزامنة) | محفوظ | **NOT VERIFIED / FAILED** | — | — | — |
-| **Run `49166680020`** (`https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/49166680020`) | ظهر `b8a594ea514ff44cadb5342986c68b1eac6e22ed` *(علاقته مع `0ea0f939...` غير قابلة للتحقق محلياً لغياب `.git`)* | **SUCCESS** (`BUILD VERIFIED`) | **SUCCESS** (`TEST VERIFIED`) | **FAILURE** — HTTP `429 Too Many Requests` أثناء تنزيل `org.robolectric:nativeruntime-dist-compat:1.0.18` (`NOT VERIFIED`) | **SUCCESS** (`SECURITY/TEST VERIFIED`) | **SUCCESS** (`INTEGRATION VERIFIED`) | **SUCCESS** (`INTEGRATION VERIFIED`) |
-| **التشغيل القادم بعد مزامنة هذه الدفعة** | بانتظار المزامنة | `NOT VERIFIED` بعد | `NOT VERIFIED` بعد | `NOT VERIFIED` بعد | `NOT VERIFIED` بعد | `NOT VERIFIED` بعد | `NOT VERIFIED` بعد |
+| Run `49153275616` *(تاريخي)* | `MIZAN-ERP` / `main` @ `a2e4bc0d...` | **FAILED** (`processDebugGoogleServices`) | **SUCCESS** | **FAILED** | — | **SUCCESS** | **SUCCESS** |
+| Run `49164831518` *(تاريخي)* | `MIZAN_COM-ERP` @ `d04e989f...` | **FAILED** (غياب `app/src/debug/google-services.json`) | محفوظ | **NOT VERIFIED / FAILED** | — | — | — |
+| Run `49166680020` *(تاريخي)* | `MIZAN_COM-ERP` @ `b8a594ea...` | **SUCCESS** (`BUILD VERIFIED`) | **SUCCESS** | **FAILURE** (`HTTP 429` على `nativeruntime-dist-compat:1.0.18`) | **SUCCESS** | **SUCCESS** | **SUCCESS** |
+| **Run `49174797018` (`Wave 1 = ACCEPTED`)** | **`gmagencyye-sys/MIZAN_COM-ERP` / `main` @ `d9151eeb7557fd4d2a6568df8745a7db1f2e9d77`** | **SUCCESS** مع `Java 21` (`BUILD VERIFIED`) | **SUCCESS** (`c86a20fe...8dba2d`, `ROOM V8 CHECKSUM VERIFIED`) | **SUCCESS** — `16` ملف JUnit XML، **`107/107`** (`0` فشل/`0` خطأ/`0` تخطي)، شاملةً حزم Robolectric الست **`32/32`** (`TEST VERIFIED`) + Artifact `android-debug-unit-test-reports` برقم **`16701558760`** | **SUCCESS** — `5/5` (`TEST VERIFIED`) | **SUCCESS** — `39/39` Backend + `7/7` PG (`TEST/INTEGRATION VERIFIED` في حاوية CI مؤقتة فقط) | **SUCCESS** — `39/39` Backend + `7/7` PG (`TEST/INTEGRATION VERIFIED` في حاوية CI مؤقتة فقط) |
 
-> **تنبيه تدقيقي صارم:** نجاح `:app:assembleDebug` وحارس Room v8 في Run `49166680020` **لا يُعدّ** نجاحاً لاختبارات Robolectric. لا تُعتمد بوابة Wave 1 إلا بعد نجاح تشغيل GitHub Actions جديد على الـ Commit المتزامن لجميع الوظائف بما فيها `:app:testDebugUnitTest`.
+### قيود التصنيف الإلزامية على أدلة Run `49174797018`:
+1. **`DEVICE VERIFIED = NOT VERIFIED`** (نجاح CI لا يثبت التشغيل على جهاز Android فعلي).
+2. **`LIVE CLOUD SQL = NOT VERIFIED`** (نجاح PostgreSQL 16 و17 داخل حاويات CI المؤقتة لا يثبت Cloud SQL إنتاجية).
+3. **لا نشر إنتاجي ولا خدمات مدفوعة (`CON-06`):** لم يُفعّل أي مورد سحابي أو فوترة ولم تُنشر قواعد Firebase.
+4. **مسار إعادة المحاولة `HTTP 429`:** محفوظ في Workflow لكنه **لم يُختبر عملياً** في `Run 49174797018` لأن التشغيل نجح من المحاولة الأولى.
 
 ---
 
@@ -154,7 +154,7 @@
 | الفحص / الأمر الفعلي المنفّذ محلياً | النتيجة الفعلية | التصنيف |
 | :--- | :--- | :--- |
 | `rm -f app/src/debug/google-services.json && ./gradlew :app:assembleDebug --console=plain` | `BUILD SUCCESSFUL in 2s` (`43 actionable tasks`). نفّذ `ensureDebugCiGoogleServices` وولّد النسخة العابرة من `mizan-ci-firebase-debug.template.json`. | `BUILD VERIFIED` *(محلي — `REPORTED`)* |
-| `./gradlew :app:testDebugUnitTest --rerun-tasks --console=plain` | `BUILD SUCCESSFUL in 1m 40s` (`36 actionable tasks: 36 executed`). نتائج JUnit XML: **`16` suites، `107` tests، `0` skipped، `0` failures، `0` errors** (بما فيها جميع الـ `6` حزم Robolectric = `32/32` اختباراً: `Adr023TechnicalDebtClosureTest` `7/7`، `Aud04ExchangeRatesAppendOnlyTest` `3/3`، `Batch2SecurityAndAccountingHardeningTest` `7/7`، `Batch5DeviceIntegrationAndMediaTest` `3/3`، `Phase1Batch1WarehouseRoomIntegrationTest` `8/8`، `Phase1Batch1WarehouseUiRobolectricTest` `4/4`). | `TEST VERIFIED` *(محلي — `REPORTED`)* |
+| `./gradlew :app:testDebugUnitTest --rerun-tasks --console=plain` | `BUILD SUCCESSFUL in 1m 40s` (`36 actionable tasks: 36 executed`). نتائج JUnit XML: **`16` suites، `107` tests، `0` skipped، `0` failures، `0` errors** (بما فيها جميع الـ `6` حزم Robolectric = `32/32`). | `TEST VERIFIED` *(محلي — `REPORTED`)* |
 | `sha256sum app/schemas/com.example.data.local.MizanDatabase/8.json` | `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (مطابق 100%). | `TEST VERIFIED` *(محلي)* |
 | `./gradlew :app:assembleRelease --console=plain` *(اختبار سلبي لحارس Release)* | فشل مغلقاً (`exitCode=1`) برسالة `MIZAN_RELEASE_SIGNING_MISSING`. | `SECURITY VERIFIED` *(محلي — `REPORTED`)* |
 | فحص بناء جملة Bash في سكربت Retry داخل `.github/workflows/mizan-ci-postgres-and-android.yml` (`bash -n`) | `CI_BASH_SYNTAX_OK` (`exitCode=0`). | `TEST VERIFIED` *(محلي — نحو فقط)* |
@@ -168,52 +168,117 @@
 
 | المرحلة | النطاق | الحالة الحالية | التصنيف الدقيق |
 | :--- | :--- | :--- | :--- |
-| **Wave 1 — `F`** | إصلاح بناء Android، قالب Debug Firebase المعزول، عزل Release Guard | مكتمل محلياً؛ `:app:assembleDebug` نجح في CI `49166680020`؛ إعادة التحقق من `:app:testDebugUnitTest` بانتظار CI جديد | `BUILD VERIFIED` (CI+محلي) / `TEST VERIFIED` (محلي) / `NOT VERIFIED` (CI لـ Robolectric بعد) |
-| **Wave 1 — `A`** | قفل `firestore.rules` (`CON-10`) واختبارات المحاكي | نجح محلياً (`5/5`) ونجح على GitHub Actions في Run `49166680020` | `SECURITY VERIFIED` / `TEST VERIFIED` (CI+محلي) |
-| **Wave 1 — `B` (Audit)** | تدقيق `.slice(0, 173)` وإغلاق الاختبارات دون تعديل تعسفي | التدقيق مكتمل؛ قرار المالك (`187` صلاحية) مُعتمد ومؤجّل تنفيذه إلى **المرحلة الثانية (`B`)** بعد اجتياز البوابة | `CODE PRESENT` / `TEST VERIFIED` (تدقيق الموجة 1) — تنفيذ `187` صلاحية **مؤجل للمرحلة 2** |
-| **Wave 1 — `C`** | مدخل تشغيل Node.js الحقيقي المغلق لـ `backend-core` | نجح محلياً وعلى GitHub Actions PostgreSQL 16 & 17 في Run `49166680020` | `BUILD VERIFIED` / `TEST VERIFIED` / `INTEGRATION VERIFIED` (CI PG 16 & 17) |
-| **Wave 1 — `G`** | إزالة `libs.firebase.ai` وتشديد `ServerAiGateway` | مكتمل ومختبر محلياً وفي `backend-core` CI؛ اختبار Kotlin Robolectric بانتظار CI جديد | `CODE PRESENT` / `TEST VERIFIED` (محلي) / `SECURITY VERIFIED` (محلي+Backend CI) |
-| **Wave 1 CI HTTP 429 Fix** | تخزين `~/.m2/repository/org/robolectric` + Retry محصور بـ HTTP 429 | مُنفَّذ في `.github/workflows/mizan-ci-postgres-and-android.yml` وبانتظار التشغيل على GitHub Actions | `CODE PRESENT` / `NOT VERIFIED` (على GitHub Actions بعد) |
-| **Phase 2 (`B → D → E → H → I → J`)** | كتالوج 187 صلاحية، استكمال Backend V1.0، تكامل Android REST، بناء `web-app/`، V1.1/V1.2/V2.0 | **لم تبدأ** — محجوزة خلف بوابة الاعتماد المستقل للموجة الأولى | `BLOCKED` (بوابة اعتماد Wave 1 CI) |
+| **Wave 1 (`F, A, B-Audit, C, G` + CI Java 21 + Artifacts)** | تثبيت بناء Android، قفل `firestore.rules`، تدقيق RBAC، خادم Node.js المغلق، إزالة `libs.firebase.ai`، وحل `JDK 21` ورفع تقارير CI | **مكتملة ومعتمدة من المالك (`Wave 1 = ACCEPTED`)** وفق `Run 49174797018` على `gmagencyye-sys/MIZAN_COM-ERP` | `BUILD VERIFIED` / `TEST VERIFIED` / `INTEGRATION VERIFIED` (CI مؤقت) / `SECURITY VERIFIED` (Emulator & Release Guard) |
+| **Part 1 — Governance Reconciliation** | توحيد الوثائق الثماني النشطة، تسجيل `Run 49174797018`، وتوثيق `OD-2026-12-13-05/06` دون لمس الكود | مكتملة ومُثبتة بـ `Unified Diff` و`SHA-256` قبل وبعد مع `0` تغييرات في الكود/`8.json` | `LOCAL VERIFIED` (توحيد وثائقي) |
+| **Phase 2 — `B` (RBAC `187` Permissions)** *(ملاحظة: تسمية `Phase 2-B` متميزة عن تسمية `Batch 6` التاريخية)* | إلغاء `.slice(0, 173)` وتثبيت `187` صلاحية معيارية (`184` نواة + `3` وسائط وهوية) ومصفوفة الأدوار الخمسة واختبارات `Deny-by-Default` | الحالة قبل البدء: `OWNER DECISION = RATIFIED`؛ الكود قبل `Phase 2-B` = `176` (`173 + 3` مع إسقاط `11` مفتاحاً) — **قيد البدء الفوري في القسم (2)** | `IN PROGRESS (NEXT)` |
+| **Phase 2 — `D` (Backend Core V1.0)** | استكمال الوحدات الـ 33 لـ `V1.0` (`0008+` SQL، `debit_note`، `Subledger-to-GL Reconciliation` Fail-Closed، REST/Zod/OpenAPI 3.1، اختبارات PG) | مجدولة مباشرة بعد `Phase 2-B` | `PENDING` |
+| **Phase 2 — `E` (Android REST & Tails)** | `MizanBackendRestClient` مع فصل `LOCAL_COMMITTED != CLOUD_POSTED`، ربط الشعار بالطباعة و`.mizanbak`، ذيول التأجير والطباعة دون تعديل `Room v8` | مجدولة مباشرة بعد `Phase 2-D` | `PENDING` |
+| **Phase 2 — `H` (Standalone Web App)** | بناء `web-app/` (`React + TS + Vite + PWA` `Online-Only` `RTL/LTR` `WCAG 2.2 AA`) + فحوصات CI | مجدولة مباشرة بعد `Phase 2-E` | `PENDING` |
+| **Phase 2 — `I` & `J` (`V1.1 / V1.2 / V2.0`)** | استكمال الوحدات الـ 27 المتبقية والفجوات من `MASTER_CROSSWALK_AND_FEATURE_INVENTORY.md` | مجدولة بعد التحقق من `V1.0` | `PENDING` |
 
 ---
 
 ## 5. OWNER DECISIONS (قرارات المالك المعتمدة — مع الحفاظ على السجل التاريخي)
 
 ### 5.1 قرار المالك المعتمد — `OD-2026-12-13-05` (`CONF-06` / تحديث صريح لـ `CON-04` في `OWNER_CONFLICT_DECISION_TABLE.md`)
-- **السجل التاريخي (الموجة الأولى):** أُبقي `ALL_GENERATED_KEYS.slice(0, 173)` معلقاً تحت `CONF-06` كعائق `BLOCKED` بانتظار قرار المالك لتفادي اختراع كتالوج دون اعتماد.
-- **قرار المالك المعتمد (توجيه البوابة الرئيسي — القسم `6.1`، مسجّل مؤرخاً في `docs/v2_migration/OWNER_CONFLICT_DECISION_TABLE.md §3` مع حفظ النص التاريخي لـ `CON-04`):**
-  - اعتماد إزالة الاقتطاع التعسفي `.slice(0, 173)`.
-  - اعتماد الكتالوج المعياري الصريح من **`187` صلاحية** (`184` صلاحية نواة موجودة + `3` صلاحيات وسائط وهوية من `OD-2026-12-13-04` هي `profile.avatar.write` و`entity.logo.write` و`media_asset.read`، شاملةً `export.backup.*`، `attachment.*`، `ai.*`، `device.*`).
-  - **موعد التنفيذ:** يُنفَّذ حصراً في بداية **المرحلة الثانية (`Phase 2 — B`)** بعد اجتياز بوابة Wave 1، مع استخراج وتوثيق مصدر كل مفتاح وتدقيق مصفوفة الأدوار الخمسة ضد `CON-04` دون اختلاق مفاتيح أو توسيع تلقائي للأدوار — **لم يُمس `permissions.ts` في هذه الجولة**.
+- **السجل التاريخي (الموجة الأولى):** أُبقي `ALL_GENERATED_KEYS.slice(0, 173)` معلقاً تحت `CONF-06` كعائق `BLOCKED` بانتظار قرار المالك لتفادي اختراع كتالوج دون اعتماد. النص التاريخي لـ `CON-04` محفوظ دون حذف.
+- **الحالة الرسمية قبل بدء `Phase 2-B`:** `OWNER DECISION = RATIFIED` | الكود قبل `Phase 2-B` = `176` (`173 + 3` مع إسقاط `11` مفتاحاً).
+- **قرار المالك المعتمد (`OD-2026-12-13-05`، مسجّل في `docs/v2_migration/OWNER_CONFLICT_DECISION_TABLE.md §3`):**
+  - اعتماد إزالة الاقتطاع التعسفي `.slice(0, 173)` وتثبيت **`187` صلاحية معيارية** (`184` نواة من `CORE_RESOURCE_ACTIONS` + `3` وسائط وهوية: `profile.avatar.write`, `entity.logo.write`, `media_asset.read`، شاملةً `export.backup.*`, `attachment.*`, `ai.*`, `device.*`).
+  - يُنفّذ الآن في **`Phase 2-B`** مع توثيق مصدر كل مفتاح ومصفوفة الأدوار الخمسة دون توسيع تلقائي لأي دور.
 
-### 5.2 قرار المالك المعتمد — `OD-2026-12-13-06` (`CONF-05` — موجّه HTTP الداخلي لـ `backend-core` في `OWNER_CONFLICT_DECISION_TABLE.md`)
+### 5.2 قرار المالك المعتمد — `OD-2026-12-13-06` (`CONF-05 = RESOLVED BY OWNER DECISION`)
 - **السجل التاريخي (الموجة الأولى):** أُثبت تقنياً خلو `hono` من أي ارتباط بـ Cloudflare Workers وعمله فوق `node:http` في Node.js.
-- **قرار المالك المعتمد (توجيه البوابة الرئيسي — القسم `6.2`، مسجّل مؤرخاً في `docs/v2_migration/OWNER_CONFLICT_DECISION_TABLE.md §3`):**
-  - اعتماد `hono` رسمياً موجّهاً داخلياً لـ HTTP فوق `node:http` في Node.js مع الحفاظ على `app.fetch(Request)` ومحول Node.js، وعدم استبدال `hono`، وضمان انعدام أي ارتباط بـ Cloudflare Workers أو اعتماديات Cloudflare Runtime.
+- **قرار المالك المعتمد (`OD-2026-12-13-06`، مسجّل في `docs/v2_migration/OWNER_CONFLICT_DECISION_TABLE.md §3`):**
+  - **`CONF-05 = RESOLVED BY OWNER DECISION`** — اعتماد `hono` رسمياً كموجّه HTTP داخلي فوق `Node.js node:http` مع الحفاظ على `app.fetch(Request)` ومحول Node.js، وحظر نقله إلى Cloudflare Workers أو إضافة أي اعتماديات Cloudflare Runtime.
 
 ### 5.3 قرارات وثوابت مستمرة
-- **`CON-06` (إلغاء الخدمات السحابية):** إلغاء نهائي لتجهيز Firebase وCloud SQL وCloud Run وGCS والفوترة ونشر قواعد Firebase. لا تُعاد المحاولة مطلقاً دون قرار مستقل.
-- **`TD-06`:** ما زال **`OPEN / UNDECIDED`** (يُحترم في المرحلة الثانية `E`).
+- **`Wave 1 = ACCEPTED`:** اعتُمِدت رسمياً من المالك استناداً إلى `Run 49174797018` (`gmagencyye-sys/MIZAN_COM-ERP` حصراً).
+- **`CON-06` (حظر الخدمات السحابية المدفوعة والنشر):** إلغاء نهائي لتجهيز Firebase وCloud SQL وCloud Run وGCS والفوترة ونشر قواعد Firebase دون موافقة مستقلة.
+- **`TD-06`:** ما زال **`OPEN / UNDECIDED`** (يُحترم في `Phase 2-E`).
 - **تجميد Room v8:** مخطط `8.json` (`c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`) مجمّد ومحظور الترقية إلى Room v9 دون قرار مالك مستقل.
-- **فصل المستودعات:** منع الخلط أو الدمج بين `MIZAN-ERP` و`MIZAN_COM-ERP` و`mizan-accounting-pwa`.
+- **فصل المستودعات (`CON-15`):** فصل مطلق بين `gmagencyye-sys/MIZAN-ERP` و`gmagencyye-sys/MIZAN_COM-ERP` و`gmagencyye-sys/mizan-accounting-pwa`.
 
 ---
 
 ## 6. OPEN BLOCKERS & GATE STATUS (العوائق المفتوحة وحالة البوابة)
 
 ### 6.1 حالة البوابة
-- **الحالة الرسمية:** **`WAVE 1 = READY FOR OWNER SYNC / NOT YET INDEPENDENTLY CERTIFIED`**
-- لا يجوز الانتقال إلى المرحلة الثانية (`B → D → E → H → I → J`) قبل:
-  1. قيام المالك بمزامنة التعديلات الحالية إلى مستودع GitHub (`gmagencyye-sys/MIZAN_COM-ERP`).
-  2. نجاح تشغيل GitHub Actions جديد على الـ Commit المتزامن بالكامل في جميع الوظائف:
-     - `backend-postgres-matrix` (PostgreSQL `16` و`17`)
-     - `firestore-rules-test` (`CON-10`)
-     - `android-room-v8-guard` (`Room v8 Checksum` + `:app:assembleDebug` + `:app:testDebugUnitTest` شاملةً Robolectric دون فشل `429`)
-  3. مراجعة واعتماد المالك لبوابة Wave 1 بشكل مستقل.
+- **بوابة Wave 1:** **`WAVE 1 = ACCEPTED`** (أُغلقت بقرار المالك استناداً إلى `Run 49174797018`).
+- **القسم (1) — توحيد الحوكمة:** منجز محلياً قبل لمس الكود.
+- **القسم (2) — المرحلة التنفيذية الثانية:** مفتوح للتنفيذ المتواصل بالتتابع **`B → D → E → H → I → J`**.
 
 ### 6.2 العوائق والمخاطر المفتوحة
-1. **عدم توفر `.git` في حاوية AI Studio:** تعذّر التحقق المحلي من العلاقة بين `0ea0f939eabfe2c9cb8e2b7db5974f7a895dbe04` و`b8a594ea514ff44cadb5342986c68b1eac6e22ed` (`NOT VERIFIED` محلياً — يتحقق منه المالك على GitHub).
-2. **التحقق السحابي لتصحيح HTTP 429 في CI:** سكربت إعادة المحاولة وتخزين `~/.m2/repository/org/robolectric` مُدقَّق نحوياً محلياً فقط، ويتطلب تشغيلاً فعلياً على GitHub Actions (`NOT VERIFIED` على CI حتى المزامنة).
-3. **جهاز Android فعلي (`DEVICE VERIFIED`):** غير متحقق بعد.
-4. **تنفيذ المرحلة الثانية (`B → D → E → H → I → J`):** مؤجّل بانتظار اجتياز بوابة Wave 1 (يبدأ بـ `B` لتنفيذ كتالوج `187` صلاحية المعتمد، يليه `D` ثم `E` ثم `H` ثم `I` ثم `J`).
+1. **غياب `.git` في حاوية AI Studio:** لا يتوفر `git status/diff` محلياً (يُعتمد `diff -u` و`SHA-256` للتدقيق المحلي، وتتم المزامنة عبر المالك فقط).
+2. **`DEVICE VERIFIED = NOT VERIFIED`:** لم يُختبر التطبيق على جهاز Android فيزيائي.
+3. **`LIVE CLOUD SQL = NOT VERIFIED` (`CON-06`):** اختبارات PostgreSQL 16/17 جرت في حاويات CI مؤقتة فقط ولا تمثل Cloud SQL إنتاجية.
+4. **مسار إعادة المحاولة `HTTP 429` في CI:** محفوظ في Workflow ولكنه غير مُختبر عملياً في `Run 49174797018` لنجاح التشغيل من المحاولة الأولى.
+5. **بنود مفتوحة غير محسومة:** `TD-06` (`OPEN / UNDECIDED`)، `CONF-03 / AUD-09` (`OPEN`)، `CONF-07` (`OPEN`)، `CONF-08` (`OPEN`)، و`CON-06` (`BLOCKED / DEFERRED`).
+
+---
+
+## 7. PHASE 2 AUTO-CHECKPOINTS (سجل نقاط الحفظ الآلية للمرحلة الثانية)
+
+### 7.1 Checkpoint — Part 1 Governance Reconciliation (`LOCAL VERIFIED`)
+- **الحالة:** مكتمل (`8/8` وثائق نشطة متصالحة، `0` تعديل على `OWNER_CONFLICT_DECISION_TABLE.md` أو الكود أو الاختبارات أو `Room v8 8.json`).
+- **بصمة `Room v8 8.json` قبل/بعد Part 1:** `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (مطابقة `100%`).
+- **بصمة الكود/الاختبارات/القواعد/CI قبل/بعد Part 1:** `c7bdb6043ed660780976345c47dc9884c3c1b6ea602faf8562a283231f5b8355` (مطابقة `100%` — إثبات `0` تغييرات كود أثناء Part 1).
+
+### 7.2 Checkpoint — Phase 2-B: Canonical `187`-Permission RBAC (`BUILD VERIFIED` / `TEST VERIFIED`)
+- **النطاق المنفّذ (`OD-2026-12-13-05`):**
+  - إزالة `.slice(0, 173)` من `backend-core/src/security/permissions.ts` واعتماد الكتالوج المعياري الكامل **`187`** صلاحية (`184` أساسية عبر `46` مورداً + `3` للوسائط والهوية `profile.avatar.write`, `entity.logo.write`, `media_asset.read`).
+  - توثيق مصفوفة المصدر/الوحدة/الأدوار عبر `PERMISSION_CATALOG_METADATA` (`187` مدخلاً) دون توسيع تلقائي لصلاحيات الأدوار على المفاتيح الـ `11` المستعادة (`device.*` حصراً لـ `owner/admin`، `export.backup.restore` حصراً لـ `owner`، `attachment.delete` حصراً لـ `owner/admin`).
+  - التحقق من اجتياز مسارات `/api/v1/entities/:aeId/ai/*` لفحص الصلاحيات للأدوار المخوّلة مع بقائها Fail-Closed (`503 DEPENDENCY_UNAVAILABLE` وفق `CON-06/CON-07`)، ورفض الأدوار غير المخوّلة (`403 FORBIDDEN`) وعزل المستأجرين (`404 NOT_FOUND_OR_FORBIDDEN`).
+- **الأوامر والنتائج الفعلية:**
+  - `npm --prefix backend-core run typecheck && build && sql:audit && test && test:pg`: **PASS** (`40/40` اختبارات Backend عبر `11` حزمة + `7/7` اختبارات PostgreSQL PGlite حية، `0` فشل، `0` تخطي).
+- **نقطة الاستئناف التالية:** `Phase 2-D` (توسيع `backend-core` لوحدات `V1.0` الـ `33` + `debit_note` + تسوية Subledger-to-GL).
+
+
+
+### Phase 2-D Checkpoint — Backend Core V1.0 (33 Modules + Pure Financial `debit_note` + Fail-Closed Subledger-to-GL Reconciliation) (`2026-12-13`, Local Verification)
+- **Status:** `BUILD VERIFIED` / `TEST VERIFIED` (local `backend-core` + embedded PGlite; `LIVE CLOUD SQL = NOT VERIFIED`; `CON-06` honored — zero cloud provisioning).
+- **Implemented:**
+  - `backend-core/src/db/migrations/0008_v1_0_modules_debit_note_and_reconciliation.sql`: Forward-only SQL migration adding `26` V1.0 tenant tables (`journal_drafts`, `journal_draft_lines`, `posting_maps`, `tax_rates` with `ZATCA` opt-in `CHECK (NOT is_zatca_applicable OR country_code = 'SA')`, `fx_revaluation_runs`, `supplier_invoices`, `supplier_invoice_lines`, `sales_returns`, `purchase_returns`, pure financial `debit_notes` with ZERO `item_id` column, `goods_receipts`, `inventory_fifo_layers`, `warehouse_stock`, `stock_transfers`, `stock_counts`, `stock_count_lines`, `cash_accounts`, `bank_accounts`, `payments`, `voucher_lines`, `bank_reconciliations`, `fixed_assets`, `depreciation_runs`, `expenses`, `backup_jobs`, `workspace_invitations`) — ALL with `ENABLE + FORCE ROW LEVEL SECURITY`, `REVOKE TRUNCATE`, `BIGINT`/`NUMERIC(18,6)` ONLY (`0` floats) — plus 4 fail-closed `security_invoker = true` views (`v_reconciliation_ar`, `v_reconciliation_ap`, `v_reconciliation_inventory`, `v_reconciliation_cash`).
+  - `backend-core/src/contracts/v1-module-schemas.ts`, `backend-core/src/db/schema.ts`, `backend-core/src/db/persistence-port.ts`, `backend-core/src/db/pg-repository.ts`, `backend-core/src/http/app.ts`, `backend-core/src/contracts/openapi-generator.ts`, `backend-core/openapi/mizan-v2.openapi.json`.
+  - `backend-core/test/v1-debit-note-and-reconciliation.test.ts` & updated `backend-core/test-pg/postgres-live-rls-and-adversarial.test.ts`.
+- **Verification Output (Actual Local Run):**
+  - `npm --prefix backend-core run openapi:generate && typecheck && build && sql:audit`: **EXIT 0** (`8` migrations verified, `0` floats, `50` `ENABLE + FORCE RLS` tenant tables).
+  - `npm --prefix backend-core test`: **`43/43 PASS`** (`12` suites, `0` fail).
+  - `npm --prefix backend-core run test:pg`: **`8/8 PASS`** (embedded PGlite PostgreSQL; proves pure financial `debit_notes`, `item_id` rejection `422`, `TD-06` draft block `409`, idempotent replay `200`, `409` hash conflict, `FORCE RLS` tenant isolation, fail-closed unmapped reconciliation `UNRECONCILED_FAIL_CLOSED` + `409 ?strict=true`, exact AP reconciled variance `0`, AR mismatch variance `23000`, `/reports/trial-balance`, `/audit-events`, `/rbac/catalog` `187`, `/modules/v1-manifest` `33`).
+
+
+### Phase 2-E Checkpoint — Android Unified REST Client & Practical Tails (`Room v8` Frozen) (`2026-12-13`, Local Verification)
+- **Status:** `BUILD VERIFIED` / `TEST VERIFIED` (local Gradle JDK 21 + Robolectric; `DEVICE VERIFIED = NOT VERIFIED`; `Room v8` frozen).
+- **Implemented:**
+  - `app/src/main/java/com/example/data/cloud/MizanBackendRestClient.kt`: Unified REST client targeting `/api/v1` with Firebase Auth ID Token Bearer header, strict `STANDALONE_LOCAL` (`LOCAL_COMMITTED`) isolation (`CON-11`), `TD-06` offline draft auto-post block (`409`), pure financial `debit_note` payload (no `item_id`), `Idempotency-Key` + SHA-256 `X-Request-Hash`, fail-closed unconfigured URL guard (`CON-06`), and fail-closed reconciliation parsing.
+  - `app/src/main/java/com/example/data/repository/MediaIdentityRepository.kt`: Added confined, magic-byte-verified, OOM-safe `loadCompanyLogoBitmap(...)`.
+  - `app/src/main/java/com/example/domain/export/DocumentExporter.kt`, `app/src/main/java/com/example/domain/printing/ArabicBitmapRasterizer.kt`, `app/src/main/java/com/example/data/repository/ThermalPrinterRepository.kt`: Wired entity logo rendering into A4 Invoices, 80mm Receipts, Rental Contracts, and monochrome ESC/POS thermal tickets with guaranteed bitmap recycling.
+  - `app/src/main/java/com/example/domain/security/PortableBackupManager.kt`: Included `filesDir/mizan_media/` (logos & avatars) inside encrypted `.mizanbak` archives under `__mizan_media__/` with SHA-256 verification and canonical path confinement on restore.
+  - `app/src/main/java/com/example/data/repository/RentalLeaseRepository.kt`: Added optional `OperationRequestHashGuard`-validated `idempotencyKey` on `collectRentalInstallment` and `settleDepositAndCloseContract`.
+  - `app/src/test/java/com/example/Phase2EAndroidRestAndTailsTest.kt`.
+- **Verification Output (Actual Local Run):**
+  - `./gradlew :app:assembleDebug :app:testDebugUnitTest --console=plain`: **BUILD SUCCESSFUL** (`17` JUnit XML files, **`110/110 PASS`**, `0` failures, `0` errors, `0` skipped).
+  - `sha256sum app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**100% UNCHANGED**).
+  - Ephemeral `app/src/debug/google-services.json` deleted immediately after verification (`app/src/debug/` contains only `mizan-ci-firebase-debug.template.json`).
+
+### Phase 2-H Checkpoint — Standalone Online-Only Web ERP PWA (`web-app/`) & CI Job (`2026-12-13`, Local Verification)
+- **Status:** `BUILD VERIFIED` / `TEST VERIFIED` (local `tsc`, Node `9/9` invariant + React SSR render tests, Vite production PWA build); **Live Headless Browser Rendering:** `NOT VERIFIED` (no `playwright-cli` or Chromium binary installed in container).
+- **Implemented:**
+  - Standalone `/web-app/` (`React 19 + TypeScript 5.8 + Vite 6 + Tailwind CSS v4 + vite-plugin-pwa`):
+    - Strict **Online-Only** architecture (`ADR-023`): Workbox `NetworkOnly` for `/api/*`, zero local browser ledger, zero `IndexedDB` or `localStorage` financial storage (enforced by automated static audit test), strict offline financial lock banner (`useOnlineStatus`), and `EntityScopedVolatileCache` that immediately wipes all cached financial snapshots on entity switch or sign-out.
+    - Pure BigInt monetary parser/formatter (`src/domain/monetary.ts`), double-entry Journal composer (`src/components/JournalLedgerView.tsx`), Pure Financial Debit Note composer with zero `item_id` (`src/components/DebitNoteView.tsx`), Fail-Closed Subledger-to-GL Reconciliation view (`src/components/ReconciliationView.tsx`), 187-permission RBAC & Audit Log view (`src/components/GovernanceRbacView.tsx`), Idempotency-Key recovery lookup (`src/components/OperationalModuleView.tsx`), OWASP formula-injection-safe CSV export (`src/domain/csvSanitizer.ts`), native Arabic `RTL` + instant `LTR`, Light/Dark toggle, and deterministic PWA PNG/SVG icon generator (`scripts/generate-pwa-icons.mjs`).
+  - Added `web-app-pwa` CI job to `.github/workflows/mizan-ci-postgres-and-android.yml` without modifying the 4 Wave 1 jobs.
+- **Verification Output (Actual Local Run):**
+  - `npm --prefix web-app run typecheck && test && build`: **EXIT 0** (`9/9 PASS` including React `renderToStaticMarkup` runtime verification; generated `dist/manifest.webmanifest`, `dist/sw.js`, `dist/workbox-*.js`, `pwa-192x192.png`, `pwa-512x512.png`, `pwa-maskable-512x512.png`, `apple-touch-icon.png`, `favicon.svg`).
+
+### Phase 2-I & 2-J Checkpoint — Enterprise Wave V1.1 → V1.2 → V2.0 (27 Remaining Modules → Full 60-Module Catalog M01..M60) (`2026-12-14`, Local Verification)
+- **Status:** `BUILD VERIFIED` / `TEST VERIFIED` (local `backend-core` + embedded PGlite PostgreSQL; `LIVE CLOUD SQL = NOT VERIFIED`; `CON-06` honored — zero cloud provisioning; `CON-14 SQLCipher` deferred; `TD-06 = OPEN / UNDECIDED`).
+- **Implemented:**
+  - `backend-core/src/db/migrations/0009_v1_1_to_v2_0_enterprise_modules.sql`: Forward-only SQL migration adding `32` enterprise tenant tables covering **V1.1** (`pos_sessions`, `pos_orders`, `quotations`, `sales_orders`, `purchase_orders`, `recurring_templates`, `installment_schedules`, `item_barcodes`, `price_tiers`, `approval_workflows`, `approval_steps`, `document_attachments`), **V1.2** (`cost_centers`, `budget_lines`, `employees`, `payroll_runs`, `payroll_lines`, `rental_assets`, `rental_contracts`, `rental_installments`, `entity_quotas` per `CON-12`), and **V2.0** (`projects`, `time_entries`, `work_orders`, `bom_headers`, `bom_lines`, `production_orders`, `booking_resources`, `bookings`, `crm_leads`, `crm_opportunities`, `custom_report_definitions`) — ALL with `ENABLE + FORCE ROW LEVEL SECURITY` (`public.fn_current_ae_id()`), `REVOKE TRUNCATE`, and `BIGINT`/`NUMERIC(18,6)` ONLY (`0` floats).
+  - `backend-core/src/contracts/v2-enterprise-schemas.ts`: Authoritative `V1_1_TO_V2_0_TWENTY_SEVEN_MODULES` + `FULL_60_MODULE_CATALOG` (`33 V1.0 + 8 V1.1 + 9 V1.2 + 10 V2.0 = 60` unique modules `M01..M60`) and strict BigInt Zod schemas.
+  - `backend-core/src/db/schema.ts`, `backend-core/src/http/app.ts` (`GET /api/v1/entities/:aeId/modules/catalog`), `backend-core/src/contracts/openapi-generator.ts`, `backend-core/openapi/mizan-v2.openapi.json`.
+  - `backend-core/test/v2-enterprise-60-modules.test.ts`, updated `backend-core/test/sql-and-drizzle-static-audit.test.ts` (`9` migrations), and updated `backend-core/test-pg/postgres-live-rls-and-adversarial.test.ts` (`82` `ENABLE + FORCE RLS` tenant tables verified live).
+- **Verification Output (Actual Local Run):**
+  - `npm --prefix backend-core run openapi:generate && typecheck && build && sql:audit && test && test:pg`: **EXIT 0** (`9` migrations verified, `0` floats, **`46/46 PASS`** unit/contract tests across `13` suites, **`9/9 PASS`** live PostgreSQL RLS & adversarial tests confirming all `82` tenant tables enforce `ENABLE + FORCE RLS` and cross-tenant isolation).
+
+

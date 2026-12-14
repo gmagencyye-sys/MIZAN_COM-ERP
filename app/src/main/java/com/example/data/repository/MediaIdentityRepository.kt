@@ -177,6 +177,49 @@ object MediaIdentityRepository {
         return loadMeta(context, "logo_${sanitizeScopeId(companyId)}")
     }
 
+    fun mediaRootDirectory(context: Context): File = File(context.filesDir, MEDIA_ROOT_DIR)
+
+    /**
+     * Safely decodes the company's local logo into an Android [android.graphics.Bitmap]
+     * with canonical path confinement, magic-byte verification, and bounded dimensions
+     * for A4 PDF documents and 58/80mm thermal receipts (OD-2026-12-13-04).
+     */
+    fun loadCompanyLogoBitmap(
+        context: Context,
+        companyId: String,
+        maxWidthPx: Int = 240,
+        maxHeightPx: Int = 120
+    ): android.graphics.Bitmap? {
+        val meta = getCompanyLogo(context, companyId) ?: return null
+        val file = File(meta.absolutePath)
+        val rootCanonical = mediaRootDirectory(context).canonicalPath + File.separator
+        if (!file.exists() || !file.isFile || !file.canonicalPath.startsWith(rootCanonical)) {
+            return null
+        }
+        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
+        if (bytes.size.toLong() > MAX_MEDIA_BYTES || detectImageMimeFromMagicBytes(bytes) == null) {
+            return null
+        }
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            return null
+        }
+        var sampleSize = 1
+        while ((bounds.outWidth / sampleSize) > maxWidthPx.coerceAtLeast(32) * 2 ||
+            (bounds.outHeight / sampleSize) > maxHeightPx.coerceAtLeast(32) * 2
+        ) {
+            sampleSize *= 2
+        }
+        val decodeOpts = android.graphics.BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+        }
+        return runCatching {
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
+        }.getOrNull()
+    }
+
     fun removeUserAvatar(context: Context, actor: LocalUserEntity?, targetUserId: String) {
         RbacEngine.requirePermission(actor, MizanPermission.PROFILE_AVATAR_MANAGE)
         if (actor!!.id != targetUserId) {

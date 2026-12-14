@@ -155,13 +155,13 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
     harness = await createTestDbHarness();
     console.log(`[Batch4 PG Suite] mode=${harness.mode} | ${harness.pgVersion}`);
 
-    // Apply all 7 forward-only migrations and verify idempotent re-run
+    // Apply all 9 forward-only migrations and verify idempotent re-run
     const firstRun = await runForwardOnlyMigrations(harness.adminExec);
-    assert.equal(firstRun.length, 7);
+    assert.equal(firstRun.length, 9);
     assert.ok(firstRun.every((m) => m.newlyApplied === true));
 
     const secondRun = await runForwardOnlyMigrations(harness.adminExec);
-    assert.equal(secondRun.length, 7);
+    assert.equal(secondRun.length, 9);
     assert.ok(secondRun.every((m) => m.newlyApplied === false));
 
     // Seed Principals, Workspaces, Accounting Entities A & B, Legal Entity, Site, Periods, CoA, Party, Warehouse, Item
@@ -325,7 +325,7 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
          AND c.relrowsecurity = true
          AND c.relforcerowsecurity = true`
     );
-    assert.equal(rlsRes.rows[0]?.forced_count, 24);
+    assert.equal(rlsRes.rows[0]?.forced_count, 82);
   });
 
   it("Scenario 1 & 2 & 3: posts balanced journal via HTTP->PostgreSQL, replays Idempotency-Key, blocks 409 hash conflict, rejects unbalanced COMMIT, and proves live FORCE RLS + security_invoker view isolation", async () => {
@@ -857,4 +857,387 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
     );
     assert.equal(rlsCheck.rows[0]?.c, 0);
   });
+
+  it("Phase D (V1.0): enforces pure financial debit_notes (no item_id), live FORCE RLS, and fail-closed Subledger-to-GL reconciliation", async () => {
+    // Seed AP liability account, supplier discount offset account, and supplier party link for Tenant A
+    const apAccA = randomUUID();
+    const offsetAccA = randomUUID();
+    const supplierWsA = randomUUID();
+    const supplierLinkA = randomUUID();
+
+    await harness.adminExec.query(
+      `INSERT INTO public.ledger_accounts (id, accounting_entity_id, code, name, account_class, normal_side, currency_code, is_postable)
+       VALUES
+         ($1, $3, '2100', 'Accounts Payable Control', 'liability', 'credit', 'USD', true),
+         ($2, $3, '5200', 'Supplier Rebates & Allowances', 'expense', 'credit', 'USD', true)`,
+      [apAccA, offsetAccA, aeA]
+    );
+    await harness.adminExec.query(
+      `INSERT INTO public.workspace_party_identities (id, workspace_id, display_name)
+       VALUES ($1, $2, 'Supplier Global Parts')`,
+      [supplierWsA, wsA]
+    );
+    await harness.adminExec.query(
+      `INSERT INTO public.accounting_entity_party_links (
+         id, accounting_entity_id, workspace_party_id, party_kind, code, currency_code, control_account_id
+       ) VALUES ($1, $2, $3, 'supplier', 'SUP-001', 'USD', $4)`,
+      [supplierLinkA, aeA, supplierWsA, apAccA]
+    );
+
+    // 1. Fail-closed reconciliation BEFORE posting_maps exist -> MUST return UNRECONCILED_FAIL_CLOSED (and 409 in strict mode)
+    const reconUnmapped = await app.request(`/api/v1/entities/${aeA}/reconciliation/subledger-to-gl`, {
+      method: "GET",
+      headers: { Authorization: tokenOwnerA },
+    });
+    assert.equal(reconUnmapped.status, 200);
+    const reconUnmappedJson = (await reconUnmapped.json()) as {
+      data: { overall_status: string; rows: Array<{ subledger_code: string; control_account_mapped: boolean; reconciled: boolean }> };
+    };
+    assert.equal(reconUnmappedJson.data.overall_status, "UNRECONCILED_FAIL_CLOSED");
+    assert.equal(reconUnmappedJson.data.rows.length, 4);
+    assert.ok(reconUnmappedJson.data.rows.every((r) => !r.control_account_mapped && !r.reconciled));
+
+    const reconStrictFail = await app.request(`/api/v1/entities/${aeA}/reconciliation/subledger-to-gl?strict=true`, {
+      method: "GET",
+      headers: { Authorization: tokenOwnerA },
+    });
+    assert.equal(reconStrictFail.status, 409);
+
+    // 2. debit_notes MUST reject item_id (pure financial AP adjustment, never stock return) -> 422 VALIDATION_FAILED
+    const badItemDn = await app.request(`/api/v1/entities/${aeA}/debit-notes`, {
+      method: "POST",
+      headers: {
+        Authorization: tokenOwnerA,
+        "Idempotency-Key": "pg-dn-reject-item-01",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        command_id: randomUUID(),
+        execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL",
+        schema_version: 1,
+        payload: {
+          party_link_id: supplierLinkA,
+          fiscal_period_id: openPeriodA,
+          site_id: siteA,
+          issue_date: "2026-02-18",
+          currency_code: "USD",
+          exchange_rate: "1.000000",
+          amount_minor: "5000",
+          ap_account_id: apAccA,
+          offset_account_id: offsetAccA,
+          reason: "Invalid attempt to pass stock item_id",
+          item_id: itemA,
+        },
+      }),
+    });
+    assert.equal(badItemDn.status, 422);
+
+    // 3. debit_notes blocks TD-06 CLOUD_LINKED_LOCAL_DRAFT -> 409
+    const draftDn = await app.request(`/api/v1/entities/${aeA}/debit-notes`, {
+      method: "POST",
+      headers: {
+        Authorization: tokenOwnerA,
+        "Idempotency-Key": "pg-dn-draft-block-01",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        command_id: randomUUID(),
+        execution_mode: "CLOUD_LINKED_LOCAL_DRAFT",
+        schema_version: 1,
+        payload: {
+          party_link_id: supplierLinkA,
+          fiscal_period_id: openPeriodA,
+          site_id: siteA,
+          issue_date: "2026-02-18",
+          currency_code: "USD",
+          exchange_rate: "1.000000",
+          amount_minor: "5000",
+          ap_account_id: apAccA,
+          offset_account_id: offsetAccA,
+          reason: "Offline draft must not auto-post",
+        },
+      }),
+    });
+    assert.equal(draftDn.status, 409);
+
+    // 4. Configure posting_maps for AP, AR, Inventory, Cash and seed balanced supplier invoice (12000) + matching AP GL entry
+    await withTenantAppTransaction(harness.runner, aeA, async (tx) => {
+      await tx.query(
+        `INSERT INTO public.posting_maps (accounting_entity_id, mapping_key, account_id, is_active, updated_by_user_id)
+         VALUES
+           ($1, 'ar_control', $2, true, $6),
+           ($1, 'ap_control', $3, true, $6),
+           ($1, 'inventory_control', $4, true, $6),
+           ($1, 'cash_control', $5, true, $6)`,
+        [aeA, arAccA, apAccA, invAccA, cashAccA, principalA]
+      );
+      const siJeId = randomUUID();
+      await tx.query(
+        `INSERT INTO public.journal_entries (
+           id, accounting_entity_id, site_id, document_number, entry_number, fiscal_period_id,
+           entry_date, description, idempotency_key, request_hash,
+           entity_name_snapshot, created_by_user_id, created_by_name, created_by_role,
+           updated_by_user_id, updated_by_name
+         ) VALUES ($1,$2,$3,'JE-HQ-900001',900001,$4,'2026-02-17','Supplier Bill','idem-si-gl-01',
+                   repeat('b',64),'Alpha Trading AE',$5,'Amina Owner','owner',$5,'Amina Owner')`,
+        [siJeId, aeA, siteA, openPeriodA, principalA]
+      );
+      await tx.query(
+        `INSERT INTO public.postings (accounting_entity_id, journal_entry_id, line_no, account_id, currency_code, amount_minor, exchange_rate, base_amount_minor)
+         VALUES
+           ($1, $2, 1, $3, 'USD', 12000, 1.000000, 12000),
+           ($1, $2, 2, $4, 'USD', -12000, 1.000000, -12000)`,
+        [aeA, siJeId, offsetAccA, apAccA]
+      );
+      await tx.query(
+        `INSERT INTO public.supplier_invoices (
+           accounting_entity_id, site_id, document_number, party_link_id, fiscal_period_id,
+           issue_date, due_date, currency_code, exchange_rate, subtotal_minor, tax_total_minor, grand_total_minor,
+           status, journal_entry_id, idempotency_key, request_hash,
+           entity_name_snapshot, created_by_user_id, created_by_name, created_by_role,
+           updated_by_user_id, updated_by_name
+         ) VALUES ($1,$2,'PINV-HQ-000001',$3,$4,'2026-02-17','2026-03-17','USD',1.000000,12000,0,12000,
+                   'posted',$5,'idem-pinv-01',repeat('c',64),
+                   'Alpha Trading AE',$6,'Amina Owner','owner',$6,'Amina Owner')`,
+        [aeA, siteA, supplierLinkA, openPeriodA, siJeId, principalA]
+      );
+    });
+
+    // 5. Post pure financial debit_note (5000 minor USD) -> 201 CLOUD_POSTED, replays 200, blocks 409 conflict
+    const dnBody = {
+      command_id: randomUUID(),
+      execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL",
+      schema_version: 1,
+      payload: {
+        party_link_id: supplierLinkA,
+        fiscal_period_id: openPeriodA,
+        site_id: siteA,
+        issue_date: "2026-02-18",
+        currency_code: "USD",
+        exchange_rate: "1.000000",
+        amount_minor: "5000",
+        ap_account_id: apAccA,
+        offset_account_id: offsetAccA,
+        reason: "Volume rebate price adjustment on Supplier Bill",
+      },
+    };
+    const dnRes1 = await app.request(`/api/v1/entities/${aeA}/debit-notes`, {
+      method: "POST",
+      headers: {
+        Authorization: tokenOwnerA,
+        "Idempotency-Key": "pg-dn-valid-001",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(dnBody),
+    });
+    assert.equal(dnRes1.status, 201);
+    const dnJson1 = (await dnRes1.json()) as {
+      resource_id: string;
+      operation_state: string;
+      data: { document_number: string; amount_minor: string; replayed: boolean };
+    };
+    assert.equal(dnJson1.operation_state, "CLOUD_POSTED");
+    assert.match(dnJson1.data.document_number, /^DN-HQ-\d{6}$/);
+    assert.equal(dnJson1.data.amount_minor, "5000");
+    assert.equal(dnJson1.data.replayed, false);
+
+    // Idempotent replay -> 200
+    const dnReplay = await app.request(`/api/v1/entities/${aeA}/debit-notes`, {
+      method: "POST",
+      headers: {
+        Authorization: tokenOwnerA,
+        "Idempotency-Key": "pg-dn-valid-001",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(dnBody),
+    });
+    assert.equal(dnReplay.status, 200);
+    const dnReplayJson = (await dnReplay.json()) as { resource_id: string; data: { replayed: boolean } };
+    assert.equal(dnReplayJson.resource_id, dnJson1.resource_id);
+    assert.equal(dnReplayJson.data.replayed, true);
+
+    // Hash conflict on same Idempotency-Key -> 409
+    const dnConflict = await app.request(`/api/v1/entities/${aeA}/debit-notes`, {
+      method: "POST",
+      headers: {
+        Authorization: tokenOwnerA,
+        "Idempotency-Key": "pg-dn-valid-001",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        ...dnBody,
+        command_id: randomUUID(),
+        payload: { ...dnBody.payload, amount_minor: "6000" },
+      }),
+    });
+    assert.equal(dnConflict.status, 409);
+
+    // Cross-tenant debit_note isolation (Tenant B cannot see Tenant A's debit_notes under FORCE RLS)
+    const tenantBDnCount = await withTenantAppTransaction(harness.runner, aeB, (tx) =>
+      tx.query<{ c: number }>(`SELECT COUNT(*)::int AS c FROM public.debit_notes`)
+    );
+    assert.equal(tenantBDnCount.rows[0]?.c, 0);
+
+    // 6. Verify AP reconciliation = 12000 - 5000 = 7000 subledger AND 7000 GL -> variance = 0, reconciled = true!
+    // Meanwhile AR has a posted sales invoice (23000) with no AR GL posting -> AR fails closed with variance = 23000!
+    const reconAfter = await app.request(`/api/v1/entities/${aeA}/reconciliation/subledger-to-gl`, {
+      method: "GET",
+      headers: { Authorization: tokenOwnerA },
+    });
+    assert.equal(reconAfter.status, 200);
+    const reconAfterJson = (await reconAfter.json()) as {
+      data: {
+        overall_status: string;
+        rows: Array<{
+          subledger_code: string;
+          control_account_mapped: boolean;
+          subledger_minor: string;
+          gl_minor: string;
+          variance_minor: string;
+          reconciled: boolean;
+        }>;
+      };
+    };
+    const apRow = reconAfterJson.data.rows.find((r) => r.subledger_code === "AP")!;
+    assert.equal(apRow.control_account_mapped, true);
+    assert.equal(apRow.subledger_minor, "7000");
+    assert.equal(apRow.gl_minor, "7000");
+    assert.equal(apRow.variance_minor, "0");
+    assert.equal(apRow.reconciled, true);
+
+    const arRow = reconAfterJson.data.rows.find((r) => r.subledger_code === "AR")!;
+    assert.equal(arRow.control_account_mapped, true);
+    assert.equal(arRow.subledger_minor, "23000");
+    assert.equal(arRow.gl_minor, "0");
+    assert.equal(arRow.variance_minor, "23000");
+    assert.equal(arRow.reconciled, false);
+    assert.equal(reconAfterJson.data.overall_status, "UNRECONCILED_FAIL_CLOSED");
+
+    // 7. Verify Trial Balance, Audit Events, RBAC Catalog (187), and V1.0 Module Manifest (33)
+    const tbRes = await app.request(`/api/v1/entities/${aeA}/reports/trial-balance`, {
+      method: "GET",
+      headers: { Authorization: tokenOwnerA },
+    });
+    assert.equal(tbRes.status, 200);
+    const tbJson = (await tbRes.json()) as { data: { rows: Array<{ account_code: string }> } };
+    assert.ok(tbJson.data.rows.some((r) => r.account_code === "2100"));
+
+    const auditRes = await app.request(`/api/v1/entities/${aeA}/audit-events?limit=25`, {
+      method: "GET",
+      headers: { Authorization: tokenOwnerA },
+    });
+    assert.equal(auditRes.status, 200);
+    const auditJson = (await auditRes.json()) as { data: { events: Array<{ action: string }> } };
+    assert.ok(auditJson.data.events.some((e) => e.action === "debit_note.post"));
+
+    const rbacRes = await app.request(`/api/v1/entities/${aeA}/rbac/catalog`, {
+      method: "GET",
+      headers: { Authorization: tokenOwnerA },
+    });
+    assert.equal(rbacRes.status, 200);
+    const rbacJson = (await rbacRes.json()) as { data: { canonical_count: number } };
+    assert.equal(rbacJson.data.canonical_count, 187);
+
+    const modRes = await app.request(`/api/v1/entities/${aeA}/modules/v1-manifest`, {
+      method: "GET",
+      headers: { Authorization: tokenOwnerA },
+    });
+    assert.equal(modRes.status, 200);
+    const modJson = (await modRes.json()) as { data: { module_count: number } };
+    assert.equal(modJson.data.module_count, 33);
+  });
+
+  it("Phase 2-I & 2-J (V1.1 -> V2.0): enforces ENABLE+FORCE RLS & cross-tenant isolation across all 32 enterprise tables and serves full 60-module catalog", async () => {
+    // 1. Verify ALL 32 enterprise tables from Migration 0009 have ENABLE + FORCE RLS enabled in pg_class
+    const enterpriseTables = [
+      "pos_sessions", "pos_orders", "quotations", "sales_orders", "purchase_orders",
+      "recurring_templates", "installment_schedules", "item_barcodes", "price_tiers",
+      "approval_workflows", "approval_steps", "document_attachments", "cost_centers",
+      "budget_lines", "employees", "payroll_runs", "payroll_lines", "rental_assets",
+      "rental_contracts", "rental_installments", "entity_quotas", "projects",
+      "time_entries", "work_orders", "bom_headers", "bom_lines", "production_orders",
+      "booking_resources", "bookings", "crm_leads", "crm_opportunities",
+      "custom_report_definitions",
+    ];
+
+    const rlsRes = await harness.adminExec.query<{
+      relname: string;
+      relrowsecurity: boolean;
+      relforcerowsecurity: boolean;
+    }>(
+      `SELECT relname, relrowsecurity, relforcerowsecurity
+       FROM pg_class c
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND relname = ANY($1::text[])`,
+      [enterpriseTables]
+    );
+    assert.equal(rlsRes.rows.length, 32);
+    for (const row of rlsRes.rows) {
+      assert.equal(row.relrowsecurity, true, `RLS not enabled on ${row.relname}`);
+      assert.equal(row.relforcerowsecurity, true, `FORCE RLS not enabled on ${row.relname}`);
+    }
+
+    // 2. Insert Tenant A CON-12 entity_quotas & V2.0 project & crm_lead as mizan_app under Tenant A context
+    await withTenantAppTransaction(harness.runner, aeA, async (tx) => {
+      await tx.query(
+        `INSERT INTO public.entity_quotas (
+           accounting_entity_id, plan_code, max_users, max_sites, max_monthly_journal_entries,
+           max_storage_bytes, billing_cycle_start, billing_cycle_end
+         ) VALUES ($1, 'ENTERPRISE_GLOBAL', 50, 10, 100000, 10737418240, '2026-01-01', '2026-12-31')`,
+        [aeA]
+      );
+      await tx.query(
+        `INSERT INTO public.projects (accounting_entity_id, project_code, name, currency_code, budget_minor)
+         VALUES ($1, 'PRJ-001', 'ERP Cloud Rollout', 'USD', 5000000)`,
+        [aeA]
+      );
+      await tx.query(
+        `INSERT INTO public.crm_leads (accounting_entity_id, lead_code, contact_name, owner_user_id)
+         VALUES ($1, 'LEAD-001', 'Nadia Enterprise', $2)`,
+        [aeA, principalA]
+      );
+    });
+
+    // 3. Cross-tenant isolation: Tenant B sees 0 rows in entity_quotas, projects, and crm_leads under FORCE RLS
+    const tenantBCheck = await withTenantAppTransaction(harness.runner, aeB, async (tx) => {
+      const q = await tx.query<{ c: number }>(`SELECT COUNT(*)::int AS c FROM public.entity_quotas`);
+      const p = await tx.query<{ c: number }>(`SELECT COUNT(*)::int AS c FROM public.projects`);
+      const l = await tx.query<{ c: number }>(`SELECT COUNT(*)::int AS c FROM public.crm_leads`);
+      return { quotas: q.rows[0]?.c, projects: p.rows[0]?.c, leads: l.rows[0]?.c };
+    });
+    assert.deepEqual(tenantBCheck, { quotas: 0, projects: 0, leads: 0 });
+
+    // 4. REVOKE TRUNCATE enforced on mizan_app for Migration 0009 enterprise tables
+    await assert.rejects(
+      () =>
+        withTenantAppTransaction(harness.runner, aeA, (tx) =>
+          tx.query(`TRUNCATE TABLE public.entity_quotas`)
+        ),
+      /permission denied/i
+    );
+
+    // 5. Full 60-module catalog endpoint serves 33 V1.0 + 8 V1.1 + 9 V1.2 + 10 V2.0 = 60
+    const catRes = await app.request(`/api/v1/entities/${aeA}/modules/catalog`, {
+      method: "GET",
+      headers: { Authorization: tokenOwnerA },
+    });
+    assert.equal(catRes.status, 200);
+    const catJson = (await catRes.json()) as {
+      data: {
+        total_catalog_count: number;
+        module_count: number;
+        wave_breakdown: Record<string, number>;
+      };
+    };
+    assert.equal(catJson.data.total_catalog_count, 60);
+    assert.equal(catJson.data.module_count, 60);
+    assert.deepEqual(catJson.data.wave_breakdown, {
+      "V1.0": 33,
+      "V1.1": 8,
+      "V1.2": 9,
+      "V2.0": 10,
+    });
+  });
 });
+
+

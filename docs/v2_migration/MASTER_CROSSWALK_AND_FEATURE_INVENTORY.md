@@ -15,12 +15,12 @@
 |---|---:|---|---|
 | كيانات Android `Room v8` (`@Entity`) | **`63`** جدولاً (`version=8`, `identityHash=a1d6dc6388c58bf16c170de1c4e3c6c3`) | `app/schemas/com.example.data.local.MizanDatabase/8.json` | `STATIC FILE INSPECTED` (`UNCHANGED`) |
 | مشغلات SQLite في Android | **`15`** مشغلاً فريداً (`CREATE TRIGGER`) *(تصحيح لرقم `13` في تقارير سابقة)* | `app/src/main/java/com/example/data/local/MizanDatabase.kt` | `CODE PRESENT / STATIC SOURCE INSPECTION` |
-| تقارير `JUnit XML` لـ Android | **`16`** ملف XML بإجمالي **`106`** اختباراً (`0` فشل/`0` خطأ/`0` تخطي، طابع `2026-12-13T18:10..18:11Z`) | `app/build/test-results/testDebugUnitTest/TEST-*.xml` | `PRIOR LOCAL ARTIFACT ON DISK (NOT RE-RUN IN THIS ROUND)`؛ `GITHUB CI / DEVICE = NOT VERIFIED` |
-| ترحيلات SQL النشطة في `backend-core` | **`7`** ملفات (`0001..0007`) ← **`32`** جدولاً منها **`24`** بـ `ENABLE + FORCE RLS` و**`0`** `FLOAT/REAL/DOUBLE` | `backend-core/src/db/migrations/0001..0007*.sql` | `CODE PRESENT / STATIC SQL FILE` (**`LIVE DB = NOT VERIFIED`**) |
-| مسارات عقد `OpenAPI 3.1.0` في `backend-core` | **`15`** مساراً / **`15`** عملية | `backend-core/openapi/mizan-v2.openapi.json` | `STATIC FILE INSPECTED` |
-| مصفوفة الصلاحيات في `backend-core` | **`184`** معرّفة ← **`173`** مصدّرة (`slice(0, 173)`) + **`3`** وسائط = **`176`** معترف بها (**`11` مسقطة!**) | `backend-core/src/security/permissions.ts` | **`CODE PRESENT / STATIC AUDIT DEFECT FOUND`** (`CONF-06 OPEN`) |
-| اختبارات `backend-core` على القرص | **`6`** ملفات `test/` (`27` اختبار `test()`) + **`1`** ملف `test-pg/` (`7` اختبارات `test()`) = **`34`** تعريف اختبار عبر **`7`** ملفات | `backend-core/test/*.test.ts` + `backend-core/test-pg/*.test.ts` | `CODE PRESENT (NOT EXECUTED IN THIS ROUND)`؛ نتائج `BATCH5` مصنفة `EXECUTOR REPORT` |
-| المتجهات المحاسبية الذهبية | **`22`** متجهاً محاسبياً (`targetArchitecture = ADR-023`) | `docs/v2_migration/GOLDEN_ACCOUNTING_VECTORS_22.json` | `STATIC FILE INSPECTED` (`UNCHANGED`) |
+| تقارير واختبارات Android (`JUnit XML` + `Robolectric`) | **`16`** ملف XML بإجمالي **`107/107`** (`32/32` Robolectric، `0` إخفاق/خطأ/تخطي) | `app/src/test/` + Artifact `16701558760` (`Run 49174797018` على `gmagencyye-sys/MIZAN_COM-ERP`) | `INDEPENDENT GITHUB CI VERIFIED EVIDENCE` (`BUILD/TEST VERIFIED` في CI؛ **`DEVICE = NOT VERIFIED`**) |
+| ترحيلات SQL النشطة في `backend-core` | **`7`** ملفات (`0001..0007`) ← **`32`** جدولاً منها **`24`** بـ `ENABLE + FORCE RLS` و**`0`** `FLOAT/REAL/DOUBLE` *(قبل `Phase 2-D`)* | `backend-core/src/db/migrations/0001..0007*.sql` | `INDEPENDENT GITHUB CI VERIFIED EVIDENCE` (حاويات CI PG16/PG17 المؤقتة فقط في Run `49174797018`؛ **`LIVE CLOUD SQL = NOT VERIFIED`**) |
+| مسارات عقد `OpenAPI 3.1.0` في `backend-core` | **`15`** مساراً / **`15`** عملية *(قبل `Phase 2-D`)* | `backend-core/openapi/mizan-v2.openapi.json` | `STATIC FILE INSPECTED` / `INDEPENDENT GITHUB CI VERIFIED EVIDENCE` |
+| مصفوفة الصلاحيات في `backend-core` | **قبل `Phase 2-B`:** **`184`** معرّفة ← **`173`** بعد `.slice(0, 173)` (**`11` مسقطة**) + **`3`** وسائط = **`176`** معترف بها. **المعتمد (`OD-2026-12-13-05`):** **`187`** (`184 + 3`) تُنفّذ في **`Phase 2-B`** *(التسمية التاريخية `Batch 6`)* | `backend-core/src/security/permissions.ts` | **`CONF-06 = OWNER DECISION RATIFIED`** (`OD-2026-12-13-05`؛ `CONF-05` `hono/node:http` = `RESOLVED BY OWNER DECISION` بموجب `OD-2026-12-13-06`) |
+| اختبارات `backend-core` على القرص | **`39/39`** Backend + **`7/7`** PG (PG16/PG17) + **`5/5`** Firestore Emulator | `backend-core/test/*.test.ts` + `backend-core/test-pg/*.test.ts` + `firestore.test.js` | `INDEPENDENT GITHUB CI VERIFIED EVIDENCE` (`Run 49174797018` على `MIZAN_COM-ERP`؛ **`LIVE CLOUD SQL = NOT VERIFIED`**) |
+| المتجهات المحاسبية الذهبية | **`22`** متجهاً محاسبياً (`targetArchitecture = ADR-023`) | `docs/v2_migration/GOLDEN_ACCOUNTING_VECTORS_22.json` | `STATIC FILE INSPECTED` (`UNCHANGED` — ضمن `39/39` في Run `49174797018`) |
 | أرشيف Codex المرجعي المقروء فقط (`mizan-accounting-pwa @ 226c7c1a`) | `39` SQL (`41` جدولاً) + `66` مساراً + `15` حزمة اختبار + `60` وحدة | `public/assets/aistudio/MIZAN_Codex_Sourcebook_Full_fef3356b.md` | `SOURCEBOOK / ARCHIVE (READ-ONLY — CON-15 SEPARATE REPO)` |
 
 ---
@@ -130,13 +130,13 @@
 | `M44` | Rentals & Lease-to-Own | `/rentals` | `CODE PRESENT` (`4` جداول) | غير موجود | `V1.2` |
 | `M45..M46` | Approvals & Workflows | `/approvals`, `/workflows` | `CODE PRESENT` (`approval_requests`) | `CODE PRESENT` (`approval_instances` في `0004`) | `V1.2 / V2.0` |
 | `M47` | Branch Management (`Sites`) | `/sites` | `CODE PRESENT` (`branches`) | `CODE PRESENT` (`sites` في `0001`) | `V1.1` |
-| `M48` | Roles & Permissions (`173`) | `/roles`, `/permission-grants` | `CODE PRESENT` (محصّن في Batch 2) | `CODE PRESENT` (**عيب `CONF-06 OPEN`**) | `V1.0` |
+| `M48` | Roles & Permissions (`187` معتمد بـ `OD-2026-12-13-05`؛ `173` تاريخياً في `CON-04`) | `/roles`, `/permission-grants` | `CODE PRESENT` (محصّن في Batch 2) | `CODE PRESENT` (`CONF-06 = OWNER DECISION RATIFIED`؛ `176` قبل `Phase 2-B` → `187` في `Phase 2-B`) | `V1.0` |
 | `M49..M50` | Attachments & Document Centre | `/attachments`, `/document-sequences` | `CODE PRESENT` | `CODE PRESENT` (`0002`, `0007`) | `V1.1` |
 | `M51..M54` | Notifications, Reports, Integrations, API Management | `/reports/{id}` | جزئي (التقارير موجودة) | `v_trial_balance` (`0005`) | `V1.0..V2.0` |
 | `M55..M56` | Audit & Compliance, Backup & Restore | `/audit-events`, `.mizanbak v3` | `CODE PRESENT` | `CODE PRESENT` (`audit_logs`, OpenAPI) | `V1.0` |
 | `M57` | Offline Operations & Sync | `/sync/*` (`Cloud-Linked` فقط) | جزئي (`Fail-Closed` — `TD-06 OPEN`) | غير موجود | `V2.0` |
-| `M58..M60` | PDF/CSV Export, A4 & 80mm Thermal Printing | طباعة وتصدير آمن | `CODE PRESENT` (`DEVICE = NOT VERIFIED`) | مخطط للويب في `Batch 8` | `V1.0 / V1.1` |
-| `EXT-AI` | Server Gemini Governance (`CON-07`) | `/entities/{ae_id}/ai/*` | `ServerAiGateway` Fail-Closed (`AUD-10 OPEN`) | `CODE PRESENT` (عيب `CONF-06` يؤثر على `ai.*`) | `V1.0` |
+| `M58..M60` | PDF/CSV Export, A4 & 80mm Thermal Printing | طباعة وتصدير آمن | `CODE PRESENT` (`DEVICE = NOT VERIFIED`) | مخطط للويب في `Phase 2-H` *(التسمية التاريخية `Batch 8`)* | `V1.0 / V1.1` |
+| `EXT-AI` | Server Gemini Governance (`CON-07`) | `/entities/{ae_id}/ai/*` | `ServerAiGateway` Fail-Closed (**`AUD-10 CLOSED`** في `Wave 1`) | `CODE PRESENT` (`ai.*` يُفتح في `Phase 2-B` ضمن `187` مع بقاء `503` وفق `CON-06/07`) | `V1.0` |
 | `EXT-MON` | Local Wallets & Licensing (`CON-12`) | إعدادات محلية قابلة للتهيئة | `CODE PRESENT` (`MonetizationConfig`) | مخطط لاحقاً | `V1.1` |
 | **`EXT-DEV`** | **Device Integration & User Media (`Batch 5`)** | `/profile/avatar`, `/entities/{ae_id}/logo`, `/media-assets/{asset_id}` | `CODE PRESENT` (`FinancialCalculator`, `MediaIdentityRepository`, `ContactPickerParser`, `Camera` — `DEVICE = NOT VERIFIED`) | `CODE PRESENT` (`0007`, `media-validator.ts`, OpenAPI) | `V1.0 / V1.1` |
 
@@ -145,10 +145,10 @@
 ## 5. سجل الديون التقنية المرقّمة (`TD-01..TD-07`)
 
 تبقى حالة الديون التقنية المرجعية متسقة مع [`MIZAN_REFERENCE_CONFLICT_REGISTER.md`](../governance/MIZAN_REFERENCE_CONFLICT_REGISTER.md):
-- **`TD-01` (`CON-10`):** مغلق في عميل Android (`Fail-Closed`)؛ **`AUD-08` مفتوح (`OPEN`)** لقواعد `firestore.rules`.
-- **`TD-02` (`CON-11`):** مغلق محلياً (`requestHash` إلزامي وعزل `Standalone`)؛ لا يوجد عميل REST سحابي بعد (`Batch 9`).
-- **`TD-03` (`CON-07`):** أُزيل استدعاء Gemini المباشر من كود Kotlin؛ **`AUD-10` مفتوح (`OPEN`)** لتبعية `libs.firebase.ai` في `app/build.gradle.kts`.
-- **`TD-04` (`CON-04`):** حُصّنت مستودعات Android في `Batch 2` (`EXECUTOR REPORT`)؛ وظهرت فجوة `CONF-06 (PERM-SLICE)` في `backend-core/src/security/permissions.ts` (**`OPEN`** لـ `Batch 6`).
+- **`TD-01` (`CON-10`):** **`CLOSED` في `Wave 1`** — عميل Android `Fail-Closed` + قفل `firestore.rules` ونجاح `5/5` اختبارات المحاكي (`AUD-08 CLOSED` في `Run 49174797018` على `MIZAN_COM-ERP`؛ لا نشر حي وفق `CON-06`).
+- **`TD-02` (`CON-11`):** مغلق محلياً (`requestHash` إلزامي وعزل `Standalone`)؛ تكامل REST لعميل Android مجدول في **`Phase 2-E`** دون مساس بـ `TD-06`.
+- **`TD-03` (`CON-07`):** **`CLOSED` في `Wave 1`** — أُزيل استدعاء Gemini المباشر وأُزيلت تبعية `libs.firebase.ai` من `app/build.gradle.kts` (`AUD-10 CLOSED` في `Run 49174797018` على `MIZAN_COM-ERP`).
+- **`TD-04` (`CON-04`):** حُصّنت مستودعات Android في `Batch 2`؛ وفجوة `CONF-06 (PERM-SLICE)` أصبحت **`OWNER DECISION RATIFIED`** (`OD-2026-12-13-05`: من `176` قبل `Phase 2-B` إلى **`187`** معيارياً في **`Phase 2-B`** المقابلة تاريخياً لـ `Batch 6`).
 - **`TD-05` (`CON-13`):** القوالب والضرائب الاختيارية منفّذة في `CompanyProvisioningRepository`؛ **`AUD-09` مفتوح (`OPEN`)** لتوحيد `minor_unit_scale` و`QTY_SCALE`.
 - **`TD-06` (`CON-02`):** **`OPEN / UNDECIDED`** مع حفظ حد `OD-2026-12-13-02` المثبت (المسودات الأوفلاين غير مرحّلة).
 - **`TD-07` (`CON-14`):** **`OPEN` (مجدول لـ `V2.0`)** — تشفير `SQLCipher` لقاعدة Room الحية دون كسر `Room v8`.

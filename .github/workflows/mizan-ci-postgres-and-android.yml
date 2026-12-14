@@ -166,3 +166,25 @@ jobs:
       - name: Run Firestore Security Rules Tests on Local Emulator
         run: npx --yes firebase-tools emulators:exec --only firestore --project demo-no-project "npm --prefix tools/firestore-rules test"
 
+  web-app-pwa:
+    name: Web ERP PWA (Online-Only) Typecheck, Invariant Tests & Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web-app/package-lock.json
+
+      - name: Install web-app dependencies
+        run: npm --prefix web-app ci
+
+      - name: Typecheck, Invariant Tests & Production PWA Build
+        run: |
+          npm --prefix web-app run typecheck
+          npm --prefix web-app test
+          npm --prefix web-app run build
+
+

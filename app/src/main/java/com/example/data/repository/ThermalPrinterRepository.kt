@@ -185,12 +185,18 @@ class ThermalPrinterRepository(
             isArabic = isArabic,
             isReprint = isReprint
         )
-        val bytes = ArabicBitmapRasterizer.renderTicketToEscPosBytes(
-            profile = profile,
-            rows = rows,
-            qrContent = qrTlv,
-            isArabic = isArabic
-        )
+        val logo = MediaIdentityRepository.loadCompanyLogoBitmap(context, company.id, 180, 96)
+        val bytes = try {
+            ArabicBitmapRasterizer.renderTicketToEscPosBytes(
+                profile = profile,
+                rows = rows,
+                qrContent = qrTlv,
+                isArabic = isArabic,
+                logoBitmap = logo
+            )
+        } finally {
+            logo?.recycle()
+        }
         transportSender(context, profile, bytes)
     }
 
@@ -221,12 +227,18 @@ class ThermalPrinterRepository(
             isArabic = isArabic,
             isReprint = isReprint
         )
-        val bytes = ArabicBitmapRasterizer.renderTicketToEscPosBytes(
-            profile = profile,
-            rows = rows,
-            qrContent = null,
-            isArabic = isArabic
-        )
+        val logo = MediaIdentityRepository.loadCompanyLogoBitmap(context, company.id, 180, 96)
+        val bytes = try {
+            ArabicBitmapRasterizer.renderTicketToEscPosBytes(
+                profile = profile,
+                rows = rows,
+                qrContent = null,
+                isArabic = isArabic,
+                logoBitmap = logo
+            )
+        } finally {
+            logo?.recycle()
+        }
         transportSender(context, profile, bytes)
     }
 }

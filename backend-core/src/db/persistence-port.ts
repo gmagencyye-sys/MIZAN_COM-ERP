@@ -29,6 +29,12 @@ import {
   ReverseJournalEntryPayloadSchema,
   SalesInvoiceOutputSchema,
 } from "../contracts/domain-schemas.js";
+import {
+  DebitNoteOutputSchema,
+  SubledgerReconciliationReportSchema,
+  type CreateDebitNotePayload,
+  type SubledgerReconciliationReport,
+} from "../contracts/v1-module-schemas.js";
 
 export type AppendExchangeRatePayload = z.infer<typeof AppendExchangeRatePayloadSchema>;
 export type PostJournalEntryPayload = z.infer<typeof PostJournalEntryPayloadSchema>;
@@ -212,6 +218,30 @@ export interface MizanPersistencePort {
     readonly principalId: string;
     readonly assetId: string;
   }): Promise<StoredMediaAsset | null>;
+
+  postDebitNote?(params: {
+    readonly ctx: TrustedRequestContext;
+    readonly commandId: string;
+    readonly idempotencyKey: string;
+    readonly requestHash: string;
+    readonly payload: CreateDebitNotePayload;
+    readonly nowUtcIso: string;
+    readonly meta: ResponseMeta;
+  }): Promise<CommandExecutionResult>;
+
+  getSubledgerReconciliation?(params: {
+    readonly accountingEntityId: string;
+    readonly nowUtcIso: string;
+  }): Promise<SubledgerReconciliationReport>;
+
+  getTrialBalance?(params: {
+    readonly accountingEntityId: string;
+  }): Promise<readonly Record<string, unknown>[]>;
+
+  listAuditEvents?(params: {
+    readonly accountingEntityId: string;
+    readonly limit: number;
+  }): Promise<readonly Record<string, unknown>[]>;
 }
 
 export function formatDocumentNumber(seriesCode: string, siteCode: string | null, seq: number | bigint): string {
@@ -764,6 +794,200 @@ export function createInMemoryPersistencePort(repo: BackendCoreRepository): Miza
         return asset.ownerPrincipalId === principalId ? asset : null;
       }
       return asset.accountingEntityId === accountingEntityId ? asset : null;
+    },
+
+    async postDebitNote({ ctx, commandId, idempotencyKey, requestHash, payload, nowUtcIso, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      const idemKey = `${aeId}|${idempotencyKey}`;
+      const existing = repo.idempotencyRecords.get(idemKey);
+      if (existing) {
+        assertIdempotencyHashMatches({
+          storedHash: existing.requestHash,
+          incomingHash: requestHash,
+          requestHashVersion: existing.requestHashVersion,
+        });
+        const replayedBody = {
+          ...existing.responseBody,
+          data: { ...(existing.responseBody["data"] as Record<string, unknown>), replayed: true },
+        };
+        return { statusCode: 200, body: replayedBody };
+      }
+
+      const baseCurr = repo.baseCurrencyCodeByEntity.get(aeId);
+      if (!baseCurr) {
+        throw new MizanApiError("VALIDATION_FAILED", "Base currency is not configured for this accounting entity.");
+      }
+
+      const period = repo.periods.get(payload.fiscal_period_id);
+      if (!period || period.accountingEntityId !== aeId) {
+        throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Fiscal period not found.");
+      }
+      if (period.status !== "open" || payload.issue_date < period.startDate || payload.issue_date > period.endDate) {
+        throw new MizanApiError("PERIOD_CLOSED", "Cannot post debit note into a closed or out-of-range fiscal period.");
+      }
+
+      const apAcc = repo.accounts.get(payload.ap_account_id);
+      const offsetAcc = repo.accounts.get(payload.offset_account_id);
+      if (!apAcc || apAcc.accountingEntityId !== aeId || !apAcc.isPostable) {
+        throw new MizanApiError("VALIDATION_FAILED", "AP account must exist and be postable.");
+      }
+      if (!offsetAcc || offsetAcc.accountingEntityId !== aeId || !offsetAcc.isPostable) {
+        throw new MizanApiError("VALIDATION_FAILED", "Offset account must exist and be postable.");
+      }
+      if (payload.ap_account_id === payload.offset_account_id) {
+        throw new MizanApiError("VALIDATION_FAILED", "ap_account_id and offset_account_id must differ.");
+      }
+
+      const amountMinor = parseBigIntMinorString(payload.amount_minor, "amount_minor");
+      const rateNorm = normalizeExchangeRate(payload.exchange_rate);
+      const baseAmountMinor = convertMinorToBase(
+        amountMinor,
+        rateNorm,
+        apAcc.currencyMinorUnitScale,
+        baseCurr.minorUnitScale
+      );
+
+      // Balanced Double-Entry: DR AP (+amountMinor, reduces AP liability), CR Offset (-amountMinor)
+      const validatedLines: ValidatedPostingLine[] = [
+        {
+          accountId: payload.ap_account_id,
+          currencyCode: payload.currency_code,
+          amountMinor,
+          exchangeRate: rateNorm,
+          baseAmountMinor,
+          isFxPosition: false,
+        },
+        {
+          accountId: payload.offset_account_id,
+          currencyCode: payload.currency_code,
+          amountMinor: -amountMinor,
+          exchangeRate: rateNorm,
+          baseAmountMinor: -baseAmountMinor,
+          isFxPosition: false,
+        },
+      ];
+      validateDoubleEntryPostings(baseCurr.code, validatedLines);
+
+      const jeSeq = repo.nextSequenceNumber(aeId, "JE", ctx.entity.site_code);
+      const dnSeq = repo.nextSequenceNumber(aeId, "DN", ctx.entity.site_code);
+      const jeDocNum = formatDocumentNumber("JE", ctx.entity.site_code, jeSeq);
+      const dnDocNum = formatDocumentNumber("DN", ctx.entity.site_code, dnSeq);
+      const jeId = randomUUID();
+      const dnId = randomUUID();
+
+      const jeAttribution = buildServerDocumentAttribution({
+        documentNumber: jeDocNum,
+        entity: ctx.entity,
+        actor: ctx.actor,
+        nowUtcIso,
+      });
+      const dnAttribution = buildServerDocumentAttribution({
+        documentNumber: dnDocNum,
+        entity: ctx.entity,
+        actor: ctx.actor,
+        nowUtcIso,
+      });
+
+      repo.journalEntries.set(jeId, {
+        id: jeId,
+        accountingEntityId: aeId,
+        documentNumber: jeDocNum,
+        entryNumber: jeSeq,
+        fiscalPeriodId: payload.fiscal_period_id,
+        entryDate: payload.issue_date,
+        description: `Debit Note ${dnDocNum}: ${payload.reason}`,
+        reversalOfId: null,
+        lines: validatedLines.map((l, i) => ({
+          ...l,
+          lineNo: i + 1,
+          memo: i === 0 ? `AP Reduction (${dnDocNum})` : payload.reason,
+        })),
+        attribution: jeAttribution,
+      });
+
+      const data = DebitNoteOutputSchema.parse({
+        id: dnId,
+        document_number: dnDocNum,
+        party_link_id: payload.party_link_id,
+        supplier_invoice_id: payload.supplier_invoice_id ?? null,
+        fiscal_period_id: payload.fiscal_period_id,
+        issue_date: payload.issue_date,
+        currency_code: payload.currency_code,
+        exchange_rate: rateNorm,
+        amount_minor: amountMinor.toString(),
+        base_amount_minor: baseAmountMinor.toString(),
+        status: "posted",
+        reason: payload.reason,
+        journal_entry_id: jeId,
+        replayed: false,
+        attribution: dnAttribution,
+      });
+
+      const responseBody = {
+        ok: true,
+        command_id: commandId,
+        resource_id: dnId,
+        operation_state: "CLOUD_POSTED",
+        data,
+        attribution: dnAttribution,
+        meta,
+      };
+
+      repo.idempotencyRecords.set(idemKey, {
+        accountingEntityId: aeId,
+        key: idempotencyKey,
+        requestHash,
+        requestHashVersion: REQUEST_HASH_VERSION,
+        resourceId: dnId,
+        responseBody,
+      });
+
+      return { statusCode: 201, body: responseBody };
+    },
+
+    async getSubledgerReconciliation({ accountingEntityId, nowUtcIso }) {
+      // Fail-closed in-memory report: unmapped control accounts NEVER pretend to be reconciled
+      const rows = (["AR", "AP", "INVENTORY", "CASH"] as const).map((code) => ({
+        subledger_code: code,
+        control_account_mapped: false,
+        subledger_minor: "0",
+        gl_minor: "0",
+        variance_minor: "0",
+        reconciled: false,
+        fail_closed_reason: `Control account posting_map for ${code} is not configured.`,
+      }));
+      return SubledgerReconciliationReportSchema.parse({
+        accounting_entity_id: accountingEntityId,
+        generated_at_utc: nowUtcIso,
+        overall_status: "UNRECONCILED_FAIL_CLOSED",
+        rows,
+      });
+    },
+
+    async getTrialBalance({ accountingEntityId }) {
+      const totals = new Map<string, { account_id: string; currency_code: string; debit: bigint; credit: bigint; net_base: bigint }>();
+      for (const je of repo.journalEntries.values()) {
+        if (je.accountingEntityId !== accountingEntityId) continue;
+        for (const l of je.lines) {
+          const k = `${l.accountId}|${l.currencyCode}`;
+          const cur = totals.get(k) ?? { account_id: l.accountId, currency_code: l.currencyCode, debit: 0n, credit: 0n, net_base: 0n };
+          if (l.amountMinor > 0n) cur.debit = safeAdd(cur.debit, l.amountMinor);
+          else cur.credit = safeAdd(cur.credit, -l.amountMinor);
+          cur.net_base = safeAdd(cur.net_base, l.baseAmountMinor);
+          totals.set(k, cur);
+        }
+      }
+      return Array.from(totals.values()).map((r) => ({
+        account_id: r.account_id,
+        currency_code: r.currency_code,
+        debit_minor: r.debit.toString(),
+        credit_minor: r.credit.toString(),
+        net_base_minor: r.net_base.toString(),
+      }));
+    },
+
+    async listAuditEvents() {
+      return [];
     },
   };
 }

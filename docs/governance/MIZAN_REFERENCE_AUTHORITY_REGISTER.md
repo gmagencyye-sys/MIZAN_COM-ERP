@@ -139,3 +139,17 @@
 | 6 | [`docs/PROJECT_MASTER_STATUS.md`](../PROJECT_MASTER_STATUS.md) | `CREATE` | سجل حالة المشروع والأدلة المشددة الوحيد |
 | 7 | [`docs/v2_migration/MASTER_CROSSWALK_AND_FEATURE_INVENTORY.md`](../v2_migration/MASTER_CROSSWALK_AND_FEATURE_INVENTORY.md) | `UPDATE` | مصفوفة التقاطع وحفظ الميزات وإثراء التطبيقات المرجعية |
 | 8 | [`README.md`](../../README.md) | `UPDATE` | المدخل الجذري المحدّث لمشروع MIZAN ERP |
+
+---
+
+## 7. ملحق توحيد الحوكمة وقرارات المالك اللاحقة (`2026-12-13` — Append-Only)
+
+*(يحفظ هذا الملحق جدول الجرد التاريخي الـ `54` أعلاه كما هو دون تعديل، ويوثّق التحديثات المعتمدة بعد بوابة الموجة الأولى):*
+
+1. **قرارات المالك المثبتة لاحقاً في عمود سلطة القرار (`VERIFIED FROM PRIMARY OWNER TEXT`):**
+   - **`OD-2026-12-13-05` (`CONF-06` / تحديث لاحق صريح لـ `CON-04`):** إلغاء `.slice(0, 173)` واعتماد **`187` صلاحية معيارية** (`184` نواة من `CORE_RESOURCE_ACTIONS` + `3` وسائط وهوية: `profile.avatar.write`, `entity.logo.write`, `media_asset.read`) مع حفظ النص التاريخي لـ `CON-04`. الحالة قبل بدء `Phase 2-B`: `OWNER DECISION = RATIFIED` | الكود الحالي = `176` (`173 + 3` مع إسقاط `11` مفتاحاً).
+   - **`OD-2026-12-13-06` (`CONF-05 = RESOLVED BY OWNER DECISION`):** اعتماد `hono` موجّهاً داخلياً لـ HTTP فوق `Node.js node:http` (`app.fetch(Request)` ومحول Node.js) وحظر نقله إلى Cloudflare Workers أو إضافة اعتماديات Cloudflare Runtime.
+2. **سجل التنفيذ النشط وفصل المستودعات:**
+   - يُعد [`MIZAN_EXECUTION_PROGRESS.md`](../../MIZAN_EXECUTION_PROGRESS.md) سجل التقدم التنفيذي التراكمي المرتبط ببوابة `Wave 1 = ACCEPTED` (استناداً إلى `INDEPENDENT GITHUB CI VERIFIED EVIDENCE` لـ `Run 49174797018` على المستودع الحصري `gmagencyye-sys/MIZAN_COM-ERP`، فرع `main`، Commit `d9151eeb7557fd4d2a6568df8745a7db1f2e9d77`، Artifact `16701558760`).
+   - يُحظر نقل أدلة `gmagencyye-sys/MIZAN_COM-ERP` إلى المستودعين المستقلين `gmagencyye-sys/MIZAN-ERP` أو `gmagencyye-sys/mizan-accounting-pwa` أو افتراض تطابقهما.
+

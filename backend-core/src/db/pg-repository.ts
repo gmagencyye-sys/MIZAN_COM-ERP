@@ -22,6 +22,11 @@ import {
   JournalEntryOutputSchema,
   SalesInvoiceOutputSchema,
 } from "../contracts/domain-schemas.js";
+import {
+  DebitNoteOutputSchema,
+  SubledgerReconciliationReportSchema,
+  type SubledgerReconciliationReport,
+} from "../contracts/v1-module-schemas.js";
 import { MizanApiError } from "../contracts/error-catalog.js";
 import type { AllowedImageMimeType } from "../security/media-validator.js";
 import { projectSensitiveFields, type RoleCode } from "../security/permissions.js";
@@ -1424,6 +1429,382 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
         },
         principalId
       );
+    },
+
+    async postDebitNote({ ctx, commandId, idempotencyKey, requestHash, payload, nowUtcIso, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const existing = await tx.query<{ request_hash: string; response_body: Record<string, unknown> }>(
+            `SELECT request_hash, response_body
+             FROM public.idempotency_records
+             WHERE accounting_entity_id = $1 AND idempotency_key = $2
+             LIMIT 1`,
+            [aeId, idempotencyKey]
+          );
+          if (existing.rows[0]) {
+            assertIdempotencyHashMatches({
+              storedHash: existing.rows[0].request_hash,
+              incomingHash: requestHash,
+            });
+            const stored = existing.rows[0].response_body;
+            return {
+              statusCode: 200 as const,
+              body: {
+                ...stored,
+                data: { ...(stored["data"] as Record<string, unknown>), replayed: true },
+              },
+            };
+          }
+
+          const baseRes = await tx.query<{ code: string; minor_unit_scale: number }>(
+            `SELECT code, minor_unit_scale
+             FROM public.currencies
+             WHERE accounting_entity_id = $1 AND is_base = true
+             LIMIT 1`,
+            [aeId]
+          );
+          const baseCurr = baseRes.rows[0];
+          if (!baseCurr) {
+            throw new MizanApiError("VALIDATION_FAILED", "Base currency is not configured for this accounting entity.");
+          }
+
+          const currRes = await tx.query<{ minor_unit_scale: number }>(
+            `SELECT minor_unit_scale
+             FROM public.currencies
+             WHERE accounting_entity_id = $1 AND code = $2
+             LIMIT 1`,
+            [aeId, payload.currency_code]
+          );
+          const docCurr = currRes.rows[0];
+          if (!docCurr) {
+            throw new MizanApiError("VALIDATION_FAILED", `Currency '${payload.currency_code}' is not configured.`);
+          }
+
+          const accRes = await tx.query<{ id: string; is_postable: boolean }>(
+            `SELECT id, is_postable
+             FROM public.ledger_accounts
+             WHERE accounting_entity_id = $1 AND id = ANY($2::uuid[])`,
+            [aeId, [payload.ap_account_id, payload.offset_account_id]]
+          );
+          const accMap = new Map(accRes.rows.map((r) => [r.id, r]));
+          if (!accMap.get(payload.ap_account_id)?.is_postable || !accMap.get(payload.offset_account_id)?.is_postable) {
+            throw new MizanApiError("VALIDATION_FAILED", "Both ap_account_id and offset_account_id must exist and be postable.");
+          }
+          if (payload.ap_account_id === payload.offset_account_id) {
+            throw new MizanApiError("VALIDATION_FAILED", "ap_account_id and offset_account_id must differ.");
+          }
+
+          const amountMinor = parseBigIntMinorString(payload.amount_minor, "amount_minor");
+          const rateNorm = normalizeExchangeRate(payload.exchange_rate);
+          const baseAmountMinor = convertMinorToBase(
+            amountMinor,
+            rateNorm,
+            docCurr.minor_unit_scale,
+            baseCurr.minor_unit_scale
+          );
+
+          const validatedLines: ValidatedPostingLine[] = [
+            {
+              accountId: payload.ap_account_id,
+              currencyCode: payload.currency_code,
+              amountMinor,
+              exchangeRate: rateNorm,
+              baseAmountMinor,
+              isFxPosition: false,
+            },
+            {
+              accountId: payload.offset_account_id,
+              currencyCode: payload.currency_code,
+              amountMinor: -amountMinor,
+              exchangeRate: rateNorm,
+              baseAmountMinor: -baseAmountMinor,
+              isFxPosition: false,
+            },
+          ];
+          validateDoubleEntryPostings(baseCurr.code, validatedLines);
+
+          const jeSeq = await allocateSequenceInTx(tx, aeId, ctx.entity.site_code, "JE");
+          const entrySeq = await allocateSequenceInTx(tx, aeId, "GLOBAL", "JE_ENTRY_NUM");
+          const dnSeq = await allocateSequenceInTx(tx, aeId, ctx.entity.site_code, "DN");
+          const jeDocNum = formatDocumentNumber("JE", ctx.entity.site_code, jeSeq);
+          const dnDocNum = formatDocumentNumber("DN", ctx.entity.site_code, dnSeq);
+
+          const jeId = randomUUID();
+          const dnId = randomUUID();
+
+          await tx.query(
+            `INSERT INTO public.journal_entries (
+               id, accounting_entity_id, site_id, document_number, entry_number,
+               fiscal_period_id, entry_date, description,
+               idempotency_key, request_hash, request_hash_version, reversal_of_id,
+               entity_name_snapshot, legal_entity_id, legal_entity_name_snapshot,
+               site_code_snapshot, site_name_snapshot,
+               created_by_user_id, created_by_name, created_by_role, created_at_utc,
+               updated_by_user_id, updated_by_name, updated_at_utc
+             ) VALUES (
+               $1, $2, $3, $4, $5,
+               $6, $7, $8,
+               $9, $10, $11, NULL,
+               $12, $13, $14,
+               $15, $16,
+               $17, $18, $19, $20,
+               $17, $18, $20
+             )`,
+            [
+              jeId,
+              aeId,
+              ctx.entity.site_id,
+              jeDocNum,
+              entrySeq.toString(),
+              payload.fiscal_period_id,
+              payload.issue_date,
+              `Debit Note ${dnDocNum}: ${payload.reason}`,
+              `dn-je:${idempotencyKey}`,
+              requestHash,
+              REQUEST_HASH_VERSION,
+              ctx.entity.accounting_entity_name,
+              ctx.entity.legal_entity_id,
+              ctx.entity.legal_entity_name,
+              ctx.entity.site_code,
+              ctx.entity.site_name,
+              ctx.actor.user_id,
+              ctx.actor.display_name,
+              ctx.actor.role_code,
+              nowUtcIso,
+            ]
+          );
+
+          for (let i = 0; i < validatedLines.length; i++) {
+            const line = validatedLines[i]!;
+            await tx.query(
+              `INSERT INTO public.postings (
+                 accounting_entity_id, journal_entry_id, line_no, account_id,
+                 currency_code, amount_minor, exchange_rate, base_amount_minor, memo
+               ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+              [
+                aeId,
+                jeId,
+                i + 1,
+                line.accountId,
+                line.currencyCode,
+                line.amountMinor.toString(),
+                line.exchangeRate,
+                line.baseAmountMinor.toString(),
+                i === 0 ? `AP Reduction (${dnDocNum})` : payload.reason,
+              ]
+            );
+          }
+
+          await tx.query(
+            `INSERT INTO public.debit_notes (
+               id, accounting_entity_id, site_id, document_number, party_link_id,
+               supplier_invoice_id, fiscal_period_id, issue_date,
+               currency_code, exchange_rate, amount_minor, base_amount_minor,
+               status, reason, journal_entry_id, idempotency_key, request_hash,
+               entity_name_snapshot, legal_entity_id, legal_entity_name_snapshot,
+               site_code_snapshot, site_name_snapshot,
+               created_by_user_id, created_by_name, created_by_role, created_at_utc,
+               updated_by_user_id, updated_by_name, updated_at_utc
+             ) VALUES (
+               $1, $2, $3, $4, $5,
+               $6, $7, $8,
+               $9, $10, $11, $12,
+               'posted', $13, $14, $15, $16,
+               $17, $18, $19,
+               $20, $21,
+               $22, $23, $24, $25,
+               $22, $23, $25
+             )`,
+            [
+              dnId,
+              aeId,
+              ctx.entity.site_id,
+              dnDocNum,
+              payload.party_link_id,
+              payload.supplier_invoice_id ?? null,
+              payload.fiscal_period_id,
+              payload.issue_date,
+              payload.currency_code,
+              rateNorm,
+              amountMinor.toString(),
+              baseAmountMinor.toString(),
+              payload.reason,
+              jeId,
+              idempotencyKey,
+              requestHash,
+              ctx.entity.accounting_entity_name,
+              ctx.entity.legal_entity_id,
+              ctx.entity.legal_entity_name,
+              ctx.entity.site_code,
+              ctx.entity.site_name,
+              ctx.actor.user_id,
+              ctx.actor.display_name,
+              ctx.actor.role_code,
+              nowUtcIso,
+            ]
+          );
+
+          const dnAttribution = buildServerDocumentAttribution({
+            documentNumber: dnDocNum,
+            entity: ctx.entity,
+            actor: ctx.actor,
+            nowUtcIso,
+          });
+
+          const data = DebitNoteOutputSchema.parse({
+            id: dnId,
+            document_number: dnDocNum,
+            party_link_id: payload.party_link_id,
+            supplier_invoice_id: payload.supplier_invoice_id ?? null,
+            fiscal_period_id: payload.fiscal_period_id,
+            issue_date: payload.issue_date,
+            currency_code: payload.currency_code,
+            exchange_rate: rateNorm,
+            amount_minor: amountMinor.toString(),
+            base_amount_minor: baseAmountMinor.toString(),
+            status: "posted",
+            reason: payload.reason,
+            journal_entry_id: jeId,
+            replayed: false,
+            attribution: dnAttribution,
+          });
+
+          const responseBody = {
+            ok: true,
+            command_id: commandId,
+            resource_id: dnId,
+            operation_state: "CLOUD_POSTED",
+            data,
+            attribution: dnAttribution,
+            meta,
+          };
+
+          await tx.query(
+            `INSERT INTO public.idempotency_records (
+               accounting_entity_id, idempotency_key, request_hash, request_hash_version,
+               state, resource_id, response_digest, response_body
+             ) VALUES ($1, $2, $3, $4, 'committed', $5, $6, $7::jsonb)`,
+            [
+              aeId,
+              idempotencyKey,
+              requestHash,
+              REQUEST_HASH_VERSION,
+              dnId,
+              digestJson(responseBody),
+              JSON.stringify(responseBody),
+            ]
+          );
+
+          await tx.query(
+            `SELECT public.fn_append_audit_log($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+            [
+              aeId,
+              ctx.entity.site_id,
+              ctx.actor.user_id,
+              ctx.actor.display_name,
+              ctx.actor.role_code,
+              "debit_note.post",
+              "debit_notes",
+              dnId,
+              dnDocNum,
+              `Posted pure financial debit note ${dnDocNum} (${amountMinor.toString()} ${payload.currency_code})`,
+              meta.request_id,
+            ]
+          );
+
+          return { statusCode: 201 as const, body: responseBody };
+        });
+      } catch (err) {
+        mapPgErrorToMizanApiError(err);
+      }
+    },
+
+    async getSubledgerReconciliation({ accountingEntityId, nowUtcIso }): Promise<SubledgerReconciliationReport> {
+      return withTenantAppTransaction(runner, accountingEntityId, async (tx) => {
+        const res = await tx.query<{
+          subledger_code: "AR" | "AP" | "INVENTORY" | "CASH";
+          control_account_mapped: boolean;
+          subledger_minor: string;
+          gl_minor: string;
+          variance_minor: string;
+          reconciled: boolean;
+        }>(
+          `SELECT subledger_code, control_account_mapped, subledger_minor::text, gl_minor::text, variance_minor::text, reconciled
+           FROM public.v_reconciliation_ar
+           UNION ALL
+           SELECT subledger_code, control_account_mapped, subledger_minor::text, gl_minor::text, variance_minor::text, reconciled
+           FROM public.v_reconciliation_ap
+           UNION ALL
+           SELECT subledger_code, control_account_mapped, subledger_minor::text, gl_minor::text, variance_minor::text, reconciled
+           FROM public.v_reconciliation_inventory
+           UNION ALL
+           SELECT subledger_code, control_account_mapped, subledger_minor::text, gl_minor::text, variance_minor::text, reconciled
+           FROM public.v_reconciliation_cash`
+        );
+
+        const rows = res.rows.map((r) => {
+          let failReason: string | null = null;
+          if (!r.control_account_mapped) {
+            failReason = `Control account posting_map for ${r.subledger_code} is not configured (fail-closed).`;
+          } else if (!r.reconciled) {
+            failReason = `Subledger-to-GL mismatch detected for ${r.subledger_code}: variance_minor=${r.variance_minor}.`;
+          }
+          return {
+            subledger_code: r.subledger_code,
+            control_account_mapped: r.control_account_mapped,
+            subledger_minor: r.subledger_minor,
+            gl_minor: r.gl_minor,
+            variance_minor: r.variance_minor,
+            reconciled: r.reconciled,
+            fail_closed_reason: failReason,
+          };
+        });
+
+        const allReconciled = rows.length === 4 && rows.every((r) => r.reconciled);
+        return SubledgerReconciliationReportSchema.parse({
+          accounting_entity_id: accountingEntityId,
+          generated_at_utc: nowUtcIso,
+          overall_status: allReconciled ? "RECONCILED" : "UNRECONCILED_FAIL_CLOSED",
+          rows,
+        });
+      });
+    },
+
+    async getTrialBalance({ accountingEntityId }) {
+      return withTenantAppTransaction(runner, accountingEntityId, async (tx) => {
+        const res = await tx.query<{
+          account_id: string;
+          account_code: string;
+          account_name: string;
+          account_class: string;
+          currency_code: string;
+          debit_minor: string;
+          credit_minor: string;
+          net_base_minor: string;
+        }>(
+          `SELECT account_id, account_code, account_name, account_class, currency_code,
+                  debit_minor::text, credit_minor::text, net_base_minor::text
+           FROM public.v_trial_balance
+           ORDER BY account_code ASC, currency_code ASC`
+        );
+        return res.rows;
+      });
+    },
+
+    async listAuditEvents({ accountingEntityId, limit }) {
+      const safeLimit = Math.max(1, Math.min(200, Math.floor(limit)));
+      return withTenantAppTransaction(runner, accountingEntityId, async (tx) => {
+        const res = await tx.query<Record<string, unknown>>(
+          `SELECT id, site_id, actor_user_id, actor_name, actor_role, action,
+                  entity_table, entity_id, document_number, summary, request_id, created_at_utc
+           FROM public.audit_logs
+           ORDER BY created_at_utc DESC
+           LIMIT $1`,
+          [safeLimit]
+        );
+        return res.rows;
+      });
     },
   };
 }

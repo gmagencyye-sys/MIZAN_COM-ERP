@@ -92,9 +92,72 @@ object PortableBackupManager {
 
     val SUPPORTED_FORMAT_VERSIONS: IntRange = 3..4
     val SUPPORTED_SCHEMA_VERSIONS: IntRange = 3..9
+    const val LOCAL_MEDIA_ARCHIVE_PREFIX = "__mizan_media__/"
 
     private val json = Json { prettyPrint = false; ignoreUnknownKeys = true }
     private val SQLITE_MAGIC = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
+
+    /**
+     * Collects all app-private user avatars and company logos from `filesDir/mizan_media/`
+     * with SHA-256 digests for inclusion inside encrypted `.mizanbak` archives (OD-2026-12-13-04).
+     */
+    fun collectLocalMediaEntries(context: Context): List<PortableAttachmentEntry> {
+        val mediaRoot = File(context.filesDir, "mizan_media")
+        if (!mediaRoot.exists() || !mediaRoot.isDirectory) return emptyList()
+        val rootCanonical = mediaRoot.canonicalPath + File.separator
+        return mediaRoot.walkTopDown()
+            .filter { it.isFile }
+            .mapNotNull { file ->
+                val canonical = file.canonicalPath
+                if (!canonical.startsWith(rootCanonical)) return@mapNotNull null
+                val rel = canonical.removePrefix(rootCanonical).replace("\\", "/")
+                if (rel.isBlank() || rel.contains("..")) return@mapNotNull null
+                val raw = runCatching { file.readBytes() }.getOrNull() ?: return@mapNotNull null
+                PortableAttachmentEntry(
+                    relativePath = "$LOCAL_MEDIA_ARCHIVE_PREFIX$rel",
+                    sha256Hex = sha256HexBytes(raw),
+                    bytesBase64 = Base64.getEncoder().encodeToString(raw)
+                )
+            }
+            .toList()
+    }
+
+    /**
+     * Restores `.mizanbak` attachment entries safely into `mizan_attachments/` or `mizan_media/`
+     * while enforcing canonical path confinement and SHA-256 verification.
+     */
+    fun restoreEmbeddedAttachmentAndMediaEntries(
+        context: Context,
+        entries: List<PortableAttachmentEntry>
+    ): Int {
+        val attachmentsRoot = File(context.filesDir, "mizan_attachments").apply { mkdirs() }
+        val mediaRoot = File(context.filesDir, "mizan_media").apply { mkdirs() }
+        val attCanonical = attachmentsRoot.canonicalPath + File.separator
+        val mediaCanonical = mediaRoot.canonicalPath + File.separator
+        var restoredCount = 0
+        entries.forEach { att ->
+            val cleanRel = att.relativePath.replace("\\", "/").trimStart('/')
+            if (cleanRel.isBlank() || cleanRel.contains("..")) return@forEach
+            val decoded = Base64.getDecoder().decode(att.bytesBase64)
+            if (sha256HexBytes(decoded) != att.sha256Hex) {
+                throw LedgerConstraintException("409_CHECKSUM_MISMATCH", "فشل التحقق من بصمة الملف المرفق (${att.relativePath})")
+            }
+            val (destRoot, canonicalPrefix, subRel) = if (cleanRel.startsWith(LOCAL_MEDIA_ARCHIVE_PREFIX)) {
+                Triple(mediaRoot, mediaCanonical, cleanRel.removePrefix(LOCAL_MEDIA_ARCHIVE_PREFIX))
+            } else {
+                Triple(attachmentsRoot, attCanonical, cleanRel)
+            }
+            if (subRel.isBlank() || subRel.contains("..")) return@forEach
+            val dest = File(destRoot, subRel)
+            if (!dest.canonicalPath.startsWith(canonicalPrefix)) {
+                throw LedgerConstraintException("403_PATH_TRAVERSAL", "مسار غير آمن داخل النسخة الاحتياطية: ${att.relativePath}")
+            }
+            dest.parentFile?.mkdirs()
+            dest.writeBytes(decoded)
+            restoredCount++
+        }
+        return restoredCount
+    }
 
     fun sha256HexBytes(bytes: ByteArray): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
@@ -409,7 +472,7 @@ object PortableBackupManager {
             )
         }
 
-        // Collect local $0 document attachments from app-private mizan_attachments/
+        // Collect local $0 document attachments from app-private mizan_attachments/ AND local media (logos/avatars) from mizan_media/
         val attachmentsRoot = File(context.filesDir, "mizan_attachments")
         val embeddedAttachments = db.printingAndAttachmentsV7Dao().getAllAttachmentsAcrossCompanies()
             .mapNotNull { meta ->
@@ -423,7 +486,7 @@ object PortableBackupManager {
                     sha256Hex = sha256HexBytes(raw),
                     bytesBase64 = Base64.getEncoder().encodeToString(raw)
                 )
-            }
+            } + collectLocalMediaEntries(context)
 
         val (encryptedBytes, shaHex) = buildEncryptedBundleV3Bytes(
             dbBytes = dbBytes,
@@ -542,18 +605,8 @@ object PortableBackupManager {
         preferences.setLaunchMode(AppLaunchMode.LOCAL)
         preferences.markBackupCompletedNow(bundle.exportedTarget.ifBlank { "device" })
 
-        // Restore local $0 attachments into app-private mizan_attachments/
-        val attachmentsRoot = File(context.filesDir, "mizan_attachments").apply { mkdirs() }
-        var restoredAttCount = 0
-        bundle.attachments.forEach { att ->
-            val cleanRel = att.relativePath.replace("\\", "/").trimStart('/')
-            if (!cleanRel.contains("..") && cleanRel.isNotBlank()) {
-                val dest = File(attachmentsRoot, cleanRel)
-                dest.parentFile?.mkdirs()
-                dest.writeBytes(Base64.getDecoder().decode(att.bytesBase64))
-                restoredAttCount++
-            }
-        }
+        // Restore local $0 attachments into mizan_attachments/ and entity logos/avatars into mizan_media/
+        val restoredAttCount = restoreEmbeddedAttachmentAndMediaEntries(context, bundle.attachments)
 
         val subscriptionActive = restoredLicense != null &&
             restoredLicense.planTier != "free" &&

@@ -308,3 +308,328 @@ export const auditLogs = pgTable("audit_logs", {
   requestId: text("request_id").notNull(),
   createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// --- Phase 2-D: V1.0 Module Tables (Migration 0008 — ZERO FLOAT / REAL / DOUBLE) ---
+
+export const postingMaps = pgTable(
+  "posting_maps",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    mappingKey: text("mapping_key").notNull(),
+    accountId: uuid("account_id").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    updatedByUserId: uuid("updated_by_user_id")
+      .notNull()
+      .references(() => principals.id),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_posting_map_key").on(t.accountingEntityId, t.mappingKey)]
+);
+
+export const taxRates = pgTable(
+  "tax_rates",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    rateBps: integer("rate_bps").notNull(),
+    countryCode: text("country_code"),
+    isZatcaApplicable: boolean("is_zatca_applicable").notNull().default(false),
+    isActive: boolean("is_active").notNull().default(true),
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => principals.id),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_tax_rate_code").on(t.accountingEntityId, t.code)]
+);
+
+export const supplierInvoices = pgTable(
+  "supplier_invoices",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    siteId: uuid("site_id"),
+    documentNumber: text("document_number").notNull(),
+    supplierReference: text("supplier_reference"),
+    status: text("status").notNull().default("draft"),
+    partyLinkId: uuid("party_link_id").notNull(),
+    fiscalPeriodId: uuid("fiscal_period_id").notNull(),
+    issueDate: date("issue_date").notNull(),
+    dueDate: date("due_date").notNull(),
+    currencyCode: text("currency_code").notNull(),
+    exchangeRate: numeric("exchange_rate", { precision: 18, scale: 6 }).notNull(),
+    subtotalMinor: bigint("subtotal_minor", { mode: "bigint" }).notNull(),
+    taxTotalMinor: bigint("tax_total_minor", { mode: "bigint" }).notNull().default(0n),
+    grandTotalMinor: bigint("grand_total_minor", { mode: "bigint" }).notNull(),
+    journalEntryId: uuid("journal_entry_id"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    requestHash: text("request_hash").notNull(),
+    version: bigint("version", { mode: "bigint" }).notNull().default(1n),
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => principals.id),
+    createdByName: text("created_by_name").notNull(),
+    createdByRole: text("created_by_role").notNull(),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("uq_supinv_doc_num").on(t.accountingEntityId, t.documentNumber),
+    unique("uq_supinv_idem").on(t.accountingEntityId, t.idempotencyKey),
+  ]
+);
+
+// Pure Financial Debit Note (AP Reduction — STRICTLY NO item_id column!)
+export const debitNotes = pgTable(
+  "debit_notes",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    siteId: uuid("site_id"),
+    documentNumber: text("document_number").notNull(),
+    partyLinkId: uuid("party_link_id").notNull(),
+    supplierInvoiceId: uuid("supplier_invoice_id"),
+    fiscalPeriodId: uuid("fiscal_period_id").notNull(),
+    issueDate: date("issue_date").notNull(),
+    currencyCode: text("currency_code").notNull(),
+    exchangeRate: numeric("exchange_rate", { precision: 18, scale: 6 }).notNull(),
+    amountMinor: bigint("amount_minor", { mode: "bigint" }).notNull(),
+    baseAmountMinor: bigint("base_amount_minor", { mode: "bigint" }).notNull(),
+    status: text("status").notNull().default("posted"),
+    reason: text("reason").notNull(),
+    journalEntryId: uuid("journal_entry_id").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    requestHash: text("request_hash").notNull(),
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => principals.id),
+    createdByName: text("created_by_name").notNull(),
+    createdByRole: text("created_by_role").notNull(),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("uq_dn_doc_num").on(t.accountingEntityId, t.documentNumber),
+    unique("uq_dn_idem").on(t.accountingEntityId, t.idempotencyKey),
+  ]
+);
+
+export const inventoryFifoLayers = pgTable("inventory_fifo_layers", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  accountingEntityId: uuid("accounting_entity_id")
+    .notNull()
+    .references(() => accountingEntities.id),
+  warehouseId: uuid("warehouse_id").notNull(),
+  itemId: uuid("item_id").notNull(),
+  receivedAtUtc: timestamp("received_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  initialQtyScaled: bigint("initial_qty_scaled", { mode: "bigint" }).notNull(),
+  remainingQtyScaled: bigint("remaining_qty_scaled", { mode: "bigint" }).notNull(),
+  unitScale: smallint("unit_scale").notNull().default(2),
+  unitCostMinor: bigint("unit_cost_minor", { mode: "bigint" }).notNull(),
+});
+
+export const payments = pgTable(
+  "payments",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    documentNumber: text("document_number").notNull(),
+    partyLinkId: uuid("party_link_id"),
+    paymentDate: date("payment_date").notNull(),
+    currencyCode: text("currency_code").notNull(),
+    exchangeRate: numeric("exchange_rate", { precision: 18, scale: 6 }).notNull(),
+    amountMinor: bigint("amount_minor", { mode: "bigint" }).notNull(),
+    status: text("status").notNull().default("posted"),
+    journalEntryId: uuid("journal_entry_id"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    requestHash: text("request_hash").notNull(),
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => principals.id),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("uq_payment_doc_num").on(t.accountingEntityId, t.documentNumber),
+    unique("uq_payment_idem").on(t.accountingEntityId, t.idempotencyKey),
+  ]
+);
+
+export const fixedAssets = pgTable(
+  "fixed_assets",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    assetCode: text("asset_code").notNull(),
+    name: text("name").notNull(),
+    acquisitionDate: date("acquisition_date").notNull(),
+    currencyCode: text("currency_code").notNull(),
+    acquisitionCostMinor: bigint("acquisition_cost_minor", { mode: "bigint" }).notNull(),
+    salvageValueMinor: bigint("salvage_value_minor", { mode: "bigint" }).notNull().default(0n),
+    usefulLifeMonths: integer("useful_life_months").notNull(),
+    status: text("status").notNull().default("active"),
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => principals.id),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_fa_code").on(t.accountingEntityId, t.assetCode)]
+);
+
+export const expenses = pgTable(
+  "expenses",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    documentNumber: text("document_number").notNull(),
+    fiscalPeriodId: uuid("fiscal_period_id").notNull(),
+    expenseDate: date("expense_date").notNull(),
+    expenseAccountId: uuid("expense_account_id").notNull(),
+    currencyCode: text("currency_code").notNull(),
+    amountMinor: bigint("amount_minor", { mode: "bigint" }).notNull(),
+    taxMinor: bigint("tax_minor", { mode: "bigint" }).notNull().default(0n),
+    status: text("status").notNull().default("draft"),
+    description: text("description").notNull(),
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => principals.id),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_exp_doc_num").on(t.accountingEntityId, t.documentNumber)]
+);
+
+// --- Phase 2-I & 2-J: V1.1 -> V1.2 -> V2.0 Enterprise Tables (Migration 0009 — ZERO FLOAT) ---
+
+export const posSessions = pgTable(
+  "pos_sessions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    siteId: uuid("site_id"),
+    cashAccountId: uuid("cash_account_id").notNull(),
+    sessionCode: text("session_code").notNull(),
+    currencyCode: text("currency_code").notNull(),
+    openingFloatMinor: bigint("opening_float_minor", { mode: "bigint" }).notNull().default(0n),
+    closingCountedMinor: bigint("closing_counted_minor", { mode: "bigint" }),
+    varianceMinor: bigint("variance_minor", { mode: "bigint" }),
+    status: text("status").notNull().default("open"),
+    openedByUserId: uuid("opened_by_user_id")
+      .notNull()
+      .references(() => principals.id),
+    openedAtUtc: timestamp("opened_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_pos_session_code").on(t.accountingEntityId, t.sessionCode)]
+);
+
+export const rentalContracts = pgTable(
+  "rental_contracts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    rentalAssetId: uuid("rental_asset_id").notNull(),
+    partyLinkId: uuid("party_link_id").notNull(),
+    contractNumber: text("contract_number").notNull(),
+    startDate: date("start_date").notNull(),
+    endDate: date("end_date").notNull(),
+    currencyCode: text("currency_code").notNull(),
+    periodicRentMinor: bigint("periodic_rent_minor", { mode: "bigint" }).notNull(),
+    securityDepositMinor: bigint("security_deposit_minor", { mode: "bigint" }).notNull().default(0n),
+    status: text("status").notNull().default("active"),
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => principals.id),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_rental_contract_num").on(t.accountingEntityId, t.contractNumber)]
+);
+
+export const entityQuotas = pgTable(
+  "entity_quotas",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    planCode: text("plan_code").notNull(),
+    maxUsers: integer("max_users").notNull(),
+    maxSites: integer("max_sites").notNull(),
+    maxMonthlyJournalEntries: integer("max_monthly_journal_entries").notNull(),
+    maxStorageBytes: bigint("max_storage_bytes", { mode: "bigint" }).notNull(),
+    usedStorageBytes: bigint("used_storage_bytes", { mode: "bigint" }).notNull().default(0n),
+    billingCycleStart: date("billing_cycle_start").notNull(),
+    billingCycleEnd: date("billing_cycle_end").notNull(),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_entity_quotas_ae").on(t.accountingEntityId)]
+);
+
+export const projects = pgTable(
+  "projects",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    projectCode: text("project_code").notNull(),
+    name: text("name").notNull(),
+    currencyCode: text("currency_code").notNull(),
+    budgetMinor: bigint("budget_minor", { mode: "bigint" }).notNull().default(0n),
+    status: text("status").notNull().default("active"),
+  },
+  (t) => [unique("uq_project_code").on(t.accountingEntityId, t.projectCode)]
+);
+
+export const bomHeaders = pgTable(
+  "bom_headers",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    bomCode: text("bom_code").notNull(),
+    finishedItemId: uuid("finished_item_id").notNull(),
+    outputQtyScaled: bigint("output_qty_scaled", { mode: "bigint" }).notNull(),
+    unitScale: smallint("unit_scale").notNull().default(2),
+    isActive: boolean("is_active").notNull().default(true),
+  },
+  (t) => [unique("uq_bom_code").on(t.accountingEntityId, t.bomCode)]
+);
+
+export const crmLeads = pgTable(
+  "crm_leads",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    leadCode: text("lead_code").notNull(),
+    contactName: text("contact_name").notNull(),
+    organizationName: text("organization_name"),
+    stage: text("stage").notNull().default("new"),
+    ownerUserId: uuid("owner_user_id")
+      .notNull()
+      .references(() => principals.id),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_crm_lead_code").on(t.accountingEntityId, t.leadCode)]
+);
+
+

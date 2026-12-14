@@ -47,9 +47,9 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
     openapi: "3.1.0",
     info: {
       title: "MIZAN ERP Unified REST API (ADR-023)",
-      version: "2.0.0-batch3",
+      version: "2.1.0-v1-core",
       description:
-        "Authoritative REST contract shared by Android (Cloud-Linked) and Web (React/TS Online-Only) over Node.js/Hono + PostgreSQL. All monetary fields are signed 64-bit integer strings (never floats). Every created/modified document carries server-derived DocumentAttribution metadata (OD-2026-12-13-03).",
+        "Authoritative REST contract shared by Android (Cloud-Linked) and Web (React/TS Online-Only) over Node.js/Hono + PostgreSQL. Enforces 187 canonical RBAC permissions (OD-2026-12-13-05), pure financial Debit Notes (AP reduction without item_id), fail-closed Subledger-to-GL reconciliation, signed 64-bit integer minor-unit strings (never floats), and server-derived DocumentAttribution metadata (OD-2026-12-13-03).",
     },
     servers: [{ url: "/api/v1", description: "Unified API v1 Base Path" }],
     security: [{ FirebaseBearerAuth: [] }],
@@ -240,6 +240,108 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
             "200": { description: "Authorized private media asset returned" },
             ...standardErrorResponses,
           },
+        },
+      },
+      "/entities/{ae_id}/debit-notes": {
+        post: {
+          operationId: "postDebitNote",
+          summary: "Post pure financial Debit Note reducing AP (NO item_id permitted; atomic double-entry GL + AP subledger)",
+          parameters: [aeIdParam, idempotencyHeaderParam],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/CommandEnvelope" },
+              },
+            },
+          },
+          responses: {
+            "201": { description: "Debit note posted (CLOUD_POSTED)" },
+            "200": { description: "Idempotent replay returned" },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      "/entities/{ae_id}/reconciliation/subledger-to-gl": {
+        get: {
+          operationId: "getSubledgerToGlReconciliation",
+          summary: "Fail-closed AR/AP/Inventory/Cash Subledger-to-GL reconciliation (never fabricates zero balances when unmapped)",
+          parameters: [
+            aeIdParam,
+            { name: "strict", in: "query", required: false, schema: { type: "boolean" } },
+          ],
+          responses: {
+            "200": { description: "Reconciliation report with explicit RECONCILED or UNRECONCILED_FAIL_CLOSED status" },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      "/entities/{ae_id}/reports/trial-balance": {
+        get: {
+          operationId: "getTrialBalance",
+          summary: "Live Trial Balance from PostgreSQL security_invoker=true v_trial_balance view",
+          parameters: [aeIdParam],
+          responses: {
+            "200": { description: "Trial balance rows" },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      "/entities/{ae_id}/rbac/catalog": {
+        get: {
+          operationId: "getRbacCatalog",
+          summary: "Authoritative 187-permission RBAC catalog (OD-2026-12-13-05) and live role grants",
+          parameters: [aeIdParam],
+          responses: {
+            "200": { description: "187-permission catalog and actor role permissions" },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      "/entities/{ae_id}/modules/v1-manifest": {
+        get: {
+          operationId: "getV1ModuleManifest",
+          summary: "Authoritative 33-module V1.0 registry annotated with live RBAC access for the authenticated actor",
+          parameters: [aeIdParam],
+          responses: {
+            "200": { description: "33-module V1.0 manifest" },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      "/entities/{ae_id}/modules/catalog": {
+        get: {
+          operationId: "getFull60ModuleCatalog",
+          summary: "Full 60-module MIZAN ERP enterprise registry (V1.0 33 + V1.1 8 + V1.2 9 + V2.0 10) annotated with live RBAC access",
+          parameters: [
+            aeIdParam,
+            {
+              name: "wave",
+              in: "query",
+              required: false,
+              schema: { type: "string", enum: ["V1.0", "V1.1", "V1.2", "V2.0"] },
+            },
+          ],
+          responses: {
+            "200": { description: "60-module enterprise catalog" },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      "/entities/{ae_id}/supplier-invoices": {
+        post: {
+          operationId: "createSupplierInvoice",
+          summary: "Canonical CON-08 supplier invoice endpoint (M16)",
+          parameters: [aeIdParam, idempotencyHeaderParam],
+          responses: { "201": { description: "Supplier invoice recorded" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/payments": {
+        post: {
+          operationId: "createPayment",
+          summary: "Canonical CON-08 outbound payment voucher endpoint (M28)",
+          parameters: [aeIdParam, idempotencyHeaderParam],
+          responses: { "201": { description: "Payment recorded" }, ...standardErrorResponses },
         },
       },
     },

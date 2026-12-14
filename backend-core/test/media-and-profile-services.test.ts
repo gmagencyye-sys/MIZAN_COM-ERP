@@ -8,7 +8,7 @@ import {
   MAX_MEDIA_IMAGE_BYTES,
   validateBase64ImageUpload,
 } from "../src/security/media-validator.js";
-import { CANONICAL_PERMISSIONS_173, hasPermission } from "../src/security/permissions.js";
+import { CANONICAL_PERMISSIONS_187, hasPermission } from "../src/security/permissions.js";
 import type { MembershipStore, TokenVerifier } from "../src/security/trusted-context.js";
 
 // Valid minimal magic-byte headers for PNG, JPEG, and WEBP
@@ -24,8 +24,8 @@ const VALID_WEBP = Buffer.from([
 const SPOOFED_SVG = Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>");
 
 describe("Batch 5 — Device Integration & User Media Services (OD-2026-12-13-04)", () => {
-  it("preserves exact 173 canonical keys (CON-04) while enforcing dedicated avatar & logo RBAC permissions", () => {
-    assert.equal(CANONICAL_PERMISSIONS_173.length, 173);
+  it("enforces exact 187 canonical keys (OD-2026-12-13-05) including dedicated avatar & logo RBAC permissions", () => {
+    assert.equal(CANONICAL_PERMISSIONS_187.length, 187);
 
     // Self avatar & media read available to all active roles
     for (const role of ["owner", "admin", "accountant", "operator", "viewer"] as const) {

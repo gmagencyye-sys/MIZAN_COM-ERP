@@ -1,11 +1,11 @@
 # المواصفة الموحدة العليا لمنصة ميزان — `MIZAN MASTER SPECIFICATION v2.0` (`CANONICAL UNIFIED EDITION — ALIGNED WITH ADR-023`)
 
-- **الإصدار:** `v2.1.0-unified` (المواصفة التشغيلية الموحدة الوحيدة لمنصة `MIZAN ERP` تحت `ADR-023` و`CON-01..CON-15`)
+- **الإصدار:** `v2.1.1-reconciled` *(محدّث بعد اعتماد بوابة `Wave 1 = ACCEPTED` — التشغيل `49174797018` على `gmagencyye-sys/MIZAN_COM-ERP` — وقرارَي المالك `OD-2026-12-13-05` و`OD-2026-12-13-06`)* — المواصفة التشغيلية الموحدة الوحيدة لمنصة `MIZAN ERP` تحت `ADR-023` و`CON-01..CON-15`.
 - **تاريخ التحديث:** `2026-12-13`
-- **مساحة العمل المتحقّق منها قرائياً:** `/app/applet` (مجلد `.git` غير موجود محلياً؛ المستودع المستهدف وفق وثائق المشروع وتوجيهات المالك هو `gmagencyye-sys/MIZAN-ERP` مع فصل مطلق عن `gmagencyye-sys/mizan-accounting-pwa` بموجب `CON-15`).
+- **مساحة العمل المتحقّق منها قرائياً:** `/app/applet` (مجلد `.git` غير موجود محلياً؛ مع التمييز الصارم بين المستودعات المستقلة: `gmagencyye-sys/MIZAN_COM-ERP` بوصفه المستودع الحصري لأدلة `Wave 1` في التشغيل `49174797018`، و`gmagencyye-sys/MIZAN-ERP`، مع فصل مطلق عن `gmagencyye-sys/mizan-accounting-pwa` بموجب `CON-15`).
 - **حالة الاعتماد والصدق الدليلي:**
-  - **عمود سلطة القرار (`Normative Authority`):** `ADR-023` + `CON-01..CON-15` + `OD-2026-12-13-01` و`OD-2026-12-13-02` (**مثبتة من النص الأصلي للمالك**). أما التفاصيل الوسيطة لـ `OD-2026-12-13-03` و`OD-2026-12-13-04` فتصنّف **`NOT VERIFIED`** بسبب بتر سجل المحادثة وغياب ملف قرار أصلي مستقل على القرص (`CONF-08`).
-  - **عمود الدليل التقني (`Empirical Evidence`):** لا تثبت هذه المواصفة وجود تنفيذ أو نجاح اختبار؛ ويُرجع في ذلك حصراً إلى [`docs/PROJECT_MASTER_STATUS.md`](../PROJECT_MASTER_STATUS.md) والملفات التنفيذية الفعلية على القرص.
+  - **عمود سلطة القرار (`Normative Authority`):** `ADR-023` + `CON-01..CON-15` + `OD-2026-12-13-01` و`OD-2026-12-13-02` + `OD-2026-12-13-05` (`CONF-06 / CON-04` — اعتماد كتالوج `187` صلاحية) + `OD-2026-12-13-06` (`CONF-05` — اعتماد `hono` على Node.js `node:http` دون Cloudflare Workers) (**مثبتة من النص الأصلي للمالك**). أما التفاصيل الوسيطة لـ `OD-2026-12-13-03` و`OD-2026-12-13-04` فتصنّف **`NOT VERIFIED`** بسبب بتر سجل المحادثة وغياب ملف قرار أصلي مستقل على القرص (`CONF-08`).
+  - **عمود الدليل التقني (`Empirical Evidence`):** لا تثبت هذه المواصفة وجود تنفيذ أو نجاح اختبار؛ ويُرجع في ذلك حصراً إلى [`docs/PROJECT_MASTER_STATUS.md`](../PROJECT_MASTER_STATUS.md) والملفات التنفيذية الفعلية على القرص. وتُصنّف أدلة GitHub Actions للتشغيل `49174797018` بوصفها **`INDEPENDENT GITHUB CI VERIFIED EVIDENCE`** حصرية لمستودع `gmagencyye-sys/MIZAN_COM-ERP` مع إبقاء `DEVICE VERIFIED = NOT VERIFIED` و`LIVE CLOUD SQL = NOT VERIFIED` (`CON-06`).
 - **منظومة الحوكمة والوثائق النشطة المرتبطة (صفر مراجع متنافسة):**
   - القرار المعماري الأعلى النشط: [`docs/v2_migration/ADR_023_DUAL_NATIVE_UNIFIED_ARCHITECTURE.md`](../v2_migration/ADR_023_DUAL_NATIVE_UNIFIED_ARCHITECTURE.md) *(نسخ `ADR-022`)*
   - جدول قرارات المالك (`CON-01..CON-15`): [`docs/v2_migration/OWNER_CONFLICT_DECISION_TABLE.md`](../v2_migration/OWNER_CONFLICT_DECISION_TABLE.md)
@@ -29,13 +29,13 @@
 منصة **MIZAN ERP** نظام محاسبي ومالي وإداري محايد عالمياً (`Global-Neutral` مع قوالب وضرائب اختيارية — `CON-13`) يعمل بمبدأ القيد المزدوج الصارم والدفتر غير القابل للتعديل، ويُبنى على المعمارية الثنائية الأصلية الموحدة المعتمدة من المالك:
 
 - **عميل Android الأصلي (`app/`):** `Kotlin + Jetpack Compose + Room v8` (`63` جدولاً مجمّداً في `8.json`، `15` مشغل SQLite في `MizanDatabase.kt`)؛ بوضعين منفصلين تماماً: `Standalone Local Mode` (`LOCAL_COMMITTED`) و`Cloud-Linked Mode` (`CLOUD_POSTED`) وفق `CON-02` و`CON-11`.
-- **منصة الويب المستقلة (`Frontend` — مجدولة في `Batch 8`):** `React + TypeScript + Vite + PWA` (`Online-Only` صارم، عربي `RTL` أصلي + تبديل فوري إلى الإنجليزية `LTR`).
-- **الخادم الموحّد (`backend-core/`):** `Node.js + TypeScript` (بنية طبقات موحدة تخدم العميلين دون أي محرك محاسبي موازٍ). *ملاحظة توافق مفتوحة للمراجعة (`CONF-05`):* يحتوي `backend-core/package.json` على `"hono": "^4.7.6"` كموجه HTTP داخلي على Node.js، وهي مسألة توافق مفتوحة لقرار المالك دون اختلاق قرار.
-- **العقود (`API`):** `REST (/api/v1) + Zod (إدخال وإخراج) + OpenAPI 3.1` (`15` مساراً مولّداً حالياً في `backend-core/openapi/mizan-v2.openapi.json`) و`17` رمز خطأ معياري.
-- **قاعدة البيانات السحابية (`Database`):** `Google Cloud SQL for PostgreSQL` *(مؤجلة التفعيل والفوترة بموجب `CON-06`)* + `Drizzle ORM` + ترحيلات SQL `Forward-Only` (`0001..0007.sql` تضم `32` جدولاً منها `24` بـ `ENABLE/FORCE RLS` و`0` أعمدة `FLOAT/REAL/DOUBLE`؛ **`LIVE DB = NOT VERIFIED`**). **Firestore محظور مالياً وفق `CON-10`** (`AUD-08` ما زال `OPEN` لـ `firestore.rules`).
+- **منصة الويب المستقلة (`Frontend` — مجدولة في `Phase 2-H` / التسمية التاريخية `Batch 8`):** `React + TypeScript + Vite + PWA` (`Online-Only` صارم، عربي `RTL` أصلي + تبديل فوري إلى الإنجليزية `LTR`).
+- **الخادم الموحّد (`backend-core/`):** `Node.js + TypeScript` فوق موجّه `hono` العامل حصراً على Node.js (`node:http` و`app.fetch(Request)` مع محول Node، ودون أي `Cloudflare Workers` — **`CONF-05 = RESOLVED BY OWNER DECISION`** بموجب `OD-2026-12-13-06`). تخدم بنية الطبقات الموحدة العميلين دون أي محرك محاسبي موازٍ.
+- **العقود (`API`):** `REST (/api/v1) + Zod (إدخال وإخراج) + OpenAPI 3.1` (`15` مساراً مولّداً حالياً في `backend-core/openapi/mizan-v2.openapi.json` قبل `Phase 2-D`) و`17` رمز خطأ معياري.
+- **قاعدة البيانات السحابية (`Database`):** `Google Cloud SQL for PostgreSQL` *(مؤجلة التفعيل والفوترة بموجب `CON-06`)* + `Drizzle ORM` + ترحيلات SQL `Forward-Only` (`0001..0007.sql` تضم `32` جدولاً منها `24` بـ `ENABLE/FORCE RLS` و`0` أعمدة `FLOAT/REAL/DOUBLE`؛ **`LIVE CLOUD SQL = NOT VERIFIED`**؛ وتم التحقق من `39/39` Backend + `7/7` PG في حاويات PostgreSQL 16/17 المؤقتة ضمن `INDEPENDENT GITHUB CI VERIFIED EVIDENCE` للتشغيل `49174797018` على `MIZAN_COM-ERP`). **Firestore محظور مالياً وفق `CON-10`** (`AUD-08 / CONF-02 = CLOSED` في `Wave 1` بعد قفل `firestore.rules` ونجاح `5/5` اختبارات محاكي Firestore في التشغيل `49174797018`).
 - **المصادقة (`Authentication`):** `Firebase Authentication` بهوية موحدة للتطبيقين (تحقق خادمي إلزامي عبر `Firebase Admin SDK` وربط `uid` بـ `principals`؛ **ممنوع `signInAnonymously`**).
 - **الاستضافة (`Hosting`):** `Google Cloud Run` *(مؤجلة بموجب `CON-06`)*.
-- **الذكاء الاصطناعي (`AI`):** `Gemini API` عبر خادم Backend حصراً (`Server Gemini` في `V1.0`) خلف `AiPrivacySanitizer` والصلاحيات، مع حظر مطلق للترحيل المالي التلقائي (`CON-07`؛ تبعية `libs.firebase.ai` في `app/build.gradle.kts` ما زالت `AUD-10 / OPEN`).
+- **الذكاء الاصطناعي (`AI`):** `Gemini API` عبر خادم Backend حصراً (`Server Gemini` في `V1.0`) خلف `AiPrivacySanitizer` والصلاحيات، مع حظر مطلق للترحيل المالي التلقائي (`CON-07`؛ أُغلقت `AUD-10 / CONF-04` في `Wave 1` بإزالة `libs.firebase.ai` من `app/build.gradle.kts` والتحقق من `107/107` في التشغيل `49174797018`).
 
 ### سياسة العمل دون اتصال وحدود `TD-06` (`CON-02` + `OD-2026-12-13-02`)
 - **عميل الويب (`React PWA`):** `Online-Only` صارم لكافة الأوامر المالية والدفترية الجديدة؛ لا دفتر أستاذ محلي ولا `IndexedDB Outbox` مالية؛ يُحسم الغموض الشبكي عبر `GET /api/v1/entities/{ae_id}/idempotency/{key}`.
@@ -85,15 +85,18 @@
 ## 4. خارطة الوحدات الـ `60` والتوزيع المرحلي (`CON-03: ALL`)
 
 تحتفظ الخارطة بجميع الـ **60 وحدة** (`M01..M60`) وكافة كيانات Android (`63` جدول `Room v8`)، ومصفوفة تقاطعها الكاملة في [`MASTER_CROSSWALK_AND_FEATURE_INVENTORY.md`](../v2_migration/MASTER_CROSSWALK_AND_FEATURE_INVENTORY.md):
-- **الإصدار الأول `V1.0_FIRST_RELEASE` (`33` وحدة):** `P0` (`4`: الأستاذ، شجرة الحسابات، اليوميات والفترات، التدقيق) + `P1` (`6`: الاعتمادات، الصلاحيات الـ `173`، التقارير المالية الأساسية، النسخ والاستعادة، عقود المزامنة، التصدير الآمن) + `P2A` (`9`: العملاء، الموردون، الأطراف، المخزون، المستودعات بضوابط `CON-05`، التحويلات، الجرد والتسويات، الوحدات، التقييم) + `P2B` (`11`: فواتير ومرتجعات البيع والشراء، النقدية، الخزينة، البنوك، السندات، التسوية البنكية، الذمم المدينة والدائنة) + `P2C` (`3`: الأصول الثابتة، الإهلاك، المصروفات).
+- **الإصدار الأول `V1.0_FIRST_RELEASE` (`33` وحدة):** `P0` (`4`: الأستاذ، شجرة الحسابات، اليوميات والفترات، التدقيق) + `P1` (`6`: الاعتمادات، الصلاحيات — النص التاريخي `CON-04` ذكر `173` ثم اعتُمد `187` معيارياً بموجب `OD-2026-12-13-05`، التقارير المالية الأساسية، النسخ والاستعادة، عقود المزامنة، التصدير الآمن) + `P2A` (`9`: العملاء، الموردون، الأطراف، المخزون، المستودعات بضوابط `CON-05`، التحويلات، الجرد والتسويات، الوحدات، التقييم) + `P2B` (`11`: فواتير ومرتجعات البيع والشراء، النقدية، الخزينة، البنوك، السندات، التسوية البنكية، الذمم المدينة والدائنة) + `P2C` (`3`: الأصول الثابتة، الإهلاك، المصروفات).
 - **الوحدات المؤجلة رسمياً (`DEFERRED_POST_V1_0` — `27` وحدة محفوظة):** `V1.x` (`16` وحدة) و`V2+` (`11` وحدة)، مع حفظ وحدات Android العاملة حالياً (`POS`, `HR/Payroll`, `Rentals`, `Branches`, `Attachments`, `A4/80mm Printing`, `MonetizationConfig` بموجب `CON-12`).
-- **ملاحظة عيب الصلاحيات (`CONF-06 / PERM-SLICE`):** أثبت الفحص المباشر لـ `backend-core/src/security/permissions.ts` وجود `184` مفتاحاً معرّفاً قُصّت عبر `.slice(0, 173)` مما أسقط `11` مفتاحاً (`export.backup.*`, `attachment.*`, `ai.*`, `device.*`)؛ يُعالج في `Batch 6` المعتمدة لاحقاً.
+- **ملاحظة عيب الصلاحيات واعتماد المالك (`CONF-06 / CON-04` — `OD-2026-12-13-05 = OWNER DECISION RATIFIED`):**
+  - **الحالة الفعلية قبل `Phase 2-B`:** يحتوي `backend-core/src/security/permissions.ts` على `184` مفتاحاً معرّفاً قُصّت عبر `.slice(0, 173)` مما أسقط `11` مفتاحاً (`export.backup.*`, `attachment.*`, `ai.*`, `device.*`) ليصبح المعترف به قبل الإصلاح **`176`** مفتاحاً (`173 + 3` وسائط).
+  - **الهدف المعياري المعتمد (`OD-2026-12-13-05`):** **`187`** صلاحية معيارية (`184` أساسية + `3` للوسائط والهوية: `profile.avatar.write`, `entity.logo.write`, `media_asset.read`) مع الحفاظ على النص التاريخي لـ `CON-04` (`173`) دون طمسه.
+  - **تمييز التسميات التنفيذية:** يُنفّذ هذا الإصلاح في **`Phase 2-B`** من المرحلة الثانية (المقابلة للتسمية التاريخية `Batch 6` في الخطة الأصلية؛ ولا يُعاد تنفيذ أي من مهام `Wave 1`).
 
 ---
 
 ## 5. حوكمة الذكاء الاصطناعي الخادمي (`CON-07`) وتحصينات الدفعة الأولى (`CON-05`)
 
-- **الذكاء الاصطناعي الخادمي (`CON-07`):** استدعاء Gemini يتم من الخادم حصراً (`/api/v1/entities/{ae_id}/ai/*`) خلف `AiPrivacySanitizer` وصلاحيات صريحة (`ai.advisor.read`, `ai.scanner.extract`)، مع **حظر مطلق للترحيل المالي التلقائي** (اقتراح مسودات وتحليلات للقراءة فقط). تبقى إزالة `libs.firebase.ai` من Gradle مفتوحة (`CONF-04 / AUD-10`).
+- **الذكاء الاصطناعي الخادمي (`CON-07`):** استدعاء Gemini يتم من الخادم حصراً (`/api/v1/entities/{ae_id}/ai/*`) خلف `AiPrivacySanitizer` وصلاحيات صريحة (`ai.advisor.read`, `ai.scanner.extract`)، مع **حظر مطلق للترحيل المالي التلقائي** (اقتراح مسودات وتحليلات للقراءة فقط). أُغلقت `CONF-04 / AUD-10` في `Wave 1` بإزالة `libs.firebase.ai` من `app/build.gradle.kts` (`INDEPENDENT GITHUB CI VERIFIED EVIDENCE` — Run `49174797018`).
 - **تحصينات الدفعة الأولى (`CON-05`):** تعميم حالات المستودع الأربع (`draft → active → suspended → closed`)، حارس المخزون السالب، الحماية المرجعية من الحذف والإغلاق بعمليات معلقة، التحقق الحي للعضوية داخل المعاملة، عرض أخطاء `409/422` داخل النوافذ الحوارية دون مسح المدخلات، وفحص `is_postable` لحسابات التسوية.
 
 ---
@@ -120,7 +123,8 @@
 
 ## 8. تجربة المستخدم لواجهة `React PWA` وبوابات القبول
 
-- **نظام التصميم للويب (`Batch 8`):** عربية `RTL` أصلية وتبديل فوري لـ `LTR`، خطا `IBM Plex Sans Arabic` و`IBM Plex Mono` بأرقام مجدولة (`tabular-nums`)، تباين `WCAG 2.2 AA`، شريط سياق دائم (`Workspace / AE / Period / Site`)، وتصفير فوري لذاكرة React/Query Cache عند تبديل المنشأة أو تسجيل الخروج.
+- **نظام التصميم للويب (`Phase 2-H` / التسمية التاريخية `Batch 8`):** عربية `RTL` أصلية وتبديل فوري لـ `LTR`، خطا `IBM Plex Sans Arabic` و`IBM Plex Mono` بأرقام مجدولة (`tabular-nums`)، تباين `WCAG 2.2 AA`، شريط سياق دائم (`Workspace / AE / Period / Site`)، وتصفير فوري لذاكرة React/Query Cache عند تبديل المنشأة أو تسجيل الخروج.
 - **سجل التغييرات والبنود المفتوحة:**
   - **`v2.1.0-unified (2026-12-13)`:** ربط المواصفة بسجلات الحوكمة الموحدة (`docs/governance/*`) وسجل حالة المشروع (`docs/PROJECT_MASTER_STATUS.md`)، فصل عمود القرار عن الدليل التقني، توثيق مصدر `OD-2026-12-13-01..04` بأمانة، إدراج نطاق `Batch 5` وحدود الدراسات المرجعية، وتصحيح الأرقام الفعلية (`15` مشغل SQLite، `32` جدول SQL منها `24` بـ `FORCE RLS`، `15` مسار OpenAPI، وعيب `CONF-06`).
-  - **البنود المفتوحة الإلزامية (`CONF-01..CONF-09`):** تبقى مفتوحة دون إغلاق ضمني كما هو موثّق في [`MIZAN_REFERENCE_CONFLICT_REGISTER.md`](../governance/MIZAN_REFERENCE_CONFLICT_REGISTER.md).
+  - **`v2.1.1-reconciled (2026-12-13)`:** توحيد الحوكمة بعد اعتماد بوابة **`Wave 1 = ACCEPTED`** (`INDEPENDENT GITHUB CI VERIFIED EVIDENCE` — التشغيل `49174797018` على `gmagencyye-sys/MIZAN_COM-ERP`)، وإغلاق `CONF-02 / AUD-08` (`firestore.rules` + `5/5` Emulator) و`CONF-04 / AUD-10` (إزالة `libs.firebase.ai`)، وتثبيت `OD-2026-12-13-05` (`CONF-06 = OWNER DECISION RATIFIED` لـ `187` صلاحية مقابل `176` قبل `Phase 2-B`) و`OD-2026-12-13-06` (`CONF-05 = RESOLVED BY OWNER DECISION` لـ `hono` على Node.js `node:http` دون Cloudflare Workers)، مع التمييز الصريح بين `Phase 2-B` والتسمية التاريخية `Batch 6` وإبقاء `DEVICE = NOT VERIFIED` و`LIVE CLOUD SQL = NOT VERIFIED` (`CON-06`) و`TD-06 = OPEN / UNDECIDED`.
+  - **البنود المفتوحة الإلزامية (`CONF-01, CONF-03, CONF-07, CONF-08, CONF-09`):** تبقى مفتوحة دون إغلاق ضمني كما هو موثّق في [`MIZAN_REFERENCE_CONFLICT_REGISTER.md`](../governance/MIZAN_REFERENCE_CONFLICT_REGISTER.md).

@@ -40,11 +40,12 @@ object ArabicBitmapRasterizer {
         profile: PrinterProfileEntity,
         rows: List<ThermalTicketRow>,
         qrContent: String? = null,
-        isArabic: Boolean = true
+        isArabic: Boolean = true,
+        logoBitmap: Bitmap? = null
     ): ByteArray {
         val paper = ThermalPaperWidth.fromMm(profile.paperWidthMm)
         val payload = if (profile.useArabicRaster) {
-            val bitmap = renderRowsToMonochromeBitmap(paper, rows, qrContent, isArabic)
+            val bitmap = renderRowsToMonochromeBitmap(paper, rows, qrContent, isArabic, logoBitmap)
             try {
                 bitmapToRasterBytes(bitmap)
             } finally {
@@ -304,7 +305,8 @@ object ArabicBitmapRasterizer {
         paper: ThermalPaperWidth,
         rows: List<ThermalTicketRow>,
         qrContent: String?,
-        isArabic: Boolean
+        isArabic: Boolean,
+        logoBitmap: Bitmap? = null
     ): Bitmap {
         val width = paper.printableDots
         val padX = if (paper == ThermalPaperWidth.MM_50) 8 else 12
@@ -362,6 +364,20 @@ object ArabicBitmapRasterizer {
             }
         }
 
+        val logoMaxW = (contentWidth * 0.55f).toInt().coerceAtLeast(80)
+        val logoMaxH = when (paper) {
+            ThermalPaperWidth.MM_80 -> 96
+            ThermalPaperWidth.MM_58 -> 76
+            ThermalPaperWidth.MM_50 -> 64
+        }
+        val logoDrawDims: Pair<Int, Int>? = if (logoBitmap != null && logoBitmap.width > 0 && logoBitmap.height > 0) {
+            val ratio = minOf(logoMaxW.toFloat() / logoBitmap.width, logoMaxH.toFloat() / logoBitmap.height, 1f)
+            val dw = (logoBitmap.width * ratio).toInt().coerceAtLeast(24)
+            val dh = (logoBitmap.height * ratio).toInt().coerceAtLeast(24)
+            totalHeight += dh + 14
+            dw to dh
+        } else null
+
         val qrSize = when (paper) {
             ThermalPaperWidth.MM_80 -> 200
             ThermalPaperWidth.MM_58 -> 168
@@ -378,6 +394,12 @@ object ArabicBitmapRasterizer {
         canvas.drawColor(Color.WHITE)
 
         var y = 12f
+        if (logoBitmap != null && logoDrawDims != null) {
+            val (dw, dh) = logoDrawDims
+            val logoX = ((width - dw) / 2f).coerceAtLeast(0f)
+            canvas.drawBitmap(logoBitmap, null, android.graphics.RectF(logoX, y, logoX + dw, y + dh), null)
+            y += dh + 12f
+        }
         for (item in measured) {
             when (item) {
                 is ThermalTicketRow -> {

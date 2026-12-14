@@ -43,7 +43,18 @@ import {
   validateBase64ImageUpload,
   type PrivateMediaStoragePort,
 } from "../security/media-validator.js";
-import { assertPermission } from "../security/permissions.js";
+import {
+  CreateDebitNotePayloadSchema,
+  V1_0_THIRTY_THREE_MODULES,
+} from "../contracts/v1-module-schemas.js";
+import { FULL_60_MODULE_CATALOG } from "../contracts/v2-enterprise-schemas.js";
+import {
+  assertPermission,
+  CANONICAL_PERMISSIONS_187,
+  getRolePermissions,
+  hasPermission,
+  PERMISSION_CATALOG_METADATA,
+} from "../security/permissions.js";
 import { createServerAiGateway, type ServerAiGateway } from "../security/server-ai-gateway.js";
 import {
   authenticateActivePrincipal,
@@ -691,6 +702,254 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
         ok: true,
         data,
         content_base64: binary ? binary.bytes.toString("base64") : null,
+        meta,
+      },
+      200
+    );
+  });
+
+  // --- Phase 2-D: Pure Financial Debit Note (AP Reduction, NO item_id allowed) ---
+  app.post("/api/v1/entities/:aeId/debit-notes", async (c) => {
+    const aeId = c.req.param("aeId");
+    const meta = buildMeta(c);
+    const idempotencyKey = requireIdempotencyKeyHeader(c);
+    const rawBody: unknown = await c.req.json();
+    assertNoSpoofedAttributionFields(rawBody);
+
+    const parsed = createCommandEnvelopeSchema(CreateDebitNotePayloadSchema).safeParse(rawBody);
+    if (!parsed.success) {
+      throw new MizanApiError("VALIDATION_FAILED", "Invalid debit note command envelope (pure financial document — item_id is prohibited).", {
+        field_errors: parsed.error.issues.map((i) => ({
+          path: i.path.join("."),
+          code: i.code,
+          message: i.message,
+        })),
+      });
+    }
+    const env = parsed.data;
+
+    if (env.execution_mode === "CLOUD_LINKED_LOCAL_DRAFT") {
+      throw new MizanApiError(
+        "CONFLICT",
+        "TD-06 Policy: Offline local drafts cannot be auto-posted as committed debit notes.",
+        { conflict_reason: "OFFLINE_DRAFT_AUTO_POST_FORBIDDEN" }
+      );
+    }
+
+    const ctx = await authenticateAndResolveContext({
+      authorizationHeader: c.req.header("Authorization"),
+      accountingEntityId: aeId,
+      ...(env.payload.site_id !== undefined ? { siteId: env.payload.site_id } : {}),
+      tokenVerifier: deps.tokenVerifier,
+      membershipStore: deps.membershipStore,
+    });
+    assertPermission(ctx.actor.role_code, "purchase_return.post");
+
+    if (!persistence.postDebitNote) {
+      throw new MizanApiError("DEPENDENCY_UNAVAILABLE", "Debit note persistence port is not enabled.");
+    }
+
+    const { requestHash } = computeCanonicalRequestHash({
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/debit-notes`,
+      accountingEntityId: aeId,
+      payload: env.payload,
+      ...(env.expected_version !== undefined ? { expectedVersion: env.expected_version } : {}),
+    });
+
+    const result = await persistence.postDebitNote({
+      ctx,
+      commandId: env.command_id,
+      idempotencyKey,
+      requestHash,
+      payload: env.payload,
+      nowUtcIso: clock.nowUtcIso(),
+      meta,
+    });
+    return c.json(result.body, result.statusCode);
+  });
+
+  // --- Phase 2-D: Fail-Closed Subledger-to-GL Reconciliation ---
+  app.get("/api/v1/entities/:aeId/reconciliation/subledger-to-gl", async (c) => {
+    const aeId = c.req.param("aeId");
+    const meta = buildMeta(c);
+    const strictFail = c.req.query("strict") === "true";
+
+    const ctx = await authenticateAndResolveContext({
+      authorizationHeader: c.req.header("Authorization"),
+      accountingEntityId: aeId,
+      tokenVerifier: deps.tokenVerifier,
+      membershipStore: deps.membershipStore,
+    });
+    assertPermission(ctx.actor.role_code, "report.financial.read");
+
+    if (!persistence.getSubledgerReconciliation) {
+      throw new MizanApiError("DEPENDENCY_UNAVAILABLE", "Reconciliation port is not enabled.");
+    }
+
+    const report = await persistence.getSubledgerReconciliation({
+      accountingEntityId: aeId,
+      nowUtcIso: clock.nowUtcIso(),
+    });
+
+    if (strictFail && report.overall_status !== "RECONCILED") {
+      throw new MizanApiError(
+        "CONFLICT",
+        "SUBLEDGER_GL_RECONCILIATION_FAILED: One or more subledgers failed fail-closed GL reconciliation.",
+        {
+          conflict_reason: "RECONCILIATION_MISMATCH",
+          report,
+        }
+      );
+    }
+
+    return c.json({ ok: true, data: report, meta }, 200);
+  });
+
+  // --- Phase 2-D: Trial Balance (security_invoker = true v_trial_balance) ---
+  app.get("/api/v1/entities/:aeId/reports/trial-balance", async (c) => {
+    const aeId = c.req.param("aeId");
+    const meta = buildMeta(c);
+
+    const ctx = await authenticateAndResolveContext({
+      authorizationHeader: c.req.header("Authorization"),
+      accountingEntityId: aeId,
+      tokenVerifier: deps.tokenVerifier,
+      membershipStore: deps.membershipStore,
+    });
+    assertPermission(ctx.actor.role_code, "ledger.trial_balance.read");
+
+    if (!persistence.getTrialBalance) {
+      throw new MizanApiError("DEPENDENCY_UNAVAILABLE", "Trial balance port is not enabled.");
+    }
+    const rows = await persistence.getTrialBalance({ accountingEntityId: aeId });
+    return c.json({ ok: true, data: { accounting_entity_id: aeId, rows }, meta }, 200);
+  });
+
+  // --- Phase 2-D: Canonical CON-08 Audit Events (/audit-events backed by audit_logs) ---
+  app.get("/api/v1/entities/:aeId/audit-events", async (c) => {
+    const aeId = c.req.param("aeId");
+    const meta = buildMeta(c);
+    const limitParam = Number(c.req.query("limit") ?? "50");
+
+    const ctx = await authenticateAndResolveContext({
+      authorizationHeader: c.req.header("Authorization"),
+      accountingEntityId: aeId,
+      tokenVerifier: deps.tokenVerifier,
+      membershipStore: deps.membershipStore,
+    });
+    assertPermission(ctx.actor.role_code, "audit_event.read");
+
+    if (!persistence.listAuditEvents) {
+      throw new MizanApiError("DEPENDENCY_UNAVAILABLE", "Audit events port is not enabled.");
+    }
+    const events = await persistence.listAuditEvents({
+      accountingEntityId: aeId,
+      limit: Number.isFinite(limitParam) ? limitParam : 50,
+    });
+    return c.json({ ok: true, data: { accounting_entity_id: aeId, events }, meta }, 200);
+  });
+
+  // --- Phase 2-B/D: Canonical 187-Permission RBAC Catalog & Actor Grants ---
+  app.get("/api/v1/entities/:aeId/rbac/catalog", async (c) => {
+    const aeId = c.req.param("aeId");
+    const meta = buildMeta(c);
+
+    const ctx = await authenticateAndResolveContext({
+      authorizationHeader: c.req.header("Authorization"),
+      accountingEntityId: aeId,
+      tokenVerifier: deps.tokenVerifier,
+      membershipStore: deps.membershipStore,
+    });
+    assertPermission(ctx.actor.role_code, "role.read");
+
+    return c.json(
+      {
+        ok: true,
+        data: {
+          canonical_count: CANONICAL_PERMISSIONS_187.length,
+          actor_role: ctx.actor.role_code,
+          actor_permissions: getRolePermissions(ctx.actor.role_code),
+          catalog: PERMISSION_CATALOG_METADATA,
+        },
+        meta,
+      },
+      200
+    );
+  });
+
+  // --- Phase 2-D: Authoritative 33-Module V1.0 Manifest (filtered by live RBAC) ---
+  app.get("/api/v1/entities/:aeId/modules/v1-manifest", async (c) => {
+    const aeId = c.req.param("aeId");
+    const meta = buildMeta(c);
+
+    const ctx = await authenticateAndResolveContext({
+      authorizationHeader: c.req.header("Authorization"),
+      accountingEntityId: aeId,
+      tokenVerifier: deps.tokenVerifier,
+      membershipStore: deps.membershipStore,
+    });
+    assertPermission(ctx.actor.role_code, "entity.read");
+
+    const modules = V1_0_THIRTY_THREE_MODULES.map((m) => ({
+      ...m,
+      accessible: hasPermission(ctx.actor.role_code, m.requiredReadPermission),
+    }));
+
+    return c.json(
+      {
+        ok: true,
+        data: {
+          accounting_entity_id: aeId,
+          actor_role: ctx.actor.role_code,
+          module_count: modules.length,
+          modules,
+        },
+        meta,
+      },
+      200
+    );
+  });
+
+  // --- Phase 2-I & 2-J: Full 60-Module Enterprise Catalog (V1.0 + V1.1 + V1.2 + V2.0) ---
+  app.get("/api/v1/entities/:aeId/modules/catalog", async (c) => {
+    const aeId = c.req.param("aeId");
+    const meta = buildMeta(c);
+    const waveFilter = c.req.query("wave");
+
+    const ctx = await authenticateAndResolveContext({
+      authorizationHeader: c.req.header("Authorization"),
+      accountingEntityId: aeId,
+      tokenVerifier: deps.tokenVerifier,
+      membershipStore: deps.membershipStore,
+    });
+    assertPermission(ctx.actor.role_code, "entity.read");
+
+    const filtered = waveFilter
+      ? FULL_60_MODULE_CATALOG.filter((m) => m.releaseWave === waveFilter)
+      : FULL_60_MODULE_CATALOG;
+
+    const modules = filtered.map((m) => ({
+      ...m,
+      accessible: hasPermission(ctx.actor.role_code, m.requiredReadPermission),
+    }));
+
+    return c.json(
+      {
+        ok: true,
+        data: {
+          accounting_entity_id: aeId,
+          actor_role: ctx.actor.role_code,
+          total_catalog_count: FULL_60_MODULE_CATALOG.length,
+          module_count: modules.length,
+          wave_breakdown: {
+            "V1.0": FULL_60_MODULE_CATALOG.filter((m) => m.releaseWave === "V1.0").length,
+            "V1.1": FULL_60_MODULE_CATALOG.filter((m) => m.releaseWave === "V1.1").length,
+            "V1.2": FULL_60_MODULE_CATALOG.filter((m) => m.releaseWave === "V1.2").length,
+            "V2.0": FULL_60_MODULE_CATALOG.filter((m) => m.releaseWave === "V2.0").length,
+          },
+          modules,
+        },
         meta,
       },
       200

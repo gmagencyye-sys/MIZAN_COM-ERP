@@ -556,9 +556,13 @@ class RentalLeaseRepository(
         fiscalPeriodId: String,
         treasuryLedgerAccountId: String,
         extraFeeMinor: Long = 0L,
-        actorUserId: String
+        actorUserId: String,
+        idempotencyKey: String? = null
     ): Pair<RentalContractEntity, OwnershipTransferResult?> = db.withTransaction {
         require(extraFeeMinor >= 0L) { "البدلات الإضافية لا يمكن أن تكون سالبة" }
+        val validatedIdemKey = idempotencyKey?.trim()?.takeIf { it.isNotBlank() }?.let {
+            OperationRequestHashGuard.requireValidIdempotencyKey("collectRentalInstallment", it)
+        }
         val dao = db.rentalAndMonetizationDao()
         val inst = dao.getRentalInstallmentById(installmentId)
             ?: throw LedgerConstraintException("404_INSTALLMENT", "القسط المطلوب غير موجود")
@@ -610,13 +614,14 @@ class RentalLeaseRepository(
             lines.add(PostingDraftLine(acc4150OpRev, contract.currencyCode, -totalCollected, "1.000000", "إيراد إيجار تشغيلي وبدلات"))
         }
 
+        val effectiveIdemKey = validatedIdemKey ?: "rins-pay-${inst.id}"
         val postedEntry = ledgerRepository.postJournalEntryInternal(
             PostJournalEntryCommand(
                 companyId = contract.companyId,
                 fiscalPeriodId = fiscalPeriodId,
                 entryDate = today,
                 description = "تحصيل ${if (contract.contractType == "lease_to_own") "قسط تمليك" else "دفعة إيجار"} #${inst.sequenceNo} — عقد ${contract.contractNumber}",
-                idempotencyKey = "rins-pay-${inst.id}",
+                idempotencyKey = effectiveIdemKey,
                 actorUserId = verifiedActor.id,
                 lines = lines
             )
@@ -645,7 +650,7 @@ class RentalLeaseRepository(
                 entityTable = "rental_installments",
                 entityId = inst.id,
                 summary = "${contract.contractNumber} #${inst.sequenceNo} -> $totalCollected ${contract.currencyCode}",
-                idempotencyKey = "rins-pay-${inst.id}",
+                idempotencyKey = effectiveIdemKey,
                 createdAt = nowIso
             )
         )
@@ -774,8 +779,12 @@ class RentalLeaseRepository(
         forfeitForDamagesMinor: Long,
         earlyTermination: Boolean,
         sendAssetToMaintenance: Boolean,
-        actorUserId: String
+        actorUserId: String,
+        idempotencyKey: String? = null
     ): RentalContractEntity = db.withTransaction {
+        val validatedSettleKey = idempotencyKey?.trim()?.takeIf { it.isNotBlank() }?.let {
+            OperationRequestHashGuard.requireValidIdempotencyKey("settleDepositAndCloseContract", it)
+        }
         val dao = db.rentalAndMonetizationDao()
         val contract = dao.getRentalContractById(contractId)
             ?: throw LedgerConstraintException("404_CONTRACT", "العقد غير موجود")
@@ -811,13 +820,14 @@ class RentalLeaseRepository(
                 val acc4150OpRev = resolveAccountId(contract.companyId, PostingMapKeys.OPERATING_RENTAL_REVENUE, contract.currencyCode)
                 depLines.add(PostingDraftLine(acc4150OpRev, contract.currencyCode, -forfeitForDamagesMinor, "1.000000", "مقاصّة تلفيات / متأخرات من التأمين"))
             }
+            val settleKey = validatedSettleKey ?: "rcnt-dep-settle-${contract.id}"
             ledgerRepository.postJournalEntryInternal(
                 PostJournalEntryCommand(
                     companyId = contract.companyId,
                     fiscalPeriodId = fiscalPeriodId,
                     entryDate = today,
                     description = "تسوية مبلغ التأمين لعقد ${contract.contractNumber}",
-                    idempotencyKey = "rcnt-dep-settle-${contract.id}",
+                    idempotencyKey = settleKey,
                     actorUserId = verifiedActor.id,
                     lines = depLines
                 )
@@ -873,7 +883,7 @@ class RentalLeaseRepository(
                 entityTable = "rental_contracts",
                 entityId = contract.id,
                 summary = "${contract.contractNumber}: refund=$refundToTenantMinor forfeit=$forfeitForDamagesMinor status=${updatedContract.status}",
-                idempotencyKey = "rcnt-dep-settle-${contract.id}",
+                idempotencyKey = validatedSettleKey ?: "rcnt-dep-settle-${contract.id}",
                 createdAt = Instant.now().toString()
             )
         )

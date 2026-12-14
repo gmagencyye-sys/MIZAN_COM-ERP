@@ -133,3 +133,23 @@
 - **دليل الإقلاع والانتقال التنفيذي:** `docs/v2_migration/WEB_FULLSTACK_BOOTSTRAP_HANDOFF.md`
 
 **بوابة ما بعد `ADR-023`:** لا يبدأ أي تعديل برمجي في Kotlin أو Backend/Web إلا بعد موافقة مستقلة من المالك على الدفعة التنفيذية المختارة واجتياز بوابة `READY FOR MODULE IMPLEMENTATION`.
+
+---
+
+## 6. ملحق التوافق والاعتماد المحدّث (`2026-12-13` — `OD-2026-12-13-05/06` واعتماد بوابة `Wave 1`)
+
+> **قاعدة الحفظ التاريخي:** يبقى النص الأصلي أعلاه (`§§1..5` بتاريخ `2026-12-12`) محفوظاً حرفياً دون حذف أو طمس لأي صياغة تاريخية (بما في ذلك الإشارة التاريخية إلى `173` صلاحية). ويوثّق هذا الملحق قرارات المالك المعتمدة بتاريخ `2026-12-13` وأدلة بوابة `Wave 1` المستقلة:
+
+1. **قرار المالك `OD-2026-12-13-05` (`CONF-06 / CON-04 = OWNER DECISION RATIFIED`):**
+   - يُعتمد كتالوج الصلاحيات المعياري على **`187` صلاحية** (`184` أساسية + `3` للوسائط والهوية: `profile.avatar.write`, `entity.logo.write`, `media_asset.read`) بدلاً من القصّ البرمجي `.slice(0, 173)` الذي كان ينتج **`176`** صلاحية معترفاً بها فقط (`173 + 3` مع إسقاط `11` مفتاحاً) قبل `Phase 2-B`.
+   - يُنفّذ التوسيع والاختبار الكامل للمصفوفة في **`Phase 2-B`** (المقابلة للتسمية التاريخية `Batch 6`) دون منح أي صلاحيات زائدة تلقائياً لأدوار غير مخوّلة.
+2. **قرار المالك `OD-2026-12-13-06` (`CONF-05 = RESOLVED BY OWNER DECISION`):**
+   - يُعتمد استخدام موجّه **`hono`** داخل `backend-core` **فوق بيئة Node.js (`node:http`) حصراً** مع الإبقاء على واجهة `app.fetch(Request)` ومحول Node، و**حظر مطلق لـ Cloudflare Workers أو أي تبعيات Cloudflare**؛ ولا يتعارض ذلك مع إلغاء مكدس `Hono + Cloudflare Workers + Neon + Flutter` التاريخي في `§0`.
+3. **اعتماد بوابة `Wave 1 = ACCEPTED` (`INDEPENDENT GITHUB CI VERIFIED EVIDENCE`):**
+   - **المستودع الحصري لهذه الأدلة:** `gmagencyye-sys/MIZAN_COM-ERP` *(لا تُنقل إلى `gmagencyye-sys/MIZAN-ERP` أو `gmagencyye-sys/mizan-accounting-pwa`)* | **الفرع:** `main` | **Commit:** `d9151eeb7557fd4d2a6568df8745a7db1f2e9d77` | **GitHub Actions Run:** `49174797018` (`completed / success` — المهام الأربع نجحت):
+     - **Android + Robolectric + Room v8:** `:app:assembleDebug` ناجح (`Java 21`)؛ `16` ملف JUnit XML = **`107/107`** (`0` إخفاق/خطأ/تخطي)، منها حزم Robolectric الست (**`32/32`**)؛ Artifact `android-debug-unit-test-reports` ID `16701558760`؛ بصمة `Room v8` (`8.json`) = `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`؛ إغلاق `AUD-10 / CONF-04` (إزالة `libs.firebase.ai`).
+     - **Backend PostgreSQL 16 & 17 (حاويات CI مؤقتة فقط):** `39/39` Backend + `7/7` PG لكل إصدار.
+     - **Firestore Rules Emulator:** `5/5` ناجحة (إغلاق `AUD-08 / CONF-02` بقفل المسارات المالية في `firestore.rules`).
+   - **مؤهلات الصدق الإلزامية:** `DEVICE VERIFIED = NOT VERIFIED`؛ `LIVE CLOUD SQL = NOT VERIFIED`؛ `CON-06` سارٍ (لا نشر إنتاجي ولا فوترة ولا خدمات سحابية)؛ `TD-06 = OPEN / UNDECIDED`؛ ومسار إعادة المحاولة `HTTP 429` محفوظ برمجياً في الـ Workflow لكنه غير مختبر تشغيلياً لنجاح التشغيل `49174797018` من المحاولة الأولى.
+   - **إذن الانتقال للمرحلة الثانية:** أُطلق تنفيذ المرحلة الثانية المتواصل (`Phase 2: B → D → E → H → I → J`) بتفويض صريح من المالك بعد إغلاق توحيد الحوكمة والأدلة.
+

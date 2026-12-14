@@ -2,9 +2,11 @@ package com.example.domain.export
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.text.Layout
@@ -14,6 +16,7 @@ import android.text.TextPaint
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import com.example.R
+import com.example.data.repository.MediaIdentityRepository
 import com.example.data.local.entity.CompanyEntity
 import com.example.data.local.entity.InvoiceEntity
 import com.example.data.local.entity.InvoiceLineEntity
@@ -75,6 +78,24 @@ object DocumentExporter {
         layout.draw(canvas)
         canvas.restore()
         return layout.height.toFloat()
+    }
+
+    internal fun drawOptionalCompanyLogo(
+        canvas: Canvas,
+        logo: Bitmap?,
+        left: Float,
+        top: Float,
+        maxWidth: Float,
+        maxHeight: Float
+    ): Float {
+        if (logo == null || logo.width <= 0 || logo.height <= 0) return 0f
+        val scaleW = maxWidth / logo.width.toFloat()
+        val scaleH = maxHeight / logo.height.toFloat()
+        val ratio = minOf(scaleW, scaleH, 1f)
+        val drawW = (logo.width * ratio).coerceAtLeast(12f)
+        val drawH = (logo.height * ratio).coerceAtLeast(12f)
+        canvas.drawBitmap(logo, null, RectF(left, top, left + drawW, top + drawH), null)
+        return drawH
     }
 
     /**
@@ -267,6 +288,12 @@ object DocumentExporter {
 
         val coTitle = if (isArabic) company.legalNameAr else company.legalNameEn
         val docLabel = if (isArabic) "فاتورة ضريبية / مستند تجاري — ${invoice.invoiceNumber}" else "Tax Invoice — ${invoice.invoiceNumber}"
+        val logoBitmap = MediaIdentityRepository.loadCompanyLogoBitmap(context, company.id, 140, 56)
+        if (logoBitmap != null) {
+            val logoLeft = if (isArabic) MARGIN else A4_WIDTH - MARGIN - 64f
+            drawOptionalCompanyLogo(canvas, logoBitmap, logoLeft, y, 64f, 44f)
+            logoBitmap.recycle()
+        }
         y += drawBidiText(canvas, coTitle, MARGIN, y, contentWidth, titlePaint, isArabic) + 4f
         y += drawBidiText(canvas, docLabel, MARGIN, y, contentWidth, boldPaint, isArabic) + 4f
         y += drawBidiText(
@@ -435,6 +462,12 @@ object DocumentExporter {
         val dashPaint = Paint().apply { color = Color.DKGRAY; strokeWidth = 0.8f }
 
         var y = 14f
+        val receiptLogo = MediaIdentityRepository.loadCompanyLogoBitmap(context, company.id, 120, 48)
+        if (receiptLogo != null) {
+            val drawnH = drawOptionalCompanyLogo(canvas, receiptLogo, (THERMAL_80MM_WIDTH - 56f) / 2f, y, 56f, 36f)
+            receiptLogo.recycle()
+            if (drawnH > 0f) y += drawnH + 6f
+        }
         y += drawBidiText(canvas, if (isArabic) company.legalNameAr else company.legalNameEn, pad, y, w, headPaint, isArabic, Layout.Alignment.ALIGN_CENTER) + 4f
         y += drawBidiText(canvas, if (isArabic) "إيصال نقطة بيع 80mm" else "80mm POS Receipt", pad, y, w, bodyPaint, isArabic, Layout.Alignment.ALIGN_CENTER) + 2f
         y += drawBidiText(canvas, "${invoice.invoiceNumber} | $sessionNumber", pad, y, w, monoPaint, false, Layout.Alignment.ALIGN_CENTER) + 2f
@@ -773,6 +806,12 @@ object DocumentExporter {
             else "Operating Rental Contract — ${contract.contractNumber}"
         }
         val coName = if (isArabic) company.legalNameAr else company.legalNameEn
+        val contractLogo = MediaIdentityRepository.loadCompanyLogoBitmap(context, company.id, 140, 56)
+        if (contractLogo != null) {
+            val logoLeft = if (isArabic) MARGIN else A4_WIDTH - MARGIN - 64f
+            drawOptionalCompanyLogo(canvas, contractLogo, logoLeft, y, 64f, 44f)
+            contractLogo.recycle()
+        }
         y += drawBidiText(canvas, coName, MARGIN, y, contentWidth, titlePaint, isArabic) + 4f
         y += drawBidiText(canvas, docTitle, MARGIN, y, contentWidth, boldPaint, isArabic) + 6f
 
