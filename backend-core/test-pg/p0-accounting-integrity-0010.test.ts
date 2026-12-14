@@ -4,7 +4,7 @@ import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 import { PGlite } from "@electric-sql/pglite";
 import { btree_gist } from "@electric-sql/pglite/contrib/btree_gist";
 import {
@@ -52,6 +52,39 @@ interface IsolatedDb {
   close(): Promise<void>;
 }
 
+async function drainPoolAndWaitSockets(
+  targetPool: Pool,
+  liveClients: Set<PoolClient>,
+  timeoutMs = 4000
+): Promise<void> {
+  let removeListener: (() => void) | undefined;
+  const allRemoved = new Promise<void>((resolve) => {
+    if (liveClients.size === 0) {
+      resolve();
+      return;
+    }
+    const onRemove = () => {
+      if (liveClients.size === 0) {
+        resolve();
+      }
+    };
+    removeListener = onRemove;
+    targetPool.on("remove", onRemove);
+  });
+
+  await targetPool.end();
+
+  if (liveClients.size > 0) {
+    await Promise.race([
+      allRemoved,
+      new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
+  }
+  if (removeListener) {
+    targetPool.removeListener("remove", removeListener);
+  }
+}
+
 async function createIsolatedDb(label: string): Promise<IsolatedDb> {
   const dbUrl = process.env["DATABASE_URL"]?.trim();
   if (dbUrl) {
@@ -60,7 +93,21 @@ async function createIsolatedDb(label: string): Promise<IsolatedDb> {
     const maintUrl = new URL(dbUrl);
     maintUrl.pathname = "/postgres";
 
+    let isClosing = false;
+    const unexpectedPoolErrors: Error[] = [];
+    const liveMaintClients = new Set<PoolClient>();
+    const livePoolClients = new Set<PoolClient>();
+
     const maintPool = new Pool({ connectionString: maintUrl.toString(), max: 2 });
+    maintPool.on("connect", (c) => liveMaintClients.add(c));
+    maintPool.on("remove", (c) => liveMaintClients.delete(c));
+    maintPool.on("error", (err) => {
+      const pgErr = err as { code?: string };
+      if (!(isClosing && pgErr.code === "57P01")) {
+        unexpectedPoolErrors.push(err);
+      }
+    });
+
     // Ensure cluster-wide roles exist idempotently to avoid concurrent CREATE ROLE races across parallel test files
     await maintPool.query(`
       DO $$
@@ -83,6 +130,15 @@ async function createIsolatedDb(label: string): Promise<IsolatedDb> {
 
     parsed.pathname = `/${tempDbName}`;
     const pool = new Pool({ connectionString: parsed.toString(), max: 5 });
+    pool.on("connect", (c) => livePoolClients.add(c));
+    pool.on("remove", (c) => livePoolClients.delete(c));
+    pool.on("error", (err) => {
+      const pgErr = err as { code?: string };
+      if (!(isClosing && pgErr.code === "57P01")) {
+        unexpectedPoolErrors.push(err);
+      }
+    });
+
     const runner = createNodePgRunner(pool);
     const adminExec: SqlExecutor = {
       async query(text, params) {
@@ -98,9 +154,47 @@ async function createIsolatedDb(label: string): Promise<IsolatedDb> {
       adminExec,
       runner,
       async close() {
-        await pool.end();
-        await maintPool.query(`DROP DATABASE IF EXISTS ${tempDbName} WITH (FORCE)`).catch(() => undefined);
-        await maintPool.end();
+        isClosing = true;
+        await drainPoolAndWaitSockets(pool, livePoolClients, 4000);
+        const poolTotalAfterEnd = pool.totalCount;
+        const liveClientsAfterEnd = livePoolClients.size;
+
+        const drainDeadline = Date.now() + 4000;
+        let remaining = -1;
+        while (true) {
+          const res = await maintPool.query<{ cnt: number }>(
+            `SELECT count(*)::int AS cnt FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`,
+            [tempDbName]
+          );
+          remaining = res.rows[0]?.cnt ?? 0;
+          if (remaining === 0 || Date.now() >= drainDeadline) {
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 25));
+        }
+
+        let forcedDropUsed = false;
+        try {
+          if (remaining === 0) {
+            await maintPool.query(`DROP DATABASE IF EXISTS ${tempDbName}`);
+          } else {
+            forcedDropUsed = true;
+            await maintPool.query(`DROP DATABASE IF EXISTS ${tempDbName} WITH (FORCE)`).catch(() => undefined);
+          }
+        } finally {
+          await drainPoolAndWaitSockets(maintPool, liveMaintClients, 4000);
+        }
+
+        if (remaining > 0) {
+          throw new Error(
+            `CONNECTION_LEAK_ON_TEARDOWN: ${remaining} PostgreSQL backend(s) still attached to ${tempDbName} after 4000ms drain (forcedDropUsed=${forcedDropUsed}, poolTotalAfterEnd=${poolTotalAfterEnd}, liveClientsAfterEnd=${liveClientsAfterEnd})`
+          );
+        }
+        if (unexpectedPoolErrors.length > 0) {
+          throw new Error(
+            `UNEXPECTED_PG_POOL_ERRORS (${unexpectedPoolErrors.length}): ${unexpectedPoolErrors.map((e) => e.message).join("; ")}`
+          );
+        }
       },
     };
   }
@@ -263,7 +357,7 @@ async function seedBaseTenant(exec: SqlExecutor): Promise<SeededTenant> {
 }
 
 async function postBalancedGl(
-  exec: SqlExecutor,
+  runner: PgSessionRunner,
   s: SeededTenant,
   entryNo: number,
   debitAccId: string,
@@ -272,35 +366,38 @@ async function postBalancedGl(
   memo: string
 ): Promise<string> {
   const jeId = randomUUID();
-  await exec.query(
-    `INSERT INTO public.journal_entries (
-       id, accounting_entity_id, site_id, document_number, entry_number, fiscal_period_id,
-       entry_date, description, idempotency_key, request_hash,
-       entity_name_snapshot, created_by_user_id, created_by_name, created_by_role,
-       updated_by_user_id, updated_by_name
-     ) VALUES ($1,$2,$3,$4,$5,$6,'2026-02-10',$7,$8,repeat('a',64),'Entity P0',$9,'P0 Owner','owner',$9,'P0 Owner')`,
-    [jeId, s.aeId, s.siteId, `JE-P0-${entryNo}`, entryNo, s.periodId, memo, `idem-gl-${entryNo}-${jeId.slice(0, 6)}`, s.principalId]
-  );
-  await exec.query(
-    `INSERT INTO public.postings (accounting_entity_id, journal_entry_id, line_no, account_id, currency_code, amount_minor, exchange_rate, base_amount_minor)
-     VALUES
-       ($1, $2, 1, $3, 'USD', $5, 1.000000, $5),
-       ($1, $2, 2, $4, 'USD', $6, 1.000000, $6)`,
-    [s.aeId, jeId, debitAccId, creditAccId, baseMinor.toString(), (-baseMinor).toString()]
-  );
+  await runner.withTransaction(async (tx) => {
+    await tx.query(
+      `INSERT INTO public.journal_entries (
+         id, accounting_entity_id, site_id, document_number, entry_number, fiscal_period_id,
+         entry_date, description, idempotency_key, request_hash,
+         entity_name_snapshot, created_by_user_id, created_by_name, created_by_role,
+         updated_by_user_id, updated_by_name
+       ) VALUES ($1,$2,$3,$4,$5,$6,'2026-02-10',$7,$8,repeat('a',64),'Entity P0',$9,'P0 Owner','owner',$9,'P0 Owner')`,
+      [jeId, s.aeId, s.siteId, `JE-P0-${entryNo}`, entryNo, s.periodId, memo, `idem-gl-${entryNo}-${jeId.slice(0, 6)}`, s.principalId]
+    );
+    await tx.query(
+      `INSERT INTO public.postings (accounting_entity_id, journal_entry_id, line_no, account_id, currency_code, amount_minor, exchange_rate, base_amount_minor)
+       VALUES
+         ($1, $2, 1, $3, 'USD', $5, 1.000000, $5),
+         ($1, $2, 2, $4, 'USD', $6, 1.000000, $6)`,
+      [s.aeId, jeId, debitAccId, creditAccId, baseMinor.toString(), (-baseMinor).toString()]
+    );
+  });
   return jeId;
 }
 
 describe("Phase 2-D P0 Accounting Integrity Remediation (Migration 0010)", () => {
   it("3-Path Migration Verification: clean 0001..0010, seeded 0001..0009 -> 0010 upgrade preserving data, and idempotent re-run", async () => {
-    // --- Path A: Clean 0001..0011 ---
+    // --- Path A: Clean 0001..0012 ---
     const cleanDb = await createIsolatedDb("clean");
     try {
       const cleanRes = await runForwardOnlyMigrations(cleanDb.adminExec);
-      assert.equal(cleanRes.length, 11);
+      assert.equal(cleanRes.length, 12);
       assert.ok(cleanRes.every((r) => r.newlyApplied === true));
       assert.equal(cleanRes[9]!.filename, "0010_p0_accounting_integrity_remediation.sql");
       assert.equal(cleanRes[10]!.filename, "0011_p0_child_line_integrity_guard.sql");
+      assert.equal(cleanRes[11]!.filename, "0012_p0_final_accounting_lockdown.sql");
     } finally {
       await cleanDb.close();
     }
@@ -325,9 +422,9 @@ describe("Phase 2-D P0 Accounting Integrity Remediation (Migration 0010)", () =>
       const sinvId = randomUUID();
       const crId = randomUUID();
       const supInvId = randomUUID();
-      const jeAr = await postBalancedGl(upgradeDb.adminExec, s, 1, s.arAccId, s.revAccId, 11250n, "Legacy EUR Sale");
-      const jeAlloc = await postBalancedGl(upgradeDb.adminExec, s, 2, s.cashAccId, s.arAccId, 4500n, "Legacy EUR Receipt Alloc");
-      const jeAp = await postBalancedGl(upgradeDb.adminExec, s, 3, s.expAccId, s.apAccId, 6750n, "Legacy JPY Bill");
+      const jeAr = await postBalancedGl(upgradeDb.runner, s, 1, s.arAccId, s.revAccId, 11250n, "Legacy EUR Sale");
+      const jeAlloc = await postBalancedGl(upgradeDb.runner, s, 2, s.cashAccId, s.arAccId, 4500n, "Legacy EUR Receipt Alloc");
+      const jeAp = await postBalancedGl(upgradeDb.runner, s, 3, s.expAccId, s.apAccId, 6750n, "Legacy JPY Bill");
 
       // Legacy EUR sales invoice: 100.00 EUR @ 1.125000 = 112.50 USD (11250 base minor)
       await upgradeDb.adminExec.query(
@@ -368,16 +465,17 @@ describe("Phase 2-D P0 Accounting Integrity Remediation (Migration 0010)", () =>
         [supInvId, s.aeId, s.siteId, s.suppPartyLinkId, s.periodId, jeAp, s.principalId]
       );
 
-      // Now apply 0010..0011 via real pg-migrator.ts
+      // Now apply 0010..0012 via real pg-migrator.ts
       const upgradeRes = await runForwardOnlyMigrations(upgradeDb.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(upgradeRes.length, 11);
+      assert.equal(upgradeRes.length, 12);
       assert.ok(upgradeRes.slice(0, 9).every((r) => r.newlyApplied === false));
       assert.equal(upgradeRes[9]!.newlyApplied, true);
       assert.equal(upgradeRes[10]!.newlyApplied, true);
+      assert.equal(upgradeRes[11]!.newlyApplied, true);
 
       // Path C: Idempotent re-run
       const idempRes = await runForwardOnlyMigrations(upgradeDb.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(idempRes.length, 11);
+      assert.equal(idempRes.length, 12);
       assert.ok(idempRes.every((r) => r.newlyApplied === false));
 
       // Verify legacy data preserved AND accurately backfilled!
@@ -468,8 +566,8 @@ describe("Phase 2-D P0 Accounting Integrity Remediation (Migration 0010)", () =>
       });
 
       // 3. Seed posted rows for debit_notes, sales_returns, purchase_returns, supplier_invoices, payments, fx_revaluation_runs
-      const jeDn = await postBalancedGl(db.adminExec, s, 10, s.apAccId, s.expAccId, 3000n, "DN");
-      const jeFx = await postBalancedGl(db.adminExec, s, 11, s.cashAccId, s.revAccId, 100n, "FX Reval");
+      const jeDn = await postBalancedGl(db.runner, s, 10, s.apAccId, s.expAccId, 3000n, "DN");
+      const jeFx = await postBalancedGl(db.runner, s, 11, s.cashAccId, s.revAccId, 100n, "FX Reval");
       const dnId = randomUUID();
       const srId = randomUUID();
       const prId = randomUUID();
@@ -601,7 +699,7 @@ describe("Phase 2-D P0 Accounting Integrity Remediation (Migration 0010)", () =>
 
       // 6. Independent Reversal Document (reversal_of_id) SUCCEEDS while original stays untouched, and blocks double reversal!
       const dnRevId = randomUUID();
-      const jeDnRev = await postBalancedGl(db.adminExec, s, 12, s.expAccId, s.apAccId, 3000n, "DN Reversal");
+      const jeDnRev = await postBalancedGl(db.runner, s, 12, s.expAccId, s.apAccId, 3000n, "DN Reversal");
       await withTenantAppTransaction(db.runner, s.aeId, async (tx) => {
         await tx.query(
           `INSERT INTO public.debit_notes (
@@ -671,10 +769,10 @@ describe("Phase 2-D P0 Accounting Integrity Remediation (Migration 0010)", () =>
       const sinvJpy = randomUUID();
       const crEur = randomUUID();
 
-      await postBalancedGl(db.adminExec, s, 21, s.arAccId, s.revAccId, 11250n, "AR EUR Inv");
-      await postBalancedGl(db.adminExec, s, 22, s.arAccId, s.revAccId, 6750n, "AR JPY Inv");
-      await postBalancedGl(db.adminExec, s, 23, s.revAccId, s.arAccId, 327n, "AR KWD Return");
-      await postBalancedGl(db.adminExec, s, 24, s.cashAccId, s.arAccId, 4500n, "AR EUR Receipt Alloc");
+      await postBalancedGl(db.runner, s, 21, s.arAccId, s.revAccId, 11250n, "AR EUR Inv");
+      await postBalancedGl(db.runner, s, 22, s.arAccId, s.revAccId, 6750n, "AR JPY Inv");
+      await postBalancedGl(db.runner, s, 23, s.revAccId, s.arAccId, 327n, "AR KWD Return");
+      await postBalancedGl(db.runner, s, 24, s.cashAccId, s.arAccId, 4500n, "AR EUR Receipt Alloc");
 
       await db.adminExec.query(
         `INSERT INTO public.sales_invoices (
@@ -716,10 +814,10 @@ describe("Phase 2-D P0 Accounting Integrity Remediation (Migration 0010)", () =>
       // 4. KWD Supplier Payment: 1.000 KWD (1000 minor, scale 3) @ 3.250000 => 325 USD minor
       // Expected AP Base = 22000 - 3500 - 650 - 325 = 17525 USD minor
       // Expected Cash Base = 4500 (EUR receipt) - 325 (KWD payment) = 4175 USD minor
-      const jeDnAp = await postBalancedGl(db.adminExec, s, 25, s.apAccId, s.expAccId, 650n, "AP KWD DN");
-      await postBalancedGl(db.adminExec, s, 26, s.expAccId, s.apAccId, 22000n, "AP EUR Bill");
-      await postBalancedGl(db.adminExec, s, 27, s.apAccId, s.expAccId, 3500n, "AP JPY Purchase Return");
-      await postBalancedGl(db.adminExec, s, 28, s.apAccId, s.cashAccId, 325n, "AP KWD Payment");
+      const jeDnAp = await postBalancedGl(db.runner, s, 25, s.apAccId, s.expAccId, 650n, "AP KWD DN");
+      await postBalancedGl(db.runner, s, 26, s.expAccId, s.apAccId, 22000n, "AP EUR Bill");
+      await postBalancedGl(db.runner, s, 27, s.apAccId, s.expAccId, 3500n, "AP JPY Purchase Return");
+      await postBalancedGl(db.runner, s, 28, s.apAccId, s.cashAccId, 325n, "AP KWD Payment");
 
       await db.adminExec.query(
         `INSERT INTO public.supplier_invoices (
@@ -857,7 +955,7 @@ describe("Phase 2-D P0 Accounting Integrity Remediation (Migration 0010)", () =>
            ($1, $2, $3, 25, 25, 1, 1)`,
         [s.aeId, s.warehouseId, s.itemId]
       );
-      await postBalancedGl(db.adminExec, s, 30, s.invAccId, s.cashAccId, 5n, "Rounding layers");
+      await postBalancedGl(db.runner, s, 30, s.invAccId, s.cashAccId, 5n, "Rounding layers");
 
       const r1 = await withTenantAppTransaction(db.runner, s.aeId, (tx) =>
         tx.query<{ subledger_minor: string; gl_minor: string; variance_minor: string; reconciled: boolean }>(
@@ -878,7 +976,7 @@ describe("Phase 2-D P0 Accounting Integrity Remediation (Migration 0010)", () =>
          ) VALUES ($1, $2, $3, 500000000000, 500000000000, 4, 100000000)`,
         [s.aeId, s.warehouseId, s.itemId]
       );
-      await postBalancedGl(db.adminExec, s, 31, s.invAccId, s.cashAccId, 5000000000000000n, "Huge intermediate FIFO layer");
+      await postBalancedGl(db.runner, s, 31, s.invAccId, s.cashAccId, 5000000000000000n, "Huge intermediate FIFO layer");
 
       const r2 = await withTenantAppTransaction(db.runner, s.aeId, (tx) =>
         tx.query<{ subledger_minor: string; gl_minor: string; variance_minor: string; reconciled: boolean }>(

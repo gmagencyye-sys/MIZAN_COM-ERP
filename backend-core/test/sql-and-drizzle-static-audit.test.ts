@@ -19,7 +19,7 @@ describe("PostgreSQL Forward-Only Migrations & Drizzle Schema Static Security Au
   const drizzleSchema = readFileSync(schemaPath, "utf8");
 
   it("contains zero FLOAT / REAL / DOUBLE PRECISION columns in SQL migrations and Drizzle schema", () => {
-    assert.equal(sqlFiles.length, 11);
+    assert.equal(sqlFiles.length, 12);
     assert.equal(/\b(FLOAT|FLOAT4|FLOAT8|REAL|DOUBLE\s+PRECISION|DOUBLE)\b/i.test(sqlWithoutComments), false);
     assert.equal(/\b(real|doublePrecision)\s*\(/.test(drizzleSchema), false);
   });
@@ -52,7 +52,16 @@ describe("PostgreSQL Forward-Only Migrations & Drizzle Schema Static Security Au
     assert.match(combinedSql, /BEFORE INSERT OR UPDATE OR DELETE ON public\.sales_invoice_lines/);
     assert.match(combinedSql, /BEFORE INSERT OR UPDATE OR DELETE ON public\.supplier_invoice_lines/);
     assert.match(combinedSql, /BEFORE INSERT OR UPDATE OR DELETE ON public\.voucher_lines/);
+    assert.match(combinedSql, /BEFORE INSERT OR UPDATE OR DELETE ON public\.stock_count_lines/);
+    assert.match(combinedSql, /BEFORE INSERT OR UPDATE OR DELETE ON public\.journal_draft_lines/);
+    assert.match(combinedSql, /BEFORE INSERT OR UPDATE OR DELETE ON public\.payroll_lines/);
+    assert.match(combinedSql, /BEFORE INSERT OR UPDATE OR DELETE ON public\.pos_orders/);
+    assert.match(combinedSql, /trg_postings_block_late_insert/);
+    assert.match(combinedSql, /trg_a_invoice_payment_allocations_parent_guard/);
+    assert.match(combinedSql, /trg_a_goods_receipts_validate_reversal/);
+    assert.match(combinedSql, /trg_a_payroll_runs_validate_reversal/);
     assert.match(combinedSql, /CHILD_LINE_REPARENT_FORBIDDEN/);
+    assert.match(combinedSql, /ALLOCATION_REQUIRES_POSTED_INVOICE/);
     assert.match(combinedSql, /fn_convert_minor_to_base_numeric/);
     assert.match(combinedSql, /fn_checked_inventory_valuation_bigint/);
     assert.match(combinedSql, /BEFORE TRUNCATE/);

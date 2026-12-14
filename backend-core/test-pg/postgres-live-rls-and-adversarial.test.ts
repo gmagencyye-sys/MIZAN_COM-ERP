@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createSign, generateKeyPairSync, randomUUID } from "node:crypto";
 import { after, before, describe, it } from "node:test";
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 import { PGlite } from "@electric-sql/pglite";
 import { btree_gist } from "@electric-sql/pglite/contrib/btree_gist";
 import { runForwardOnlyMigrations, type SqlExecutor } from "../src/db/pg-migrator.js";
@@ -72,7 +72,18 @@ interface TestDbHarness {
 async function createTestDbHarness(): Promise<TestDbHarness> {
   const dbUrl = process.env["DATABASE_URL"]?.trim();
   if (dbUrl) {
+    let isClosing = false;
+    const unexpectedPoolErrors: Error[] = [];
+    const liveClients = new Set<PoolClient>();
     const pool = new Pool({ connectionString: dbUrl, max: 10 });
+    pool.on("connect", (c) => liveClients.add(c));
+    pool.on("remove", (c) => liveClients.delete(c));
+    pool.on("error", (err) => {
+      const pgErr = err as { code?: string };
+      if (!(isClosing && pgErr.code === "57P01")) {
+        unexpectedPoolErrors.push(err);
+      }
+    });
     const runner = createNodePgRunner(pool);
     const adminExec: SqlExecutor = {
       async query(text, params) {
@@ -91,7 +102,36 @@ async function createTestDbHarness(): Promise<TestDbHarness> {
       runner,
       pool,
       async close() {
+        isClosing = true;
+        let removeListener: (() => void) | undefined;
+        const allRemoved = new Promise<void>((resolve) => {
+          if (liveClients.size === 0) {
+            resolve();
+            return;
+          }
+          const onRemove = () => {
+            if (liveClients.size === 0) {
+              resolve();
+            }
+          };
+          removeListener = onRemove;
+          pool.on("remove", onRemove);
+        });
         await pool.end();
+        if (liveClients.size > 0) {
+          await Promise.race([
+            allRemoved,
+            new Promise<void>((resolve) => setTimeout(resolve, 4000)),
+          ]);
+        }
+        if (removeListener) {
+          pool.removeListener("remove", removeListener);
+        }
+        if (unexpectedPoolErrors.length > 0) {
+          throw new Error(
+            `UNEXPECTED_PG_POOL_ERRORS (${unexpectedPoolErrors.length}): ${unexpectedPoolErrors.map((e) => e.message).join("; ")}`
+          );
+        }
       },
     };
   }
@@ -155,13 +195,13 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
     harness = await createTestDbHarness();
     console.log(`[Batch4 PG Suite] mode=${harness.mode} | ${harness.pgVersion}`);
 
-    // Apply all 11 forward-only migrations and verify idempotent re-run
+    // Apply all 12 forward-only migrations and verify idempotent re-run
     const firstRun = await runForwardOnlyMigrations(harness.adminExec);
-    assert.equal(firstRun.length, 11);
+    assert.equal(firstRun.length, 12);
     assert.ok(firstRun.every((m) => m.newlyApplied === true));
 
     const secondRun = await runForwardOnlyMigrations(harness.adminExec);
-    assert.equal(secondRun.length, 11);
+    assert.equal(secondRun.length, 12);
     assert.ok(secondRun.every((m) => m.newlyApplied === false));
 
     // Seed Principals, Workspaces, Accounting Entities A & B, Legal Entity, Site, Periods, CoA, Party, Warehouse, Item

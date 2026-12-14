@@ -45,6 +45,13 @@ import {
  *       sequential rollback/post behavior without running parallel transactions on `PGlite`.
  */
 
+interface CloseDbReport {
+  readonly remainingConnectionsBeforeDrop: number;
+  readonly poolTotalAfterEnd: number;
+  readonly liveClientsAfterEnd: number;
+  readonly forcedDropUsed: boolean;
+}
+
 interface IsolatedDb {
   readonly mode: "tcp-pg-pool" | "embedded-pglite";
   readonly pgVersion: string;
@@ -52,7 +59,40 @@ interface IsolatedDb {
   readonly pool: Pool | null;
   readonly adminExec: SqlExecutor;
   readonly runner: PgSessionRunner;
-  close(): Promise<void>;
+  close(): Promise<CloseDbReport>;
+}
+
+async function drainPoolAndWaitSockets(
+  targetPool: Pool,
+  liveClients: Set<PoolClient>,
+  timeoutMs = 4000
+): Promise<void> {
+  let removeListener: (() => void) | undefined;
+  const allRemoved = new Promise<void>((resolve) => {
+    if (liveClients.size === 0) {
+      resolve();
+      return;
+    }
+    const onRemove = () => {
+      if (liveClients.size === 0) {
+        resolve();
+      }
+    };
+    removeListener = onRemove;
+    targetPool.on("remove", onRemove);
+  });
+
+  await targetPool.end();
+
+  if (liveClients.size > 0) {
+    await Promise.race([
+      allRemoved,
+      new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
+  }
+  if (removeListener) {
+    targetPool.removeListener("remove", removeListener);
+  }
 }
 
 async function createIsolatedDb(label: string): Promise<IsolatedDb> {
@@ -63,7 +103,21 @@ async function createIsolatedDb(label: string): Promise<IsolatedDb> {
     const maintUrl = new URL(dbUrl);
     maintUrl.pathname = "/postgres";
 
+    let isClosing = false;
+    const unexpectedPoolErrors: Error[] = [];
+    const liveMaintClients = new Set<PoolClient>();
+    const livePoolClients = new Set<PoolClient>();
+
     const maintPool = new Pool({ connectionString: maintUrl.toString(), max: 2 });
+    maintPool.on("connect", (c) => liveMaintClients.add(c));
+    maintPool.on("remove", (c) => liveMaintClients.delete(c));
+    maintPool.on("error", (err) => {
+      const pgErr = err as { code?: string };
+      if (!(isClosing && pgErr.code === "57P01")) {
+        unexpectedPoolErrors.push(err);
+      }
+    });
+
     await maintPool.query(`
       DO $$
       BEGIN
@@ -85,6 +139,15 @@ async function createIsolatedDb(label: string): Promise<IsolatedDb> {
 
     parsed.pathname = `/${tempDbName}`;
     const pool = new Pool({ connectionString: parsed.toString(), max: 6 });
+    pool.on("connect", (c) => livePoolClients.add(c));
+    pool.on("remove", (c) => livePoolClients.delete(c));
+    pool.on("error", (err) => {
+      const pgErr = err as { code?: string };
+      if (!(isClosing && pgErr.code === "57P01")) {
+        unexpectedPoolErrors.push(err);
+      }
+    });
+
     const runner = createNodePgRunner(pool);
     const adminExec: SqlExecutor = {
       async query(text, params) {
@@ -106,9 +169,54 @@ async function createIsolatedDb(label: string): Promise<IsolatedDb> {
       adminExec,
       runner,
       async close() {
-        await pool.end();
-        await maintPool.query(`DROP DATABASE IF EXISTS ${tempDbName} WITH (FORCE)`).catch(() => undefined);
-        await maintPool.end();
+        isClosing = true;
+        await drainPoolAndWaitSockets(pool, livePoolClients, 4000);
+        const poolTotalAfterEnd = pool.totalCount;
+        const liveClientsAfterEnd = livePoolClients.size;
+
+        const drainDeadline = Date.now() + 4000;
+        let remaining = -1;
+        while (true) {
+          const res = await maintPool.query<{ cnt: number }>(
+            `SELECT count(*)::int AS cnt FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`,
+            [tempDbName]
+          );
+          remaining = res.rows[0]?.cnt ?? 0;
+          if (remaining === 0 || Date.now() >= drainDeadline) {
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 25));
+        }
+
+        let forcedDropUsed = false;
+        try {
+          if (remaining === 0) {
+            await maintPool.query(`DROP DATABASE IF EXISTS ${tempDbName}`);
+          } else {
+            forcedDropUsed = true;
+            await maintPool.query(`DROP DATABASE IF EXISTS ${tempDbName} WITH (FORCE)`).catch(() => undefined);
+          }
+        } finally {
+          await drainPoolAndWaitSockets(maintPool, liveMaintClients, 4000);
+        }
+
+        if (remaining > 0) {
+          throw new Error(
+            `CONNECTION_LEAK_ON_TEARDOWN: ${remaining} PostgreSQL backend(s) still attached to ${tempDbName} after 4000ms drain (forcedDropUsed=${forcedDropUsed}, poolTotalAfterEnd=${poolTotalAfterEnd}, liveClientsAfterEnd=${liveClientsAfterEnd})`
+          );
+        }
+        if (unexpectedPoolErrors.length > 0) {
+          throw new Error(
+            `UNEXPECTED_PG_POOL_ERRORS (${unexpectedPoolErrors.length}): ${unexpectedPoolErrors.map((e) => e.message).join("; ")}`
+          );
+        }
+
+        return {
+          remainingConnectionsBeforeDrop: remaining,
+          poolTotalAfterEnd,
+          liveClientsAfterEnd,
+          forcedDropUsed,
+        };
       },
     };
   }
@@ -130,6 +238,12 @@ async function createIsolatedDb(label: string): Promise<IsolatedDb> {
     runner: createSingleExecutorPgRunner(adminExec),
     async close() {
       await pglite.close();
+      return {
+        remainingConnectionsBeforeDrop: 0,
+        poolTotalAfterEnd: 0,
+        liveClientsAfterEnd: 0,
+        forcedDropUsed: false,
+      };
     },
   };
 }
@@ -295,16 +409,18 @@ describe("Execution 0011 — P0-A Child-Line Integrity Guard (sales_invoice_line
         [legacyCrId, t.aeId, t.siteId, t.principalId]
       );
 
-      // Upgrade 0001..0010 -> 0011
+      // Upgrade 0001..0010 -> 0011..0012
       const upgradeRes = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(upgradeRes.length, 11);
+      assert.equal(upgradeRes.length, 12);
       assert.ok(upgradeRes.slice(0, 10).every((r) => r.newlyApplied === false));
       assert.equal(upgradeRes[10]!.filename, "0011_p0_child_line_integrity_guard.sql");
       assert.equal(upgradeRes[10]!.newlyApplied, true);
+      assert.equal(upgradeRes[11]!.filename, "0012_p0_final_accounting_lockdown.sql");
+      assert.equal(upgradeRes[11]!.newlyApplied, true);
 
       // Idempotent re-run
       const idempRes = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(idempRes.length, 11);
+      assert.equal(idempRes.length, 12);
       assert.ok(idempRes.every((r) => r.newlyApplied === false));
 
       // Historical cash_receipt MUST have created_xid8 IS NULL and MUST reject late voucher_lines
@@ -1376,6 +1492,14 @@ describe("Execution 0011 — P0-A Child-Line Integrity Guard (sales_invoice_line
 
       const connPoster: PoolClient = await db.pool.connect();
       const connWriter: PoolClient = await db.pool.connect();
+      const unexpectedClientErrors: Error[] = [];
+      const onPosterError = (err: Error) => unexpectedClientErrors.push(err);
+      const onWriterError = (err: Error) => unexpectedClientErrors.push(err);
+      connPoster.on("error", onPosterError);
+      connWriter.on("error", onWriterError);
+
+      const inFlightQueries: Promise<unknown>[] = [];
+      let raceFailed = false;
       try {
         const pidPosterRes = await connPoster.query<{ pid: number }>(`SELECT pg_backend_pid() AS pid`);
         const pidWriterRes = await connWriter.query<{ pid: number }>(`SELECT pg_backend_pid() AS pid`);
@@ -1424,7 +1548,7 @@ describe("Execution 0011 — P0-A Child-Line Integrity Guard (sales_invoice_line
            ) VALUES ($1, $2, 2, 'Concurrent Racing Line', 100, 2, 999, 999)`,
           [t.aeId, raceSinv1]
         );
-        // Prevent unhandled rejection if it fails before our assert
+        inFlightQueries.push(racingInsert);
         racingInsert.catch(() => undefined);
 
         // Deterministically prove Writer is blocked waiting on Poster's row lock!
@@ -1477,6 +1601,7 @@ describe("Execution 0011 — P0-A Child-Line Integrity Guard (sales_invoice_line
         await connPoster.query("SELECT set_config('app.accounting_entity_id', $1, true)", [t.aeId]);
 
         const racingPost = connPoster.query(`UPDATE public.sales_invoices SET status = 'posted' WHERE id = $1`, [raceSinv2]);
+        inFlightQueries.push(racingPost);
         racingPost.catch(() => undefined);
 
         // Deterministically prove Poster is blocked waiting on Writer's FOR SHARE lock!
@@ -1526,6 +1651,7 @@ describe("Execution 0011 — P0-A Child-Line Integrity Guard (sales_invoice_line
            ) VALUES ($1, 'payment', $2, 1, $3, 1000, 'Concurrent Racing Payment Line')`,
           [t.aeId, racePay, t.apAccId]
         );
+        inFlightQueries.push(racingPayLine);
         racingPayLine.catch(() => undefined);
 
         const lockWaitC = await waitUntilPidBlockedOnLock(db.pool, pidWriter);
@@ -1542,14 +1668,51 @@ describe("Execution 0011 — P0-A Child-Line Integrity Guard (sales_invoice_line
         );
         assert.equal(raceCResult.rows[0]!.status, "posted");
         assert.equal(raceCResult.rows[0]!.line_cnt, "0");
+      } catch (err) {
+        raceFailed = true;
+        throw err;
       } finally {
         await connPoster.query("ROLLBACK").catch(() => undefined);
         await connWriter.query("ROLLBACK").catch(() => undefined);
-        connPoster.release();
-        connWriter.release();
+        await Promise.allSettled(inFlightQueries);
+        await connPoster.query("ROLLBACK").catch(() => undefined);
+        await connWriter.query("ROLLBACK").catch(() => undefined);
+        connPoster.removeListener("error", onPosterError);
+        connWriter.removeListener("error", onWriterError);
+        connPoster.release(raceFailed ? true : undefined);
+        connWriter.release(raceFailed ? true : undefined);
       }
+
+      assert.equal(
+        unexpectedClientErrors.length,
+        0,
+        `Unexpected pg.PoolClient error(s): ${unexpectedClientErrors.map((e) => e.message).join("; ")}`
+      );
+      assert.equal(
+        db.pool.totalCount - db.pool.idleCount,
+        0,
+        "Zero checked-out PoolClients may remain after 2-connection race teardown"
+      );
     } finally {
-      await db.close();
+      const uncaughtDuringClose: Error[] = [];
+      const onUncaught = (err: Error) => {
+        uncaughtDuringClose.push(err);
+      };
+      process.on("uncaughtException", onUncaught);
+      try {
+        const closeReport = await db.close();
+        assert.equal(closeReport.remainingConnectionsBeforeDrop, 0, "Expected 0 open DB connections before DROP DATABASE");
+        assert.equal(closeReport.poolTotalAfterEnd, 0, "Expected pool.totalCount === 0 after drain");
+        assert.equal(closeReport.liveClientsAfterEnd, 0, "Expected 0 live pg-pool clients after drain");
+        assert.equal(closeReport.forcedDropUsed, false, "Expected clean DROP DATABASE without WITH (FORCE)");
+      } finally {
+        process.removeListener("uncaughtException", onUncaught);
+      }
+      assert.equal(
+        uncaughtDuringClose.length,
+        0,
+        `Unexpected uncaughtException during db.close(): ${uncaughtDuringClose.map((e) => e.message).join("; ")}`
+      );
     }
   });
 });
