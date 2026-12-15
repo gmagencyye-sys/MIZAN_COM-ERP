@@ -45,10 +45,8 @@ export const App: React.FC = () => {
   const [commercialSubTab, setCommercialSubTab] = useState<"o2c" | "debit_note">("o2c");
 
   // Strict Online-Only: configuration & Firebase Auth session remain strictly in volatile memory
-  const [apiBaseUrl, setApiBaseUrl] = useState<string>(
-    () =>
-      (import.meta as unknown as { env?: Record<string, string | undefined> })?.env
-        ?.VITE_MIZAN_API_BASE_URL ?? ""
+  const [apiBaseUrl, setApiBaseUrl] = useState<string>(() =>
+    import.meta.env ? (import.meta.env.VITE_MIZAN_API_BASE_URL ?? "") : ""
   );
   const [authSession, setAuthSession] = useState<AuthSessionSnapshot>(() => ({
     configured: isFirebaseConfigured(),

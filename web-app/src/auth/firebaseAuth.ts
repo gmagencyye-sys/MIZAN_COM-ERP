@@ -50,9 +50,16 @@ export class FirebaseAuthNotConfiguredError extends Error {
 export function readFirebaseEnvConfig(
   envSource?: Record<string, string | undefined>
 ): FirebaseWebEnvConfig | null {
-  const env =
+  const env: Record<string, string | undefined> =
     envSource ??
-    ((import.meta as unknown as { env?: Record<string, string | undefined> })?.env ?? {});
+    (import.meta.env
+      ? {
+          VITE_FIREBASE_API_KEY: import.meta.env.VITE_FIREBASE_API_KEY,
+          VITE_FIREBASE_AUTH_DOMAIN: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+          VITE_FIREBASE_PROJECT_ID: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+          VITE_FIREBASE_APP_ID: import.meta.env.VITE_FIREBASE_APP_ID,
+        }
+      : {});
   const apiKey = (env.VITE_FIREBASE_API_KEY ?? "").trim();
   const authDomain = (env.VITE_FIREBASE_AUTH_DOMAIN ?? "").trim();
   const projectId = (env.VITE_FIREBASE_PROJECT_ID ?? "").trim();
@@ -73,10 +80,13 @@ export function isFirebaseConfigured(
 export function readFirebaseAuthEmulatorUrl(
   envSource?: Record<string, string | undefined>
 ): string | null {
-  const env =
-    envSource ??
-    ((import.meta as unknown as { env?: Record<string, string | undefined> })?.env ?? {});
-  const raw = (env.VITE_FIREBASE_AUTH_EMULATOR_URL ?? "").trim();
+  const raw = (
+    envSource
+      ? envSource.VITE_FIREBASE_AUTH_EMULATOR_URL
+      : import.meta.env
+        ? import.meta.env.VITE_FIREBASE_AUTH_EMULATOR_URL
+        : undefined
+  )?.trim() ?? "";
   if (!raw) return null;
   try {
     const parsed = new URL(raw);

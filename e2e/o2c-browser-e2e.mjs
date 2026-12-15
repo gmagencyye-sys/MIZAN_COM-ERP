@@ -415,14 +415,97 @@ async function main() {
     const context = await browser.newContext({ viewport: { width: 1440, height: 960 } });
     const page = await context.newPage();
 
+    const sanitizeDiagnosticText = (raw) =>
+      String(raw ?? "")
+        .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [REDACTED]")
+        .replace(/([?&](?:key|api_?key|token|access_token|id_token|password)=)[^&\s"'`]+/gi, "$1[REDACTED]")
+        .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, "[REDACTED_EMAIL]")
+        .slice(0, 400);
+
+    const sanitizeDiagnosticUrl = (rawUrl) => {
+      try {
+        const u = new URL(String(rawUrl));
+        return `${u.origin}${u.pathname}`;
+      } catch {
+        return "[UNPARSEABLE_URL]";
+      }
+    };
+
     const pageErrors = [];
+    const consoleErrors = [];
+    const failedRequests = [];
+    const httpErrorResponses = [];
     const unexpectedServerErrors = [];
-    page.on("pageerror", (err) => pageErrors.push(err.message));
-    page.on("response", (res) => {
-      if (res.status() >= 500) {
-        unexpectedServerErrors.push(`${res.status()} ${res.url()}`);
+    page.on("pageerror", (err) => pageErrors.push(sanitizeDiagnosticText(err.message)));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") {
+        consoleErrors.push(sanitizeDiagnosticText(msg.text()));
       }
     });
+    page.on("requestfailed", (req) => {
+      failedRequests.push({
+        method: req.method(),
+        url: sanitizeDiagnosticUrl(req.url()),
+        error: sanitizeDiagnosticText(req.failure()?.errorText ?? "REQUEST_FAILED"),
+      });
+    });
+    page.on("response", (res) => {
+      if (res.status() >= 400) {
+        httpErrorResponses.push({
+          status: res.status(),
+          method: res.request().method(),
+          url: sanitizeDiagnosticUrl(res.url()),
+        });
+      }
+      if (res.status() >= 500) {
+        unexpectedServerErrors.push(`${res.status()} ${sanitizeDiagnosticUrl(res.url())}`);
+      }
+    });
+
+    const emitSafeAuthDiagnostics = async (stage, err) => {
+      let domState = null;
+      try {
+        domState = await page.evaluate(() => {
+          const root = document.querySelector("#root");
+          const rootText = (root?.textContent ?? "").trim();
+          const authSection =
+            document.querySelector('[data-testid="auth-email-input"]')?.closest("section") ??
+            document.querySelector('[data-testid="auth-signed-in"]')?.closest("section") ??
+            Array.from(document.querySelectorAll("section")).find((s) =>
+              /firebase|fail-closed|إغلاق آمن|تسجيل الدخول/i.test(s.textContent ?? "")
+            ) ??
+            null;
+          return {
+            hasAuthEmailInput: Boolean(document.querySelector('[data-testid="auth-email-input"]')),
+            hasAuthSignedIn: Boolean(document.querySelector('[data-testid="auth-signed-in"]')),
+            hasFailClosedNotice: /fail-closed|إغلاق آمن/i.test(document.body?.innerText ?? ""),
+            rootHasContent: rootText.length > 0,
+            rootChildElementCount: root?.childElementCount ?? 0,
+            authRegionText: (authSection?.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 350),
+          };
+        });
+      } catch (evalErr) {
+        domState = { evalError: sanitizeDiagnosticText(evalErr?.message ?? evalErr) };
+      }
+
+      const safeSummary = {
+        event: "mizan.e2e.auth_diagnostic",
+        stage,
+        error: sanitizeDiagnosticText(err?.message ?? err),
+        dom:
+          domState && typeof domState === "object" && "authRegionText" in domState
+            ? {
+                ...domState,
+                authRegionText: sanitizeDiagnosticText(domState.authRegionText),
+              }
+            : domState,
+        pageErrors: pageErrors.slice(-10),
+        consoleErrors: consoleErrors.slice(-10),
+        failedRequests: failedRequests.slice(-10),
+        httpErrorResponses: httpErrorResponses.slice(-10),
+      };
+      console.error("SAFE_AUTH_DIAGNOSTICS:", JSON.stringify(safeSummary));
+    };
 
     const waitApiMutation = async (urlFragment, expectedStatus, actionFn) => {
       const [res] = await Promise.all([
@@ -440,11 +523,21 @@ async function main() {
     };
 
     const signInAndSync = async () => {
-      await page.waitForSelector('[data-testid="auth-email-input"]');
+      try {
+        await page.waitForSelector('[data-testid="auth-email-input"]');
+      } catch (err) {
+        await emitSafeAuthDiagnostics("wait_auth_email_input", err);
+        throw err;
+      }
       await page.fill('[data-testid="auth-email-input"]', e2eEmail);
       await page.fill('[data-testid="auth-password-input"]', e2ePassword);
       await page.click('[data-testid="auth-submit-btn"]');
-      await page.waitForSelector('[data-testid="auth-signed-in"]');
+      try {
+        await page.waitForSelector('[data-testid="auth-signed-in"]');
+      } catch (err) {
+        await emitSafeAuthDiagnostics("wait_auth_signed_in", err);
+        throw err;
+      }
 
       await page.fill('[data-testid="config-api-url"]', apiBaseUrl);
       await page.fill('[data-testid="config-entity-id"]', aeId);
@@ -469,7 +562,12 @@ async function main() {
     };
 
     // 1) Initial load + Firebase Emulator Sign-In + Load Entity Context
-    await page.goto(viteOrigin, { waitUntil: "networkidle" });
+    try {
+      await page.goto(viteOrigin, { waitUntil: "networkidle" });
+    } catch (err) {
+      await emitSafeAuthDiagnostics("initial_page_goto", err);
+      throw err;
+    }
     await signInAndSync();
     const topbarText = await page.textContent('[data-testid="topbar-context"]');
     const syncMsgText = await page.textContent('[data-testid="sync-status-msg"]');
