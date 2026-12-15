@@ -430,14 +430,14 @@ async function main() {
       [uomPcsId, aeId]
     );
     await adminExec.query(
-      `INSERT INTO public.warehouses (id, accounting_entity_id, site_id, code, name, status, is_active, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name) VALUES
-         ($1, $3, $4, 'WH-MAIN', 'Main Warehouse', 'active', true, $5, 'Tariq P2P Maker', $5, 'Tariq P2P Maker'),
-         ($2, $3, $4, 'WH-BR2', 'Branch Warehouse', 'active', true, $5, 'Tariq P2P Maker', $5, 'Tariq P2P Maker')`,
+      `INSERT INTO public.warehouses (id, accounting_entity_id, site_id, code, name, status, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name) VALUES
+         ($1, $3, $4, 'WH-MAIN', 'Main Warehouse', 'active', $5, 'Tariq P2P Maker', $5, 'Tariq P2P Maker'),
+         ($2, $3, $4, 'WH-BR2', 'Branch Warehouse', 'active', $5, 'Tariq P2P Maker', $5, 'Tariq P2P Maker')`,
       [whMainId, whBranchId, aeId, siteId, makerId]
     );
     await adminExec.query(
       `INSERT INTO public.items (
-         id, accounting_entity_id, sku, name, item_type, base_uom_id, valuation_method,
+         id, accounting_entity_id, sku, name, item_type, uom_id, valuation_method,
          default_unit_price_minor, inventory_account_id, cogs_account_id, revenue_account_id, is_active
        ) VALUES
          ($1, $3, 'SKU-FIFO', 'Solar Panel FIFO', 'stock', $4, 'fifo', 5000, $5, $6, $7, true),
@@ -570,6 +570,13 @@ async function main() {
       );
     };
 
+    const waitP2pIdle = async (targetPage) => {
+      await targetPage.waitForFunction(() => {
+        const btn = document.querySelector('[data-testid="p2p-refresh-btn"]');
+        return !btn || !btn.hasAttribute("disabled");
+      });
+    };
+
     const waitApiMutation = async (targetPage, urlFragment, expectedStatus, actionFn) => {
       const [res] = await Promise.all([
         targetPage.waitForResponse(
@@ -586,6 +593,7 @@ async function main() {
         expectedStatus,
         `Expected HTTP ${expectedStatus} on ${urlFragment}, got ${res.status()}`
       );
+      await waitP2pIdle(targetPage);
       return res;
     };
 
@@ -624,8 +632,10 @@ async function main() {
     const refreshP2p = async (targetPage) => {
       await Promise.all([
         targetPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${aeId}/suppliers`) && r.status() === 200),
+        targetPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${aeId}/valuation`) && r.status() === 200),
         targetPage.click('[data-testid="p2p-refresh-btn"]'),
       ]);
+      await waitP2pIdle(targetPage);
     };
 
     const confirmP2pPost = async (targetPage, postUrlFragment) => {
@@ -634,6 +644,7 @@ async function main() {
         targetPage.click('[data-testid="p2p-confirm-post-btn"]')
       );
       await targetPage.waitForSelector('[data-testid="p2p-success-banner"]');
+      await waitP2pIdle(targetPage);
     };
 
     // 1) Load both Maker & Checker browser sessions on Vite preview
@@ -1156,11 +1167,18 @@ async function main() {
     await checkerPage.waitForSelector('[data-testid="p2p-cost-layers-table"]');
     await checkerPage.waitForSelector('[data-testid="p2p-stock-movements-table"]');
     const valVarianceText = await checkerPage.textContent('[data-testid="p2p-inv-variance"]');
-    assert.ok(valVarianceText?.includes("0.00"), `Expected 0.00 inventory valuation variance, got: ${valVarianceText}`);
+    assert.ok(
+      valVarianceText && /Variance=0\b/.test(valVarianceText) && valVarianceText.includes("RECONCILED"),
+      `Expected Variance=0 (RECONCILED) inventory valuation variance, got: ${valVarianceText}`
+    );
 
     const assertReconciliationInBrowser = async (targetPage) => {
       await targetPage.click('[data-testid="nav-reconciliation"]');
-      await targetPage.click('[data-testid="recon-refresh-btn"]');
+      await Promise.all([
+        targetPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${aeId}/reconciliation`) && r.status() === 200),
+        targetPage.click('[data-testid="recon-refresh-btn"]'),
+      ]);
+      await targetPage.waitForSelector('[data-testid="recon-refresh-btn"]:not([disabled])');
       await targetPage.waitForSelector('[data-testid="recon-overall-status"]');
       const overall = await targetPage.textContent('[data-testid="recon-overall-status"]');
       assert.ok(overall?.includes("RECONCILED"), `Expected RECONCILED, got: ${overall}`);
