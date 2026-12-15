@@ -101,6 +101,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
               <button
                 key={item.id}
                 type="button"
+                data-testid={`nav-${item.id}`}
                 onClick={() => handleNavClick(item.id)}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-sm font-medium transition-colors text-start ${
                   active
@@ -186,7 +187,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
               <Menu className="w-4 h-4" />
             </button>
 
-            <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 min-w-0 overflow-hidden">
+            <div data-testid="topbar-context" className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 min-w-0 overflow-hidden">
               <Building2 className="w-4 h-4 text-[#155E59] shrink-0" />
               <span className="font-medium truncate">
                 {dict.contextEntity}:{" "}

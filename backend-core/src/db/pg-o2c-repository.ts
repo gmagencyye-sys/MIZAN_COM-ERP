@@ -15,7 +15,7 @@ import {
 } from "../accounting/money-engine.js";
 import { buildServerDocumentAttribution } from "../contracts/attribution.js";
 import { assertIdempotencyHashMatches, REQUEST_HASH_VERSION } from "../contracts/canonical-hash.js";
-import { MizanApiError } from "../contracts/error-catalog.js";
+import { attachInternalErrorDiagnostic, MizanApiError } from "../contracts/error-catalog.js";
 import {
   AllocationOutputSchema,
   CashReceiptOutputSchema,
@@ -79,12 +79,16 @@ function mapO2cPgError(err: unknown): never {
   if (err instanceof AccountingConstraintError) throw err;
   if (err instanceof MoneyOverflowError) throw err;
 
+  const throwMapped = (apiErr: MizanApiError): never => {
+    throw attachInternalErrorDiagnostic(apiErr, err);
+  };
+
   const pgErr = err as { code?: string; message?: string; constraint?: string };
   const msg = pgErr?.message ?? "";
   const code = pgErr?.code ?? "";
 
   if (msg.includes("PERIOD_CLOSED")) {
-    throw new MizanApiError("PERIOD_CLOSED", "Fiscal period is closed or does not cover the document date.");
+    throwMapped(new MizanApiError("PERIOD_CLOSED", "Fiscal period is closed or does not cover the document date."));
   }
   if (
     msg.includes("POSTED_DOCUMENT_IMMUTABLE") ||
@@ -93,37 +97,37 @@ function mapO2cPgError(err: unknown): never {
     msg.includes("INVALID_REVERSAL_MUTATION") ||
     msg.includes("DOCUMENT_IDENTITY_IMMUTABLE")
   ) {
-    throw new MizanApiError("CONFLICT", "Posted or append-only accounting records cannot be modified.", {
+    throwMapped(new MizanApiError("CONFLICT", "Posted or append-only accounting records cannot be modified.", {
       conflict_reason: "POSTED_DOCUMENT_IMMUTABLE",
-    });
+    }));
   }
   if (msg.includes("ITEM_IMMUTABLE_AFTER_STOCK_MOVEMENT")) {
-    throw new MizanApiError("CONFLICT", "Item costing and inventory attributes cannot be modified after stock movements.", {
+    throwMapped(new MizanApiError("CONFLICT", "Item costing and inventory attributes cannot be modified after stock movements.", {
       conflict_reason: "ITEM_IMMUTABLE_AFTER_STOCK_MOVEMENT",
-    });
+    }));
   }
   if (msg.includes("OVER_RETURN") || msg.includes("RETURN_QTY_EXCEEDED")) {
-    throw new MizanApiError("CONFLICT", "Return quantity exceeds remaining returnable invoice quantity.", {
+    throwMapped(new MizanApiError("CONFLICT", "Return quantity exceeds remaining returnable invoice quantity.", {
       conflict_reason: "OVER_RETURN_FORBIDDEN",
-    });
+    }));
   }
   if (msg.includes("RECEIPT_OVER_ALLOCATION") || msg.includes("INVOICE_OVER_ALLOCATION")) {
-    throw new MizanApiError("CONFLICT", "Allocation amount exceeds available receipt or invoice balance.", {
+    throwMapped(new MizanApiError("CONFLICT", "Allocation amount exceeds available receipt or invoice balance.", {
       conflict_reason: "OVER_ALLOCATION_FORBIDDEN",
-    });
+    }));
   }
   if (msg.includes("ALLOCATION_CURRENCY_MISMATCH") || msg.includes("ALLOCATION_PARTY_MISMATCH")) {
-    throw new MizanApiError("VALIDATION_FAILED", "Allocation party and currency must match the receipt and sales invoice.");
+    throwMapped(new MizanApiError("VALIDATION_FAILED", "Allocation party and currency must match the receipt and sales invoice."));
   }
   if (msg.includes("ALLOCATION_REQUIRES_POSTED_INVOICE") || msg.includes("ALLOCATION_REQUIRES_NON_REVERSAL_RECEIPT")) {
-    throw new MizanApiError("CONFLICT", "Allocations require both a posted cash receipt and a posted sales invoice.", {
+    throwMapped(new MizanApiError("CONFLICT", "Allocations require both a posted cash receipt and a posted sales invoice.", {
       conflict_reason: "ALLOCATION_STATE_CONFLICT",
-    });
+    }));
   }
   if (msg.includes("NEGATIVE_STOCK_FORBIDDEN")) {
-    throw new MizanApiError("CONFLICT", "Insufficient warehouse stock for this operation.", {
+    throwMapped(new MizanApiError("CONFLICT", "Insufficient warehouse stock for this operation.", {
       conflict_reason: "INSUFFICIENT_STOCK",
-    });
+    }));
   }
   if (
     msg.includes("WAREHOUSE_NOT_ACTIVE") ||
@@ -133,32 +137,32 @@ function mapO2cPgError(err: unknown): never {
     msg.includes("WAREHOUSE_HAS_NEGATIVE_STOCK") ||
     msg.includes("WAREHOUSE_HAS_PENDING_OPERATIONS")
   ) {
-    throw new MizanApiError("CONFLICT", "Warehouse status or remaining stock prevents this transition.", {
+    throwMapped(new MizanApiError("CONFLICT", "Warehouse status or remaining stock prevents this transition.", {
       conflict_reason: "WAREHOUSE_LIFECYCLE_CONFLICT",
-    });
+    }));
   }
   if (code === "23505") {
-    throw new MizanApiError("CONFLICT", "A record with the same unique key already exists.", {
+    throwMapped(new MizanApiError("CONFLICT", "A record with the same unique key already exists.", {
       conflict_reason: "UNIQUE_VIOLATION",
-    });
+    }));
   }
   if (code === "23503") {
-    throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Referenced resource was not found within the authorized entity scope.");
+    throwMapped(new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Referenced resource was not found within the authorized entity scope."));
   }
   if (code === "23514" || code === "22003" || code === "22P02") {
-    throw new MizanApiError("VALIDATION_FAILED", "Submitted data violates financial or structural validation rules.");
+    throwMapped(new MizanApiError("VALIDATION_FAILED", "Submitted data violates financial or structural validation rules."));
   }
   if (code === "42501") {
-    throw new MizanApiError("FORBIDDEN", "Operation is not permitted for the current security context.");
+    throwMapped(new MizanApiError("FORBIDDEN", "Operation is not permitted for the current security context."));
   }
   if (code === "40001" || code === "40P01") {
-    throw new MizanApiError("CONFLICT", "Concurrent modification detected; please retry safely.", {
+    throwMapped(new MizanApiError("CONFLICT", "Concurrent modification detected; please retry safely.", {
       conflict_reason: "CONCURRENCY_CONFLICT",
-    });
+    }));
   }
-  throw new MizanApiError("INTERNAL", "An unexpected internal error occurred.", {
+  return throwMapped(new MizanApiError("INTERNAL", "An unexpected internal error occurred.", {
     error_category: "INTERNAL",
-  });
+  }));
 }
 
 async function lookupIdempotencyInTx(

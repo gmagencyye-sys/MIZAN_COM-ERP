@@ -19,7 +19,7 @@ import {
   withTenantAppTransaction,
   type PgSessionRunner,
 } from "../src/db/pg-repository.js";
-import { createMizanBackendApp } from "../src/http/app.js";
+import { createMizanBackendApp, type InternalErrorDiagnosticLog } from "../src/http/app.js";
 import { createMizanNodeHttpServer } from "../src/http/node-server.js";
 import type { TokenVerifier } from "../src/security/trusted-context.js";
 
@@ -468,11 +468,13 @@ describe("P1 V1.0 O2C Targeted Gap Closure", () => {
       assert.equal(migs.length, 13);
 
       const w = await seedGapWorld(db.adminExec);
+      const diagnosticLogs: InternalErrorDiagnosticLog[] = [];
       const app = createMizanBackendApp({
         tokenVerifier: createGapTokenVerifier(),
         membershipStore: createPgMembershipStore(db.runner),
         persistence: createPgPersistencePort(db.runner),
         allowedOrigins: ["http://localhost:3000"],
+        onInternalErrorDiagnostic: (entry) => diagnosticLogs.push(entry),
       });
 
       // 0. Anonymous & invalid/expired token -> 401
@@ -534,7 +536,14 @@ describe("P1 V1.0 O2C Targeted Gap Closure", () => {
         })
       );
       assert.equal(dupCustRes.status, 409);
-      assertRedactedErrorEnvelope(await dupCustRes.text(), "unique-violation");
+      const dupCustParsed = assertRedactedErrorEnvelope(await dupCustRes.text(), "unique-violation");
+      const dupMeta = dupCustParsed["meta"] as { request_id: string };
+      const dupDiag = diagnosticLogs.find((d) => d.request_id === dupMeta.request_id);
+      assert.ok(dupDiag, "Unique violation MUST emit a request_id-correlated internal diagnostic log");
+      assert.equal(dupDiag.error_code, "CONFLICT");
+      assert.equal(dupDiag.sqlstate, "23505");
+      assert.equal(JSON.stringify(dupDiag).includes("Dup Code"), false);
+      assert.equal(JSON.stringify(dupDiag).includes("tok-gap-owner-a"), false);
 
       const uomRes = await app.request(
         `/api/v1/entities/${w.aeA}/uoms`,
@@ -1224,10 +1233,12 @@ describe("P1 V1.0 O2C Targeted Gap Closure", () => {
           );
         },
       };
+      const failingLogs: InternalErrorDiagnosticLog[] = [];
       const failingApp = createMizanBackendApp({
         tokenVerifier: createGapTokenVerifier(),
         membershipStore: createPgMembershipStore(db.runner),
         persistence: createPgPersistencePort(failingRunner),
+        onInternalErrorDiagnostic: (entry) => failingLogs.push(entry),
       });
       const err500Res = await failingApp.request(
         `/api/v1/entities/${w.aeA}/customers`,
@@ -1237,7 +1248,7 @@ describe("P1 V1.0 O2C Targeted Gap Closure", () => {
           aeId: w.aeA,
           token: w.tokenOwnerA,
           idempotencyKey: "gap-500-internal",
-          payload: { code: "C500", display_name: "Err 500" },
+          payload: { code: "C500", display_name: "Err 500 Secret Payload 999999" },
         })
       );
       assert.equal(err500Res.status, 500);
@@ -1248,6 +1259,24 @@ describe("P1 V1.0 O2C Targeted Gap Closure", () => {
       assert.equal(err500Obj.message, "An unexpected internal error occurred.");
       assert.equal(typeof err500Obj.details["request_id"], "string");
       assert.ok(String(err500Obj.details["request_id"]).startsWith("req_"));
+      assert.equal(err500BodyText.includes("XX000"), false);
+      assert.equal(err500BodyText.includes("uq_secret_leak"), false);
+
+      assert.equal(failingLogs.length, 1);
+      const err500Log = failingLogs[0]!;
+      assert.equal(err500Log.event, "mizan.http.error");
+      assert.equal(err500Log.request_id, err500Obj.details["request_id"]);
+      assert.equal(err500Log.error_code, "INTERNAL");
+      assert.equal(err500Log.http_status, 500);
+      assert.equal(err500Log.sqlstate, "XX000");
+      assert.equal(err500Log.constraint_name, "uq_secret_leak");
+      assert.equal(err500Log.error_class, "Error");
+      const serializedLog = JSON.stringify(err500Log);
+      assert.equal(serializedLog.includes("secret_table"), false, "Internal log must not contain raw SQL table names");
+      assert.equal(serializedLog.includes("SELECT"), false, "Internal log must not contain raw SQL statements");
+      assert.equal(serializedLog.includes("DETAIL:"), false, "Internal log must not contain raw PG detail");
+      assert.equal(serializedLog.includes("tok-gap-owner-a"), false, "Internal log must not contain Bearer tokens");
+      assert.equal(serializedLog.includes("Err 500 Secret Payload"), false, "Internal log must not contain request payload");
     } finally {
       const close = await db.close();
       assert.equal(close.remainingConnectionsBeforeDrop, 0);

@@ -1,5 +1,6 @@
 import { getApps, initializeApp, type FirebaseApp } from "@firebase/app";
 import {
+  connectAuthEmulator,
   getAuth,
   inMemoryPersistence,
   onAuthStateChanged,
@@ -69,8 +70,31 @@ export function isFirebaseConfigured(
   return readFirebaseEnvConfig(envSource) !== null;
 }
 
+export function readFirebaseAuthEmulatorUrl(
+  envSource?: Record<string, string | undefined>
+): string | null {
+  const env =
+    envSource ??
+    ((import.meta as unknown as { env?: Record<string, string | undefined> })?.env ?? {});
+  const raw = (env.VITE_FIREBASE_AUTH_EMULATOR_URL ?? "").trim();
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    if (
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost")
+    ) {
+      return parsed.origin;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 let cachedApp: FirebaseApp | null = null;
 let cachedAuth: Auth | null = null;
+let emulatorApplied = false;
 let persistenceApplied = false;
 
 async function ensureAuthInstance(
@@ -86,6 +110,13 @@ async function ensureAuthInstance(
   }
   if (!cachedAuth) {
     cachedAuth = getAuth(cachedApp);
+  }
+  if (!emulatorApplied) {
+    const emulatorUrl = readFirebaseAuthEmulatorUrl(envSource);
+    if (emulatorUrl) {
+      connectAuthEmulator(cachedAuth, emulatorUrl, { disableWarnings: true });
+    }
+    emulatorApplied = true;
   }
   if (!persistenceApplied) {
     await setPersistence(cachedAuth, inMemoryPersistence);

@@ -90,6 +90,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         </div>
         <button
           type="button"
+          data-testid="connect-refresh-btn"
           onClick={onTriggerSync}
           disabled={isSyncing}
           className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-50 text-white text-sm font-medium whitespace-nowrap shrink-0"
@@ -140,7 +141,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               : "Fail-Closed: VITE_FIREBASE_* environment variables are not configured. Zero hardcoded credentials exist in source."}
           </div>
         ) : authSession.signedIn ? (
-          <div className="flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400 font-mono-tabular">
+          <div data-testid="auth-signed-in" className="flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400 font-mono-tabular">
             <ShieldCheck className="w-4 h-4 shrink-0" />
             <span>
               {locale === "ar" ? "مسجل الدخول:" : "Signed in:"} {authSession.email ?? authSession.uid}
@@ -156,6 +157,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           >
             <input
               type="email"
+              data-testid="auth-email-input"
               dir="ltr"
               required
               autoComplete="username"
@@ -166,6 +168,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             />
             <input
               type="password"
+              data-testid="auth-password-input"
               dir="ltr"
               required
               autoComplete="current-password"
@@ -176,6 +179,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             />
             <button
               type="submit"
+              data-testid="auth-submit-btn"
               disabled={authBusy}
               className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-50 text-white text-xs font-medium"
             >
@@ -213,6 +217,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             </label>
             <input
               type="url"
+              data-testid="config-api-url"
               dir="ltr"
               value={apiBaseUrl}
               onChange={(e) =>
@@ -232,6 +237,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             </label>
             <input
               type="text"
+              data-testid="config-entity-id"
               dir="ltr"
               value={tenantContext.accountingEntityId}
               onChange={(e) =>
@@ -254,6 +260,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             </label>
             <input
               type="text"
+              data-testid="config-period-id"
               dir="ltr"
               value={tenantContext.fiscalPeriodId}
               onChange={(e) =>
@@ -272,7 +279,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         </div>
 
         <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="text-slate-600 dark:text-slate-400">
+          <div data-testid="sync-status-msg" className="text-slate-600 dark:text-slate-400">
             {!apiBaseUrl.trim() ? (
               <span>
                 <strong className="text-slate-800 dark:text-slate-200">
@@ -284,7 +291,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               <span>{lastSyncMessage ?? dict.onlineOnlyNotice}</span>
             )}
           </div>
-          <div className="flex items-center gap-3 font-mono-tabular text-slate-700 dark:text-slate-300">
+          <div data-testid="loaded-currency-summary" className="flex items-center gap-3 font-mono-tabular text-slate-700 dark:text-slate-300">
             <span>
               {dict.currencyLabel}:{" "}
               <strong>

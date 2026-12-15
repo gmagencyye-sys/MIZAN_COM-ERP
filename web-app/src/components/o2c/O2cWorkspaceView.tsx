@@ -381,6 +381,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
       {feedback && (
         <div
           role={feedback.kind === "error" ? "alert" : "status"}
+          data-testid={`o2c-feedback-${feedback.kind}`}
           className={`p-3 rounded-md border text-xs flex items-start gap-2.5 ${
             feedback.kind === "error"
               ? "bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 text-rose-900 dark:text-rose-200"
@@ -401,6 +402,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
         <div
           role="dialog"
           aria-modal="true"
+          data-testid="o2c-confirm-post-dialog"
           className="p-4 rounded-lg bg-slate-900 text-white border border-teal-500 space-y-3"
         >
           <div className="text-sm font-semibold">
@@ -416,6 +418,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
           <label className="flex items-center gap-2 text-xs cursor-pointer">
             <input
               type="checkbox"
+              data-testid="o2c-confirm-post-checkbox"
               checked={confirmPostChecked}
               onChange={(e) => setConfirmPostChecked(e.target.checked)}
               className="rounded"
@@ -429,6 +432,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
           <div className="flex items-center gap-2">
             <button
               type="button"
+              data-testid="o2c-confirm-post-btn"
               disabled={!confirmPostChecked || busy}
               onClick={() => {
                 void handleConfirmPost();
@@ -460,6 +464,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
             <button
               key={tab.id}
               type="button"
+              data-testid={`o2c-tab-${tab.id}`}
               onClick={() => setActiveTab(tab.id)}
               className={`inline-flex items-center gap-2 px-3 py-2 rounded-md text-xs font-medium transition-colors ${
                 active
@@ -552,6 +557,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               <input
                 type="text"
+                data-testid="cust-code-input"
                 required
                 value={custCode}
                 onChange={(e) => setCustCode(e.target.value)}
@@ -560,6 +566,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               />
               <input
                 type="text"
+                data-testid="cust-name-input"
                 required
                 value={custName}
                 onChange={(e) => setCustName(e.target.value)}
@@ -568,6 +575,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               />
               <input
                 type="text"
+                data-testid="cust-tax-input"
                 dir="ltr"
                 value={custTaxNo}
                 onChange={(e) => setCustTaxNo(e.target.value)}
@@ -576,6 +584,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               />
               <input
                 type="text"
+                data-testid="cust-phone-input"
                 dir="ltr"
                 value={custPhone}
                 onChange={(e) => setCustPhone(e.target.value)}
@@ -584,6 +593,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               />
               <input
                 type="text"
+                data-testid="cust-credit-input"
                 dir="ltr"
                 inputMode="numeric"
                 value={custCreditLimit}
@@ -594,6 +604,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
             </div>
             <button
               type="submit"
+              data-testid="cust-submit-btn"
               disabled={
                 !isOnline ||
                 !contextReady ||
@@ -738,6 +749,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <input
                 type="text"
+                data-testid="uom-code-input"
                 required
                 value={uomCode}
                 onChange={(e) => setUomCode(e.target.value)}
@@ -746,6 +758,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               />
               <input
                 type="text"
+                data-testid="uom-name-input"
                 required
                 value={uomName}
                 onChange={(e) => setUomName(e.target.value)}
@@ -753,6 +766,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                 className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
               />
               <select
+                data-testid="uom-scale-select"
                 value={uomScale}
                 onChange={(e) => setUomScale(Number(e.target.value))}
                 className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
@@ -765,6 +779,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               </select>
               <button
                 type="submit"
+                data-testid="uom-submit-btn"
                 disabled={!isOnline || !contextReady || busy || !hasPerm("item.create")}
                 className="px-3 py-2 rounded bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-medium"
               >
@@ -811,6 +826,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <input
                 type="text"
+                data-testid="item-sku-input"
                 required
                 value={itemSku}
                 onChange={(e) => setItemSku(e.target.value)}
@@ -819,6 +835,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               />
               <input
                 type="text"
+                data-testid="item-name-input"
                 required
                 value={itemName}
                 onChange={(e) => setItemName(e.target.value)}
@@ -826,6 +843,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                 className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
               />
               <select
+                data-testid="item-type-select"
                 value={itemType}
                 onChange={(e) => setItemType(e.target.value as "stock" | "service")}
                 className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
@@ -834,6 +852,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                 <option value="service">{locale === "ar" ? "خدمي" : "Service"}</option>
               </select>
               <select
+                data-testid="item-uom-select"
                 required
                 value={itemUomId}
                 onChange={(e) => setItemUomId(e.target.value)}
@@ -848,6 +867,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               </select>
               <input
                 type="text"
+                data-testid="item-price-input"
                 dir="ltr"
                 inputMode="numeric"
                 value={itemPriceMinor}
@@ -856,6 +876,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                 className="px-3 py-2 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
               />
               <select
+                data-testid="item-rev-acc-select"
                 required
                 value={itemRevenueAccId}
                 onChange={(e) => setItemRevenueAccId(e.target.value)}
@@ -871,6 +892,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               {itemType === "stock" && (
                 <>
                   <select
+                    data-testid="item-inv-acc-select"
                     value={itemInventoryAccId}
                     onChange={(e) => setItemInventoryAccId(e.target.value)}
                     className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
@@ -883,6 +905,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                     ))}
                   </select>
                   <select
+                    data-testid="item-cogs-acc-select"
                     value={itemCogsAccId}
                     onChange={(e) => setItemCogsAccId(e.target.value)}
                     className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
@@ -899,6 +922,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
             </div>
             <button
               type="submit"
+              data-testid="item-submit-btn"
               disabled={!isOnline || !contextReady || busy || !hasPerm("item.create")}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-medium"
             >
@@ -979,6 +1003,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <input
                 type="text"
+                data-testid="wh-code-input"
                 required
                 value={whCode}
                 onChange={(e) => setWhCode(e.target.value)}
@@ -987,6 +1012,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               />
               <input
                 type="text"
+                data-testid="wh-name-input"
                 required
                 value={whName}
                 onChange={(e) => setWhName(e.target.value)}
@@ -994,6 +1020,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                 className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
               />
               <select
+                data-testid="wh-status-select"
                 value={whStatus}
                 onChange={(e) => setWhStatus(e.target.value as "draft" | "active")}
                 className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
@@ -1003,6 +1030,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               </select>
               <button
                 type="submit"
+                data-testid="wh-submit-btn"
                 disabled={!isOnline || !contextReady || busy || !hasPerm("warehouse.create")}
                 className="px-3 py-2 rounded bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-medium"
               >
@@ -1179,6 +1207,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
               <select
+                data-testid="inv-party-select"
                 required
                 value={invPartyId}
                 onChange={(e) => setInvPartyId(e.target.value)}
@@ -1196,6 +1225,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               </select>
               <input
                 type="date"
+                data-testid="inv-issue-date-input"
                 dir="ltr"
                 required
                 value={invIssueDate}
@@ -1204,6 +1234,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               />
               <input
                 type="date"
+                data-testid="inv-due-date-input"
                 dir="ltr"
                 required
                 value={invDueDate}
@@ -1212,6 +1243,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               />
               <input
                 type="text"
+                data-testid="inv-notes-input"
                 value={invNotes}
                 onChange={(e) => setInvNotes(e.target.value)}
                 placeholder={locale === "ar" ? "ملاحظات اختيارية" : "Optional Notes"}
@@ -1227,6 +1259,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                   className="grid grid-cols-1 md:grid-cols-7 gap-2 p-2.5 rounded border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50"
                 >
                   <select
+                    data-testid={`inv-line-item-select-${idx}`}
                     value={line.item_id}
                     onChange={(e) => {
                       const picked = data.items.find((i) => i.id === e.target.value);
@@ -1256,6 +1289,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                       ))}
                   </select>
                   <select
+                    data-testid={`inv-line-wh-select-${idx}`}
                     value={line.warehouse_id}
                     onChange={(e) =>
                       setInvLines((prev) =>
@@ -1275,6 +1309,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                   </select>
                   <input
                     type="text"
+                    data-testid={`inv-line-desc-input-${idx}`}
                     required
                     value={line.description}
                     onChange={(e) =>
@@ -1287,6 +1322,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                   />
                   <input
                     type="text"
+                    data-testid={`inv-line-qty-input-${idx}`}
                     dir="ltr"
                     required
                     inputMode="numeric"
@@ -1301,6 +1337,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                   />
                   <input
                     type="text"
+                    data-testid={`inv-line-price-input-${idx}`}
                     dir="ltr"
                     required
                     inputMode="numeric"
@@ -1371,6 +1408,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               </button>
               <button
                 type="submit"
+                data-testid="inv-submit-btn"
                 disabled={
                   !isOnline ||
                   !contextReady ||
@@ -1411,7 +1449,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {data.salesInvoices.map((inv) => (
-                    <tr key={inv.id}>
+                    <tr key={inv.id} data-testid={`inv-row-${inv.document_number}`}>
                       <td className="py-2.5 px-3 font-mono-tabular font-semibold">{inv.document_number}</td>
                       <td className="py-2.5 px-3 font-mono-tabular">
                         {inv.status.toUpperCase()}
@@ -1427,6 +1465,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                       <td className="py-2.5 px-3 text-end space-x-2 rtl:space-x-reverse">
                         <button
                           type="button"
+                          data-testid={`inv-inspect-${inv.document_number}`}
                           onClick={async () => {
                             const res = await apiClient.getSalesInvoice(aeId, inv.id);
                             if (res.ok && res.data) {
@@ -1475,6 +1514,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                         {inv.status === "draft" && !inv.is_validated && (
                           <button
                             type="button"
+                            data-testid={`inv-validate-${inv.document_number}`}
                             disabled={!hasPerm("sales_invoice.validate") || busy}
                             onClick={() => {
                               void runMutation(
@@ -1491,6 +1531,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                         {inv.status === "draft" && (
                           <button
                             type="button"
+                            data-testid={`inv-post-${inv.document_number}`}
                             disabled={!hasPerm("sales_invoice.post") || busy}
                             onClick={() => {
                               setConfirmPostChecked(false);
@@ -1514,7 +1555,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
           </div>
 
           {selectedInvoiceDetail && (
-            <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg p-4 space-y-2 text-xs">
+            <div data-testid="inv-detail-panel" className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg p-4 space-y-2 text-xs">
               <div className="flex items-center justify-between">
                 <div className="font-semibold font-mono-tabular">
                   {selectedInvoiceDetail.document_number} — {selectedInvoiceDetail.status.toUpperCase()}
@@ -1594,6 +1635,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
               <select
+                data-testid="ret-invoice-select"
                 required
                 value={retInvoiceId}
                 onChange={async (e) => {
@@ -1620,6 +1662,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                   ))}
               </select>
               <select
+                data-testid="ret-line-select"
                 required
                 value={retLineId}
                 onChange={(e) => setRetLineId(e.target.value)}
@@ -1634,6 +1677,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               </select>
               <input
                 type="text"
+                data-testid="ret-qty-input"
                 dir="ltr"
                 required
                 inputMode="numeric"
@@ -1644,6 +1688,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               />
               <input
                 type="date"
+                data-testid="ret-date-input"
                 dir="ltr"
                 required
                 value={retDate}
@@ -1652,6 +1697,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               />
               <input
                 type="text"
+                data-testid="ret-reason-input"
                 required
                 minLength={3}
                 value={retReason}
@@ -1662,6 +1708,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
             </div>
             <button
               type="submit"
+              data-testid="ret-submit-btn"
               disabled={!isOnline || !contextReady || !openPeriodId || busy || !hasPerm("sales_return.create")}
               className="px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-medium"
             >
@@ -1687,7 +1734,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {data.salesReturns.map((sr) => (
-                    <tr key={sr.id}>
+                    <tr key={sr.id} data-testid={`ret-row-${sr.document_number}`}>
                       <td className="py-2 px-3 font-mono-tabular font-semibold">{sr.document_number}</td>
                       <td className="py-2 px-3 font-mono-tabular uppercase">{sr.status}</td>
                       <td className="py-2 px-3">{sr.reason}</td>
@@ -1698,6 +1745,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                         {sr.status === "draft" && (
                           <button
                             type="button"
+                            data-testid={`ret-post-${sr.document_number}`}
                             disabled={!hasPerm("sales_return.post") || busy}
                             onClick={() => {
                               setConfirmPostChecked(false);
@@ -1774,6 +1822,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-3">
               <select
+                data-testid="rcpt-party-select"
                 required
                 value={rcptPartyId}
                 onChange={(e) => setRcptPartyId(e.target.value)}
@@ -1787,6 +1836,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                 ))}
               </select>
               <select
+                data-testid="rcpt-channel-select"
                 value={rcptChannel}
                 onChange={(e) => {
                   setRcptChannel(e.target.value as "cash" | "bank");
@@ -1798,6 +1848,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                 <option value="bank">{locale === "ar" ? "حساب بنكي" : "Bank Account"}</option>
               </select>
               <select
+                data-testid="rcpt-account-select"
                 required
                 value={rcptAccountId}
                 onChange={(e) => setRcptAccountId(e.target.value)}
@@ -1822,6 +1873,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               </select>
               <input
                 type="date"
+                data-testid="rcpt-date-input"
                 dir="ltr"
                 required
                 value={rcptDate}
@@ -1830,6 +1882,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               />
               <input
                 type="text"
+                data-testid="rcpt-amount-input"
                 dir="ltr"
                 required
                 inputMode="numeric"
@@ -1840,6 +1893,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               />
               <input
                 type="text"
+                data-testid="rcpt-ref-input"
                 value={rcptRef}
                 onChange={(e) => setRcptRef(e.target.value)}
                 placeholder={locale === "ar" ? "المرجع" : "Reference"}
@@ -1848,6 +1902,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
             </div>
             <button
               type="submit"
+              data-testid="rcpt-submit-btn"
               disabled={!isOnline || !contextReady || !openPeriodId || busy || !hasPerm("payment.create")}
               className="px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-medium"
             >
@@ -1879,7 +1934,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {data.cashReceipts.map((r) => (
-                    <tr key={r.id}>
+                    <tr key={r.id} data-testid={`rcpt-row-${r.document_number}`}>
                       <td className="py-2 px-3 font-mono-tabular font-semibold">{r.document_number}</td>
                       <td className="py-2 px-3 font-mono-tabular uppercase">{r.status}</td>
                       <td className="py-2 px-3 text-end font-mono-tabular">
@@ -1915,6 +1970,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                             </button>
                             <button
                               type="button"
+                              data-testid={`rcpt-post-${r.document_number}`}
                               disabled={!hasPerm("payment.post") || busy}
                               onClick={() => {
                                 setConfirmPostChecked(false);
@@ -1976,6 +2032,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                 : "Allocate Posted Cash Receipt Across One or Multiple Invoices (Atomic)"}
             </h2>
             <select
+              data-testid="alloc-receipt-select"
               required
               value={allocReceiptId}
               onChange={(e) => setAllocReceiptId(e.target.value)}
@@ -1996,6 +2053,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               {allocTargets.map((row, idx) => (
                 <div key={idx} className="flex flex-col sm:flex-row gap-2">
                   <select
+                    data-testid={`alloc-inv-select-${idx}`}
                     required
                     value={row.sales_invoice_id}
                     onChange={(e) =>
@@ -2017,6 +2075,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                   </select>
                   <input
                     type="text"
+                    data-testid={`alloc-amount-input-${idx}`}
                     dir="ltr"
                     required
                     inputMode="numeric"
@@ -2045,6 +2104,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
             <div className="flex items-center justify-between">
               <button
                 type="button"
+                data-testid="alloc-add-row-btn"
                 onClick={() =>
                   setAllocTargets((prev) => [...prev, { sales_invoice_id: "", allocated_minor: "" }])
                 }
@@ -2055,6 +2115,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               </button>
               <button
                 type="submit"
+                data-testid="alloc-submit-btn"
                 disabled={!isOnline || !contextReady || busy || !hasPerm("payment.allocate")}
                 className="px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-medium"
               >

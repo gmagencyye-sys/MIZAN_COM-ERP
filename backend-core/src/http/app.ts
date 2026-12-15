@@ -26,7 +26,9 @@ import {
 } from "../contracts/domain-schemas.js";
 import {
   buildErrorResponseEnvelope,
+  extractSanitizedInternalDiagnostic,
   MizanApiError,
+  type MizanErrorCode,
   type ResponseMeta,
 } from "../contracts/error-catalog.js";
 import { buildMizanOpenApi31Document } from "../contracts/openapi-generator.js";
@@ -86,6 +88,22 @@ export {
  *  - PgPersistencePort for live PostgreSQL 16/17/18 (`SET LOCAL ROLE mizan_app` + `FORCE RLS`)
  */
 
+export interface InternalErrorDiagnosticLog {
+  readonly event: "mizan.http.error";
+  readonly timestamp_utc: string;
+  readonly request_id: string;
+  readonly correlation_id: string;
+  readonly trace_id: string;
+  readonly method: string;
+  readonly route_path: string;
+  readonly http_status: number;
+  readonly error_code: MizanErrorCode;
+  readonly error_class: string;
+  readonly sqlstate?: string;
+  readonly constraint_name?: string;
+  readonly conflict_reason?: string;
+}
+
 export interface MizanBackendDeps {
   readonly tokenVerifier: TokenVerifier;
   readonly membershipStore: MembershipStore;
@@ -96,16 +114,23 @@ export interface MizanBackendDeps {
   readonly clock?: ServerClock;
   readonly allowedOrigins?: readonly string[];
   readonly strictProductionMode?: boolean;
+  readonly onInternalErrorDiagnostic?: (entry: InternalErrorDiagnosticLog) => void;
 }
 
+const REQUEST_META_CACHE = new WeakMap<Context, ResponseMeta>();
+
 function buildMeta(c: Context): ResponseMeta {
+  const existing = REQUEST_META_CACHE.get(c);
+  if (existing) return existing;
   const reqId = c.req.header("X-Request-Id")?.trim() || `req_${randomUUID()}`;
   const corrId = c.req.header("X-Correlation-Id")?.trim() || `corr_${randomUUID()}`;
-  return {
+  const meta: ResponseMeta = {
     correlation_id: corrId,
     trace_id: `trace_${randomUUID().replace(/-/g, "").slice(0, 16)}`,
     request_id: reqId,
   };
+  REQUEST_META_CACHE.set(c, meta);
+  return meta;
 }
 
 function requireIdempotencyKeyHeader(c: Context): string {
@@ -192,6 +217,39 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
     await next();
   });
 
+  const emitDiagnostic = (params: {
+    readonly c: Context;
+    readonly meta: ResponseMeta;
+    readonly responseError: MizanApiError;
+    readonly rawError: unknown;
+  }): void => {
+    const diag = extractSanitizedInternalDiagnostic(params.rawError);
+    const conflictReason =
+      typeof params.responseError.details["conflict_reason"] === "string"
+        ? params.responseError.details["conflict_reason"]
+        : undefined;
+    const entry: InternalErrorDiagnosticLog = {
+      event: "mizan.http.error",
+      timestamp_utc: clock.nowUtcIso(),
+      request_id: params.meta.request_id,
+      correlation_id: params.meta.correlation_id,
+      trace_id: params.meta.trace_id,
+      method: params.c.req.method,
+      route_path: params.c.req.path,
+      http_status: params.responseError.httpStatus,
+      error_code: params.responseError.code,
+      error_class: diag.errorClass,
+      ...(diag.sqlState ? { sqlstate: diag.sqlState } : {}),
+      ...(diag.constraintName ? { constraint_name: diag.constraintName } : {}),
+      ...(conflictReason ? { conflict_reason: conflictReason } : {}),
+    };
+    if (deps.onInternalErrorDiagnostic) {
+      deps.onInternalErrorDiagnostic(entry);
+    } else {
+      console.error(JSON.stringify(entry));
+    }
+  };
+
   app.onError((err, c) => {
     const meta = buildMeta(c);
     if (err instanceof MizanApiError) {
@@ -202,18 +260,22 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
               correlation_id: meta.correlation_id,
             })
           : err;
+      emitDiagnostic({ c, meta, responseError: safeErr, rawError: err });
       return c.json(buildErrorResponseEnvelope({ error: safeErr, meta }), safeErr.httpStatus);
     }
     if (err instanceof SyntaxError) {
       const mapped = new MizanApiError("VALIDATION_FAILED", "Malformed JSON request body.");
+      emitDiagnostic({ c, meta, responseError: mapped, rawError: err });
       return c.json(buildErrorResponseEnvelope({ error: mapped, meta }), mapped.httpStatus);
     }
     if (err instanceof AccountingConstraintError) {
       const mapped = new MizanApiError(err.apiCode, err.message, { constraint_code: "ACCOUNTING_CONSTRAINT" });
+      emitDiagnostic({ c, meta, responseError: mapped, rawError: err });
       return c.json(buildErrorResponseEnvelope({ error: mapped, meta }), mapped.httpStatus);
     }
     if (err instanceof MoneyOverflowError) {
       const mapped = new MizanApiError("VALIDATION_FAILED", err.message, { code: err.code });
+      emitDiagnostic({ c, meta, responseError: mapped, rawError: err });
       return c.json(buildErrorResponseEnvelope({ error: mapped, meta }), mapped.httpStatus);
     }
     const internal = new MizanApiError(
@@ -221,6 +283,7 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
       "An unexpected internal error occurred.",
       { request_id: meta.request_id, correlation_id: meta.correlation_id }
     );
+    emitDiagnostic({ c, meta, responseError: internal, rawError: err });
     return c.json(buildErrorResponseEnvelope({ error: internal, meta }), 500);
   });
 

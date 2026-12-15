@@ -90,6 +90,7 @@ export const ReconciliationView: React.FC<ReconciliationViewProps> = ({
           </button>
           <button
             type="button"
+            data-testid="recon-refresh-btn"
             onClick={handleRun}
             disabled={!isOnline || loading}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-medium whitespace-nowrap"
@@ -112,7 +113,7 @@ export const ReconciliationView: React.FC<ReconciliationViewProps> = ({
         </label>
 
         {report && (
-          <div className="flex items-center gap-2 text-xs font-mono-tabular font-semibold">
+          <div data-testid="recon-overall-status" className="flex items-center gap-2 text-xs font-mono-tabular font-semibold">
             {report.overall_status === "RECONCILED" ? (
               <>
                 <CheckCircle2 className="w-4 h-4 text-emerald-600" />
@@ -167,7 +168,7 @@ export const ReconciliationView: React.FC<ReconciliationViewProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {report.rows.map((row) => (
-                  <tr key={row.subledger_code}>
+                  <tr key={row.subledger_code} data-testid={`recon-row-${row.subledger_code}`}>
                     <td className="py-2.5 px-4 font-mono-tabular font-semibold">
                       {row.subledger_code}
                     </td>

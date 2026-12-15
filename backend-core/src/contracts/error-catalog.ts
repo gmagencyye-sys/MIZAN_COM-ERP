@@ -178,3 +178,51 @@ export function buildErrorResponseEnvelope(params: {
   }
   return envelope;
 }
+
+export interface InternalErrorDiagnostic {
+  readonly errorClass: string;
+  readonly sqlState?: string;
+  readonly constraintName?: string;
+}
+
+const INTERNAL_DIAGNOSTIC_MAP = new WeakMap<object, InternalErrorDiagnostic>();
+const SAFE_SQLSTATE_REGEX = /^[0-9A-Z]{5}$/;
+const SAFE_CONSTRAINT_IDENT_REGEX = /^[a-zA-Z0-9_]{1,128}$/;
+
+export function extractSanitizedInternalDiagnostic(err: unknown): InternalErrorDiagnostic {
+  if (err instanceof MizanApiError) {
+    const attached = INTERNAL_DIAGNOSTIC_MAP.get(err);
+    if (attached) return attached;
+  }
+  const errorClass =
+    err instanceof Error
+      ? err.constructor?.name || err.name || "Error"
+      : typeof err;
+  const pgLike = err as { code?: unknown; constraint?: unknown } | null | undefined;
+  const rawCode = typeof pgLike?.code === "string" ? pgLike.code.trim().toUpperCase() : "";
+  const rawConstraint = typeof pgLike?.constraint === "string" ? pgLike.constraint.trim() : "";
+
+  return {
+    errorClass,
+    ...(SAFE_SQLSTATE_REGEX.test(rawCode) ? { sqlState: rawCode } : {}),
+    ...(SAFE_CONSTRAINT_IDENT_REGEX.test(rawConstraint) ? { constraintName: rawConstraint } : {}),
+  };
+}
+
+export function attachInternalErrorDiagnostic(
+  apiError: MizanApiError,
+  rawErr: unknown
+): MizanApiError {
+  if (!INTERNAL_DIAGNOSTIC_MAP.has(apiError)) {
+    INTERNAL_DIAGNOSTIC_MAP.set(apiError, extractSanitizedInternalDiagnostic(rawErr));
+  }
+  return apiError;
+}
+
+export function getInternalErrorDiagnostic(err: unknown): InternalErrorDiagnostic | undefined {
+  if (err !== null && typeof err === "object") {
+    return INTERNAL_DIAGNOSTIC_MAP.get(err);
+  }
+  return undefined;
+}
+
