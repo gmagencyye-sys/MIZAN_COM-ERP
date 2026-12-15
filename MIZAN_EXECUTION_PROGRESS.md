@@ -333,3 +333,20 @@
   - Web: `typecheck`, `test` (**10/10 PASS** including `V01..V06` & static zero-USD/zero-storage scans), `build` (PWA generated), `audit --omit=dev` (**0 vulnerabilities**).
 - **Next Resume Point:** Owner sync to `gmagencyye-sys/MIZAN_COM-ERP` and independent GitHub Actions CI run across PostgreSQL 16 & 17 (verifying live 2-connection concurrency tests for over-allocation and over-return execute unskipped), Android, Web, and Firestore jobs.
 
+
+### Execution P1 / V1.0 O2C — Minimal Gap Closure (`2026-12-14`, Local Targeted Verification — Pending Owner Sync & CI)
+- **Baseline (Reported by Owner — Not Re-run):** `gmagencyye-sys/MIZAN_COM-ERP` (`main`, Commit `ecffad80988812edf2114d42f198e832e45706d8`, GitHub Actions Run `49405252045` — `5/5` SUCCESS: Backend PG 16, Backend PG 17, Android Build/Robolectric/Room v8 Freeze, Web PWA Typecheck/Tests/Build, Firestore Rules Emulator; Migrations `0001..0013` published & frozen; `8.json` untouched).
+- **Minimal Gaps Closed Locally:**
+  1. **PostgreSQL Error Redaction (`backend-core/src/db/pg-o2c-repository.ts`, `backend-core/src/http/app.ts`):** Rewrote `mapO2cPgError` to strip raw PostgreSQL messages, constraint names (`23505`), SQL, table names, and SQLSTATE across all O2C error paths (including `WAREHOUSE_ARCHIVED_EDIT_FORBIDDEN`, `WAREHOUSE_HAS_NEGATIVE_STOCK`, `WAREHOUSE_HAS_PENDING_OPERATIONS`, `23503`, `23514`, `42501`, `40001`/`40P01`, and `INTERNAL`); updated `app.onError` so `AccountingConstraintError` no longer exposes `sqlstate` and `INTERNAL` responses always emit a generic message with `request_id` and `correlation_id`.
+  2. **AI Studio Preview Root Entry (`package.json`):** Added minimal delegating root `/package.json` (`dev`, `start`, `build`, `typecheck`, `test` -> `web-app/`, zero root dependencies or lockfile) and verified `npm run dev` serves Vite on `http://127.0.0.1:3000/` with HTTP `200` and MIZAN entry HTML + `/src/App.tsx` (`200`).
+  3. **Targeted Gap-Closure & TCP `node:http` Suite (`backend-core/test-pg/p1-o2c-gap-closure.test.ts`):** Verified full error-body redaction (`409`/`404`/`422`/`403`/`401`/`500`), missing negative/RBAC/currency/auth cases with post-rejection DB invariants, over-return & duplicate `Idempotency-Key` race checks (2-conn parallel when `DATABASE_URL` is set; deterministic sequential on local `PGlite`), and real `node:http` (`createMizanNodeHttpServer`) TCP CORS `OPTIONS` (`X-Request-Hash` allowlist) + REST round-trip.
+- **Actual Local Verification Results (Targeted Only — ALL EXIT 0):**
+  - `./backend-core/node_modules/.bin/tsx --test backend-core/test-pg/p1-o2c-gap-closure.test.ts` (**`2/2 PASS`** on local embedded `PGlite` + `node:http`)
+  - `npm --prefix backend-core run typecheck` (EXIT 0)
+  - `npm --prefix backend-core run build` (EXIT 0)
+  - Root `npm run dev` HTTP `200` smoke check (`index.html` `<div id="root">` + `/src/App.tsx` HTTP `200`, zero blank/error page)
+  - `Room v8` `8.json` SHA-256 = `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (untouched).
+- **Explicitly `NOT VERIFIED LOCALLY` / `BLOCKED`:**
+  - Real Browser E2E (`Web Browser -> Vite -> node:http -> PostgreSQL -> UI`): `BLOCKED` locally (`playwright-cli` / Chromium / PostgreSQL / Firebase Auth Emulator not installed in container).
+  - Live PostgreSQL 16 & 17 2-connection parallel execution of the new `p1-o2c-gap-closure.test.ts` and full CI re-run after edits: `PENDING OWNER SYNC & GITHUB CI`.
+  - Production Firebase Authentication & Physical Android Device E2E: `PENDING LIVE ENV / DEVICE`.

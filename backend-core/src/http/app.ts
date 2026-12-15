@@ -195,14 +195,21 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
   app.onError((err, c) => {
     const meta = buildMeta(c);
     if (err instanceof MizanApiError) {
-      return c.json(buildErrorResponseEnvelope({ error: err, meta }), err.httpStatus);
+      const safeErr =
+        err.code === "INTERNAL"
+          ? new MizanApiError("INTERNAL", "An unexpected internal error occurred.", {
+              request_id: meta.request_id,
+              correlation_id: meta.correlation_id,
+            })
+          : err;
+      return c.json(buildErrorResponseEnvelope({ error: safeErr, meta }), safeErr.httpStatus);
     }
     if (err instanceof SyntaxError) {
       const mapped = new MizanApiError("VALIDATION_FAILED", "Malformed JSON request body.");
       return c.json(buildErrorResponseEnvelope({ error: mapped, meta }), mapped.httpStatus);
     }
     if (err instanceof AccountingConstraintError) {
-      const mapped = new MizanApiError(err.apiCode, err.message, { sqlstate: err.sqlState });
+      const mapped = new MizanApiError(err.apiCode, err.message, { constraint_code: "ACCOUNTING_CONSTRAINT" });
       return c.json(buildErrorResponseEnvelope({ error: mapped, meta }), mapped.httpStatus);
     }
     if (err instanceof MoneyOverflowError) {
@@ -212,7 +219,7 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
     const internal = new MizanApiError(
       "INTERNAL",
       "An unexpected internal error occurred.",
-      { correlation_id: meta.correlation_id }
+      { request_id: meta.request_id, correlation_id: meta.correlation_id }
     );
     return c.json(buildErrorResponseEnvelope({ error: internal, meta }), 500);
   });

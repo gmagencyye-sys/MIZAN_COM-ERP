@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  AccountingConstraintError,
+  MoneyOverflowError,
   assertInt64Range,
   computeLineGrossMinor,
   computeTaxMinor,
@@ -74,49 +76,89 @@ function pow10BigInt(scale: number): bigint {
 
 function mapO2cPgError(err: unknown): never {
   if (err instanceof MizanApiError) throw err;
+  if (err instanceof AccountingConstraintError) throw err;
+  if (err instanceof MoneyOverflowError) throw err;
+
   const pgErr = err as { code?: string; message?: string; constraint?: string };
-  const msg = pgErr?.message ?? String(err);
+  const msg = pgErr?.message ?? "";
+  const code = pgErr?.code ?? "";
 
   if (msg.includes("PERIOD_CLOSED")) {
-    throw new MizanApiError("PERIOD_CLOSED", msg);
+    throw new MizanApiError("PERIOD_CLOSED", "Fiscal period is closed or does not cover the document date.");
   }
-  if (msg.includes("POSTED_DOCUMENT_IMMUTABLE") || msg.includes("APPEND_ONLY_VIOLATION")) {
-    throw new MizanApiError("CONFLICT", msg, { conflict_reason: "POSTED_DOCUMENT_IMMUTABLE" });
-  }
-  if (msg.includes("ITEM_IMMUTABLE_AFTER_STOCK_MOVEMENT")) {
-    throw new MizanApiError("CONFLICT", msg, { conflict_reason: "ITEM_IMMUTABLE_AFTER_STOCK_MOVEMENT" });
-  }
-  if (msg.includes("RECEIPT_OVER_ALLOCATION") || msg.includes("INVOICE_OVER_ALLOCATION")) {
-    throw new MizanApiError("CONFLICT", msg, { conflict_reason: "OVER_ALLOCATION_FORBIDDEN" });
-  }
-  if (msg.includes("ALLOCATION_CURRENCY_MISMATCH") || msg.includes("ALLOCATION_PARTY_MISMATCH")) {
-    throw new MizanApiError("VALIDATION_FAILED", msg);
-  }
-  if (msg.includes("ALLOCATION_REQUIRES_POSTED_INVOICE") || msg.includes("ALLOCATION_REQUIRES_NON_REVERSAL_RECEIPT")) {
-    throw new MizanApiError("CONFLICT", msg, { conflict_reason: "ALLOCATION_STATE_CONFLICT" });
-  }
-  if (msg.includes("NEGATIVE_STOCK_FORBIDDEN")) {
-    throw new MizanApiError("CONFLICT", msg, { conflict_reason: "INSUFFICIENT_STOCK" });
-  }
-  if (msg.includes("WAREHOUSE_NOT_ACTIVE") || msg.includes("WAREHOUSE_CLOSED_IMMUTABLE") || msg.includes("WAREHOUSE_CLOSE_REQUIRES_ZERO_STOCK")) {
-    throw new MizanApiError("CONFLICT", msg, { conflict_reason: "WAREHOUSE_LIFECYCLE_CONFLICT" });
-  }
-  if (pgErr?.code === "23505") {
-    throw new MizanApiError("CONFLICT", `Duplicate unique record: ${pgErr.constraint ?? msg}`, {
-      conflict_reason: "UNIQUE_VIOLATION",
-      constraint: pgErr.constraint ?? null,
+  if (
+    msg.includes("POSTED_DOCUMENT_IMMUTABLE") ||
+    msg.includes("APPEND_ONLY_VIOLATION") ||
+    msg.includes("CHILD_LINE_REPARENT_FORBIDDEN") ||
+    msg.includes("INVALID_REVERSAL_MUTATION") ||
+    msg.includes("DOCUMENT_IDENTITY_IMMUTABLE")
+  ) {
+    throw new MizanApiError("CONFLICT", "Posted or append-only accounting records cannot be modified.", {
+      conflict_reason: "POSTED_DOCUMENT_IMMUTABLE",
     });
   }
-  if (pgErr?.code === "23503") {
-    throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Referenced resource not found in authorized entity scope: ${msg}`);
+  if (msg.includes("ITEM_IMMUTABLE_AFTER_STOCK_MOVEMENT")) {
+    throw new MizanApiError("CONFLICT", "Item costing and inventory attributes cannot be modified after stock movements.", {
+      conflict_reason: "ITEM_IMMUTABLE_AFTER_STOCK_MOVEMENT",
+    });
   }
-  if (pgErr?.code === "23514") {
-    throw new MizanApiError("VALIDATION_FAILED", msg);
+  if (msg.includes("OVER_RETURN") || msg.includes("RETURN_QTY_EXCEEDED")) {
+    throw new MizanApiError("CONFLICT", "Return quantity exceeds remaining returnable invoice quantity.", {
+      conflict_reason: "OVER_RETURN_FORBIDDEN",
+    });
   }
-  if (pgErr?.code === "42501") {
-    throw new MizanApiError("FORBIDDEN", msg);
+  if (msg.includes("RECEIPT_OVER_ALLOCATION") || msg.includes("INVOICE_OVER_ALLOCATION")) {
+    throw new MizanApiError("CONFLICT", "Allocation amount exceeds available receipt or invoice balance.", {
+      conflict_reason: "OVER_ALLOCATION_FORBIDDEN",
+    });
   }
-  throw new MizanApiError("INTERNAL", `Database operation failed: ${msg}`);
+  if (msg.includes("ALLOCATION_CURRENCY_MISMATCH") || msg.includes("ALLOCATION_PARTY_MISMATCH")) {
+    throw new MizanApiError("VALIDATION_FAILED", "Allocation party and currency must match the receipt and sales invoice.");
+  }
+  if (msg.includes("ALLOCATION_REQUIRES_POSTED_INVOICE") || msg.includes("ALLOCATION_REQUIRES_NON_REVERSAL_RECEIPT")) {
+    throw new MizanApiError("CONFLICT", "Allocations require both a posted cash receipt and a posted sales invoice.", {
+      conflict_reason: "ALLOCATION_STATE_CONFLICT",
+    });
+  }
+  if (msg.includes("NEGATIVE_STOCK_FORBIDDEN")) {
+    throw new MizanApiError("CONFLICT", "Insufficient warehouse stock for this operation.", {
+      conflict_reason: "INSUFFICIENT_STOCK",
+    });
+  }
+  if (
+    msg.includes("WAREHOUSE_NOT_ACTIVE") ||
+    msg.includes("WAREHOUSE_CLOSED_IMMUTABLE") ||
+    msg.includes("WAREHOUSE_CLOSE_REQUIRES_ZERO_STOCK") ||
+    msg.includes("WAREHOUSE_ARCHIVED_EDIT_FORBIDDEN") ||
+    msg.includes("WAREHOUSE_HAS_NEGATIVE_STOCK") ||
+    msg.includes("WAREHOUSE_HAS_PENDING_OPERATIONS")
+  ) {
+    throw new MizanApiError("CONFLICT", "Warehouse status or remaining stock prevents this transition.", {
+      conflict_reason: "WAREHOUSE_LIFECYCLE_CONFLICT",
+    });
+  }
+  if (code === "23505") {
+    throw new MizanApiError("CONFLICT", "A record with the same unique key already exists.", {
+      conflict_reason: "UNIQUE_VIOLATION",
+    });
+  }
+  if (code === "23503") {
+    throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Referenced resource was not found within the authorized entity scope.");
+  }
+  if (code === "23514" || code === "22003" || code === "22P02") {
+    throw new MizanApiError("VALIDATION_FAILED", "Submitted data violates financial or structural validation rules.");
+  }
+  if (code === "42501") {
+    throw new MizanApiError("FORBIDDEN", "Operation is not permitted for the current security context.");
+  }
+  if (code === "40001" || code === "40P01") {
+    throw new MizanApiError("CONFLICT", "Concurrent modification detected; please retry safely.", {
+      conflict_reason: "CONCURRENCY_CONFLICT",
+    });
+  }
+  throw new MizanApiError("INTERNAL", "An unexpected internal error occurred.", {
+    error_category: "INTERNAL",
+  });
 }
 
 async function lookupIdempotencyInTx(

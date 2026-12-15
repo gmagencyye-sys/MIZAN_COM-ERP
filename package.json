@@ -1,0 +1,13 @@
+{
+  "name": "mizan-erp-preview-root",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Minimal AI Studio preview entry delegating web-app dev/start/build/test without duplicating dependencies or lockfiles",
+  "scripts": {
+    "dev": "sh -c 'if [ ! -d web-app/node_modules ]; then npm --prefix web-app ci; fi && exec npm --prefix web-app run dev'",
+    "start": "sh -c 'if [ ! -d web-app/node_modules ]; then npm --prefix web-app ci; fi && exec npm --prefix web-app run dev'",
+    "build": "sh -c 'if [ ! -d web-app/node_modules ]; then npm --prefix web-app ci; fi && exec npm --prefix web-app run build'",
+    "typecheck": "npm --prefix web-app run typecheck",
+    "test": "npm --prefix web-app run test"
+  }
+}
