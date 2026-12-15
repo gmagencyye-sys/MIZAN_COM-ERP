@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 /**
  * Batch 2 V1.0 P2P & Inventory REST Payload Contracts for MizanBackendRestClient.
  *
+ * Strictly aligned 1:1 with `backend-core/src/contracts/p2p-schemas.ts` (`z.strictObject`).
  * All monetary amounts (`*_minor`) and scaled quantities (`*_scaled`) are strictly
  * serialized as decimal integer strings (ZERO Float/Double).
  *
@@ -24,6 +25,7 @@ data class RestCreateSupplierPayload(
     val address_text: String? = null,
     val preferred_currency_code: String? = null,
     val payment_terms_days: Int = 30,
+    val ap_account_id: String? = null,
     val remittance_bank_name: String? = null,
     val remittance_account_number: String? = null,
     val remittance_iban: String? = null,
@@ -33,28 +35,38 @@ data class RestCreateSupplierPayload(
 
 @Serializable
 data class RestUpdateSupplierPayload(
+    val code: String? = null,
     val display_name: String? = null,
     val party_role: String? = null,
-    val supplier_status: String? = null,
     val tax_number: String? = null,
+    val phone: String? = null,
+    val email: String? = null,
+    val address_text: String? = null,
+    val preferred_currency_code: String? = null,
     val payment_terms_days: Int? = null,
+    val ap_account_id: String? = null,
     val notes: String? = null
 )
 
 @Serializable
+data class RestSupplierLifecyclePayload(
+    val target_status: String, // "active" | "suspended" | "on_hold" | "closed"
+    val reason: String? = null
+)
+
+@Serializable
 data class RestSupplierBankChangeRequestPayload(
-    val remittance_bank_name: String,
-    val remittance_account_number: String? = null,
-    val remittance_iban: String,
-    val remittance_beneficiary_name: String,
-    val change_reason: String
+    val proposed_bank_name: String,
+    val proposed_account_number: String,
+    val proposed_iban: String? = null,
+    val proposed_beneficiary_name: String,
+    val reason: String
 )
 
 @Serializable
 data class RestSupplierBankChangeDecisionPayload(
-    val request_id: String,
     val decision: String, // "approve" | "reject"
-    val review_note: String? = null
+    val review_note: String
 )
 
 @Serializable
@@ -63,7 +75,8 @@ data class RestMatchingTolerancesPayload(
     val price_tolerance_bps: Int,
     val tax_tolerance_minor: String,
     val require_maker_checker_above_minor: String,
-    val block_payment_on_hold: Boolean = true
+    val block_payment_on_hold: Boolean = true,
+    val allow_unallocated_supplier_advance: Boolean = false
 )
 
 // --- B. Goods Receipts (GRNI) ---
@@ -82,33 +95,46 @@ data class RestCreateGoodsReceiptPayload(
     val party_link_id: String,
     val warehouse_id: String,
     val fiscal_period_id: String,
+    val site_id: String? = null,
     val receipt_date: String,
     val currency_code: String,
     val exchange_rate: String = "1.000000",
     val external_po_reference: String? = null,
+    val warehouse_location_code: String? = null,
     val notes: String? = null,
     val lines: List<RestGoodsReceiptLineInput>
 )
 
 @Serializable
 data class RestInspectGoodsReceiptLineInput(
-    val goods_receipt_line_id: String,
+    val line_id: String,
     val accepted_qty_scaled: String,
     val rejected_qty_scaled: String = "0",
-    val quarantine_qty_scaled: String = "0",
-    val inspection_notes: String? = null
+    val rejection_reason: String? = null
 )
 
 @Serializable
 data class RestInspectGoodsReceiptPayload(
-    val lines: List<RestInspectGoodsReceiptLineInput>
+    val lines: List<RestInspectGoodsReceiptLineInput>,
+    val notes: String? = null
 )
 
 @Serializable
 data class RestQuarantineDecisionPayload(
-    val goods_receipt_line_id: String,
-    val decision: String, // "release_to_stock" | "reject_to_supplier"
-    val quantity_scaled: String,
+    val decision: String, // "accept" | "reject"
+    val rejection_reason: String? = null,
+    val notes: String? = null
+)
+
+@Serializable
+data class RestPostGoodsReceiptPayload(
+    val notes: String? = null
+)
+
+@Serializable
+data class RestReverseGoodsReceiptPayload(
+    val fiscal_period_id: String,
+    val reversal_date: String,
     val reason: String
 )
 
@@ -124,38 +150,59 @@ data class RestSupplierInvoiceLineInput(
     val line_kind: String, // "stock" | "service" | "expense" | "asset"
     val goods_receipt_line_id: String? = null,
     val item_id: String? = null,
+    val warehouse_id: String? = null,
     val uom_id: String? = null,
-    val unit_scale: Int = 2,
+    val expense_account_id: String? = null,
     val description: String,
     val quantity_scaled: String,
+    val unit_scale: Int = 2,
     val unit_cost_minor: String,
+    val discount_minor: String = "0",
+    val charges_minor: String = "0",
     val tax_rate_id: String? = null,
-    val expense_account_id: String? = null
+    val tax_rate_bps: Int? = null,
+    val is_tax_recoverable: Boolean? = null
 )
 
 @Serializable
 data class RestCreateSupplierInvoicePayload(
     val party_link_id: String,
     val fiscal_period_id: String,
+    val site_id: String? = null,
     val supplier_reference: String,
     val supplier_invoice_date: String,
     val issue_date: String,
     val due_date: String,
+    val payment_terms_days: Int = 0,
     val currency_code: String,
     val exchange_rate: String = "1.000000",
+    val discount_minor: String = "0",
+    val charges_minor: String = "0",
     val notes: String? = null,
     val lines: List<RestSupplierInvoiceLineInput>
 )
 
 @Serializable
 data class RestMatchSupplierInvoicePayload(
-    val confirm_match: Boolean = true
+    val notes: String? = null
 )
 
 @Serializable
 data class RestApproveOverridePayload(
-    val decision: String = "approve",
-    val approval_note: String
+    val approval_note: String? = null
+)
+
+@Serializable
+data class RestPostSupplierInvoicePayload(
+    val notes: String? = null
+)
+
+@Serializable
+data class RestDisputeOrVoidSupplierInvoicePayload(
+    val action: String, // "dispute" | "resolve_dispute" | "void"
+    val reason: String,
+    val fiscal_period_id: String? = null,
+    val reversal_date: String? = null
 )
 
 // --- D & E. Purchase Returns & Supplier Debit Notes ---
@@ -163,11 +210,13 @@ data class RestApproveOverridePayload(
 @Serializable
 data class RestPurchaseReturnLineInput(
     val goods_receipt_line_id: String? = null,
+    val supplier_invoice_line_id: String? = null,
     val item_id: String,
     val warehouse_id: String,
     val quantity_scaled: String,
     val unit_scale: Int = 2,
-    val reason: String? = null
+    val tax_amount_minor: String = "0",
+    val is_tax_recoverable: Boolean = false
 )
 
 @Serializable
@@ -176,26 +225,36 @@ data class RestCreatePurchaseReturnPayload(
     val goods_receipt_id: String? = null,
     val supplier_invoice_id: String? = null,
     val fiscal_period_id: String,
+    val site_id: String? = null,
     val return_date: String,
     val currency_code: String,
     val exchange_rate: String = "1.000000",
-    val goods_condition: String, // "defective" | "damaged" | "excess" | "expired"
+    val goods_condition: String = "defective", // "defective" | "damaged" | "excess" | "wrong_item" | "expired"
+    val supplier_note_reference: String? = null,
     val reason: String,
     val lines: List<RestPurchaseReturnLineInput>
 )
 
 @Serializable
 data class RestTransitionPurchaseReturnPayload(
-    val target_status: String, // "requested" | "approved" | "dispatched" | "received" | "cancelled"
+    val target_status: String, // "requested" | "approved" | "dispatched" | "received" | "rejected" | "cancelled"
     val note: String? = null
+)
+
+@Serializable
+data class RestPostPurchaseReturnPayload(
+    val supplier_note_reference: String? = null,
+    val notes: String? = null
 )
 
 @Serializable
 data class RestCreateSupplierDebitNotePayload(
     val party_link_id: String,
     val supplier_invoice_id: String? = null,
+    val goods_receipt_id: String? = null,
     val purchase_return_id: String? = null,
     val fiscal_period_id: String,
+    val site_id: String? = null,
     val debit_note_kind: String, // "return_linked" | "price_variance" | "tax_variance" | "qty_variance"
     val issue_date: String,
     val currency_code: String,
@@ -212,21 +271,36 @@ data class RestCreateSupplierDebitNotePayload(
 data class RestCreateSupplierPaymentPayload(
     val party_link_id: String,
     val fiscal_period_id: String,
+    val site_id: String? = null,
     val payment_date: String,
-    val payment_method: String, // "cash" | "bank_transfer" | "cheque" | "card"
     val currency_code: String,
     val exchange_rate: String = "1.000000",
     val amount_minor: String,
+    val payment_method: String, // "cash" | "bank_transfer" | "cheque" | "card" | "other"
     val cash_account_id: String? = null,
     val bank_account_id: String? = null,
-    val reference_number: String? = null,
+    val external_reference: String? = null,
+    val provider_confirmation_status: String = "not_applicable",
     val notes: String? = null
 )
 
 @Serializable
 data class RestApprovePaymentPayload(
-    val decision: String = "approve",
     val approval_note: String? = null
+)
+
+@Serializable
+data class RestPostSupplierPaymentPayload(
+    val provider_confirmation_status: String? = null,
+    val notes: String? = null
+)
+
+@Serializable
+data class RestPreviewPayableAllocationPayload(
+    val party_link_id: String,
+    val currency_code: String,
+    val amount_minor: String,
+    val strategy: String = "fifo"
 )
 
 @Serializable
@@ -247,7 +321,6 @@ data class RestApplyPayableAllocationsPayload(
 data class RestStockTransferLineInput(
     val item_id: String,
     val uom_id: String,
-    val unit_scale: Int = 2,
     val requested_qty_scaled: String
 )
 
@@ -255,7 +328,6 @@ data class RestStockTransferLineInput(
 data class RestCreateStockTransferPayload(
     val from_warehouse_id: String,
     val to_warehouse_id: String,
-    val fiscal_period_id: String,
     val transfer_date: String,
     val in_transit_location_code: String? = null,
     val notes: String? = null,
@@ -263,26 +335,41 @@ data class RestCreateStockTransferPayload(
 )
 
 @Serializable
+data class RestApproveStockTransferPayload(
+    val reserve_stock: Boolean = true,
+    val note: String? = null
+)
+
+@Serializable
 data class RestDispatchTransferLineInput(
-    val transfer_line_id: String,
-    val dispatched_qty_scaled: String
+    val line_id: String,
+    val dispatch_qty_scaled: String
 )
 
 @Serializable
 data class RestDispatchStockTransferPayload(
-    val lines: List<RestDispatchTransferLineInput>
+    val lines: List<RestDispatchTransferLineInput>? = null,
+    val notes: String? = null
 )
 
 @Serializable
 data class RestReceiveTransferLineInput(
-    val transfer_line_id: String,
-    val received_qty_scaled: String,
+    val line_id: String,
+    val receive_qty_scaled: String,
+    val discrepancy_qty_scaled: String = "0",
     val discrepancy_reason: String? = null
 )
 
 @Serializable
 data class RestReceiveStockTransferPayload(
-    val lines: List<RestReceiveTransferLineInput>
+    val lines: List<RestReceiveTransferLineInput>,
+    val close_transfer: Boolean = false,
+    val notes: String? = null
+)
+
+@Serializable
+data class RestCancelStockTransferPayload(
+    val reason: String
 )
 
 // --- H. Stock Counts & Append-Only Adjustments ---
@@ -292,6 +379,8 @@ data class RestCreateStockCountPayload(
     val warehouse_id: String,
     val fiscal_period_id: String,
     val count_date: String,
+    val cutoff_at_utc: String? = null,
+    val item_ids: List<String>? = null,
     val notes: String? = null
 )
 
@@ -306,26 +395,34 @@ data class RestStockCountLineInput(
 data class RestRecordStockCountLinesPayload(
     val pass: String = "first", // "first" | "second" | "recount"
     val refresh_snapshot_if_recount: Boolean = false,
-    val lines: List<RestStockCountLineInput>
+    val lines: List<RestStockCountLineInput>,
+    val notes: String? = null
 )
 
 @Serializable
 data class RestReviewStockCountPayload(
-    val decision: String, // "review" | "approve"
+    val decision: String, // "review" | "require_recount" | "approve" | "cancel"
     val note: String? = null
+)
+
+@Serializable
+data class RestPostStockCountPayload(
+    val reason: String
 )
 
 @Serializable
 data class RestStockAdjustmentLineInput(
     val item_id: String,
     val quantity_delta_scaled: String,
-    val unit_cost_minor: String? = null
+    val unit_cost_minor: String? = null,
+    val reason: String? = null
 )
 
 @Serializable
 data class RestCreateStockAdjustmentPayload(
     val warehouse_id: String,
     val fiscal_period_id: String,
+    val site_id: String? = null,
     val adjustment_date: String,
     val reason: String,
     val lines: List<RestStockAdjustmentLineInput>
@@ -340,6 +437,7 @@ data class RestP2pSupplierSummary(
     val partyKind: String,
     val supplierStatus: String,
     val taxNumber: String?,
+    val remittanceBankName: String?,
     val remittanceIbanMasked: String?,
     val duplicateTaxReviewFlag: Boolean,
     val openPayableMinor: String,
@@ -359,9 +457,30 @@ data class RestP2pDocumentSummary(
 )
 
 data class RestP2pValuationSummary(
-    val totalInventoryValueMinor: String,
-    val glInventoryBalanceMinor: String,
+    val costVisible: Boolean,
+    val totalValuationMinor: String?,
+    val subledgerMinor: String?,
+    val glMinor: String?,
     val varianceMinor: String,
     val reconciled: Boolean,
-    val itemCount: Int
+    val layerCount: Int
+)
+
+data class RestSupplierStatementEntry(
+    val entryType: String,
+    val documentNumber: String,
+    val entryDate: String,
+    val debitMinor: String,
+    val creditMinor: String,
+    val runningBalanceMinor: String
+)
+
+data class RestSupplierStatementSummary(
+    val supplierId: String,
+    val supplierCode: String,
+    val supplierName: String,
+    val supplierStatus: String,
+    val currencyCode: String,
+    val closingPayableMinor: String,
+    val entries: List<RestSupplierStatementEntry>
 )

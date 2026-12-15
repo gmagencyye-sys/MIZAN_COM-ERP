@@ -1047,6 +1047,25 @@ class MizanBackendRestClient(
         expectedVersion = expectedVersion
     )
 
+    suspend fun transitionSupplierLifecycle(
+        accountingEntityId: String,
+        supplierId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestSupplierLifecyclePayload,
+        expectedVersion: Int? = null,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/suppliers/$supplierId/lifecycle",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId,
+        expectedVersion = expectedVersion
+    )
+
     suspend fun requestSupplierBankChange(
         accountingEntityId: String,
         supplierId: String,
@@ -1057,7 +1076,7 @@ class MizanBackendRestClient(
     ): RestCommandOutcome = executeSignedCommand(
         method = "POST",
         accountingEntityId = accountingEntityId,
-        path = "/api/v1/entities/$accountingEntityId/suppliers/$supplierId/bank-change-requests",
+        path = "/api/v1/entities/$accountingEntityId/suppliers/$supplierId/remittance-change-requests",
         executionMode = executionMode,
         idempotencyKey = idempotencyKey,
         payload = payload,
@@ -1066,7 +1085,7 @@ class MizanBackendRestClient(
 
     suspend fun approveSupplierBankChange(
         accountingEntityId: String,
-        supplierId: String,
+        requestId: String,
         executionMode: AndroidExecutionMode,
         idempotencyKey: String,
         payload: RestSupplierBankChangeDecisionPayload,
@@ -1074,7 +1093,7 @@ class MizanBackendRestClient(
     ): RestCommandOutcome = executeSignedCommand(
         method = "POST",
         accountingEntityId = accountingEntityId,
-        path = "/api/v1/entities/$accountingEntityId/suppliers/$supplierId/bank-change-approve",
+        path = "/api/v1/entities/$accountingEntityId/suppliers/remittance-change-requests/$requestId/review",
         executionMode = executionMode,
         idempotencyKey = idempotencyKey,
         payload = payload,
@@ -1131,6 +1150,7 @@ class MizanBackendRestClient(
         executionMode: AndroidExecutionMode,
         idempotencyKey: String,
         payload: RestInspectGoodsReceiptPayload,
+        expectedVersion: Int? = null,
         commandId: String = UUID.randomUUID().toString()
     ): RestCommandOutcome = executeSignedCommand(
         method = "POST",
@@ -1139,7 +1159,8 @@ class MizanBackendRestClient(
         executionMode = executionMode,
         idempotencyKey = idempotencyKey,
         payload = payload,
-        commandId = commandId
+        commandId = commandId,
+        expectedVersion = expectedVersion
     )
 
     suspend fun decideGoodsReceiptQuarantine(
@@ -1148,15 +1169,17 @@ class MizanBackendRestClient(
         executionMode: AndroidExecutionMode,
         idempotencyKey: String,
         payload: RestQuarantineDecisionPayload,
+        expectedVersion: Int? = null,
         commandId: String = UUID.randomUUID().toString()
     ): RestCommandOutcome = executeSignedCommand(
         method = "POST",
         accountingEntityId = accountingEntityId,
-        path = "/api/v1/entities/$accountingEntityId/goods-receipts/$grId/quarantine-decision",
+        path = "/api/v1/entities/$accountingEntityId/goods-receipts/$grId/decide",
         executionMode = executionMode,
         idempotencyKey = idempotencyKey,
         payload = payload,
-        commandId = commandId
+        commandId = commandId,
+        expectedVersion = expectedVersion
     )
 
     suspend fun postGoodsReceipt(
@@ -1164,6 +1187,8 @@ class MizanBackendRestClient(
         grId: String,
         executionMode: AndroidExecutionMode,
         idempotencyKey: String,
+        notes: String? = null,
+        expectedVersion: Int? = null,
         commandId: String = UUID.randomUUID().toString()
     ): RestCommandOutcome = executeSignedCommand(
         method = "POST",
@@ -1171,8 +1196,9 @@ class MizanBackendRestClient(
         path = "/api/v1/entities/$accountingEntityId/goods-receipts/$grId/post",
         executionMode = executionMode,
         idempotencyKey = idempotencyKey,
-        payload = RestConfirmActionPayload(confirm_post = true),
-        commandId = commandId
+        payload = RestPostGoodsReceiptPayload(notes = notes),
+        commandId = commandId,
+        expectedVersion = expectedVersion
     )
 
     suspend fun reverseGoodsReceipt(
@@ -1180,7 +1206,7 @@ class MizanBackendRestClient(
         grId: String,
         executionMode: AndroidExecutionMode,
         idempotencyKey: String,
-        reason: String,
+        payload: RestReverseGoodsReceiptPayload,
         commandId: String = UUID.randomUUID().toString()
     ): RestCommandOutcome = executeSignedCommand(
         method = "POST",
@@ -1188,7 +1214,7 @@ class MizanBackendRestClient(
         path = "/api/v1/entities/$accountingEntityId/goods-receipts/$grId/reverse",
         executionMode = executionMode,
         idempotencyKey = idempotencyKey,
-        payload = RestReasonPayload(reason = reason),
+        payload = payload,
         commandId = commandId
     )
 
@@ -1217,6 +1243,8 @@ class MizanBackendRestClient(
         invoiceId: String,
         executionMode: AndroidExecutionMode,
         idempotencyKey: String,
+        notes: String? = null,
+        expectedVersion: Int? = null,
         commandId: String = UUID.randomUUID().toString()
     ): RestCommandOutcome = executeSignedCommand(
         method = "POST",
@@ -1224,8 +1252,9 @@ class MizanBackendRestClient(
         path = "/api/v1/entities/$accountingEntityId/supplier-invoices/$invoiceId/match",
         executionMode = executionMode,
         idempotencyKey = idempotencyKey,
-        payload = RestMatchSupplierInvoicePayload(confirm_match = true),
-        commandId = commandId
+        payload = RestMatchSupplierInvoicePayload(notes = notes),
+        commandId = commandId,
+        expectedVersion = expectedVersion
     )
 
     suspend fun approveSupplierInvoiceOverride(
@@ -1234,15 +1263,17 @@ class MizanBackendRestClient(
         executionMode: AndroidExecutionMode,
         idempotencyKey: String,
         payload: RestApproveOverridePayload,
+        expectedVersion: Int? = null,
         commandId: String = UUID.randomUUID().toString()
     ): RestCommandOutcome = executeSignedCommand(
         method = "POST",
         accountingEntityId = accountingEntityId,
-        path = "/api/v1/entities/$accountingEntityId/supplier-invoices/$invoiceId/approve-override",
+        path = "/api/v1/entities/$accountingEntityId/supplier-invoices/$invoiceId/approve",
         executionMode = executionMode,
         idempotencyKey = idempotencyKey,
         payload = payload,
-        commandId = commandId
+        commandId = commandId,
+        expectedVersion = expectedVersion
     )
 
     suspend fun postSupplierInvoice(
@@ -1250,6 +1281,8 @@ class MizanBackendRestClient(
         invoiceId: String,
         executionMode: AndroidExecutionMode,
         idempotencyKey: String,
+        notes: String? = null,
+        expectedVersion: Int? = null,
         commandId: String = UUID.randomUUID().toString()
     ): RestCommandOutcome = executeSignedCommand(
         method = "POST",
@@ -1257,8 +1290,28 @@ class MizanBackendRestClient(
         path = "/api/v1/entities/$accountingEntityId/supplier-invoices/$invoiceId/post",
         executionMode = executionMode,
         idempotencyKey = idempotencyKey,
-        payload = RestConfirmActionPayload(confirm_post = true),
-        commandId = commandId
+        payload = RestPostSupplierInvoicePayload(notes = notes),
+        commandId = commandId,
+        expectedVersion = expectedVersion
+    )
+
+    suspend fun disputeOrVoidSupplierInvoice(
+        accountingEntityId: String,
+        invoiceId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestDisputeOrVoidSupplierInvoicePayload,
+        expectedVersion: Int? = null,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/supplier-invoices/$invoiceId/status-action",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId,
+        expectedVersion = expectedVersion
     )
 
     suspend fun listPurchaseReturns(accountingEntityId: String): JsonArray =
@@ -1287,6 +1340,7 @@ class MizanBackendRestClient(
         executionMode: AndroidExecutionMode,
         idempotencyKey: String,
         payload: RestTransitionPurchaseReturnPayload,
+        expectedVersion: Int? = null,
         commandId: String = UUID.randomUUID().toString()
     ): RestCommandOutcome = executeSignedCommand(
         method = "POST",
@@ -1295,7 +1349,8 @@ class MizanBackendRestClient(
         executionMode = executionMode,
         idempotencyKey = idempotencyKey,
         payload = payload,
-        commandId = commandId
+        commandId = commandId,
+        expectedVersion = expectedVersion
     )
 
     suspend fun postPurchaseReturn(
@@ -1303,6 +1358,8 @@ class MizanBackendRestClient(
         returnId: String,
         executionMode: AndroidExecutionMode,
         idempotencyKey: String,
+        payload: RestPostPurchaseReturnPayload = RestPostPurchaseReturnPayload(),
+        expectedVersion: Int? = null,
         commandId: String = UUID.randomUUID().toString()
     ): RestCommandOutcome = executeSignedCommand(
         method = "POST",
@@ -1310,8 +1367,9 @@ class MizanBackendRestClient(
         path = "/api/v1/entities/$accountingEntityId/purchase-returns/$returnId/post",
         executionMode = executionMode,
         idempotencyKey = idempotencyKey,
-        payload = RestConfirmActionPayload(confirm_post = true),
-        commandId = commandId
+        payload = payload,
+        commandId = commandId,
+        expectedVersion = expectedVersion
     )
 
     suspend fun listSupplierDebitNotes(accountingEntityId: String): JsonArray =
@@ -1360,6 +1418,7 @@ class MizanBackendRestClient(
         executionMode: AndroidExecutionMode,
         idempotencyKey: String,
         payload: RestApprovePaymentPayload,
+        expectedVersion: Int? = null,
         commandId: String = UUID.randomUUID().toString()
     ): RestCommandOutcome = executeSignedCommand(
         method = "POST",
@@ -1368,7 +1427,8 @@ class MizanBackendRestClient(
         executionMode = executionMode,
         idempotencyKey = idempotencyKey,
         payload = payload,
-        commandId = commandId
+        commandId = commandId,
+        expectedVersion = expectedVersion
     )
 
     suspend fun postSupplierPayment(
@@ -1376,6 +1436,8 @@ class MizanBackendRestClient(
         paymentId: String,
         executionMode: AndroidExecutionMode,
         idempotencyKey: String,
+        payload: RestPostSupplierPaymentPayload = RestPostSupplierPaymentPayload(),
+        expectedVersion: Int? = null,
         commandId: String = UUID.randomUUID().toString()
     ): RestCommandOutcome = executeSignedCommand(
         method = "POST",
@@ -1383,8 +1445,9 @@ class MizanBackendRestClient(
         path = "/api/v1/entities/$accountingEntityId/payments/$paymentId/post",
         executionMode = executionMode,
         idempotencyKey = idempotencyKey,
-        payload = RestConfirmActionPayload(confirm_post = true),
-        commandId = commandId
+        payload = payload,
+        commandId = commandId,
+        expectedVersion = expectedVersion
     )
 
     suspend fun getPayablesAging(accountingEntityId: String): JsonObject =
@@ -1393,7 +1456,30 @@ class MizanBackendRestClient(
 
     suspend fun listPayableAllocations(accountingEntityId: String): JsonArray =
         executeGet("/api/v1/entities/$accountingEntityId/payable-allocations")["data"]
-            ?.jsonObject?.get("allocations")?.jsonArray ?: JsonArray(emptyList())
+            ?.jsonObject?.get("payable_allocations")?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun previewPayableAllocations(
+        accountingEntityId: String,
+        payload: RestPreviewPayableAllocationPayload
+    ): JsonObject {
+        val base = requireConfiguredBaseUrl()
+        val token = requireBearerToken()
+        val response = transport.execute(
+            RestHttpRequest(
+                method = "POST",
+                url = "$base/api/v1/entities/$accountingEntityId/payable-allocations/preview",
+                headers = mapOf(
+                    "Authorization" to "Bearer $token",
+                    "Content-Type" to "application/json"
+                ),
+                bodyJson = json.encodeToString(payload)
+            )
+        )
+        if (response.statusCode !in 200..299) {
+            throw parseApiError(response)
+        }
+        return json.parseToJsonElement(response.body).jsonObject["data"]?.jsonObject ?: JsonObject(emptyMap())
+    }
 
     suspend fun applyPayableAllocations(
         accountingEntityId: String,
@@ -1436,6 +1522,8 @@ class MizanBackendRestClient(
         transferId: String,
         executionMode: AndroidExecutionMode,
         idempotencyKey: String,
+        payload: RestApproveStockTransferPayload = RestApproveStockTransferPayload(),
+        expectedVersion: Int? = null,
         commandId: String = UUID.randomUUID().toString()
     ): RestCommandOutcome = executeSignedCommand(
         method = "POST",
@@ -1443,8 +1531,9 @@ class MizanBackendRestClient(
         path = "/api/v1/entities/$accountingEntityId/transfers/$transferId/approve",
         executionMode = executionMode,
         idempotencyKey = idempotencyKey,
-        payload = RestConfirmActionPayload(confirm_post = true),
-        commandId = commandId
+        payload = payload,
+        commandId = commandId,
+        expectedVersion = expectedVersion
     )
 
     suspend fun dispatchStockTransfer(
@@ -1452,7 +1541,8 @@ class MizanBackendRestClient(
         transferId: String,
         executionMode: AndroidExecutionMode,
         idempotencyKey: String,
-        payload: RestDispatchStockTransferPayload,
+        payload: RestDispatchStockTransferPayload = RestDispatchStockTransferPayload(),
+        expectedVersion: Int? = null,
         commandId: String = UUID.randomUUID().toString()
     ): RestCommandOutcome = executeSignedCommand(
         method = "POST",
@@ -1461,7 +1551,8 @@ class MizanBackendRestClient(
         executionMode = executionMode,
         idempotencyKey = idempotencyKey,
         payload = payload,
-        commandId = commandId
+        commandId = commandId,
+        expectedVersion = expectedVersion
     )
 
     suspend fun receiveStockTransfer(
@@ -1470,6 +1561,7 @@ class MizanBackendRestClient(
         executionMode: AndroidExecutionMode,
         idempotencyKey: String,
         payload: RestReceiveStockTransferPayload,
+        expectedVersion: Int? = null,
         commandId: String = UUID.randomUUID().toString()
     ): RestCommandOutcome = executeSignedCommand(
         method = "POST",
@@ -1478,7 +1570,27 @@ class MizanBackendRestClient(
         executionMode = executionMode,
         idempotencyKey = idempotencyKey,
         payload = payload,
-        commandId = commandId
+        commandId = commandId,
+        expectedVersion = expectedVersion
+    )
+
+    suspend fun cancelStockTransfer(
+        accountingEntityId: String,
+        transferId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        reason: String,
+        expectedVersion: Int? = null,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/transfers/$transferId/cancel",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = RestCancelStockTransferPayload(reason = reason),
+        commandId = commandId,
+        expectedVersion = expectedVersion
     )
 
     suspend fun listStockCounts(accountingEntityId: String): JsonArray =
@@ -1507,6 +1619,7 @@ class MizanBackendRestClient(
         executionMode: AndroidExecutionMode,
         idempotencyKey: String,
         payload: RestRecordStockCountLinesPayload,
+        expectedVersion: Int? = null,
         commandId: String = UUID.randomUUID().toString()
     ): RestCommandOutcome = executeSignedCommand(
         method = "POST",
@@ -1515,7 +1628,8 @@ class MizanBackendRestClient(
         executionMode = executionMode,
         idempotencyKey = idempotencyKey,
         payload = payload,
-        commandId = commandId
+        commandId = commandId,
+        expectedVersion = expectedVersion
     )
 
     suspend fun reviewOrApproveStockCount(
@@ -1524,6 +1638,7 @@ class MizanBackendRestClient(
         executionMode: AndroidExecutionMode,
         idempotencyKey: String,
         payload: RestReviewStockCountPayload,
+        expectedVersion: Int? = null,
         commandId: String = UUID.randomUUID().toString()
     ): RestCommandOutcome = executeSignedCommand(
         method = "POST",
@@ -1532,7 +1647,8 @@ class MizanBackendRestClient(
         executionMode = executionMode,
         idempotencyKey = idempotencyKey,
         payload = payload,
-        commandId = commandId
+        commandId = commandId,
+        expectedVersion = expectedVersion
     )
 
     suspend fun postStockCount(
@@ -1541,6 +1657,7 @@ class MizanBackendRestClient(
         executionMode: AndroidExecutionMode,
         idempotencyKey: String,
         reason: String,
+        expectedVersion: Int? = null,
         commandId: String = UUID.randomUUID().toString()
     ): RestCommandOutcome = executeSignedCommand(
         method = "POST",
@@ -1548,8 +1665,9 @@ class MizanBackendRestClient(
         path = "/api/v1/entities/$accountingEntityId/counts/$countId/post",
         executionMode = executionMode,
         idempotencyKey = idempotencyKey,
-        payload = RestReasonPayload(reason = reason),
-        commandId = commandId
+        payload = RestPostStockCountPayload(reason = reason),
+        commandId = commandId,
+        expectedVersion = expectedVersion
     )
 
     suspend fun createStockAdjustment(

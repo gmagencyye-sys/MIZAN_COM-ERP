@@ -705,6 +705,40 @@ async function main() {
     );
     const sup1Id = sup1Row.rows[0].id;
 
+    // 3b) Supplier search filter + PATCH update + Maker-Checker remittance change on SUP-P2P-DUP
+    await makerPage.fill('[data-testid="p2p-sup-search"]', "SUP-P2P-01");
+    await makerPage.waitForSelector('[data-testid="p2p-sup-row-SUP-P2P-01"]');
+    await makerPage.fill('[data-testid="p2p-sup-search"]', "");
+
+    await makerPage.click('[data-testid="p2p-sup-edit-SUP-P2P-01"]');
+    await makerPage.waitForSelector('[data-testid="p2p-sup-edit-form"]');
+    await makerPage.fill('[data-testid="p2p-sup-edit-terms"]', "45");
+    await waitApiMutation(makerPage, `/suppliers/${sup1Id}`, 200, () =>
+      makerPage.click('[data-testid="p2p-sup-edit-save"]')
+    );
+
+    await makerPage.click('[data-testid="p2p-sup-remit-SUP-P2P-DUP"]');
+    await makerPage.waitForSelector('[data-testid="p2p-remit-panel"]');
+    await makerPage.fill('[data-testid="p2p-remit-bank"]', "Riyad Bank");
+    await makerPage.fill('[data-testid="p2p-remit-acct"]', "555566667777");
+    await makerPage.fill('[data-testid="p2p-remit-iban"]', "SA112000000555566667777");
+    await makerPage.fill('[data-testid="p2p-remit-beneficiary"]', "Duplicate Tax Vendor LLC");
+    await makerPage.fill('[data-testid="p2p-remit-reason"]', "Verified updated corporate remittance");
+    await waitApiMutation(makerPage, "/remittance-change-requests", 201, () =>
+      makerPage.click('[data-testid="p2p-remit-submit"]')
+    );
+
+    const remitReqDb = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+      tx.query(`SELECT id FROM public.supplier_remittance_change_requests WHERE accounting_entity_id = $1 ORDER BY requested_at_utc DESC LIMIT 1`, [aeId])
+    );
+    const remitReqId = remitReqDb.rows[0].id;
+    await refreshP2p(checkerPage);
+    await checkerPage.click('[data-testid="p2p-sup-remit-SUP-P2P-DUP"]');
+    await checkerPage.waitForSelector(`[data-testid="p2p-remit-approve-${remitReqId}"]`);
+    await waitApiMutation(checkerPage, "/review", 200, () =>
+      checkerPage.click(`[data-testid="p2p-remit-approve-${remitReqId}"]`)
+    );
+
     // 4) Goods Receipt #1 (SKU-FIFO: 1000 scaled @ 2000 minor) -> Inspect (800 acc / 200 rej) -> Reload -> Checker Decide & Post GRNI
     await makerPage.click('[data-testid="p2p-tab-goods-receipts"]');
     await makerPage.selectOption('[data-testid="p2p-gr-supplier"]', sup1Id);
@@ -969,8 +1003,14 @@ async function main() {
     await checkerPage.click(`[data-testid="p2p-pay-post-${payDoc}"]`);
     await confirmP2pPost(checkerPage, "/payments/");
 
-    // Apply payable allocation via /payable-allocations (reject over-allocation first)
+    // Preview FIFO Allocation & Apply payable allocation via /payable-allocations (reject over-allocation first)
     await checkerPage.selectOption('[data-testid="p2p-alloc-payment"]', payId);
+    await checkerPage.fill('[data-testid="p2p-alloc-amount"]', "15000");
+    await waitApiMutation(checkerPage, "/payable-allocations/preview", 200, () =>
+      checkerPage.click('[data-testid="p2p-alloc-preview-btn"]')
+    );
+    await checkerPage.waitForSelector('[data-testid="p2p-alloc-preview-box"]');
+
     await checkerPage.selectOption('[data-testid="p2p-alloc-invoice"]', inv1Id);
     await checkerPage.fill('[data-testid="p2p-alloc-amount"]', "999999");
     await waitApiMutation(checkerPage, "/payable-allocations", 409, () =>
@@ -981,11 +1021,19 @@ async function main() {
       checkerPage.click('[data-testid="p2p-alloc-submit"]')
     );
 
-    // Verify Payables Aging tab renders cleanly
+    // Verify Payables Aging + Supplier Statement
     await checkerPage.click('[data-testid="p2p-tab-payables-aging"]');
     await checkerPage.waitForSelector('[data-testid="p2p-aging-panel"]');
+    await checkerPage.selectOption('[data-testid="p2p-stmt-supplier"]', sup1Id);
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.url().includes(`/suppliers/${sup1Id}/statement`) && r.status() === 200),
+      checkerPage.click('[data-testid="p2p-stmt-load"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="p2p-stmt-panel"]');
+    const stmtClosing = await checkerPage.textContent('[data-testid="p2p-stmt-closing"]');
+    assert.ok(stmtClosing && stmtClosing.includes("Closing Payable"), "Supplier statement closing balance must render");
 
-    // 9) Stock Transfer (WH-MAIN -> WH-BR2, 200 scaled of SKU-FIFO) -> Approve -> Dispatch -> Receive & Close
+    // 9) Stock Transfer (WH-MAIN -> WH-BR2, 200 scaled of SKU-FIFO) -> Approve -> Dispatch -> Partial Receive (120) -> Over-receive rejected (409) -> Receive & Close (80)
     await refreshP2p(makerPage);
     await makerPage.click('[data-testid="p2p-tab-transfers"]');
     await makerPage.selectOption('[data-testid="p2p-trn-from"]', whMainId);
@@ -1009,13 +1057,50 @@ async function main() {
     await waitApiMutation(checkerPage, "/dispatch", 200, () =>
       checkerPage.click(`[data-testid="p2p-trn-dispatch-${trDoc}"]`)
     );
+    // Partial receive 120 first
+    await checkerPage.fill(`[data-testid="p2p-trn-recv-qty-${trDoc}"]`, "120");
+    await waitApiMutation(checkerPage, "/receive", 200, () =>
+      checkerPage.click(`[data-testid="p2p-trn-partial-${trDoc}"]`)
+    );
+    const trPartialStatus = (await checkerPage.textContent(`[data-testid="p2p-trn-status-${trDoc}"]`))?.trim() ?? "";
+    assert.match(trPartialStatus, /^partially_received$/i);
+
+    // Over-receive 150 (> remaining 80) MUST fail with 409
+    await checkerPage.fill(`[data-testid="p2p-trn-recv-qty-${trDoc}"]`, "150");
+    await waitApiMutation(checkerPage, "/receive", 409, () =>
+      checkerPage.click(`[data-testid="p2p-trn-partial-${trDoc}"]`)
+    );
+    await checkerPage.waitForSelector('[data-testid="p2p-error-banner"]');
+
+    // Final receive of remaining 80 & close
+    await checkerPage.fill(`[data-testid="p2p-trn-recv-qty-${trDoc}"]`, "80");
     await waitApiMutation(checkerPage, "/receive", 200, () =>
       checkerPage.click(`[data-testid="p2p-trn-receive-${trDoc}"]`)
     );
     const trStatus = (await checkerPage.textContent(`[data-testid="p2p-trn-status-${trDoc}"]`))?.trim() ?? "";
     assert.match(trStatus, /^received$/i);
 
-    // 10) Stock Count on WH-MAIN (SKU-FIFO: system 500 -> counted 490 -> variance -10) -> Review -> Checker Approve -> Post Variance
+    // Draft transfer cancel check
+    await refreshP2p(makerPage);
+    await makerPage.click('[data-testid="p2p-tab-transfers"]');
+    await makerPage.selectOption('[data-testid="p2p-trn-from"]', whMainId);
+    await makerPage.selectOption('[data-testid="p2p-trn-to"]', whBranchId);
+    await makerPage.selectOption('[data-testid="p2p-trn-item"]', itemFifoId);
+    await makerPage.fill('[data-testid="p2p-trn-qty"]', "10");
+    await waitApiMutation(makerPage, "/transfers", 201, () =>
+      makerPage.click('[data-testid="p2p-trn-submit"]')
+    );
+    const trCancelDb = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+      tx.query(`SELECT document_number FROM public.stock_transfers WHERE accounting_entity_id = $1 ORDER BY created_at_utc DESC LIMIT 1`, [aeId])
+    );
+    const trCancelDoc = trCancelDb.rows[0].document_number;
+    await waitApiMutation(makerPage, "/cancel", 200, () =>
+      makerPage.click(`[data-testid="p2p-trn-cancel-${trCancelDoc}"]`)
+    );
+    const trCancelStatus = (await makerPage.textContent(`[data-testid="p2p-trn-status-${trCancelDoc}"]`))?.trim() ?? "";
+    assert.match(trCancelStatus, /^cancelled$/i);
+
+    // 10) Stock Count on WH-MAIN (SKU-FIFO: snapshot 500 -> Stock Adjustment +10 causes STALE SNAPSHOT -> recount_required -> Recount + Refresh against 510 -> counted 500 -> variance -10 -> Review -> Checker Approve -> Post)
     await refreshP2p(makerPage);
     await makerPage.click('[data-testid="p2p-tab-counts"]');
     await makerPage.selectOption('[data-testid="p2p-cnt-warehouse"]', whMainId);
@@ -1029,7 +1114,26 @@ async function main() {
     );
     const cntDoc = cntDb.rows[0].document_number;
 
+    // Post an intervening stock adjustment (+10 @ 2000) to make the count snapshot stale (now 510 on hand)
+    await makerPage.selectOption('[data-testid="p2p-adj-warehouse"]', whMainId);
+    await makerPage.selectOption('[data-testid="p2p-adj-item"]', itemFifoId);
+    await makerPage.fill('[data-testid="p2p-adj-delta"]', "10");
+    await makerPage.fill('[data-testid="p2p-adj-cost"]', "2000");
+    await makerPage.fill('[data-testid="p2p-adj-reason"]', "Intervening cycle movement causing stale count snapshot");
+    await waitApiMutation(makerPage, "/adjustments", 201, () =>
+      makerPage.click('[data-testid="p2p-adj-submit"]')
+    );
+
+    // First pass count detects stale snapshot -> recount_required
     await makerPage.fill(`[data-testid="p2p-cnt-qty-${cntDoc}"]`, "490");
+    await waitApiMutation(makerPage, "/lines", 200, () =>
+      makerPage.click(`[data-testid="p2p-cnt-record-${cntDoc}"]`)
+    );
+    const staleStatus = (await makerPage.textContent(`[data-testid="p2p-cnt-status-${cntDoc}"]`))?.trim() ?? "";
+    assert.match(staleStatus, /^recount_required$/i);
+
+    // Recount + Refresh updates snapshot to 510 and records 500 (-10 variance)
+    await makerPage.fill(`[data-testid="p2p-cnt-qty-${cntDoc}"]`, "500");
     await waitApiMutation(makerPage, "/lines", 200, () =>
       makerPage.click(`[data-testid="p2p-cnt-record-${cntDoc}"]`)
     );
@@ -1046,9 +1150,11 @@ async function main() {
     const cntStatus = (await checkerPage.textContent(`[data-testid="p2p-cnt-status-${cntDoc}"]`))?.trim() ?? "";
     assert.match(cntStatus, /^posted$/i);
 
-    // 11) Stock & Valuation Tab + Subledger-to-GL Reconciliation (Reload + Direct PostgreSQL Assertions)
+    // 11) Stock & Valuation Tab (Cost Layers + Movements) + Subledger-to-GL Reconciliation (Reload + Direct PostgreSQL Assertions)
     await checkerPage.click('[data-testid="p2p-tab-stock-valuation"]');
     await checkerPage.waitForSelector('[data-testid="p2p-valuation-panel"]');
+    await checkerPage.waitForSelector('[data-testid="p2p-cost-layers-table"]');
+    await checkerPage.waitForSelector('[data-testid="p2p-stock-movements-table"]');
     const valVarianceText = await checkerPage.textContent('[data-testid="p2p-inv-variance"]');
     assert.ok(valVarianceText?.includes("0.00"), `Expected 0.00 inventory valuation variance, got: ${valVarianceText}`);
 

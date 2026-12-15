@@ -115,18 +115,41 @@ test("1. P2P & Inventory MizanWebApiClient POST/PUT envelopes carry schema_versi
   };
   await client.createSupplierDebitNote(aeId, dnPayload);
 
-  assert.equal(captured.length, 4);
+  // 1e. PATCH /suppliers/:id (must carry expected_version & canonical hash)
+  const supId = "66666666-6666-4666-8666-666666666666";
+  const updPayload = { display_name: "Alpha Trading Updated", payment_terms_days: 45 };
+  await client.updateSupplier(aeId, supId, updPayload, 3);
+
+  // 1f. POST /supplier-invoices/:id/status-action (must NOT hit /dispute)
+  const invId = "77777777-7777-4777-8777-777777777777";
+  const statusPayload = { action: "dispute", reason: "Quantity mismatch under investigation" };
+  await client.disputeOrVoidSupplierInvoice(aeId, invId, statusPayload);
+
+  // 1g. POST /goods-receipts/:id/reverse
+  const grId = "88888888-8888-4888-8888-888888888888";
+  const revPayload = {
+    fiscal_period_id: "55555555-5555-4555-8555-555555555555",
+    reversal_date: "2026-12-15",
+    reason: "Rejected batch post-posting reversal",
+  };
+  await client.reverseGoodsReceipt(aeId, grId, revPayload);
+
+  assert.equal(captured.length, 7);
 
   const checks: {
     idx: number;
     method: string;
     expectedPath: string;
+    expectedVersion: number | null;
     rawPayload: unknown;
   }[] = [
-    { idx: 0, method: "POST", expectedPath: `/api/v1/entities/${aeId}/suppliers`, rawPayload: supPayload },
-    { idx: 1, method: "PUT", expectedPath: `/api/v1/entities/${aeId}/matching-tolerances`, rawPayload: tolPayload },
-    { idx: 2, method: "POST", expectedPath: `/api/v1/entities/${aeId}/payable-allocations`, rawPayload: allocPayload },
-    { idx: 3, method: "POST", expectedPath: `/api/v1/entities/${aeId}/supplier-debit-notes`, rawPayload: dnPayload },
+    { idx: 0, method: "POST", expectedPath: `/api/v1/entities/${aeId}/suppliers`, expectedVersion: null, rawPayload: supPayload },
+    { idx: 1, method: "PUT", expectedPath: `/api/v1/entities/${aeId}/matching-tolerances`, expectedVersion: null, rawPayload: tolPayload },
+    { idx: 2, method: "POST", expectedPath: `/api/v1/entities/${aeId}/payable-allocations`, expectedVersion: null, rawPayload: allocPayload },
+    { idx: 3, method: "POST", expectedPath: `/api/v1/entities/${aeId}/supplier-debit-notes`, expectedVersion: null, rawPayload: dnPayload },
+    { idx: 4, method: "PATCH", expectedPath: `/api/v1/entities/${aeId}/suppliers/${supId}`, expectedVersion: 3, rawPayload: updPayload },
+    { idx: 5, method: "POST", expectedPath: `/api/v1/entities/${aeId}/supplier-invoices/${invId}/status-action`, expectedVersion: null, rawPayload: statusPayload },
+    { idx: 6, method: "POST", expectedPath: `/api/v1/entities/${aeId}/goods-receipts/${grId}/reverse`, expectedVersion: null, rawPayload: revPayload },
   ];
 
   for (const c of checks) {
@@ -153,10 +176,24 @@ test("1. P2P & Inventory MizanWebApiClient POST/PUT envelopes carry schema_versi
       method: c.method,
       path: c.expectedPath,
       accountingEntityId: aeId,
-      expectedVersion: null,
+      expectedVersion: c.expectedVersion,
       payload: c.rawPayload,
     });
     assert.equal(req.headers["x-request-hash"], expectedHash, `Canonical hash mismatch on ${c.expectedPath}`);
+  }
+
+  // 1h. Read-only FIFO preview uses POST /payable-allocations/preview with approved CORS headers
+  await client.previewPayableAllocations(aeId, {
+    party_link_id: "44444444-4444-4444-8444-444444444444",
+    currency_code: "SAR",
+    amount_minor: "5000",
+    strategy: "fifo",
+  });
+  const previewReq = captured[7]!;
+  assert.equal(previewReq.method, "POST");
+  assert.ok(previewReq.url.endsWith(`/api/v1/entities/${aeId}/payable-allocations/preview`));
+  for (const h of Object.keys(previewReq.headers)) {
+    assert.ok(APPROVED_CORS_HEADERS.has(h), `Unapproved CORS header sent on preview: ${h}`);
   }
 });
 
@@ -169,7 +206,7 @@ test("2. Every hasPerm(...) key in P2pInventoryWorkspaceView.tsx belongs strictl
 
   const viewSrc = fs.readFileSync(P2P_VIEW_PATH, "utf8");
   const permCalls = [...viewSrc.matchAll(/hasPerm\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1]!);
-  assert.ok(permCalls.length >= 10, `Expected P2P RBAC checks, found ${permCalls.length}`);
+  assert.ok(permCalls.length >= 15, `Expected P2P RBAC checks, found ${permCalls.length}`);
 
   const invalid = permCalls.filter((k) => !CANONICAL_PERMISSION_SET.has(k));
   assert.deepEqual(invalid, [], `Non-canonical permission keys found in P2pInventoryWorkspaceView.tsx: ${invalid.join(", ")}`);
@@ -183,7 +220,7 @@ test("2. Every hasPerm(...) key in P2pInventoryWorkspaceView.tsx belongs strictl
   );
 });
 
-test("3. P2pInventoryWorkspaceView SSR renders cleanly in Arabic RTL and English LTR with masked bank data and RBAC visibility", () => {
+test("3. P2pInventoryWorkspaceView SSR renders cleanly in Arabic RTL and English LTR with RBAC IBAN masking", () => {
   const client = new MizanWebApiClient({
     baseUrl: "https://api.mizan.invalid",
     bearerToken: "test-token",
@@ -238,7 +275,7 @@ test("3. P2pInventoryWorkspaceView SSR renders cleanly in Arabic RTL and English
       currencyCode: "SAR",
       currencyScale: 2,
       actorRoleCode: "owner",
-      actorPermissions: ["party_link.create", "party_link.update", "entity.settings.manage"],
+      actorPermissions: ["party_link.read", "party_link.create", "party_link.update", "entity.settings.manage", "payment.create"],
     },
     entityContext: null,
     apiClient: client,
@@ -262,4 +299,20 @@ test("3. P2pInventoryWorkspaceView SSR renders cleanly in Arabic RTL and English
   );
   assert.ok(enHtml.includes("Procure-to-Pay"));
   assert.ok(enHtml.includes("Global Supply Co"));
+
+  // Unprivileged viewer (lacks payment.create / bank_account.update) must NOT see bank/IBAN column or values
+  const viewerHtml = renderToStaticMarkup(
+    React.createElement(P2pInventoryWorkspaceView, {
+      ...baseProps,
+      locale: "en",
+      tenantContext: {
+        ...baseProps.tenantContext,
+        actorRoleCode: "viewer",
+        actorPermissions: ["party_link.read", "party_link.statement.read"],
+      },
+    })
+  );
+  assert.ok(viewerHtml.includes("SUP-900"));
+  assert.equal(viewerHtml.includes("SA**************7890"), false);
+  assert.equal(viewerHtml.includes("IBAN (Masked)"), false);
 });

@@ -335,6 +335,63 @@ export interface O2cAllocation {
 // Batch 2 V1.0 P2P & Inventory Authoritative Contracts
 // =============================================================================
 
+export interface P2pRemittanceChangeRequest {
+  readonly id: string;
+  readonly status: "pending" | "approved" | "rejected" | "cancelled";
+  readonly proposed_bank_name: string;
+  readonly proposed_account_masked: string;
+  readonly proposed_iban_protected: string | null;
+  readonly proposed_beneficiary_name: string;
+  readonly reason: string;
+  readonly requested_by_user_id: string;
+  readonly requested_by_name: string;
+  readonly requested_at_utc: string;
+  readonly reviewed_by_user_id: string | null;
+  readonly reviewed_by_name: string | null;
+  readonly reviewed_at_utc: string | null;
+  readonly review_note: string | null;
+}
+
+export interface P2pSupplierStatementEntry {
+  readonly doc_type: string;
+  readonly doc_id: string;
+  readonly document_number: string;
+  readonly doc_date: string;
+  readonly currency_code: string;
+  readonly debit_minor: string;
+  readonly credit_minor: string;
+  readonly running_payable_minor: string;
+  readonly reference: string | null;
+}
+
+export interface P2pSupplierStatement {
+  readonly supplier_id: string;
+  readonly supplier_code: string;
+  readonly supplier_name: string;
+  readonly supplier_status: string;
+  readonly currency_code: string;
+  readonly closing_payable_minor: string;
+  readonly entries: readonly P2pSupplierStatementEntry[];
+}
+
+export interface P2pPayableAllocationSuggestion {
+  readonly supplier_invoice_id: string;
+  readonly document_number: string;
+  readonly due_date: string;
+  readonly outstanding_minor: string;
+  readonly suggested_allocated_minor: string;
+}
+
+export interface P2pPayableAllocationPreview {
+  readonly party_link_id: string;
+  readonly currency_code: string;
+  readonly strategy: string;
+  readonly requested_amount_minor: string;
+  readonly total_suggested_minor: string;
+  readonly unallocated_remainder_minor: string;
+  readonly allocations: readonly P2pPayableAllocationSuggestion[];
+}
+
 export interface P2pSupplier {
   readonly id: string;
   readonly workspace_party_id: string;
@@ -356,6 +413,7 @@ export interface P2pSupplier {
   readonly remittance_account_masked?: string | null;
   readonly remittance_iban_masked?: string | null;
   readonly remittance_beneficiary_name?: string | null;
+  readonly remittance_change_requests?: readonly P2pRemittanceChangeRequest[];
   readonly duplicate_tax_review_flag: boolean;
   readonly duplicate_tax_review_note: string | null;
   readonly open_payable_minor: string;
@@ -541,6 +599,23 @@ export interface P2pStockTransfer {
   readonly created_at_utc: string;
 }
 
+export interface P2pStockCountLine {
+  readonly id: string;
+  readonly item_id: string;
+  readonly sku?: string;
+  readonly item_name?: string;
+  readonly expected_qty_scaled: string;
+  readonly counted_qty_scaled: string;
+  readonly first_counted_qty_scaled: string | null;
+  readonly second_counted_qty_scaled: string | null;
+  readonly recount_count: number;
+  readonly variance_qty_scaled: string;
+  readonly unit_scale: number;
+  readonly reason: string | null;
+  readonly unit_cost_minor?: string;
+  readonly variance_value_minor?: string;
+}
+
 export interface P2pStockCount {
   readonly id: string;
   readonly document_number: string;
@@ -551,8 +626,9 @@ export interface P2pStockCount {
   readonly status: string;
   readonly workflow_status: string;
   readonly snapshot_taken_at_utc: string;
+  readonly snapshot_stale?: boolean;
   readonly version: number;
-  readonly lines?: readonly Record<string, unknown>[];
+  readonly lines?: readonly P2pStockCountLine[];
   readonly created_at_utc: string;
 }
 
@@ -1258,6 +1334,26 @@ export class MizanWebApiClient {
     );
   }
 
+  updateSupplier(
+    aeId: string,
+    supplierId: string,
+    payload: Record<string, unknown>,
+    expectedVersion?: number,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<P2pSupplier>(
+      "PATCH",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/suppliers/${encodeURIComponent(supplierId)}`,
+      {
+        accountingEntityId: aeId,
+        payload,
+        ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+        idempotencyKey,
+        wrapCommandEnvelope: true,
+      }
+    );
+  }
+
   transitionSupplierLifecycle(
     aeId: string,
     supplierId: string,
@@ -1283,7 +1379,7 @@ export class MizanWebApiClient {
     payload: Record<string, unknown>,
     idempotencyKey?: string
   ) {
-    return this.requestJson<Record<string, unknown>>(
+    return this.requestJson<P2pRemittanceChangeRequest>(
       "POST",
       `/api/v1/entities/${encodeURIComponent(aeId)}/suppliers/${encodeURIComponent(supplierId)}/remittance-change-requests`,
       { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
@@ -1296,7 +1392,7 @@ export class MizanWebApiClient {
     payload: { readonly decision: "approve" | "reject"; readonly review_note: string },
     idempotencyKey?: string
   ) {
-    return this.requestJson<Record<string, unknown>>(
+    return this.requestJson<P2pRemittanceChangeRequest>(
       "POST",
       `/api/v1/entities/${encodeURIComponent(aeId)}/suppliers/remittance-change-requests/${encodeURIComponent(requestId)}/review`,
       { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
@@ -1304,7 +1400,7 @@ export class MizanWebApiClient {
   }
 
   getSupplierStatement(aeId: string, supplierId: string) {
-    return this.requestJson<Record<string, unknown>>(
+    return this.requestJson<P2pSupplierStatement>(
       "GET",
       `/api/v1/entities/${encodeURIComponent(aeId)}/suppliers/${encodeURIComponent(supplierId)}/statement`
     );
@@ -1446,7 +1542,7 @@ export class MizanWebApiClient {
   ) {
     return this.requestJson<P2pSupplierInvoice>(
       "POST",
-      `/api/v1/entities/${encodeURIComponent(aeId)}/supplier-invoices/${encodeURIComponent(invoiceId)}/dispute`,
+      `/api/v1/entities/${encodeURIComponent(aeId)}/supplier-invoices/${encodeURIComponent(invoiceId)}/status-action`,
       { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
     );
   }
@@ -1562,7 +1658,7 @@ export class MizanWebApiClient {
     aeId: string,
     payload: { readonly party_link_id: string; readonly currency_code: string; readonly amount_minor: string; readonly strategy?: "fifo" }
   ) {
-    return this.requestJson<Record<string, unknown>>(
+    return this.requestJson<P2pPayableAllocationPreview>(
       "POST",
       `/api/v1/entities/${encodeURIComponent(aeId)}/payable-allocations/preview`,
       { payload, wrapCommandEnvelope: false }
