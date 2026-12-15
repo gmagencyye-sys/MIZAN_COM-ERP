@@ -8,11 +8,16 @@ const DIST_DIR = resolve(__dirname, "..", "dist");
 const INDEX_PATH = join(DIST_DIR, "index.html");
 
 const PORT = (() => {
-  const raw = process.env["PORT"]?.trim();
-  if (!raw) return 3000;
+  const defaultAppPort = process.env["DEFAULT_APP_PORT"]?.trim();
+  const nginxPort = process.env["NGINX_PORT"]?.trim();
+  const envPort = process.env["PORT"]?.trim();
+  const raw =
+    defaultAppPort ||
+    (nginxPort && envPort && nginxPort === envPort ? "3000" : envPort) ||
+    "3000";
   const parsed = Number.parseInt(raw, 10);
   if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 65535) {
-    throw new Error(`Invalid PORT environment variable: ${raw}`);
+    throw new Error(`Invalid listening port resolved: ${raw}`);
   }
   return parsed;
 })();
