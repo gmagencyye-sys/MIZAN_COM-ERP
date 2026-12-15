@@ -780,7 +780,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               <button
                 type="submit"
                 data-testid="uom-submit-btn"
-                disabled={!isOnline || !contextReady || busy || !hasPerm("item.create")}
+                disabled={!isOnline || !contextReady || busy || !hasPerm("uom.create")}
                 className="px-3 py-2 rounded bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-medium"
               >
                 {locale === "ar" ? "إضافة وحدة" : "Add UOM"}
@@ -955,7 +955,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                       {item.is_active && (
                         <button
                           type="button"
-                          disabled={!hasPerm("item.update") || busy}
+                          disabled={!hasPerm("item.deactivate") || busy}
                           onClick={() => {
                             void runMutation(
                               () => apiClient.deactivateItem(aeId, item.id, "Deactivated via Web ERP"),
@@ -1059,7 +1059,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                           {w.status !== "active" && w.status !== "closed" && (
                             <button
                               type="button"
-                              disabled={!hasPerm("warehouse.update") || busy}
+                              disabled={!hasPerm("warehouse.activate") || busy}
                               onClick={() => {
                                 void runMutation(
                                   () => apiClient.transitionWarehouseLifecycle(aeId, w.id, "active"),
@@ -1075,7 +1075,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                           {w.status === "active" && (
                             <button
                               type="button"
-                              disabled={!hasPerm("warehouse.update") || busy}
+                              disabled={!hasPerm("warehouse.suspend") || busy}
                               onClick={() => {
                                 void runMutation(
                                   () => apiClient.transitionWarehouseLifecycle(aeId, w.id, "suspended", "Suspended"),
@@ -1091,7 +1091,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                           {w.status !== "closed" && (
                             <button
                               type="button"
-                              disabled={!hasPerm("warehouse.update") || busy}
+                              disabled={!hasPerm("warehouse.close") || busy}
                               onClick={() => {
                                 void runMutation(
                                   () => apiClient.transitionWarehouseLifecycle(aeId, w.id, "closed", "Closed"),
@@ -1515,7 +1515,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                           <button
                             type="button"
                             data-testid={`inv-validate-${inv.document_number}`}
-                            disabled={!hasPerm("sales_invoice.validate") || busy}
+                            disabled={!hasPerm("sales_invoice.update") || busy}
                             onClick={() => {
                               void runMutation(
                                 () => apiClient.validateSalesInvoice(aeId, inv.id),
@@ -1903,7 +1903,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
             <button
               type="submit"
               data-testid="rcpt-submit-btn"
-              disabled={!isOnline || !contextReady || !openPeriodId || busy || !hasPerm("payment.create")}
+              disabled={!isOnline || !contextReady || !openPeriodId || busy || !hasPerm("cash_receipt.create")}
               className="px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-medium"
             >
               {editingReceiptId
@@ -1948,7 +1948,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                           <>
                             <button
                               type="button"
-                              disabled={!hasPerm("payment.update") || busy}
+                              disabled={!hasPerm("cash_receipt.create") || busy}
                               onClick={() => {
                                 setEditingReceiptId(r.id);
                                 setEditingReceiptVersion(r.version);
@@ -1971,7 +1971,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                             <button
                               type="button"
                               data-testid={`rcpt-post-${r.document_number}`}
-                              disabled={!hasPerm("payment.post") || busy}
+                              disabled={!hasPerm("cash_receipt.post") || busy}
                               onClick={() => {
                                 setConfirmPostChecked(false);
                                 setPendingPostAction({
@@ -2116,7 +2116,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               <button
                 type="submit"
                 data-testid="alloc-submit-btn"
-                disabled={!isOnline || !contextReady || busy || !hasPerm("payment.allocate")}
+                disabled={!isOnline || !contextReady || busy || !hasPerm("allocation.apply")}
                 className="px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-medium"
               >
                 {locale === "ar" ? "تطبيق التخصيص" : "Apply Allocations"}

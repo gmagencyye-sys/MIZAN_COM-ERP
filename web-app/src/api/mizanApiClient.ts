@@ -451,6 +451,7 @@ export class MizanWebApiClient {
         const envelope: Record<string, unknown> = {
           command_id: generateIdempotencyKey(),
           execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL",
+          schema_version: 1,
           payload: rawPayload,
         };
         if (options.expectedVersion !== undefined) {

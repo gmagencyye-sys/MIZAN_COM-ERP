@@ -191,20 +191,48 @@ describe("Phase C: Real Node.js HTTP Server (Health, CORS Preflight, 413 Body Li
       assert.equal(healthBody.ok, true);
       assert.equal(healthBody.architecture, "ADR-023");
 
-      // 2. CORS preflight: allowlisted origin -> 204; untrusted origin -> 403
+      // 2. CORS preflight: allowlisted origin with all 8 headers -> 204; untrusted origin -> 403
+      const expectedAllowedHeaders = [
+        "Authorization",
+        "Content-Type",
+        "Idempotency-Key",
+        "X-Request-Id",
+        "X-Correlation-Id",
+        "X-Request-Hash",
+        "X-Mizan-Client-Platform",
+        "X-Mizan-Ledger-Mode",
+      ];
       const preflightOk = await fetch(`${baseUrl}/api/v1/health`, {
         method: "OPTIONS",
-        headers: { Origin: "https://erp.mizan.example" },
+        headers: {
+          Origin: "https://erp.mizan.example",
+          "Access-Control-Request-Method": "POST",
+          "Access-Control-Request-Headers": expectedAllowedHeaders.join(", "),
+        },
       });
       assert.equal(preflightOk.status, 204);
       assert.equal(preflightOk.headers.get("access-control-allow-origin"), "https://erp.mizan.example");
+      const allowedHeaders = (preflightOk.headers.get("access-control-allow-headers") ?? "")
+        .split(",")
+        .map((h) => h.trim().toLowerCase());
+      for (const headerName of expectedAllowedHeaders) {
+        assert.ok(
+          allowedHeaders.includes(headerName.toLowerCase()),
+          `Expected Access-Control-Allow-Headers to include ${headerName}, got: ${preflightOk.headers.get("access-control-allow-headers")}`
+        );
+      }
 
       const preflightBlocked = await fetch(`${baseUrl}/api/v1/health`, {
         method: "OPTIONS",
-        headers: { Origin: "https://evil.example" },
+        headers: {
+          Origin: "https://evil.example",
+          "Access-Control-Request-Method": "POST",
+          "Access-Control-Request-Headers": expectedAllowedHeaders.join(", "),
+        },
       });
       assert.equal(preflightBlocked.status, 403);
       assert.equal(preflightBlocked.headers.get("access-control-allow-origin"), null);
+      assert.equal(preflightBlocked.headers.get("access-control-allow-headers"), null);
 
       // 3. Body size limit enforcement -> 413 JSON envelope
       const hugePayload = "x".repeat(4096);

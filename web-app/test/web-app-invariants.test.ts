@@ -260,10 +260,11 @@ test("8. Static Invariants: Zero IndexedDB/localStorage/sessionStorage tokens, Z
   assert.equal(Object.keys(ar).length, Object.keys(en).length);
 });
 
-test("9. O2C API Client sends Canonical X-Request-Hash, Idempotency-Key, and auto-refreshes Firebase token on 401", async () => {
+test("9. O2C API Client sends schema_version=1 envelope, Canonical X-Request-Hash over rawPayload on POST/PATCH, Idempotency-Key, and auto-refreshes Firebase token on 401", async () => {
   let tokenCalls = 0;
   let fetchCalls = 0;
   const capturedHeaders: Record<string, string>[] = [];
+  const capturedBodies: Record<string, unknown>[] = [];
 
   const client = new MizanWebApiClient({
     baseUrl: "https://api.mizan.test",
@@ -275,28 +276,44 @@ test("9. O2C API Client sends Canonical X-Request-Hash, Idempotency-Key, and aut
     fetchImpl: async (_input, init) => {
       fetchCalls += 1;
       capturedHeaders.push((init?.headers ?? {}) as Record<string, string>);
+      capturedBodies.push(
+        typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : {}
+      );
       if (fetchCalls === 1) {
         return new Response(
           JSON.stringify({ ok: false, error: { code: "UNAUTHENTICATED", message: "Expired" } }),
           { status: 401, headers: { "Content-Type": "application/json" } }
         );
       }
+      if (fetchCalls === 2) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            data: { id: "cust-1", code: "C-01", display_name: "Al-Noor Trading", version: 1 },
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } }
+        );
+      }
       return new Response(
         JSON.stringify({
           ok: true,
-          data: { id: "cust-1", code: "C-01", display_name: "Al-Noor Trading", version: 1 },
+          data: { id: "cust-1", code: "C-01", display_name: "Al-Noor Updated", version: 2 },
         }),
-        { status: 201, headers: { "Content-Type": "application/json" } }
+        { status: 200, headers: { "Content-Type": "application/json" } }
       );
     },
   });
 
   const aeId = "11111111-1111-4111-8111-111111111111";
-  const res = await client.createCustomer(
-    aeId,
-    { code: "C-01", display_name: "Al-Noor Trading", party_role: "customer" },
-    "idem-web-o2c-1"
-  );
+  const createPayload = { code: "C-01", display_name: "Al-Noor Trading", party_role: "customer" };
+  const expectedPostHash = await computeCanonicalRequestHashV1({
+    method: "POST",
+    path: `/api/v1/entities/${aeId}/customers`,
+    accountingEntityId: aeId,
+    payload: createPayload,
+  });
+
+  const res = await client.createCustomer(aeId, createPayload, "idem-web-o2c-1");
   assert.equal(res.ok, true);
   assert.equal(res.status, 201);
   assert.equal(fetchCalls, 2);
@@ -304,7 +321,31 @@ test("9. O2C API Client sends Canonical X-Request-Hash, Idempotency-Key, and aut
   assert.equal(capturedHeaders[0].Authorization, "Bearer stale-token-v1");
   assert.equal(capturedHeaders[1].Authorization, "Bearer fresh-token-v2");
   assert.equal(capturedHeaders[1]["Idempotency-Key"], "idem-web-o2c-1");
-  assert.match(capturedHeaders[1]["X-Request-Hash"], /^[a-f0-9]{64}$/);
+  assert.equal(capturedHeaders[1]["X-Request-Hash"], expectedPostHash);
+  assert.equal(capturedBodies[1].schema_version, 1);
+  assert.equal(capturedBodies[1].execution_mode, "CLOUD_LINKED_ONLINE_CENTRAL");
+  assert.deepEqual(capturedBodies[1].payload, createPayload);
+  assert.equal("schema_version" in (capturedBodies[1].payload as Record<string, unknown>), false);
+
+  const patchPayload = { display_name: "Al-Noor Updated" };
+  const expectedPatchHash = await computeCanonicalRequestHashV1({
+    method: "PATCH",
+    path: `/api/v1/entities/${aeId}/customers/cust-1`,
+    accountingEntityId: aeId,
+    payload: patchPayload,
+    expectedVersion: 1,
+  });
+
+  const patchRes = await client.updateCustomer(aeId, "cust-1", 1, patchPayload, "idem-web-o2c-2");
+  assert.equal(patchRes.ok, true);
+  assert.equal(patchRes.status, 200);
+  assert.equal(fetchCalls, 3);
+  assert.equal(capturedHeaders[2]["Idempotency-Key"], "idem-web-o2c-2");
+  assert.equal(capturedHeaders[2]["X-Request-Hash"], expectedPatchHash);
+  assert.equal(capturedBodies[2].schema_version, 1);
+  assert.equal(capturedBodies[2].expected_version, 1);
+  assert.deepEqual(capturedBodies[2].payload, patchPayload);
+  assert.equal("schema_version" in (capturedBodies[2].payload as Record<string, unknown>), false);
 });
 
 test("10. React runtime render verification (SSR) of App, O2cWorkspaceView (RTL & LTR), DebitNoteView & ReconciliationView", async () => {

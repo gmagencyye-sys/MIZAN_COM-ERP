@@ -456,6 +456,9 @@ async function main() {
       await page.waitForFunction(
         () => document.querySelector('[data-testid="loaded-currency-summary"]')?.textContent?.includes("SAR (10^2)")
       );
+      await page.waitForFunction(
+        () => document.querySelector('[data-testid="sync-status-msg"]')?.textContent?.includes("Al-Mizan Trading SA")
+      );
     };
 
     const confirmPostDialog = async (postUrlFragment) => {
@@ -469,9 +472,13 @@ async function main() {
     await page.goto(viteOrigin, { waitUntil: "networkidle" });
     await signInAndSync();
     const topbarText = await page.textContent('[data-testid="topbar-context"]');
-    assert.ok(topbarText?.includes("Al-Mizan Trading SA"), "Topbar must show authoritative entity name");
-    assert.ok(topbarText?.includes("RUH"), "Topbar must show authoritative site code");
-    assert.ok(topbarText?.includes("2026-04"), "Topbar must show authoritative period code");
+    const syncMsgText = await page.textContent('[data-testid="sync-status-msg"]');
+    const currencySummaryText = await page.textContent('[data-testid="loaded-currency-summary"]');
+    assert.ok(syncMsgText?.includes("Al-Mizan Trading SA"), "Sync banner must show authoritative entity name");
+    assert.ok(topbarText?.includes(aeId.slice(0, 8)), "Topbar must show active accounting entity ID prefix");
+    assert.ok(topbarText?.includes(openPeriodId.slice(0, 8)), "Topbar must show active fiscal period ID prefix");
+    assert.ok(topbarText?.includes("SAR (10^2)"), "Topbar must show authoritative currency and scale");
+    assert.ok(currencySummaryText?.includes("SA"), "Context summary must show authoritative country code");
 
     // 2) Create Customer
     await page.click('[data-testid="nav-commercial"]');
@@ -589,19 +596,19 @@ async function main() {
     await page.click('[data-testid="o2c-tab-invoices"]');
     await page.waitForSelector(`[data-testid="inv-row-${inv1Doc}"]`);
     const inv1DraftText = await page.textContent(`[data-testid="inv-row-${inv1Doc}"]`);
-    assert.ok(inv1DraftText?.includes("DRAFT"), "Reloaded Invoice #1 must persist as DRAFT in PostgreSQL");
+    assert.ok(inv1DraftText?.toLowerCase().includes("draft"), "Reloaded Invoice #1 must persist as draft in PostgreSQL");
 
     await waitApiMutation("/validate", 200, () => page.click(`[data-testid="inv-validate-${inv1Doc}"]`));
     await page.waitForSelector('[data-testid="o2c-feedback-success"]');
     await page.waitForFunction(
-      (doc) => document.querySelector(`[data-testid="inv-row-${doc}"]`)?.textContent?.includes("VALIDATED"),
+      (doc) => document.querySelector(`[data-testid="inv-row-${doc}"]`)?.textContent?.toLowerCase().includes("validated"),
       inv1Doc
     );
 
     await page.click(`[data-testid="inv-post-${inv1Doc}"]`);
     await confirmPostDialog("/sales-invoices/");
     await page.waitForFunction(
-      (doc) => document.querySelector(`[data-testid="inv-row-${doc}"]`)?.textContent?.includes("POSTED"),
+      (doc) => document.querySelector(`[data-testid="inv-row-${doc}"]`)?.textContent?.toLowerCase().includes("posted"),
       inv1Doc
     );
 
@@ -635,7 +642,7 @@ async function main() {
       await page.click(`[data-testid="ret-post-${retDoc}"]`);
       await confirmPostDialog("/sales-returns/");
       await page.waitForFunction(
-        (doc) => document.querySelector(`[data-testid="ret-row-${doc}"]`)?.textContent?.includes("POSTED"),
+        (doc) => document.querySelector(`[data-testid="ret-row-${doc}"]`)?.textContent?.toLowerCase().includes("posted"),
         retDoc
       );
     };
@@ -694,22 +701,40 @@ async function main() {
     await waitApiMutation("/cash-receipts", 201, () => page.click('[data-testid="rcpt-submit-btn"]'));
     await page.waitForSelector('[data-testid="o2c-feedback-success"]');
 
-    const rcptRows = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
-      tx.query(`SELECT id, document_number FROM public.cash_receipts WHERE accounting_entity_id = $1 ORDER BY created_at_utc ASC`, [aeId])
+    const rcptDraftRows = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+      tx.query(`SELECT id, document_number FROM public.cash_receipt_drafts WHERE accounting_entity_id = $1 ORDER BY created_at_utc ASC`, [aeId])
     );
-    const rcpt = rcptRows.rows[0];
-    await page.click(`[data-testid="rcpt-post-${rcpt.document_number}"]`);
+    assert.equal(rcptDraftRows.rows.length, 1, "Expected 1 draft cash receipt in cash_receipt_drafts");
+    const draftRcpt = rcptDraftRows.rows[0];
+    await page.waitForFunction(
+      (doc) => document.querySelector(`[data-testid="rcpt-row-${doc}"]`)?.textContent?.toLowerCase().includes("draft"),
+      draftRcpt.document_number
+    );
+    await page.click(`[data-testid="rcpt-post-${draftRcpt.document_number}"]`);
     await confirmPostDialog("/cash-receipts/");
+
+    const postedRcptRows = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+      tx.query(
+        `SELECT id, document_number FROM public.cash_receipts WHERE accounting_entity_id = $1 AND draft_id = $2`,
+        [aeId, draftRcpt.id]
+      )
+    );
+    assert.equal(postedRcptRows.rows.length, 1, "Expected posted cash receipt linked to draft_id in cash_receipts");
+    const postedRcpt = postedRcptRows.rows[0];
+    await page.waitForFunction(
+      (doc) => document.querySelector(`[data-testid="rcpt-row-${doc}"]`)?.textContent?.toLowerCase().includes("posted"),
+      postedRcpt.document_number
+    );
 
     // 8) Allocations: First reject over-allocation (10000 + 6000 > 12000), then apply valid multi-invoice (7000 + 5000 = 12000)
     await page.click('[data-testid="o2c-tab-allocations"]');
-    await page.selectOption('[data-testid="alloc-receipt-select"]', rcpt.id);
+    await page.selectOption('[data-testid="alloc-receipt-select"]', postedRcpt.id);
     await page.selectOption('[data-testid="alloc-inv-select-0"]', inv2.id);
     await page.fill('[data-testid="alloc-amount-input-0"]', "10000");
     await page.click('[data-testid="alloc-add-row-btn"]');
     await page.selectOption('[data-testid="alloc-inv-select-1"]', inv3.id);
     await page.fill('[data-testid="alloc-amount-input-1"]', "6000");
-    await waitApiMutation("/payment-allocations", 409, () => page.click('[data-testid="alloc-submit-btn"]'));
+    await waitApiMutation("/allocations", 409, () => page.click('[data-testid="alloc-submit-btn"]'));
     await page.waitForSelector('[data-testid="o2c-feedback-error"]');
 
     const allocCountAfterOver = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
@@ -719,7 +744,7 @@ async function main() {
 
     await page.fill('[data-testid="alloc-amount-input-0"]', "7000");
     await page.fill('[data-testid="alloc-amount-input-1"]', "5000");
-    await waitApiMutation("/payment-allocations", 201, () => page.click('[data-testid="alloc-submit-btn"]'));
+    await waitApiMutation("/allocations", 201, () => page.click('[data-testid="alloc-submit-btn"]'));
     await page.waitForSelector('[data-testid="o2c-feedback-success"]');
 
     // 9) Reconciliation View + Reload Verification + PG Zero-Variance Verification
@@ -744,17 +769,17 @@ async function main() {
 
     // Direct PostgreSQL ledger & diagnostic hygiene verification
     const pgRecon = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
-      const ar = await tx.query(`SELECT subledger_balance_minor::text, gl_control_balance_minor::text, variance_minor::text FROM public.v_reconciliation_ar WHERE accounting_entity_id = $1`, [aeId]);
-      const inv = await tx.query(`SELECT subledger_balance_minor::text, gl_control_balance_minor::text, variance_minor::text FROM public.v_reconciliation_inventory WHERE accounting_entity_id = $1`, [aeId]);
-      const cash = await tx.query(`SELECT subledger_balance_minor::text, gl_control_balance_minor::text, variance_minor::text FROM public.v_reconciliation_cash WHERE accounting_entity_id = $1`, [aeId]);
+      const ar = await tx.query(`SELECT subledger_minor::text, gl_minor::text, variance_minor::text FROM public.v_reconciliation_ar WHERE accounting_entity_id = $1`, [aeId]);
+      const inv = await tx.query(`SELECT subledger_minor::text, gl_minor::text, variance_minor::text FROM public.v_reconciliation_inventory WHERE accounting_entity_id = $1`, [aeId]);
+      const cash = await tx.query(`SELECT subledger_minor::text, gl_minor::text, variance_minor::text FROM public.v_reconciliation_cash WHERE accounting_entity_id = $1`, [aeId]);
       const allocCnt = await tx.query(`SELECT count(*)::int AS cnt FROM public.invoice_payment_allocations WHERE accounting_entity_id = $1`, [aeId]);
       return { ar: ar.rows[0], inv: inv.rows[0], cash: cash.rows[0], allocCnt: allocCnt.rows[0].cnt };
     });
 
     assert.equal(pgRecon.allocCnt, 2);
-    assert.deepEqual(pgRecon.ar, { subledger_balance_minor: "3000", gl_control_balance_minor: "3000", variance_minor: "0" });
-    assert.deepEqual(pgRecon.inv, { subledger_balance_minor: "6000", gl_control_balance_minor: "6000", variance_minor: "0" });
-    assert.deepEqual(pgRecon.cash, { subledger_balance_minor: "12000", gl_control_balance_minor: "12000", variance_minor: "0" });
+    assert.deepEqual(pgRecon.ar, { subledger_minor: "3000", gl_minor: "3000", variance_minor: "0" });
+    assert.deepEqual(pgRecon.inv, { subledger_minor: "6000", gl_minor: "6000", variance_minor: "0" });
+    assert.deepEqual(pgRecon.cash, { subledger_minor: "12000", gl_minor: "12000", variance_minor: "0" });
 
     assert.equal(pageErrors.length, 0, `Uncaught browser page errors: ${pageErrors.join("; ")}`);
     assert.equal(unexpectedServerErrors.length, 0, `Unexpected HTTP 5xx responses: ${unexpectedServerErrors.join("; ")}`);

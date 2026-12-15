@@ -200,7 +200,7 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
       c.header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
       c.header(
         "Access-Control-Allow-Headers",
-        "Authorization, Content-Type, Idempotency-Key, X-Request-Id, X-Correlation-Id, X-Request-Hash"
+        "Authorization, Content-Type, Idempotency-Key, X-Request-Id, X-Correlation-Id, X-Request-Hash, X-Mizan-Client-Platform, X-Mizan-Ledger-Mode"
       );
       c.header("Access-Control-Max-Age", "600");
     }
