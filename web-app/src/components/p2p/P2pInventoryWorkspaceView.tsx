@@ -171,6 +171,21 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
     entityContext?.fiscal_periods.find((p) => p.status === "open")?.id ||
     "";
   const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const activeOpenPeriod = useMemo(() => {
+    const periods = entityContext?.fiscal_periods ?? [];
+    return (
+      periods.find((p) => p.id === openPeriodId) ??
+      periods.find((p) => p.status === "open") ??
+      null
+    );
+  }, [entityContext, openPeriodId]);
+  const defaultPeriodDate = useMemo(() => {
+    if (!activeOpenPeriod) return todayIso;
+    if (todayIso >= activeOpenPeriod.start_date && todayIso <= activeOpenPeriod.end_date) {
+      return todayIso;
+    }
+    return activeOpenPeriod.start_date;
+  }, [activeOpenPeriod, todayIso]);
 
   const permSet = useMemo(
     () => new Set(entityContext?.actor.permissions ?? tenantContext.actorPermissions),
@@ -255,6 +270,7 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
   const [prWarehouseId, setPrWarehouseId] = useState("");
   const [prQty, setPrQty] = useState("2");
   const [prUnitScale, setPrUnitScale] = useState("0");
+  const [prDate, setPrDate] = useState("");
   const [prReason, setPrReason] = useState("Defective batch returned to supplier");
 
   const [sdnSupplierId, setSdnSupplierId] = useState("");
@@ -263,6 +279,7 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
   const [sdnAmountMinor, setSdnAmountMinor] = useState("500");
   const [sdnTaxMinor, setSdnTaxMinor] = useState("0");
   const [sdnTaxRecoverable, setSdnTaxRecoverable] = useState(false);
+  const [sdnDate, setSdnDate] = useState("");
   const [sdnReason, setSdnReason] = useState("Agreed post-invoice supplier price rebate");
 
   // --- Form states: Payments & Payable Allocations ---
@@ -300,6 +317,7 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
   const [adjItemId, setAdjItemId] = useState("");
   const [adjDeltaQty, setAdjDeltaQty] = useState("1");
   const [adjUnitCost, setAdjUnitCost] = useState("1000");
+  const [adjDate, setAdjDate] = useState("");
   const [adjReason, setAdjReason] = useState("Physical warehouse reconciliation adjustment");
 
   const filteredSuppliers = useMemo(() => {
@@ -1437,7 +1455,7 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
                                   await runAction("Reverse Goods Receipt", () =>
                                     apiClient.reverseGoodsReceipt(aeId, gr.id, {
                                       fiscal_period_id: openPeriodId,
-                                      reversal_date: todayIso,
+                                      reversal_date: defaultPeriodDate,
                                       reason: "Operational GR reversal",
                                     })
                                   );
@@ -1770,7 +1788,7 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
                                         action: "void",
                                         reason: "Voided via P2P workspace",
                                         fiscal_period_id: openPeriodId,
-                                        reversal_date: todayIso,
+                                        reversal_date: defaultPeriodDate,
                                       })
                                     );
                                   },
@@ -1807,7 +1825,7 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
                     goods_receipt_id: prGrId || null,
                     supplier_invoice_id: prInvId || null,
                     fiscal_period_id: openPeriodId,
-                    return_date: todayIso,
+                    return_date: prDate || defaultPeriodDate,
                     currency_code: baseCurrencyCode,
                     goods_condition: "defective",
                     reason: prReason.trim(),
@@ -1880,6 +1898,14 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
                   ))}
                 </select>
                 <input
+                  data-testid="p2p-pr-date"
+                  type="date"
+                  required
+                  value={prDate || defaultPeriodDate}
+                  onChange={(e) => setPrDate(e.target.value)}
+                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                />
+                <input
                   data-testid="p2p-pr-qty"
                   required
                   value={prQty}
@@ -1893,7 +1919,7 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
                   value={prReason}
                   onChange={(e) => setPrReason(e.target.value)}
                   placeholder="Return Reason"
-                  className="md:col-span-2 px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
                 />
               </div>
               <button
@@ -2028,7 +2054,7 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
                     supplier_invoice_id: sdnInvoiceId || null,
                     fiscal_period_id: openPeriodId,
                     debit_note_kind: sdnKind,
-                    issue_date: todayIso,
+                    issue_date: sdnDate || defaultPeriodDate,
                     currency_code: baseCurrencyCode,
                     amount_minor: sdnAmountMinor.trim(),
                     tax_minor: sdnTaxMinor.trim() || "0",
@@ -2107,12 +2133,20 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
                   <span>{locale === "ar" ? "ضريبة مدخلات قابلة للاسترداد" : "Recoverable Input Tax"}</span>
                 </label>
                 <input
+                  data-testid="p2p-sdn-date"
+                  type="date"
+                  required
+                  value={sdnDate || defaultPeriodDate}
+                  onChange={(e) => setSdnDate(e.target.value)}
+                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                />
+                <input
                   data-testid="p2p-sdn-reason"
                   required
                   value={sdnReason}
                   onChange={(e) => setSdnReason(e.target.value)}
                   placeholder="Reason"
-                  className="md:col-span-3 px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                  className="md:col-span-2 px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
                 />
               </div>
               <button
@@ -3068,7 +3102,7 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
                   apiClient.createStockAdjustment(aeId, {
                     warehouse_id: adjWarehouseId,
                     fiscal_period_id: openPeriodId,
-                    adjustment_date: todayIso,
+                    adjustment_date: adjDate || defaultPeriodDate,
                     reason: adjReason.trim(),
                     lines: [
                       {
@@ -3130,12 +3164,20 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
                   className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs font-mono-tabular"
                 />
                 <input
+                  data-testid="p2p-adj-date"
+                  type="date"
+                  required
+                  value={adjDate || defaultPeriodDate}
+                  onChange={(e) => setAdjDate(e.target.value)}
+                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                />
+                <input
                   data-testid="p2p-adj-reason"
                   required
                   value={adjReason}
                   onChange={(e) => setAdjReason(e.target.value)}
                   placeholder="Adjustment Reason"
-                  className="md:col-span-4 px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                  className="md:col-span-3 px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
                 />
               </div>
               <button

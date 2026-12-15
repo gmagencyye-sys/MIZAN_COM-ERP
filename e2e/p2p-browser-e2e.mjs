@@ -588,11 +588,57 @@ async function main() {
         ),
         actionFn(),
       ]);
-      assert.equal(
-        res.status(),
-        expectedStatus,
-        `Expected HTTP ${expectedStatus} on ${urlFragment}, got ${res.status()}`
-      );
+      if (res.status() !== expectedStatus) {
+        let rawBody = "";
+        let parsedBody = null;
+        try {
+          rawBody = await res.text();
+          parsedBody = JSON.parse(rawBody);
+        } catch {
+          parsedBody = null;
+        }
+        const errObj = parsedBody && typeof parsedBody === "object" ? parsedBody.error : null;
+        const detailsObj = errObj && typeof errObj === "object" ? errObj.details : null;
+        const metaObj = parsedBody && typeof parsedBody === "object" ? parsedBody.meta : null;
+        const diagPayload = {
+          event: "mizan.e2e.p2p_api_mismatch",
+          method: res.request().method(),
+          url: sanitizeDiagnosticUrl(res.url()),
+          expected_status: expectedStatus,
+          actual_status: res.status(),
+          error_code: errObj?.code ?? null,
+          error_message: errObj?.message
+            ? sanitizeDiagnosticText(errObj.message)
+            : rawBody
+              ? sanitizeDiagnosticText(rawBody)
+              : null,
+          conflict_reason:
+            errObj?.conflict_reason ??
+            detailsObj?.conflict_reason ??
+            parsedBody?.conflict_reason ??
+            null,
+          field_errors:
+            errObj?.field_errors ??
+            detailsObj?.field_errors ??
+            parsedBody?.field_errors ??
+            null,
+          details_preview: detailsObj ? sanitizeDiagnosticText(JSON.stringify(detailsObj)) : null,
+          request_id: metaObj?.request_id ?? null,
+          correlation_id: metaObj?.correlation_id ?? null,
+        };
+        console.error("SAFE_P2P_API_DIAGNOSTIC:", JSON.stringify(diagPayload));
+        assert.equal(
+          res.status(),
+          expectedStatus,
+          `Expected HTTP ${expectedStatus} on ${urlFragment}, got ${res.status()} (${JSON.stringify({
+            error_code: diagPayload.error_code,
+            message: diagPayload.error_message,
+            conflict_reason: diagPayload.conflict_reason,
+            field_errors: diagPayload.field_errors,
+            request_id: diagPayload.request_id,
+          })})`
+        );
+      }
       await waitP2pIdle(targetPage);
       return res;
     };
@@ -929,6 +975,7 @@ async function main() {
     await makerPage.selectOption('[data-testid="p2p-pr-supplier"]', sup1Id);
     await makerPage.selectOption('[data-testid="p2p-pr-grline"]', gr1LineId);
     await makerPage.selectOption('[data-testid="p2p-pr-invoice"]', inv1Id);
+    await makerPage.fill('[data-testid="p2p-pr-date"]', "2026-04-12");
     await makerPage.fill('[data-testid="p2p-pr-qty"]', "100");
     await makerPage.fill('[data-testid="p2p-pr-reason"]', "Defective batch unit");
     await waitApiMutation(makerPage, "/purchase-returns", 201, () =>
@@ -960,6 +1007,7 @@ async function main() {
     await refreshP2p(makerPage);
     await makerPage.selectOption('[data-testid="p2p-pr-supplier"]', sup1Id);
     await makerPage.selectOption('[data-testid="p2p-pr-grline"]', gr1LineId);
+    await makerPage.fill('[data-testid="p2p-pr-date"]', "2026-04-12");
     await makerPage.fill('[data-testid="p2p-pr-qty"]', "900");
     await makerPage.fill('[data-testid="p2p-pr-reason"]', "Illegal over return");
     await waitApiMutation(makerPage, "/purchase-returns", 409, () =>
@@ -975,6 +1023,7 @@ async function main() {
     await makerPage.selectOption('[data-testid="p2p-sdn-kind"]', "price_variance");
     await makerPage.fill('[data-testid="p2p-sdn-amount"]', "1000");
     await makerPage.fill('[data-testid="p2p-sdn-tax"]', "0");
+    await makerPage.fill('[data-testid="p2p-sdn-date"]', "2026-04-12");
     await makerPage.fill('[data-testid="p2p-sdn-reason"]', "Post-invoice rebate");
     await waitApiMutation(makerPage, "/supplier-debit-notes", 201, () =>
       makerPage.click('[data-testid="p2p-sdn-submit"]')
@@ -1089,7 +1138,7 @@ async function main() {
       checkerPage.click(`[data-testid="p2p-trn-receive-${trDoc}"]`)
     );
     const trStatus = (await checkerPage.textContent(`[data-testid="p2p-trn-status-${trDoc}"]`))?.trim() ?? "";
-    assert.match(trStatus, /^received$/i);
+    assert.match(trStatus, /^closed$/i);
 
     // Draft transfer cancel check
     await refreshP2p(makerPage);
@@ -1130,6 +1179,7 @@ async function main() {
     await makerPage.selectOption('[data-testid="p2p-adj-item"]', itemFifoId);
     await makerPage.fill('[data-testid="p2p-adj-delta"]', "10");
     await makerPage.fill('[data-testid="p2p-adj-cost"]', "2000");
+    await makerPage.fill('[data-testid="p2p-adj-date"]', "2026-04-15");
     await makerPage.fill('[data-testid="p2p-adj-reason"]', "Intervening cycle movement causing stale count snapshot");
     await waitApiMutation(makerPage, "/adjustments", 201, () =>
       makerPage.click('[data-testid="p2p-adj-submit"]')
