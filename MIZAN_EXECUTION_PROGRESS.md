@@ -368,3 +368,23 @@
   - `Production Firebase Auth & Physical Android Device E2E`: `NOT VERIFIED / PENDING LIVE ENV & DEVICE`.
   - Protected Checksums Verified Unchanged: `8.json` = `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`, `0001..0013` = `13/13 OK`.
 - **Next Resume Point:** Owner sync to `gmagencyye-sys/MIZAN_COM-ERP` and verify GitHub Actions `web-o2c-browser-e2e` (Chromium + Vite + `node:http` + PostgreSQL 16 + Firebase Auth Emulator) passes before opening `P2P & Inventory` (`V1.0` Slice 2).
+
+### Execution P1 — Auth Emulator CI Integration Fix (`2026-12-14`, Local Reported Verification — Pending Owner Sync & GitHub CI)
+- **Continuation Baseline (Reported by Owner):** `gmagencyye-sys/MIZAN_COM-ERP` (`main`, Commit `c48c4d39214c7e63da8014e6d3df8720f1a7fd85`); prior `Run 49437534728` (`5/5 SUCCESS`); latest `Run 49460827741` failed only on `web-o2c-browser-e2e` while the other 5 jobs passed.
+- **Status:** `LOCAL REPORTED (BUILD & EMULATOR CONFIG VERIFIED)` | **Live Browser O2C E2E (`PostgreSQL 16 + Chromium + Auth Emulator`):** `BLOCKED LOCALLY / NOT VERIFIED (PENDING OWNER SYNC & GITHUB CI)` | **Protected Scope Preserved:** Zero edits to Android `app/`, `Room v8` (`8.json` SHA-256 = `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`), migrations `0001..0013`, `ADR-023`, `187` RBAC permissions, accounting/O2C logic, or `firestore.rules` (and zero `firebase deploy` executed).
+- **Minimal Changes Applied (3 Files):**
+  1. `firebase.json`: Added `"auth": { "host": "127.0.0.1", "port": 9099 }` under `"emulators"` while preserving `"firestore": { "port": 8085 }`, `"database": "ai-studio-android-mizanacc-702f625d-c89e-4208-8d92-9d77be99a84a"`, and `"rules": "firestore.rules"` untouched.
+  2. `.github/workflows/mizan-ci-postgres-and-android.yml` (`web-o2c-browser-e2e` job):
+     - Replaced `VITE_FIREBASE_AUTH_EMULATOR_HOST: 127.0.0.1:9099` with `VITE_FIREBASE_AUTH_EMULATOR_URL: http://127.0.0.1:9099` (matching `web-app/src/auth/firebaseAuth.ts`).
+     - Added non-production local test `VITE_FIREBASE_APP_ID: "1:100000000000:web:0000000000000000000001"` (satisfying `readFirebaseEnvConfig` in `firebaseAuth.ts`).
+     - Added `FIREBASE_AUTH_EMULATOR_HOST: 127.0.0.1:9099` to the E2E execution step (`Run Real Browser O2C E2E Cycle`).
+  3. `MIZAN_EXECUTION_PROGRESS.md`: Appended this checkpoint.
+- **Actual Local Verification Results (`LOCAL REPORTED EVIDENCE`):**
+  - `firebase.json` JSON & port check (`auth: 127.0.0.1:9099`, `firestore: 8085`): **EXIT 0**.
+  - `firebase emulators:exec --only auth --project demo-mizan-erp` + live local `accounts:signUp?key=demo-mizan-api-key` (`EMULATOR_ENV_HOST=127.0.0.1:9099`, HTTP `200`, `AUTH_EMULATOR_SIGNUP_OK=true`): **EXIT 0**.
+  - `npm --prefix web-app run typecheck && test && build`: **EXIT 0** (`10/10 PASS`, Vite PWA build succeeded).
+  - Env var parity verification against `web-app/src/auth/firebaseAuth.ts` (`isFirebaseConfigured === true`, `VITE_FIREBASE_APP_ID`, `VITE_FIREBASE_AUTH_EMULATOR_URL === "http://127.0.0.1:9099"`): **EXIT 0**.
+  - `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node e2e/o2c-browser-e2e.mjs`: **EXIT 2 (`STATUS: BLOCKED`)** locally because `DATABASE_URL` and `playwright`/Chromium are not installed in this container (`FIREBASE_AUTH_EMULATOR_HOST` prerequisite satisfied).
+  - `sha256sum app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (unchanged).
+- **Remaining Gap:** End-to-end execution of `web-o2c-browser-e2e` (`Chromium + Vite + node:http + PostgreSQL 16 + Firebase Auth Emulator`) awaits Owner sync to `gmagencyye-sys/MIZAN_COM-ERP` and live GitHub Actions CI run.
+

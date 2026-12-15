@@ -226,7 +226,8 @@ jobs:
           VITE_FIREBASE_API_KEY: demo-mizan-api-key
           VITE_FIREBASE_AUTH_DOMAIN: demo-mizan-erp.firebaseapp.com
           VITE_FIREBASE_PROJECT_ID: demo-mizan-erp
-          VITE_FIREBASE_AUTH_EMULATOR_HOST: 127.0.0.1:9099
+          VITE_FIREBASE_APP_ID: "1:100000000000:web:0000000000000000000001"
+          VITE_FIREBASE_AUTH_EMULATOR_URL: http://127.0.0.1:9099
         run: |
           npm --prefix web-app ci
           npm --prefix web-app run build
@@ -241,6 +242,7 @@ jobs:
           DATABASE_URL: postgres://postgres:mizan_ci_ephemeral_password@127.0.0.1:5432/mizan_test
           VITE_FIREBASE_API_KEY: demo-mizan-api-key
           VITE_FIREBASE_PROJECT_ID: demo-mizan-erp
+          FIREBASE_AUTH_EMULATOR_HOST: 127.0.0.1:9099
         run: |
           npx --yes firebase-tools emulators:exec --only auth --project demo-mizan-erp "node e2e/o2c-browser-e2e.mjs"
 
