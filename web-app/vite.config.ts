@@ -66,9 +66,11 @@ export default defineConfig({
   server: {
     port: 3000,
     host: "0.0.0.0",
+    allowedHosts: [".run.app", "localhost", "127.0.0.1"],
   },
   preview: {
     port: 3000,
     host: "0.0.0.0",
+    allowedHosts: [".run.app", "localhost", "127.0.0.1"],
   },
 });
