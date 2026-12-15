@@ -39,6 +39,7 @@ import {
   type StoredMediaAsset,
 } from "./persistence-port.js";
 import { createPgO2cPersistencePort } from "./pg-o2c-repository.js";
+import { createPgP2pPersistencePort } from "./pg-p2p-procurement-repo.js";
 
 /**
  * MIZAN ERP — Real PostgreSQL 16/17/18 Transactional Repository & Membership Store
@@ -1946,5 +1947,6 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
     },
 
     o2c: createPgO2cPersistencePort(runner),
+    p2p: createPgP2pPersistencePort(runner),
   };
 }

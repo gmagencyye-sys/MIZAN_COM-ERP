@@ -44,6 +44,7 @@ import com.example.ui.viewmodel.MizanErpViewModel
 import com.example.ui.viewmodel.MonetizationViewModel
 import com.example.ui.viewmodel.O2cCloudViewModel
 import com.example.ui.viewmodel.OnboardingWizardViewModel
+import com.example.ui.viewmodel.P2pInventoryCloudViewModel
 import com.example.ui.viewmodel.PosCheckoutViewModel
 import com.example.ui.viewmodel.QuickCurrencyExchangeViewModel
 import com.example.ui.viewmodel.RentalLeaseViewModel
@@ -287,7 +288,11 @@ class MizanAppContainer(private val appContext: Context) {
             o2cCloud = ViewModelProvider(
                 owner,
                 O2cCloudViewModel.Factory(backendRestClient)
-            )[O2cCloudViewModel::class.java]
+            )[O2cCloudViewModel::class.java],
+            p2pInventoryCloud = ViewModelProvider(
+                owner,
+                P2pInventoryCloudViewModel.Factory(backendRestClient)
+            )[P2pInventoryCloudViewModel::class.java]
         )
     }
 }
@@ -316,5 +321,6 @@ data class MizanViewModels(
     val syncOutbox: SyncOutboxViewModel,
     val quickExchange: QuickCurrencyExchangeViewModel,
     val dailyReview: DailyMovementsReviewViewModel,
-    val o2cCloud: O2cCloudViewModel
+    val o2cCloud: O2cCloudViewModel,
+    val p2pInventoryCloud: P2pInventoryCloudViewModel
 )

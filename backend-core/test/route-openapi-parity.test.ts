@@ -90,15 +90,37 @@ describe("Phase 2-D P0-D — Automated 1:1 Route / OpenAPI 3.1 Parity Gate", () 
 
     const diskPaths = Object.keys((diskJson["paths"] as Record<string, unknown>) ?? {});
     const deferredPhantomPaths = [
-      "/entities/{ae_id}/purchase-returns",
-      "/entities/{ae_id}/supplier-invoices",
-      "/entities/{ae_id}/payments",
+      "/entities/{ae_id}/purchase-orders",
+      "/entities/{ae_id}/payroll-runs",
+      "/entities/{ae_id}/manufacturing-orders",
     ];
     for (const phantom of deferredPhantomPaths) {
       assert.equal(
         diskPaths.includes(phantom),
         false,
         `Deferred unimplemented route '${phantom}' must NOT appear in OpenAPI until runtime handler exists.`
+      );
+    }
+    const batch2ImplementedPaths = [
+      "/entities/{ae_id}/suppliers",
+      "/entities/{ae_id}/goods-receipts",
+      "/entities/{ae_id}/supplier-invoices",
+      "/entities/{ae_id}/purchase-returns",
+      "/entities/{ae_id}/supplier-debit-notes",
+      "/entities/{ae_id}/payments",
+      "/entities/{ae_id}/payables",
+      "/entities/{ae_id}/payable-allocations",
+      "/entities/{ae_id}/transfers",
+      "/entities/{ae_id}/counts",
+      "/entities/{ae_id}/adjustments",
+      "/entities/{ae_id}/stock",
+      "/entities/{ae_id}/valuation",
+    ];
+    for (const livePath of batch2ImplementedPaths) {
+      assert.equal(
+        diskPaths.includes(livePath),
+        true,
+        `Implemented Batch 2 route '${livePath}' must be documented in OpenAPI.`
       );
     }
   });

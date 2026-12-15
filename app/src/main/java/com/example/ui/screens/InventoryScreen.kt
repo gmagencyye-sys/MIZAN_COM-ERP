@@ -75,6 +75,7 @@ import com.example.ui.theme.MizanMonoNumericStyle
 import com.example.ui.viewmodel.DataImportViewModel
 import com.example.ui.viewmodel.InventoryAndGovernanceViewModel
 import com.example.ui.viewmodel.MizanUiState
+import com.example.ui.viewmodel.P2pInventoryCloudViewModel
 import java.time.LocalDate
 
 @Composable
@@ -86,7 +87,8 @@ fun InventoryScreen(
     onTransferStock: (String, String, String, String, Long, () -> Unit) -> Unit,
     onSaveUom: (String, String, String, String, Long, Long, () -> Unit) -> Unit,
     governanceViewModel: InventoryAndGovernanceViewModel? = null,
-    dataImportViewModel: DataImportViewModel? = null
+    dataImportViewModel: DataImportViewModel? = null,
+    p2pCloudViewModel: P2pInventoryCloudViewModel? = null
 ) {
     val semantic = LocalMizanSemanticColors.current
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
@@ -97,6 +99,7 @@ fun InventoryScreen(
     var showLookupScanner by remember { mutableStateOf(false) }
     var showStockCountSheet by remember { mutableStateOf(false) }
     var showImportWizard by remember { mutableStateOf(false) }
+    var showP2pCloudWorkspace by rememberSaveable { mutableStateOf(false) }
     var barcodeTiersItem by remember { mutableStateOf<InventoryItemEntity?>(null) }
     var barcodeFilter by rememberSaveable { mutableStateOf("") }
     var showWarehouseEditor by rememberSaveable { mutableStateOf(false) }
@@ -162,6 +165,39 @@ fun InventoryScreen(
                 Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text(strings.warehousesTab, maxLines = 1) }, modifier = Modifier.testTag("tab_warehouses"))
                 Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text(strings.movementsTab, maxLines = 1) }, modifier = Modifier.testTag("tab_movements"))
                 Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text(strings.uomTab, maxLines = 1) }, modifier = Modifier.testTag("tab_uoms"))
+            }
+
+            if (p2pCloudViewModel != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    FilledTonalButton(
+                        onClick = { showP2pCloudWorkspace = true },
+                        modifier = Modifier.testTag("btn_open_p2p_cloud_workspace")
+                    ) {
+                        Text(strings.pick("المشتريات والمخزون السحابي (P2P)", "Cloud P2P & Inventory"))
+                    }
+                }
+            }
+
+            if (showP2pCloudWorkspace && p2pCloudViewModel != null) {
+                Dialog(onDismissRequest = { showP2pCloudWorkspace = false }) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        P2pInventoryCloudScreen(
+                            company = state.activeCompany,
+                            accountingEntityId = state.activeCompany?.cloudWorkspaceId.orEmpty(),
+                            isArabic = state.isArabic,
+                            viewModel = p2pCloudViewModel,
+                            onClose = { showP2pCloudWorkspace = false }
+                        )
+                    }
+                }
             }
 
             if (govUiState != null && (govUiState.statusMessage != null || govUiState.errorMessage != null)) {

@@ -92,7 +92,18 @@ object MizanCanonicalRequestHashV1 {
         "quantity_scaled",
         "credit_limit_minor",
         "default_unit_price_minor",
-        "exchange_rate"
+        "exchange_rate",
+        "received_qty_scaled",
+        "accepted_qty_scaled",
+        "rejected_qty_scaled",
+        "quarantine_qty_scaled",
+        "requested_qty_scaled",
+        "dispatched_qty_scaled",
+        "counted_qty_scaled",
+        "quantity_delta_scaled",
+        "tax_minor",
+        "tax_tolerance_minor",
+        "require_maker_checker_above_minor"
     )
 
     fun sha256Hex(input: String): String {
@@ -994,6 +1005,576 @@ class MizanBackendRestClient(
         payload = payload,
         commandId = commandId
     )
+
+    // --- Batch 2 V1.0 P2P & Inventory Operations (Online PostgreSQL Only; O2C & /debit-notes untouched) ---
+
+    suspend fun listSuppliers(accountingEntityId: String): JsonArray =
+        executeGet("/api/v1/entities/$accountingEntityId/suppliers")["data"]
+            ?.jsonObject?.get("suppliers")?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun createSupplier(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreateSupplierPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/suppliers",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun updateSupplier(
+        accountingEntityId: String,
+        supplierId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        expectedVersion: Int,
+        payload: RestUpdateSupplierPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "PATCH",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/suppliers/$supplierId",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId,
+        expectedVersion = expectedVersion
+    )
+
+    suspend fun requestSupplierBankChange(
+        accountingEntityId: String,
+        supplierId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestSupplierBankChangeRequestPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/suppliers/$supplierId/bank-change-requests",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun approveSupplierBankChange(
+        accountingEntityId: String,
+        supplierId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestSupplierBankChangeDecisionPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/suppliers/$supplierId/bank-change-approve",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun getSupplierStatement(accountingEntityId: String, supplierId: String): JsonObject =
+        executeGet("/api/v1/entities/$accountingEntityId/suppliers/$supplierId/statement")["data"]
+            ?.jsonObject ?: JsonObject(emptyMap())
+
+    suspend fun getMatchingTolerances(accountingEntityId: String): JsonObject =
+        executeGet("/api/v1/entities/$accountingEntityId/matching-tolerances")["data"]
+            ?.jsonObject ?: JsonObject(emptyMap())
+
+    suspend fun upsertMatchingTolerances(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestMatchingTolerancesPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "PUT",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/matching-tolerances",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun listGoodsReceipts(accountingEntityId: String): JsonArray =
+        executeGet("/api/v1/entities/$accountingEntityId/goods-receipts")["data"]
+            ?.jsonObject?.get("goods_receipts")?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun createGoodsReceipt(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreateGoodsReceiptPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/goods-receipts",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun inspectGoodsReceipt(
+        accountingEntityId: String,
+        grId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestInspectGoodsReceiptPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/goods-receipts/$grId/inspect",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun decideGoodsReceiptQuarantine(
+        accountingEntityId: String,
+        grId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestQuarantineDecisionPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/goods-receipts/$grId/quarantine-decision",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun postGoodsReceipt(
+        accountingEntityId: String,
+        grId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/goods-receipts/$grId/post",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = RestConfirmActionPayload(confirm_post = true),
+        commandId = commandId
+    )
+
+    suspend fun reverseGoodsReceipt(
+        accountingEntityId: String,
+        grId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        reason: String,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/goods-receipts/$grId/reverse",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = RestReasonPayload(reason = reason),
+        commandId = commandId
+    )
+
+    suspend fun listSupplierInvoices(accountingEntityId: String): JsonArray =
+        executeGet("/api/v1/entities/$accountingEntityId/supplier-invoices")["data"]
+            ?.jsonObject?.get("supplier_invoices")?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun createSupplierInvoice(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreateSupplierInvoicePayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/supplier-invoices",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun matchSupplierInvoice(
+        accountingEntityId: String,
+        invoiceId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/supplier-invoices/$invoiceId/match",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = RestMatchSupplierInvoicePayload(confirm_match = true),
+        commandId = commandId
+    )
+
+    suspend fun approveSupplierInvoiceOverride(
+        accountingEntityId: String,
+        invoiceId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestApproveOverridePayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/supplier-invoices/$invoiceId/approve-override",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun postSupplierInvoice(
+        accountingEntityId: String,
+        invoiceId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/supplier-invoices/$invoiceId/post",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = RestConfirmActionPayload(confirm_post = true),
+        commandId = commandId
+    )
+
+    suspend fun listPurchaseReturns(accountingEntityId: String): JsonArray =
+        executeGet("/api/v1/entities/$accountingEntityId/purchase-returns")["data"]
+            ?.jsonObject?.get("purchase_returns")?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun createPurchaseReturn(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreatePurchaseReturnPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/purchase-returns",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun transitionPurchaseReturn(
+        accountingEntityId: String,
+        returnId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestTransitionPurchaseReturnPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/purchase-returns/$returnId/transition",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun postPurchaseReturn(
+        accountingEntityId: String,
+        returnId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/purchase-returns/$returnId/post",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = RestConfirmActionPayload(confirm_post = true),
+        commandId = commandId
+    )
+
+    suspend fun listSupplierDebitNotes(accountingEntityId: String): JsonArray =
+        executeGet("/api/v1/entities/$accountingEntityId/supplier-debit-notes")["data"]
+            ?.jsonObject?.get("supplier_debit_notes")?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun createSupplierDebitNote(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreateSupplierDebitNotePayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/supplier-debit-notes",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun listSupplierPayments(accountingEntityId: String): JsonArray =
+        executeGet("/api/v1/entities/$accountingEntityId/payments")["data"]
+            ?.jsonObject?.get("payments")?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun createSupplierPayment(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreateSupplierPaymentPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/payments",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun approveSupplierPayment(
+        accountingEntityId: String,
+        paymentId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestApprovePaymentPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/payments/$paymentId/approve",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun postSupplierPayment(
+        accountingEntityId: String,
+        paymentId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/payments/$paymentId/post",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = RestConfirmActionPayload(confirm_post = true),
+        commandId = commandId
+    )
+
+    suspend fun getPayablesAging(accountingEntityId: String): JsonObject =
+        executeGet("/api/v1/entities/$accountingEntityId/payables")["data"]
+            ?.jsonObject ?: JsonObject(emptyMap())
+
+    suspend fun listPayableAllocations(accountingEntityId: String): JsonArray =
+        executeGet("/api/v1/entities/$accountingEntityId/payable-allocations")["data"]
+            ?.jsonObject?.get("allocations")?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun applyPayableAllocations(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestApplyPayableAllocationsPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/payable-allocations",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun listStockTransfers(accountingEntityId: String): JsonArray =
+        executeGet("/api/v1/entities/$accountingEntityId/transfers")["data"]
+            ?.jsonObject?.get("transfers")?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun createStockTransfer(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreateStockTransferPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/transfers",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun approveStockTransfer(
+        accountingEntityId: String,
+        transferId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/transfers/$transferId/approve",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = RestConfirmActionPayload(confirm_post = true),
+        commandId = commandId
+    )
+
+    suspend fun dispatchStockTransfer(
+        accountingEntityId: String,
+        transferId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestDispatchStockTransferPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/transfers/$transferId/dispatch",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun receiveStockTransfer(
+        accountingEntityId: String,
+        transferId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestReceiveStockTransferPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/transfers/$transferId/receive",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun listStockCounts(accountingEntityId: String): JsonArray =
+        executeGet("/api/v1/entities/$accountingEntityId/counts")["data"]
+            ?.jsonObject?.get("counts")?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun createStockCount(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreateStockCountPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/counts",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun recordStockCountLines(
+        accountingEntityId: String,
+        countId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestRecordStockCountLinesPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/counts/$countId/lines",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun reviewOrApproveStockCount(
+        accountingEntityId: String,
+        countId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestReviewStockCountPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/counts/$countId/review",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun postStockCount(
+        accountingEntityId: String,
+        countId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        reason: String,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/counts/$countId/post",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = RestReasonPayload(reason = reason),
+        commandId = commandId
+    )
+
+    suspend fun createStockAdjustment(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreateStockAdjustmentPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/adjustments",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun getStockCard(accountingEntityId: String): JsonObject =
+        executeGet("/api/v1/entities/$accountingEntityId/stock")["data"]
+            ?.jsonObject ?: JsonObject(emptyMap())
+
+    suspend fun getInventoryValuation(accountingEntityId: String): JsonObject =
+        executeGet("/api/v1/entities/$accountingEntityId/valuation")["data"]
+            ?.jsonObject ?: JsonObject(emptyMap())
 
     suspend fun getSubledgerReconciliation(
         accountingEntityId: String,

@@ -667,6 +667,504 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           },
         },
       },
+      // --- Batch 2 V1.0 P2P & Inventory Operational Routes ---
+      "/entities/{ae_id}/suppliers": {
+        get: {
+          operationId: "listSuppliers",
+          summary: "List suppliers linked to unified workspace party identities (masked remittance unless authorized)",
+          parameters: [
+            aeIdParam,
+            { name: "search", in: "query", required: false, schema: { type: "string" } },
+            { name: "status", in: "query", required: false, schema: { type: "string", enum: ["active", "suspended", "on_hold", "closed"] } },
+          ],
+          responses: { "200": { description: "Suppliers list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createSupplier",
+          summary: "Create or link a supplier to unified Party (supports dual customer+supplier party_kind='both' and duplicate tax ID review flagging)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Supplier created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/suppliers/{supplier_id}": {
+        get: {
+          operationId: "getSupplier",
+          summary: "Get supplier detail including open AP summary and pending remittance change requests",
+          parameters: [aeIdParam, uuidPathParam("supplier_id")],
+          responses: { "200": { description: "Supplier detail" }, ...standardErrorResponses },
+        },
+        patch: {
+          operationId: "updateSupplier",
+          summary: "Update supplier attributes (blocks direct remittance mutation after financial usage; requires Maker-Checker request)",
+          parameters: [aeIdParam, uuidPathParam("supplier_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Supplier updated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/suppliers/{supplier_id}/lifecycle": {
+        post: {
+          operationId: "transitionSupplierLifecycle",
+          summary: "Transition supplier lifecycle state (active / suspended / on_hold / closed)",
+          parameters: [aeIdParam, uuidPathParam("supplier_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Supplier lifecycle transitioned" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/suppliers/{supplier_id}/remittance-change-requests": {
+        post: {
+          operationId: "createSupplierRemittanceChangeRequest",
+          summary: "Submit a Maker-Checker change request for sensitive supplier remittance/bank details",
+          parameters: [aeIdParam, uuidPathParam("supplier_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Remittance change request created" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/suppliers/remittance-change-requests/{request_id}/review": {
+        post: {
+          operationId: "reviewSupplierRemittanceChangeRequest",
+          summary: "Approve or reject a supplier remittance change request (enforces Maker-Checker non-self-approval)",
+          parameters: [aeIdParam, uuidPathParam("request_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Remittance change request reviewed" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/suppliers/{supplier_id}/statement": {
+        get: {
+          operationId: "getSupplierStatement",
+          summary: "Get supplier AP statement with running balance across posted invoices, returns, debit notes, and payments",
+          parameters: [aeIdParam, uuidPathParam("supplier_id")],
+          responses: { "200": { description: "Supplier statement" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/matching-tolerances": {
+        get: {
+          operationId: "getMatchingTolerances",
+          summary: "Get entity-configured P2P matching tolerances (CON-13: zero hardcoded defaults)",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Configured matching tolerances or unconfigured state" }, ...standardErrorResponses },
+        },
+        put: {
+          operationId: "upsertMatchingTolerances",
+          summary: "Configure P2P receipt-to-invoice quantity/price/tax tolerances and Maker-Checker thresholds",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Matching tolerances updated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/goods-receipts": {
+        get: {
+          operationId: "listGoodsReceipts",
+          summary: "List goods receipts with line accepted/rejected quarantine breakdown",
+          parameters: [aeIdParam, { name: "party_link_id", in: "query", required: false, schema: { type: "string", format: "uuid" } }],
+          responses: { "200": { description: "Goods receipts list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createGoodsReceipt",
+          summary: "Create a draft goods receipt linked to a supplier and warehouse (separating received, accepted, and quarantined rejected quantities)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Goods receipt created" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/goods-receipts/{receipt_id}": {
+        get: {
+          operationId: "getGoodsReceipt",
+          summary: "Get a goods receipt with line acceptance and invoiced tracking",
+          parameters: [aeIdParam, uuidPathParam("receipt_id")],
+          responses: { "200": { description: "Goods receipt detail" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/goods-receipts/{receipt_id}/inspect": {
+        post: {
+          operationId: "inspectGoodsReceipt",
+          summary: "Record goods receipt inspection results (draft -> inspected)",
+          parameters: [aeIdParam, uuidPathParam("receipt_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Goods receipt inspected" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/goods-receipts/{receipt_id}/decide": {
+        post: {
+          operationId: "decideGoodsReceipt",
+          summary: "Accept, partially accept, or reject an inspected goods receipt (enforces segregation of duties on variances)",
+          parameters: [aeIdParam, uuidPathParam("receipt_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Goods receipt decision recorded" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/goods-receipts/{receipt_id}/post": {
+        post: {
+          operationId: "postGoodsReceipt",
+          summary: "Atomically post accepted goods receipt quantities: stock movements + FIFO/WAVG cost layers + GRNI GL (Dr Inventory / Cr GRNI)",
+          parameters: [aeIdParam, uuidPathParam("receipt_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Goods receipt posted (CLOUD_POSTED)" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/goods-receipts/{receipt_id}/reverse": {
+        post: {
+          operationId: "reverseGoodsReceipt",
+          summary: "Create a linked reversal document for a posted goods receipt (Append-Only; mirrors stock and GRNI GL)",
+          parameters: [aeIdParam, uuidPathParam("receipt_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Goods receipt reversal posted" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/supplier-invoices": {
+        get: {
+          operationId: "listSupplierInvoices",
+          summary: "List supplier invoices with dynamic settlement status, match exceptions, and AP remaining balance",
+          parameters: [aeIdParam, { name: "party_link_id", in: "query", required: false, schema: { type: "string", format: "uuid" } }],
+          responses: { "200": { description: "Supplier invoices list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createSupplierInvoice",
+          summary: "Create a draft supplier invoice with normalized duplicate reference prevention and optional goods receipt linking",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Supplier invoice draft created" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/supplier-invoices/{invoice_id}": {
+        get: {
+          operationId: "getSupplierInvoice",
+          summary: "Get supplier invoice detail including lines, match exceptions, and dispute history",
+          parameters: [aeIdParam, uuidPathParam("invoice_id")],
+          responses: { "200": { description: "Supplier invoice detail" }, ...standardErrorResponses },
+        },
+        patch: {
+          operationId: "updateSupplierInvoiceDraft",
+          summary: "Update a draft supplier invoice (posted invoices are Append-Only and fail closed)",
+          parameters: [aeIdParam, uuidPathParam("invoice_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Supplier invoice draft updated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/supplier-invoices/{invoice_id}/match": {
+        post: {
+          operationId: "matchSupplierInvoice",
+          summary: "Evaluate Receipt-to-Invoice quantity, price, and tax matching against configured entity tolerances (produces matched or exception state)",
+          parameters: [aeIdParam, uuidPathParam("invoice_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Supplier invoice match result" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/supplier-invoices/{invoice_id}/approve": {
+        post: {
+          operationId: "approveSupplierInvoice",
+          summary: "Approve a matched or variance-override supplier invoice (enforces Maker-Checker non-self-approval)",
+          parameters: [aeIdParam, uuidPathParam("invoice_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Supplier invoice approved" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/supplier-invoices/{invoice_id}/post": {
+        post: {
+          operationId: "postSupplierInvoice",
+          summary: "Atomically post supplier invoice: clears GRNI / expenses + optional recoverable input tax (CON-13) + Cr AP Control (zero duplicate stock movement)",
+          parameters: [aeIdParam, uuidPathParam("invoice_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Supplier invoice posted (CLOUD_POSTED)" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/supplier-invoices/{invoice_id}/status-action": {
+        post: {
+          operationId: "supplierInvoiceStatusAction",
+          summary: "Dispute/resolve a posted supplier invoice or void an unposted draft supplier invoice",
+          parameters: [aeIdParam, uuidPathParam("invoice_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Supplier invoice status action recorded" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/purchase-returns": {
+        get: {
+          operationId: "listPurchaseReturns",
+          summary: "List purchase returns with lines and workflow state",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Purchase returns list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createPurchaseReturn",
+          summary: "Create a draft purchase return linked to a posted goods receipt and optional supplier invoice",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Purchase return draft created" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/purchase-returns/{return_id}": {
+        get: {
+          operationId: "getPurchaseReturn",
+          summary: "Get purchase return detail",
+          parameters: [aeIdParam, uuidPathParam("return_id")],
+          responses: { "200": { description: "Purchase return detail" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/purchase-returns/{return_id}/transition": {
+        post: {
+          operationId: "transitionPurchaseReturn",
+          summary: "Advance purchase return workflow (request / approve / dispatch / confirm_received / reject / cancel)",
+          parameters: [aeIdParam, uuidPathParam("return_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Purchase return transitioned" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/purchase-returns/{return_id}/post": {
+        post: {
+          operationId: "postPurchaseReturn",
+          summary: "Atomically post purchase return: return_out movement + historical FIFO/WAVG layer consumption + AP reduction + proportional recoverable tax reversal",
+          parameters: [aeIdParam, uuidPathParam("return_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Purchase return posted (CLOUD_POSTED)" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/supplier-debit-notes": {
+        get: {
+          operationId: "listSupplierDebitNotes",
+          summary: "List supplier debit notes linked to supplier invoices, goods receipts, or purchase returns",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Supplier debit notes list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createSupplierDebitNote",
+          summary: "Post a supplier debit note with single-application guard (zero stock movement for price/tax variance; blocks double AP reduction on posted returns)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Supplier debit note posted (CLOUD_POSTED)" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/payments": {
+        get: {
+          operationId: "listSupplierPayments",
+          summary: "List supplier payments with allocation breakdown and unallocated remaining amount",
+          parameters: [aeIdParam, { name: "party_link_id", in: "query", required: false, schema: { type: "string", format: "uuid" } }],
+          responses: { "200": { description: "Supplier payments list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createSupplierPayment",
+          summary: "Create a draft supplier payment voucher (blocks on-hold/suspended suppliers and overpayments)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Supplier payment draft created" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/payments/{payment_id}": {
+        get: {
+          operationId: "getSupplierPayment",
+          summary: "Get supplier payment detail",
+          parameters: [aeIdParam, uuidPathParam("payment_id")],
+          responses: { "200": { description: "Supplier payment detail" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/payments/{payment_id}/approve": {
+        post: {
+          operationId: "approveSupplierPayment",
+          summary: "Approve a supplier payment voucher (Maker-Checker when above entity threshold)",
+          parameters: [aeIdParam, uuidPathParam("payment_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Supplier payment approved" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/payments/{payment_id}/post": {
+        post: {
+          operationId: "postSupplierPayment",
+          summary: "Atomically post supplier payment: Dr AP Control / Cr Cash or Bank Account (immutable)",
+          parameters: [aeIdParam, uuidPathParam("payment_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Supplier payment posted (CLOUD_POSTED)" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/payables": {
+        get: {
+          operationId: "getPayablesAging",
+          summary: "Get live AP Aging report and open payables summary from PostgreSQL",
+          parameters: [
+            aeIdParam,
+            { name: "as_of_date", in: "query", required: false, schema: { type: "string", format: "date" } },
+            { name: "party_link_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+          ],
+          responses: { "200": { description: "AP aging report" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/payable-allocations": {
+        get: {
+          operationId: "listPayableAllocations",
+          summary: "List supplier payable allocations (independent from O2C /allocations)",
+          parameters: [
+            aeIdParam,
+            { name: "payment_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+            { name: "supplier_invoice_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+          ],
+          responses: { "200": { description: "Payable allocations list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "applyPayableAllocations",
+          summary: "Atomically allocate a posted supplier payment across one or more posted supplier invoices without duplicate cash posting",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Payable allocations applied" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/payable-allocations/preview": {
+        post: {
+          operationId: "previewPayableAllocations",
+          summary: "Preview manual or FIFO automatic payable allocation before confirming",
+          parameters: [aeIdParam],
+          requestBody: {
+            required: true,
+            content: { "application/json": { schema: { type: "object" } } },
+          },
+          responses: { "200": { description: "Payable allocation preview" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/transfers": {
+        get: {
+          operationId: "listStockTransfers",
+          summary: "List single-AE multi-warehouse stock transfers",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Stock transfers list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createStockTransfer",
+          summary: "Create a draft stock transfer between two active warehouses in the same accounting entity",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Stock transfer draft created" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/transfers/{transfer_id}": {
+        get: {
+          operationId: "getStockTransfer",
+          summary: "Get stock transfer detail",
+          parameters: [aeIdParam, uuidPathParam("transfer_id")],
+          responses: { "200": { description: "Stock transfer detail" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/transfers/{transfer_id}/approve": {
+        post: {
+          operationId: "approveStockTransfer",
+          summary: "Approve and optionally reserve available stock for a draft transfer",
+          parameters: [aeIdParam, uuidPathParam("transfer_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Stock transfer approved/reserved" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/transfers/{transfer_id}/dispatch": {
+        post: {
+          operationId: "dispatchStockTransfer",
+          summary: "Dispatch stock transfer from source warehouse (consumes exact FIFO/WAVG layers into in-transit without unwarranted GL)",
+          parameters: [aeIdParam, uuidPathParam("transfer_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Stock transfer dispatched" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/transfers/{transfer_id}/receive": {
+        post: {
+          operationId: "receiveStockTransfer",
+          summary: "Receive full or partial in-transit transfer quantities at destination warehouse preserving exact cost layers and blocking duplicate receive",
+          parameters: [aeIdParam, uuidPathParam("transfer_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Stock transfer received" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/transfers/{transfer_id}/cancel": {
+        post: {
+          operationId: "cancelStockTransfer",
+          summary: "Cancel an un-dispatched stock transfer and release reservations",
+          parameters: [aeIdParam, uuidPathParam("transfer_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Stock transfer cancelled" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/counts": {
+        get: {
+          operationId: "listStockCounts",
+          summary: "List stock count sessions with stale-snapshot detection and variance summaries",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Stock count sessions list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createStockCount",
+          summary: "Create a stock count session with cutoff timestamp and deterministic system stock snapshot",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Stock count session created" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/counts/{count_id}": {
+        get: {
+          operationId: "getStockCount",
+          summary: "Get stock count session detail and counted variance lines",
+          parameters: [aeIdParam, uuidPathParam("count_id")],
+          responses: { "200": { description: "Stock count session detail" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/counts/{count_id}/lines": {
+        post: {
+          operationId: "recordStockCountLines",
+          summary: "Record first/second/recount physical quantities (supports snapshot refresh on recount)",
+          parameters: [aeIdParam, uuidPathParam("count_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Stock count lines recorded" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/counts/{count_id}/review": {
+        post: {
+          operationId: "reviewOrApproveStockCount",
+          summary: "Review, flag recount_required on stale snapshots, approve (Maker-Checker), or cancel a stock count session",
+          parameters: [aeIdParam, uuidPathParam("count_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Stock count review/approval recorded" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/counts/{count_id}/post": {
+        post: {
+          operationId: "postStockCountVariance",
+          summary: "Atomically post approved stock count variances: Append-Only Stock Adjustment + stock movements + balanced GL (Inventory Gain/Loss)",
+          parameters: [aeIdParam, uuidPathParam("count_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Stock count variance posted (CLOUD_POSTED)" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/adjustments": {
+        get: {
+          operationId: "listStockAdjustments",
+          summary: "List Append-Only posted stock adjustments",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Stock adjustments list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createAndPostStockAdjustment",
+          summary: "Create and atomically post an Append-Only stock adjustment with FIFO/WAVG valuation and balanced GL",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Stock adjustment posted (CLOUD_POSTED)" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/stock": {
+        get: {
+          operationId: "getStockCard",
+          summary: "Get warehouse stock balances and Append-Only stock movement card (cost fields masked for unauthorized roles)",
+          parameters: [
+            aeIdParam,
+            { name: "warehouse_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+            { name: "item_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+          ],
+          responses: { "200": { description: "Stock card and balances" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/valuation": {
+        get: {
+          operationId: "getInventoryValuation",
+          summary: "Get FIFO/WAVG inventory valuation summary and open cost layer breakdown matching GL inventory control",
+          parameters: [
+            aeIdParam,
+            { name: "warehouse_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+            { name: "item_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+          ],
+          responses: { "200": { description: "Inventory valuation and cost layers" }, ...standardErrorResponses },
+        },
+      },
     },
     components: {
       securitySchemes: {

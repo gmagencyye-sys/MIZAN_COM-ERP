@@ -13,6 +13,7 @@ import {
 } from "../contracts/canonical-hash.js";
 import { createCommandEnvelopeSchema } from "../contracts/command-envelope.js";
 import { registerO2cRoutes } from "./o2c-routes.js";
+import { registerP2pRoutes } from "./p2p-routes.js";
 import {
   AiFinancialAdvisorPayloadSchema,
   AiInvoiceDraftExtractPayloadSchema,
@@ -1044,6 +1045,17 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
 
   // --- P1 V1.0 O2C Operational Routes (Context, Master Data, Invoices, Returns, Receipts, Allocations) ---
   registerO2cRoutes({
+    app,
+    tokenVerifier: deps.tokenVerifier,
+    membershipStore: deps.membershipStore,
+    persistence,
+    clock,
+    buildMeta,
+    requireIdempotencyKeyHeader,
+  });
+
+  // --- Batch 2 V1.0 P2P & Inventory Operational Routes ---
+  registerP2pRoutes({
     app,
     tokenVerifier: deps.tokenVerifier,
     membershipStore: deps.membershipStore,

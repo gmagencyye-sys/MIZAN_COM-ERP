@@ -37,6 +37,11 @@ import {
   O2cWorkspaceView,
   type O2cDataBundle,
 } from "./components/o2c/O2cWorkspaceView";
+import {
+  EMPTY_P2P_BUNDLE,
+  P2pInventoryWorkspaceView,
+  type P2pDataBundle,
+} from "./components/p2p/P2pInventoryWorkspaceView";
 
 export const App: React.FC = () => {
   const [locale, setLocale] = useState<LocaleCode>("ar");
@@ -73,6 +78,7 @@ export const App: React.FC = () => {
   const [rbacCatalog, setRbacCatalog] = useState<RbacCatalogResponse | null>(null);
   const [auditEvents, setAuditEvents] = useState<AuditEventRecord[]>([]);
   const [o2cData, setO2cData] = useState<O2cDataBundle>(EMPTY_O2C_BUNDLE);
+  const [p2pData, setP2pData] = useState<P2pDataBundle>(EMPTY_P2P_BUNDLE);
 
   const volatileCacheRef = useRef(new EntityScopedVolatileCache());
   const isOnline = useOnlineStatus();
@@ -86,6 +92,7 @@ export const App: React.FC = () => {
     setRbacCatalog(null);
     setAuditEvents([]);
     setO2cData(EMPTY_O2C_BUNDLE);
+    setP2pData(EMPTY_P2P_BUNDLE);
     setLastSyncMessage(null);
   }, []);
 
@@ -224,6 +231,18 @@ export const App: React.FC = () => {
         retRes,
         rcptRes,
         allocRes,
+        supRes,
+        tolRes,
+        grRes,
+        sinvRes,
+        pretRes,
+        sdnRes,
+        spayRes,
+        apAgingRes,
+        trRes,
+        cntRes,
+        stockRes,
+        valRes,
       ] = await Promise.all([
         apiClient.getTrialBalance(aeId),
         apiClient.getSubledgerReconciliation(aeId, false),
@@ -237,6 +256,18 @@ export const App: React.FC = () => {
         apiClient.listSalesReturns(aeId),
         apiClient.listCashReceipts(aeId),
         apiClient.listAllocations(aeId),
+        apiClient.listSuppliers(aeId),
+        apiClient.getMatchingTolerances(aeId),
+        apiClient.listGoodsReceipts(aeId),
+        apiClient.listSupplierInvoices(aeId),
+        apiClient.listPurchaseReturns(aeId),
+        apiClient.listSupplierDebitNotes(aeId),
+        apiClient.listSupplierPayments(aeId),
+        apiClient.getPayablesAging(aeId),
+        apiClient.listStockTransfers(aeId),
+        apiClient.listStockCounts(aeId),
+        apiClient.getStockCard(aeId),
+        apiClient.getInventoryValuation(aeId),
       ]);
 
       if (tbRes.ok && tbRes.data) {
@@ -265,6 +296,21 @@ export const App: React.FC = () => {
         salesReturns: retRes.ok && retRes.data ? retRes.data.items : [],
         cashReceipts: rcptRes.ok && rcptRes.data ? rcptRes.data.items : [],
         allocations: allocRes.ok && allocRes.data ? allocRes.data.items : [],
+      });
+
+      setP2pData({
+        suppliers: supRes.ok && supRes.data ? supRes.data.suppliers : [],
+        tolerances: tolRes.ok && tolRes.data ? tolRes.data : null,
+        goodsReceipts: grRes.ok && grRes.data ? grRes.data.goods_receipts : [],
+        supplierInvoices: sinvRes.ok && sinvRes.data ? sinvRes.data.supplier_invoices : [],
+        purchaseReturns: pretRes.ok && pretRes.data ? pretRes.data.purchase_returns : [],
+        supplierDebitNotes: sdnRes.ok && sdnRes.data ? sdnRes.data.supplier_debit_notes : [],
+        payments: spayRes.ok && spayRes.data ? spayRes.data.payments : [],
+        payablesAging: apAgingRes.ok && apAgingRes.data ? apAgingRes.data : null,
+        transfers: trRes.ok && trRes.data ? trRes.data.transfers : [],
+        counts: cntRes.ok && cntRes.data ? cntRes.data.counts : [],
+        stockCard: stockRes.ok && stockRes.data ? stockRes.data : null,
+        valuation: valRes.ok && valRes.data ? valRes.data : null,
       });
 
       setLastSyncMessage(
@@ -442,7 +488,23 @@ export const App: React.FC = () => {
         />
       )}
 
-      {(activeSection === "inventory" || activeSection === "operations") && (
+      {activeSection === "inventory" && (
+        <P2pInventoryWorkspaceView
+          locale={locale}
+          isOnline={isOnline}
+          tenantContext={tenantContext}
+          entityContext={entityContext}
+          apiClient={apiClient}
+          items={o2cData.items}
+          uoms={o2cData.uoms}
+          warehouses={o2cData.warehouses}
+          data={p2pData}
+          isLoading={isSyncing}
+          onRefreshAll={handleSyncFromBackend}
+        />
+      )}
+
+      {activeSection === "operations" && (
         <OperationalModuleView
           locale={locale}
           dict={dict}

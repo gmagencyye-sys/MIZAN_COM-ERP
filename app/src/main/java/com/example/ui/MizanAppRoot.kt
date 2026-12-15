@@ -213,6 +213,7 @@ fun MizanAppRoot(
     val syncOutboxViewModel = vms.syncOutbox
     val quickExchangeViewModel = vms.quickExchange
     val dailyReviewViewModel = vms.dailyReview
+    val p2pInventoryCloudViewModel = vms.p2pInventoryCloud
 
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -243,6 +244,11 @@ fun MizanAppRoot(
     var showSyncStatusDialog by remember { mutableStateOf(false) }
     var showCalculatorDialog by remember { mutableStateOf(false) }
     var preselectedExchangeTreasuryId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(state.activeCompany?.id) {
+        vms.o2cCloud.clearOnEntitySwitchOrSignOut()
+        p2pInventoryCloudViewModel.clearOnEntitySwitchOrSignOut()
+    }
 
     LaunchedEffect(Unit) {
         viewModel.feedback.collect { fb ->
@@ -879,7 +885,8 @@ fun MizanAppRoot(
                                             onTransferStock = viewModel::transferStock,
                                             onSaveUom = viewModel::saveUnitOfMeasure,
                                             governanceViewModel = inventoryGovernanceViewModel,
-                                            dataImportViewModel = dataImportViewModel
+                                            dataImportViewModel = dataImportViewModel,
+                                            p2pCloudViewModel = p2pInventoryCloudViewModel
                                         )
                                     }
                                     composable<RentalsRoute> {
