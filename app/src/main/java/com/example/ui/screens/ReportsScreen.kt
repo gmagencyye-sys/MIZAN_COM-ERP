@@ -47,6 +47,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.domain.export.DocumentExporter
 import com.example.domain.export.LightweightXlsxWriter
@@ -70,6 +72,7 @@ import com.example.ui.components.MizanStatusBadge
 import com.example.ui.i18n.MizanStrings
 import com.example.ui.theme.LocalMizanSemanticColors
 import com.example.ui.theme.MizanMonoNumericStyle
+import com.example.ui.viewmodel.Batch3CloudViewModel
 import com.example.ui.viewmodel.MizanUiState
 import com.example.ui.viewmodel.ReportsViewModel
 import java.time.Instant
@@ -80,12 +83,14 @@ fun ReportsScreen(
     state: MizanUiState,
     strings: MizanStrings,
     reportsViewModel: ReportsViewModel,
-    onOpenAiAdvisor: () -> Unit = {}
+    onOpenAiAdvisor: () -> Unit = {},
+    batch3CloudViewModel: Batch3CloudViewModel? = null
 ) {
     val context = LocalContext.current
     val semantic = LocalMizanSemanticColors.current
     val reportsState by reportsViewModel.uiState.collectAsStateWithLifecycle()
     var selectedTab by remember { mutableIntStateOf(0) }
+    var showBatch3Cloud by rememberSaveable { mutableStateOf(false) }
 
     val postableAccounts = remember(state.core.accounts) {
         state.core.accounts.filter { it.isPostable }
@@ -137,6 +142,35 @@ fun ReportsScreen(
         ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 12.dp) {
             tabs.forEachIndexed { idx, title ->
                 Tab(selected = selectedTab == idx, onClick = { selectedTab = idx }, text = { Text(title) })
+            }
+        }
+
+        if (batch3CloudViewModel != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.End
+            ) {
+                FilledTonalButton(
+                    onClick = { showBatch3Cloud = true },
+                    modifier = Modifier.testTag("btn_open_batch3_reports_cloud")
+                ) {
+                    Text(strings.pick("التقارير وإغلاق الفترات السحابي (V1.0)", "Cloud Reports & Close (V1.0)"))
+                }
+            }
+        }
+
+        if (showBatch3Cloud && batch3CloudViewModel != null) {
+            Dialog(onDismissRequest = { showBatch3Cloud = false }) {
+                Surface(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxSize()) {
+                    Batch3CloudScreen(
+                        company = state.activeCompany,
+                        accountingEntityId = state.activeCompany?.cloudWorkspaceId.orEmpty(),
+                        isArabic = state.isArabic,
+                        viewModel = batch3CloudViewModel,
+                        initialTab = 5,
+                        onClose = { showBatch3Cloud = false }
+                    )
+                }
             }
         }
 

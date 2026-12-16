@@ -639,4 +639,97 @@ export const crmLeads = pgTable(
   (t) => [unique("uq_crm_lead_code").on(t.accountingEntityId, t.leadCode)]
 );
 
+// --- Batch 3 Final V1.0 Tables (Migration 0015 — ZERO FLOAT) ---
+
+export const treasuryTransfers = pgTable(
+  "treasury_transfers",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    documentNumber: text("document_number").notNull(),
+    fiscalPeriodId: uuid("fiscal_period_id").notNull(),
+    transferDate: date("transfer_date").notNull(),
+    status: text("status").notNull().default("draft"),
+    fromAccountType: text("from_account_type").notNull(),
+    fromCurrencyCode: text("from_currency_code").notNull(),
+    fromAmountMinor: bigint("from_amount_minor", { mode: "bigint" }).notNull(),
+    fromExchangeRate: numeric("from_exchange_rate", { precision: 18, scale: 6 }).notNull(),
+    fromBaseAmountMinor: bigint("from_base_amount_minor", { mode: "bigint" }).notNull(),
+    toAccountType: text("to_account_type").notNull(),
+    toCurrencyCode: text("to_currency_code").notNull(),
+    toAmountMinor: bigint("to_amount_minor", { mode: "bigint" }).notNull(),
+    toExchangeRate: numeric("to_exchange_rate", { precision: 18, scale: 6 }).notNull(),
+    toBaseAmountMinor: bigint("to_base_amount_minor", { mode: "bigint" }).notNull(),
+    fxGainLossBaseMinor: bigint("fx_gain_loss_base_minor", { mode: "bigint" }).notNull().default(0n),
+    journalEntryId: uuid("journal_entry_id"),
+    reversalOfId: uuid("reversal_of_id"),
+    version: bigint("version", { mode: "bigint" }).notNull().default(1n),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_tt_doc_num").on(t.accountingEntityId, t.documentNumber)]
+);
+
+export const bankReconciliationSessions = pgTable(
+  "bank_reconciliation_sessions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    documentNumber: text("document_number").notNull(),
+    bankAccountId: uuid("bank_account_id").notNull(),
+    fiscalPeriodId: uuid("fiscal_period_id").notNull(),
+    statementStartDate: date("statement_start_date").notNull(),
+    statementEndDate: date("statement_end_date").notNull(),
+    openingStatementBalanceMinor: bigint("opening_statement_balance_minor", { mode: "bigint" }).notNull(),
+    closingStatementBalanceMinor: bigint("closing_statement_balance_minor", { mode: "bigint" }).notNull(),
+    ledgerBalanceMinor: bigint("ledger_balance_minor", { mode: "bigint" }).notNull().default(0n),
+    varianceMinor: bigint("variance_minor", { mode: "bigint" }).notNull().default(0n),
+    status: text("status").notNull().default("open"),
+    version: bigint("version", { mode: "bigint" }).notNull().default(1n),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_brs_doc_num").on(t.accountingEntityId, t.documentNumber)]
+);
+
+export const fxRevaluationBatches = pgTable(
+  "fx_revaluation_batches",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    documentNumber: text("document_number").notNull(),
+    fiscalPeriodId: uuid("fiscal_period_id").notNull(),
+    revaluationDate: date("revaluation_date").notNull(),
+    exchangeRateDate: date("exchange_rate_date").notNull(),
+    status: text("status").notNull().default("calculated"),
+    totalGainLossBaseMinor: bigint("total_gain_loss_base_minor", { mode: "bigint" }).notNull().default(0n),
+    journalEntryId: uuid("journal_entry_id"),
+    reversalOfId: uuid("reversal_of_id"),
+    version: bigint("version", { mode: "bigint" }).notNull().default(1n),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_fx_batch_doc_num").on(t.accountingEntityId, t.documentNumber)]
+);
+
+export const fiscalPeriodCloseRuns = pgTable(
+  "fiscal_period_close_runs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    fiscalPeriodId: uuid("fiscal_period_id").notNull(),
+    documentNumber: text("document_number").notNull(),
+    closeType: text("close_type").notNull(),
+    closeVersion: integer("close_version").notNull(),
+    status: text("status").notNull(),
+    closedAtUtc: timestamp("closed_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_fpc_doc_num").on(t.accountingEntityId, t.documentNumber)]
+);
+
 

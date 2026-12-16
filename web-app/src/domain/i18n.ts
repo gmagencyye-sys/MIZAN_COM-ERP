@@ -19,6 +19,12 @@ export interface Dictionary {
   readonly navCommercial: string;
   readonly navReconciliation: string;
   readonly navInventory: string;
+  readonly navTreasury: string;
+  readonly navExpenses: string;
+  readonly navAssets: string;
+  readonly navFx: string;
+  readonly navPeriodClose: string;
+  readonly navReports: string;
   readonly navGovernance: string;
   readonly navOperations: string;
   readonly backendConnectionTitle: string;
@@ -82,8 +88,14 @@ const AR: Dictionary = {
   navCommercial: "الفواتير وإشعارات المدين",
   navReconciliation: "مطابقة الأستاذ المساعد",
   navInventory: "المخزون والمستودعات",
+  navTreasury: "الخزينة والتسوية البنكية",
+  navExpenses: "المصروفات التشغيلية",
+  navAssets: "الأصول الثابتة والإهلاك",
+  navFx: "أسعار الصرف وإعادة التقييم",
+  navPeriodClose: "إغلاق الفترات المالية",
+  navReports: "التقارير المالية الأساسية",
   navGovernance: "الصلاحيات (187) والتدقيق",
-  navOperations: "الخزينة والأصول والاسترداد",
+  navOperations: "العمليات واسترداد التكرار",
   backendConnectionTitle: "إعداد الاتصال بالخادم الموحّد (REST /api/v1)",
   backendConnectionDesc:
     "يقرأ التطبيق البيانات المالية حصرياً من الخادم الموحّد وقاعدة PostgreSQL. لا تُعرض أرقام مالية وهمية عند عدم تهيئة الاتصال.",
@@ -149,8 +161,14 @@ const EN: Dictionary = {
   navCommercial: "Invoices & Debit Notes",
   navReconciliation: "Subledger Reconciliation",
   navInventory: "Inventory & Warehouses",
+  navTreasury: "Treasury & Bank Recon",
+  navExpenses: "Operating Expenses",
+  navAssets: "Fixed Assets & Depr.",
+  navFx: "FX Rates & Revaluation",
+  navPeriodClose: "Fiscal Period Closing",
+  navReports: "Core Financial Reports",
   navGovernance: "RBAC (187) & Audit Log",
-  navOperations: "Treasury, Assets & Recovery",
+  navOperations: "Operations & Recovery",
   backendConnectionTitle: "Unified Backend Connection (REST /api/v1)",
   backendConnectionDesc:
     "All financial statements and ledger mutations execute exclusively against the unified Node.js + PostgreSQL backend. Zero fabricated figures are shown when unconfigured.",

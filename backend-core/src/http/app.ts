@@ -14,6 +14,7 @@ import {
 import { createCommandEnvelopeSchema } from "../contracts/command-envelope.js";
 import { registerO2cRoutes } from "./o2c-routes.js";
 import { registerP2pRoutes } from "./p2p-routes.js";
+import { registerBatch3Routes } from "./batch3-routes.js";
 import {
   AiFinancialAdvisorPayloadSchema,
   AiInvoiceDraftExtractPayloadSchema,
@@ -1056,6 +1057,17 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
 
   // --- Batch 2 V1.0 P2P & Inventory Operational Routes ---
   registerP2pRoutes({
+    app,
+    tokenVerifier: deps.tokenVerifier,
+    membershipStore: deps.membershipStore,
+    persistence,
+    clock,
+    buildMeta,
+    requireIdempotencyKeyHeader,
+  });
+
+  // --- Batch 3 Final V1.0 Treasury, Assets, Expenses, FX, Period Close & Reports ---
+  registerBatch3Routes({
     app,
     tokenVerifier: deps.tokenVerifier,
     membershipStore: deps.membershipStore,

@@ -103,7 +103,22 @@ object MizanCanonicalRequestHashV1 {
         "quantity_delta_scaled",
         "tax_minor",
         "tax_tolerance_minor",
-        "require_maker_checker_above_minor"
+        "require_maker_checker_above_minor",
+        "opening_balance_minor",
+        "from_amount_minor",
+        "to_amount_minor",
+        "from_exchange_rate",
+        "to_exchange_rate",
+        "running_balance_minor",
+        "opening_statement_balance_minor",
+        "closing_statement_balance_minor",
+        "matched_amount_minor",
+        "acquisition_cost_minor",
+        "salvage_value_minor",
+        "cost_minor",
+        "impairment_minor",
+        "proceeds_minor",
+        "proposed_rate"
     )
 
     fun sha256Hex(input: String): String {
@@ -1733,6 +1748,653 @@ class MizanBackendRestClient(
                 headers = mapOf("Authorization" to "Bearer $token")
             )
         )
+    }
+
+    // --- Batch 3 Final V1.0 Operations (Treasury, Bank Recon, Expenses, Fixed Assets, FX, Period Close, Reports) ---
+
+    suspend fun listCashAccounts(accountingEntityId: String): JsonArray =
+        executeGet("/api/v1/entities/$accountingEntityId/cash-accounts")["data"]?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun createCashAccount(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreateCashAccountPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/cash-accounts",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun listBankAccounts(accountingEntityId: String): JsonArray =
+        executeGet("/api/v1/entities/$accountingEntityId/bank-accounts")["data"]?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun createBankAccount(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreateBankAccountPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/bank-accounts",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun listTreasuryTransfers(accountingEntityId: String): JsonArray =
+        executeGet("/api/v1/entities/$accountingEntityId/treasury-transfers")["data"]?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun createTreasuryTransfer(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreateTreasuryTransferPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/treasury-transfers",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun postTreasuryTransfer(
+        accountingEntityId: String,
+        transferId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/treasury-transfers/$transferId/post",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = RestConfirmActionPayload(confirm_post = true),
+        commandId = commandId
+    )
+
+    suspend fun reverseTreasuryTransfer(
+        accountingEntityId: String,
+        transferId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestReverseTreasuryTransferPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/treasury-transfers/$transferId/reverse",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun listBankStatementImports(accountingEntityId: String): JsonArray =
+        executeGet("/api/v1/entities/$accountingEntityId/bank-reconciliations/imports")["data"]?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun importBankStatement(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestImportBankStatementPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/bank-reconciliations/imports",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun listBankReconciliations(accountingEntityId: String): JsonArray =
+        executeGet("/api/v1/entities/$accountingEntityId/bank-reconciliations")["data"]?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun createBankReconciliation(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreateBankReconciliationSessionPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/bank-reconciliations",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun getBankReconciliationDetail(accountingEntityId: String, sessionId: String): JsonObject =
+        executeGet("/api/v1/entities/$accountingEntityId/bank-reconciliations/$sessionId")["data"]?.jsonObject ?: JsonObject(emptyMap())
+
+    suspend fun matchBankStatementLine(
+        accountingEntityId: String,
+        sessionId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestMatchBankStatementLinePayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/bank-reconciliations/$sessionId/match",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun unmatchBankStatementLine(
+        accountingEntityId: String,
+        sessionId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestUnmatchBankStatementPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/bank-reconciliations/$sessionId/unmatch",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun createBankReconAdjustment(
+        accountingEntityId: String,
+        sessionId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreateBankReconAdjustmentPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/bank-reconciliations/$sessionId/adjustments",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun transitionBankReconciliation(
+        accountingEntityId: String,
+        sessionId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestTransitionBankReconPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/bank-reconciliations/$sessionId/transition",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun listExpenses(accountingEntityId: String): JsonArray =
+        executeGet("/api/v1/entities/$accountingEntityId/expenses")["data"]?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun createExpense(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreateExpenseClaimPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/expenses",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun transitionExpense(
+        accountingEntityId: String,
+        expenseId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestTransitionExpenseClaimPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/expenses/$expenseId/transition",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun reimburseExpense(
+        accountingEntityId: String,
+        expenseId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestReimburseExpenseClaimPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/expenses/$expenseId/reimburse",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun reverseExpense(
+        accountingEntityId: String,
+        expenseId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestReverseExpenseClaimPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/expenses/$expenseId/reverse",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun listFixedAssetCategories(accountingEntityId: String): JsonArray =
+        executeGet("/api/v1/entities/$accountingEntityId/fixed-assets/categories")["data"]?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun createFixedAssetCategory(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreateFixedAssetCategoryPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/fixed-assets/categories",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun listFixedAssets(accountingEntityId: String): JsonArray =
+        executeGet("/api/v1/entities/$accountingEntityId/fixed-assets")["data"]?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun createFixedAsset(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreateFixedAssetPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/fixed-assets",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun capitalizeFixedAsset(
+        accountingEntityId: String,
+        assetId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCapitalizeFixedAssetPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/fixed-assets/$assetId/capitalize",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun transitionFixedAssetStatus(
+        accountingEntityId: String,
+        assetId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestTransitionFixedAssetStatusPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/fixed-assets/$assetId/status",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun disposeFixedAsset(
+        accountingEntityId: String,
+        assetId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestDisposeFixedAssetPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/fixed-assets/$assetId/dispose",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun getFixedAssetsReconciliation(accountingEntityId: String): JsonObject =
+        executeGet("/api/v1/entities/$accountingEntityId/reports/fixed-assets-reconciliation")["data"]?.jsonObject ?: JsonObject(emptyMap())
+
+    suspend fun listDepreciationRuns(accountingEntityId: String): JsonArray =
+        executeGet("/api/v1/entities/$accountingEntityId/depreciation-runs")["data"]?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun createDepreciationRun(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreateDepreciationRunPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/depreciation-runs",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun transitionDepreciationRun(
+        accountingEntityId: String,
+        runId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestTransitionDepreciationRunPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/depreciation-runs/$runId/transition",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun reverseDepreciationRun(
+        accountingEntityId: String,
+        runId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestReverseDepreciationRunPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/depreciation-runs/$runId/reverse",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun listExchangeRates(accountingEntityId: String): JsonArray =
+        executeGet("/api/v1/entities/$accountingEntityId/exchange-rates")["data"]?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun listExchangeRateProposals(accountingEntityId: String): JsonArray =
+        executeGet("/api/v1/entities/$accountingEntityId/exchange-rate-proposals")["data"]?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun proposeExchangeRate(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestProposeExchangeRatePayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/exchange-rate-proposals",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun reviewExchangeRateProposal(
+        accountingEntityId: String,
+        proposalId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestReviewExchangeRateProposalPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/exchange-rate-proposals/$proposalId/review",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun listFxRevaluations(accountingEntityId: String): JsonArray =
+        executeGet("/api/v1/entities/$accountingEntityId/fx-revaluations")["data"]?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun createFxRevaluation(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreateFxRevaluationBatchPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/fx-revaluations",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun transitionFxRevaluation(
+        accountingEntityId: String,
+        batchId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestTransitionFxRevaluationBatchPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/fx-revaluations/$batchId/transition",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun reverseFxRevaluation(
+        accountingEntityId: String,
+        batchId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestReverseFxRevaluationBatchPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/fx-revaluations/$batchId/reverse",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun listFiscalPeriodsDetail(accountingEntityId: String): JsonArray =
+        executeGet("/api/v1/entities/$accountingEntityId/fiscal-periods")["data"]?.jsonArray ?: JsonArray(emptyList())
+
+    suspend fun previewFiscalPeriodClose(accountingEntityId: String, periodId: String): JsonObject =
+        executeGet("/api/v1/entities/$accountingEntityId/fiscal-periods/$periodId/close-preview")["data"]?.jsonObject ?: JsonObject(emptyMap())
+
+    suspend fun closeFiscalPeriod(
+        accountingEntityId: String,
+        periodId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCloseFiscalPeriodPayload = RestCloseFiscalPeriodPayload(),
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/fiscal-periods/$periodId/close",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun annualCloseFiscalPeriod(
+        accountingEntityId: String,
+        periodId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestAnnualCloseFiscalPeriodPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/fiscal-periods/$periodId/annual-close",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun requestReopenFiscalPeriod(
+        accountingEntityId: String,
+        periodId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestRequestReopenFiscalPeriodPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/fiscal-periods/$periodId/reopen-requests",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun reopenFiscalPeriod(
+        accountingEntityId: String,
+        periodId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestReopenFiscalPeriodPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/fiscal-periods/$periodId/reopen",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun lockFiscalPeriod(
+        accountingEntityId: String,
+        periodId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestLockFiscalPeriodPayload = RestLockFiscalPeriodPayload(confirm_lock = true),
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/fiscal-periods/$periodId/lock",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun getExtendedTrialBalance(accountingEntityId: String, fiscalPeriodId: String? = null): JsonObject {
+        val q = if (!fiscalPeriodId.isNullOrBlank()) "?fiscal_period_id=$fiscalPeriodId" else ""
+        return executeGet("/api/v1/entities/$accountingEntityId/reports/trial-balance/extended$q")["data"]?.jsonObject ?: JsonObject(emptyMap())
+    }
+
+    suspend fun getIncomeStatement(accountingEntityId: String, fiscalPeriodId: String? = null): JsonObject {
+        val q = if (!fiscalPeriodId.isNullOrBlank()) "?fiscal_period_id=$fiscalPeriodId" else ""
+        return executeGet("/api/v1/entities/$accountingEntityId/reports/income-statement$q")["data"]?.jsonObject ?: JsonObject(emptyMap())
+    }
+
+    suspend fun getBalanceSheet(accountingEntityId: String, asOfDate: String? = null): JsonObject {
+        val q = if (!asOfDate.isNullOrBlank()) "?as_of_date=$asOfDate" else ""
+        return executeGet("/api/v1/entities/$accountingEntityId/reports/balance-sheet$q")["data"]?.jsonObject ?: JsonObject(emptyMap())
+    }
+
+    suspend fun getGeneralLedgerStatement(accountingEntityId: String, accountId: String? = null): JsonObject {
+        val q = if (!accountId.isNullOrBlank()) "?account_id=$accountId" else ""
+        return executeGet("/api/v1/entities/$accountingEntityId/reports/general-ledger$q")["data"]?.jsonObject ?: JsonObject(emptyMap())
+    }
+
+    suspend fun getCashFlowStatement(accountingEntityId: String, fiscalPeriodId: String? = null): JsonObject {
+        val q = if (!fiscalPeriodId.isNullOrBlank()) "?fiscal_period_id=$fiscalPeriodId" else ""
+        return executeGet("/api/v1/entities/$accountingEntityId/reports/cash-flow$q")["data"]?.jsonObject ?: JsonObject(emptyMap())
+    }
+
+    suspend fun exportFinancialReportCsv(
+        accountingEntityId: String,
+        payload: RestFinancialReportExportCsvPayload
+    ): JsonObject {
+        val base = requireConfiguredBaseUrl()
+        val token = requireBearerToken()
+        val response = transport.execute(
+            RestHttpRequest(
+                method = "POST",
+                url = "$base/api/v1/entities/$accountingEntityId/reports/export-csv",
+                headers = mapOf(
+                    "Authorization" to "Bearer $token",
+                    "Content-Type" to "application/json"
+                ),
+                bodyJson = json.encodeToString(payload)
+            )
+        )
+        if (response.statusCode !in 200..299) {
+            throw parseApiError(response)
+        }
+        return json.parseToJsonElement(response.body).jsonObject["data"]?.jsonObject ?: JsonObject(emptyMap())
     }
 
     private fun parseCommandOutcome(response: RestHttpResponse): RestCommandOutcome {

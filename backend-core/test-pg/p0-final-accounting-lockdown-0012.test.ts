@@ -465,7 +465,7 @@ describe("Execution 0012 — Final P0 Accounting Lockdown & 5-Point Forensic Cat
 
       // Upgrade 0001..0011 -> 0012..0013
       const upgradeRes = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(upgradeRes.length, 14);
+      assert.equal(upgradeRes.length, 15);
       assert.ok(upgradeRes.slice(0, 11).every((r) => r.newlyApplied === false));
       assert.equal(upgradeRes[11]!.filename, "0012_p0_final_accounting_lockdown.sql");
       assert.equal(upgradeRes[11]!.newlyApplied, true);
@@ -474,7 +474,7 @@ describe("Execution 0012 — Final P0 Accounting Lockdown & 5-Point Forensic Cat
 
       // Idempotent re-run
       const idempRes = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(idempRes.length, 14);
+      assert.equal(idempRes.length, 15);
       assert.ok(idempRes.every((r) => r.newlyApplied === false));
 
       // Even a balanced posting pair injected into the historical JE MUST fail across mizan_app & owner_direct
@@ -514,7 +514,7 @@ describe("Execution 0012 — Final P0 Accounting Lockdown & 5-Point Forensic Cat
     const db = await createIsolatedDb("je_seal");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 14);
+      assert.equal(migs.length, 15);
 
       const t = await seedTenant(db.adminExec, "jeseal");
       const jeId = randomUUID();
@@ -612,7 +612,7 @@ describe("Execution 0012 — Final P0 Accounting Lockdown & 5-Point Forensic Cat
     const db = await createIsolatedDb("ext_guards");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 14);
+      assert.equal(migs.length, 15);
 
       const t = await seedTenant(db.adminExec, "ext12");
 
@@ -1048,7 +1048,7 @@ describe("Execution 0012 — Final P0 Accounting Lockdown & 5-Point Forensic Cat
     const db = await createIsolatedDb("catalog");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 14);
+      assert.equal(migs.length, 15);
 
       // 1. ZERO FLOAT / REAL / DOUBLE PRECISION columns in public schema
       const floatCols = await db.adminExec.query<{ table_name: string; column_name: string; data_type: string }>(`
@@ -1079,7 +1079,7 @@ describe("Execution 0012 — Final P0 Accounting Lockdown & 5-Point Forensic Cat
       `);
       assert.deepEqual(rlsGaps.rows, [], "Every tenant-scoped table must have ENABLE+FORCE RLS and >= 1 policy");
 
-      // 3. All 5 views have security_invoker=true
+      // 3. All 6 views have security_invoker=true
       const views = await db.adminExec.query<{ relname: string; reloptions: string[] | null }>(`
         SELECT c.relname, c.reloptions
         FROM pg_class c
@@ -1087,7 +1087,7 @@ describe("Execution 0012 — Final P0 Accounting Lockdown & 5-Point Forensic Cat
         WHERE n.nspname = 'public' AND c.relkind = 'v'
         ORDER BY c.relname
       `);
-      assert.equal(views.rows.length, 5);
+      assert.equal(views.rows.length, 6);
       for (const v of views.rows) {
         assert.ok(
           (v.reloptions ?? []).includes("security_invoker=true"),

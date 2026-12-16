@@ -10,6 +10,12 @@ export type WorkspaceSectionId =
   | "commercial"
   | "reconciliation"
   | "inventory"
+  | "treasury"
+  | "expenses"
+  | "assets"
+  | "fx"
+  | "period_close"
+  | "reports"
   | "governance"
   | "operations";
 

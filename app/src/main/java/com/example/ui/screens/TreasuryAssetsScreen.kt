@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -44,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,6 +76,7 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.ui.platform.LocalContext
 import com.example.domain.export.DocumentExporter
+import com.example.ui.viewmodel.Batch3CloudViewModel
 import com.example.ui.viewmodel.DocumentAttachmentsViewModel
 import com.example.ui.viewmodel.ThermalPrinterViewModel
 import com.example.ui.viewmodel.VoucherEditorViewModel
@@ -89,7 +92,8 @@ fun TreasuryAssetsScreen(
     onDisposeAsset: (String, String, String, Long, String, () -> Unit) -> Unit,
     voucherEditorViewModel: VoucherEditorViewModel? = null,
     thermalPrinterViewModel: ThermalPrinterViewModel? = null,
-    documentAttachmentsViewModel: DocumentAttachmentsViewModel? = null
+    documentAttachmentsViewModel: DocumentAttachmentsViewModel? = null,
+    batch3CloudViewModel: Batch3CloudViewModel? = null
 ) {
     val context = LocalContext.current
     val semantic = LocalMizanSemanticColors.current
@@ -97,6 +101,7 @@ fun TreasuryAssetsScreen(
     var showNewVoucher by remember { mutableStateOf(false) }
     var showNewRecon by remember { mutableStateOf(false) }
     var showNewAsset by remember { mutableStateOf(false) }
+    var showBatch3Cloud by rememberSaveable { mutableStateOf(false) }
     var voucherForAttachments by remember { mutableStateOf<com.example.data.local.entity.VoucherEntity?>(null) }
     var assetToDispose by remember { mutableStateOf<com.example.data.local.entity.FixedAssetEntity?>(null) }
 
@@ -136,6 +141,35 @@ fun TreasuryAssetsScreen(
                 Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("${strings.vouchersTab} (${state.commercial.vouchers.size})") })
                 Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text(strings.reconTab) })
                 Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("${strings.assetsTab} (${state.commercial.fixedAssets.size})") })
+            }
+
+            if (batch3CloudViewModel != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    FilledTonalButton(
+                        onClick = { showBatch3Cloud = true },
+                        modifier = Modifier.testTag("btn_open_batch3_treasury_cloud")
+                    ) {
+                        Text(strings.pick("الخزينة والأصول السحابية (V1.0)", "Cloud Treasury & Assets (V1.0)"))
+                    }
+                }
+            }
+
+            if (showBatch3Cloud && batch3CloudViewModel != null) {
+                Dialog(onDismissRequest = { showBatch3Cloud = false }) {
+                    Surface(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxSize()) {
+                        Batch3CloudScreen(
+                            company = state.activeCompany,
+                            accountingEntityId = state.activeCompany?.cloudWorkspaceId.orEmpty(),
+                            isArabic = state.isArabic,
+                            viewModel = batch3CloudViewModel,
+                            initialTab = if (selectedTab == 3) 2 else 0,
+                            onClose = { showBatch3Cloud = false }
+                        )
+                    }
+                }
             }
 
             when (selectedTab) {

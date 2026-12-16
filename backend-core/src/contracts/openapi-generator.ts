@@ -114,6 +114,15 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
         },
       },
       "/entities/{ae_id}/exchange-rates": {
+        get: {
+          operationId: "listExchangeRates",
+          summary: "List immutable Append-Only exchange rate revisions for the accounting entity",
+          parameters: [aeIdParam],
+          responses: {
+            "200": { description: "Exchange rate revisions list" },
+            ...standardErrorResponses,
+          },
+        },
         post: {
           operationId: "appendExchangeRateRevision",
           summary: "Append a new immutable exchange rate revision (AUD-04: Append-Only, no PUT/PATCH/DELETE)",
@@ -1163,6 +1172,511 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
             { name: "item_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
           ],
           responses: { "200": { description: "Inventory valuation and cost layers" }, ...standardErrorResponses },
+        },
+      },
+      // --- Batch 3 Final V1.0 Treasury, Expenses, Fixed Assets, FX, Period Close & Core Reports ---
+      "/entities/{ae_id}/cash-accounts": {
+        get: {
+          operationId: "listCashAccounts",
+          summary: "List cash accounts for the accounting entity",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Cash accounts list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createCashAccount",
+          summary: "Create a cash account linked to a postable ledger account",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Cash account created" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/bank-accounts": {
+        get: {
+          operationId: "listBankAccounts",
+          summary: "List bank accounts for the accounting entity",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Bank accounts list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createBankAccount",
+          summary: "Create a bank account linked to a postable ledger account",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Bank account created" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/treasury-transfers": {
+        get: {
+          operationId: "listTreasuryTransfers",
+          summary: "List cash/bank treasury transfers including cross-currency FX clearing leg info",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Treasury transfers list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createTreasuryTransfer",
+          summary: "Create (and optionally post) an atomic dual-leg cash/bank treasury transfer",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Treasury transfer created or posted" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/treasury-transfers/{transfer_id}/post": {
+        post: {
+          operationId: "postTreasuryTransfer",
+          summary: "Atomically post a draft treasury transfer (supports cross-currency FX clearing and realized FX gain/loss)",
+          parameters: [aeIdParam, uuidPathParam("transfer_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Treasury transfer posted" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/treasury-transfers/{transfer_id}/reverse": {
+        post: {
+          operationId: "reverseTreasuryTransfer",
+          summary: "Create an independent reversal journal entry for a posted treasury transfer",
+          parameters: [aeIdParam, uuidPathParam("transfer_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Treasury transfer reversed" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/bank-reconciliations/imports": {
+        get: {
+          operationId: "listBankStatementImports",
+          summary: "List imported bank statement batches with SHA-256 deduplication metadata",
+          parameters: [aeIdParam, { name: "bank_account_id", in: "query", required: false, schema: { type: "string", format: "uuid" } }],
+          responses: { "200": { description: "Bank statement imports list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "importBankStatement",
+          summary: "Import a CSV or structured bank statement batch (SHA-256 deduplicated, zero GL posting)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Bank statement imported" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/bank-reconciliations": {
+        get: {
+          operationId: "listBankReconciliations",
+          summary: "List bank reconciliation sessions",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Bank reconciliation sessions" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createBankReconciliationSession",
+          summary: "Open a bank reconciliation session for a bank account and period",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Bank reconciliation session created" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/bank-reconciliations/{session_id}": {
+        get: {
+          operationId: "getBankReconciliation",
+          summary: "Get bank reconciliation session detail with statement lines, book postings, and matches",
+          parameters: [aeIdParam, uuidPathParam("session_id")],
+          responses: { "200": { description: "Bank reconciliation detail" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/bank-reconciliations/{session_id}/match": {
+        post: {
+          operationId: "matchBankStatementLine",
+          summary: "Match a bank statement line against 1 or more book postings (1:1, 1:N, partial) without modifying GL",
+          parameters: [aeIdParam, uuidPathParam("session_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Statement line matched" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/bank-reconciliations/{session_id}/unmatch": {
+        post: {
+          operationId: "unmatchBankStatementLine",
+          summary: "Unmatch a previously matched bank statement allocation with audit trail",
+          parameters: [aeIdParam, uuidPathParam("session_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Statement line unmatched" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/bank-reconciliations/{session_id}/adjustments": {
+        post: {
+          operationId: "createBankReconciliationAdjustment",
+          summary: "Create and post an explicit bank fee or interest income journal entry linked to reconciliation",
+          parameters: [aeIdParam, uuidPathParam("session_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Bank adjustment posted" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/bank-reconciliations/{session_id}/transition": {
+        post: {
+          operationId: "transitionBankReconciliation",
+          summary: "Maker-Checker transition for bank reconciliation session (review -> close -> reopen)",
+          parameters: [aeIdParam, uuidPathParam("session_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Bank reconciliation transitioned" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/expenses": {
+        get: {
+          operationId: "listExpenses",
+          summary: "List operating expense claims",
+          parameters: [aeIdParam, { name: "status", in: "query", required: false, schema: { type: "string" } }],
+          responses: { "200": { description: "Expense claims list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createExpenseClaim",
+          summary: "Create a multi-line operating expense claim with duplicate detection warning",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Expense claim created" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/expenses/{expense_id}": {
+        get: {
+          operationId: "getExpense",
+          summary: "Get operating expense claim detail with lines",
+          parameters: [aeIdParam, uuidPathParam("expense_id")],
+          responses: { "200": { description: "Expense claim detail" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/expenses/{expense_id}/transition": {
+        post: {
+          operationId: "transitionExpenseClaim",
+          summary: "Submit, approve/reject (Maker-Checker), or post an operating expense claim",
+          parameters: [aeIdParam, uuidPathParam("expense_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Expense claim transitioned" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/expenses/{expense_id}/reimburse": {
+        post: {
+          operationId: "reimburseExpenseClaim",
+          summary: "Settle a posted payable expense claim from cash or bank without duplicating the expense debit",
+          parameters: [aeIdParam, uuidPathParam("expense_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Expense claim reimbursed" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/expenses/{expense_id}/reverse": {
+        post: {
+          operationId: "reverseExpenseClaim",
+          summary: "Create an independent reversal journal entry for a posted expense claim",
+          parameters: [aeIdParam, uuidPathParam("expense_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Expense claim reversed" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/fixed-assets/categories": {
+        get: {
+          operationId: "listFixedAssetCategories",
+          summary: "List fixed asset categories and GL mappings",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Fixed asset categories" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createFixedAssetCategory",
+          summary: "Create a fixed asset category with asset, accum depr, expense, and disposal accounts",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Fixed asset category created" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/fixed-assets": {
+        get: {
+          operationId: "listFixedAssets",
+          summary: "List fixed assets with NBV and status",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Fixed assets register" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createFixedAsset",
+          summary: "Register a fixed asset (enforces capitalization source deduplication)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Fixed asset registered" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/fixed-assets/{asset_id}": {
+        get: {
+          operationId: "getFixedAsset",
+          summary: "Get fixed asset detail including components, depreciation schedule history, and disposal",
+          parameters: [aeIdParam, uuidPathParam("asset_id")],
+          responses: { "200": { description: "Fixed asset detail" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/fixed-assets/{asset_id}/capitalize": {
+        post: {
+          operationId: "capitalizeFixedAsset",
+          summary: "Capitalize a proposed fixed asset to GL and activate for depreciation",
+          parameters: [aeIdParam, uuidPathParam("asset_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Fixed asset capitalized" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/fixed-assets/{asset_id}/status": {
+        post: {
+          operationId: "transitionFixedAssetStatus",
+          summary: "Transition fixed asset status (active / impaired / suspended)",
+          parameters: [aeIdParam, uuidPathParam("asset_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Fixed asset status updated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/fixed-assets/{asset_id}/dispose": {
+        post: {
+          operationId: "disposeFixedAsset",
+          summary: "Atomically dispose of a fixed asset once (clears Cost + Accum Depr, recognizes proceeds and Gain/Loss)",
+          parameters: [aeIdParam, uuidPathParam("asset_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Fixed asset disposed" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/reports/fixed-assets-reconciliation": {
+        get: {
+          operationId: "getFixedAssetsReconciliation",
+          summary: "Fail-closed Fixed Assets NBV vs GL reconciliation view",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Fixed assets reconciliation report" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/depreciation-runs": {
+        get: {
+          operationId: "listDepreciationRuns",
+          summary: "List straight-line monthly depreciation runs",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Depreciation runs list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createDepreciationRun",
+          summary: "Calculate a period straight-line depreciation preview run (respects in-service date and salvage cap)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Depreciation run calculated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/depreciation-runs/{run_id}": {
+        get: {
+          operationId: "getDepreciationRun",
+          summary: "Get depreciation run detail and asset-level lines",
+          parameters: [aeIdParam, uuidPathParam("run_id")],
+          responses: { "200": { description: "Depreciation run detail" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/depreciation-runs/{run_id}/transition": {
+        post: {
+          operationId: "transitionDepreciationRun",
+          summary: "Maker-Checker transition for depreciation run (review -> approve -> post -> close)",
+          parameters: [aeIdParam, uuidPathParam("run_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Depreciation run transitioned" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/depreciation-runs/{run_id}/reverse": {
+        post: {
+          operationId: "reverseDepreciationRun",
+          summary: "Create an independent reversal journal entry for a posted depreciation run",
+          parameters: [aeIdParam, uuidPathParam("run_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Depreciation run reversed" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/exchange-rate-proposals": {
+        get: {
+          operationId: "listExchangeRateProposals",
+          summary: "List Maker-Checker exchange rate proposals",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Exchange rate proposals list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "proposeExchangeRate",
+          summary: "Submit an exchange rate proposal for Maker-Checker review",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Exchange rate proposal created" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/exchange-rate-proposals/{proposal_id}/review": {
+        post: {
+          operationId: "reviewExchangeRateProposal",
+          summary: "Approve or reject an exchange rate proposal (blocks self-approval; appends to Append-Only exchange_rates on approval)",
+          parameters: [aeIdParam, uuidPathParam("proposal_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Exchange rate proposal reviewed" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/fx-revaluations": {
+        get: {
+          operationId: "listFxRevaluationBatches",
+          summary: "List monetary-only FX revaluation batches",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "FX revaluation batches" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createFxRevaluationBatch",
+          summary: "Calculate a monetary-only period-end unrealized FX revaluation batch (strictly excludes non-monetary items)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "FX revaluation batch calculated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/fx-revaluations/{batch_id}": {
+        get: {
+          operationId: "getFxRevaluationBatch",
+          summary: "Get FX revaluation batch detail and monetary account deltas",
+          parameters: [aeIdParam, uuidPathParam("batch_id")],
+          responses: { "200": { description: "FX revaluation batch detail" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/fx-revaluations/{batch_id}/transition": {
+        post: {
+          operationId: "transitionFxRevaluationBatch",
+          summary: "Maker-Checker transition for FX revaluation batch (review -> approve -> post)",
+          parameters: [aeIdParam, uuidPathParam("batch_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "FX revaluation batch transitioned" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/fx-revaluations/{batch_id}/reverse": {
+        post: {
+          operationId: "reverseFxRevaluationBatch",
+          summary: "Create an independent reversal journal entry for a posted FX revaluation batch",
+          parameters: [aeIdParam, uuidPathParam("batch_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "FX revaluation batch reversed" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/fiscal-periods": {
+        get: {
+          operationId: "listFiscalPeriodsDetail",
+          summary: "List fiscal periods with closing checklist snapshots and lock metadata",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Fiscal periods list" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/fiscal-periods/{period_id}/close-preview": {
+        get: {
+          operationId: "previewFiscalPeriodClose",
+          summary: "Compute live fail-closed closing checklist snapshot for a fiscal period",
+          parameters: [aeIdParam, uuidPathParam("period_id")],
+          responses: { "200": { description: "Fiscal period closing checklist preview" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/fiscal-periods/{period_id}/close": {
+        post: {
+          operationId: "closeFiscalPeriod",
+          summary: "Lock row with FOR UPDATE and close fiscal period after validating checklist (or authorized time-bounded exception override)",
+          parameters: [aeIdParam, uuidPathParam("period_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Fiscal period closed" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/fiscal-periods/{period_id}/annual-close": {
+        post: {
+          operationId: "annualCloseFiscalPeriod",
+          summary: "Post separate year-end P&L closing entry into Retained Earnings without overwriting historical entries",
+          parameters: [aeIdParam, uuidPathParam("period_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Annual closing entry posted" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/fiscal-periods/{period_id}/reopen-requests": {
+        post: {
+          operationId: "requestReopenFiscalPeriod",
+          summary: "Submit a Maker reopen request for a closed fiscal period",
+          parameters: [aeIdParam, uuidPathParam("period_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Fiscal period reopen request created" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/fiscal-periods/{period_id}/reopen": {
+        post: {
+          operationId: "reopenFiscalPeriod",
+          summary: "Maker-Checker audited reopen of a closed fiscal period (blocks locked periods; appends fiscal_period_reopen_logs)",
+          parameters: [aeIdParam, uuidPathParam("period_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Fiscal period reopened" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/fiscal-periods/{period_id}/lock": {
+        post: {
+          operationId: "lockFiscalPeriod",
+          summary: "Owner-only hard lock of a closed fiscal period",
+          parameters: [aeIdParam, uuidPathParam("period_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Fiscal period permanently locked" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/reports/trial-balance/extended": {
+        get: {
+          operationId: "getExtendedTrialBalance",
+          summary: "Server-computed extended trial balance with opening, period debit/credit, and closing base minor totals",
+          parameters: [
+            aeIdParam,
+            { name: "fiscal_period_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+            { name: "start_date", in: "query", required: false, schema: { type: "string", format: "date" } },
+            { name: "end_date", in: "query", required: false, schema: { type: "string", format: "date" } },
+            { name: "as_of_date", in: "query", required: false, schema: { type: "string", format: "date" } },
+          ],
+          responses: { "200": { description: "Extended trial balance" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/reports/income-statement": {
+        get: {
+          operationId: "getIncomeStatement",
+          summary: "Server-computed Income Statement (Revenue - Expenses = Net Income) with explicit unclassified accounts",
+          parameters: [
+            aeIdParam,
+            { name: "fiscal_period_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+            { name: "start_date", in: "query", required: false, schema: { type: "string", format: "date" } },
+            { name: "end_date", in: "query", required: false, schema: { type: "string", format: "date" } },
+          ],
+          responses: { "200": { description: "Income statement" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/reports/balance-sheet": {
+        get: {
+          operationId: "getBalanceSheet",
+          summary: "Server-computed Balance Sheet (Assets = Liabilities + Equity + Unclosed Current Earnings, zero double counting)",
+          parameters: [
+            aeIdParam,
+            { name: "fiscal_period_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+            { name: "as_of_date", in: "query", required: false, schema: { type: "string", format: "date" } },
+          ],
+          responses: { "200": { description: "Balance sheet" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/reports/general-ledger": {
+        get: {
+          operationId: "getGeneralLedgerStatement",
+          summary: "Server-computed General Ledger Statement with chronological running balance and JE drill-down",
+          parameters: [
+            aeIdParam,
+            { name: "account_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+            { name: "start_date", in: "query", required: false, schema: { type: "string", format: "date" } },
+            { name: "end_date", in: "query", required: false, schema: { type: "string", format: "date" } },
+          ],
+          responses: { "200": { description: "General ledger statement" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/reports/cash-flow": {
+        get: {
+          operationId: "getCashFlowStatement",
+          summary: "Server-computed Cash Flow Statement excluding internal treasury transfers (Opening + Net = Closing === GL Cash)",
+          parameters: [
+            aeIdParam,
+            { name: "fiscal_period_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+            { name: "start_date", in: "query", required: false, schema: { type: "string", format: "date" } },
+            { name: "end_date", in: "query", required: false, schema: { type: "string", format: "date" } },
+          ],
+          responses: { "200": { description: "Cash flow statement" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/reports/export-csv": {
+        post: {
+          operationId: "exportFinancialReportCsv",
+          summary: "Generate formula-injection-safe UTF-8 BOM CSV export with localized AR/EN headers and Append-Only audit log",
+          parameters: [aeIdParam],
+          requestBody: {
+            required: true,
+            content: { "application/json": { schema: { type: "object" } } },
+          },
+          responses: { "200": { description: "Formula-safe CSV payload" }, ...standardErrorResponses },
         },
       },
     },

@@ -32,6 +32,7 @@ import com.example.domain.monetization.RewardedAdProvider
 import com.example.ui.viewmodel.AccountBackupViewModel
 import com.example.ui.viewmodel.AiFinancialAdvisorViewModel
 import com.example.ui.viewmodel.AiInvoiceScannerViewModel
+import com.example.ui.viewmodel.Batch3CloudViewModel
 import com.example.ui.viewmodel.CloudAuthSyncViewModel
 import com.example.ui.viewmodel.DailyMovementsReviewViewModel
 import com.example.ui.viewmodel.DataImportViewModel
@@ -292,7 +293,11 @@ class MizanAppContainer(private val appContext: Context) {
             p2pInventoryCloud = ViewModelProvider(
                 owner,
                 P2pInventoryCloudViewModel.Factory(backendRestClient)
-            )[P2pInventoryCloudViewModel::class.java]
+            )[P2pInventoryCloudViewModel::class.java],
+            batch3Cloud = ViewModelProvider(
+                owner,
+                Batch3CloudViewModel.Factory(backendRestClient)
+            )[Batch3CloudViewModel::class.java]
         )
     }
 }
@@ -322,5 +327,6 @@ data class MizanViewModels(
     val quickExchange: QuickCurrencyExchangeViewModel,
     val dailyReview: DailyMovementsReviewViewModel,
     val o2cCloud: O2cCloudViewModel,
-    val p2pInventoryCloud: P2pInventoryCloudViewModel
+    val p2pInventoryCloud: P2pInventoryCloudViewModel,
+    val batch3Cloud: Batch3CloudViewModel
 )

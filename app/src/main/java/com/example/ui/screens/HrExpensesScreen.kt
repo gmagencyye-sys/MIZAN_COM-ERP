@@ -44,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +63,7 @@ import com.example.ui.components.MizanStatusBadge
 import com.example.ui.i18n.MizanStrings
 import com.example.ui.theme.LocalMizanSemanticColors
 import com.example.ui.theme.MizanMonoNumericStyle
+import com.example.ui.viewmodel.Batch3CloudViewModel
 import com.example.ui.viewmodel.MizanUiState
 import java.time.LocalDate
 import java.time.YearMonth
@@ -74,7 +76,8 @@ fun HrExpensesScreen(
     onGeneratePayrollRun: (String, String, String, () -> Unit) -> Unit,
     onDisbursePayrollRun: (String, String, String) -> Unit,
     onSubmitExpenseClaim: (String, String, String, String, String, String, String, Long, String, () -> Unit) -> Unit,
-    onReimburseExpenseClaim: (String, String, String) -> Unit
+    onReimburseExpenseClaim: (String, String, String) -> Unit,
+    batch3CloudViewModel: Batch3CloudViewModel? = null
 ) {
     val context = LocalContext.current
     val semantic = LocalMizanSemanticColors.current
@@ -82,6 +85,7 @@ fun HrExpensesScreen(
     var showNewEmployee by remember { mutableStateOf(false) }
     var showNewPayroll by remember { mutableStateOf(false) }
     var showNewClaim by remember { mutableStateOf(false) }
+    var showBatch3Cloud by rememberSaveable { mutableStateOf(false) }
 
     val baseCur = state.baseCurrency
     val baseCode = baseCur?.code.orEmpty()
@@ -123,6 +127,35 @@ fun HrExpensesScreen(
                 Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("${strings.employeesTab} (${state.enterprise.employees.size})") })
                 Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("${strings.payrollTab} (${state.enterprise.payrollRuns.size})") })
                 Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("${strings.expensesTab} (${state.enterprise.expenseClaims.size})") })
+            }
+
+            if (batch3CloudViewModel != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    FilledTonalButton(
+                        onClick = { showBatch3Cloud = true },
+                        modifier = Modifier.testTag("btn_open_batch3_expenses_cloud")
+                    ) {
+                        Text(strings.pick("المصروفات السحابية (V1.0)", "Cloud Expenses (V1.0)"))
+                    }
+                }
+            }
+
+            if (showBatch3Cloud && batch3CloudViewModel != null) {
+                Dialog(onDismissRequest = { showBatch3Cloud = false }) {
+                    Surface(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxSize()) {
+                        Batch3CloudScreen(
+                            company = state.activeCompany,
+                            accountingEntityId = state.activeCompany?.cloudWorkspaceId.orEmpty(),
+                            isArabic = state.isArabic,
+                            viewModel = batch3CloudViewModel,
+                            initialTab = 1,
+                            onClose = { showBatch3Cloud = false }
+                        )
+                    }
+                }
             }
 
             when (selectedTab) {

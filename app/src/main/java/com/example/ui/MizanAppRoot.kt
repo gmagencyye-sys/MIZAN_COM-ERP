@@ -248,6 +248,7 @@ fun MizanAppRoot(
     LaunchedEffect(state.activeCompany?.id) {
         vms.o2cCloud.clearOnEntitySwitchOrSignOut()
         p2pInventoryCloudViewModel.clearOnEntitySwitchOrSignOut()
+        vms.batch3Cloud.clearOnEntitySwitchOrSignOut()
     }
 
     LaunchedEffect(Unit) {
@@ -1016,7 +1017,8 @@ fun MizanAppRoot(
                                                 if (RbacEngine.canUseAiFinancialAdvisor(state.activeUser)) {
                                                     showAiAdvisorSheet = true
                                                 }
-                                            }
+                                            },
+                                            batch3CloudViewModel = vms.batch3Cloud
                                         )
                                     }
                                     composable<TreasuryRoute> {
@@ -1030,7 +1032,8 @@ fun MizanAppRoot(
                                             onDisposeAsset = viewModel::disposeFixedAsset,
                                             voucherEditorViewModel = voucherEditorViewModel,
                                             thermalPrinterViewModel = thermalPrinterViewModel,
-                                            documentAttachmentsViewModel = documentAttachmentsViewModel
+                                            documentAttachmentsViewModel = documentAttachmentsViewModel,
+                                            batch3CloudViewModel = vms.batch3Cloud
                                         )
                                     }
                                     composable<CurrencyExchangeRoute> {
@@ -1060,7 +1063,8 @@ fun MizanAppRoot(
                                             onGeneratePayrollRun = viewModel::generatePayrollRun,
                                             onDisbursePayrollRun = viewModel::disbursePayrollRun,
                                             onSubmitExpenseClaim = viewModel::submitExpenseClaim,
-                                            onReimburseExpenseClaim = viewModel::reimburseExpenseClaim
+                                            onReimburseExpenseClaim = viewModel::reimburseExpenseClaim,
+                                            batch3CloudViewModel = vms.batch3Cloud
                                         )
                                     }
                                     composable<ApprovalsRoute> {

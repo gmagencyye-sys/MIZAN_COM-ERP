@@ -10,6 +10,15 @@ import {
   BackendNotConfiguredError,
   MizanWebApiClient,
   type AuditEventRecord,
+  type Batch3DepreciationRun,
+  type Batch3ExchangeRate,
+  type Batch3ExchangeRateProposal,
+  type Batch3ExpenseClaim,
+  type Batch3FiscalPeriodDetail,
+  type Batch3FixedAsset,
+  type Batch3FixedAssetCategory,
+  type Batch3FixedAssetsReconReport,
+  type Batch3FxRevaluationBatch,
   type EntityContextData,
   type RbacCatalogResponse,
   type SubledgerReconciliationReport,
@@ -42,6 +51,16 @@ import {
   P2pInventoryWorkspaceView,
   type P2pDataBundle,
 } from "./components/p2p/P2pInventoryWorkspaceView";
+import {
+  EMPTY_TREASURY_BUNDLE,
+  TreasuryBankReconView,
+  type TreasuryBundle,
+} from "./components/batch3/TreasuryBankReconView";
+import { ExpenseClaimsView } from "./components/batch3/ExpenseClaimsView";
+import { FixedAssetsView } from "./components/batch3/FixedAssetsView";
+import { FxRatesRevalView } from "./components/batch3/FxRatesRevalView";
+import { PeriodCloseView } from "./components/batch3/PeriodCloseView";
+import { FinancialReportsView } from "./components/batch3/FinancialReportsView";
 
 export const App: React.FC = () => {
   const [locale, setLocale] = useState<LocaleCode>("ar");
@@ -79,6 +98,16 @@ export const App: React.FC = () => {
   const [auditEvents, setAuditEvents] = useState<AuditEventRecord[]>([]);
   const [o2cData, setO2cData] = useState<O2cDataBundle>(EMPTY_O2C_BUNDLE);
   const [p2pData, setP2pData] = useState<P2pDataBundle>(EMPTY_P2P_BUNDLE);
+  const [treasuryData, setTreasuryData] = useState<TreasuryBundle>(EMPTY_TREASURY_BUNDLE);
+  const [expenses, setExpenses] = useState<Batch3ExpenseClaim[]>([]);
+  const [faCategories, setFaCategories] = useState<Batch3FixedAssetCategory[]>([]);
+  const [fixedAssets, setFixedAssets] = useState<Batch3FixedAsset[]>([]);
+  const [depreciationRuns, setDepreciationRuns] = useState<Batch3DepreciationRun[]>([]);
+  const [faReconReport, setFaReconReport] = useState<Batch3FixedAssetsReconReport | null>(null);
+  const [exchangeRates, setExchangeRates] = useState<Batch3ExchangeRate[]>([]);
+  const [fxProposals, setFxProposals] = useState<Batch3ExchangeRateProposal[]>([]);
+  const [fxRevaluations, setFxRevaluations] = useState<Batch3FxRevaluationBatch[]>([]);
+  const [fiscalPeriodsDetail, setFiscalPeriodsDetail] = useState<Batch3FiscalPeriodDetail[]>([]);
 
   const volatileCacheRef = useRef(new EntityScopedVolatileCache());
   const isOnline = useOnlineStatus();
@@ -93,6 +122,16 @@ export const App: React.FC = () => {
     setAuditEvents([]);
     setO2cData(EMPTY_O2C_BUNDLE);
     setP2pData(EMPTY_P2P_BUNDLE);
+    setTreasuryData(EMPTY_TREASURY_BUNDLE);
+    setExpenses([]);
+    setFaCategories([]);
+    setFixedAssets([]);
+    setDepreciationRuns([]);
+    setFaReconReport(null);
+    setExchangeRates([]);
+    setFxProposals([]);
+    setFxRevaluations([]);
+    setFiscalPeriodsDetail([]);
     setLastSyncMessage(null);
   }, []);
 
@@ -243,6 +282,20 @@ export const App: React.FC = () => {
         cntRes,
         stockRes,
         valRes,
+        caRes,
+        baRes,
+        ttrRes,
+        bsiRes,
+        brRes,
+        expRes,
+        facRes,
+        faRes,
+        deprRes,
+        faRecRes,
+        fxRes,
+        fxpRes,
+        fxrRes,
+        fpRes,
       ] = await Promise.all([
         apiClient.getTrialBalance(aeId),
         apiClient.getSubledgerReconciliation(aeId, false),
@@ -268,6 +321,20 @@ export const App: React.FC = () => {
         apiClient.listStockCounts(aeId),
         apiClient.getStockCard(aeId),
         apiClient.getInventoryValuation(aeId),
+        apiClient.listCashAccounts(aeId),
+        apiClient.listBankAccounts(aeId),
+        apiClient.listTreasuryTransfers(aeId),
+        apiClient.listBankStatementImports(aeId),
+        apiClient.listBankReconciliations(aeId),
+        apiClient.listExpenses(aeId),
+        apiClient.listFixedAssetCategories(aeId),
+        apiClient.listFixedAssets(aeId),
+        apiClient.listDepreciationRuns(aeId),
+        apiClient.getFixedAssetsReconciliation(aeId),
+        apiClient.listExchangeRates(aeId),
+        apiClient.listExchangeRateProposals(aeId),
+        apiClient.listFxRevaluations(aeId),
+        apiClient.listFiscalPeriodsDetail(aeId),
       ]);
 
       if (tbRes.ok && tbRes.data) {
@@ -312,6 +379,23 @@ export const App: React.FC = () => {
         stockCard: stockRes.ok && stockRes.data ? stockRes.data : null,
         valuation: valRes.ok && valRes.data ? valRes.data : null,
       });
+
+      setTreasuryData({
+        cashAccounts: caRes.ok && caRes.data ? caRes.data : [],
+        bankAccounts: baRes.ok && baRes.data ? baRes.data : [],
+        transfers: ttrRes.ok && ttrRes.data ? ttrRes.data : [],
+        statementImports: bsiRes.ok && bsiRes.data ? bsiRes.data : [],
+        reconSessions: brRes.ok && brRes.data ? brRes.data : [],
+      });
+      setExpenses(expRes.ok && expRes.data ? expRes.data : []);
+      setFaCategories(facRes.ok && facRes.data ? facRes.data : []);
+      setFixedAssets(faRes.ok && faRes.data ? faRes.data : []);
+      setDepreciationRuns(deprRes.ok && deprRes.data ? deprRes.data : []);
+      setFaReconReport(faRecRes.ok && faRecRes.data ? faRecRes.data : null);
+      setExchangeRates(fxRes.ok && fxRes.data ? fxRes.data : []);
+      setFxProposals(fxpRes.ok && fxpRes.data ? fxpRes.data : []);
+      setFxRevaluations(fxrRes.ok && fxrRes.data ? fxrRes.data : []);
+      setFiscalPeriodsDetail(fpRes.ok && fpRes.data ? fpRes.data : []);
 
       setLastSyncMessage(
         locale === "ar"
@@ -501,6 +585,84 @@ export const App: React.FC = () => {
           data={p2pData}
           isLoading={isSyncing}
           onRefreshAll={handleSyncFromBackend}
+        />
+      )}
+
+      {activeSection === "treasury" && (
+        <TreasuryBankReconView
+          locale={locale}
+          isOnline={isOnline}
+          tenantContext={tenantContext}
+          entityContext={entityContext}
+          apiClient={apiClient}
+          data={treasuryData}
+          onRefreshAll={handleSyncFromBackend}
+        />
+      )}
+
+      {activeSection === "expenses" && (
+        <ExpenseClaimsView
+          locale={locale}
+          isOnline={isOnline}
+          tenantContext={tenantContext}
+          entityContext={entityContext}
+          apiClient={apiClient}
+          expenses={expenses}
+          cashAccounts={treasuryData.cashAccounts}
+          bankAccounts={treasuryData.bankAccounts}
+          onRefreshAll={handleSyncFromBackend}
+        />
+      )}
+
+      {activeSection === "assets" && (
+        <FixedAssetsView
+          locale={locale}
+          isOnline={isOnline}
+          tenantContext={tenantContext}
+          entityContext={entityContext}
+          apiClient={apiClient}
+          categories={faCategories}
+          assets={fixedAssets}
+          depreciationRuns={depreciationRuns}
+          reconReport={faReconReport}
+          cashAccounts={treasuryData.cashAccounts}
+          bankAccounts={treasuryData.bankAccounts}
+          onRefreshAll={handleSyncFromBackend}
+        />
+      )}
+
+      {activeSection === "fx" && (
+        <FxRatesRevalView
+          locale={locale}
+          isOnline={isOnline}
+          tenantContext={tenantContext}
+          entityContext={entityContext}
+          apiClient={apiClient}
+          exchangeRates={exchangeRates}
+          proposals={fxProposals}
+          revaluations={fxRevaluations}
+          onRefreshAll={handleSyncFromBackend}
+        />
+      )}
+
+      {activeSection === "period_close" && (
+        <PeriodCloseView
+          locale={locale}
+          isOnline={isOnline}
+          tenantContext={tenantContext}
+          apiClient={apiClient}
+          periods={fiscalPeriodsDetail}
+          onRefreshAll={handleSyncFromBackend}
+        />
+      )}
+
+      {activeSection === "reports" && (
+        <FinancialReportsView
+          locale={locale}
+          isOnline={isOnline}
+          tenantContext={tenantContext}
+          entityContext={entityContext}
+          apiClient={apiClient}
         />
       )}
 

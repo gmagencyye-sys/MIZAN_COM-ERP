@@ -43,7 +43,7 @@ export interface TrialBalanceRow {
 }
 
 export interface SubledgerReconciliationRow {
-  readonly subledger_code: "AR" | "AP" | "INVENTORY" | "CASH";
+  readonly subledger_code: "AR" | "AP" | "INVENTORY" | "CASH" | "FIXED_ASSETS";
   readonly control_account_mapped: boolean;
   readonly subledger_minor: string;
   readonly gl_minor: string;
@@ -672,6 +672,420 @@ export interface P2pInventoryValuationReport {
     readonly unit_cost_minor?: string;
     readonly layer_value_minor?: string;
   }[];
+}
+
+// =============================================================================
+// Batch 3 Final V1.0 Authoritative Contracts (Treasury, Expenses, Assets, FX, Close, Reports)
+// =============================================================================
+
+export interface Batch3CashAccount {
+  readonly id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly ledger_account_id: string;
+  readonly ledger_account_code?: string;
+  readonly ledger_account_name?: string;
+  readonly currency_code: string;
+  readonly site_id: string | null;
+  readonly opening_balance_minor: string;
+  readonly current_balance_minor?: string;
+  readonly is_active: boolean;
+  readonly version: string;
+}
+
+export interface Batch3BankAccount {
+  readonly id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly bank_name: string;
+  readonly iban_masked: string | null;
+  readonly ledger_account_id: string;
+  readonly ledger_account_code?: string;
+  readonly ledger_account_name?: string;
+  readonly currency_code: string;
+  readonly site_id: string | null;
+  readonly opening_balance_minor: string;
+  readonly current_balance_minor?: string;
+  readonly is_active: boolean;
+  readonly version: string;
+}
+
+export interface Batch3TreasuryTransfer {
+  readonly id: string;
+  readonly document_number: string;
+  readonly fiscal_period_id: string;
+  readonly transfer_date: string;
+  readonly status: "draft" | "posted";
+  readonly from_account_type: "cash" | "bank";
+  readonly from_cash_account_id: string | null;
+  readonly from_bank_account_id: string | null;
+  readonly from_currency_code: string;
+  readonly from_amount_minor: string;
+  readonly from_exchange_rate: string;
+  readonly from_base_amount_minor: string;
+  readonly to_account_type: "cash" | "bank";
+  readonly to_cash_account_id: string | null;
+  readonly to_bank_account_id: string | null;
+  readonly to_currency_code: string;
+  readonly to_amount_minor: string;
+  readonly to_exchange_rate: string;
+  readonly to_base_amount_minor: string;
+  readonly fx_gain_loss_base_minor: string;
+  readonly reference: string | null;
+  readonly notes: string | null;
+  readonly journal_entry_id: string | null;
+  readonly reversal_of_id: string | null;
+  readonly version: string;
+  readonly created_by_name?: string;
+  readonly created_at_utc?: string;
+}
+
+export interface Batch3BankStatementImport {
+  readonly id: string;
+  readonly bank_account_id: string;
+  readonly document_number: string;
+  readonly file_name: string;
+  readonly file_sha256: string;
+  readonly line_count: number;
+  readonly statement_start_date: string;
+  readonly statement_end_date: string;
+  readonly imported_by_name: string;
+  readonly imported_at_utc: string;
+}
+
+export interface Batch3BankReconSession {
+  readonly id: string;
+  readonly document_number: string;
+  readonly bank_account_id: string;
+  readonly fiscal_period_id: string;
+  readonly status: "open" | "reviewed" | "closed" | "reopened";
+  readonly statement_start_date: string;
+  readonly statement_end_date: string;
+  readonly opening_statement_balance_minor: string;
+  readonly closing_statement_balance_minor: string;
+  readonly ledger_balance_minor: string;
+  readonly unmatched_statement_minor: string;
+  readonly unmatched_ledger_minor: string;
+  readonly variance_minor: string;
+  readonly created_by_name?: string;
+  readonly reviewed_by_name?: string | null;
+  readonly closed_by_name?: string | null;
+  readonly version?: string;
+}
+
+export interface Batch3BankReconDetail {
+  readonly session: Batch3BankReconSession;
+  readonly statement_lines: readonly {
+    readonly id: string;
+    readonly txn_date: string;
+    readonly reference: string | null;
+    readonly description: string;
+    readonly amount_minor: string;
+    readonly matched_minor: string;
+  }[];
+  readonly ledger_postings: readonly {
+    readonly posting_id: string;
+    readonly journal_entry_id: string;
+    readonly je_document_number: string;
+    readonly entry_date: string;
+    readonly memo: string;
+    readonly amount_minor: string;
+    readonly matched_minor: string;
+  }[];
+  readonly matches: readonly {
+    readonly id: string;
+    readonly statement_line_id: string;
+    readonly journal_entry_id: string;
+    readonly posting_id: string;
+    readonly matched_amount_minor: string;
+    readonly is_active: boolean;
+  }[];
+  readonly adjustments: readonly {
+    readonly id: string;
+    readonly document_number: string;
+    readonly adjustment_date: string;
+    readonly adjustment_type: string;
+    readonly amount_minor: string;
+    readonly base_amount_minor: string;
+    readonly description: string;
+    readonly journal_entry_id: string;
+  }[];
+}
+
+export interface Batch3ExpenseClaim {
+  readonly id: string;
+  readonly document_number: string;
+  readonly fiscal_period_id: string;
+  readonly expense_date: string;
+  readonly payee_name: string;
+  readonly payment_source_type: "cash" | "bank" | "payable";
+  readonly currency_code: string;
+  readonly exchange_rate: string;
+  readonly subtotal_minor: string;
+  readonly tax_minor: string;
+  readonly recoverable_tax_minor: string;
+  readonly total_minor: string;
+  readonly total_base_minor: string;
+  readonly status: "draft" | "submitted" | "approved" | "rejected" | "posted" | "reimbursed";
+  readonly duplicate_warning?: boolean;
+  readonly duplicate_candidate_ids?: readonly string[];
+  readonly reimbursed_minor?: string;
+  readonly journal_entry_id: string | null;
+  readonly reversal_of_id: string | null;
+  readonly version?: string;
+  readonly lines?: readonly Record<string, unknown>[];
+}
+
+export interface Batch3FixedAssetCategory {
+  readonly id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly default_useful_life_months: number;
+  readonly asset_account_id: string;
+  readonly accum_depr_account_id: string;
+  readonly depr_expense_account_id: string;
+  readonly disposal_gain_loss_account_id: string;
+}
+
+export interface Batch3FixedAsset {
+  readonly id: string;
+  readonly asset_code: string;
+  readonly name: string;
+  readonly category_id: string | null;
+  readonly status: "proposed" | "capitalized" | "active" | "impaired" | "suspended" | "disposed";
+  readonly acquisition_date: string;
+  readonly in_service_date: string | null;
+  readonly currency_code: string;
+  readonly acquisition_cost_minor: string;
+  readonly acquisition_cost_base_minor: string;
+  readonly salvage_value_minor: string;
+  readonly useful_life_months: number;
+  readonly accumulated_depreciation_base_minor: string;
+  readonly net_book_value_base_minor?: string;
+  readonly source_type: string;
+  readonly source_id: string | null;
+  readonly capitalization_je_id: string | null;
+  readonly version?: string;
+}
+
+export interface Batch3FixedAssetsReconReport {
+  readonly subledger_code: "FIXED_ASSETS";
+  readonly gross_cost_minor: string;
+  readonly accum_depr_minor: string;
+  readonly subledger_minor: string;
+  readonly gl_minor: string;
+  readonly variance_minor: string;
+  readonly reconciled: boolean;
+  readonly fail_closed_reason: string | null;
+}
+
+export interface Batch3DepreciationRun {
+  readonly id: string;
+  readonly document_number: string;
+  readonly fiscal_period_id: string;
+  readonly run_date: string;
+  readonly status: "calculated" | "reviewed" | "approved" | "posted" | "closed";
+  readonly line_count?: number;
+  readonly total_depreciation_minor: string;
+  readonly journal_entry_id: string | null;
+  readonly reversal_of_id: string | null;
+  readonly lines?: readonly {
+    readonly id: string;
+    readonly fixed_asset_id: string;
+    readonly asset_code: string;
+    readonly asset_name: string;
+    readonly depreciation_minor: string;
+    readonly is_pro_rata_or_catchup?: boolean;
+  }[];
+}
+
+export interface Batch3ExchangeRate {
+  readonly id: string;
+  readonly document_number: string;
+  readonly from_currency: string;
+  readonly to_currency: string;
+  readonly effective_date: string;
+  readonly rate: string;
+  readonly source: string;
+  readonly revision: number;
+  readonly created_by_name?: string;
+}
+
+export interface Batch3ExchangeRateProposal {
+  readonly id: string;
+  readonly document_number: string;
+  readonly from_currency: string;
+  readonly to_currency: string;
+  readonly effective_date: string;
+  readonly proposed_rate: string;
+  readonly source: string;
+  readonly status: "pending" | "approved" | "rejected";
+  readonly proposed_by_name: string;
+  readonly reviewed_by_name: string | null;
+  readonly review_note: string | null;
+}
+
+export interface Batch3FxRevaluationBatch {
+  readonly id: string;
+  readonly document_number: string;
+  readonly fiscal_period_id: string;
+  readonly revaluation_date: string;
+  readonly exchange_rate_date: string;
+  readonly status: "calculated" | "preview" | "reviewed" | "approved" | "posted";
+  readonly reversal_policy: string;
+  readonly total_gain_loss_base_minor: string;
+  readonly journal_entry_id: string | null;
+  readonly reversal_of_id: string | null;
+  readonly lines?: readonly {
+    readonly id: string;
+    readonly account_id: string;
+    readonly account_code: string;
+    readonly account_name: string;
+    readonly account_class: string;
+    readonly currency_code: string;
+    readonly foreign_balance_minor: string;
+    readonly carrying_base_minor: string;
+    readonly closing_rate: string;
+    readonly revalued_base_minor: string;
+    readonly unrealized_delta_base_minor: string;
+  }[];
+}
+
+export interface Batch3FiscalPeriodDetail {
+  readonly id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly start_date: string;
+  readonly end_date: string;
+  readonly status: "open" | "closing" | "closed" | "locked";
+  readonly close_type: string | null;
+  readonly close_version: number;
+  readonly closed_at_utc: string | null;
+  readonly version: string;
+  readonly pending_reopen_requests?: readonly {
+    readonly id: string;
+    readonly reason: string;
+    readonly status: string;
+    readonly requested_by_name: string;
+    readonly requested_at_utc: string;
+  }[] | null;
+  readonly reopen_logs?: readonly {
+    readonly id: string;
+    readonly reason: string;
+    readonly approved_by_name: string;
+    readonly reopened_at_utc: string;
+  }[] | null;
+}
+
+export interface Batch3PeriodClosePreview {
+  readonly period: {
+    readonly id: string;
+    readonly code: string;
+    readonly name: string;
+    readonly status: string;
+    readonly close_version: number;
+  };
+  readonly ready_to_close: boolean;
+  readonly checklist: {
+    readonly unbalanced_entries_count: number;
+    readonly trial_balance_balanced: boolean;
+    readonly trial_balance_net_minor: string;
+    readonly pending_depreciation_assets_count: number;
+    readonly foreign_monetary_accounts_count: number;
+    readonly fx_revaluation_complete: boolean;
+    readonly blocking_documents: readonly { readonly table: string; readonly count: number }[];
+    readonly subledger_reconciliations: readonly SubledgerReconciliationRow[];
+  };
+  readonly variances: readonly Record<string, unknown>[];
+}
+
+export interface Batch3ExtendedTrialBalanceReport {
+  readonly base_currency_code: string;
+  readonly base_currency_scale: number;
+  readonly is_balanced: boolean;
+  readonly totals: {
+    readonly opening_debit_minor: string;
+    readonly opening_credit_minor: string;
+    readonly movement_debit_minor: string;
+    readonly movement_credit_minor: string;
+    readonly closing_debit_minor: string;
+    readonly closing_credit_minor: string;
+  };
+  readonly rows: readonly {
+    readonly account_id: string;
+    readonly account_code: string;
+    readonly account_name: string;
+    readonly account_class: string;
+    readonly opening_debit_minor: string;
+    readonly opening_credit_minor: string;
+    readonly movement_debit_minor: string;
+    readonly movement_credit_minor: string;
+    readonly closing_debit_minor: string;
+    readonly closing_credit_minor: string;
+  }[];
+}
+
+export interface Batch3IncomeStatementReport {
+  readonly base_currency_code: string;
+  readonly base_currency_scale: number;
+  readonly total_revenue_minor: string;
+  readonly total_expense_minor: string;
+  readonly net_income_minor: string;
+  readonly revenues: readonly Record<string, unknown>[];
+  readonly expenses: readonly Record<string, unknown>[];
+  readonly unclassified_accounts: readonly Record<string, unknown>[];
+}
+
+export interface Batch3BalanceSheetReport {
+  readonly base_currency_code: string;
+  readonly base_currency_scale: number;
+  readonly as_of_date: string;
+  readonly is_balanced: boolean;
+  readonly total_assets_minor: string;
+  readonly total_liabilities_minor: string;
+  readonly total_equity_including_current_pl_minor: string;
+  readonly current_period_earnings_minor: string;
+  readonly assets: readonly Record<string, unknown>[];
+  readonly liabilities: readonly Record<string, unknown>[];
+  readonly equity: readonly Record<string, unknown>[];
+}
+
+export interface Batch3GeneralLedgerReport {
+  readonly base_currency_code: string;
+  readonly base_currency_scale: number;
+  readonly opening_balance_minor: string;
+  readonly closing_balance_minor: string;
+  readonly lines: readonly {
+    readonly entry_date: string;
+    readonly document_number: string;
+    readonly account_code: string;
+    readonly account_name: string;
+    readonly memo: string;
+    readonly debit_minor: string;
+    readonly credit_minor: string;
+    readonly running_balance_minor: string;
+  }[];
+}
+
+export interface Batch3CashFlowReport {
+  readonly base_currency_code: string;
+  readonly base_currency_scale: number;
+  readonly opening_cash_minor: string;
+  readonly operating_cash_minor: string;
+  readonly investing_cash_minor: string;
+  readonly financing_cash_minor: string;
+  readonly net_change_cash_minor: string;
+  readonly closing_cash_minor: string;
+  readonly closing_gl_cash_balance_minor: string;
+  readonly is_reconciled_to_gl: boolean;
+  readonly internal_transfers_excluded_count: number;
+  readonly items: readonly Record<string, unknown>[];
+}
+
+export interface Batch3CsvExportResult {
+  readonly filename: string;
+  readonly csv_content: string;
+  readonly row_count: number;
 }
 
 export class MizanWebApiClient {
@@ -1817,6 +2231,544 @@ export class MizanWebApiClient {
     return this.requestJson<P2pInventoryValuationReport>(
       "GET",
       `/api/v1/entities/${encodeURIComponent(aeId)}/valuation${q}`
+    );
+  }
+
+  // ===========================================================================
+  // Batch 3 Final V1.0 — Treasury, Bank Recon, Expenses, Fixed Assets, FX, Period Close & Reports
+  // ===========================================================================
+
+  listCashAccounts(aeId: string) {
+    return this.requestJson<Batch3CashAccount[]>("GET", `/api/v1/entities/${encodeURIComponent(aeId)}/cash-accounts`);
+  }
+
+  createCashAccount(aeId: string, payload: Record<string, unknown>, idempotencyKey?: string) {
+    return this.requestJson<Batch3CashAccount>("POST", `/api/v1/entities/${encodeURIComponent(aeId)}/cash-accounts`, {
+      accountingEntityId: aeId,
+      payload,
+      idempotencyKey,
+      wrapCommandEnvelope: true,
+    });
+  }
+
+  listBankAccounts(aeId: string) {
+    return this.requestJson<Batch3BankAccount[]>("GET", `/api/v1/entities/${encodeURIComponent(aeId)}/bank-accounts`);
+  }
+
+  createBankAccount(aeId: string, payload: Record<string, unknown>, idempotencyKey?: string) {
+    return this.requestJson<Batch3BankAccount>("POST", `/api/v1/entities/${encodeURIComponent(aeId)}/bank-accounts`, {
+      accountingEntityId: aeId,
+      payload,
+      idempotencyKey,
+      wrapCommandEnvelope: true,
+    });
+  }
+
+  listTreasuryTransfers(aeId: string) {
+    return this.requestJson<Batch3TreasuryTransfer[]>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/treasury-transfers`
+    );
+  }
+
+  createTreasuryTransfer(aeId: string, payload: Record<string, unknown>, idempotencyKey?: string) {
+    return this.requestJson<Batch3TreasuryTransfer>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/treasury-transfers`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  postTreasuryTransfer(aeId: string, transferId: string, idempotencyKey?: string) {
+    return this.requestJson<Batch3TreasuryTransfer>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/treasury-transfers/${encodeURIComponent(transferId)}/post`,
+      { accountingEntityId: aeId, payload: { confirm_post: true }, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  reverseTreasuryTransfer(
+    aeId: string,
+    transferId: string,
+    payload: { readonly reversal_date: string; readonly reason: string },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<Batch3TreasuryTransfer>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/treasury-transfers/${encodeURIComponent(transferId)}/reverse`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  listBankStatementImports(aeId: string, bankAccountId?: string) {
+    const q = bankAccountId ? `?bank_account_id=${encodeURIComponent(bankAccountId)}` : "";
+    return this.requestJson<Batch3BankStatementImport[]>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/bank-reconciliations/imports${q}`
+    );
+  }
+
+  importBankStatement(aeId: string, payload: Record<string, unknown>, idempotencyKey?: string) {
+    return this.requestJson<Batch3BankStatementImport>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/bank-reconciliations/imports`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  listBankReconciliations(aeId: string) {
+    return this.requestJson<Batch3BankReconSession[]>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/bank-reconciliations`
+    );
+  }
+
+  createBankReconciliation(aeId: string, payload: Record<string, unknown>, idempotencyKey?: string) {
+    return this.requestJson<Batch3BankReconSession>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/bank-reconciliations`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  getBankReconciliationDetail(aeId: string, sessionId: string) {
+    return this.requestJson<Batch3BankReconDetail>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/bank-reconciliations/${encodeURIComponent(sessionId)}`
+    );
+  }
+
+  matchBankStatementLine(aeId: string, sessionId: string, payload: Record<string, unknown>, idempotencyKey?: string) {
+    return this.requestJson<Record<string, unknown>>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/bank-reconciliations/${encodeURIComponent(sessionId)}/match`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  unmatchBankStatementLine(
+    aeId: string,
+    sessionId: string,
+    payload: { readonly match_id: string; readonly reason: string },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<Record<string, unknown>>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/bank-reconciliations/${encodeURIComponent(sessionId)}/unmatch`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  createBankReconAdjustment(aeId: string, sessionId: string, payload: Record<string, unknown>, idempotencyKey?: string) {
+    return this.requestJson<Record<string, unknown>>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/bank-reconciliations/${encodeURIComponent(sessionId)}/adjustments`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  transitionBankReconciliation(
+    aeId: string,
+    sessionId: string,
+    payload: { readonly action: "review" | "close" | "reopen"; readonly reason?: string },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<Batch3BankReconSession>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/bank-reconciliations/${encodeURIComponent(sessionId)}/transition`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  listExpenses(aeId: string) {
+    return this.requestJson<Batch3ExpenseClaim[]>("GET", `/api/v1/entities/${encodeURIComponent(aeId)}/expenses`);
+  }
+
+  createExpense(aeId: string, payload: Record<string, unknown>, idempotencyKey?: string) {
+    return this.requestJson<Batch3ExpenseClaim>("POST", `/api/v1/entities/${encodeURIComponent(aeId)}/expenses`, {
+      accountingEntityId: aeId,
+      payload,
+      idempotencyKey,
+      wrapCommandEnvelope: true,
+    });
+  }
+
+  getExpense(aeId: string, expenseId: string) {
+    return this.requestJson<Batch3ExpenseClaim>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/expenses/${encodeURIComponent(expenseId)}`
+    );
+  }
+
+  transitionExpense(
+    aeId: string,
+    expenseId: string,
+    payload: { readonly action: "submit" | "approve" | "reject" | "post"; readonly reason?: string; readonly confirm_post?: boolean },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<Batch3ExpenseClaim>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/expenses/${encodeURIComponent(expenseId)}/transition`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  reimburseExpense(aeId: string, expenseId: string, payload: Record<string, unknown>, idempotencyKey?: string) {
+    return this.requestJson<Record<string, unknown>>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/expenses/${encodeURIComponent(expenseId)}/reimburse`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  reverseExpense(
+    aeId: string,
+    expenseId: string,
+    payload: { readonly reversal_date: string; readonly reason: string },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<Record<string, unknown>>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/expenses/${encodeURIComponent(expenseId)}/reverse`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  listFixedAssetCategories(aeId: string) {
+    return this.requestJson<Batch3FixedAssetCategory[]>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/fixed-assets/categories`
+    );
+  }
+
+  createFixedAssetCategory(aeId: string, payload: Record<string, unknown>, idempotencyKey?: string) {
+    return this.requestJson<Batch3FixedAssetCategory>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/fixed-assets/categories`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  listFixedAssets(aeId: string) {
+    return this.requestJson<Batch3FixedAsset[]>("GET", `/api/v1/entities/${encodeURIComponent(aeId)}/fixed-assets`);
+  }
+
+  createFixedAsset(aeId: string, payload: Record<string, unknown>, idempotencyKey?: string) {
+    return this.requestJson<Batch3FixedAsset>("POST", `/api/v1/entities/${encodeURIComponent(aeId)}/fixed-assets`, {
+      accountingEntityId: aeId,
+      payload,
+      idempotencyKey,
+      wrapCommandEnvelope: true,
+    });
+  }
+
+  capitalizeFixedAsset(aeId: string, assetId: string, payload: Record<string, unknown>, idempotencyKey?: string) {
+    return this.requestJson<Batch3FixedAsset>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/fixed-assets/${encodeURIComponent(assetId)}/capitalize`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  transitionFixedAssetStatus(aeId: string, assetId: string, payload: Record<string, unknown>, idempotencyKey?: string) {
+    return this.requestJson<Batch3FixedAsset>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/fixed-assets/${encodeURIComponent(assetId)}/status`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  disposeFixedAsset(aeId: string, assetId: string, payload: Record<string, unknown>, idempotencyKey?: string) {
+    return this.requestJson<Record<string, unknown>>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/fixed-assets/${encodeURIComponent(assetId)}/dispose`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  getFixedAssetsReconciliation(aeId: string) {
+    return this.requestJson<Batch3FixedAssetsReconReport>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/reports/fixed-assets-reconciliation`
+    );
+  }
+
+  listDepreciationRuns(aeId: string) {
+    return this.requestJson<Batch3DepreciationRun[]>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/depreciation-runs`
+    );
+  }
+
+  createDepreciationRun(aeId: string, payload: Record<string, unknown>, idempotencyKey?: string) {
+    return this.requestJson<Batch3DepreciationRun>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/depreciation-runs`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  getDepreciationRun(aeId: string, runId: string) {
+    return this.requestJson<Batch3DepreciationRun>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/depreciation-runs/${encodeURIComponent(runId)}`
+    );
+  }
+
+  transitionDepreciationRun(
+    aeId: string,
+    runId: string,
+    payload: { readonly action: "review" | "approve" | "post" | "close"; readonly confirm_post?: boolean },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<Batch3DepreciationRun>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/depreciation-runs/${encodeURIComponent(runId)}/transition`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  reverseDepreciationRun(
+    aeId: string,
+    runId: string,
+    payload: { readonly reversal_date: string; readonly reason: string },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<Record<string, unknown>>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/depreciation-runs/${encodeURIComponent(runId)}/reverse`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  listExchangeRates(aeId: string) {
+    return this.requestJson<Batch3ExchangeRate[]>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/exchange-rates`
+    );
+  }
+
+  listExchangeRateProposals(aeId: string) {
+    return this.requestJson<Batch3ExchangeRateProposal[]>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/exchange-rate-proposals`
+    );
+  }
+
+  proposeExchangeRate(aeId: string, payload: Record<string, unknown>, idempotencyKey?: string) {
+    return this.requestJson<Batch3ExchangeRateProposal>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/exchange-rate-proposals`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  reviewExchangeRateProposal(
+    aeId: string,
+    proposalId: string,
+    payload: { readonly decision: "approved" | "rejected"; readonly review_note?: string },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<Record<string, unknown>>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/exchange-rate-proposals/${encodeURIComponent(proposalId)}/review`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  listFxRevaluations(aeId: string) {
+    return this.requestJson<Batch3FxRevaluationBatch[]>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/fx-revaluations`
+    );
+  }
+
+  createFxRevaluation(aeId: string, payload: Record<string, unknown>, idempotencyKey?: string) {
+    return this.requestJson<Batch3FxRevaluationBatch>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/fx-revaluations`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  getFxRevaluation(aeId: string, batchId: string) {
+    return this.requestJson<Batch3FxRevaluationBatch>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/fx-revaluations/${encodeURIComponent(batchId)}`
+    );
+  }
+
+  transitionFxRevaluation(
+    aeId: string,
+    batchId: string,
+    payload: { readonly action: "review" | "approve" | "post"; readonly confirm_post?: boolean },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<Batch3FxRevaluationBatch>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/fx-revaluations/${encodeURIComponent(batchId)}/transition`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  reverseFxRevaluation(
+    aeId: string,
+    batchId: string,
+    payload: { readonly reversal_date: string; readonly reason: string },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<Record<string, unknown>>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/fx-revaluations/${encodeURIComponent(batchId)}/reverse`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  listFiscalPeriodsDetail(aeId: string) {
+    return this.requestJson<Batch3FiscalPeriodDetail[]>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/fiscal-periods`
+    );
+  }
+
+  previewFiscalPeriodClose(aeId: string, periodId: string) {
+    return this.requestJson<Batch3PeriodClosePreview>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/fiscal-periods/${encodeURIComponent(periodId)}/close-preview`
+    );
+  }
+
+  closeFiscalPeriod(
+    aeId: string,
+    periodId: string,
+    payload: { readonly exception_override?: { readonly reason: string; readonly expires_at_utc: string } } = {},
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<Record<string, unknown>>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/fiscal-periods/${encodeURIComponent(periodId)}/close`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  annualCloseFiscalPeriod(
+    aeId: string,
+    periodId: string,
+    payload: { readonly closing_date: string; readonly description?: string },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<Record<string, unknown>>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/fiscal-periods/${encodeURIComponent(periodId)}/annual-close`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  requestReopenFiscalPeriod(aeId: string, periodId: string, reason: string, idempotencyKey?: string) {
+    return this.requestJson<Record<string, unknown>>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/fiscal-periods/${encodeURIComponent(periodId)}/reopen-requests`,
+      { accountingEntityId: aeId, payload: { reason }, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  reopenFiscalPeriod(
+    aeId: string,
+    periodId: string,
+    payload: { readonly reopen_request_id?: string; readonly reason: string },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<Record<string, unknown>>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/fiscal-periods/${encodeURIComponent(periodId)}/reopen`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  lockFiscalPeriod(aeId: string, periodId: string, idempotencyKey?: string) {
+    return this.requestJson<Record<string, unknown>>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/fiscal-periods/${encodeURIComponent(periodId)}/lock`,
+      { accountingEntityId: aeId, payload: { confirm_lock: true }, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  getExtendedTrialBalance(aeId: string, params?: { fiscalPeriodId?: string; startDate?: string; endDate?: string; asOfDate?: string }) {
+    const q = new URLSearchParams();
+    if (params?.fiscalPeriodId) q.set("fiscal_period_id", params.fiscalPeriodId);
+    if (params?.startDate) q.set("start_date", params.startDate);
+    if (params?.endDate) q.set("end_date", params.endDate);
+    if (params?.asOfDate) q.set("as_of_date", params.asOfDate);
+    const qs = q.toString() ? `?${q.toString()}` : "";
+    return this.requestJson<Batch3ExtendedTrialBalanceReport>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/reports/trial-balance/extended${qs}`
+    );
+  }
+
+  getIncomeStatement(aeId: string, params?: { fiscalPeriodId?: string; startDate?: string; endDate?: string }) {
+    const q = new URLSearchParams();
+    if (params?.fiscalPeriodId) q.set("fiscal_period_id", params.fiscalPeriodId);
+    if (params?.startDate) q.set("start_date", params.startDate);
+    if (params?.endDate) q.set("end_date", params.endDate);
+    const qs = q.toString() ? `?${q.toString()}` : "";
+    return this.requestJson<Batch3IncomeStatementReport>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/reports/income-statement${qs}`
+    );
+  }
+
+  getBalanceSheet(aeId: string, params?: { fiscalPeriodId?: string; asOfDate?: string }) {
+    const q = new URLSearchParams();
+    if (params?.fiscalPeriodId) q.set("fiscal_period_id", params.fiscalPeriodId);
+    if (params?.asOfDate) q.set("as_of_date", params.asOfDate);
+    const qs = q.toString() ? `?${q.toString()}` : "";
+    return this.requestJson<Batch3BalanceSheetReport>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/reports/balance-sheet${qs}`
+    );
+  }
+
+  getGeneralLedgerStatement(aeId: string, params?: { accountId?: string; startDate?: string; endDate?: string }) {
+    const q = new URLSearchParams();
+    if (params?.accountId) q.set("account_id", params.accountId);
+    if (params?.startDate) q.set("start_date", params.startDate);
+    if (params?.endDate) q.set("end_date", params.endDate);
+    const qs = q.toString() ? `?${q.toString()}` : "";
+    return this.requestJson<Batch3GeneralLedgerReport>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/reports/general-ledger${qs}`
+    );
+  }
+
+  getCashFlowStatement(aeId: string, params?: { fiscalPeriodId?: string; startDate?: string; endDate?: string }) {
+    const q = new URLSearchParams();
+    if (params?.fiscalPeriodId) q.set("fiscal_period_id", params.fiscalPeriodId);
+    if (params?.startDate) q.set("start_date", params.startDate);
+    if (params?.endDate) q.set("end_date", params.endDate);
+    const qs = q.toString() ? `?${q.toString()}` : "";
+    return this.requestJson<Batch3CashFlowReport>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/reports/cash-flow${qs}`
+    );
+  }
+
+  exportFinancialReportCsv(
+    aeId: string,
+    payload: {
+      readonly report_type: "trial_balance" | "income_statement" | "balance_sheet" | "general_ledger" | "cash_flow";
+      readonly locale: "ar" | "en";
+      readonly fiscal_period_id?: string;
+      readonly start_date?: string;
+      readonly end_date?: string;
+      readonly as_of_date?: string;
+      readonly account_id?: string;
+    }
+  ) {
+    return this.requestJson<Batch3CsvExportResult>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/reports/export-csv`,
+      { accountingEntityId: aeId, payload, wrapCommandEnvelope: false }
     );
   }
 }
