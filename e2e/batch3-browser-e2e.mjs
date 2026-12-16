@@ -1560,7 +1560,7 @@ async function main() {
       const inv = await tx.query(`SELECT variance_minor::text FROM public.v_reconciliation_inventory WHERE accounting_entity_id = $1`, [aeId]);
       const cash = await tx.query(`SELECT variance_minor::text FROM public.v_reconciliation_cash WHERE accounting_entity_id = $1`, [aeId]);
       const fa = await tx.query(`SELECT variance_minor::text FROM public.v_reconciliation_fixed_assets WHERE accounting_entity_id = $1`, [aeId]);
-      const audits = await tx.query(`SELECT action FROM public.audit_log WHERE accounting_entity_id = $1`, [aeId]);
+      const audits = await tx.query(`SELECT action FROM public.audit_logs WHERE accounting_entity_id = $1`, [aeId]);
       return {
         ap: ar.rows[0]?.variance_minor,
         ar: recAr.rows[0]?.variance_minor,
