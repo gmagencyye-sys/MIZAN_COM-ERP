@@ -1103,8 +1103,16 @@ export function createPgBatch3TreasuryRepo(
     async getBankReconciliation({ ctx, sessionId }) {
       return withTenantAppTransaction(runner, ctx.entity.accounting_entity_id, async (tx) => {
         const sRes = await tx.query<Record<string, unknown>>(
-          `SELECT s.*, ba.code AS bank_account_code, ba.name AS bank_account_name,
-                  ba.ledger_account_id, ba.currency_code
+          `SELECT s.id, s.document_number, s.bank_account_id, ba.code AS bank_account_code,
+                  ba.name AS bank_account_name, ba.ledger_account_id, ba.currency_code,
+                  s.fiscal_period_id, s.statement_start_date::text, s.statement_end_date::text,
+                  s.opening_statement_balance_minor::text, s.closing_statement_balance_minor::text,
+                  s.ledger_balance_minor::text, s.unmatched_statement_minor::text,
+                  s.unmatched_ledger_minor::text, s.variance_minor::text,
+                  s.status, s.version::text, s.notes,
+                  s.created_by_name, s.reviewed_by_name, s.closed_by_name,
+                  s.reopened_by_name, s.reopen_reason,
+                  s.created_at_utc, s.updated_at_utc
            FROM public.bank_reconciliation_sessions s
            JOIN public.bank_accounts ba
              ON ba.accounting_entity_id = s.accounting_entity_id AND ba.id = s.bank_account_id
@@ -1172,9 +1180,34 @@ export function createPgBatch3TreasuryRepo(
         );
 
         return {
-          ...sess,
-          statement_start_date: startDate,
-          statement_end_date: endDate,
+          session: {
+            id: String(sess["id"]),
+            document_number: String(sess["document_number"]),
+            bank_account_id: bankId,
+            bank_account_code: String(sess["bank_account_code"]),
+            bank_account_name: String(sess["bank_account_name"]),
+            ledger_account_id: ledgerAccountId,
+            currency_code: currencyCode,
+            fiscal_period_id: String(sess["fiscal_period_id"]),
+            statement_start_date: startDate,
+            statement_end_date: endDate,
+            opening_statement_balance_minor: String(sess["opening_statement_balance_minor"]),
+            closing_statement_balance_minor: String(sess["closing_statement_balance_minor"]),
+            ledger_balance_minor: String(sess["ledger_balance_minor"]),
+            unmatched_statement_minor: String(sess["unmatched_statement_minor"]),
+            unmatched_ledger_minor: String(sess["unmatched_ledger_minor"]),
+            variance_minor: String(sess["variance_minor"]),
+            status: String(sess["status"]),
+            version: String(sess["version"]),
+            notes: sess["notes"] ?? null,
+            created_by_name: sess["created_by_name"] ?? null,
+            reviewed_by_name: sess["reviewed_by_name"] ?? null,
+            closed_by_name: sess["closed_by_name"] ?? null,
+            reopened_by_name: sess["reopened_by_name"] ?? null,
+            reopen_reason: sess["reopen_reason"] ?? null,
+            created_at_utc: sess["created_at_utc"] ? normalizeIsoTs(sess["created_at_utc"]) : null,
+            updated_at_utc: sess["updated_at_utc"] ? normalizeIsoTs(sess["updated_at_utc"]) : null,
+          },
           statement_lines: stmtLines.rows,
           ledger_postings: ledgerPostings.rows,
           matches: matches.rows,

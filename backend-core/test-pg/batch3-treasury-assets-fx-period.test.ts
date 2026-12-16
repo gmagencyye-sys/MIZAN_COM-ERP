@@ -669,7 +669,25 @@ describe("Batch 3 Final V1.0 — Full PostgreSQL Integration & Accounting Integr
 
       const detailRecon = await getReq(app, w.aeA, `/bank-reconciliations/${sessionId}`, w.tokens.accountant);
       assert.equal(detailRecon.status, 200);
+      assert.equal(detailRecon.json["ok"], true);
+      assert.ok(detailRecon.json["meta"] && typeof detailRecon.json["meta"] === "object");
       const reconObj = detailRecon.json["data"] as Record<string, unknown>;
+      assert.equal("status" in reconObj, false, "Bank recon detail must not flatten session fields at top level");
+      const reconSession = reconObj["session"] as Record<string, unknown>;
+      assert.ok(reconSession && typeof reconSession === "object", "GET /bank-reconciliations/:sessionId must return data.session");
+      assert.equal(reconSession["id"], sessionId);
+      assert.equal(reconSession["status"], "open");
+      assert.equal(reconSession["bank_account_id"], bankUsdId);
+      assert.equal(typeof reconSession["bank_account_code"], "string");
+      assert.equal(reconSession["currency_code"], "USD");
+      assert.equal(reconSession["statement_start_date"], "2026-04-01");
+      assert.equal(reconSession["statement_end_date"], "2026-04-30");
+      assert.equal(reconSession["closing_statement_balance_minor"], "1115500");
+      assert.equal(reconSession["variance_minor"], "0");
+      assert.ok(Array.isArray(reconObj["statement_lines"]));
+      assert.ok(Array.isArray(reconObj["ledger_postings"]));
+      assert.ok(Array.isArray(reconObj["matches"]));
+      assert.ok(Array.isArray(reconObj["adjustments"]) && (reconObj["adjustments"] as unknown[]).length >= 1);
       const stmtLines = reconObj["statement_lines"] as Array<Record<string, unknown>>;
       const bookLines = reconObj["ledger_postings"] as Array<Record<string, unknown>>;
       const wireStmtLine = stmtLines.find((l) => l["amount_minor"] === "118000")!;
@@ -726,6 +744,16 @@ describe("Batch 3 Final V1.0 — Full PostgreSQL Integration & Accounting Integr
       assert.equal(reopenRecon.status, 200);
       await cmdReq(app, w.aeA, "POST", `/bank-reconciliations/${sessionId}/transition`, w.tokens.admin, { action: "review" });
       await cmdReq(app, w.aeA, "POST", `/bank-reconciliations/${sessionId}/transition`, w.tokens.admin, { action: "close" });
+
+      const closedDetailRecon = await getReq(app, w.aeA, `/bank-reconciliations/${sessionId}`, w.tokens.admin);
+      assert.equal(closedDetailRecon.status, 200);
+      const closedReconData = closedDetailRecon.json["data"] as Record<string, unknown>;
+      const closedSession = closedReconData["session"] as Record<string, unknown>;
+      assert.equal(closedSession["id"], sessionId);
+      assert.equal(closedSession["status"], "closed");
+      assert.equal(closedSession["variance_minor"], "0");
+      assert.ok((closedReconData["matches"] as Array<Record<string, unknown>>).filter((m) => m["is_active"] === true).length >= 2);
+      assert.ok((closedReconData["adjustments"] as unknown[]).length >= 1);
 
       // ---------------------------------------------------------------------
       // 2. OPERATING EXPENSES (Duplicate Warning + Maker-Checker + Recoverable/Non-Rec Tax + Reimburse)
@@ -1178,12 +1206,39 @@ describe("Batch 3 Final V1.0 — Full PostgreSQL Integration & Accounting Integr
            ) VALUES ($1,$2,$3,'JE-RACE-01',99,$4,'2026-04-10','Race Test','idem-race-1',repeat('a',64),'Alpha',$5,'Owner','owner',$5,'Owner')`,
           [jeId, w.aeA, w.siteA, w.period1Id, randomUUID()]
         );
+        // Attach handler synchronously before any await so Node never observes an unhandledRejection while awaiting c1
+        let tx2SettledBeforeCommit = false;
+        const tx2Outcome = tx2Promise.then(
+          (value) => {
+            tx2SettledBeforeCommit = true;
+            return { ok: true as const, value };
+          },
+          (reason: unknown) => {
+            tx2SettledBeforeCommit = true;
+            return { ok: false as const, reason };
+          }
+        );
 
         await new Promise((res) => setTimeout(res, 120));
+        assert.equal(
+          tx2SettledBeforeCommit,
+          false,
+          "Transaction 2 must remain blocked on Transaction 1 FOR UPDATE lock prior to COMMIT"
+        );
         await c1.query(`UPDATE public.fiscal_periods SET status = 'closed' WHERE id = $1`, [w.period1Id]);
+        assert.equal(
+          tx2SettledBeforeCommit,
+          false,
+          "Transaction 2 must still block until Transaction 1 COMMIT releases the FOR UPDATE lock"
+        );
         await c1.query("COMMIT");
 
-        await assert.rejects(tx2Promise, /PERIOD_CLOSED/);
+        const tx2Result = await tx2Outcome;
+        assert.equal(tx2Result.ok, false, "Transaction 2 must reject with PERIOD_CLOSED once Transaction 1 commits");
+        assert.match(
+          String((tx2Result.reason as { message?: string })?.message ?? tx2Result.reason),
+          /PERIOD_CLOSED/
+        );
         await c2.query("ROLLBACK").catch(() => undefined);
       } finally {
         c1.release();
