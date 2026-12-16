@@ -15,7 +15,7 @@ jobs:
         pg_version: [ "17", "16" ]
     services:
       postgres:
-        image: postgres:${{ matrix.pg_version }}
+        image: mirror.gcr.io/library/postgres:${{ matrix.pg_version }}
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: mizan_ci_ephemeral_password
@@ -192,7 +192,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: mirror.gcr.io/library/postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: mizan_ci_ephemeral_password
@@ -251,7 +251,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: mirror.gcr.io/library/postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: mizan_ci_ephemeral_password
@@ -310,7 +310,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: mirror.gcr.io/library/postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: mizan_ci_ephemeral_password
