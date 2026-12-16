@@ -249,7 +249,7 @@ export const PeriodCloseView: React.FC<PeriodCloseViewProps> = ({
               ) : (
                 <AlertTriangle className="w-4 h-4 text-amber-600" />
               )}
-              <span>
+              <span data-testid="checklist-ready-status">
                 Close Checklist: {preview.period.code} —{" "}
                 {preview.ready_to_close ? "READY TO CLOSE" : "BLOCKED BY VARIANCES"}
               </span>

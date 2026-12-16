@@ -246,7 +246,10 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
         <section data-testid="report-tb-section" className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-3">
           <div className="flex items-center justify-between text-xs">
             <span className="font-semibold">Extended Trial Balance ({tb.base_currency_code})</span>
-            <span className={`font-semibold ${tb.is_balanced ? "text-emerald-600" : "text-rose-600"}`}>
+            <span
+              data-testid="report-tb-balance-status"
+              className={`font-semibold ${tb.is_balanced ? "text-emerald-600" : "text-rose-600"}`}
+            >
               {tb.is_balanced ? "BALANCED" : "UNBALANCED"}
             </span>
           </div>
@@ -324,7 +327,7 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
             <span className="font-semibold">Balance Sheet as of {bs.as_of_date}</span>
             <span className="inline-flex items-center gap-1 font-semibold text-emerald-600">
               <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>{bs.is_balanced ? "Assets = Liabilities + Equity + Current P&L" : "UNBALANCED"}</span>
+              <span data-testid="report-bs-balance-status">{bs.is_balanced ? "Assets = Liabilities + Equity + Current P&L" : "UNBALANCED"}</span>
             </span>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -393,7 +396,10 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
             <span className="font-semibold">
               Cash Flow Statement (Internal transfers excluded: {cf.internal_transfers_excluded_count})
             </span>
-            <span className={`font-semibold ${cf.is_reconciled_to_gl ? "text-emerald-600" : "text-rose-600"}`}>
+            <span
+              data-testid="report-cf-reconciled-status"
+              className={`font-semibold ${cf.is_reconciled_to_gl ? "text-emerald-600" : "text-rose-600"}`}
+            >
               {cf.is_reconciled_to_gl ? "RECONCILED TO GL CASH" : "VARIANCE DETECTED"}
             </span>
           </div>

@@ -441,7 +441,7 @@ test("5. FixedAssetsView renders depreciation workflow actions from workflow_sta
     fail_closed_reason: null,
   };
 
-  const html = renderToStaticMarkup(
+  const htmlEn = renderToStaticMarkup(
     React.createElement(FixedAssetsView, {
       locale: "en",
       isOnline: true,
@@ -457,11 +457,38 @@ test("5. FixedAssetsView renders depreciation workflow actions from workflow_sta
       onRefreshAll: async () => {},
     })
   );
-  assert.ok(html.includes("fa-reconciliation-card"));
+  assert.ok(htmlEn.includes("fa-reconciliation-card"));
+  assert.ok(htmlEn.includes('data-testid="fa-reconciliation-variance">0</span>'));
+
+  const htmlAr = renderToStaticMarkup(
+    React.createElement(FixedAssetsView, {
+      locale: "ar",
+      isOnline: true,
+      tenantContext: ownerContext,
+      entityContext: null,
+      apiClient: client,
+      categories: [],
+      assets: [],
+      depreciationRuns: runs,
+      reconReport,
+      cashAccounts: [],
+      bankAccounts: [],
+      onRefreshAll: async () => {},
+    })
+  );
+  assert.ok(htmlAr.includes('data-testid="fa-reconciliation-variance">0</span>'));
+
   const faSource = fs.readFileSync(path.join(BATCH3_COMPONENTS_DIR, "FixedAssetsView.tsx"), "utf8");
   assert.ok(faSource.includes("const drStatus = dr.workflow_status ?? dr.status"));
   assert.equal(/dr\.status\s*===/.test(faSource), false, "FixedAssetsView must check drStatus rather than dr.status");
+
+  const periodCloseSource = fs.readFileSync(path.join(BATCH3_COMPONENTS_DIR, "PeriodCloseView.tsx"), "utf8");
+  assert.ok(periodCloseSource.includes('data-testid="checklist-ready-status"'));
+
   const reportsSource = fs.readFileSync(path.join(BATCH3_COMPONENTS_DIR, "FinancialReportsView.tsx"), "utf8");
+  assert.ok(reportsSource.includes('data-testid="report-tb-balance-status"'));
+  assert.ok(reportsSource.includes('data-testid="report-bs-balance-status"'));
+  assert.ok(reportsSource.includes('data-testid="report-cf-reconciled-status"'));
   assert.ok(reportsSource.includes("period_debit_base_minor"));
   assert.ok(reportsSource.includes("current_period_unclosed_earnings_minor"));
   assert.ok(reportsSource.includes("je_document_number"));

@@ -562,11 +562,12 @@ async function main() {
     const emitSafeDiag = async (targetPage, stage, err) => {
       let domState = null;
       try {
-        domState = await targetPage.evaluate(() => ({
-          hasAuthEmailInput: Boolean(document.querySelector('[data-testid="auth-email-input"]')),
-          hasAuthSignedIn: Boolean(document.querySelector('[data-testid="auth-signed-in"]')),
-          feedbackText: document.querySelector('[data-testid="batch3-feedback"]')?.textContent ?? null,
-        }));
+        const rawFeedback = await targetPage.evaluate(() => document.querySelector('[data-testid="batch3-feedback"]')?.textContent ?? null);
+        domState = {
+          hasAuthEmailInput: Boolean(await targetPage.evaluate(() => document.querySelector('[data-testid="auth-email-input"]'))),
+          hasAuthSignedIn: Boolean(await targetPage.evaluate(() => document.querySelector('[data-testid="auth-signed-in"]'))),
+          feedbackText: rawFeedback ? sanitizeDiagnosticText(rawFeedback) : null,
+        };
       } catch {
         domState = null;
       }
@@ -1256,8 +1257,8 @@ async function main() {
       checkerPage.click(`[data-testid="post-depr-${aprilDeprDoc}"]`)
     );
 
-    const faReconText = await checkerPage.textContent('[data-testid="fa-reconciliation-card"]');
-    assert.ok(faReconText?.includes("Variance0") || /Variance\s*0/.test(faReconText ?? ""), `Expected FA recon variance 0, got: ${faReconText}`);
+    const faReconVarText = (await checkerPage.textContent('[data-testid="fa-reconciliation-variance"]'))?.trim() ?? "";
+    assert.equal(faReconVarText, "0", `Expected FA reconciliation variance to be "0", got: ${faReconVarText}`);
 
     // Duplicate period depreciation MUST return 409!
     await syncPageToTab(makerPage, "nav-assets");
@@ -1490,7 +1491,8 @@ async function main() {
       checkerPage.click('[data-testid="run-report-btn"]'),
     ]);
     await checkerPage.waitForSelector('[data-testid="report-tb-section"]');
-    assert.ok((await checkerPage.textContent('[data-testid="report-tb-section"]'))?.includes("BALANCED"));
+    const tbStatus = (await checkerPage.textContent('[data-testid="report-tb-balance-status"]'))?.trim() ?? (await checkerPage.textContent('[data-testid="report-tb-section"]')) ?? "";
+    assert.ok(tbStatus.includes("BALANCED") && !tbStatus.includes("UNBALANCED"), `Expected TB BALANCED, got: ${tbStatus}`);
 
     await checkerPage.click('[data-testid="report-tab-income_statement"]');
     await Promise.all([
@@ -1506,7 +1508,8 @@ async function main() {
       checkerPage.click('[data-testid="run-report-btn"]'),
     ]);
     await checkerPage.waitForSelector('[data-testid="report-bs-section"]');
-    assert.ok((await checkerPage.textContent('[data-testid="report-bs-section"]'))?.includes("Assets = Liabilities + Equity + Current P&L"));
+    const bsStatus = (await checkerPage.textContent('[data-testid="report-bs-balance-status"]'))?.trim() ?? (await checkerPage.textContent('[data-testid="report-bs-section"]')) ?? "";
+    assert.ok(bsStatus.includes("Assets = Liabilities + Equity + Current P&L") || (bsStatus.includes("BALANCED") && !bsStatus.includes("UNBALANCED")), `Expected BS balanced, got: ${bsStatus}`);
 
     await checkerPage.click('[data-testid="report-tab-general_ledger"]');
     await checkerPage.selectOption('[data-testid="report-gl-account-select"]', bankSarGlId);
@@ -1522,8 +1525,8 @@ async function main() {
       checkerPage.click('[data-testid="run-report-btn"]'),
     ]);
     await checkerPage.waitForSelector('[data-testid="report-cf-section"]');
-    const cfText = await checkerPage.textContent('[data-testid="report-cf-section"]');
-    assert.ok(cfText?.includes("RECONCILED TO GL CASH"), `Expected cash flow reconciled, got: ${cfText}`);
+    const cfText = (await checkerPage.textContent('[data-testid="report-cf-reconciled-status"]'))?.trim() ?? (await checkerPage.textContent('[data-testid="report-cf-section"]')) ?? "";
+    assert.ok(cfText.includes("RECONCILED TO GL CASH"), `Expected cash flow reconciled, got: ${cfText}`);
 
     // Audited Safe CSV Export with UTF-8 BOM
     const [csvRes] = await Promise.all([

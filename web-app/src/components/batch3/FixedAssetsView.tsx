@@ -169,7 +169,7 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
           <div>
             <div className="text-slate-500">{locale === "ar" ? "الفرق والمطابقة" : "Variance"}</div>
             <div className="font-mono-tabular font-bold flex items-center gap-1">
-              <span>{reconReport.variance_minor}</span>
+              <span data-testid="fa-reconciliation-variance">{reconReport.variance_minor}</span>
               {reconReport.reconciled && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
             </div>
           </div>
