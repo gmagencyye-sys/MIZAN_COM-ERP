@@ -632,16 +632,18 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {depreciationRuns.map((dr) => (
+                  {depreciationRuns.map((dr) => {
+                    const drStatus = dr.workflow_status ?? dr.status;
+                    return (
                     <tr key={dr.id}>
                       <td className="py-2 px-3 font-mono-tabular font-semibold">{dr.document_number}</td>
                       <td className="py-2 px-3 font-mono-tabular">{dr.run_date}</td>
-                      <td className="py-2 px-3 uppercase font-semibold">{dr.status}</td>
+                      <td className="py-2 px-3 uppercase font-semibold">{drStatus}</td>
                       <td className="py-2 px-3 text-end font-mono-tabular">
                         {formatMoneySafe(dr.total_depreciation_minor, baseScale, baseCurrency)}
                       </td>
                       <td className="py-2 px-3 text-end space-x-1.5">
-                        {dr.status === "calculated" && hasPerm(tenantContext, "depreciation.post") && (
+                        {drStatus === "calculated" && hasPerm(tenantContext, "depreciation.post") && (
                           <button
                             type="button"
                             data-testid={`review-depr-${dr.document_number}`}
@@ -657,7 +659,7 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                             Review
                           </button>
                         )}
-                        {dr.status === "reviewed" && hasPerm(tenantContext, "approval.approve") && (
+                        {drStatus === "reviewed" && hasPerm(tenantContext, "approval.approve") && (
                           <button
                             type="button"
                             data-testid={`approve-depr-${dr.document_number}`}
@@ -673,7 +675,7 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                             Approve
                           </button>
                         )}
-                        {dr.status === "approved" && hasPerm(tenantContext, "depreciation.post") && (
+                        {drStatus === "approved" && hasPerm(tenantContext, "depreciation.post") && (
                           <button
                             type="button"
                             data-testid={`post-depr-${dr.document_number}`}
@@ -689,7 +691,7 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                             Post
                           </button>
                         )}
-                        {dr.status === "posted" && !dr.reversal_of_id && hasPerm(tenantContext, "depreciation.reverse") && (
+                        {drStatus === "posted" && !dr.reversal_of_id && hasPerm(tenantContext, "depreciation.reverse") && (
                           <button
                             type="button"
                             disabled={!isOnline || busy}
@@ -711,7 +713,8 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                         )}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

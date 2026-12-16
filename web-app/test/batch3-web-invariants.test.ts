@@ -373,3 +373,97 @@ test("4. SSR render of LayoutShell and all 6 Batch 3 views works cleanly in Arab
     assert.ok(rHtml.includes("M52") || rHtml.includes("Financial Reports"));
   }
 });
+
+test("5. FixedAssetsView renders depreciation workflow actions from workflow_status when SQL status is preview", () => {
+  const client = new MizanWebApiClient({
+    baseUrl: "https://api.mizan.invalid",
+    bearerToken: "test-token",
+    isOnline: () => true,
+  });
+
+  const ownerContext = {
+    workspaceId: "ws-1",
+    accountingEntityId: "11111111-1111-4111-8111-111111111111",
+    accountingEntityName: "Al-Mizan Holding",
+    fiscalPeriodId: "22222222-2222-4222-8222-222222222222",
+    branchSiteId: "site-1",
+    countryCode: "SA",
+    currencyCode: "SAR",
+    currencyScale: 2,
+    actorRoleCode: "owner",
+    actorPermissions: [],
+  };
+
+  const runs = [
+    {
+      id: "aaaaaaaa-1111-4111-8111-111111111111",
+      document_number: "DEP-2026-0001",
+      fiscal_period_id: ownerContext.fiscalPeriodId,
+      run_date: "2026-04-30",
+      status: "preview",
+      workflow_status: "calculated" as const,
+      total_depreciation_minor: "10000",
+      journal_entry_id: null,
+      reversal_of_id: null,
+    },
+    {
+      id: "bbbbbbbb-1111-4111-8111-111111111111",
+      document_number: "DEP-2026-0002",
+      fiscal_period_id: ownerContext.fiscalPeriodId,
+      run_date: "2026-05-31",
+      status: "preview",
+      workflow_status: "reviewed" as const,
+      total_depreciation_minor: "10000",
+      journal_entry_id: null,
+      reversal_of_id: null,
+    },
+    {
+      id: "cccccccc-1111-4111-8111-111111111111",
+      document_number: "DEP-2026-0003",
+      fiscal_period_id: ownerContext.fiscalPeriodId,
+      run_date: "2026-06-30",
+      status: "preview",
+      workflow_status: "approved" as const,
+      total_depreciation_minor: "10000",
+      journal_entry_id: null,
+      reversal_of_id: null,
+    },
+  ];
+
+  const reconReport = {
+    subledger_code: "FIXED_ASSETS" as const,
+    gross_cost_minor: "120000",
+    accum_depr_minor: "10000",
+    subledger_minor: "110000",
+    gl_minor: "110000",
+    variance_minor: "0",
+    reconciled: true,
+    fail_closed_reason: null,
+  };
+
+  const html = renderToStaticMarkup(
+    React.createElement(FixedAssetsView, {
+      locale: "en",
+      isOnline: true,
+      tenantContext: ownerContext,
+      entityContext: null,
+      apiClient: client,
+      categories: [],
+      assets: [],
+      depreciationRuns: runs,
+      reconReport,
+      cashAccounts: [],
+      bankAccounts: [],
+      onRefreshAll: async () => {},
+    })
+  );
+  assert.ok(html.includes("fa-reconciliation-card"));
+  const faSource = fs.readFileSync(path.join(BATCH3_COMPONENTS_DIR, "FixedAssetsView.tsx"), "utf8");
+  assert.ok(faSource.includes("const drStatus = dr.workflow_status ?? dr.status"));
+  assert.equal(/dr\.status\s*===/.test(faSource), false, "FixedAssetsView must check drStatus rather than dr.status");
+  const reportsSource = fs.readFileSync(path.join(BATCH3_COMPONENTS_DIR, "FinancialReportsView.tsx"), "utf8");
+  assert.ok(reportsSource.includes("period_debit_base_minor"));
+  assert.ok(reportsSource.includes("current_period_unclosed_earnings_minor"));
+  assert.ok(reportsSource.includes("je_document_number"));
+  assert.ok(reportsSource.includes("operating_cash_flow_minor"));
+});

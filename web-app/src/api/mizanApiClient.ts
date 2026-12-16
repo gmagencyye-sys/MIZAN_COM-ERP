@@ -884,7 +884,8 @@ export interface Batch3DepreciationRun {
   readonly document_number: string;
   readonly fiscal_period_id: string;
   readonly run_date: string;
-  readonly status: "calculated" | "reviewed" | "approved" | "posted" | "closed";
+  readonly status: string;
+  readonly workflow_status?: "calculated" | "reviewed" | "approved" | "posted" | "closed";
   readonly line_count?: number;
   readonly total_depreciation_minor: string;
   readonly journal_entry_id: string | null;
@@ -1001,9 +1002,9 @@ export interface Batch3PeriodClosePreview {
 
 export interface Batch3ExtendedTrialBalanceReport {
   readonly base_currency_code: string;
-  readonly base_currency_scale: number;
+  readonly base_currency_scale?: number;
   readonly is_balanced: boolean;
-  readonly totals: {
+  readonly totals?: {
     readonly opening_debit_minor: string;
     readonly opening_credit_minor: string;
     readonly movement_debit_minor: string;
@@ -1016,35 +1017,43 @@ export interface Batch3ExtendedTrialBalanceReport {
     readonly account_code: string;
     readonly account_name: string;
     readonly account_class: string;
-    readonly opening_debit_minor: string;
-    readonly opening_credit_minor: string;
-    readonly movement_debit_minor: string;
-    readonly movement_credit_minor: string;
-    readonly closing_debit_minor: string;
-    readonly closing_credit_minor: string;
+    readonly opening_base_minor?: string;
+    readonly period_debit_base_minor?: string;
+    readonly period_credit_base_minor?: string;
+    readonly closing_base_minor?: string;
+    readonly opening_debit_minor?: string;
+    readonly opening_credit_minor?: string;
+    readonly movement_debit_minor?: string;
+    readonly movement_credit_minor?: string;
+    readonly closing_debit_minor?: string;
+    readonly closing_credit_minor?: string;
   }[];
 }
 
 export interface Batch3IncomeStatementReport {
   readonly base_currency_code: string;
-  readonly base_currency_scale: number;
+  readonly base_currency_scale?: number;
   readonly total_revenue_minor: string;
   readonly total_expense_minor: string;
   readonly net_income_minor: string;
-  readonly revenues: readonly Record<string, unknown>[];
-  readonly expenses: readonly Record<string, unknown>[];
+  readonly revenues?: readonly Record<string, unknown>[];
+  readonly expenses?: readonly Record<string, unknown>[];
+  readonly revenue_accounts?: readonly Record<string, unknown>[];
+  readonly expense_accounts?: readonly Record<string, unknown>[];
   readonly unclassified_accounts: readonly Record<string, unknown>[];
 }
 
 export interface Batch3BalanceSheetReport {
   readonly base_currency_code: string;
-  readonly base_currency_scale: number;
+  readonly base_currency_scale?: number;
   readonly as_of_date: string;
   readonly is_balanced: boolean;
   readonly total_assets_minor: string;
   readonly total_liabilities_minor: string;
-  readonly total_equity_including_current_pl_minor: string;
-  readonly current_period_earnings_minor: string;
+  readonly total_equity_including_current_pl_minor?: string;
+  readonly current_period_earnings_minor?: string;
+  readonly current_period_unclosed_earnings_minor?: string;
+  readonly total_equity_minor?: string;
   readonly assets: readonly Record<string, unknown>[];
   readonly liabilities: readonly Record<string, unknown>[];
   readonly equity: readonly Record<string, unknown>[];
@@ -1052,34 +1061,45 @@ export interface Batch3BalanceSheetReport {
 
 export interface Batch3GeneralLedgerReport {
   readonly base_currency_code: string;
-  readonly base_currency_scale: number;
-  readonly opening_balance_minor: string;
-  readonly closing_balance_minor: string;
+  readonly base_currency_scale?: number;
+  readonly opening_balance_minor?: string;
+  readonly closing_balance_minor?: string;
+  readonly opening_balance_base_minor?: string;
+  readonly closing_balance_base_minor?: string;
   readonly lines: readonly {
     readonly entry_date: string;
-    readonly document_number: string;
+    readonly document_number?: string;
+    readonly je_document_number?: string;
     readonly account_code: string;
     readonly account_name: string;
     readonly memo: string;
-    readonly debit_minor: string;
-    readonly credit_minor: string;
-    readonly running_balance_minor: string;
+    readonly debit_minor?: string;
+    readonly credit_minor?: string;
+    readonly running_balance_minor?: string;
+    readonly debit_base_minor?: string;
+    readonly credit_base_minor?: string;
+    readonly running_balance_base_minor?: string;
   }[];
 }
 
 export interface Batch3CashFlowReport {
   readonly base_currency_code: string;
-  readonly base_currency_scale: number;
+  readonly base_currency_scale?: number;
   readonly opening_cash_minor: string;
-  readonly operating_cash_minor: string;
-  readonly investing_cash_minor: string;
-  readonly financing_cash_minor: string;
-  readonly net_change_cash_minor: string;
+  readonly operating_cash_minor?: string;
+  readonly investing_cash_minor?: string;
+  readonly financing_cash_minor?: string;
+  readonly operating_cash_flow_minor?: string;
+  readonly investing_cash_flow_minor?: string;
+  readonly financing_cash_flow_minor?: string;
+  readonly net_change_cash_minor?: string;
+  readonly net_change_in_cash_minor?: string;
   readonly closing_cash_minor: string;
   readonly closing_gl_cash_balance_minor: string;
   readonly is_reconciled_to_gl: boolean;
   readonly internal_transfers_excluded_count: number;
-  readonly items: readonly Record<string, unknown>[];
+  readonly items?: readonly Record<string, unknown>[];
+  readonly lines?: readonly Record<string, unknown>[];
 }
 
 export interface Batch3CsvExportResult {

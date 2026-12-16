@@ -520,20 +520,34 @@ async function main() {
     const unexpectedServerErrors = [];
 
     const attachDiagnostics = (targetPage) => {
-      targetPage.on("pageerror", (err) => pageErrors.push(sanitizeDiagnosticText(err.message)));
+      targetPage.on("pageerror", (err) => {
+        const msg = sanitizeDiagnosticText(err.message);
+        pageErrors.push(msg);
+        console.error("SAFE_BATCH3_PAGEERROR:", JSON.stringify({ error: msg }));
+      });
       targetPage.on("console", (msg) => {
-        if (msg.type() === "error") consoleErrors.push(sanitizeDiagnosticText(msg.text()));
+        if (msg.type() === "error") {
+          const text = sanitizeDiagnosticText(msg.text());
+          consoleErrors.push(text);
+          if (!/40[39]\b/.test(text)) {
+            console.error("SAFE_BATCH3_CONSOLE_ERROR:", JSON.stringify({ text }));
+          }
+        }
       });
       targetPage.on("requestfailed", (req) => {
-        failedRequests.push({
+        const entry = {
           method: req.method(),
           url: sanitizeDiagnosticUrl(req.url()),
           error: sanitizeDiagnosticText(req.failure()?.errorText ?? "REQUEST_FAILED"),
-        });
+        };
+        failedRequests.push(entry);
+        console.error("SAFE_BATCH3_REQUEST_FAILED:", JSON.stringify(entry));
       });
       targetPage.on("response", (res) => {
         if (res.status() >= 500) {
-          unexpectedServerErrors.push(`${res.status()} ${sanitizeDiagnosticUrl(res.url())}`);
+          const msg = `${res.status()} ${sanitizeDiagnosticUrl(res.url())}`;
+          unexpectedServerErrors.push(msg);
+          console.error("SAFE_BATCH3_HTTP_5XX:", JSON.stringify({ response: msg }));
         }
       });
     };
@@ -624,34 +638,39 @@ async function main() {
         );
       }
 
-      const [res] = await Promise.all([...waiters, actionFn()]);
-      if (res.status() !== expectedStatus) {
-        let rawBody = "";
-        let parsedBody = null;
-        try {
-          rawBody = await res.text();
-          parsedBody = JSON.parse(rawBody);
-        } catch {
-          parsedBody = null;
+      try {
+        const [res] = await Promise.all([...waiters, actionFn()]);
+        if (res.status() !== expectedStatus) {
+          let rawBody = "";
+          let parsedBody = null;
+          try {
+            rawBody = await res.text();
+            parsedBody = JSON.parse(rawBody);
+          } catch {
+            parsedBody = null;
+          }
+          const errObj = parsedBody && typeof parsedBody === "object" ? parsedBody.error : null;
+          console.error(
+            "SAFE_BATCH3_API_MISMATCH:",
+            JSON.stringify({
+              method: res.request().method(),
+              url: sanitizeDiagnosticUrl(res.url()),
+              expected_status: expectedStatus,
+              actual_status: res.status(),
+              error_code: errObj?.code ?? null,
+              error_message: sanitizeDiagnosticText(errObj?.message ?? rawBody),
+              conflict_reason: errObj?.conflict_reason ?? errObj?.details?.conflict_reason ?? null,
+              field_errors: errObj?.field_errors ?? errObj?.details?.field_errors ?? null,
+            })
+          );
+          assert.equal(res.status(), expectedStatus, `Expected HTTP ${expectedStatus} on ${urlFragment}, got ${res.status()}`);
         }
-        const errObj = parsedBody && typeof parsedBody === "object" ? parsedBody.error : null;
-        console.error(
-          "SAFE_BATCH3_API_MISMATCH:",
-          JSON.stringify({
-            method: res.request().method(),
-            url: sanitizeDiagnosticUrl(res.url()),
-            expected_status: expectedStatus,
-            actual_status: res.status(),
-            error_code: errObj?.code ?? null,
-            error_message: sanitizeDiagnosticText(errObj?.message ?? rawBody),
-            conflict_reason: errObj?.conflict_reason ?? errObj?.details?.conflict_reason ?? null,
-            field_errors: errObj?.field_errors ?? errObj?.details?.field_errors ?? null,
-          })
-        );
-        assert.equal(res.status(), expectedStatus, `Expected HTTP ${expectedStatus} on ${urlFragment}, got ${res.status()}`);
+        await targetPage.waitForSelector('[data-testid="batch3-feedback"]');
+        return res;
+      } catch (err) {
+        await emitSafeDiag(targetPage, `mutation:${urlFragment}`, err);
+        throw err;
       }
-      await targetPage.waitForSelector('[data-testid="batch3-feedback"]');
-      return res;
     };
 
     const signInAndSync = async (targetPage, email) => {

@@ -265,18 +265,28 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {tb.rows.map((r) => (
-                  <tr key={r.account_id}>
-                    <td className="py-1.5 px-2 font-mono-tabular">{r.account_code}</td>
-                    <td className="py-1.5 px-2">{r.account_name}</td>
-                    <td className="py-1.5 px-2 text-end font-mono-tabular">{r.opening_debit_minor}</td>
-                    <td className="py-1.5 px-2 text-end font-mono-tabular">{r.opening_credit_minor}</td>
-                    <td className="py-1.5 px-2 text-end font-mono-tabular">{r.movement_debit_minor}</td>
-                    <td className="py-1.5 px-2 text-end font-mono-tabular">{r.movement_credit_minor}</td>
-                    <td className="py-1.5 px-2 text-end font-mono-tabular font-semibold">{r.closing_debit_minor}</td>
-                    <td className="py-1.5 px-2 text-end font-mono-tabular font-semibold">{r.closing_credit_minor}</td>
-                  </tr>
-                ))}
+                {tb.rows.map((r) => {
+                  const openSigned = BigInt(r.opening_base_minor ?? "0");
+                  const closeSigned = BigInt(r.closing_base_minor ?? "0");
+                  const openDr = r.opening_debit_minor ?? (openSigned > 0n ? openSigned.toString() : "0");
+                  const openCr = r.opening_credit_minor ?? (openSigned < 0n ? (-openSigned).toString() : "0");
+                  const movDr = r.movement_debit_minor ?? r.period_debit_base_minor ?? "0";
+                  const movCr = r.movement_credit_minor ?? r.period_credit_base_minor ?? "0";
+                  const closeDr = r.closing_debit_minor ?? (closeSigned > 0n ? closeSigned.toString() : "0");
+                  const closeCr = r.closing_credit_minor ?? (closeSigned < 0n ? (-closeSigned).toString() : "0");
+                  return (
+                    <tr key={r.account_id}>
+                      <td className="py-1.5 px-2 font-mono-tabular">{r.account_code}</td>
+                      <td className="py-1.5 px-2">{r.account_name}</td>
+                      <td className="py-1.5 px-2 text-end font-mono-tabular">{openDr}</td>
+                      <td className="py-1.5 px-2 text-end font-mono-tabular">{openCr}</td>
+                      <td className="py-1.5 px-2 text-end font-mono-tabular">{movDr}</td>
+                      <td className="py-1.5 px-2 text-end font-mono-tabular">{movCr}</td>
+                      <td className="py-1.5 px-2 text-end font-mono-tabular font-semibold">{closeDr}</td>
+                      <td className="py-1.5 px-2 text-end font-mono-tabular font-semibold">{closeCr}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -328,11 +338,15 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
             </div>
             <div className="p-3 rounded bg-slate-50 dark:bg-slate-950">
               <div className="text-slate-500">Current P&amp;L</div>
-              <div className="font-mono-tabular font-bold">{formatMoneySafe(bs.current_period_earnings_minor, baseScale, baseCurrency)}</div>
+              <div className="font-mono-tabular font-bold">
+                {formatMoneySafe(bs.current_period_earnings_minor ?? bs.current_period_unclosed_earnings_minor ?? "0", baseScale, baseCurrency)}
+              </div>
             </div>
             <div className="p-3 rounded bg-slate-50 dark:bg-slate-950">
               <div className="text-slate-500">Equity + P&amp;L</div>
-              <div className="font-mono-tabular font-bold">{formatMoneySafe(bs.total_equity_including_current_pl_minor, baseScale, baseCurrency)}</div>
+              <div className="font-mono-tabular font-bold">
+                {formatMoneySafe(bs.total_equity_including_current_pl_minor ?? bs.total_equity_minor ?? "0", baseScale, baseCurrency)}
+              </div>
             </div>
           </div>
         </section>
@@ -341,8 +355,8 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
       {reportTab === "general_ledger" && gl && (
         <section data-testid="report-gl-section" className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-3 text-xs">
           <div className="flex justify-between font-mono-tabular">
-            <span>Opening: {formatMoneySafe(gl.opening_balance_minor, baseScale, baseCurrency)}</span>
-            <span>Closing: {formatMoneySafe(gl.closing_balance_minor, baseScale, baseCurrency)}</span>
+            <span>Opening: {formatMoneySafe(gl.opening_balance_minor ?? gl.opening_balance_base_minor ?? "0", baseScale, baseCurrency)}</span>
+            <span>Closing: {formatMoneySafe(gl.closing_balance_minor ?? gl.closing_balance_base_minor ?? "0", baseScale, baseCurrency)}</span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs border-collapse">
@@ -360,11 +374,11 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
                 {gl.lines.map((l, idx) => (
                   <tr key={idx}>
                     <td className="py-1.5 px-2 font-mono-tabular">{l.entry_date}</td>
-                    <td className="py-1.5 px-2 font-mono-tabular">{l.document_number}</td>
+                    <td className="py-1.5 px-2 font-mono-tabular">{l.document_number ?? l.je_document_number ?? "—"}</td>
                     <td className="py-1.5 px-2">{l.memo}</td>
-                    <td className="py-1.5 px-2 text-end font-mono-tabular">{l.debit_minor}</td>
-                    <td className="py-1.5 px-2 text-end font-mono-tabular">{l.credit_minor}</td>
-                    <td className="py-1.5 px-2 text-end font-mono-tabular font-semibold">{l.running_balance_minor}</td>
+                    <td className="py-1.5 px-2 text-end font-mono-tabular">{l.debit_minor ?? l.debit_base_minor ?? "0"}</td>
+                    <td className="py-1.5 px-2 text-end font-mono-tabular">{l.credit_minor ?? l.credit_base_minor ?? "0"}</td>
+                    <td className="py-1.5 px-2 text-end font-mono-tabular font-semibold">{l.running_balance_minor ?? l.running_balance_base_minor ?? "0"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -390,15 +404,21 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
             </div>
             <div className="p-2.5 rounded bg-slate-50 dark:bg-slate-950">
               <div className="text-slate-500">Operating</div>
-              <div className="font-mono-tabular font-bold">{formatMoneySafe(cf.operating_cash_minor, baseScale, baseCurrency)}</div>
+              <div className="font-mono-tabular font-bold">
+                {formatMoneySafe(cf.operating_cash_minor ?? cf.operating_cash_flow_minor ?? "0", baseScale, baseCurrency)}
+              </div>
             </div>
             <div className="p-2.5 rounded bg-slate-50 dark:bg-slate-950">
               <div className="text-slate-500">Investing</div>
-              <div className="font-mono-tabular font-bold">{formatMoneySafe(cf.investing_cash_minor, baseScale, baseCurrency)}</div>
+              <div className="font-mono-tabular font-bold">
+                {formatMoneySafe(cf.investing_cash_minor ?? cf.investing_cash_flow_minor ?? "0", baseScale, baseCurrency)}
+              </div>
             </div>
             <div className="p-2.5 rounded bg-slate-50 dark:bg-slate-950">
               <div className="text-slate-500">Financing</div>
-              <div className="font-mono-tabular font-bold">{formatMoneySafe(cf.financing_cash_minor, baseScale, baseCurrency)}</div>
+              <div className="font-mono-tabular font-bold">
+                {formatMoneySafe(cf.financing_cash_minor ?? cf.financing_cash_flow_minor ?? "0", baseScale, baseCurrency)}
+              </div>
             </div>
             <div className="p-2.5 rounded bg-slate-50 dark:bg-slate-950">
               <div className="text-slate-500">Closing Cash</div>
