@@ -85,14 +85,16 @@ function decodeBase64UrlJson<T>(segment: string, label: string): T {
 }
 
 /**
- * Hardened Google X.509 Public Key Resolver (SEC-03)
+ * Hardened Google X.509 Public Key Resolver (SEC-03 / Wave 1A-1.1)
  * Protects against unknown-KID resource exhaustion attacks:
- *  - Positive caching derived from HTTP Cache-Control max-age (minimum 60s).
+ *  - Positive caching derived strictly from HTTP Cache-Control max-age header (or safe 300s default when absent).
  *  - Negative cache for unknown KIDs (default 60s TTL, bounded at 1000 entries FIFO).
- *  - Rate-limited unknown-KID refetch window (max 2 refetches per 60s window).
+ *  - Cache expiration evaluated BEFORE Negative Cache to allow expired cache refreshes directly on rotated KIDs.
+ *  - Rate-limited unknown-KID refetch window (max 2 refetches per 60s window) while positive cache is fresh.
  *  - In-flight request deduplication across concurrent callers.
  *  - 5000ms fetch timeout with AbortSignal.
- *  - Exponential backoff on failure (5s -> 10s -> 20s up to max 60s), serving stale cache when available.
+ *  - Exponential backoff on failure (5s -> 10s -> 20s up to max 60s).
+ *  - Strictly forbids returning expired certificates on refresh failure or during backoff (fails closed with 503).
  *  - Safe key rotation: purges negative cache on new key introduction.
  */
 export class GoogleCertsPublicKeyResolver implements PublicKeyResolver {
@@ -144,31 +146,29 @@ export class GoogleCertsPublicKeyResolver implements PublicKeyResolver {
     if (!trimmedKid) return null;
 
     const now = this.nowMs();
+    const isCacheFresh = now < this.expiresAtMs;
 
-    // 1. Positive cache hit & still fresh
-    if (this.cachedKeys.has(trimmedKid) && now < this.expiresAtMs) {
+    // 1. Positive cache hit & still fresh: return valid key immediately
+    if (isCacheFresh && this.cachedKeys.has(trimmedKid)) {
       return this.cachedKeys.get(trimmedKid) ?? null;
     }
 
-    // 2. Negative cache hit: known non-existent key within negative TTL -> reject immediately without network request
-    if (this.negativeCache.has(trimmedKid)) {
-      const negExpires = this.negativeCache.get(trimmedKid)!;
-      if (now < negExpires) {
+    // 2. If positive cache is STILL FRESH, check negative cache and unknown-KID rate limit
+    if (isCacheFresh) {
+      if (this.negativeCache.has(trimmedKid)) {
+        const negExpires = this.negativeCache.get(trimmedKid)!;
+        if (now < negExpires) {
+          return null;
+        }
+        this.negativeCache.delete(trimmedKid);
+      }
+
+      // Failure cooldown active from previous fetch failure while cache is still fresh
+      if (now < this.failureCooldownUntilMs) {
         return null;
       }
-      this.negativeCache.delete(trimmedKid);
-    }
 
-    // 3. Failure cooldown active -> suppress network fetch, fallback to cached key if present
-    if (now < this.failureCooldownUntilMs) {
-      if (this.cachedKeys.has(trimmedKid)) {
-        return this.cachedKeys.get(trimmedKid) ?? null;
-      }
-      return null;
-    }
-
-    // 4. Rate-limit unknown-KID triggered refetches when positive cache is currently valid
-    if (now < this.expiresAtMs && !this.cachedKeys.has(trimmedKid)) {
+      // Rate-limit unknown-KID triggered refetches while positive cache is valid
       this.unknownKidRefetchTimestamps = this.unknownKidRefetchTimestamps.filter(
         (ts) => now - ts < this.unknownKidWindowMs
       );
@@ -176,11 +176,23 @@ export class GoogleCertsPublicKeyResolver implements PublicKeyResolver {
         this.putNegativeCache(trimmedKid, now + this.negativeTtlMs);
         return null;
       }
+    } else {
+      // 3. CACHE IS EXPIRED (now >= this.expiresAtMs):
+      // Notice: we do NOT reject from Negative Cache here, because Google might have rotated keys
+      // and this kid may now be available!
+      // If we are currently in failure backoff cooldown:
+      if (now < this.failureCooldownUntilMs) {
+        throw new MizanApiError(
+          "DEPENDENCY_UNAVAILABLE",
+          "Firebase public signing certificates are expired and refresh is in failure cooldown.",
+          { dependency: "firebase_public_certs", backoff_cooldown: true }
+        );
+      }
     }
 
-    // 5. In-flight request deduplication
+    // 4. In-flight request deduplication across concurrent callers
     if (!this.inFlightFetch) {
-      if (now < this.expiresAtMs && !this.cachedKeys.has(trimmedKid)) {
+      if (isCacheFresh && !this.cachedKeys.has(trimmedKid)) {
         this.unknownKidRefetchTimestamps.push(now);
       }
       this.inFlightFetch = this.fetchAndRotateCertificates(now);
@@ -189,16 +201,25 @@ export class GoogleCertsPublicKeyResolver implements PublicKeyResolver {
     try {
       await this.inFlightFetch;
     } catch (err) {
-      // In case of network/parse error, serve stale cached key if present
-      if (this.cachedKeys.has(trimmedKid)) {
-        return this.cachedKeys.get(trimmedKid) ?? null;
+      if (!isCacheFresh) {
+        // Cache was expired (now >= this.expiresAtMs) and refresh failed:
+        // NEVER return stale expired keys! Fail closed with 503 DEPENDENCY_UNAVAILABLE!
+        if (err instanceof MizanApiError) throw err;
+        throw new MizanApiError(
+          "DEPENDENCY_UNAVAILABLE",
+          "Firebase public signing certificates are expired and refresh failed.",
+          { dependency: "firebase_public_certs" }
+        );
       }
-      throw err;
+      // If positive cache was still fresh and speculative fetch for an unknown kid failed:
+      // Existing valid cached keys are preserved (not wiped). For this unknown kid, record negative cache and return null.
+      this.putNegativeCache(trimmedKid, this.nowMs() + this.negativeTtlMs);
+      return null;
     } finally {
       this.inFlightFetch = null;
     }
 
-    // 6. Post-fetch evaluation
+    // 5. Post-fetch evaluation: check if key is now in freshly rotated cachedKeys
     if (this.cachedKeys.has(trimmedKid)) {
       this.negativeCache.delete(trimmedKid);
       return this.cachedKeys.get(trimmedKid) ?? null;
@@ -227,7 +248,7 @@ export class GoogleCertsPublicKeyResolver implements PublicKeyResolver {
 
       const cacheControl = res.headers.get("cache-control") ?? "";
       const maxAgeMatch = /max-age=(\d+)/i.exec(cacheControl);
-      const maxAgeSeconds = maxAgeMatch ? Number(maxAgeMatch[1]) : 300;
+      const maxAgeSeconds = maxAgeMatch ? Math.max(0, Number(maxAgeMatch[1])) : 300;
       const certs = (await res.json()) as Record<string, string>;
 
       if (typeof certs !== "object" || certs === null || Object.keys(certs).length === 0) {
@@ -245,7 +266,7 @@ export class GoogleCertsPublicKeyResolver implements PublicKeyResolver {
       }
 
       this.cachedKeys = nextKeys;
-      this.expiresAtMs = this.nowMs() + Math.max(60, maxAgeSeconds) * 1000;
+      this.expiresAtMs = this.nowMs() + maxAgeSeconds * 1000;
       this.failureCooldownUntilMs = 0;
       this.currentFailureBackoffMs = this.minFailureCooldownMs;
       return nextKeys;

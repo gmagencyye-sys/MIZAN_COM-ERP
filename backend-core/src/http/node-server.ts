@@ -190,10 +190,22 @@ export function createProductionMizanRuntime(
   const config = parseMizanRuntimeConfig(env);
 
   const isStrictEnv = config.appEnv === "production" || config.appEnv === "staging";
-  if (isStrictEnv && env["FIREBASE_AUTH_EMULATOR_HOST"]) {
-    throw new Error(
-      "FIREBASE_AUTH_EMULATOR_HOST is strictly forbidden in production and staging environments."
-    );
+  if (isStrictEnv) {
+    if (env["FIREBASE_AUTH_EMULATOR_HOST"]) {
+      throw new Error(
+        "FIREBASE_AUTH_EMULATOR_HOST is strictly forbidden in production and staging environments."
+      );
+    }
+    if (overrides?.tokenVerifier) {
+      throw new Error(
+        "overrides.tokenVerifier is strictly forbidden in production and staging environments (fail-closed security)."
+      );
+    }
+    if (overrides?.revocationChecker) {
+      throw new Error(
+        "overrides.revocationChecker is strictly forbidden in production and staging environments (fail-closed security)."
+      );
+    }
   }
 
   const pool = new Pool({
@@ -207,16 +219,18 @@ export function createProductionMizanRuntime(
   const persistence = createPgPersistencePort(runner);
   const membershipStore = createPgMembershipStore(runner);
 
-  let revocationChecker: TokenRevocationChecker | undefined = overrides?.revocationChecker;
-  if (!revocationChecker && isStrictEnv) {
+  let revocationChecker: TokenRevocationChecker | undefined;
+  if (isStrictEnv) {
     revocationChecker = createFirebaseAdminTokenRevocationChecker({
       projectId: config.firebaseProjectId,
       auth: overrides?.adminAuth,
     });
+  } else {
+    revocationChecker = overrides?.revocationChecker;
   }
 
   const tokenVerifier =
-    overrides?.tokenVerifier ??
+    (isStrictEnv ? undefined : overrides?.tokenVerifier) ??
     new FirebaseIdTokenVerifier({
       projectId: config.firebaseProjectId,
       revocationChecker,

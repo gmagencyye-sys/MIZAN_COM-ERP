@@ -510,6 +510,31 @@
       - `backend-core/test/sec03-google-certs-resolver.test.ts`: `dafca4a0f5f0c2ae6deee34c40acb600debf65c0bacab96d28b14aa8ff3108e0`
       - `backend-core/test/sec02-token-revocation.test.ts`: `0562c0cdeb40728ab11c9b35496209ab7111bb721b938befe68132f429fab13f`
   - **Next Step:** Ready for Owner manual sync to `main` and proceeding to `Wave 1A-2` (`AND-02`).
+- **2026-12-16 (`Wave 1A-1.1 — SEC-03 Acceptance Correction + Firestore & Runtime Tightening`, Baseline Run 30 Commit `b6bc8a6a` / Run 30 `49937338815` `8/8 PASS` — Ready for Owner Sync & Run 31):**
+  - **Identified Acceptance Adjustments & Applied Surgical Fixes:**
+    1. **SEC-03 Expired Certs Prohibition (`backend-core/src/security/firebase-jwt-verifier.ts`):** Enforced that `GoogleCertsPublicKeyResolver` strictly forbids returning any key from `cachedKeys` whose batch has expired (`now >= expiresAtMs`), both during failure cooldown/backoff and after failed/timed-out Google cert fetch. Throws fail-closed `MizanApiError("DEPENDENCY_UNAVAILABLE", ...)` resulting in HTTP 503 `DEPENDENCY_UNAVAILABLE` (never 401, never accepting expired certs). Valid unexpired keys are never purged when an unknown `kid` arrives.
+    2. **SEC-03 Exact `max-age` (`backend-core/src/security/firebase-jwt-verifier.ts`):** Removed `Math.max(60, ...)` clamp, respecting exact `max-age` from Google's `Cache-Control` header (e.g. 5s, 10s) with 300s fallback only when missing.
+    3. **SEC-03 Negative Cache Priority on Expired Cache (`backend-core/src/security/firebase-jwt-verifier.ts`):** Evaluates cache expiration (`now < this.expiresAtMs`) before checking Negative Cache; when cache is expired, triggers certificate refresh even if the requested `kid` was negatively cached. Purges negative cache for keys introduced in freshly rotated certs.
+    4. **SEC-03 Test Suite Alignment (`backend-core/test/sec03-google-certs-resolver.test.ts`):**
+       - Test 2: verifies `max-age=10` is respected directly without 60s minimum clamp (+5s cached, +12s expired).
+       - Test 9: asserts expired key on refresh failure is rejected with 503 `DEPENDENCY_UNAVAILABLE` (both at failure and during backoff).
+       - Test 10: uses short `max-age=10s` (< 60s negative TTL) and proves new `kid` previously in negative cache succeeds after 10s without intermediate requests.
+       - Tests 7 & 8: aligned to assert 503 on consecutive network failures with expired cert cache during backoff cooldown.
+    5. **Firestore Test Gap Closure (`firestore.test.js`):** Added explicit test for `workspaces` collection query `where('memberUids', 'array-contains', uid)`: active employee list query fails (`assertFails`), individual get succeeds (`assertSucceeds`); suspended employee both list query and individual get fail (`assertFails`).
+    6. **SEC-02 Production/Staging Overrides Rejection (`backend-core/src/http/node-server.ts` & `backend-core/test/sec02-token-revocation.test.ts`):** In `createProductionMizanRuntime`, strictly throws fail-closed error if `overrides.tokenVerifier` or `overrides.revocationChecker` is supplied when `MIZAN_APP_ENV` is `production` or `staging`. Added Tests 13 & 14 in `sec02-token-revocation.test.ts`.
+  - **Local Verification Results (`ALL EXIT 0`):**
+    - `npm --prefix backend-core run typecheck` (PASS, exit 0)
+    - `npm --prefix backend-core run build` (PASS, exit 0)
+    - `npm --prefix backend-core test` (PASS, exit 0 — 18 suites, 81 tests, 0 failures)
+    - `node --check firestore.test.js` (PASS, exit 0)
+  - **SHA-256 Checksums:**
+    - `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (FROZEN / UNCHANGED)
+    - `backend-core/src/security/firebase-jwt-verifier.ts`: `724e07b2c5bce62e470834898df018466f49a2dfc3dc79c7d55cb76a65564df2`
+    - `backend-core/src/http/node-server.ts`: `2d67155bf6bb681575197e235d3a46164a63244388aef226acd47206943c2250`
+    - `backend-core/test/sec03-google-certs-resolver.test.ts`: `14b0188d41596a682d7d20c86415938dea8014b841304d1d391fa79a4b94546b`
+    - `backend-core/test/sec02-token-revocation.test.ts`: `92583b552b5064de867c10de29f1aa48963e4b4fc3da64ab4078a63def836498`
+    - `firestore.test.js`: `ec146cf3f1f8f0514bb0ea52879470493d27888b5d304bac28f5e7efb286d1e8`
+  - **Status:** Complete & verified. Ready for Owner manual sync to `main` for Run 31 without git execution.
 
 
 

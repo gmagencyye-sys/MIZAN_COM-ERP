@@ -626,3 +626,30 @@ test("Wave 1A-1 Firestore Security Closure: strict workspace list, user profile 
   );
 });
 
+test("Wave 1A-1.1: workspaces memberUids query list vs get enforcement for active and suspended members", async () => {
+  await seedHistoricalWorkspace("ws-member-query-test");
+  const activeEmpDb = dbFor("active-emp-uid", { firebase: { sign_in_provider: "google.com" } });
+  const suspendedEmpDb = dbFor("suspended-emp-uid", { firebase: { sign_in_provider: "google.com" } });
+
+  // 1. Active employee memberUids list query MUST fail (list rule restricted to ownerUid == uid)
+  const activeEmpListQuery = activeEmpDb
+    .collection("workspaces")
+    .where("memberUids", "array-contains", "active-emp-uid");
+  await assertFails(activeEmpListQuery.get());
+
+  // 2. Active employee individual get for historical doc MUST succeed
+  const activeEmpDocGet = activeEmpDb.collection("workspaces").doc("ws-member-query-test");
+  await assertSucceeds(activeEmpDocGet.get());
+
+  // 3. Suspended employee memberUids list query MUST fail
+  const suspendedEmpListQuery = suspendedEmpDb
+    .collection("workspaces")
+    .where("memberUids", "array-contains", "suspended-emp-uid");
+  await assertFails(suspendedEmpListQuery.get());
+
+  // 4. Suspended employee individual get for historical doc MUST ALSO fail (active == false in members)
+  const suspendedEmpDocGet = suspendedEmpDb.collection("workspaces").doc("ws-member-query-test");
+  await assertFails(suspendedEmpDocGet.get());
+});
+
+

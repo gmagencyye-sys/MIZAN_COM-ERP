@@ -310,4 +310,51 @@ describe("SEC-02: Fail-Closed Firebase ID Token Revocation & Production Safety S
     assert.ok(runtime);
     assert.equal(runtime.config.appEnv, "test");
   });
+
+  it("13. createProductionMizanRuntime rejects overrides.tokenVerifier in production and staging fail-closed", () => {
+    const prodEnv: Record<string, string> = {
+      MIZAN_APP_ENV: "production",
+      HOST: "127.0.0.1",
+      PORT: "3000",
+      DATABASE_URL: "postgresql://mizan_app:secret@127.0.0.1:5432/mizan_prod",
+      FIREBASE_PROJECT_ID: "mizan-erp-prod",
+      ALLOWED_CORS_ORIGINS: "https://erp.mizan.example",
+      PRIVATE_MEDIA_STORAGE_DIR: "/var/lib/mizan/private-media",
+    };
+    const stagingEnv = { ...prodEnv, MIZAN_APP_ENV: "staging" };
+    const dummyVerifier = { verifyIdToken: async () => ({}) } as any;
+
+    assert.throws(
+      () => createProductionMizanRuntime(prodEnv, { tokenVerifier: dummyVerifier }),
+      /overrides\.tokenVerifier is strictly forbidden in production and staging/
+    );
+    assert.throws(
+      () => createProductionMizanRuntime(stagingEnv, { tokenVerifier: dummyVerifier }),
+      /overrides\.tokenVerifier is strictly forbidden in production and staging/
+    );
+  });
+
+  it("14. createProductionMizanRuntime rejects overrides.revocationChecker in production and staging fail-closed", () => {
+    const prodEnv: Record<string, string> = {
+      MIZAN_APP_ENV: "production",
+      HOST: "127.0.0.1",
+      PORT: "3000",
+      DATABASE_URL: "postgresql://mizan_app:secret@127.0.0.1:5432/mizan_prod",
+      FIREBASE_PROJECT_ID: "mizan-erp-prod",
+      ALLOWED_CORS_ORIGINS: "https://erp.mizan.example",
+      PRIVATE_MEDIA_STORAGE_DIR: "/var/lib/mizan/private-media",
+    };
+    const stagingEnv = { ...prodEnv, MIZAN_APP_ENV: "staging" };
+    const dummyChecker = { isTokenRevoked: async () => false } as any;
+
+    assert.throws(
+      () => createProductionMizanRuntime(prodEnv, { revocationChecker: dummyChecker }),
+      /overrides\.revocationChecker is strictly forbidden in production and staging/
+    );
+    assert.throws(
+      () => createProductionMizanRuntime(stagingEnv, { revocationChecker: dummyChecker }),
+      /overrides\.revocationChecker is strictly forbidden in production and staging/
+    );
+  });
 });
+

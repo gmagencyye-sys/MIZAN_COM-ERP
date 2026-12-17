@@ -59,7 +59,7 @@ describe("SEC-03: GoogleCertsPublicKeyResolver Hardening & Unknown-KID Exhaustio
     assert.equal(fetchCount, 1); // zero additional fetch
   });
 
-  it("2. parses Cache-Control max-age header and enforces minimum 60s positive cache TTL", async () => {
+  it("2. parses Cache-Control max-age header directly without 60s minimum clamp", async () => {
     let mockTime = 1_000_000;
     let fetchCount = 0;
 
@@ -67,7 +67,7 @@ describe("SEC-03: GoogleCertsPublicKeyResolver Hardening & Unknown-KID Exhaustio
       fetchCount++;
       return new Response(JSON.stringify({ "kid-1": keyPair1.publicKey }), {
         status: 200,
-        headers: { "cache-control": "max-age=10" }, // requests 10s, but min clamp is 60s
+        headers: { "cache-control": "max-age=10" },
       });
     });
 
@@ -79,13 +79,13 @@ describe("SEC-03: GoogleCertsPublicKeyResolver Hardening & Unknown-KID Exhaustio
     await resolver.getPublicKeyByKid("kid-1");
     assert.equal(fetchCount, 1);
 
-    // 40 seconds later: should still be cached due to 60s minimum clamp
-    mockTime += 40_000;
+    // 5 seconds later: should still be cached within 10s TTL
+    mockTime += 5_000;
     await resolver.getPublicKeyByKid("kid-1");
     assert.equal(fetchCount, 1);
 
-    // 70 seconds later: expired, triggers refetch
-    mockTime += 30_000;
+    // 12 seconds later (mockTime + 12s total): expired, triggers refetch directly without 60s minimum clamp
+    mockTime += 7_000;
     await resolver.getPublicKeyByKid("kid-1");
     assert.equal(fetchCount, 2);
   });
@@ -282,10 +282,15 @@ describe("SEC-03: GoogleCertsPublicKeyResolver Hardening & Unknown-KID Exhaustio
     );
 
     assert.ok(signalReceived);
-    // Immediately after failure, failure cooldown is active
-    // Next request returns null immediately without attempting network fetch
-    const res = await resolver.getPublicKeyByKid("kid-1");
-    assert.equal(res, null);
+    // Immediately after failure, failure cooldown is active and cache is expired
+    // Next request throws 503 DEPENDENCY_UNAVAILABLE without attempting network fetch
+    await assert.rejects(
+      () => resolver.getPublicKeyByKid("kid-1"),
+      (err: unknown) =>
+        err instanceof MizanApiError &&
+        err.httpStatus === 503 &&
+        err.code === "DEPENDENCY_UNAVAILABLE"
+    );
   });
 
   it("8. applies exponential backoff on consecutive network fetch failures", async () => {
@@ -308,9 +313,12 @@ describe("SEC-03: GoogleCertsPublicKeyResolver Hardening & Unknown-KID Exhaustio
     await assert.rejects(() => resolver.getPublicKeyByKid("kid-1"));
     assert.equal(attempts, 1);
 
-    // At +2s: suppressed by failure cooldown
+    // At +2s: suppressed by failure cooldown (expired cache throws 503 without network fetch)
     mockTime += 2_000;
-    assert.equal(await resolver.getPublicKeyByKid("kid-1"), null);
+    await assert.rejects(
+      () => resolver.getPublicKeyByKid("kid-1"),
+      (err: unknown) => err instanceof MizanApiError && err.httpStatus === 503
+    );
     assert.equal(attempts, 1);
 
     // At +6s: cooldown expired, attempts retry -> Failure 2: backoff becomes 10s
@@ -318,9 +326,12 @@ describe("SEC-03: GoogleCertsPublicKeyResolver Hardening & Unknown-KID Exhaustio
     await assert.rejects(() => resolver.getPublicKeyByKid("kid-1"));
     assert.equal(attempts, 2);
 
-    // At +7s (1s into 10s cooldown): suppressed
+    // At +7s (1s into 10s cooldown): suppressed by cooldown (throws 503 without network fetch)
     mockTime += 1_000;
-    assert.equal(await resolver.getPublicKeyByKid("kid-1"), null);
+    await assert.rejects(
+      () => resolver.getPublicKeyByKid("kid-1"),
+      (err: unknown) => err instanceof MizanApiError && err.httpStatus === 503
+    );
     assert.equal(attempts, 2);
 
     // At +17s: cooldown expired, attempts retry -> Failure 3: backoff becomes 20s (max)
@@ -329,7 +340,7 @@ describe("SEC-03: GoogleCertsPublicKeyResolver Hardening & Unknown-KID Exhaustio
     assert.equal(attempts, 3);
   });
 
-  it("9. serves stale positive cached key when network fetch fails on refresh", async () => {
+  it("9. rejects expired key on refresh failure with 503 DEPENDENCY_UNAVAILABLE (at failure and during backoff)", async () => {
     let mockTime = 1_000_000;
     let shouldFail = false;
 
@@ -346,6 +357,7 @@ describe("SEC-03: GoogleCertsPublicKeyResolver Hardening & Unknown-KID Exhaustio
     const resolver = new GoogleCertsPublicKeyResolver({
       fetchImpl: mockFetch,
       nowMs: () => mockTime,
+      minFailureCooldownMs: 5_000,
     });
 
     // 1. Initial success
@@ -356,29 +368,44 @@ describe("SEC-03: GoogleCertsPublicKeyResolver Hardening & Unknown-KID Exhaustio
     mockTime += 70_000;
     shouldFail = true;
 
-    // Refresh fetch fails, but serves stale cached key instead of throwing!
-    const staleKey = await resolver.getPublicKeyByKid("kid-1");
-    assert.ok(staleKey);
+    // Refresh fetch fails: MUST reject with 503 DEPENDENCY_UNAVAILABLE (never stale key)
+    await assert.rejects(
+      () => resolver.getPublicKeyByKid("kid-1"),
+      (err: unknown) =>
+        err instanceof MizanApiError &&
+        err.httpStatus === 503 &&
+        err.code === "DEPENDENCY_UNAVAILABLE"
+    );
+
+    // During backoff cooldown (+2s), subsequent call must ALSO reject with 503 DEPENDENCY_UNAVAILABLE
+    mockTime += 2_000;
+    await assert.rejects(
+      () => resolver.getPublicKeyByKid("kid-1"),
+      (err: unknown) =>
+        err instanceof MizanApiError &&
+        err.httpStatus === 503 &&
+        err.code === "DEPENDENCY_UNAVAILABLE"
+    );
   });
 
-  it("10. purges negative cache entry when key rotation introduces the previously missing KID", async () => {
+  it("10. purges negative cache entry and resolves new KID when short max-age (10s < negative TTL 60s) triggers key rotation", async () => {
     let mockTime = 1_000_000;
     let certsPayload: Record<string, string> = { "kid-1": keyPair1.publicKey };
 
     const mockFetch = createMockFetch(async () => {
       return new Response(JSON.stringify(certsPayload), {
         status: 200,
-        headers: { "cache-control": "max-age=300" },
+        headers: { "cache-control": "max-age=10" }, // 10s max-age (< 60s negative TTL)
       });
     });
 
     const resolver = new GoogleCertsPublicKeyResolver({
       fetchImpl: mockFetch,
       nowMs: () => mockTime,
-      negativeTtlMs: 60_000,
+      negativeTtlMs: 60_000, // 60s negative TTL
     });
 
-    // kid-2 is not present initially
+    // kid-2 is not present initially; negative cache entry created until mockTime + 60s
     const resBefore = await resolver.getPublicKeyByKid("kid-2");
     assert.equal(resBefore, null);
 
@@ -388,10 +415,12 @@ describe("SEC-03: GoogleCertsPublicKeyResolver Hardening & Unknown-KID Exhaustio
       "kid-2": keyPair2.publicKey,
     };
 
-    // Advance beyond negative TTL
-    mockTime += 65_000;
+    // Advance 15s: positive cache (10s) is expired, but negative TTL (60s) has 45s remaining.
+    // Because positive cache is expired, getPublicKeyByKid must bypass negative cache,
+    // fetch fresh certs, purge kid-2 from negative cache, and return kid-2 successfully!
+    mockTime += 15_000;
     const resAfter = await resolver.getPublicKeyByKid("kid-2");
-    assert.ok(resAfter); // Successfully resolves kid-2 after rotation!
+    assert.ok(resAfter); // Successfully resolves kid-2 immediately after rotation!
   });
 
   it("11. handles HTTP non-200 responses from Google certs endpoint with 503 DEPENDENCY_UNAVAILABLE", async () => {
