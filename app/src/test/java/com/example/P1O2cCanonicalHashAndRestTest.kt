@@ -206,13 +206,13 @@ class P1O2cCanonicalHashAndRestTest {
         val vm = O2cCloudViewModel(client)
 
         // 1. Standalone local company must fail closed with zero network calls
-        val localRes = vm.loadEntityContextAndSummary(localCompany, "ae-sar")
+        val localRes = vm.loadEntityContextAndSummary(localCompany, "ae-sar", "test-uid")
         assertTrue(localRes.isFailure)
         assertEquals(MizanBackendRestClient.ERR_STANDALONE_ISOLATED, vm.uiState.value.errorCode)
         assertEquals(0, captured.size)
 
         // 2. Cloud company loads SAR context (zero hardcoded USD!)
-        val ctxRes = vm.loadEntityContextAndSummary(cloudCompany, "ae-sar")
+        val ctxRes = vm.loadEntityContextAndSummary(cloudCompany, "ae-sar", "test-uid")
         assertTrue(ctxRes.isSuccess)
         assertEquals("SAR", vm.uiState.value.entityContext?.baseCurrency?.code)
         assertEquals("RECONCILED", vm.uiState.value.reconciliation?.overallStatus)

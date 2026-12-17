@@ -687,3 +687,32 @@
 
 #### **6. Explicit Closure Decision**
 - **Wave 1A-2 Source Closure:** **CODE PRESENT & VERIFIED LOCALLY (Web)**. Ready for manual sync and final GitHub Actions Run 32 execution.
+
+---
+### **Wave 1A-2 Android CI Compilation & Real UID Fixes Report (Dec 16, 2026)**
+
+#### **1. Scope & Fixes Applied**
+- **Removal of Synthetic UIDs (`P2pInventoryCloudScreen.kt`, `Batch3CloudScreen.kt`):**
+  - Completely removed `"and-uid-production"` and synthetic fallbacks.
+  - Required real non-empty Firebase UID to be passed from parent layers and tracked via `LaunchedEffect` keys.
+  - Ensured blank UID stops cloud requests and executes cleanup without touching `Room LOCAL_COMMITTED` data.
+- **Android CI Test Compilation Fixes (`Batch2P2pInventoryAndroidTest.kt`, `Batch3CloudAndroidTest.kt`, `P1O2cCanonicalHashAndRestTest.kt`):**
+  - Updated all `loadWorkspace` and `loadEntityContextAndSummary` test calls to pass valid test UIDs.
+  - Fixed test transport instances to use `RestHttpTransport`, `RestHttpRequest`, and `RestHttpResponse` correctly.
+  - Fixed `CompanyEntity` instantiations to use real constructor parameters (`id`, `legalNameAr`, `legalNameEn`, `taxNumber`, `baseCurrencyCode`, `cloudWorkspaceId`, `isDemo`).
+- **Real Race Condition Test (`CompletableDeferred`):**
+  - Implemented `androidCloudUidSwitchTenantSwitchAndStaleResponseTest` using `CompletableDeferred` inside Fake Transport to suspend responses, switch UID, complete delayed A response, and prove state is not overwritten by stale responses.
+
+#### **2. Local Verification Results**
+- **Web Typecheck, Tests & Build:**
+  - `npm --prefix web-app run typecheck`: **PASS (Exit 0)**
+  - `npm --prefix web-app test`: **PASS (Exit 0 — 26/26 tests passing)**
+  - `npm --prefix web-app run build`: **PASS (Exit 0 — Vite 6.4.6 PWA bundle)**
+- **Android Compilation & Unit Tests:**
+  - `./gradlew :app:testDebugUnitTest` / `:app:assembleDebug`: **NOT VERIFIED LOCALLY** (missing Java/Android SDK runtime in container; awaiting GitHub Actions CI Run 32).
+- **Firebase Auth Emulator / Real SDK Integration Test:**
+  - Status: **BLOCKED** (headless Node environment without live auth emulator; registered honestly).
+- **Room v8 Schema Checksum:**
+  - `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**FROZEN / UNCHANGED**).
+
+- **Status:** Complete. Stopping per instructions for manual sync and final CI run.

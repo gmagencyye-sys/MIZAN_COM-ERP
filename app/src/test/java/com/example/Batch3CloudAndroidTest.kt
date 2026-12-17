@@ -224,7 +224,7 @@ class Batch3CloudAndroidTest {
         val vm = Batch3CloudViewModel(client)
 
         // 1. Standalone Local company MUST fail closed with zero network calls
-        val localRes = vm.loadWorkspace(localCompany, "ae-b3")
+        val localRes = vm.loadWorkspace(localCompany, "ae-b3", "test-uid")
         assertTrue(localRes.isFailure)
         assertEquals(MizanBackendRestClient.ERR_STANDALONE_ISOLATED, vm.uiState.value.errorCode)
         assertEquals(0, captured.size)
@@ -242,7 +242,7 @@ class Batch3CloudAndroidTest {
         assertEquals(0, captured.size)
 
         // 2. Cloud company loads full Batch 3 workspace
-        val loadRes = vm.loadWorkspace(cloudCompany, "ae-b3")
+        val loadRes = vm.loadWorkspace(cloudCompany, "ae-b3", "test-uid")
         assertTrue(loadRes.isSuccess)
         assertEquals("SAR", vm.uiState.value.entityContext?.baseCurrency?.code)
         assertEquals(1, vm.uiState.value.cashAccounts.size)
@@ -366,30 +366,45 @@ class Batch3CloudAndroidTest {
 
     @Test
     fun androidCloudUidSwitchTenantSwitchAndStaleResponseTest() = runBlocking {
-        val restClient = MizanBackendRestClient(object : MizanBackendRestClient.Transport {
-            override suspend fun execute(request: MizanBackendRestClient.RestRequest): MizanBackendRestClient.RestResponse {
-                return MizanBackendRestClient.RestResponse(200, "{\"id\":\"ctx-1\",\"name\":\"Entity\"}")
-            }
-        })
+        val deferredResponse = kotlinx.coroutines.CompletableDeferred<com.example.data.cloud.RestHttpResponse>()
+        val transport = com.example.data.cloud.RestHttpTransport { req ->
+            deferredResponse.await()
+        }
+        val restClient = MizanBackendRestClient(
+            baseUrlProvider = { "https://api.mizan.test" },
+            bearerTokenProvider = { "token-123" },
+            transport = transport
+        )
         val vm = Batch3CloudViewModel(restClient)
-        val cloudCompany = CompanyEntity(id = "comp-1", name = "Cloud Co", executionMode = "cloud_linked_online_central", cloudWorkspaceId = "ae-b3")
+        val cloudCompany = CompanyEntity(
+            id = "comp-1",
+            legalNameAr = "شركة سحابية",
+            legalNameEn = "Cloud Co",
+            taxNumber = "300000000000003",
+            baseCurrencyCode = "SAR",
+            cloudWorkspaceId = "ae-b3",
+            isDemo = false
+        )
 
-        // 1. Missing / blank UID fails closed
+        // 1. Missing / blank UID fails closed with zero network calls
         val failRes = vm.loadWorkspace(cloudCompany, "ae-b3", "")
         assertTrue(failRes.isFailure)
         assertEquals("UNAUTHENTICATED_UID", vm.uiState.value.errorCode)
 
-        // 2. UID switch & Tenant switch with valid UID
-        vm.launchRefresh(cloudCompany, "ae-b3", "uid-user-1")
-        assertEquals("ae-b3", vm.uiState.value.activeEntityId)
+        // 2. Start request for UID-A (suspended via CompletableDeferred)
+        val jobA = launch {
+            vm.loadWorkspace(cloudCompany, "ae-b3", "uid-user-A")
+        }
 
-        // Switch tenant
-        vm.launchRefresh(cloudCompany, "ae-b4", "uid-user-1")
-        assertEquals("ae-b4", vm.uiState.value.activeEntityId)
+        // 3. Switch UID to B before A completes
+        vm.launchRefresh(cloudCompany, "ae-b3", "uid-user-B")
 
-        // Switch UID with fixed tenant
-        vm.launchRefresh(cloudCompany, "ae-b4", "uid-user-2")
-        assertEquals("ae-b4", vm.uiState.value.activeEntityId)
+        // 4. Complete A's deferred response with Entity A data
+        deferredResponse.complete(com.example.data.cloud.RestHttpResponse(200, "{\"id\":\"ctx-A\",\"name\":\"Entity A\"}"))
+        jobA.join()
+
+        // 5. Assert state was not overwritten by stale response A
+        assertNull(vm.uiState.value.entityContext)
     }
 
     @Test

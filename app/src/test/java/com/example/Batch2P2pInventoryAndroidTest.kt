@@ -201,13 +201,13 @@ class Batch2P2pInventoryAndroidTest {
         val vm = P2pInventoryCloudViewModel(client)
 
         // 1. Standalone Local company MUST fail closed with zero network calls
-        val localRes = vm.loadWorkspace(localCompany, "ae-p2p")
+        val localRes = vm.loadWorkspace(localCompany, "ae-p2p", "test-uid")
         assertTrue(localRes.isFailure)
         assertEquals(MizanBackendRestClient.ERR_STANDALONE_ISOLATED, vm.uiState.value.errorCode)
         assertEquals(0, captured.size)
 
         // 2. Cloud company loads live P2P workspace, masked IBAN, grand_total_minor invoice amount, valuation & reconciliation
-        val loadRes = vm.loadWorkspace(cloudCompany, "ae-p2p")
+        val loadRes = vm.loadWorkspace(cloudCompany, "ae-p2p", "test-uid")
         assertTrue(loadRes.isSuccess)
         assertEquals("SAR", vm.uiState.value.entityContext?.baseCurrency?.code)
         assertEquals(1, vm.uiState.value.suppliers.size)
