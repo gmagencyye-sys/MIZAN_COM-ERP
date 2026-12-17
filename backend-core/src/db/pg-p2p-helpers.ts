@@ -13,7 +13,11 @@ import {
 import { assertIdempotencyHashMatches, REQUEST_HASH_VERSION } from "../contracts/canonical-hash.js";
 import { attachInternalErrorDiagnostic, MizanApiError } from "../contracts/error-catalog.js";
 import { hasPermission, type RoleCode } from "../security/permissions.js";
-import { formatDocumentNumber } from "./persistence-port.js";
+import {
+  assertIdempotencyActorMatches,
+  extractActorPrincipalIdFromBody,
+  formatDocumentNumber,
+} from "./persistence-port.js";
 import type { SqlExecutor } from "./pg-migrator.js";
 
 export type PgTxClient = SqlExecutor;
@@ -211,14 +215,21 @@ export async function lookupIdempotencyInTx(
   tx: PgTxClient,
   aeId: string,
   key: string,
-  incomingRequestHash: string
+  incomingRequestHash: string,
+  currentActorId?: string
 ): Promise<{ readonly statusCode: 200; readonly body: Record<string, unknown> } | null> {
   const res = await tx.query<{
     request_hash: string;
     request_hash_version: number;
+    actor_principal_id: string | null;
+    session_principal_id: string | null;
     response_body: Record<string, unknown>;
   }>(
-    `SELECT request_hash, request_hash_version, response_body
+    `SELECT request_hash,
+            request_hash_version,
+            actor_principal_id,
+            NULLIF(current_setting('app.principal_id', true), '') AS session_principal_id,
+            response_body
      FROM public.idempotency_records
      WHERE accounting_entity_id = $1 AND idempotency_key = $2
      LIMIT 1`,
@@ -226,6 +237,13 @@ export async function lookupIdempotencyInTx(
   );
   const row = res.rows[0];
   if (!row) return null;
+  const effectiveActorId = currentActorId ?? row.session_principal_id;
+  if (effectiveActorId) {
+    assertIdempotencyActorMatches(
+      row.actor_principal_id ?? extractActorPrincipalIdFromBody(row.response_body),
+      effectiveActorId
+    );
+  }
   assertIdempotencyHashMatches({
     storedHash: row.request_hash,
     incomingHash: incomingRequestHash,
@@ -244,19 +262,22 @@ export async function saveIdempotencyInTx(
   idempotencyKey: string,
   requestHash: string,
   resourceId: string,
-  responseBody: Record<string, unknown>
+  responseBody: Record<string, unknown>,
+  actorPrincipalId?: string
 ): Promise<void> {
+  const resolvedActorId = actorPrincipalId ?? extractActorPrincipalIdFromBody(responseBody);
   await tx.query(
     `INSERT INTO public.idempotency_records (
        accounting_entity_id, idempotency_key, request_hash, request_hash_version,
-       state, resource_id, response_digest, response_body
-     ) VALUES ($1,$2,$3,$4,'committed',$5,$6,$7::jsonb)`,
+       state, resource_id, actor_principal_id, response_digest, response_body
+     ) VALUES ($1,$2,$3,$4,'committed',$5,COALESCE($6::uuid, NULLIF(current_setting('app.principal_id', true), '')::uuid),$7,$8::jsonb)`,
     [
       aeId,
       idempotencyKey,
       requestHash,
       REQUEST_HASH_VERSION,
       resourceId,
+      resolvedActorId,
       digestJson(responseBody),
       JSON.stringify(responseBody),
     ]

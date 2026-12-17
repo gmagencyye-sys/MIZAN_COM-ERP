@@ -137,7 +137,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           if (payload.from_warehouse_id === payload.to_warehouse_id) {
@@ -274,7 +274,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
             },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, transferId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, transferId, responseBody, ctx.actor.user_id);
           return { statusCode: 201 as const, body: responseBody };
         });
       } catch (err) {
@@ -286,7 +286,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const curRes = await tx.query<Record<string, unknown>>(
@@ -383,7 +383,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
             },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, transferId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, transferId, responseBody, ctx.actor.user_id);
           return { statusCode: 200 as const, body: responseBody };
         });
       } catch (err) {
@@ -395,7 +395,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const curRes = await tx.query<Record<string, unknown>>(
@@ -593,7 +593,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
             },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, transferId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, transferId, responseBody, ctx.actor.user_id);
           return { statusCode: 200 as const, body: responseBody };
         });
       } catch (err) {
@@ -605,7 +605,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const curRes = await tx.query<Record<string, unknown>>(
@@ -927,7 +927,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
             },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, transferId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, transferId, responseBody, ctx.actor.user_id);
           return { statusCode: 200 as const, body: responseBody };
         });
       } catch (err) {
@@ -939,7 +939,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const curRes = await tx.query<Record<string, unknown>>(
@@ -1001,7 +1001,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
             },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, transferId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, transferId, responseBody, ctx.actor.user_id);
           return { statusCode: 200 as const, body: responseBody };
         });
       } catch (err) {
@@ -1107,7 +1107,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           await assertOpenFiscalPeriodInTx(tx, aeId, payload.fiscal_period_id, payload.count_date);
@@ -1240,7 +1240,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
             },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, countId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, countId, responseBody, ctx.actor.user_id);
           return { statusCode: 201 as const, body: responseBody };
         });
       } catch (err) {
@@ -1252,7 +1252,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const curRes = await tx.query<Record<string, unknown>>(
@@ -1415,7 +1415,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
             },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, countId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, countId, responseBody, ctx.actor.user_id);
           return { statusCode: 200 as const, body: responseBody };
         });
       } catch (err) {
@@ -1427,7 +1427,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const curRes = await tx.query<Record<string, unknown>>(
@@ -1464,7 +1464,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
               data: { id: countId, status: "finalized", workflow_status: "cancelled", version: nextVersion, replayed: false },
               meta,
             };
-            await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, countId, body);
+            await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, countId, body, ctx.actor.user_id);
             return { statusCode: 200 as const, body };
           }
 
@@ -1484,7 +1484,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
               data: { id: countId, status: "draft", workflow_status: "recount_required", version: nextVersion, replayed: false },
               meta,
             };
-            await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, countId, body);
+            await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, countId, body, ctx.actor.user_id);
             return { statusCode: 200 as const, body };
           }
 
@@ -1522,7 +1522,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
                 },
                 meta,
               };
-              await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, countId, body);
+              await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, countId, body, ctx.actor.user_id);
               return { statusCode: 200 as const, body };
             }
             throw new MizanApiError(
@@ -1549,7 +1549,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
               data: { id: countId, status: "draft", workflow_status: "reviewed", version: nextVersion, replayed: false },
               meta,
             };
-            await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, countId, body);
+            await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, countId, body, ctx.actor.user_id);
             return { statusCode: 200 as const, body };
           }
 
@@ -1604,7 +1604,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
             data: { id: countId, status: "draft", workflow_status: "approved", version: nextVersion, replayed: false },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, countId, body);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, countId, body, ctx.actor.user_id);
           return { statusCode: 200 as const, body };
         });
       } catch (err) {
@@ -1616,7 +1616,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const curRes = await tx.query<Record<string, unknown>>(
@@ -1957,7 +1957,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
             },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, countId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, countId, responseBody, ctx.actor.user_id);
           return { statusCode: 200 as const, body: responseBody };
         });
       } catch (err) {
@@ -2003,7 +2003,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           await assertOpenFiscalPeriodInTx(tx, aeId, payload.fiscal_period_id, payload.adjustment_date);
@@ -2275,7 +2275,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
             },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, adjId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, adjId, responseBody, ctx.actor.user_id);
           return { statusCode: 201 as const, body: responseBody };
         });
       } catch (err) {

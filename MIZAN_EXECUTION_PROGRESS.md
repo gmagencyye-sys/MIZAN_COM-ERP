@@ -828,4 +828,38 @@
 - `app/src/main/java/com/example/ui/viewmodel/Batch3CloudViewModel.kt`: `3de7e300f9a0a3fbf032d4d2b5a4114660b7ab09dc35dfabf3398821badb8374`
 - `app/src/test/java/com/example/Batch3CloudAndroidTest.kt`: `114b034056d8ea58a8c2a3bfea11f30fd81db9c1277fe7a4cf7dcc81ef3ea34d`
 
-- **Status:** Complete & ready for manual sync to GitHub `main`.
+- **Status:** Complete & verified in GitHub Actions Run 45 (`50078681789`) on Commit `6fff40283758c168e9c9ec86cfe08a7a0e951d1c` — **`8/8 PASS`**. (`Wave 1A` & `V1.0` CLOSED).
+
+---
+### **Wave 1B Final Backend Security Closure Report — `SEC-01` + `SEC-04` + `API-01` (Dec 17, 2026)**
+
+#### **1. Baseline & Scope Boundaries**
+- **Baseline:** `gmagencyye-sys/MIZAN_COM-ERP` (`main`) @ `6fff40283758c168e9c9ec86cfe08a7a0e951d1c` (Run 45 `50078681789` — `8/8 PASS`).
+- **Strictly Untouched:** `app/`, `web-app/`, `0001..0015` migrations, `firestore.rules`, `firestore.test.js`, `e2e/*.mjs`, `.github/workflows/*`, and Room schema `app/schemas/com.example.data.local.MizanDatabase/8.json` (`c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`).
+
+#### **2. Security Fixes Implemented**
+1. **`SEC-01 (HIGH)` — Forward-Only Migration `0016_sec01_workspace_identity_rls.sql` + GUC Context Binding:**
+   - Added GUC context helpers (`fn_current_principal_id()`, `fn_current_firebase_uid()`, `fn_current_workspace_id()`) with `SET search_path = pg_catalog, pg_temp`, `REVOKE ALL FROM PUBLIC`, `GRANT EXECUTE TO mizan_app, mizan_internal`.
+   - Enabled and forced Row Level Security (`ENABLE` + `FORCE ROW LEVEL SECURITY`), revoked `PUBLIC`, and revoked `TRUNCATE` from `PUBLIC, mizan_app, mizan_internal` across all 6 identity/workspace tables: `principals`, `workspaces`, `workspace_memberships`, `accounting_entities`, `legal_entities`, and `workspace_party_identities`.
+   - Added acyclic fail-closed RLS policies across all 6 tables (splitting `SELECT` vs `INSERT`/`UPDATE` on `workspaces`, `workspace_memberships`, and `principals` so `mizan_app` cannot write cross-tenant workspaces/memberships or update another principal).
+   - Wired `SELECT set_config('app.firebase_uid', $1, true)` inside `resolveLiveMembership` and `resolveActivePrincipal` in `backend-core/src/db/pg-repository.ts`.
+2. **`SEC-04 (MEDIUM)` — Actor-Bound Idempotency Replay & Field Projection:**
+   - Added `actor_principal_id UUID NULL REFERENCES public.principals(id)` + index `idx_idempotency_records_ae_actor` on `public.idempotency_records` in `0016`.
+   - Enforced `assertIdempotencyActorMatches` BEFORE hash comparison across `InMemoryPersistencePort`, `pg-repository.ts`, `pg-o2c-repository.ts`, `pg-p2p-helpers.ts`, `pg-p2p-procurement-repo.ts`, `pg-p2p-inventory-repo.ts`, `pg-batch3-shared.ts`, `pg-batch3-treasury-repo.ts`, `pg-batch3-assets-fx-period-repo.ts`, and `GET /api/v1/entities/:aeId/idempotency/:key` (`403 FORBIDDEN` when a different actor attempts replay/lookup).
+   - Hardened `GET /api/v1/entities/:aeId/idempotency/:key` with `assertPermission(ctx.actor.role_code, "entity.read")`, effect-mapped read permission checks (within the 187-key catalog — no key #188 added), and `projectSensitiveFields`.
+3. **`API-01 (LOW)` — Authenticated `GET /api/v1/profile/avatar`:**
+   - Implemented `GET /api/v1/profile/avatar` in `backend-core/src/http/app.ts` and `getProfileAvatar` in `persistence-port.ts` / `pg-repository.ts`, returning raw `Uint8Array` bytes with `Content-Type`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store` (or `404 NOT_FOUND_OR_FORBIDDEN` when missing, `401` when unauthenticated/anonymous), ignoring any query params, and regenerated `backend-core/openapi/mizan-v2.openapi.json`.
+
+#### **3. Local Verification Results (Verified in Container)**
+- `npm --prefix backend-core run sql:audit`: **PASS (Exit 0 — 16 migrations, 0 floats, all RLS & accounting invariants verified)**
+- `npm --prefix backend-core run typecheck`: **PASS (Exit 0)**
+- `npm --prefix backend-core run build`: **PASS (Exit 0)**
+- `npm --prefix backend-core run openapi:generate`: **PASS (Exit 0 — OpenAPI 3.1.0 validated)**
+- `npm --prefix backend-core test`: **PASS (Exit 0 — 82/82 tests passing across 18 suites, including route-OpenAPI parity, SEC-04, and API-01)**
+- `npm --prefix backend-core run test:pg`: **PASS (Exit 0 — 33 pass, 0 fail, 1 TCP-only lock concurrency test skipped in embedded PGlite PG 17 WASM mode across 9 suites; confirms 117 FORCE RLS tables, 0016 identity/workspace RLS isolation, SEC-04, and live PG API-01)**
+- **External TCP PostgreSQL 16/17 Server (`DATABASE_URL` set):** **PENDING GITHUB CI RUN 46**
+- **Room v8 Schema Checksum:**
+  - `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**FROZEN / UNCHANGED**)
+
+- **Status:** Complete & ready for manual sync to GitHub `main` (Run 46).
+

@@ -33,6 +33,8 @@ import { projectSensitiveFields, type RoleCode } from "../security/permissions.j
 import type { ActivePrincipalRecord, LiveMembershipRecord, MembershipStore } from "../security/trusted-context.js";
 import type { SqlExecutor, SqlQueryResult } from "./pg-migrator.js";
 import {
+  assertIdempotencyActorMatches,
+  extractActorPrincipalIdFromBody,
   formatDocumentNumber,
   type MizanPersistencePort,
   type StoredIdempotencyRecord,
@@ -211,6 +213,7 @@ export function createPgMembershipStore(runner: PgSessionRunner): MembershipStor
       siteId?: string
     ): Promise<LiveMembershipRecord | null> {
       return withTenantAppTransaction(runner, accountingEntityId, async (tx) => {
+        await tx.query("SELECT set_config('app.firebase_uid', $1, true)", [firebaseUid]);
         const res = await tx.query<{
           principal_id: string;
           username: string;
@@ -308,6 +311,7 @@ export function createPgMembershipStore(runner: PgSessionRunner): MembershipStor
     async resolveActivePrincipal(firebaseUid: string): Promise<ActivePrincipalRecord | null> {
       return runner.withTransaction(async (tx) => {
         await tx.query("SET LOCAL ROLE mizan_app");
+        await tx.query("SELECT set_config('app.firebase_uid', $1, true)", [firebaseUid]);
         const res = await tx.query<{
           id: string;
           username: string;
@@ -345,9 +349,10 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
       request_hash: string;
       request_hash_version: number;
       resource_id: string;
+      actor_principal_id: string | null;
       response_body: Record<string, unknown>;
     }>(
-      `SELECT accounting_entity_id, idempotency_key, request_hash, request_hash_version, resource_id, response_body
+      `SELECT accounting_entity_id, idempotency_key, request_hash, request_hash_version, resource_id, actor_principal_id, response_body
        FROM public.idempotency_records
        WHERE accounting_entity_id = $1 AND idempotency_key = $2
        LIMIT 1`,
@@ -361,6 +366,7 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
       requestHash: row.request_hash,
       requestHashVersion: Number(row.request_hash_version),
       resourceId: row.resource_id,
+      actorPrincipalId: row.actor_principal_id,
       responseBody: row.response_body,
     };
   }
@@ -425,6 +431,10 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
           const existing = await lookupIdempotencyInTx(tx, aeId, idempotencyKey);
           if (existing) {
+            assertIdempotencyActorMatches(
+              existing.actorPrincipalId ?? extractActorPrincipalIdFromBody(existing.responseBody),
+              ctx.actor.user_id
+            );
             assertIdempotencyHashMatches({
               storedHash: existing.requestHash,
               incomingHash: requestHash,
@@ -522,21 +532,22 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
           await tx.query(
             `INSERT INTO public.idempotency_records (
                accounting_entity_id, idempotency_key, request_hash, request_hash_version,
-               state, resource_id, response_digest, response_body
-             ) VALUES ($1,$2,$3,$4,'committed',$5,$6,$7::jsonb)`,
+               state, resource_id, actor_principal_id, response_digest, response_body
+             ) VALUES ($1,$2,$3,$4,'committed',$5,$6,$7,$8::jsonb)`,
             [
               aeId,
               idempotencyKey,
               requestHash,
               REQUEST_HASH_VERSION,
               rateId,
+              ctx.actor.user_id,
               digestJson(responseBody),
               JSON.stringify(responseBody),
             ]
           );
 
           return { statusCode: 201, body: responseBody };
-        });
+        }, ctx.actor.user_id);
       } catch (err) {
         mapPgErrorToMizanApiError(err);
       }
@@ -548,6 +559,10 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
           const existing = await lookupIdempotencyInTx(tx, aeId, idempotencyKey);
           if (existing) {
+            assertIdempotencyActorMatches(
+              existing.actorPrincipalId ?? extractActorPrincipalIdFromBody(existing.responseBody),
+              ctx.actor.user_id
+            );
             assertIdempotencyHashMatches({
               storedHash: existing.requestHash,
               incomingHash: requestHash,
@@ -784,21 +799,22 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
           await tx.query(
             `INSERT INTO public.idempotency_records (
                accounting_entity_id, idempotency_key, request_hash, request_hash_version,
-               state, resource_id, response_digest, response_body
-             ) VALUES ($1,$2,$3,$4,'committed',$5,$6,$7::jsonb)`,
+               state, resource_id, actor_principal_id, response_digest, response_body
+             ) VALUES ($1,$2,$3,$4,'committed',$5,$6,$7,$8::jsonb)`,
             [
               aeId,
               idempotencyKey,
               requestHash,
               REQUEST_HASH_VERSION,
               entryId,
+              ctx.actor.user_id,
               digestJson(responseBody),
               JSON.stringify(responseBody),
             ]
           );
 
           return { statusCode: 201, body: responseBody };
-        });
+        }, ctx.actor.user_id);
       } catch (err) {
         mapPgErrorToMizanApiError(err);
       }
@@ -810,6 +826,10 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
           const existing = await lookupIdempotencyInTx(tx, aeId, idempotencyKey);
           if (existing) {
+            assertIdempotencyActorMatches(
+              existing.actorPrincipalId ?? extractActorPrincipalIdFromBody(existing.responseBody),
+              ctx.actor.user_id
+            );
             assertIdempotencyHashMatches({
               storedHash: existing.requestHash,
               incomingHash: requestHash,
@@ -1010,21 +1030,22 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
           await tx.query(
             `INSERT INTO public.idempotency_records (
                accounting_entity_id, idempotency_key, request_hash, request_hash_version,
-               state, resource_id, response_digest, response_body
-             ) VALUES ($1,$2,$3,$4,'committed',$5,$6,$7::jsonb)`,
+               state, resource_id, actor_principal_id, response_digest, response_body
+             ) VALUES ($1,$2,$3,$4,'committed',$5,$6,$7,$8::jsonb)`,
             [
               aeId,
               idempotencyKey,
               requestHash,
               REQUEST_HASH_VERSION,
               reversalId,
+              ctx.actor.user_id,
               digestJson(responseBody),
               JSON.stringify(responseBody),
             ]
           );
 
           return { statusCode: 201, body: responseBody };
-        });
+        }, ctx.actor.user_id);
       } catch (err) {
         mapPgErrorToMizanApiError(err);
       }
@@ -1036,6 +1057,10 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
           const existing = await lookupIdempotencyInTx(tx, aeId, idempotencyKey);
           if (existing) {
+            assertIdempotencyActorMatches(
+              existing.actorPrincipalId ?? extractActorPrincipalIdFromBody(existing.responseBody),
+              ctx.actor.user_id
+            );
             assertIdempotencyHashMatches({
               storedHash: existing.requestHash,
               incomingHash: requestHash,
@@ -1343,21 +1368,22 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
           await tx.query(
             `INSERT INTO public.idempotency_records (
                accounting_entity_id, idempotency_key, request_hash, request_hash_version,
-               state, resource_id, response_digest, response_body
-             ) VALUES ($1,$2,$3,$4,'committed',$5,$6,$7::jsonb)`,
+               state, resource_id, actor_principal_id, response_digest, response_body
+             ) VALUES ($1,$2,$3,$4,'committed',$5,$6,$7,$8::jsonb)`,
             [
               aeId,
               idempotencyKey,
               requestHash,
               REQUEST_HASH_VERSION,
               invoiceId,
+              ctx.actor.user_id,
               digestJson(responseBody),
               JSON.stringify(responseBody),
             ]
           );
 
           return { statusCode: 201, body: responseBody };
-        });
+        }, ctx.actor.user_id);
       } catch (err) {
         mapPgErrorToMizanApiError(err);
       }
@@ -1564,23 +1590,70 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
       );
     },
 
+    async getProfileAvatar(principalId): Promise<StoredMediaAsset | null> {
+      return withPrincipalAppTransaction(runner, principalId, async (tx) => {
+        const res = await tx.query<{
+          id: string;
+          scope_type: "user_avatar";
+          accounting_entity_id: string | null;
+          owner_principal_id: string;
+          storage_key: string;
+          mime_type: AllowedImageMimeType;
+          size_bytes: string;
+          sha256_hex: string;
+          width_px: number | null;
+          height_px: number | null;
+          created_at_utc: unknown;
+        }>(
+          `SELECT ma.id, ma.scope_type, ma.accounting_entity_id, ma.owner_principal_id, ma.storage_key,
+                  ma.mime_type, ma.size_bytes::text, ma.sha256_hex, ma.width_px, ma.height_px, ma.created_at_utc
+           FROM public.principals p
+           JOIN public.media_assets ma
+             ON ma.id = p.avatar_asset_id
+           WHERE p.id = $1
+             AND ma.scope_type = 'user_avatar'
+             AND ma.owner_principal_id = $1
+             AND ma.is_active = true
+           LIMIT 1`,
+          [principalId]
+        );
+        const row = res.rows[0];
+        if (!row) return null;
+        return {
+          id: row.id,
+          scopeType: row.scope_type,
+          accountingEntityId: row.accounting_entity_id,
+          ownerPrincipalId: row.owner_principal_id,
+          storageKey: row.storage_key,
+          mimeType: row.mime_type,
+          sizeBytes: Number(row.size_bytes),
+          sha256Hex: row.sha256_hex,
+          widthPx: row.width_px,
+          heightPx: row.height_px,
+          createdAtUtc:
+            row.created_at_utc instanceof Date
+              ? row.created_at_utc.toISOString()
+              : String(row.created_at_utc),
+        };
+      });
+    },
+
     async postDebitNote({ ctx, commandId, idempotencyKey, requestHash, payload, nowUtcIso, meta }) {
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const existing = await tx.query<{ request_hash: string; response_body: Record<string, unknown> }>(
-            `SELECT request_hash, response_body
-             FROM public.idempotency_records
-             WHERE accounting_entity_id = $1 AND idempotency_key = $2
-             LIMIT 1`,
-            [aeId, idempotencyKey]
-          );
-          if (existing.rows[0]) {
+          const existing = await lookupIdempotencyInTx(tx, aeId, idempotencyKey);
+          if (existing) {
+            assertIdempotencyActorMatches(
+              existing.actorPrincipalId ?? extractActorPrincipalIdFromBody(existing.responseBody),
+              ctx.actor.user_id
+            );
             assertIdempotencyHashMatches({
-              storedHash: existing.rows[0].request_hash,
+              storedHash: existing.requestHash,
               incomingHash: requestHash,
+              requestHashVersion: existing.requestHashVersion,
             });
-            const stored = existing.rows[0].response_body;
+            const stored = existing.responseBody;
             return {
               statusCode: 200 as const,
               body: {
@@ -1816,14 +1889,15 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
           await tx.query(
             `INSERT INTO public.idempotency_records (
                accounting_entity_id, idempotency_key, request_hash, request_hash_version,
-               state, resource_id, response_digest, response_body
-             ) VALUES ($1, $2, $3, $4, 'committed', $5, $6, $7::jsonb)`,
+               state, resource_id, actor_principal_id, response_digest, response_body
+             ) VALUES ($1, $2, $3, $4, 'committed', $5, $6, $7, $8::jsonb)`,
             [
               aeId,
               idempotencyKey,
               requestHash,
               REQUEST_HASH_VERSION,
               dnId,
+              ctx.actor.user_id,
               digestJson(responseBody),
               JSON.stringify(responseBody),
             ]
@@ -1847,7 +1921,7 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
           );
 
           return { statusCode: 201 as const, body: responseBody };
-        });
+        }, ctx.actor.user_id);
       } catch (err) {
         mapPgErrorToMizanApiError(err);
       }

@@ -533,4 +533,101 @@ describe("Security Guards, 187-RBAC, CSV Sanitizer, AI Privacy & Hono API Integr
     assert.equal(invJson.attribution.entity.accounting_entity_name, "Alpha ERP Entity");
     assert.equal(invJson.attribution.entity.site_code, "HQ");
   });
+
+  it("SEC-04: enforces RBAC, field projection, and per-actor isolation on idempotency replay (GET /idempotency/:key and command POST)", async () => {
+    const { app, aeAlphaId, openPeriodId, cashAccId, revAccId } = createTestHarness();
+
+    const jeIdemKey = "sec04-je-owner-01";
+    const jeBody = {
+      command_id: randomUUID(),
+      execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL",
+      schema_version: 1,
+      payload: {
+        fiscal_period_id: openPeriodId,
+        entry_date: "2026-12-13",
+        description: "Owner JE for SEC-04",
+        lines: [
+          { account_id: cashAccId, currency_code: "SAR", amount_minor: "5000", exchange_rate: "1.000000", memo: "Dr" },
+          { account_id: revAccId, currency_code: "SAR", amount_minor: "-5000", exchange_rate: "1.000000", memo: "Cr" },
+        ],
+      },
+    };
+
+    const rCreateJe = await app.request(`/api/v1/entities/${aeAlphaId}/journal-entries`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer tok-owner-alpha-valid", "Idempotency-Key": jeIdemKey },
+      body: JSON.stringify(jeBody),
+    });
+    assert.equal(rCreateJe.status, 201);
+
+    // Same actor can query GET /idempotency/:key -> 200
+    const rOwnerGet = await app.request(`/api/v1/entities/${aeAlphaId}/idempotency/${jeIdemKey}`, {
+      method: "GET",
+      headers: { Authorization: "Bearer tok-owner-alpha-valid" },
+    });
+    assert.equal(rOwnerGet.status, 200);
+
+    // Different actor in the SAME entity (operator) attempting GET /idempotency/:key -> 403 FORBIDDEN
+    const rOpGet = await app.request(`/api/v1/entities/${aeAlphaId}/idempotency/${jeIdemKey}`, {
+      method: "GET",
+      headers: { Authorization: "Bearer tok-operator-alpha-valid" },
+    });
+    assert.equal(rOpGet.status, 403);
+
+    // Different actor in the SAME entity (operator) attempting POST with owner's Idempotency-Key -> 403 FORBIDDEN
+    const rOpPost = await app.request(`/api/v1/entities/${aeAlphaId}/journal-entries`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer tok-operator-alpha-valid", "Idempotency-Key": jeIdemKey },
+      body: JSON.stringify(jeBody),
+    });
+    assert.equal(rOpPost.status, 403);
+
+    // Operator creates a sales invoice -> Operator recovers own key with projected fields (no cost/margin), Owner cannot read Operator's key (403)
+    const invIdemKey = "sec04-sinv-op-01";
+    const invBody = {
+      command_id: randomUUID(),
+      execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL",
+      schema_version: 1,
+      payload: {
+        party_id: randomUUID(),
+        fiscal_period_id: openPeriodId,
+        issue_date: "2026-12-13",
+        due_date: "2026-12-20",
+        currency_code: "SAR",
+        exchange_rate: "1.000000",
+        lines: [
+          {
+            description: "Operator Package",
+            quantity_scaled: "100",
+            unit_scale: 2,
+            unit_price_minor: "5000",
+            unit_cost_minor: "3000",
+            tax_rate_bps: 1500,
+          },
+        ],
+      },
+    };
+    const rOpInv = await app.request(`/api/v1/entities/${aeAlphaId}/sales-invoices`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer tok-operator-alpha-valid", "Idempotency-Key": invIdemKey },
+      body: JSON.stringify(invBody),
+    });
+    assert.equal(rOpInv.status, 201);
+
+    const rOpInvGet = await app.request(`/api/v1/entities/${aeAlphaId}/idempotency/${invIdemKey}`, {
+      method: "GET",
+      headers: { Authorization: "Bearer tok-operator-alpha-valid" },
+    });
+    assert.equal(rOpInvGet.status, 200);
+    const opInvJson = (await rOpInvGet.json()) as { record: { data: Record<string, unknown> } };
+    assert.equal("total_cost_minor" in opInvJson.record.data, false);
+    assert.equal("gross_margin_minor" in opInvJson.record.data, false);
+    assert.equal(opInvJson.record.data["grand_total_minor"], "5750");
+
+    const rOwnerCrossActorGet = await app.request(`/api/v1/entities/${aeAlphaId}/idempotency/${invIdemKey}`, {
+      method: "GET",
+      headers: { Authorization: "Bearer tok-owner-alpha-valid" },
+    });
+    assert.equal(rOwnerCrossActorGet.status, 403);
+  });
 });

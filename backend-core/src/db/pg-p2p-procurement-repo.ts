@@ -238,7 +238,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
       const showRemit = canReadRemittanceDetails(ctx.actor.role_code);
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const baseCurr = await getBaseCurrencyInTx(tx, aeId);
@@ -409,7 +409,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             data: { ...data, replayed: false },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, supplierId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, supplierId, responseBody, ctx.actor.user_id);
           return { statusCode: 201 as const, body: responseBody };
         });
       } catch (err) {
@@ -422,7 +422,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
       const showRemit = canReadRemittanceDetails(ctx.actor.role_code);
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const curRes = await tx.query<Record<string, unknown>>(
@@ -527,7 +527,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             data: { ...data, replayed: false },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, supplierId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, supplierId, responseBody, ctx.actor.user_id);
           return { statusCode: 200 as const, body: responseBody };
         });
       } catch (err) {
@@ -539,7 +539,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const curRes = await tx.query<Record<string, unknown>>(
@@ -601,7 +601,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, supplierId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, supplierId, responseBody, ctx.actor.user_id);
           return { statusCode: 200 as const, body: responseBody };
         });
       } catch (err) {
@@ -613,7 +613,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const supRes = await tx.query<{ id: string; code: string }>(
@@ -667,7 +667,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, reqId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, reqId, responseBody, ctx.actor.user_id);
           return { statusCode: 201 as const, body: responseBody };
         });
       } catch (err) {
@@ -679,7 +679,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const reqRes = await tx.query<Record<string, unknown>>(
@@ -743,7 +743,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             data: { id: requestId, status: newStatus, replayed: false },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, requestId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, requestId, responseBody, ctx.actor.user_id);
           return { statusCode: 200 as const, body: responseBody };
         });
       } catch (err) {
@@ -883,7 +883,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const id = randomUUID();
@@ -932,9 +932,9 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, aeId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, aeId, responseBody, ctx.actor.user_id);
           return { statusCode: 200 as const, body: responseBody };
-        });
+        }, ctx.actor.user_id);
       } catch (err) {
         mapP2pPgError(err);
       }
@@ -1077,7 +1077,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           await assertOpenFiscalPeriodInTx(tx, aeId, payload.fiscal_period_id, payload.receipt_date);
@@ -1263,7 +1263,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, receiptId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, receiptId, responseBody, ctx.actor.user_id);
           return { statusCode: 201 as const, body: responseBody };
         });
       } catch (err) {
@@ -1275,7 +1275,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const curRes = await tx.query<Record<string, unknown>>(
@@ -1360,7 +1360,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             data: { id: receiptId, status: "draft", workflow_status: "inspected", version: nextVersion, replayed: false },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, receiptId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, receiptId, responseBody, ctx.actor.user_id);
           return { statusCode: 200 as const, body: responseBody };
         });
       } catch (err) {
@@ -1372,7 +1372,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const curRes = await tx.query<Record<string, unknown>>(
@@ -1464,7 +1464,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             data: { id: receiptId, status: "draft", workflow_status: nextWorkflow, version: nextVersion, replayed: false },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, receiptId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, receiptId, responseBody, ctx.actor.user_id);
           return { statusCode: 200 as const, body: responseBody };
         });
       } catch (err) {
@@ -1476,7 +1476,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const curRes = await tx.query<Record<string, unknown>>(
@@ -1661,7 +1661,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, receiptId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, receiptId, responseBody, ctx.actor.user_id);
           return { statusCode: 200 as const, body: responseBody };
         });
       } catch (err) {
@@ -1673,7 +1673,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           await assertOpenFiscalPeriodInTx(tx, aeId, payload.fiscal_period_id, payload.reversal_date);
@@ -1865,7 +1865,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, revId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, revId, responseBody, ctx.actor.user_id);
           return { statusCode: 201 as const, body: responseBody };
         });
       } catch (err) {
@@ -2028,7 +2028,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           await assertOpenFiscalPeriodInTx(tx, aeId, payload.fiscal_period_id, payload.issue_date);
@@ -2270,7 +2270,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, invId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, invId, responseBody, ctx.actor.user_id);
           return { statusCode: 201 as const, body: responseBody };
         });
       } catch (err) {
@@ -2282,7 +2282,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const curRes = await tx.query<Record<string, unknown>>(
@@ -2446,7 +2446,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             data: { id: invoiceId, status: "draft", workflow_status: "draft", grand_total_minor: grandTotal.toString(), version: nextVersion, replayed: false },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, invoiceId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, invoiceId, responseBody, ctx.actor.user_id);
           return { statusCode: 200 as const, body: responseBody };
         });
       } catch (err) {
@@ -2458,7 +2458,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const curRes = await tx.query<Record<string, unknown>>(
@@ -2663,7 +2663,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, invoiceId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, invoiceId, responseBody, ctx.actor.user_id);
           return { statusCode: 200 as const, body: responseBody };
         });
       } catch (err) {
@@ -2675,7 +2675,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const curRes = await tx.query<Record<string, unknown>>(
@@ -2768,7 +2768,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, invoiceId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, invoiceId, responseBody, ctx.actor.user_id);
           return { statusCode: 200 as const, body: responseBody };
         });
       } catch (err) {
@@ -2780,7 +2780,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const curRes = await tx.query<Record<string, unknown>>(
@@ -3116,7 +3116,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, invoiceId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, invoiceId, responseBody, ctx.actor.user_id);
           return { statusCode: 200 as const, body: responseBody };
         });
       } catch (err) {
@@ -3128,7 +3128,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const curRes = await tx.query<Record<string, unknown>>(
@@ -3157,7 +3157,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
               data: { id: invoiceId, dispute_id: dispId, dispute_state: state, replayed: false },
               meta,
             };
-            await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, dispId, body);
+            await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, dispId, body, ctx.actor.user_id);
             return { statusCode: 200 as const, body };
           }
 
@@ -3180,7 +3180,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
               data: { id: invoiceId, status: "draft", workflow_status: "voided", version: nextVersion, replayed: false },
               meta,
             };
-            await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, invoiceId, body);
+            await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, invoiceId, body, ctx.actor.user_id);
             return { statusCode: 200 as const, body };
           }
 
@@ -3279,7 +3279,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           await assertOpenFiscalPeriodInTx(tx, aeId, payload.fiscal_period_id, payload.return_date);
@@ -3503,7 +3503,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, returnId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, returnId, responseBody, ctx.actor.user_id);
           return { statusCode: 201 as const, body: responseBody };
         });
       } catch (err) {
@@ -3515,7 +3515,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const curRes = await tx.query<Record<string, unknown>>(
@@ -3554,7 +3554,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             data: { id: returnId, status: "draft", workflow_status: payload.target_status, version: nextVersion, replayed: false },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, returnId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, returnId, responseBody, ctx.actor.user_id);
           return { statusCode: 200 as const, body: responseBody };
         });
       } catch (err) {
@@ -3566,7 +3566,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const curRes = await tx.query<Record<string, unknown>>(
@@ -3836,7 +3836,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, returnId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, returnId, responseBody, ctx.actor.user_id);
           return { statusCode: 200 as const, body: responseBody };
         });
       } catch (err) {
@@ -3888,7 +3888,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           if (!payload.supplier_invoice_id && !payload.goods_receipt_id && !payload.purchase_return_id) {
@@ -4137,7 +4137,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, dnId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, dnId, responseBody, ctx.actor.user_id);
           return { statusCode: 201 as const, body: responseBody };
         });
       } catch (err) {
@@ -4217,7 +4217,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           await assertOpenFiscalPeriodInTx(tx, aeId, payload.fiscal_period_id, payload.payment_date);
@@ -4366,7 +4366,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, payId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, payId, responseBody, ctx.actor.user_id);
           return { statusCode: 201 as const, body: responseBody };
         });
       } catch (err) {
@@ -4378,7 +4378,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const curRes = await tx.query<Record<string, unknown>>(
@@ -4421,7 +4421,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             data: { id: paymentId, status: "draft", workflow_status: "approved", version: nextVersion, replayed: false },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, paymentId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, paymentId, responseBody, ctx.actor.user_id);
           return { statusCode: 200 as const, body: responseBody };
         });
       } catch (err) {
@@ -4433,7 +4433,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const curRes = await tx.query<Record<string, unknown>>(
@@ -4624,7 +4624,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, paymentId, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, paymentId, responseBody, ctx.actor.user_id);
           return { statusCode: 200 as const, body: responseBody };
         });
       } catch (err) {
@@ -4848,7 +4848,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash);
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           // Sort by supplier_invoice_id ascending for deadlock-free multi-invoice allocation!
@@ -4906,7 +4906,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             },
             meta,
           };
-          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, payload.payment_id, responseBody);
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, payload.payment_id, responseBody, ctx.actor.user_id);
           return { statusCode: 201 as const, body: responseBody };
         });
       } catch (err) {

@@ -246,5 +246,26 @@ describe("Batch 5 — Device Integration & User Media Services (OD-2026-12-13-04
       headers: { Authorization: "Bearer token-owner-b-valid" },
     });
     assert.equal(crossRead.status, 404);
+
+    // 5. API-01: GET /api/v1/profile/avatar auth, 404 when missing, raw bytes + security headers, ignores spoofed ?uid
+    const unauthGet = await app.request("/api/v1/profile/avatar", { method: "GET" });
+    assert.equal(unauthGet.status, 401);
+
+    const missingGet = await app.request("/api/v1/profile/avatar", {
+      method: "GET",
+      headers: { Authorization: "Bearer token-owner-a-valid" },
+    });
+    assert.equal(missingGet.status, 404);
+
+    // Operator uploaded PNG in step 1 -> Operator retrieves own PNG (even when ?uid=other is supplied)
+    const opGet = await app.request("/api/v1/profile/avatar?uid=fb-owner-a", {
+      method: "GET",
+      headers: { Authorization: "Bearer token-operator-a-valid" },
+    });
+    assert.equal(opGet.status, 200);
+    assert.equal(opGet.headers.get("content-type"), "image/png");
+    assert.equal(opGet.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(opGet.headers.get("cache-control"), "private, no-store");
+    assert.deepEqual(Buffer.from(await opGet.arrayBuffer()), VALID_PNG);
   });
 });

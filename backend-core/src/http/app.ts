@@ -35,8 +35,10 @@ import {
 } from "../contracts/error-catalog.js";
 import { buildMizanOpenApi31Document } from "../contracts/openapi-generator.js";
 import {
+  assertIdempotencyActorMatches,
   createInMemoryCoreRepository,
   createInMemoryPersistencePort,
+  extractActorPrincipalIdFromBody,
   type BackendCoreRepository,
   type MizanPersistencePort,
   type StoredAccount,
@@ -62,6 +64,7 @@ import {
   getRolePermissions,
   hasPermission,
   PERMISSION_CATALOG_METADATA,
+  projectSensitiveFields,
 } from "../security/permissions.js";
 import { createServerAiGateway, type ServerAiGateway } from "../security/server-ai-gateway.js";
 import {
@@ -296,18 +299,19 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
 
   app.get("/api/v1/openapi.json", (c) => c.json(buildMizanOpenApi31Document(), 200));
 
-  // Idempotency recovery endpoint
+  // Idempotency recovery endpoint (SEC-04: RBAC + original-actor verification + field projection)
   app.get("/api/v1/entities/:aeId/idempotency/:key", async (c) => {
     const aeId = c.req.param("aeId");
     const key = c.req.param("key");
     const meta = buildMeta(c);
 
-    await authenticateAndResolveContext({
+    const ctx = await authenticateAndResolveContext({
       authorizationHeader: c.req.header("Authorization"),
       accountingEntityId: aeId,
       tokenVerifier: deps.tokenVerifier,
       membershipStore: deps.membershipStore,
     });
+    assertPermission(ctx.actor.role_code, "entity.read");
 
     const record = await persistence.getIdempotencyRecord(aeId, key);
     if (!record) {
@@ -315,7 +319,46 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
         resource_type: "idempotency_record",
       });
     }
-    return c.json({ ok: true, idempotency_key: key, record: record.responseBody, meta }, 200);
+
+    assertIdempotencyActorMatches(
+      record.actorPrincipalId ?? extractActorPrincipalIdFromBody(record.responseBody),
+      ctx.actor.user_id
+    );
+
+    const effects = record.responseBody["effects"];
+    if (Array.isArray(effects)) {
+      const effectReadPerms: ReadonlyArray<readonly [string, string]> = [
+        ["exchange_rate.", "exchange_rate.read"],
+        ["journal_entry.", "journal_entry.read"],
+        ["sales_invoice.", "sales_invoice.read"],
+        ["sales_return.", "sales_return.read"],
+        ["cash_receipt.", "cash_receipt.read"],
+        ["debit_note.", "purchase_return.read"],
+      ];
+      for (const eff of effects) {
+        if (eff && typeof eff === "object" && !Array.isArray(eff)) {
+          const effType = (eff as Record<string, unknown>)["type"];
+          if (typeof effType === "string") {
+            for (const [prefix, perm] of effectReadPerms) {
+              if (effType.startsWith(prefix)) {
+                assertPermission(ctx.actor.role_code, perm);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    const rawData = record.responseBody["data"];
+    const safeRecordBody =
+      rawData && typeof rawData === "object" && !Array.isArray(rawData)
+        ? {
+            ...record.responseBody,
+            data: projectSensitiveFields(ctx.actor.role_code, rawData as Record<string, unknown>),
+          }
+        : record.responseBody;
+
+    return c.json({ ok: true, idempotency_key: key, record: safeRecordBody, meta }, 200);
   });
 
   // --- Exchange Rates (AUD-04: STRICT APPEND-ONLY) ---
@@ -660,6 +703,38 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
     });
 
     return c.json({ ok: true, data, meta }, 200);
+  });
+
+  // API-01: Authenticated binary download of caller's own profile avatar
+  app.get("/api/v1/profile/avatar", async (c) => {
+    const principal = await authenticateActivePrincipal({
+      authorizationHeader: c.req.header("Authorization"),
+      tokenVerifier: deps.tokenVerifier,
+      membershipStore: deps.membershipStore,
+    });
+
+    if (!persistence.getProfileAvatar) {
+      throw new MizanApiError("DEPENDENCY_UNAVAILABLE", "Media persistence port is not enabled.");
+    }
+
+    const stored = await persistence.getProfileAvatar(principal.principalId);
+    if (!stored) {
+      throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Profile avatar not found.", {
+        resource_type: "user_avatar",
+      });
+    }
+
+    const binary = await mediaStorage.getObject(stored.storageKey);
+    if (!binary) {
+      throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Profile avatar binary not found.", {
+        resource_type: "user_avatar",
+      });
+    }
+
+    c.header("Content-Type", binary.mimeType);
+    c.header("X-Content-Type-Options", "nosniff");
+    c.header("Cache-Control", "private, no-store");
+    return c.body(new Uint8Array(binary.bytes), 200);
   });
 
   app.put("/api/v1/entities/:aeId/logo", async (c) => {

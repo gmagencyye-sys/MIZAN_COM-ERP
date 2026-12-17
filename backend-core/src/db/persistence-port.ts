@@ -106,6 +106,7 @@ export interface StoredIdempotencyRecord {
   readonly requestHash: string;
   readonly requestHashVersion: number;
   readonly resourceId: string;
+  readonly actorPrincipalId?: string | null;
   readonly responseBody: Record<string, unknown>;
 }
 
@@ -222,6 +223,8 @@ export interface MizanPersistencePort {
     readonly assetId: string;
   }): Promise<StoredMediaAsset | null>;
 
+  getProfileAvatar?(principalId: string): Promise<StoredMediaAsset | null>;
+
   postDebitNote?(params: {
     readonly ctx: TrustedRequestContext;
     readonly commandId: string;
@@ -256,6 +259,42 @@ export function formatDocumentNumber(seriesCode: string, siteCode: string | null
   return `${seriesCode}-${sitePart}${String(seq).padStart(6, "0")}`;
 }
 
+export function extractActorPrincipalIdFromBody(body: Record<string, unknown>): string | null {
+  const attr = body["attribution"];
+  if (attr && typeof attr === "object" && !Array.isArray(attr)) {
+    const createdBy = (attr as Record<string, unknown>)["created_by"];
+    if (createdBy && typeof createdBy === "object" && !Array.isArray(createdBy)) {
+      const uid = (createdBy as Record<string, unknown>)["user_id"];
+      if (typeof uid === "string" && uid.length > 0) return uid;
+    }
+  }
+  const data = body["data"];
+  if (data && typeof data === "object" && !Array.isArray(data)) {
+    const dataAttr = (data as Record<string, unknown>)["attribution"];
+    if (dataAttr && typeof dataAttr === "object" && !Array.isArray(dataAttr)) {
+      const createdBy = (dataAttr as Record<string, unknown>)["created_by"];
+      if (createdBy && typeof createdBy === "object" && !Array.isArray(createdBy)) {
+        const uid = (createdBy as Record<string, unknown>)["user_id"];
+        if (typeof uid === "string" && uid.length > 0) return uid;
+      }
+    }
+  }
+  return null;
+}
+
+export function assertIdempotencyActorMatches(
+  storedActorId: string | null | undefined,
+  currentActorId: string
+): void {
+  if (!storedActorId || storedActorId !== currentActorId) {
+    throw new MizanApiError(
+      "FORBIDDEN",
+      "Idempotency record belongs to a different actor.",
+      { conflict_reason: "IDEMPOTENCY_ACTOR_MISMATCH" }
+    );
+  }
+}
+
 export function createInMemoryCoreRepository(): BackendCoreRepository {
   const counters = new Map<string, number>();
   return {
@@ -288,6 +327,10 @@ export function createInMemoryPersistencePort(repo: BackendCoreRepository): Miza
       const idemComposite = `${aeId}|${idempotencyKey}`;
       const existingIdem = repo.idempotencyRecords.get(idemComposite);
       if (existingIdem) {
+        assertIdempotencyActorMatches(
+          existingIdem.actorPrincipalId ?? extractActorPrincipalIdFromBody(existingIdem.responseBody),
+          ctx.actor.user_id
+        );
         assertIdempotencyHashMatches({
           storedHash: existingIdem.requestHash,
           incomingHash: requestHash,
@@ -362,6 +405,7 @@ export function createInMemoryPersistencePort(repo: BackendCoreRepository): Miza
         requestHash,
         requestHashVersion: REQUEST_HASH_VERSION,
         resourceId: stored.id,
+        actorPrincipalId: ctx.actor.user_id,
         responseBody,
       });
 
@@ -373,6 +417,10 @@ export function createInMemoryPersistencePort(repo: BackendCoreRepository): Miza
       const idemComposite = `${aeId}|${idempotencyKey}`;
       const existingIdem = repo.idempotencyRecords.get(idemComposite);
       if (existingIdem) {
+        assertIdempotencyActorMatches(
+          existingIdem.actorPrincipalId ?? extractActorPrincipalIdFromBody(existingIdem.responseBody),
+          ctx.actor.user_id
+        );
         assertIdempotencyHashMatches({
           storedHash: existingIdem.requestHash,
           incomingHash: requestHash,
@@ -532,6 +580,7 @@ export function createInMemoryPersistencePort(repo: BackendCoreRepository): Miza
         requestHash,
         requestHashVersion: REQUEST_HASH_VERSION,
         resourceId: stored.id,
+        actorPrincipalId: ctx.actor.user_id,
         responseBody,
       });
 
@@ -543,6 +592,10 @@ export function createInMemoryPersistencePort(repo: BackendCoreRepository): Miza
       const idemComposite = `${aeId}|${idempotencyKey}`;
       const existingIdem = repo.idempotencyRecords.get(idemComposite);
       if (existingIdem) {
+        assertIdempotencyActorMatches(
+          existingIdem.actorPrincipalId ?? extractActorPrincipalIdFromBody(existingIdem.responseBody),
+          ctx.actor.user_id
+        );
         assertIdempotencyHashMatches({
           storedHash: existingIdem.requestHash,
           incomingHash: requestHash,
@@ -666,6 +719,7 @@ export function createInMemoryPersistencePort(repo: BackendCoreRepository): Miza
         requestHash,
         requestHashVersion: REQUEST_HASH_VERSION,
         resourceId: stored.id,
+        actorPrincipalId: ctx.actor.user_id,
         responseBody,
       });
 
@@ -677,6 +731,10 @@ export function createInMemoryPersistencePort(repo: BackendCoreRepository): Miza
       const idemComposite = `${aeId}|${idempotencyKey}`;
       const existingIdem = repo.idempotencyRecords.get(idemComposite);
       if (existingIdem) {
+        assertIdempotencyActorMatches(
+          existingIdem.actorPrincipalId ?? extractActorPrincipalIdFromBody(existingIdem.responseBody),
+          ctx.actor.user_id
+        );
         assertIdempotencyHashMatches({
           storedHash: existingIdem.requestHash,
           incomingHash: requestHash,
@@ -752,6 +810,7 @@ export function createInMemoryPersistencePort(repo: BackendCoreRepository): Miza
         requestHash,
         requestHashVersion: REQUEST_HASH_VERSION,
         resourceId: invoiceId,
+        actorPrincipalId: ctx.actor.user_id,
         responseBody,
       });
 
@@ -803,11 +862,25 @@ export function createInMemoryPersistencePort(repo: BackendCoreRepository): Miza
       return asset.accountingEntityId === accountingEntityId ? asset : null;
     },
 
+    async getProfileAvatar(principalId) {
+      let latest: StoredMediaAsset | null = null;
+      for (const asset of repo.mediaAssets.values()) {
+        if (asset.scopeType === "user_avatar" && asset.ownerPrincipalId === principalId) {
+          latest = asset;
+        }
+      }
+      return latest;
+    },
+
     async postDebitNote({ ctx, commandId, idempotencyKey, requestHash, payload, nowUtcIso, meta }) {
       const aeId = ctx.entity.accounting_entity_id;
       const idemKey = `${aeId}|${idempotencyKey}`;
       const existing = repo.idempotencyRecords.get(idemKey);
       if (existing) {
+        assertIdempotencyActorMatches(
+          existing.actorPrincipalId ?? extractActorPrincipalIdFromBody(existing.responseBody),
+          ctx.actor.user_id
+        );
         assertIdempotencyHashMatches({
           storedHash: existing.requestHash,
           incomingHash: requestHash,
@@ -946,6 +1019,7 @@ export function createInMemoryPersistencePort(repo: BackendCoreRepository): Miza
         requestHash,
         requestHashVersion: REQUEST_HASH_VERSION,
         resourceId: dnId,
+        actorPrincipalId: ctx.actor.user_id,
         responseBody,
       });
 

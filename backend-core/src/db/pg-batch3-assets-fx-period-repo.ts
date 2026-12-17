@@ -384,7 +384,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           if (payload.payment_source_type === "cash" || payload.payment_source_type === "bank") {
@@ -589,7 +589,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
             version: "1",
           };
           const body = wrapResponse({ commandId, resourceId: expId, operationState: "CLOUD_DRAFT", data, attribution, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, expId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, expId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "expense_claim.create",
             table: "expenses",
@@ -609,7 +609,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const eRes = await tx.query<Record<string, unknown>>(
@@ -797,7 +797,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
             attribution,
             meta,
           });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, expenseId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, expenseId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: `expense_claim.${payload.action}`,
             table: "expenses",
@@ -817,7 +817,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const eRes = await tx.query<Record<string, unknown>>(
@@ -972,7 +972,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
             journal_entry_id: je.journalEntryId,
           };
           const body = wrapResponse({ commandId, resourceId: reimbId, operationState: "CLOUD_POSTED", data, attribution, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, reimbId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, reimbId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "expense_claim.reimburse",
             table: "expense_reimbursements",
@@ -992,7 +992,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const eRes = await tx.query<Record<string, unknown>>(
@@ -1114,7 +1114,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
             journal_entry_id: je.journalEntryId,
           };
           const body = wrapResponse({ commandId, resourceId: revId, operationState: "CLOUD_POSTED", data, attribution, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, revId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, revId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "expense_claim.reverse",
             table: "expenses",
@@ -1150,7 +1150,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           await verifyPostableAccount(tx, aeId, payload.asset_account_id);
@@ -1181,7 +1181,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
           );
           const data = { id, ...payload, depreciation_method: "straight_line" };
           const body = wrapResponse({ commandId, resourceId: id, operationState: "CLOUD_POSTED", data, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, id, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, id, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "fixed_asset_category.create",
             table: "fixed_asset_categories",
@@ -1260,7 +1260,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const cost = parseBigIntMinorString(payload.acquisition_cost_minor, "acquisition_cost_minor");
@@ -1381,7 +1381,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
             version: "1",
           };
           const body = wrapResponse({ commandId, resourceId: assetId, operationState: "CLOUD_DRAFT", data, attribution, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, assetId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, assetId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "fixed_asset.create",
             table: "fixed_assets",
@@ -1401,7 +1401,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const res = await tx.query<Record<string, unknown>>(
@@ -1529,7 +1529,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
             version: String(Number(asset["version"]) + 1),
           };
           const body = wrapResponse({ commandId, resourceId: assetId, operationState: "CLOUD_POSTED", data, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, assetId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, assetId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "fixed_asset.capitalize",
             table: "fixed_assets",
@@ -1549,7 +1549,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const res = await tx.query<Record<string, unknown>>(
@@ -1589,7 +1589,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
             version: String(Number(asset["version"]) + 1),
           };
           const body = wrapResponse({ commandId, resourceId: assetId, operationState: "CLOUD_POSTED", data, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, assetId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, assetId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "fixed_asset.status_change",
             table: "fixed_assets",
@@ -1609,7 +1609,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const res = await tx.query<Record<string, unknown>>(
@@ -1806,7 +1806,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
             journal_entry_id: je.journalEntryId,
           };
           const body = wrapResponse({ commandId, resourceId: dispId, operationState: "CLOUD_POSTED", data, attribution, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, dispId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, dispId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "fixed_asset.dispose",
             table: "fixed_asset_disposals",
@@ -1887,7 +1887,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const pRes = await tx.query<{ id: string; start_date: string; end_date: string; status: string }>(
@@ -2071,7 +2071,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
             version: "1",
           };
           const body = wrapResponse({ commandId, resourceId: runId, operationState: "CLOUD_DRAFT", data, attribution, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, runId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, runId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "depreciation_run.calculate",
             table: "depreciation_runs",
@@ -2091,7 +2091,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const rRes = await tx.query<Record<string, unknown>>(
@@ -2253,7 +2253,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
             attribution,
             meta,
           });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, runId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, runId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: `depreciation_run.${payload.action}`,
             table: "depreciation_runs",
@@ -2273,7 +2273,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const rRes = await tx.query<Record<string, unknown>>(
@@ -2411,7 +2411,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
             journal_entry_id: je.journalEntryId,
           };
           const body = wrapResponse({ commandId, resourceId: revId, operationState: "CLOUD_POSTED", data, attribution, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, revId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, revId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "depreciation_run.reverse",
             table: "depreciation_runs",
@@ -2459,7 +2459,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           if (payload.from_currency === payload.to_currency) {
@@ -2507,7 +2507,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
             status: "pending",
           };
           const body = wrapResponse({ commandId, resourceId: id, operationState: "CLOUD_DRAFT", data, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, id, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, id, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "exchange_rate_proposal.create",
             table: "exchange_rate_proposals",
@@ -2527,7 +2527,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const pRes = await tx.query<Record<string, unknown>>(
@@ -2596,7 +2596,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
             approved_exchange_rate_id: approvedRateId,
           };
           const body = wrapResponse({ commandId, resourceId: proposalId, operationState: "CLOUD_POSTED", data, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, proposalId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, proposalId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: `exchange_rate_proposal.${payload.decision}`,
             table: "exchange_rate_proposals",
@@ -2658,7 +2658,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const baseCurr = await getBaseCurrency(tx, aeId);
@@ -2859,7 +2859,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
             version: "1",
           };
           const body = wrapResponse({ commandId, resourceId: batchId, operationState: "CLOUD_DRAFT", data, attribution, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, batchId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, batchId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "fx_revaluation.calculate",
             table: "fx_revaluation_batches",
@@ -2879,7 +2879,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const bRes = await tx.query<Record<string, unknown>>(
@@ -3039,7 +3039,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
             attribution,
             meta,
           });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, batchId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, batchId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: `fx_revaluation.${payload.action}`,
             table: "fx_revaluation_batches",
@@ -3059,7 +3059,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const bRes = await tx.query<Record<string, unknown>>(
@@ -3164,7 +3164,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
             journal_entry_id: jeId,
           };
           const body = wrapResponse({ commandId, resourceId: revId, operationState: "CLOUD_POSTED", data, attribution, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, revId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, revId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "fx_revaluation.reverse",
             table: "fx_revaluation_batches",
@@ -3220,7 +3220,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           // Evaluates checklist INSIDE the same transaction AFTER taking FOR UPDATE lock on fiscal_periods
@@ -3322,7 +3322,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
             exception_override: overrideRecord,
           };
           const body = wrapResponse({ commandId, resourceId: closeRunId, operationState: "CLOUD_POSTED", data, attribution, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, closeRunId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, closeRunId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "fiscal_period.close",
             table: "fiscal_period_close_runs",
@@ -3342,7 +3342,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           // Annual closing MUST run while period is open (to post P&L -> Retained Earnings JE) after checklist passes, then closes period with close_type='annual_closing'
@@ -3486,7 +3486,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
             net_income_transferred_minor: netIncomeMinor.toString(),
           };
           const body = wrapResponse({ commandId, resourceId: closeRunId, operationState: "CLOUD_POSTED", data, attribution, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, closeRunId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, closeRunId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "fiscal_period.annual_close",
             table: "fiscal_period_close_runs",
@@ -3506,7 +3506,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const pRes = await tx.query<{ status: string; code: string }>(
@@ -3558,7 +3558,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
             status: "pending",
           };
           const body = wrapResponse({ commandId, resourceId: reqId, operationState: "CLOUD_DRAFT", data, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, reqId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, reqId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "fiscal_period.reopen_request",
             table: "fiscal_period_reopen_requests",
@@ -3578,7 +3578,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const pRes = await tx.query<{ status: string; code: string }>(
@@ -3706,7 +3706,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
             reason: payload.reason,
           };
           const body = wrapResponse({ commandId, resourceId: logId, operationState: "CLOUD_POSTED", data, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, logId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, logId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "fiscal_period.reopen",
             table: "fiscal_period_reopen_logs",
@@ -3726,7 +3726,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const pRes = await tx.query<{ status: string; code: string }>(
@@ -3747,7 +3747,7 @@ export function createPgBatch3AssetsFxPeriodRepo(
 
           const data = { id: periodId, code: period.code, status: "locked" };
           const body = wrapResponse({ commandId, resourceId: periodId, operationState: "CLOUD_POSTED", data, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, periodId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, periodId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "fiscal_period.lock",
             table: "fiscal_periods",

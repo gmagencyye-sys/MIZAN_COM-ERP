@@ -19,7 +19,7 @@ describe("PostgreSQL Forward-Only Migrations & Drizzle Schema Static Security Au
   const drizzleSchema = readFileSync(schemaPath, "utf8");
 
   it("contains zero FLOAT / REAL / DOUBLE PRECISION columns in SQL migrations and Drizzle schema", () => {
-    assert.equal(sqlFiles.length, 15);
+    assert.equal(sqlFiles.length, 16);
     assert.equal(/\b(FLOAT|FLOAT4|FLOAT8|REAL|DOUBLE\s+PRECISION|DOUBLE)\b/i.test(sqlWithoutComments), false);
     assert.equal(/\b(real|doublePrecision)\s*\(/.test(drizzleSchema), false);
   });
@@ -31,6 +31,13 @@ describe("PostgreSQL Forward-Only Migrations & Drizzle Schema Static Security Au
     assert.match(combinedSql, /ENABLE ROW LEVEL SECURITY/);
     assert.match(combinedSql, /FORCE ROW LEVEL SECURITY/);
     assert.match(combinedSql, /p_rls_media_assets/);
+    assert.match(combinedSql, /p_rls_principals_select/);
+    assert.match(combinedSql, /p_rls_workspaces_select/);
+    assert.match(combinedSql, /p_rls_workspace_memberships_select/);
+    assert.match(combinedSql, /p_rls_accounting_entities/);
+    assert.match(combinedSql, /p_rls_legal_entities/);
+    assert.match(combinedSql, /p_rls_workspace_party_identities/);
+    assert.match(combinedSql, /actor_principal_id/);
     assert.match(combinedSql, /REVOKE TRUNCATE ON TABLE/);
 
     // Every SECURITY DEFINER function must pin search_path = pg_catalog, pg_temp

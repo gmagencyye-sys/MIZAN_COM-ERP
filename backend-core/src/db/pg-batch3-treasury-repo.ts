@@ -405,7 +405,7 @@ export function createPgBatch3TreasuryRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           await verifyPostableAccount(tx, aeId, payload.ledger_account_id, payload.currency_code);
@@ -446,7 +446,7 @@ export function createPgBatch3TreasuryRepo(
             attribution: buildAttribution(payload.code, ctx, nowUtcIso),
             meta,
           });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, id, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, id, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "cash_account.create",
             table: "cash_accounts",
@@ -488,7 +488,7 @@ export function createPgBatch3TreasuryRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           await verifyPostableAccount(tx, aeId, payload.ledger_account_id, payload.currency_code);
@@ -533,7 +533,7 @@ export function createPgBatch3TreasuryRepo(
             attribution: buildAttribution(payload.code, ctx, nowUtcIso),
             meta,
           });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, id, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, id, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "bank_account.create",
             table: "bank_accounts",
@@ -570,7 +570,7 @@ export function createPgBatch3TreasuryRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           if (payload.from_account_type === payload.to_account_type && payload.from_account_id === payload.to_account_id) {
@@ -741,7 +741,7 @@ export function createPgBatch3TreasuryRepo(
             attribution,
             meta,
           });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, ttId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, ttId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: finalStatus === "posted" ? "treasury_transfer.post" : "treasury_transfer.create",
             table: "treasury_transfers",
@@ -761,7 +761,7 @@ export function createPgBatch3TreasuryRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const res = await tx.query<Record<string, unknown>>(
@@ -805,7 +805,7 @@ export function createPgBatch3TreasuryRepo(
             version: String(Number(row["version"]) + 1),
           };
           const body = wrapResponse({ commandId, resourceId: transferId, operationState: "CLOUD_POSTED", data, attribution, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, transferId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, transferId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "treasury_transfer.post",
             table: "treasury_transfers",
@@ -825,7 +825,7 @@ export function createPgBatch3TreasuryRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const res = await tx.query<Record<string, unknown>>(
@@ -937,7 +937,7 @@ export function createPgBatch3TreasuryRepo(
             attribution,
           };
           const body = wrapResponse({ commandId, resourceId: revId, operationState: "CLOUD_POSTED", data, attribution, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, revId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, revId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "treasury_transfer.reverse",
             table: "treasury_transfers",
@@ -971,7 +971,7 @@ export function createPgBatch3TreasuryRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const bank = await resolveTreasuryAccount(tx, aeId, "bank", payload.bank_account_id);
@@ -1065,7 +1065,7 @@ export function createPgBatch3TreasuryRepo(
             lines: insertedLines,
           };
           const body = wrapResponse({ commandId, resourceId: importId, operationState: "CLOUD_POSTED", data, attribution, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, importId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, importId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "bank_statement.import",
             table: "bank_statement_imports",
@@ -1220,7 +1220,7 @@ export function createPgBatch3TreasuryRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           if (payload.statement_start_date > payload.statement_end_date) {
@@ -1291,7 +1291,7 @@ export function createPgBatch3TreasuryRepo(
             version: "1",
           };
           const body = wrapResponse({ commandId, resourceId: sessionId, operationState: "CLOUD_DRAFT", data, attribution, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, sessionId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, sessionId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "bank_reconciliation.create",
             table: "bank_reconciliation_sessions",
@@ -1311,7 +1311,7 @@ export function createPgBatch3TreasuryRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const sRes = await tx.query<{ status: string; bank_account_id: string }>(
@@ -1426,7 +1426,7 @@ export function createPgBatch3TreasuryRepo(
             unmatched_statement_minor: summary.unmatchedStatementMinor.toString(),
           };
           const body = wrapResponse({ commandId, resourceId: sessionId, operationState: "CLOUD_POSTED", data, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, sessionId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, sessionId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "bank_reconciliation.match",
             table: "bank_reconciliation_matches",
@@ -1446,7 +1446,7 @@ export function createPgBatch3TreasuryRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const sRes = await tx.query<{ status: string }>(
@@ -1496,7 +1496,7 @@ export function createPgBatch3TreasuryRepo(
             variance_minor: summary.varianceMinor.toString(),
           };
           const body = wrapResponse({ commandId, resourceId: matchRow.id, operationState: "CLOUD_POSTED", data, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, matchRow.id, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, matchRow.id, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "bank_reconciliation.unmatch",
             table: "bank_reconciliation_matches",
@@ -1516,7 +1516,7 @@ export function createPgBatch3TreasuryRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const sRes = await tx.query<{ status: string; bank_account_id: string }>(
@@ -1647,7 +1647,7 @@ export function createPgBatch3TreasuryRepo(
             variance_minor: summary.varianceMinor.toString(),
           };
           const body = wrapResponse({ commandId, resourceId: adjId, operationState: "CLOUD_POSTED", data, attribution, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, adjId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, adjId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: "bank_reconciliation.adjustment",
             table: "bank_reconciliation_adjustments",
@@ -1667,7 +1667,7 @@ export function createPgBatch3TreasuryRepo(
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash);
+          const replay = await buildReplayResult(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
           const sRes = await tx.query<Record<string, unknown>>(
@@ -1741,7 +1741,7 @@ export function createPgBatch3TreasuryRepo(
           );
           const data = updatedRes.rows[0]!;
           const body = wrapResponse({ commandId, resourceId: sessionId, operationState: "CLOUD_POSTED", data, meta });
-          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, sessionId, body);
+          await commitIdempotency(tx, aeId, idempotencyKey, requestHash, sessionId, body, ctx.actor.user_id);
           await appendAuditLog(tx, ctx, {
             action: `bank_reconciliation.${payload.action}`,
             table: "bank_reconciliation_sessions",

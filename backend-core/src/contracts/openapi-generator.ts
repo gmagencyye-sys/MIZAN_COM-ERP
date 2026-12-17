@@ -556,6 +556,16 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
         },
       },
       "/profile/avatar": {
+        get: {
+          operationId: "getProfileAvatar",
+          summary: "Download authenticated user's own private profile avatar bytes (never accepts uid query params)",
+          responses: {
+            "200": {
+              description: "Private profile avatar binary (image/jpeg, image/png, or image/webp) with X-Content-Type-Options: nosniff and Cache-Control: private, no-store",
+            },
+            ...standardErrorResponses,
+          },
+        },
         put: {
           operationId: "uploadProfileAvatar",
           summary: "Upload authenticated user's own profile avatar (OD-2026-12-13-04: JPEG/PNG/WEBP <= 5 MiB, magic-byte verified)",

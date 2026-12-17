@@ -195,13 +195,13 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
     harness = await createTestDbHarness();
     console.log(`[Batch4 PG Suite] mode=${harness.mode} | ${harness.pgVersion}`);
 
-    // Apply all 15 forward-only migrations and verify idempotent re-run
+    // Apply all 16 forward-only migrations and verify idempotent re-run
     const firstRun = await runForwardOnlyMigrations(harness.adminExec);
-    assert.equal(firstRun.length, 15);
+    assert.equal(firstRun.length, 16);
     assert.ok(firstRun.every((m) => m.newlyApplied === true));
 
     const secondRun = await runForwardOnlyMigrations(harness.adminExec);
-    assert.equal(secondRun.length, 15);
+    assert.equal(secondRun.length, 16);
     assert.ok(secondRun.every((m) => m.newlyApplied === false));
 
     // Seed Principals, Workspaces, Accounting Entities A & B, Legal Entity, Site, Periods, CoA, Party, Warehouse, Item
@@ -337,7 +337,7 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
     await harness.close();
   });
 
-  it("verifies live 3 NOBYPASSRLS roles and ENABLE + FORCE ROW LEVEL SECURITY across all 82 tenant tables", async () => {
+  it("verifies live 3 NOBYPASSRLS roles and ENABLE + FORCE ROW LEVEL SECURITY across all tenant and identity/workspace tables", async () => {
     const roles = await harness.adminExec.query<{
       rolname: string;
       rolsuper: boolean;
@@ -365,7 +365,7 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
          AND c.relrowsecurity = true
          AND c.relforcerowsecurity = true`
     );
-    assert.equal(rlsRes.rows[0]?.forced_count, 111);
+    assert.equal(rlsRes.rows[0]?.forced_count, 117);
   });
 
   it("Scenario 1 & 2 & 3: posts balanced journal via HTTP->PostgreSQL, replays Idempotency-Key, blocks 409 hash conflict, rejects unbalanced COMMIT, and proves live FORCE RLS + security_invoker view isolation", async () => {
@@ -1283,6 +1283,157 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
       "V1.2": 9,
       "V2.0": 10,
     });
+  });
+
+  it("Wave 1B (SEC-01 / SEC-04 / API-01): enforces RLS on 6 identity/workspace tables, per-actor idempotency isolation, and live GET /profile/avatar", async () => {
+    // 1. SEC-01: Verify ENABLE + FORCE RLS on all 6 identity/workspace tables from Migration 0016
+    const identityTables = [
+      "principals",
+      "workspaces",
+      "workspace_memberships",
+      "accounting_entities",
+      "legal_entities",
+      "workspace_party_identities",
+    ];
+    const rlsCheck = await harness.adminExec.query<{
+      relname: string;
+      relrowsecurity: boolean;
+      relforcerowsecurity: boolean;
+    }>(
+      `SELECT relname, relrowsecurity, relforcerowsecurity
+       FROM pg_class c
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND relname = ANY($1::text[])
+       ORDER BY relname`,
+      [identityTables]
+    );
+    assert.equal(rlsCheck.rows.length, 6);
+    for (const row of rlsCheck.rows) {
+      assert.equal(row.relrowsecurity, true, `RLS must be enabled on ${row.relname}`);
+      assert.equal(row.relforcerowsecurity, true, `FORCE RLS must be enabled on ${row.relname}`);
+    }
+
+    await harness.adminExec.query(
+      `INSERT INTO public.workspace_memberships (workspace_id, principal_id, role_code, membership_status)
+       VALUES ($1, $2, 'owner', 'active')
+       ON CONFLICT DO NOTHING`,
+      [wsA, principalA]
+    );
+
+    // 2. SEC-01: Unset GUC context under mizan_app fails closed (0 rows across all 6 tables)
+    const unsetCounts = await harness.runner.withTransaction(async (tx) => {
+      await tx.query("SET LOCAL ROLE mizan_app");
+      const p = await tx.query<{ c: number }>(`SELECT COUNT(*)::int AS c FROM public.principals`);
+      const w = await tx.query<{ c: number }>(`SELECT COUNT(*)::int AS c FROM public.workspaces`);
+      const wm = await tx.query<{ c: number }>(`SELECT COUNT(*)::int AS c FROM public.workspace_memberships`);
+      const ae = await tx.query<{ c: number }>(`SELECT COUNT(*)::int AS c FROM public.accounting_entities`);
+      const le = await tx.query<{ c: number }>(`SELECT COUNT(*)::int AS c FROM public.legal_entities`);
+      const wpi = await tx.query<{ c: number }>(`SELECT COUNT(*)::int AS c FROM public.workspace_party_identities`);
+      return [p, w, wm, ae, le, wpi].map((r) => r.rows[0]?.c ?? -1);
+    });
+    assert.deepEqual(unsetCounts, [0, 0, 0, 0, 0, 0]);
+
+    // 3. SEC-01: Tenant B under mizan_app cannot read Tenant A identity/workspace rows and cannot forge foreign workspace rows
+    const tenantBIsolation = await withTenantAppTransaction(harness.runner, aeB, async (tx) => {
+      const wA = await tx.query<{ c: number }>(`SELECT COUNT(*)::int AS c FROM public.workspaces WHERE id = $1`, [wsA]);
+      const aeACount = await tx.query<{ c: number }>(`SELECT COUNT(*)::int AS c FROM public.accounting_entities WHERE id = $1`, [aeA]);
+      const wmA = await tx.query<{ c: number }>(`SELECT COUNT(*)::int AS c FROM public.workspace_memberships WHERE workspace_id = $1`, [wsA]);
+      const leACount = await tx.query<{ c: number }>(`SELECT COUNT(*)::int AS c FROM public.legal_entities WHERE workspace_id = $1`, [wsA]);
+      const partyACount = await tx.query<{ c: number }>(`SELECT COUNT(*)::int AS c FROM public.workspace_party_identities WHERE workspace_id = $1`, [wsA]);
+      const pACount = await tx.query<{ c: number }>(`SELECT COUNT(*)::int AS c FROM public.principals WHERE id = ANY($1::uuid[])`, [[principalA, principalOperatorA, principalViewerA]]);
+      return [wA, aeACount, wmA, leACount, partyACount, pACount].map((r) => r.rows[0]?.c ?? -1);
+    }, principalB);
+    assert.deepEqual(tenantBIsolation, [0, 0, 0, 0, 0, 0]);
+
+    await assert.rejects(
+      () =>
+        withTenantAppTransaction(
+          harness.runner,
+          aeB,
+          (tx) =>
+            tx.query(
+              `INSERT INTO public.workspace_memberships (workspace_id, principal_id, role_code, membership_status)
+               VALUES ($1, $2, 'owner', 'active')`,
+              [wsA, principalB]
+            ),
+          principalB
+        ),
+      /row-level security policy/i
+    );
+
+    // 4. SEC-04: Cross-actor idempotency replay & key hijacking blocked in live PostgreSQL (same entity, different principal -> 403)
+    const sec04IdemKey = "pg-sec04-idem-0001";
+    const sec04Body = {
+      command_id: randomUUID(),
+      execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL",
+      schema_version: 1,
+      payload: {
+        fiscal_period_id: openPeriodA,
+        entry_date: "2026-02-11",
+        description: "SEC-04 Actor Bound Entry",
+        site_id: siteA,
+        lines: [
+          { account_id: cashAccA, currency_code: "USD", amount_minor: "15000", exchange_rate: "1.000000" },
+          { account_id: revAccA, currency_code: "USD", amount_minor: "-15000", exchange_rate: "1.000000" },
+        ],
+      },
+    };
+    const ownerCreate = await app.request(`/api/v1/entities/${aeA}/journal-entries`, {
+      method: "POST",
+      headers: { Authorization: tokenOwnerA, "Idempotency-Key": sec04IdemKey, "Content-Type": "application/json" },
+      body: JSON.stringify(sec04Body),
+    });
+    assert.equal(ownerCreate.status, 201);
+
+    const ownerGet = await app.request(`/api/v1/entities/${aeA}/idempotency/${sec04IdemKey}`, {
+      method: "GET",
+      headers: { Authorization: tokenOwnerA },
+    });
+    assert.equal(ownerGet.status, 200);
+
+    const operatorGetHijack = await app.request(`/api/v1/entities/${aeA}/idempotency/${sec04IdemKey}`, {
+      method: "GET",
+      headers: { Authorization: tokenOperatorA },
+    });
+    assert.equal(operatorGetHijack.status, 403);
+
+    const operatorPostHijack = await app.request(`/api/v1/entities/${aeA}/journal-entries`, {
+      method: "POST",
+      headers: { Authorization: tokenOperatorA, "Idempotency-Key": sec04IdemKey, "Content-Type": "application/json" },
+      body: JSON.stringify(sec04Body),
+    });
+    assert.equal(operatorPostHijack.status, 403);
+
+    // 5. API-01: Live PostgreSQL profile avatar upload + authenticated GET /api/v1/profile/avatar
+    const validPng = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    ]);
+    const unauthAvatar = await app.request("/api/v1/profile/avatar", { method: "GET" });
+    assert.equal(unauthAvatar.status, 401);
+
+    const missingAvatar = await app.request("/api/v1/profile/avatar", {
+      method: "GET",
+      headers: { Authorization: tokenOwnerB },
+    });
+    assert.equal(missingAvatar.status, 404);
+
+    const putAvatar = await app.request("/api/v1/profile/avatar", {
+      method: "PUT",
+      headers: { Authorization: tokenOwnerA, "Content-Type": "application/json" },
+      body: JSON.stringify({ mime_type: "image/png", content_base64: validPng.toString("base64") }),
+    });
+    assert.equal(putAvatar.status, 200);
+
+    const getAvatar = await app.request("/api/v1/profile/avatar?uid=fb-viewer-a", {
+      method: "GET",
+      headers: { Authorization: tokenOwnerA },
+    });
+    assert.equal(getAvatar.status, 200);
+    assert.equal(getAvatar.headers.get("content-type"), "image/png");
+    assert.equal(getAvatar.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(getAvatar.headers.get("cache-control"), "private, no-store");
+    const returnedBytes = Buffer.from(await getAvatar.arrayBuffer());
+    assert.deepEqual(returnedBytes, validPng);
   });
 });
 
