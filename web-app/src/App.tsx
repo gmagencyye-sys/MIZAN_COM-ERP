@@ -169,9 +169,7 @@ export const App: React.FC = () => {
           syncContextRef.current.generation++;
           volatileCacheRef.current.wipeAll();
           clearVolatileFinancialState();
-          if (!snapshot.signedIn) {
-            setTenantContext(createEmptyTenantContext());
-          }
+          setTenantContext(createEmptyTenantContext());
         }
         return snapshot;
       });

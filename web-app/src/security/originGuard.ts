@@ -27,7 +27,7 @@ export class UntrustedOriginError extends Error {
  */
 export function isLoopbackHost(hostname: string): boolean {
   const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  return h === "localhost" || h === "::1" || h === "127.0.0.1" || h === "0.0.0.0" || h.startsWith("127.");
+  return h === "localhost" || h === "::1" || h === "127.0.0.1";
 }
 
 /**
@@ -151,7 +151,7 @@ export function validateApiOrigin(
       ? window.location.origin
       : "");
   const hasWindowContext = Boolean(rawWindowOrigin && rawWindowOrigin !== "null");
-  const uiIsLoopback = hasWindowContext ? isLoopbackOrigin(rawWindowOrigin) : true;
+  const uiIsLoopback = hasWindowContext ? isLoopbackOrigin(rawWindowOrigin) : false;
   const targetIsLoopback = isLoopbackHost(targetHost);
 
   // Scenario 1: Target is loopback (e.g. localhost, 127.0.0.1, [::1])

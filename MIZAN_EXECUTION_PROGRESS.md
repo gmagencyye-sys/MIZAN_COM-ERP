@@ -571,3 +571,23 @@
 
 
 
+
+---
+### **Wave 1A-2 Final Acceptance Corrections (Dec 16, 2026)**
+- **Scope Completed:**
+  1. **Origin Guard Strictness (`web-app/src/security/originGuard.ts`, `web-app/test/wave1a2-session-and-origin-guard.test.ts`):**
+     - Restricted loopback hosts strictly to `localhost`, `127.0.0.1`, and `::1`.
+     - Explicitly rejected `127.0.0.2` and `0.0.0.0`.
+     - Disabled loopback exception when `window.location.origin` is absent or null (`LOOPBACK_CONTEXT_REQUIRED` fail-closed enforcement).
+     - Corrected test suite assertions matching unauthorized IP rejection.
+  2. **Web Session & Tenant Isolation (`web-app/src/App.tsx`, `web-app/test/wave1a2-session-and-origin-guard.test.ts`):**
+     - Wiped `tenantContext` completely upon Firebase UID transition from User A to User B (even when `signedIn: true`).
+     - Added robust test coverage proving tenant context wipe and stale response rejection during UID-A to UID-B transitions.
+  3. **Invariants & Constraints:**
+     - Room v8 schema `8.json` hash remains bit-for-bit frozen at `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
+     - Zero modifications to backend-core, workflows, or e2e scripts.
+- **Local Verification Results (`ALL EXIT 0`):**
+  - `npm --prefix web-app run typecheck` (PASS)
+  - `npm --prefix web-app test` (PASS — 26/26 tests passing)
+  - `npm --prefix web-app run build` (PASS — Vite 6.4.6 PWA bundle generated successfully)
+- **Status:** Complete. Stopping per instructions for manual sync and final CI run.
