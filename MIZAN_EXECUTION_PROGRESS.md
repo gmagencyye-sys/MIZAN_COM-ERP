@@ -607,3 +607,47 @@
   - `npm --prefix web-app test` (PASS — 26/26 tests passing)
   - `npm --prefix web-app run build` (PASS — Vite 6.4.6 PWA bundle generated successfully)
 - **Status:** Complete. Stopping per instructions for manual sync and final CI run.
+
+---
+### **Wave 1A-2 Final Verified Closure Report (Dec 16, 2026)**
+
+#### **1. CODE PRESENT**
+- **Android Firebase UID Propagation & Mandatory ViewModel UID:**
+  - Removed `uid: String? = null` default in `O2cCloudViewModel`, `P2pInventoryCloudViewModel`, and `Batch3CloudViewModel` (`loadWorkspace` and `launchRefresh` now require non-null `uid: String`).
+  - Updated `P2pInventoryCloudScreen` and `Batch3CloudScreen` to extract the real non-empty Firebase UID from `FirebaseAuth.getInstance().currentUser?.uid` and pass it to `launchRefresh` within `LaunchedEffect` and user action callbacks.
+  - Ensured all cloud requests participate in job cancellation (`inFlightJob?.cancel()`) and maintain generation, UID, and `accountingEntityId` race condition barriers.
+- **Web Session Isolation & Tenant Wipe:**
+  - Configured `subscribeFirebaseAuthState` handler in `App.tsx` to wipe `tenantContext`, volatile cache, and clear financial state upon UID transition (User A to User B) or sign-out.
+- **Origin Guard Strictness:**
+  - Restricted loopback hosts strictly to `localhost`, `127.0.0.1`, and `::1` (rejecting `127.0.0.2` and `0.0.0.0`).
+  - Enforced Fail-Closed validation when window context / origin is absent.
+
+#### **2. BUILD VERIFIED**
+- **Web Typecheck & Production Build:**
+  - `npm --prefix web-app run typecheck`: **PASS (Exit Code 0)**
+  - `npm --prefix web-app run build`: **PASS (Exit Code 0 — Vite 6.4.6 PWA bundle generated successfully)**
+
+#### **3. TEST VERIFIED**
+- **Web Unit & Integration Test Suite:**
+  - `npm --prefix web-app test`: **PASS (Exit Code 0 — 26/26 tests passing, including strict loopback checks, remote origin allowlist, authenticated redirect enforcement, and session/tenant volatile cache wipe on UID transition)**
+
+#### **4. NOT VERIFIED**
+- **Android Local Gradle Unit Tests & Assembly:**
+  - `./gradlew :app:testDebugUnitTest` / `:app:assembleDebug` are **NOT VERIFIED LOCALLY** due to the absence of a local Java/Android SDK runtime environment in the container.
+
+#### **5. BLOCKED**
+- **Real Firebase Auth SDK Integration Test in Node Test Runner:**
+  - Running real Firebase Auth SDK in Node test environment without a live Firebase Auth Emulator service is **BLOCKED**. Per instructions, this is formally registered as BLOCKED / NOT VERIFIED rather than faked.
+
+#### **6. LOCAL REPORTED (SHA-256 Checksums)**
+- `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**FROZEN / UNCHANGED**)
+- `web-app/src/security/originGuard.ts`: `44a1bff74bd8e0ce8cebc66f7157f319c8af3c1ff3a5fae039d8f0a1d4949bdd`
+- `web-app/src/App.tsx`: `1de40cb8ce6d8666fd074c958ff74019e729a66a7b53db47eb8ee5dbb2f99ec2`
+- `web-app/test/wave1a2-session-and-origin-guard.test.ts`: `60dbcafbdb00fd09b2518a866bdc0fa8437a10e3ec852f6fc4d4c347a92c3cee`
+- `app/src/main/java/com/example/ui/viewmodel/O2cCloudViewModel.kt`: `dc07acbaa2383d70b4d946c8ccf63c5e605443c2d42ed6cd3362b6d9dd0fbd06`
+- `app/src/main/java/com/example/ui/viewmodel/P2pInventoryCloudViewModel.kt`: `db8b30308502fa8a70a5fcfb6813e837d69e9379a9c262ba96aee86821ef1cf2`
+- `app/src/main/java/com/example/ui/viewmodel/Batch3CloudViewModel.kt`: `dc69c35a85c253c8a21dfad954bacf9e3f3648ff9727e46424e68963087c5b5d`
+- `app/src/main/java/com/example/ui/screens/P2pInventoryCloudScreen.kt`: `4ef364bfc9eec6734b06936c7aac212500f334eda84f53aad62b5f9a7363569c`
+- `app/src/main/java/com/example/ui/screens/Batch3CloudScreen.kt`: `ab9af5c7eee7944933bfabe2858bd381cbd170a6fa80ae32d15b4e4542b57fab`
+
+- **Status:** Complete. Stopping per instructions for manual sync and final CI run.
