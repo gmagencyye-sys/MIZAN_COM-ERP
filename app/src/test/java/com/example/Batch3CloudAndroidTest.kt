@@ -45,9 +45,15 @@ import com.example.data.cloud.RestTransitionFxRevaluationBatchPayload
 import com.example.data.cloud.RestUnmatchBankStatementPayload
 import com.example.data.local.entity.CompanyEntity
 import com.example.ui.viewmodel.Batch3CloudViewModel
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -367,29 +373,73 @@ class Batch3CloudAndroidTest {
         assertNull(vm.uiState.value.lastCsvExport)
     }
 
+    private fun buildBatch3EndpointResponse(
+        request: RestHttpRequest,
+        entityId: String,
+        entityName: String,
+        cashCode: String,
+        cashBalanceMinor: String
+    ): RestHttpResponse {
+        val url = request.url
+        return when {
+            url.endsWith("/context") -> RestHttpResponse(
+                200,
+                """{"ok":true,"data":{"accounting_entity_id":"$entityId","accounting_entity_name":"$entityName","workspace_id":"ws-$entityId","country_code":"SA","base_currency":{"code":"SAR","name":"Saudi Riyal","minor_unit_scale":2},"currencies":[],"fiscal_periods":[],"actor":{"role_code":"owner","permissions":[]}}}"""
+            )
+            url.endsWith("/cash-accounts") -> RestHttpResponse(
+                200,
+                """{"ok":true,"data":[{"id":"ca-$entityId","code":"$cashCode","name":"Cash $entityName","status":"active","currency_code":"SAR","current_balance_minor":"$cashBalanceMinor"}]}"""
+            )
+            url.endsWith("/bank-accounts") -> RestHttpResponse(
+                200,
+                """{"ok":true,"data":[{"id":"ba-$entityId","code":"BNK-$entityId","name":"Bank $entityName","status":"active","currency_code":"SAR","current_balance_minor":"500000"}]}"""
+            )
+            url.endsWith("/reports/fixed-assets-reconciliation") -> RestHttpResponse(
+                200,
+                """{"ok":true,"data":{"subledger_net_book_minor":"0","gl_net_book_minor":"0","variance_minor":"0","reconciled":true}}"""
+            )
+            url.contains("/reconciliation/subledger-to-gl") -> RestHttpResponse(
+                200,
+                """{"ok":true,"data":{"accounting_entity_id":"$entityId","overall_status":"RECONCILED","rows":[]}}"""
+            )
+            else -> RestHttpResponse(200, """{"ok":true,"data":[]}""")
+        }
+    }
+
     @Test
     fun androidCloudUidSwitchAndStaleResponseTest() = runBlocking {
         val transportASignal = CompletableDeferred<Unit>()
         val transportBSignal = CompletableDeferred<Unit>()
-        val deferredResponseA = CompletableDeferred<RestHttpResponse>()
-        val deferredResponseB = CompletableDeferred<RestHttpResponse>()
+        val deferredContextRespA = CompletableDeferred<RestHttpResponse>()
+        val deferredContextRespB = CompletableDeferred<RestHttpResponse>()
 
-        var callCounter = 0
+        var totalCalls = 0
+        var contextCallIndex = 0
         val transport = object : RestHttpTransport {
             override suspend fun execute(request: RestHttpRequest): RestHttpResponse {
-                callCounter++
-                if (callCounter == 1) {
-                    transportASignal.complete(Unit)
-                    return deferredResponseA.await()
-                } else {
-                    transportBSignal.complete(Unit)
-                    return deferredResponseB.await()
+                totalCalls++
+                if (request.url.endsWith("/context")) {
+                    contextCallIndex++
+                    return if (contextCallIndex == 1) {
+                        transportASignal.complete(Unit)
+                        deferredContextRespA.await()
+                    } else {
+                        transportBSignal.complete(Unit)
+                        deferredContextRespB.await()
+                    }
                 }
+                return buildBatch3EndpointResponse(
+                    request = request,
+                    entityId = "ae-A",
+                    entityName = "UID B Context",
+                    cashCode = "CSH-UID-B",
+                    cashBalanceMinor = "200000"
+                )
             }
         }
         val restClient = MizanBackendRestClient(
             baseUrlProvider = { "https://api.mizan.test" },
-            bearerTokenProvider = { "token-123" },
+            bearerTokenProvider = { "token-1234567890abcdef" },
             transport = transport
         )
         val vm = Batch3CloudViewModel(restClient)
@@ -407,9 +457,9 @@ class Batch3CloudAndroidTest {
         val blankUidRes = vm.loadWorkspace(companyA, "ae-A", "")
         assertTrue(blankUidRes.isFailure)
         assertEquals("UNAUTHENTICATED_UID", vm.uiState.value.errorCode)
-        assertEquals(0, callCounter)
+        assertEquals(0, totalCalls)
 
-        // 2. UID switch from A to B with separate deferreds & explicit transport entry synchronization
+        // 2. UID switch from A to B on the SAME entity with separate deferreds & entry signals
         val jobA = launch {
             vm.loadWorkspace(companyA, "ae-A", "uid-user-A")
         }
@@ -420,17 +470,121 @@ class Batch3CloudAndroidTest {
         }
         transportBSignal.await() // Proves request B entered transport
 
-        // Complete B successfully with Entity B context
-        deferredResponseB.complete(RestHttpResponse(200, """{"ok":true,"data":{"accounting_entity_id":"ae-A","accounting_entity_name":"UID B Context","workspace_id":"ws-B","country_code":"SA","base_currency":{"code":"SAR","name":"Saudi Riyal","minor_unit_scale":2},"currencies":[],"fiscal_periods":[],"actor":{"role_code":"owner","permissions":[]}}}"""))
+        // Complete B successfully with UID B context & endpoint data
+        deferredContextRespB.complete(
+            RestHttpResponse(
+                200,
+                """{"ok":true,"data":{"accounting_entity_id":"ae-A","accounting_entity_name":"UID B Context","workspace_id":"ws-B","country_code":"SA","base_currency":{"code":"SAR","name":"Saudi Riyal","minor_unit_scale":2},"currencies":[],"fiscal_periods":[],"actor":{"role_code":"owner","permissions":[]}}}"""
+            )
+        )
         jobB.join()
         assertEquals("UID B Context", vm.uiState.value.entityContext?.accountingEntityName)
+        assertEquals("CSH-UID-B", vm.uiState.value.cashAccounts.firstOrNull()?.code)
+        assertEquals("200000", vm.uiState.value.cashAccounts.firstOrNull()?.amountMinor)
+        assertNull(vm.uiState.value.errorCode)
 
         // Complete stale response A after B succeeded, proving it does NOT overwrite B's state
-        deferredResponseA.complete(RestHttpResponse(200, """{"ok":true,"data":{"accounting_entity_id":"ae-A","accounting_entity_name":"UID A Stale Context","workspace_id":"ws-A","country_code":"SA","base_currency":{"code":"SAR","name":"Saudi Riyal","minor_unit_scale":2},"currencies":[],"fiscal_periods":[],"actor":{"role_code":"owner","permissions":[]}}}"""))
+        deferredContextRespA.complete(
+            RestHttpResponse(
+                200,
+                """{"ok":true,"data":{"accounting_entity_id":"ae-A","accounting_entity_name":"UID A Stale Context","workspace_id":"ws-A","country_code":"SA","base_currency":{"code":"SAR","name":"Saudi Riyal","minor_unit_scale":2},"currencies":[],"fiscal_periods":[],"actor":{"role_code":"owner","permissions":[]}}}"""
+            )
+        )
         jobA.join()
 
         // Assert final state still reflects B, not stale A
         assertEquals("UID B Context", vm.uiState.value.entityContext?.accountingEntityName)
+        assertEquals("CSH-UID-B", vm.uiState.value.cashAccounts.firstOrNull()?.code)
+        assertEquals("200000", vm.uiState.value.cashAccounts.firstOrNull()?.amountMinor)
+        assertNull(vm.uiState.value.errorCode)
+
+        // 3. Sign-out / blank UID wipes previous UID B cloud state without making network calls
+        val callsBeforeSignOut = totalCalls
+        val postSignOutRes = vm.loadWorkspace(companyA, "ae-A", "")
+        assertTrue(postSignOutRes.isFailure)
+        assertEquals(callsBeforeSignOut, totalCalls)
+        assertNull(vm.uiState.value.entityContext)
+        assertTrue(vm.uiState.value.cashAccounts.isEmpty())
+        assertEquals("UNAUTHENTICATED_UID", vm.uiState.value.errorCode)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun androidCloudLaunchRefreshCancelsInFlightJobTest() = runBlocking {
+        val testDispatcher = UnconfinedTestDispatcher()
+        Dispatchers.setMain(testDispatcher)
+        try {
+            val transportASignal = CompletableDeferred<Unit>()
+            val jobACancelledSignal = CompletableDeferred<Unit>()
+            val transportBSignal = CompletableDeferred<Unit>()
+            val deferredContextA = CompletableDeferred<RestHttpResponse>()
+            val deferredContextB = CompletableDeferred<RestHttpResponse>()
+
+            var ctxCallIndex = 0
+            val transport = object : RestHttpTransport {
+                override suspend fun execute(request: RestHttpRequest): RestHttpResponse {
+                    if (request.url.endsWith("/context")) {
+                        ctxCallIndex++
+                        return if (ctxCallIndex == 1) {
+                            transportASignal.complete(Unit)
+                            try {
+                                deferredContextA.await()
+                            } catch (ex: CancellationException) {
+                                jobACancelledSignal.complete(Unit)
+                                throw ex
+                            }
+                        } else {
+                            transportBSignal.complete(Unit)
+                            deferredContextB.await()
+                        }
+                    }
+                    return buildBatch3EndpointResponse(
+                        request = request,
+                        entityId = "ae-A",
+                        entityName = "UID B Refreshed",
+                        cashCode = "CSH-REF-B",
+                        cashBalanceMinor = "777000"
+                    )
+                }
+            }
+            val restClient = MizanBackendRestClient(
+                baseUrlProvider = { "https://api.mizan.test" },
+                bearerTokenProvider = { "token-1234567890abcdef" },
+                transport = transport
+            )
+            val vm = Batch3CloudViewModel(restClient)
+            val companyA = CompanyEntity(
+                id = "comp-1",
+                legalNameAr = "شركة أ",
+                legalNameEn = "Company A",
+                taxNumber = "300000000000003",
+                baseCurrencyCode = "SAR",
+                cloudWorkspaceId = "ae-A",
+                isDemo = false
+            )
+
+            vm.launchRefresh(companyA, "ae-A", "uid-user-A")
+            transportASignal.await()
+
+            vm.launchRefresh(companyA, "ae-A", "uid-user-B")
+            jobACancelledSignal.await()
+            transportBSignal.await()
+
+            deferredContextB.complete(
+                RestHttpResponse(
+                    200,
+                    """{"ok":true,"data":{"accounting_entity_id":"ae-A","accounting_entity_name":"UID B Refreshed","workspace_id":"ws-B","country_code":"SA","base_currency":{"code":"SAR","name":"Saudi Riyal","minor_unit_scale":2},"currencies":[],"fiscal_periods":[],"actor":{"role_code":"owner","permissions":[]}}}"""
+                )
+            )
+
+            assertFalse(vm.uiState.value.isLoading)
+            assertEquals("UID B Refreshed", vm.uiState.value.entityContext?.accountingEntityName)
+            assertEquals("CSH-REF-B", vm.uiState.value.cashAccounts.firstOrNull()?.code)
+            assertEquals("777000", vm.uiState.value.cashAccounts.firstOrNull()?.amountMinor)
+            assertNull(vm.uiState.value.errorCode)
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 
     @Test
@@ -442,18 +596,38 @@ class Batch3CloudAndroidTest {
 
         val tenantTransport = object : RestHttpTransport {
             override suspend fun execute(request: RestHttpRequest): RestHttpResponse {
-                if (request.url.contains("ae-A")) {
-                    transportTenantASignal.complete(Unit)
-                    return deferredTenantRespA.await()
+                val isTenantA = request.url.contains("/entities/ae-A/")
+                if (request.url.endsWith("/context")) {
+                    return if (isTenantA) {
+                        transportTenantASignal.complete(Unit)
+                        deferredTenantRespA.await()
+                    } else {
+                        transportTenantBSignal.complete(Unit)
+                        deferredTenantRespB.await()
+                    }
+                }
+                return if (isTenantA) {
+                    buildBatch3EndpointResponse(
+                        request = request,
+                        entityId = "ae-A",
+                        entityName = "Tenant A Stale",
+                        cashCode = "CSH-TENANT-A",
+                        cashBalanceMinor = "111000"
+                    )
                 } else {
-                    transportTenantBSignal.complete(Unit)
-                    return deferredTenantRespB.await()
+                    buildBatch3EndpointResponse(
+                        request = request,
+                        entityId = "ae-B",
+                        entityName = "Tenant B",
+                        cashCode = "CSH-TENANT-B",
+                        cashBalanceMinor = "999000"
+                    )
                 }
             }
         }
         val restClient = MizanBackendRestClient(
             baseUrlProvider = { "https://api.mizan.test" },
-            bearerTokenProvider = { "token-123" },
+            bearerTokenProvider = { "token-1234567890abcdef" },
             transport = tenantTransport
         )
         val vm = Batch3CloudViewModel(restClient)
@@ -482,25 +656,43 @@ class Batch3CloudAndroidTest {
         }
         transportTenantASignal.await() // Wait for Tenant A to arrive in transport
 
-        // Start Tenant B request (cancels Tenant A and starts Tenant B)
+        // Start Tenant B request (bumps generation & updates active entity to ae-B)
         val jobTenantB = launch {
             vm.loadWorkspace(companyB, "ae-B", "uid-user")
         }
         transportTenantBSignal.await() // Wait for Tenant B to arrive in transport
 
         // Complete B first
-        deferredTenantRespB.complete(RestHttpResponse(200, """{"ok":true,"data":{"accounting_entity_id":"ae-B","accounting_entity_name":"Tenant B","workspace_id":"ws-B","country_code":"SA","base_currency":{"code":"SAR","name":"Saudi Riyal","minor_unit_scale":2},"currencies":[],"fiscal_periods":[],"actor":{"role_code":"owner","permissions":[]}}}"""))
+        deferredTenantRespB.complete(
+            RestHttpResponse(
+                200,
+                """{"ok":true,"data":{"accounting_entity_id":"ae-B","accounting_entity_name":"Tenant B","workspace_id":"ws-B","country_code":"SA","base_currency":{"code":"SAR","name":"Saudi Riyal","minor_unit_scale":2},"currencies":[],"fiscal_periods":[],"actor":{"role_code":"owner","permissions":[]}}}"""
+            )
+        )
         jobTenantB.join()
 
         // Verify Tenant B data is present
+        assertEquals("ae-B", vm.uiState.value.activeEntityId)
         assertEquals("Tenant B", vm.uiState.value.entityContext?.accountingEntityName)
+        assertEquals("CSH-TENANT-B", vm.uiState.value.cashAccounts.firstOrNull()?.code)
+        assertEquals("999000", vm.uiState.value.cashAccounts.firstOrNull()?.amountMinor)
+        assertNull(vm.uiState.value.errorCode)
 
-        // Complete delayed Tenant A response
-        deferredTenantRespA.complete(RestHttpResponse(200, """{"ok":true,"data":{"accounting_entity_id":"ae-A","accounting_entity_name":"Tenant A Stale","workspace_id":"ws-A","country_code":"SA","base_currency":{"code":"SAR","name":"Saudi Riyal","minor_unit_scale":2},"currencies":[],"fiscal_periods":[],"actor":{"role_code":"owner","permissions":[]}}}"""))
+        // Complete delayed Tenant A response after B succeeded
+        deferredTenantRespA.complete(
+            RestHttpResponse(
+                200,
+                """{"ok":true,"data":{"accounting_entity_id":"ae-A","accounting_entity_name":"Tenant A Stale","workspace_id":"ws-A","country_code":"SA","base_currency":{"code":"SAR","name":"Saudi Riyal","minor_unit_scale":2},"currencies":[],"fiscal_periods":[],"actor":{"role_code":"owner","permissions":[]}}}"""
+            )
+        )
         jobTenantA.join()
 
         // Verify Tenant B data remains unchanged (stale response A did not overwrite B)
+        assertEquals("ae-B", vm.uiState.value.activeEntityId)
         assertEquals("Tenant B", vm.uiState.value.entityContext?.accountingEntityName)
+        assertEquals("CSH-TENANT-B", vm.uiState.value.cashAccounts.firstOrNull()?.code)
+        assertEquals("999000", vm.uiState.value.cashAccounts.firstOrNull()?.amountMinor)
+        assertNull(vm.uiState.value.errorCode)
     }
 
     @Test

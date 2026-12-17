@@ -798,3 +798,34 @@
 
 
 
+
+---
+### **Wave 1A-2 Final Surgical Audit & Closure Patch Report (Dec 17, 2026)**
+
+#### **1. Scope & Critical Fixes Applied**
+- **Cloud ViewModels Hardening (`O2cCloudViewModel.kt`, `P2pInventoryCloudViewModel.kt`, `Batch3CloudViewModel.kt`):**
+  - Enforced `clearOnEntitySwitchOrSignOut()` before setting `UNAUTHENTICATED_UID` whenever `uid.isBlank()` in both `loadWorkspace` / `loadEntityContextAndSummary` and `launchRefresh`, preventing previously loaded user cloud state from remaining cached in `_uiState` (while keeping Room `LOCAL_COMMITTED` data untouched).
+  - Added immediate generation, `uid`, and `accountingEntityId` race-condition barrier right after `restClient.getEntityContext(...)` so stale responses abort immediately without executing 13–14 unnecessary subsequent REST calls.
+  - Replaced `CancellationException`-swallowing `.onFailure { return@onFailure }` and `runCatching { ... }.getOrDefault(...)` blocks with `safeOptionalFetch` + `if (err is CancellationException) throw err` so structured coroutine cancellation propagates immediately and never converts cancellation into an error banner.
+- **Android Test Suite Fixes (`Batch3CloudAndroidTest.kt`):**
+  - Replaced `< 16`-char fake bearer token `"token-123"` (which would fail `MizanBackendRestClient.requireBearerToken()` before entering transport) with `"token-1234567890abcdef"`.
+  - Upgraded Fake `RestHttpTransport` in `androidCloudUidSwitchAndStaleResponseTest` and `androidCloudTenantSwitchAndStaleResponseTest` to return valid, endpoint-specific JSON payloads for `/context`, `/cash-accounts`, `/bank-accounts`, `/reports/fixed-assets-reconciliation`, `/reconciliation/subledger-to-gl`, and list endpoints, asserting both `entityContext` and populated `cashAccounts` integrity plus post-sign-out blank UID state wipe.
+  - Added `androidCloudLaunchRefreshCancelsInFlightJobTest` (using `UnconfinedTestDispatcher` + `Dispatchers.setMain` / `resetMain`) verifying that calling `launchRefresh` cancels the previous `inFlightJob` via `Job` cancellation before loading the new UID's workspace.
+- **Static Audit (Kotlin + Web):**
+  - Confirmed zero remaining `"and-uid-production"` strings, zero `uid: String? = null` defaults in cloud ViewModels/screens, zero `remember { FirebaseAuth... }` in `P2pInventoryCloudScreen`/`Batch3CloudScreen`, real `cloudState.userUid.orEmpty()` propagation from `MizanAppRoot`, and clean Web origin guard + UID-switch cache wipe behavior.
+
+#### **2. Local Verification Results**
+- `npm --prefix web-app run typecheck`: **PASS (Exit Code 0)**
+- `npm --prefix web-app test`: **PASS (Exit Code 0 — 26/26 tests passing)**
+- `npm --prefix web-app run build`: **PASS (Exit Code 0)**
+- `./gradlew :app:testDebugUnitTest`: **BLOCKED LOCALLY — PENDING GITHUB CI** (Exit Code 1 — no Java/Android SDK in container)
+- **Room v8 Schema Checksum:**
+  - `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**FROZEN / UNCHANGED**)
+
+#### **3. Modified File SHA-256 Checksums**
+- `app/src/main/java/com/example/ui/viewmodel/O2cCloudViewModel.kt`: `025b65ab893992f6c5f382d89cd0098d16b4a40f78d347d102ec96f3ddf8e451`
+- `app/src/main/java/com/example/ui/viewmodel/P2pInventoryCloudViewModel.kt`: `926d2d312bef39a1af021092af749babcbc977cf6f66f48df447d3e3c52f7dcf`
+- `app/src/main/java/com/example/ui/viewmodel/Batch3CloudViewModel.kt`: `3de7e300f9a0a3fbf032d4d2b5a4114660b7ab09dc35dfabf3398821badb8374`
+- `app/src/test/java/com/example/Batch3CloudAndroidTest.kt`: `114b034056d8ea58a8c2a3bfea11f30fd81db9c1277fe7a4cf7dcc81ef3ea34d`
+
+- **Status:** Complete & ready for manual sync to GitHub `main`.

@@ -140,6 +140,7 @@ class P2pInventoryCloudViewModel(
         uid: String
     ): Result<RestEntityContext> {
         if (uid.isBlank()) {
+            clearOnEntitySwitchOrSignOut()
             val ex = MizanBackendClientException("UNAUTHENTICATED_UID", 401, "Firebase UID is required. Fail-closed.")
             _uiState.update { it.copy(isLoading = false, errorCode = ex.code, errorMessage = ex.message) }
             return Result.failure(ex)
@@ -177,14 +178,17 @@ class P2pInventoryCloudViewModel(
 
         return runCatching {
             val ctx = restClient.getEntityContext(accountingEntityId)
+            if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != accountingEntityId) {
+                throw CancellationException("Stale P2P response ignored after session or entity switch.")
+            }
             val baseCurr = ctx.baseCurrency?.code.orEmpty()
-            val warehousesRaw = runCatching { restClient.listWarehouses(accountingEntityId) }.getOrDefault(JsonArray(emptyList()))
-            val itemsRaw = runCatching { restClient.listItems(accountingEntityId) }.getOrDefault(JsonArray(emptyList()))
+            val warehousesRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listWarehouses(accountingEntityId) }
+            val itemsRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listItems(accountingEntityId) }
             val suppliersRaw = restClient.listSuppliers(accountingEntityId)
             val grRaw = restClient.listGoodsReceipts(accountingEntityId)
             val sinvRaw = restClient.listSupplierInvoices(accountingEntityId)
             val pretRaw = restClient.listPurchaseReturns(accountingEntityId)
-            val sdnRaw = runCatching { restClient.listSupplierDebitNotes(accountingEntityId) }.getOrDefault(JsonArray(emptyList()))
+            val sdnRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listSupplierDebitNotes(accountingEntityId) }
             val payRaw = restClient.listSupplierPayments(accountingEntityId)
             val apAgingRaw = restClient.getPayablesAging(accountingEntityId)
             val trRaw = restClient.listStockTransfers(accountingEntityId)
@@ -220,7 +224,7 @@ class P2pInventoryCloudViewModel(
             }
             ctx
         }.onFailure { err ->
-            if (err is CancellationException) return@onFailure
+            if (err is CancellationException) throw err
             if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != accountingEntityId) {
                 return@onFailure
             }
@@ -237,6 +241,7 @@ class P2pInventoryCloudViewModel(
 
     fun launchRefresh(company: CompanyEntity, accountingEntityId: String, uid: String) {
         if (uid.isBlank()) {
+            clearOnEntitySwitchOrSignOut()
             _uiState.update { it.copy(isLoading = false, errorCode = "UNAUTHENTICATED_UID", errorMessage = "Firebase UID is required. Fail-closed.") }
             return
         }
@@ -286,6 +291,7 @@ class P2pInventoryCloudViewModel(
             _uiState.update { it.copy(selectedStatement = summary, errorCode = null, errorMessage = null) }
             summary
         }.onFailure { err ->
+            if (err is CancellationException) throw err
             val apiErr = err as? MizanBackendClientException
             _uiState.update {
                 it.copy(
@@ -327,6 +333,7 @@ class P2pInventoryCloudViewModel(
             _uiState.update { it.copy(payableAllocationPreviewText = summaryText, errorCode = null, errorMessage = null) }
             raw
         }.onFailure { err ->
+            if (err is CancellationException) throw err
             val apiErr = err as? MizanBackendClientException
             _uiState.update {
                 it.copy(
@@ -686,6 +693,7 @@ class P2pInventoryCloudViewModel(
             }
             outcome
         }.onFailure { err ->
+            if (err is CancellationException) throw err
             val apiErr = err as? MizanBackendClientException
             _uiState.update {
                 it.copy(
@@ -696,6 +704,15 @@ class P2pInventoryCloudViewModel(
             }
         }
     }
+
+    private suspend inline fun <T> safeOptionalFetch(fallback: T, block: suspend () -> T): T =
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            fallback
+        }
 
     private fun JsonObject.str(key: String): String? =
         this[key]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content

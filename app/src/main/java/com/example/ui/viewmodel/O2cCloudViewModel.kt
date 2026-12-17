@@ -84,6 +84,7 @@ class O2cCloudViewModel(
         uid: String
     ): Result<RestEntityContext> {
         if (uid.isBlank()) {
+            clearOnEntitySwitchOrSignOut()
             val ex = MizanBackendClientException("UNAUTHENTICATED_UID", 401, "Firebase UID is required. Fail-closed.")
             _uiState.update { it.copy(isLoading = false, errorCode = ex.code, errorMessage = ex.message) }
             return Result.failure(ex)
@@ -114,6 +115,9 @@ class O2cCloudViewModel(
 
         return runCatching {
             val ctx = restClient.getEntityContext(accountingEntityId)
+            if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != accountingEntityId) {
+                throw CancellationException("Stale O2C response ignored after session or entity switch.")
+            }
             val customers = restClient.listCustomers(accountingEntityId)
             val items = restClient.listItems(accountingEntityId)
             val warehouses = restClient.listWarehouses(accountingEntityId)
@@ -147,7 +151,7 @@ class O2cCloudViewModel(
             }
             ctx
         }.onFailure { err ->
-            if (err is CancellationException) return@onFailure
+            if (err is CancellationException) throw err
             if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != accountingEntityId) {
                 return@onFailure
             }
@@ -255,6 +259,7 @@ class O2cCloudViewModel(
 
     fun launchRefresh(company: CompanyEntity, accountingEntityId: String, uid: String) {
         if (uid.isBlank()) {
+            clearOnEntitySwitchOrSignOut()
             _uiState.update { it.copy(isLoading = false, errorCode = "UNAUTHENTICATED_UID", errorMessage = "Firebase UID is required. Fail-closed.") }
             return
         }
@@ -276,6 +281,7 @@ class O2cCloudViewModel(
             _uiState.update { it.copy(isLoading = false, lastOutcome = outcome, errorCode = null, errorMessage = null) }
             outcome
         }.onFailure { err ->
+            if (err is CancellationException) throw err
             val apiErr = err as? MizanBackendClientException
             _uiState.update {
                 it.copy(

@@ -133,6 +133,7 @@ class Batch3CloudViewModel(
         uid: String
     ): Result<RestEntityContext> {
         if (uid.isBlank()) {
+            clearOnEntitySwitchOrSignOut()
             val ex = MizanBackendClientException("UNAUTHENTICATED_UID", 401, "Firebase UID is required. Fail-closed.")
             _uiState.update { it.copy(isLoading = false, errorCode = ex.code, errorMessage = ex.message) }
             return Result.failure(ex)
@@ -170,21 +171,26 @@ class Batch3CloudViewModel(
 
         return runCatching {
             val ctx = restClient.getEntityContext(accountingEntityId)
+            if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != accountingEntityId) {
+                throw CancellationException("Stale Batch 3 response ignored after session or entity switch.")
+            }
             val baseCurr = ctx.baseCurrency?.code.orEmpty()
-            val caRaw = runCatching { restClient.listCashAccounts(accountingEntityId) }.getOrDefault(JsonArray(emptyList()))
-            val baRaw = runCatching { restClient.listBankAccounts(accountingEntityId) }.getOrDefault(JsonArray(emptyList()))
-            val ttRaw = runCatching { restClient.listTreasuryTransfers(accountingEntityId) }.getOrDefault(JsonArray(emptyList()))
-            val brRaw = runCatching { restClient.listBankReconciliations(accountingEntityId) }.getOrDefault(JsonArray(emptyList()))
-            val expRaw = runCatching { restClient.listExpenses(accountingEntityId) }.getOrDefault(JsonArray(emptyList()))
-            val facRaw = runCatching { restClient.listFixedAssetCategories(accountingEntityId) }.getOrDefault(JsonArray(emptyList()))
-            val faRaw = runCatching { restClient.listFixedAssets(accountingEntityId) }.getOrDefault(JsonArray(emptyList()))
-            val depRaw = runCatching { restClient.listDepreciationRuns(accountingEntityId) }.getOrDefault(JsonArray(emptyList()))
-            val faRecRaw = runCatching { restClient.getFixedAssetsReconciliation(accountingEntityId) }.getOrDefault(JsonObject(emptyMap()))
-            val fxRaw = runCatching { restClient.listExchangeRates(accountingEntityId) }.getOrDefault(JsonArray(emptyList()))
-            val fxpRaw = runCatching { restClient.listExchangeRateProposals(accountingEntityId) }.getOrDefault(JsonArray(emptyList()))
-            val fxrRaw = runCatching { restClient.listFxRevaluations(accountingEntityId) }.getOrDefault(JsonArray(emptyList()))
-            val fpRaw = runCatching { restClient.listFiscalPeriodsDetail(accountingEntityId) }.getOrDefault(JsonArray(emptyList()))
-            val recon = runCatching { restClient.getSubledgerReconciliation(accountingEntityId, strict = false) }.getOrNull()
+            val caRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listCashAccounts(accountingEntityId) }
+            val baRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listBankAccounts(accountingEntityId) }
+            val ttRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listTreasuryTransfers(accountingEntityId) }
+            val brRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listBankReconciliations(accountingEntityId) }
+            val expRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listExpenses(accountingEntityId) }
+            val facRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listFixedAssetCategories(accountingEntityId) }
+            val faRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listFixedAssets(accountingEntityId) }
+            val depRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listDepreciationRuns(accountingEntityId) }
+            val faRecRaw = safeOptionalFetch(JsonObject(emptyMap())) { restClient.getFixedAssetsReconciliation(accountingEntityId) }
+            val fxRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listExchangeRates(accountingEntityId) }
+            val fxpRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listExchangeRateProposals(accountingEntityId) }
+            val fxrRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listFxRevaluations(accountingEntityId) }
+            val fpRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listFiscalPeriodsDetail(accountingEntityId) }
+            val recon = safeOptionalFetch<RestSubledgerReconciliationReport?>(null) {
+                restClient.getSubledgerReconciliation(accountingEntityId, strict = false)
+            }
 
             if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != accountingEntityId) {
                 throw CancellationException("Stale Batch 3 response ignored after session or entity switch.")
@@ -215,7 +221,7 @@ class Batch3CloudViewModel(
             }
             ctx
         }.onFailure { err ->
-            if (err is CancellationException) return@onFailure
+            if (err is CancellationException) throw err
             if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != accountingEntityId) {
                 return@onFailure
             }
@@ -232,6 +238,7 @@ class Batch3CloudViewModel(
 
     fun launchRefresh(company: CompanyEntity, accountingEntityId: String, uid: String) {
         if (uid.isBlank()) {
+            clearOnEntitySwitchOrSignOut()
             _uiState.update { it.copy(isLoading = false, errorCode = "UNAUTHENTICATED_UID", errorMessage = "Firebase UID is required. Fail-closed.") }
             return
         }
@@ -618,6 +625,7 @@ class Batch3CloudViewModel(
             _uiState.update { it.copy(lastReportSummary = summary, errorCode = null, errorMessage = null) }
             summary
         }.onFailure { err ->
+            if (err is CancellationException) throw err
             val apiErr = err as? MizanBackendClientException
             _uiState.update {
                 it.copy(
@@ -653,6 +661,7 @@ class Batch3CloudViewModel(
             _uiState.update { it.copy(lastCsvExport = result, errorCode = null, errorMessage = null) }
             result
         }.onFailure { err ->
+            if (err is CancellationException) throw err
             val apiErr = err as? MizanBackendClientException
             _uiState.update {
                 it.copy(
@@ -682,6 +691,7 @@ class Batch3CloudViewModel(
             }
             outcome
         }.onFailure { err ->
+            if (err is CancellationException) throw err
             val apiErr = err as? MizanBackendClientException
             _uiState.update {
                 it.copy(
@@ -692,6 +702,15 @@ class Batch3CloudViewModel(
             }
         }
     }
+
+    private suspend inline fun <T> safeOptionalFetch(fallback: T, block: suspend () -> T): T =
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            fallback
+        }
 
     private fun JsonObject.str(key: String): String? =
         this[key]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
