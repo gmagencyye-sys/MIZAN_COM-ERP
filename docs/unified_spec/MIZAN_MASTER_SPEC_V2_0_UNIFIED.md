@@ -127,4 +127,45 @@
 - **سجل التغييرات والبنود المفتوحة:**
   - **`v2.1.0-unified (2026-12-13)`:** ربط المواصفة بسجلات الحوكمة الموحدة (`docs/governance/*`) وسجل حالة المشروع (`docs/PROJECT_MASTER_STATUS.md`)، فصل عمود القرار عن الدليل التقني، توثيق مصدر `OD-2026-12-13-01..04` بأمانة، إدراج نطاق `Batch 5` وحدود الدراسات المرجعية، وتصحيح الأرقام الفعلية (`15` مشغل SQLite، `32` جدول SQL منها `24` بـ `FORCE RLS`، `15` مسار OpenAPI، وعيب `CONF-06`).
   - **`v2.1.1-reconciled (2026-12-13)`:** توحيد الحوكمة بعد اعتماد بوابة **`Wave 1 = ACCEPTED`** (`INDEPENDENT GITHUB CI VERIFIED EVIDENCE` — التشغيل `49174797018` على `gmagencyye-sys/MIZAN_COM-ERP`)، وإغلاق `CONF-02 / AUD-08` (`firestore.rules` + `5/5` Emulator) و`CONF-04 / AUD-10` (إزالة `libs.firebase.ai`)، وتثبيت `OD-2026-12-13-05` (`CONF-06 = OWNER DECISION RATIFIED` لـ `187` صلاحية مقابل `176` قبل `Phase 2-B`) و`OD-2026-12-13-06` (`CONF-05 = RESOLVED BY OWNER DECISION` لـ `hono` على Node.js `node:http` دون Cloudflare Workers)، مع التمييز الصريح بين `Phase 2-B` والتسمية التاريخية `Batch 6` وإبقاء `DEVICE = NOT VERIFIED` و`LIVE CLOUD SQL = NOT VERIFIED` (`CON-06`) و`TD-06 = OPEN / UNDECIDED`.
+  - **`v2.2.0-wave2b1 (2026-12-17)`:** توثيق خط أساس `Run 49` (`50136076571` عند `202d2b29d3bca1568ee780185273ff25f2f57b9a` — `8/8 PASS`) وإضافة ملحق `Wave 2B-1` (القسم `9`) لترحيل `0019` وواجهة الويب الكاملة (`Onboarding`, `Team`, `Multi-Barcode & Packaging`, `Batches & Expiry FEFO`, `M51 Notifications Center`) وبناء حزمة `mizan-debug-apk` في CI، مع الحفاظ على `DEVICE = NOT VERIFIED` و`LIVE CLOUD SQL = NOT VERIFIED` (`CON-06`).
   - **البنود المفتوحة الإلزامية (`CONF-01, CONF-03, CONF-07, CONF-08, CONF-09`):** تبقى مفتوحة دون إغلاق ضمني كما هو موثّق في [`MIZAN_REFERENCE_CONFLICT_REGISTER.md`](../governance/MIZAN_REFERENCE_CONFLICT_REGISTER.md).
+
+---
+
+## 9. ملحق `Wave 2B-1` — التوسّع التشغيلي والواجهة العامة والضوابط المعمارية (`0019` + `Web UX`)
+
+- **المرجعية المتحقّق منها لخط الأساس:** `gmagencyye-sys/MIZAN_COM-ERP` (`main` @ `202d2b29d3bca1568ee780185273ff25f2f57b9a`) — `Run 49` (`50136076571`, **`8/8 PASS`**: `83/83` Unit، `37/37` PG16، `37/37` PG17، `26/26` Web، `7/7` Firestore، Android + Room v8، و`3` اختبارات E2E بمتصفح حقيقي).
+- **مرجعية سجل الفروقات المحدّث:** [`docs/governance/MIZAN_Functional_Diff_Register_v1.0.2_ADR023_Run49.md`](../governance/MIZAN_Functional_Diff_Register_v1.0.2_ADR023_Run49.md).
+
+### 9.1 التسجيل الذاتي والأوضاع الثلاثة وإدارة الفريق (`CON-13` / `Wave 2A + 2B-1`)
+1. **التسجيل الذاتي بالبريد الحقيقي (`Email / Password`):** يتم إنشاء الحساب والتحقق via `Firebase Auth` حصراً مع حظر `signInAnonymously` وحظر التخزين المحلي في المتصفح (`inMemoryPersistence` فقط؛ لا `localStorage`/`sessionStorage`/`IndexedDB`).
+2. **معالج التأسيس الثلاثي (`3-Mode Onboarding`):** يدعم الأوضاع `PERSONAL` و`SMALL_BUSINESS` و`ENTERPRISE` عبر `POST /api/v1/onboarding/bootstrap`، مع الالتزام الصارم بقاعدة الحياد العالمي (`CON-13`): لا عملة افتراضية مفروضة؛ يختار المستخدم عملة الأساس من كتالوج `ISO-4217` المعتمد (`0/2/3` خانات صغرى)، ويبقى حقل الكيان القانوني والرقم الضريبي اختيارياً (مطلوب فقط عند إدخال `country_code` أو `tax_number`).
+3. **الترقية التراكمية والانضمام للفريق:** الترقية عبر `PATCH /api/v1/entities/:aeId/profile-mode` تضيف حسابات شجرة الحسابات وخرائط الترحيل (`posting_maps`) دون حذف أي بيانات تاريخية. دعوات الفريق تخزّن `SHA-256` فقط للرمز، وتعيد الرمز الخام مرة واحدة عند الإنشاء (مع حجبه عند إعادة التشغيل التماثلي `replayed: true`)، وتشترط `email_verified === true` عند القبول، وتحمي آخر مالك نشط (`LAST_ACTIVE_OWNER_REQUIRED`) وتمنع تصعيد الصلاحيات.
+
+### 9.2 تعدد الباركود والعبوات والماسح الضوئي (`M18 / M22` — `item_barcodes`)
+1. **توسعة جدول `public.item_barcodes` القائم من `0009`:** يُضاف عبر ترحيل `0019` (`ALTER TABLE ... ADD COLUMN IF NOT EXISTS`) الحقول المعيارية: `package_name`، `uom_id` (مفتاح خارجي مركّب مع `(accounting_entity_id, id)` في `units_of_measure`)، معاملا التحويل الصحيحان الموجبان `conversion_numerator BIGINT > 0` و`conversion_denominator BIGINT > 0` (صفر فواصل عائمة)، `unit_price_minor BIGINT >= 0`، `unit_cost_minor BIGINT >= 0`، `is_active BOOLEAN NOT NULL DEFAULT true`، و`created_at_utc`.
+2. **التكافؤ والخصوصية:** يبقى الباركود فريداً على مستوى المنشأة `UNIQUE (accounting_entity_id, barcode)` مع إبقاء `ENABLE + FORCE RLS`. مسار البحث `GET /api/v1/entities/:aeId/items/by-barcode/:barcode` يطابق الباركود الفعال فقط ويُسقط `unit_cost_minor` خادمياً عبر `projectSensitiveFields` لمن لا يملك صلاحية `item.cost.read`.
+3. **حوكمة المسح بالماسح والكاميرا (`Hardware & Camera Scanning Policy`):** تدعم واجهة الويب ماسحات `USB / Bluetooth HID` (التقاط تدفق لوحة المفاتيح المنتهي بـ `Enter`) ومسح الكاميرا الاختياري عند دعم المتصفح (`BarcodeDetector`) مع بديل إدخال يدوي آمن (`Fail-Closed` دون أعطال). **يُحظر قطعاً تخزين صور مسح الباركود أو لقطات الكاميرا كصور للأصناف أو كمرفقات مستندات (`Document Attachments`).**
+
+### 9.3 تتبّع الدفعات وتواريخ الصلاحية وأولوية `FEFO` (`M18 / M23` — `item_batches`)
+1. **إعدادات الصنف في `public.items`:** تُضاف الأعمدة `track_batches`، `track_expiry`، `expiry_policy IN ('ALLOW','WARN','BLOCK')`، و`min_stock_scaled BIGINT >= 0`.
+2. **جدول الدفعات المعزول `public.item_batches`:** محمي بـ `ENABLE + FORCE RLS` ومفاتيح خارجية مركبة مع `items` و`warehouses` وقيود فريدة `(accounting_entity_id, item_id, warehouse_id, lot_number)`، ويخزن الكميات الصغرى كـ `BIGINT` (`quantity_on_hand_scaled`, `reserved_quantity_scaled`, `unit_scale`) وحالة الدفعة (`active | quarantined | expired | exhausted`).
+3. **فصل أولوية الصرف التشغيلي (`FEFO`) عن التقييم المالي (`FIFO / WAVG`):**
+   - يعمل مسار `POST /api/v1/entities/:aeId/batches/fefo-allocate-preview` بترتيب الصرف وفق `FEFO` (`expiry_date ASC NULLS LAST, received_at_utc ASC, id ASC`) وتطبيق سياسة الصلاحية: `BLOCK` يرفض الدفعات المنتهية بـ `409 EXPIRY_POLICY_BLOCKED`، بينما `WARN` يُصدر تحذيرات صريحة دون صمت، و`ALLOW` يسمح مع الإفصاح.
+   - **ثابت مالي صارم:** تحكم `FEFO` اختيار الدفعة الفيزيائية/التشغيلية فقط، **ولا تُعد أساس تقييم محاسبي مستقلّ في الأستاذ العام**؛ يظل تقييم تكلفة البضاعة المباعة والمخزون محكوماً حصراً بطريقة تقييم الصنف الثابتة (`fifo` أو `wavg`) وطبقات `stock_movements`.
+
+### 9.4 مركز الإشعارات وتفضيلات المستخدم (`M51 — Notifications Center & Per-User Preferences`)
+1. **نطاق التنفيذ والأمان (`Principal-Scoped FORCE RLS`):** يُنشأ جدولَا `public.notification_preferences` و`public.notifications` بترحيل `0019` مع `ENABLE + FORCE RLS` معزولَين بهوية المتصل (`principal_id = public.fn_current_principal_id()`), ومنع التكرار عبر `UNIQUE (principal_id, dedupe_key)`.
+2. **التخصيص الفردي وحماية القنوات:** يدعم الإعداد الشخصي تعطيل/تفعيل الإشعارات، تنبيهات الصلاحية، أيام التنبيه المخصصة (`lead_days_json`)، ساعة التذكير (`reminder_time_local`) والمنطقة الزمنية (`timezone`)، ساعات الهدوء (`quiet_hours_start` / `quiet_hours_end`)، تفضيلات الفئات (`EXPIRY_SOON`, `EXPIRED_STOCK`, `LOW_STOCK`, `APPROVAL_PENDING`, `INVITATION`, `SECURITY_ALERT`, `PERIOD_CLOSE`, `RECONCILIATION_ALERT`, `SYSTEM`)، والقنوات (`in_app`, `email`, `push`).
+3. **ضوابط عدم التعطل الصامت والخصوصية:**
+   - قناة `in_app` لفئة `SECURITY_ALERT` **غير قابلة للتعطيل أبداً** (يفرضها الخادم حتى لو أُرسلت `false`).
+   - تفشل القنوات الخارجية غير المهيأة (`email` / `push` عند غياب مزود مضبوط) بشكل صريح مغلق **`PROVIDER_NOT_CONFIGURED`** دون ادعاء إرسال وهمي.
+   - **يُحظر** إرسال بيانات شخصية حساسة (`PII`) أو رموز دعوة أو مبالغ مالية غير محجوبة عبر أي قناة خارجية غير موثقة.
+   - مسار تقييم التنبيهات `POST /api/v1/entities/:aeId/notifications/evaluate-alerts` خالٍ تماماً من أي أثر على الأستاذ العام (`Zero GL Impact`).
+4. **حد التغطية الصادق لوحدة `M51`:** يغطي `Wave 2B-1` مركز الإشعارات الداخلي في الخادم والويب وتقييم تنبيهات الصلاحية وانخفاض المخزون؛ أما الإشعارات الفورية لنظام Android والإرسال الفعلي عبر مزود بريد/Push خارجي فتبقى مؤجلة لما بعد تهيئة المزودات.
+
+### 9.5 حوكمة إثراء التطبيقات المرجعية (`V1.0` مقابل `V1.x / V2.0`)
+- تحافظ المواصفة على ثبات وحدات `V1.0` الـ `33` مقابل الوحدات الـ `27` المؤجلة (`V1.x / V2.0`):
+  - توسيعات `item_barcodes` والعبوات (`M18/M22`) والدفعات/الصلاحية (`M18/M23`) وتدفق التأسيس والدعوات (`M48`) واختصارات لوحة التحكم وتلميحات الاستخدام (`Web UX`) تعزّز وحدات `V1.0` التشغيلية ومواصفات `V1.1` دون المساس بـ `Room v8` أو `187` صلاحية.
+  - وحدة `M51 (Notifications)` تبقى مصنفة بصدق **`🟡 محفوظ جزئياً`** في سجل الفروقات (`v1.0.2`) لحين إغلاق الإشعارات الأصلية في Android ومزودات الإرسال الخارجي.
+
