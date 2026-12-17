@@ -88,7 +88,8 @@ fun InventoryScreen(
     onSaveUom: (String, String, String, String, Long, Long, () -> Unit) -> Unit,
     governanceViewModel: InventoryAndGovernanceViewModel? = null,
     dataImportViewModel: DataImportViewModel? = null,
-    p2pCloudViewModel: P2pInventoryCloudViewModel? = null
+    p2pCloudViewModel: P2pInventoryCloudViewModel? = null,
+    userUid: String = ""
 ) {
     val semantic = LocalMizanSemanticColors.current
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }

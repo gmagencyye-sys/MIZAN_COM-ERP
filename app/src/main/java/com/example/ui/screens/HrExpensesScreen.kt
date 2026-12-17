@@ -77,7 +77,8 @@ fun HrExpensesScreen(
     onDisbursePayrollRun: (String, String, String) -> Unit,
     onSubmitExpenseClaim: (String, String, String, String, String, String, String, Long, String, () -> Unit) -> Unit,
     onReimburseExpenseClaim: (String, String, String) -> Unit,
-    batch3CloudViewModel: Batch3CloudViewModel? = null
+    batch3CloudViewModel: Batch3CloudViewModel? = null,
+    userUid: String = ""
 ) {
     val context = LocalContext.current
     val semantic = LocalMizanSemanticColors.current
@@ -149,6 +150,7 @@ fun HrExpensesScreen(
                         Batch3CloudScreen(
                             company = state.activeCompany,
                             accountingEntityId = state.activeCompany?.cloudWorkspaceId.orEmpty(),
+                            userUid = userUid,
                             isArabic = state.isArabic,
                             viewModel = batch3CloudViewModel,
                             initialTab = 1,

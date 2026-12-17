@@ -93,9 +93,11 @@ fun P2pInventoryCloudScreen(
         }
     }
 
-    LaunchedEffect(activeCompany?.id, accountingEntityId) {
-        if (activeCompany != null && accountingEntityId.isNotBlank()) {
+    LaunchedEffect(activeCompany?.id, accountingEntityId, userUid) {
+        if (activeCompany != null && accountingEntityId.isNotBlank() && userUid.isNotBlank()) {
             refreshWorkspace()
+        } else {
+            viewModel.clearOnEntitySwitchOrSignOut()
         }
     }
 

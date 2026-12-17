@@ -84,7 +84,8 @@ fun ReportsScreen(
     strings: MizanStrings,
     reportsViewModel: ReportsViewModel,
     onOpenAiAdvisor: () -> Unit = {},
-    batch3CloudViewModel: Batch3CloudViewModel? = null
+    batch3CloudViewModel: Batch3CloudViewModel? = null,
+    userUid: String = ""
 ) {
     val context = LocalContext.current
     val semantic = LocalMizanSemanticColors.current

@@ -93,7 +93,8 @@ fun TreasuryAssetsScreen(
     voucherEditorViewModel: VoucherEditorViewModel? = null,
     thermalPrinterViewModel: ThermalPrinterViewModel? = null,
     documentAttachmentsViewModel: DocumentAttachmentsViewModel? = null,
-    batch3CloudViewModel: Batch3CloudViewModel? = null
+    batch3CloudViewModel: Batch3CloudViewModel? = null,
+    userUid: String = ""
 ) {
     val context = LocalContext.current
     val semantic = LocalMizanSemanticColors.current
@@ -163,6 +164,7 @@ fun TreasuryAssetsScreen(
                         Batch3CloudScreen(
                             company = state.activeCompany,
                             accountingEntityId = state.activeCompany?.cloudWorkspaceId.orEmpty(),
+                            userUid = userUid,
                             isArabic = state.isArabic,
                             viewModel = batch3CloudViewModel,
                             initialTab = if (selectedTab == 3) 2 else 0,
