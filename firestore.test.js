@@ -570,3 +570,59 @@ test("approved non-financial operations remain functional: users profile, beta_f
   );
   await assertFails(quotaRef.delete());
 });
+
+test("Wave 1A-1 Firestore Security Closure: strict workspace list, user profile keys allowlist, and beta feedback keys allowlist", async () => {
+  const ts = await seedHistoricalWorkspace("ws-wave1a");
+  const ownerDb = dbFor("owner-uid", { firebase: { sign_in_provider: "google.com" } });
+  const empDb = dbFor("active-emp-uid", { firebase: { sign_in_provider: "google.com" } });
+  const strangerDb = dbFor("stranger-uid", { firebase: { sign_in_provider: "google.com" } });
+
+  // 1. Workspace list query: owner can list their own workspaces; employee or stranger cannot list all workspaces
+  const ownerListQuery = ownerDb.collection("workspaces").where("ownerUid", "==", "owner-uid");
+  await assertSucceeds(ownerListQuery.get());
+
+  const empListQuery = empDb.collection("workspaces").where("ownerUid", "==", "owner-uid");
+  await assertFails(empListQuery.get());
+
+  const strangerUnfilteredList = strangerDb.collection("workspaces");
+  await assertFails(strangerUnfilteredList.get());
+
+  // 2. User profile strict schema allowlist: extra fields MUST fail
+  await assertFails(
+    ownerDb.collection("users").doc("owner-uid").set({
+      uid: "owner-uid",
+      displayName: "أحمد المالك",
+      email: "owner@example.com",
+      activeWorkspaceId: "ws-wave1a",
+      role: "admin", // FORBIDDEN EXTRA KEY
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // 3. Beta feedback strict schema allowlist: extra fields MUST fail
+  await assertFails(
+    ownerDb.collection("beta_feedback").doc("fb-extra-fields").set({
+      uid: "owner-uid",
+      category: "bug",
+      message: "محاولة تمرير حقول غير مصرح بها",
+      appVersion: "3.3.0",
+      isAdmin: true, // FORBIDDEN EXTRA KEY
+      createdAt: ts,
+    })
+  );
+
+  // 4. Beta feedback with valid optional uiMode and screenName succeeds
+  await assertSucceeds(
+    ownerDb.collection("beta_feedback").doc("fb-with-ui-screen").set({
+      uid: "owner-uid",
+      category: "feature",
+      message: "اقتراح مع حقول الواجهة والشاشة الصالحة",
+      appVersion: "3.3.0",
+      uiMode: "dark",
+      screenName: "SupportFeedbackScreen",
+      createdAt: ts,
+    })
+  );
+});
+

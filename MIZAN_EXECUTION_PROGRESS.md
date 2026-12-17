@@ -468,6 +468,49 @@
   - **SHA-256 Checksums:** `app/schemas/com.example.data.local.MizanDatabase/8.json` = `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (UNCHANGED); `FixedAssetsView.tsx` = `b04706294b047c9b86bf25e99cec2356bdfd4688cda9022173c8c640c180cc86`; `PeriodCloseView.tsx` = `31050eaa7a1ace6dd2c6f845796b2efaefa6c2885cdbfac4e5ff7560e07c67f9`; `FinancialReportsView.tsx` = `9d4f101e6c9ca00205815138e56ace3ccb161c98a18330779d099ec41a69be9b`; `batch3-web-invariants.test.ts` = `db381b518039c02dee6992880934792b5d0f367cd56481400d964f058907cf8c`; `e2e/batch3-browser-e2e.mjs` = `cfb60e055c120d0a4e793aca3fe27ddfced495083a4461c3213e32eb3aa0f604`.
   - **Pending Owner Manual Sync (`NOT VERIFIED LOCALLY — PENDING GITHUB CI RUN 27`):** Real Chromium + live PG 16 + Firebase Auth Emulator `web-batch3-browser-e2e`.
 - **2026-12-16 (`Batch 3 Run 27.1 — Audit Logs Table Name Fix`, Commit Baseline `315ff85c` / Run 27 `49914793796` — Ready for Owner Sync & Run 28 Final Closure):** Fixed table name in direct PostgreSQL verification query (`e2e/batch3-browser-e2e.mjs:1563`) from `public.audit_log` to `public.audit_logs` matching migration `0002_accounting_core_and_append_only.sql`; verified lines 1564..EOF match schema and audit actions (`export.csv`, `fiscal_period.lock`, `fiscal_period.annual_close`) with zero modifications; syntax check `node --check e2e/batch3-browser-e2e.mjs` PASS (`EXIT 0`); `8.json` checksum unchanged (`c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`); awaiting Owner Sync for Run 28 (8/8 PASS).
+- **2026-12-16 (`Wave 1A-1 — Backend Authentication Hardening & Firestore Security Rules Closure: SEC-02 + SEC-03`, Local Reported Verification — Ready for Owner Sync & Wave 1A-2):**
+  - **Ratified Production Baseline:** `gmagencyye-sys/MIZAN_COM-ERP` (`main`, Commit `67fcb1cb7747b57387a8a2730b823944d5409c32`), GitHub Actions Run 29 (`49922258841`, `8/8 PASS`, Conclusion: `success`).
+  - **Delivered Security Hardening (Wave 1A-1):**
+    1. **SEC-03 (HIGH) — Google Certificates Public Key Resolver Hardening (`backend-core/src/security/firebase-jwt-verifier.ts`):**
+       - Implemented `GoogleCertsPublicKeyResolver` with complete unknown-KID resource exhaustion defense:
+         - Positive cache honoring HTTP `Cache-Control: max-age` (minimum clamp 60s).
+         - Negative cache for unknown KIDs (`negativeTtlMs: 60_000`, capacity bounded to `1000` entries with FIFO eviction).
+         - Sliding window rate limiting on unknown-KID refetches (`maxUnknownKidRefetches: 2` per `unknownKidWindowMs: 60_000`).
+         - In-flight request deduplication across concurrent callers.
+         - 5000ms fetch timeout via `AbortSignal.timeout(fetchTimeoutMs)`.
+         - Exponential failure backoff (`minFailureCooldownMs: 5_000`, doubling up to `maxFailureCooldownMs: 60_000`), serving stale positive cache on refresh failure.
+         - Safe key rotation: automatically purges negative cache for keys introduced in new certificate payload.
+       - Added 12 dedicated unit tests in `backend-core/test/sec03-google-certs-resolver.test.ts`.
+    2. **SEC-02 (HIGH) — Server-Side Firebase ID Token Revocation Checking (`backend-core/src/security/firebase-jwt-verifier.ts`, `backend-core/src/http/node-server.ts`):**
+       - Installed `firebase-admin` (`^14.7.0`) in `backend-core`.
+       - Implemented `createFirebaseAdminTokenRevocationChecker`: calls `verifyIdToken(rawToken, checkRevoked = true)`, handles `auth/id-token-revoked` (`revoked: true`), rejects `auth/user-disabled` with 401 `USER_DISABLED`, rejects UID mismatch with 401 `UID_MISMATCH`, rejects invalid/expired token with 401 `INVALID_TOKEN`, and enforces fail-closed 503 `DEPENDENCY_UNAVAILABLE` on any network or auth provider failure.
+       - In `createProductionMizanRuntime`: strictly rejects `FIREBASE_AUTH_EMULATOR_HOST` fail-closed in `production` and `staging`; wires fail-closed `createFirebaseAdminTokenRevocationChecker` by default.
+       - Safely permits `FIREBASE_AUTH_EMULATOR_HOST` in `test` and `development` without breaking local test suites or the 3 browser E2E workflows.
+       - Added 12 dedicated unit tests in `backend-core/test/sec02-token-revocation.test.ts`.
+    3. **Firestore Security Closure (`firestore.rules`, `firestore.test.js`):**
+       - Restrict `/workspaces/{workspaceId}` `allow list` strictly to `resource.data.ownerUid == request.auth.uid`.
+       - Add strict `keys().hasOnly(['uid', 'displayName', 'email', 'activeWorkspaceId', 'createdAt', 'updatedAt'])` schema allowlist to `isValidUserProfile`.
+       - Add strict `keys().hasOnly(['uid', 'category', 'message', 'appVersion', 'uiMode', 'screenName', 'createdAt'])` schema allowlist and size validation to `beta_feedback`.
+       - Added test cases in `firestore.test.js` covering workspace list owner gate, user profile disallowed fields rejection, beta feedback disallowed fields rejection, and valid `uiMode`/`screenName` submission.
+    4. **Governance & Architecture Decisions:**
+       - `AND-02`: Android `applicationId` migration to `com.mizancom.erp` is scheduled for `Wave 1A-2`.
+       - `AND-01 / CON-14`: SQLCipher local encryption is officially deferred to `V2.0`; Room v8 schema `8.json` remains strictly frozen (`c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`).
+       - Zero edits to migrations `0001..0015` (no `0016` in Wave 1A), zero edits to `e2e/*.mjs`, zero edits to `web-app/`, zero edits to `app/`.
+       - Wave 1B roadmap remains scheduled after completing Wave 1A.
+  - **Local Verification Results (`ALL EXIT 0`):**
+    - `backend-core`: `typecheck`, `build`, `audit` (**0 vulnerabilities**), `npm test` (**`79/79 PASS`** across 18 suites including SEC-02 & SEC-03), `npm run test:pg` (**`32 PASS / 0 FAIL / 1 SKIPPED`** across 9 suites).
+    - `web-app`: `npm test` (**`19/19 PASS`**), `compile_applet` PASS.
+    - `firestore.test.js`: `node --check` PASS.
+    - **SHA-256 Checksums:**
+      - `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (FROZEN / UNCHANGED)
+      - `backend-core/src/security/firebase-jwt-verifier.ts`: `b4ecdf4901d6253c105825200850477a7ba4d16677fb6948f19b95b0f0879e7f`
+      - `backend-core/src/http/node-server.ts`: `6808620bca48956f779fc588f14896c9600edd69183a39d6e96859d4fbbb752d`
+      - `firestore.rules`: `5efb7acfdda6103649ac752e5f6791fbeeeb02ec96cf7b353fdf664aa2ab11a0`
+      - `firestore.test.js`: `ef66ed1c521b1f7c95149f72314727f999aa12b121e4c7d1280a2561f6245c86`
+      - `backend-core/test/sec03-google-certs-resolver.test.ts`: `dafca4a0f5f0c2ae6deee34c40acb600debf65c0bacab96d28b14aa8ff3108e0`
+      - `backend-core/test/sec02-token-revocation.test.ts`: `0562c0cdeb40728ab11c9b35496209ab7111bb721b938befe68132f429fab13f`
+  - **Next Step:** Ready for Owner manual sync to `main` and proceeding to `Wave 1A-2` (`AND-02`).
+
 
 
 

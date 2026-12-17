@@ -10,21 +10,27 @@ import {
   createPgMembershipStore,
   createPgPersistencePort,
 } from "../db/pg-repository.js";
-import { FirebaseIdTokenVerifier } from "../security/firebase-jwt-verifier.js";
+import {
+  createFirebaseAdminTokenRevocationChecker,
+  FirebaseIdTokenVerifier,
+  type TokenRevocationChecker,
+} from "../security/firebase-jwt-verifier.js";
 import { createLocalFilesystemPrivateMediaStorage } from "../security/media-validator.js";
 import { createServerAiGateway } from "../security/server-ai-gateway.js";
+import type { TokenVerifier } from "../security/trusted-context.js";
 import { createMizanBackendApp } from "./app.js";
 
 /**
- * MIZAN ERP — Fail-Closed Node.js HTTP Server & Production Runtime Wiring (ADR-023 / Phase C)
+ * MIZAN ERP — Fail-Closed Node.js HTTP Server & Production Runtime Wiring (ADR-023 / Phase C / Wave 1A-1)
  *
  * Architecture Note (CONF-05):
  * - Runs natively on Node.js 20/22 using `node:http` directly bridged to Hono's
  *   standard Web Fetch API (`app.fetch(Request)`), with ZERO Cloudflare Workers runtime coupling.
  * - Strictly enforces streaming request body byte limits (`413 Payload Too Large` on overflow).
  * - Explicitly injects PostgreSQL (`pg.Pool` + `PgPersistencePort` + `PgMembershipStore`),
- *   server-side RS256 `FirebaseIdTokenVerifier`, filesystem `PrivateMediaStoragePort`,
- *   and fail-closed `ServerAiGateway` (zero In-Memory fallback in production).
+ *   server-side RS256 `FirebaseIdTokenVerifier` with fail-closed token revocation checking (SEC-02),
+ *   filesystem `PrivateMediaStoragePort`, and fail-closed `ServerAiGateway` (zero In-Memory fallback in production).
+ * - Rejects `FIREBASE_AUTH_EMULATOR_HOST` in production and staging environments fail-closed.
  * - NEVER auto-runs database migrations on startup (separation of migrator vs runtime role).
  */
 
@@ -161,19 +167,34 @@ export interface MizanNodeServerRuntime {
   stop(): Promise<void>;
 }
 
+export interface ProductionMizanRuntimeOverrides {
+  readonly tokenVerifier?: TokenVerifier;
+  readonly revocationChecker?: TokenRevocationChecker;
+  readonly adminAuth?: any;
+}
+
 /**
  * Constructs the full fail-closed production Node.js runtime for `backend-core`:
  *  - PostgreSQL Pool -> `PgPersistencePort` + `PgMembershipStore`
- *  - RS256 `FirebaseIdTokenVerifier`
+ *  - RS256 `FirebaseIdTokenVerifier` with server-side revocation check (SEC-02)
+ *  - Rejection of `FIREBASE_AUTH_EMULATOR_HOST` in production and staging
  *  - Path-traversal-proof filesystem `PrivateMediaStoragePort`
  *  - Fail-closed `ServerAiGateway` (`enabled: false` per CON-06 / CON-07)
  *  - Zero In-Memory fallbacks (`strictProductionMode: true`)
  *  - Zero automatic DB migrations
  */
 export function createProductionMizanRuntime(
-  env: Readonly<Record<string, string | undefined>>
+  env: Readonly<Record<string, string | undefined>>,
+  overrides?: ProductionMizanRuntimeOverrides
 ): MizanNodeServerRuntime {
   const config = parseMizanRuntimeConfig(env);
+
+  const isStrictEnv = config.appEnv === "production" || config.appEnv === "staging";
+  if (isStrictEnv && env["FIREBASE_AUTH_EMULATOR_HOST"]) {
+    throw new Error(
+      "FIREBASE_AUTH_EMULATOR_HOST is strictly forbidden in production and staging environments."
+    );
+  }
 
   const pool = new Pool({
     connectionString: config.databaseUrl,
@@ -185,9 +206,21 @@ export function createProductionMizanRuntime(
   const runner = createNodePgRunner(pool);
   const persistence = createPgPersistencePort(runner);
   const membershipStore = createPgMembershipStore(runner);
-  const tokenVerifier = new FirebaseIdTokenVerifier({
-    projectId: config.firebaseProjectId,
-  });
+
+  let revocationChecker: TokenRevocationChecker | undefined = overrides?.revocationChecker;
+  if (!revocationChecker && isStrictEnv) {
+    revocationChecker = createFirebaseAdminTokenRevocationChecker({
+      projectId: config.firebaseProjectId,
+      auth: overrides?.adminAuth,
+    });
+  }
+
+  const tokenVerifier =
+    overrides?.tokenVerifier ??
+    new FirebaseIdTokenVerifier({
+      projectId: config.firebaseProjectId,
+      revocationChecker,
+    });
   const mediaStorage = createLocalFilesystemPrivateMediaStorage(config.privateMediaStorageDir);
   const aiGateway = createServerAiGateway({ enabled: false });
 

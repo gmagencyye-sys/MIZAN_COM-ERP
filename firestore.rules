@@ -66,7 +66,8 @@ service cloud.firestore {
     }
 
     function isValidUserProfile(data, userId) {
-      return data.uid == userId
+      return data.keys().hasOnly(['uid', 'displayName', 'email', 'activeWorkspaceId', 'createdAt', 'updatedAt'])
+        && data.uid == userId
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
         && data.email is string && data.email.size() <= 200
         && data.activeWorkspaceId is string && data.activeWorkspaceId.size() <= 120
@@ -117,10 +118,7 @@ service cloud.firestore {
     // Historical read-only access is preserved for active historical members without data loss.
     // =========================================================================
     match /workspaces/{workspaceId} {
-      allow list: if isSignedIn() && (
-        resource.data.ownerUid == request.auth.uid
-        || request.auth.uid in resource.data.memberUids
-      );
+      allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
       allow get: if isSignedIn() && isValidId(workspaceId) && (
         resource.data.ownerUid == request.auth.uid
         || (
@@ -240,12 +238,15 @@ service cloud.firestore {
     match /beta_feedback/{feedbackId} {
       allow create: if isSignedIn()
         && isValidId(feedbackId)
+        && request.resource.data.keys().hasOnly(['uid', 'category', 'message', 'appVersion', 'uiMode', 'screenName', 'createdAt'])
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.category in ['bug', 'feature', 'accounting', 'subscription']
         && request.resource.data.message is string
         && request.resource.data.message.size() >= 4
         && request.resource.data.message.size() <= 2000
         && request.resource.data.appVersion is string && request.resource.data.appVersion.size() <= 40
+        && (!('uiMode' in request.resource.data) || (request.resource.data.uiMode is string && request.resource.data.uiMode.size() <= 40))
+        && (!('screenName' in request.resource.data) || (request.resource.data.screenName is string && request.resource.data.screenName.size() <= 80))
         && isValidTimestamp(request.resource.data.createdAt);
       allow read, update, delete: if false;
     }

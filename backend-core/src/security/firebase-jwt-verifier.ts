@@ -1,18 +1,22 @@
 import { createPublicKey, createVerify, type KeyObject } from "node:crypto";
+import { getApps, initializeApp, type App } from "firebase-admin/app";
+import { getAuth, type Auth } from "firebase-admin/auth";
 import { MizanApiError } from "../contracts/error-catalog.js";
 import type { TokenVerifier, VerifiedTokenClaims } from "./trusted-context.js";
 
 /**
- * MIZAN ERP — Server-Side Firebase ID Token RS256 Verifier (ADR-023 / Batch 4)
+ * MIZAN ERP — Server-Side Firebase ID Token RS256 Verifier (ADR-023 / Batch 4 / Wave 1A-1)
  *
  * Strictly verifies Firebase Authentication ID tokens on the server using Node's native `crypto`:
  *  1. Rejects non-RS256 or missing `kid` headers (prevents `alg: none` & key confusion attacks).
  *  2. Verifies cryptographic RSA-SHA256 signature against Google's official X.509 certificates
  *     (or injected public key map for deterministic tests).
- *  3. Verifies `aud === projectId`, `iss === https://securetoken.google.com/${projectId}`,
+ *  3. Hardened Google certificates resolver (SEC-03): Negative cache, rate-limited unknown-KID
+ *     cooldown window, in-flight fetch deduplication, 5s timeout, and bounded exponential failure backoff.
+ *  4. Verifies `aud === projectId`, `iss === https://securetoken.google.com/${projectId}`,
  *     non-empty `sub`, `exp > now`, `iat <= now + clockSkew`, and `auth_time <= now + clockSkew`.
- *  4. Strictly rejects anonymous auth (`firebase.sign_in_provider === 'anonymous'`).
- *  5. Supports live `checkRevoked` callback (`tokensValidAfterTime` / Firebase Admin lookup).
+ *  5. Strictly rejects anonymous auth (`firebase.sign_in_provider === 'anonymous'`).
+ *  6. Fail-closed server-side token revocation & disabled-user checking (SEC-02).
  */
 
 const GOOGLE_FIREBASE_CERTS_URL =
@@ -23,15 +27,32 @@ export interface PublicKeyResolver {
 }
 
 export interface TokenRevocationChecker {
-  isTokenRevoked(params: { readonly firebaseUid: string; readonly iatSeconds: number }): Promise<boolean>;
+  isTokenRevoked(params: {
+    readonly firebaseUid: string;
+    readonly iatSeconds: number;
+    readonly rawToken?: string;
+  }): Promise<boolean>;
+}
+
+export interface GoogleCertsPublicKeyResolverOptions {
+  readonly fetchImpl?: typeof fetch | undefined;
+  readonly nowMs?: (() => number) | undefined;
+  readonly negativeTtlMs?: number | undefined;
+  readonly maxNegativeCacheEntries?: number | undefined;
+  readonly maxUnknownKidRefetches?: number | undefined;
+  readonly unknownKidWindowMs?: number | undefined;
+  readonly fetchTimeoutMs?: number | undefined;
+  readonly minFailureCooldownMs?: number | undefined;
+  readonly maxFailureCooldownMs?: number | undefined;
+  readonly certsUrl?: string | undefined;
 }
 
 export interface FirebaseJwtVerifierOptions {
   readonly projectId: string;
-  readonly keyResolver?: PublicKeyResolver;
-  readonly revocationChecker?: TokenRevocationChecker;
-  readonly nowSeconds?: () => number;
-  readonly clockSkewSeconds?: number;
+  readonly keyResolver?: PublicKeyResolver | undefined;
+  readonly revocationChecker?: TokenRevocationChecker | undefined;
+  readonly nowSeconds?: (() => number) | undefined;
+  readonly clockSkewSeconds?: number | undefined;
 }
 
 interface JwtHeader {
@@ -63,38 +84,186 @@ function decodeBase64UrlJson<T>(segment: string, label: string): T {
   }
 }
 
+/**
+ * Hardened Google X.509 Public Key Resolver (SEC-03)
+ * Protects against unknown-KID resource exhaustion attacks:
+ *  - Positive caching derived from HTTP Cache-Control max-age (minimum 60s).
+ *  - Negative cache for unknown KIDs (default 60s TTL, bounded at 1000 entries FIFO).
+ *  - Rate-limited unknown-KID refetch window (max 2 refetches per 60s window).
+ *  - In-flight request deduplication across concurrent callers.
+ *  - 5000ms fetch timeout with AbortSignal.
+ *  - Exponential backoff on failure (5s -> 10s -> 20s up to max 60s), serving stale cache when available.
+ *  - Safe key rotation: purges negative cache on new key introduction.
+ */
 export class GoogleCertsPublicKeyResolver implements PublicKeyResolver {
   private cachedKeys = new Map<string, KeyObject>();
   private expiresAtMs = 0;
+  private negativeCache = new Map<string, number>();
+  private unknownKidRefetchTimestamps: number[] = [];
+  private inFlightFetch: Promise<Map<string, KeyObject>> | null = null;
+  private failureCooldownUntilMs = 0;
+  private currentFailureBackoffMs: number;
+
+  private readonly fetchImpl: typeof fetch;
+  private readonly nowMs: () => number;
+  private readonly negativeTtlMs: number;
+  private readonly maxNegativeCacheEntries: number;
+  private readonly maxUnknownKidRefetches: number;
+  private readonly unknownKidWindowMs: number;
+  private readonly fetchTimeoutMs: number;
+  private readonly minFailureCooldownMs: number;
+  private readonly maxFailureCooldownMs: number;
+  private readonly certsUrl: string;
+
+  constructor(options: GoogleCertsPublicKeyResolverOptions = {}) {
+    this.fetchImpl = options.fetchImpl ?? fetch;
+    this.nowMs = options.nowMs ?? (() => Date.now());
+    this.negativeTtlMs = options.negativeTtlMs ?? 60_000;
+    this.maxNegativeCacheEntries = options.maxNegativeCacheEntries ?? 1000;
+    this.maxUnknownKidRefetches = options.maxUnknownKidRefetches ?? 2;
+    this.unknownKidWindowMs = options.unknownKidWindowMs ?? 60_000;
+    this.fetchTimeoutMs = options.fetchTimeoutMs ?? 5_000;
+    this.minFailureCooldownMs = options.minFailureCooldownMs ?? 5_000;
+    this.maxFailureCooldownMs = options.maxFailureCooldownMs ?? 60_000;
+    this.currentFailureBackoffMs = this.minFailureCooldownMs;
+    this.certsUrl = options.certsUrl ?? GOOGLE_FIREBASE_CERTS_URL;
+  }
+
+  private putNegativeCache(kid: string, expiryMs: number): void {
+    if (this.negativeCache.size >= this.maxNegativeCacheEntries) {
+      const oldestKey = this.negativeCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.negativeCache.delete(oldestKey);
+      }
+    }
+    this.negativeCache.set(kid, expiryMs);
+  }
 
   async getPublicKeyByKid(kid: string): Promise<KeyObject | null> {
-    const now = Date.now();
-    if (now < this.expiresAtMs && this.cachedKeys.has(kid)) {
-      return this.cachedKeys.get(kid) ?? null;
+    const trimmedKid = kid?.trim();
+    if (!trimmedKid) return null;
+
+    const now = this.nowMs();
+
+    // 1. Positive cache hit & still fresh
+    if (this.cachedKeys.has(trimmedKid) && now < this.expiresAtMs) {
+      return this.cachedKeys.get(trimmedKid) ?? null;
     }
 
-    const res = await fetch(GOOGLE_FIREBASE_CERTS_URL, {
-      method: "GET",
-      headers: { Accept: "application/json" },
-    });
-    if (!res.ok) {
-      throw new MizanApiError("DEPENDENCY_UNAVAILABLE", "Unable to fetch Firebase public signing certificates.", {
-        dependency: "firebase_public_certs",
+    // 2. Negative cache hit: known non-existent key within negative TTL -> reject immediately without network request
+    if (this.negativeCache.has(trimmedKid)) {
+      const negExpires = this.negativeCache.get(trimmedKid)!;
+      if (now < negExpires) {
+        return null;
+      }
+      this.negativeCache.delete(trimmedKid);
+    }
+
+    // 3. Failure cooldown active -> suppress network fetch, fallback to cached key if present
+    if (now < this.failureCooldownUntilMs) {
+      if (this.cachedKeys.has(trimmedKid)) {
+        return this.cachedKeys.get(trimmedKid) ?? null;
+      }
+      return null;
+    }
+
+    // 4. Rate-limit unknown-KID triggered refetches when positive cache is currently valid
+    if (now < this.expiresAtMs && !this.cachedKeys.has(trimmedKid)) {
+      this.unknownKidRefetchTimestamps = this.unknownKidRefetchTimestamps.filter(
+        (ts) => now - ts < this.unknownKidWindowMs
+      );
+      if (this.unknownKidRefetchTimestamps.length >= this.maxUnknownKidRefetches) {
+        this.putNegativeCache(trimmedKid, now + this.negativeTtlMs);
+        return null;
+      }
+    }
+
+    // 5. In-flight request deduplication
+    if (!this.inFlightFetch) {
+      if (now < this.expiresAtMs && !this.cachedKeys.has(trimmedKid)) {
+        this.unknownKidRefetchTimestamps.push(now);
+      }
+      this.inFlightFetch = this.fetchAndRotateCertificates(now);
+    }
+
+    try {
+      await this.inFlightFetch;
+    } catch (err) {
+      // In case of network/parse error, serve stale cached key if present
+      if (this.cachedKeys.has(trimmedKid)) {
+        return this.cachedKeys.get(trimmedKid) ?? null;
+      }
+      throw err;
+    } finally {
+      this.inFlightFetch = null;
+    }
+
+    // 6. Post-fetch evaluation
+    if (this.cachedKeys.has(trimmedKid)) {
+      this.negativeCache.delete(trimmedKid);
+      return this.cachedKeys.get(trimmedKid) ?? null;
+    }
+
+    // Unknown after fresh fetch -> record negative cache entry
+    this.putNegativeCache(trimmedKid, this.nowMs() + this.negativeTtlMs);
+    return null;
+  }
+
+  private async fetchAndRotateCertificates(now: number): Promise<Map<string, KeyObject>> {
+    try {
+      const res = await this.fetchImpl(this.certsUrl, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(this.fetchTimeoutMs),
       });
-    }
 
-    const cacheControl = res.headers.get("cache-control") ?? "";
-    const maxAgeMatch = /max-age=(\d+)/i.exec(cacheControl);
-    const maxAgeSeconds = maxAgeMatch ? Number(maxAgeMatch[1]) : 300;
-    const certs = (await res.json()) as Record<string, string>;
+      if (!res.ok) {
+        throw new MizanApiError(
+          "DEPENDENCY_UNAVAILABLE",
+          `Unable to fetch Firebase public signing certificates: HTTP ${res.status}.`,
+          { dependency: "firebase_public_certs", http_status: res.status }
+        );
+      }
 
-    const nextKeys = new Map<string, KeyObject>();
-    for (const [certKid, pem] of Object.entries(certs)) {
-      nextKeys.set(certKid, createPublicKey(pem));
+      const cacheControl = res.headers.get("cache-control") ?? "";
+      const maxAgeMatch = /max-age=(\d+)/i.exec(cacheControl);
+      const maxAgeSeconds = maxAgeMatch ? Number(maxAgeMatch[1]) : 300;
+      const certs = (await res.json()) as Record<string, string>;
+
+      if (typeof certs !== "object" || certs === null || Object.keys(certs).length === 0) {
+        throw new MizanApiError(
+          "DEPENDENCY_UNAVAILABLE",
+          "Invalid or empty Firebase public signing certificates payload.",
+          { dependency: "firebase_public_certs" }
+        );
+      }
+
+      const nextKeys = new Map<string, KeyObject>();
+      for (const [certKid, pem] of Object.entries(certs)) {
+        nextKeys.set(certKid, createPublicKey(pem));
+        this.negativeCache.delete(certKid); // purge negative cache for newly available kid
+      }
+
+      this.cachedKeys = nextKeys;
+      this.expiresAtMs = this.nowMs() + Math.max(60, maxAgeSeconds) * 1000;
+      this.failureCooldownUntilMs = 0;
+      this.currentFailureBackoffMs = this.minFailureCooldownMs;
+      return nextKeys;
+    } catch (err: unknown) {
+      const failureNow = this.nowMs();
+      this.failureCooldownUntilMs = failureNow + this.currentFailureBackoffMs;
+      this.currentFailureBackoffMs = Math.min(
+        this.maxFailureCooldownMs,
+        this.currentFailureBackoffMs * 2
+      );
+
+      if (err instanceof MizanApiError) throw err;
+      throw new MizanApiError(
+        "DEPENDENCY_UNAVAILABLE",
+        "Failed to fetch Firebase public signing certificates.",
+        { dependency: "firebase_public_certs", error: err instanceof Error ? err.message : String(err) }
+      );
     }
-    this.cachedKeys = nextKeys;
-    this.expiresAtMs = now + Math.max(60, maxAgeSeconds) * 1000;
-    return this.cachedKeys.get(kid) ?? null;
   }
 }
 
@@ -106,6 +275,86 @@ export function createStaticPublicKeyResolver(pemByKid: Readonly<Record<string, 
   return {
     async getPublicKeyByKid(kid: string): Promise<KeyObject | null> {
       return keys.get(kid) ?? null;
+    },
+  };
+}
+
+export interface FirebaseAdminRevocationCheckerOptions {
+  readonly auth?: Auth | undefined;
+  readonly projectId?: string | undefined;
+}
+
+/**
+ * Creates a server-side TokenRevocationChecker backed by Firebase Admin SDK (SEC-02).
+ * Strictly enforces:
+ *  - verifyIdToken(rawToken, checkRevoked = true).
+ *  - Rejection of revoked tokens (`auth/id-token-revoked` -> returns true).
+ *  - Rejection of disabled user accounts (`auth/user-disabled` -> UNAUTHENTICATED USER_DISABLED).
+ *  - Subject UID matching (`decoded.uid === firebaseUid`).
+ *  - Fail-Closed: 503 DEPENDENCY_UNAVAILABLE if Firebase Auth service is unreachable or errors.
+ */
+export function createFirebaseAdminTokenRevocationChecker(
+  options: FirebaseAdminRevocationCheckerOptions = {}
+): TokenRevocationChecker {
+  let adminAuth: Auth;
+  if (options.auth) {
+    adminAuth = options.auth;
+  } else {
+    const existingApps = getApps();
+    const app: App =
+      existingApps.length > 0
+        ? existingApps[0]!
+        : initializeApp(options.projectId ? { projectId: options.projectId } : undefined);
+    adminAuth = getAuth(app);
+  }
+
+  return {
+    async isTokenRevoked(params: {
+      readonly firebaseUid: string;
+      readonly iatSeconds: number;
+      readonly rawToken?: string;
+    }): Promise<boolean> {
+      if (!params.rawToken) {
+        throw new MizanApiError("INTERNAL", "Raw token required for revocation checking.");
+      }
+
+      try {
+        const decoded = await adminAuth.verifyIdToken(params.rawToken, true);
+        if (decoded.uid !== params.firebaseUid) {
+          throw new MizanApiError("UNAUTHENTICATED", "Token subject UID mismatch.", {
+            reason: "UID_MISMATCH",
+          });
+        }
+        return false;
+      } catch (err: unknown) {
+        if (err instanceof MizanApiError) throw err;
+
+        const code = (err as { code?: string })?.code;
+        if (code === "auth/id-token-revoked") {
+          return true;
+        }
+        if (code === "auth/user-disabled") {
+          throw new MizanApiError("UNAUTHENTICATED", "User account is disabled.", {
+            reason: "USER_DISABLED",
+          });
+        }
+        if (
+          code === "auth/invalid-id-token" ||
+          code === "auth/id-token-expired" ||
+          code === "auth/argument-error"
+        ) {
+          throw new MizanApiError("UNAUTHENTICATED", "Invalid or expired Firebase ID token.", {
+            reason: "INVALID_TOKEN",
+          });
+        }
+
+        // Fail-Closed on network / dependency failure:
+        throw new MizanApiError(
+          "DEPENDENCY_UNAVAILABLE",
+          "Firebase Auth service unavailable for revocation check.",
+          { dependency: "firebase_auth", error_code: code ?? "unknown" }
+        );
+      }
     },
   };
 }
@@ -202,6 +451,7 @@ export class FirebaseIdTokenVerifier implements TokenVerifier {
       revoked = await this.revocationChecker.isTokenRevoked({
         firebaseUid: payload.sub,
         iatSeconds: payload.iat,
+        rawToken: token,
       });
     }
 
@@ -213,3 +463,4 @@ export class FirebaseIdTokenVerifier implements TokenVerifier {
     };
   }
 }
+
