@@ -17,6 +17,8 @@ import com.example.data.cloud.RestCreateWarehousePayload
 import com.example.data.cloud.RestEntityContext
 import com.example.data.cloud.RestSubledgerReconciliationReport
 import com.example.data.local.entity.CompanyEntity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -59,16 +61,27 @@ class O2cCloudViewModel(
     private val _uiState = MutableStateFlow(O2cCloudUiState())
     val uiState: StateFlow<O2cCloudUiState> = _uiState.asStateFlow()
 
+    private var inFlightJob: Job? = null
+    private var currentGeneration: Long = 0L
+    private var currentUid: String? = null
+    private var currentAccountingEntityId: String? = null
+
     /**
-     * Immediately wipes all cached tenant data when switching accounting entity or signing out.
+     * Immediately wipes all cached tenant data when switching accounting entity, switching UID, or signing out.
      */
     fun clearOnEntitySwitchOrSignOut() {
+        inFlightJob?.cancel()
+        inFlightJob = null
+        currentGeneration++
+        currentUid = null
+        currentAccountingEntityId = null
         _uiState.value = O2cCloudUiState()
     }
 
     suspend fun loadEntityContextAndSummary(
         company: CompanyEntity,
-        accountingEntityId: String
+        accountingEntityId: String,
+        uid: String? = null
     ): Result<RestEntityContext> {
         val mode = MizanBackendRestClient.resolveExecutionModeForCompany(company, isExplicitOnlineAction = true)
         if (mode != AndroidExecutionMode.CLOUD_LINKED_ONLINE_CENTRAL) {
@@ -81,9 +94,17 @@ class O2cCloudViewModel(
             return Result.failure(ex)
         }
 
-        if (_uiState.value.activeEntityId != null && _uiState.value.activeEntityId != accountingEntityId) {
+        if ((_uiState.value.activeEntityId != null && _uiState.value.activeEntityId != accountingEntityId) ||
+            (currentUid != null && currentUid != uid)
+        ) {
             clearOnEntitySwitchOrSignOut()
         }
+
+        inFlightJob?.cancel()
+        val generation = ++currentGeneration
+        currentUid = uid
+        currentAccountingEntityId = accountingEntityId
+
         _uiState.update { it.copy(isLoading = true, activeEntityId = accountingEntityId, errorCode = null, errorMessage = null) }
 
         return runCatching {
@@ -96,6 +117,11 @@ class O2cCloudViewModel(
             val receipts = restClient.listCashReceipts(accountingEntityId)
             val allocs = restClient.listAllocations(accountingEntityId)
             val recon = restClient.getSubledgerReconciliation(accountingEntityId, strict = false)
+
+            // Race condition barrier: verify generation, UID, and entity match exactly
+            if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != accountingEntityId) {
+                throw CancellationException("Stale O2C response ignored after session or entity switch.")
+            }
 
             _uiState.update {
                 it.copy(
@@ -116,6 +142,10 @@ class O2cCloudViewModel(
             }
             ctx
         }.onFailure { err ->
+            if (err is CancellationException) return@onFailure
+            if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != accountingEntityId) {
+                return@onFailure
+            }
             val apiErr = err as? MizanBackendClientException
             _uiState.update {
                 it.copy(
@@ -218,9 +248,10 @@ class O2cCloudViewModel(
         restClient.applyAllocations(accountingEntityId, mode, idempotencyKey, payload)
     }
 
-    fun launchRefresh(company: CompanyEntity, accountingEntityId: String) {
-        viewModelScope.launch {
-            loadEntityContextAndSummary(company, accountingEntityId)
+    fun launchRefresh(company: CompanyEntity, accountingEntityId: String, uid: String? = null) {
+        inFlightJob?.cancel()
+        inFlightJob = viewModelScope.launch {
+            loadEntityContextAndSummary(company, accountingEntityId, uid)
         }
     }
 

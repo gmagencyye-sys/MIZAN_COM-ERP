@@ -8,6 +8,7 @@ import {
 } from "../domain/modulesCatalog";
 import type { ActiveTenantContext } from "../domain/onlineOnlyGuard";
 import type { AuthSessionSnapshot } from "../auth/firebaseAuth";
+import { validateApiOrigin } from "../security/originGuard";
 
 interface OverviewViewProps {
   readonly locale: LocaleCode;
@@ -229,6 +230,11 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               placeholder="https://api.example.com"
               className="w-full px-3 py-2 text-xs font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
             />
+            {Boolean(apiBaseUrl.trim() && !validateApiOrigin(apiBaseUrl).ok) && (
+              <p data-testid="origin-guard-warning" className="text-[11px] text-amber-600 dark:text-amber-400 mt-1 font-mono-tabular">
+                {validateApiOrigin(apiBaseUrl).reason}
+              </p>
+            )}
           </div>
 
           <div>

@@ -7,6 +7,23 @@ import {
   validatePureFinancialDebitNotePayload,
   type PureFinancialDebitNoteInput,
 } from "../domain/monetary";
+import {
+  validateApiOrigin,
+  UntrustedOriginError,
+  isLoopbackHost,
+  isLoopbackOrigin,
+  type OriginValidationOptions,
+  type OriginValidationResult,
+} from "../security/originGuard";
+
+export {
+  validateApiOrigin,
+  UntrustedOriginError,
+  isLoopbackHost,
+  isLoopbackOrigin,
+  type OriginValidationOptions,
+  type OriginValidationResult,
+};
 
 export interface ApiClientConfig {
   readonly baseUrl: string;
@@ -14,6 +31,8 @@ export interface ApiClientConfig {
   readonly getBearerToken?: (forceRefresh?: boolean) => Promise<string | null>;
   readonly isOnline?: () => boolean;
   readonly fetchImpl?: typeof fetch;
+  readonly allowedOrigins?: readonly string[];
+  readonly windowOrigin?: string;
 }
 
 export class BackendNotConfiguredError extends Error {
@@ -1114,6 +1133,8 @@ export class MizanWebApiClient {
   private readonly getBearerTokenFn?: (forceRefresh?: boolean) => Promise<string | null>;
   private readonly isOnline: () => boolean;
   private readonly fetchFn: typeof fetch;
+  private readonly allowedOrigins?: readonly string[];
+  private readonly windowOrigin?: string;
 
   constructor(config: ApiClientConfig) {
     this.baseUrl = config.baseUrl.trim().replace(/\/+$/, "");
@@ -1123,11 +1144,20 @@ export class MizanWebApiClient {
       config.isOnline ??
       (() => (typeof navigator !== "undefined" ? navigator.onLine : true));
     this.fetchFn = config.fetchImpl ?? globalThis.fetch.bind(globalThis);
+    this.allowedOrigins = config.allowedOrigins;
+    this.windowOrigin = config.windowOrigin;
   }
 
   private assertConfigured(): void {
     if (!this.baseUrl) {
       throw new BackendNotConfiguredError();
+    }
+    const originCheck = validateApiOrigin(this.baseUrl, {
+      windowOrigin: this.windowOrigin,
+      configuredAllowedOrigins: this.allowedOrigins,
+    });
+    if (!originCheck.ok) {
+      throw new UntrustedOriginError(originCheck.reason ?? "Untrusted API origin");
     }
   }
 
@@ -1143,6 +1173,9 @@ export class MizanWebApiClient {
     extra?: Record<string, string>,
     forceRefreshToken = false
   ): Promise<Record<string, string>> {
+    // Fail-closed: Validate target origin BEFORE fetching or resolving Bearer Token!
+    this.assertConfigured();
+
     const headers: Record<string, string> = {
       Accept: "application/json",
       "X-Mizan-Client-Platform": "WEB_PWA_ONLINE_ONLY",
@@ -1167,6 +1200,7 @@ export class MizanWebApiClient {
       headers: await this.buildHeaders(extraHeaders, false),
       body: serializedBody,
       cache: "no-store",
+      redirect: "error",
     });
 
     if (firstResponse.status === 401 && this.getBearerTokenFn) {
@@ -1183,6 +1217,7 @@ export class MizanWebApiClient {
           },
           body: serializedBody,
           cache: "no-store",
+          redirect: "error",
         });
       }
     }

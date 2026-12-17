@@ -245,7 +245,7 @@ fun MizanAppRoot(
     var showCalculatorDialog by remember { mutableStateOf(false) }
     var preselectedExchangeTreasuryId by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(state.activeCompany?.id) {
+    LaunchedEffect(state.activeCompany?.id, cloudState.userUid) {
         vms.o2cCloud.clearOnEntitySwitchOrSignOut()
         p2pInventoryCloudViewModel.clearOnEntitySwitchOrSignOut()
         vms.batch3Cloud.clearOnEntitySwitchOrSignOut()

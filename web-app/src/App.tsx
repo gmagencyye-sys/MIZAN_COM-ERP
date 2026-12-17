@@ -8,6 +8,7 @@ import {
 } from "./domain/onlineOnlyGuard";
 import {
   BackendNotConfiguredError,
+  UntrustedOriginError,
   MizanWebApiClient,
   type AuditEventRecord,
   type Batch3DepreciationRun,
@@ -110,6 +111,19 @@ export const App: React.FC = () => {
   const [fiscalPeriodsDetail, setFiscalPeriodsDetail] = useState<Batch3FiscalPeriodDetail[]>([]);
 
   const volatileCacheRef = useRef(new EntityScopedVolatileCache());
+  const syncContextRef = useRef<{
+    generation: number;
+    uid: string | null;
+    origin: string;
+    accountingEntityId: string;
+    abortController: AbortController | null;
+  }>({
+    generation: 0,
+    uid: null,
+    origin: "",
+    accountingEntityId: "",
+    abortController: null,
+  });
   const isOnline = useOnlineStatus();
   const { canInstall, promptInstall } = usePWAInstall();
   const dict = useMemo(() => getDictionary(locale), [locale]);
@@ -147,10 +161,17 @@ export const App: React.FC = () => {
   useEffect(() => {
     return subscribeFirebaseAuthState((snapshot) => {
       setAuthSession((prev) => {
-        if (prev.signedIn && !snapshot.signedIn) {
+        // Strict session isolation: compare previous UID with next UID explicitly
+        const uidChanged = prev.uid !== snapshot.uid;
+        const signedOut = prev.signedIn && !snapshot.signedIn;
+        if (uidChanged || signedOut) {
+          syncContextRef.current.abortController?.abort();
+          syncContextRef.current.generation++;
           volatileCacheRef.current.wipeAll();
           clearVolatileFinancialState();
-          setTenantContext(createEmptyTenantContext());
+          if (!snapshot.signedIn) {
+            setTenantContext(createEmptyTenantContext());
+          }
         }
         return snapshot;
       });
@@ -167,15 +188,19 @@ export const App: React.FC = () => {
     [apiBaseUrl, isOnline]
   );
 
-  // Immediately wipe all volatile entity financial data whenever accountingEntityId switches
+  // Immediately wipe all volatile entity financial data whenever accountingEntityId or origin switches
   const handleUpdateConfig = (next: {
     apiBaseUrl: string;
     tenantContext: ActiveTenantContext;
   }) => {
+    const originChanged = next.apiBaseUrl.trim() !== apiBaseUrl.trim();
     const entitySwitched = volatileCacheRef.current.setActiveEntity(
       next.tenantContext.accountingEntityId || null
     );
-    if (entitySwitched) {
+    if (originChanged || entitySwitched) {
+      syncContextRef.current.abortController?.abort();
+      syncContextRef.current.generation++;
+      volatileCacheRef.current.wipeAll();
       clearVolatileFinancialState();
       setTenantContext({
         ...createEmptyTenantContext(),
@@ -202,6 +227,8 @@ export const App: React.FC = () => {
   };
 
   const handleWipeSession = async () => {
+    syncContextRef.current.abortController?.abort();
+    syncContextRef.current.generation++;
     volatileCacheRef.current.wipeAll();
     clearVolatileFinancialState();
     setTenantContext(createEmptyTenantContext());
@@ -224,9 +251,38 @@ export const App: React.FC = () => {
       setLastSyncMessage(dict.unconfiguredTitle);
       return;
     }
+
+    // Cancel any previous in-flight sync operation and bump generation
+    syncContextRef.current.abortController?.abort();
+    const abortController = new AbortController();
+    const nextGeneration = syncContextRef.current.generation + 1;
+    const currentUid = authSession.uid;
+    const currentOrigin = apiBaseUrl.trim();
+    const currentAeId = aeId;
+
+    syncContextRef.current = {
+      generation: nextGeneration,
+      uid: currentUid,
+      origin: currentOrigin,
+      accountingEntityId: currentAeId,
+      abortController,
+    };
+
+    const isStillValid = () => {
+      const ctx = syncContextRef.current;
+      return (
+        ctx.generation === nextGeneration &&
+        ctx.uid === currentUid &&
+        ctx.origin === currentOrigin &&
+        ctx.accountingEntityId === currentAeId &&
+        !abortController.signal.aborted
+      );
+    };
+
     setIsSyncing(true);
     try {
       const ctxRes = await apiClient.getEntityContext(aeId);
+      if (!isStillValid()) return;
       if (!ctxRes.ok || !ctxRes.data) {
         setLastSyncMessage(
           `HTTP ${ctxRes.status} (${ctxRes.errorCode ?? "ERROR"}): ${ctxRes.errorMessage ?? ""}`
@@ -337,6 +393,8 @@ export const App: React.FC = () => {
         apiClient.listFiscalPeriodsDetail(aeId),
       ]);
 
+      if (!isStillValid()) return;
+
       if (tbRes.ok && tbRes.data) {
         volatileCacheRef.current.set(aeId, "trial_balance", tbRes.data.rows);
         setTrialBalanceRows(tbRes.data.rows);
@@ -403,17 +461,22 @@ export const App: React.FC = () => {
           : `Synced live from unified backend for ${ctxData.accounting_entity_name} (${ctxData.base_currency?.code ?? "—"})`
       );
     } catch (err) {
+      if (!isStillValid()) return;
       const msg =
         err instanceof BackendNotConfiguredError
           ? dict.unconfiguredTitle
-          : err instanceof Error
+          : err instanceof UntrustedOriginError
             ? err.message
-            : "Unknown sync error";
+            : err instanceof Error
+              ? err.message
+              : "Unknown sync error";
       setLastSyncMessage(msg);
     } finally {
-      setIsSyncing(false);
+      if (syncContextRef.current.generation === nextGeneration) {
+        setIsSyncing(false);
+      }
     }
-  }, [apiBaseUrl, apiClient, dict.unconfiguredTitle, locale, tenantContext.accountingEntityId, tenantContext.fiscalPeriodId]);
+  }, [apiBaseUrl, apiClient, authSession.uid, dict.unconfiguredTitle, locale, tenantContext.accountingEntityId, tenantContext.fiscalPeriodId]);
 
   return (
     <LayoutShell
