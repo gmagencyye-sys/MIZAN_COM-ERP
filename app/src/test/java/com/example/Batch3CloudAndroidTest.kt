@@ -23,6 +23,7 @@ import com.example.data.cloud.RestFinancialReportExportCsvPayload
 import com.example.data.cloud.RestFixedAssetComponentInput
 import com.example.data.cloud.RestHttpRequest
 import com.example.data.cloud.RestHttpResponse
+import com.example.data.cloud.RestHttpTransport
 import com.example.data.cloud.RestImportBankStatementPayload
 import com.example.data.cloud.RestMatchBankAllocationInput
 import com.example.data.cloud.RestMatchBankStatementLinePayload
@@ -374,14 +375,16 @@ class Batch3CloudAndroidTest {
         val deferredResponseB = CompletableDeferred<RestHttpResponse>()
 
         var callCounter = 0
-        val transport = RestHttpTransport { req ->
-            callCounter++
-            if (callCounter == 1) {
-                transportASignal.complete(Unit)
-                deferredResponseA.await()
-            } else {
-                transportBSignal.complete(Unit)
-                deferredResponseB.await()
+        val transport = object : RestHttpTransport {
+            override suspend fun execute(request: RestHttpRequest): RestHttpResponse {
+                callCounter++
+                if (callCounter == 1) {
+                    transportASignal.complete(Unit)
+                    return deferredResponseA.await()
+                } else {
+                    transportBSignal.complete(Unit)
+                    return deferredResponseB.await()
+                }
             }
         }
         val restClient = MizanBackendRestClient(
@@ -437,13 +440,15 @@ class Batch3CloudAndroidTest {
         val deferredTenantRespA = CompletableDeferred<RestHttpResponse>()
         val deferredTenantRespB = CompletableDeferred<RestHttpResponse>()
 
-        val tenantTransport = RestHttpTransport { req ->
-            if (req.url.contains("ae-A")) {
-                transportTenantASignal.complete(Unit)
-                deferredTenantRespA.await()
-            } else {
-                transportTenantBSignal.complete(Unit)
-                deferredTenantRespB.await()
+        val tenantTransport = object : RestHttpTransport {
+            override suspend fun execute(request: RestHttpRequest): RestHttpResponse {
+                if (request.url.contains("ae-A")) {
+                    transportTenantASignal.complete(Unit)
+                    return deferredTenantRespA.await()
+                } else {
+                    transportTenantBSignal.complete(Unit)
+                    return deferredTenantRespB.await()
+                }
             }
         }
         val restClient = MizanBackendRestClient(

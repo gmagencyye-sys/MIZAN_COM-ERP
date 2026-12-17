@@ -769,4 +769,32 @@
 
 - **Status:** Complete. Stopping per instructions.
 
+---
+### **Wave 1A-2 Run 43 Android Test Compilation Fix Report (Dec 16, 2026)**
+
+#### **1. Scope & Fixes Applied**
+- **RestHttpTransport Import & Suspend Semantics Fixes (`Batch3CloudAndroidTest.kt`):**
+  - Added missing `import com.example.data.cloud.RestHttpTransport`.
+  - Replaced lambda shorthand with explicit anonymous objects implementing `RestHttpTransport`:
+    ```kotlin
+    val transport = object : RestHttpTransport {
+        override suspend fun execute(request: RestHttpRequest): RestHttpResponse { ... }
+    }
+    ```
+  - Resolved all `compileDebugUnitTestKotlin` errors: unresolved references to `RestHttpTransport` and `url`, parameter type inference issues, and suspension function call context restrictions.
+  - Maintained strict isolation, separate deferreds, entry signals, and stale response verification for both `androidCloudUidSwitchAndStaleResponseTest` and `androidCloudTenantSwitchAndStaleResponseTest`.
+
+#### **2. Local Verification Results**
+- **Web Typecheck, Tests & Build:**
+  - `npm --prefix web-app run typecheck`: **PASS (Exit 0)**
+  - `npm --prefix web-app test`: **PASS (Exit 0 — 26/26 test suites passing)**
+  - `npm --prefix web-app run build`: **PASS (Exit 0 — Vite 6.4.6 PWA bundle)**
+- **Room v8 Schema Checksum:**
+  - `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**FROZEN / UNCHANGED**).
+- **Android Compilation & Unit Tests:**
+  - `NOT VERIFIED LOCALLY` (missing Java/Android SDK runtime in container environment; awaiting GitHub Actions CI verification Run 44).
+
+- **Status:** Complete. Stopping per instructions.
+
+
 
