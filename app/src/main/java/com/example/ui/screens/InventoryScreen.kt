@@ -192,6 +192,7 @@ fun InventoryScreen(
                         P2pInventoryCloudScreen(
                             company = state.activeCompany,
                             accountingEntityId = state.activeCompany?.cloudWorkspaceId.orEmpty(),
+                            userUid = userUid,
                             isArabic = state.isArabic,
                             viewModel = p2pCloudViewModel,
                             onClose = { showP2pCloudWorkspace = false }

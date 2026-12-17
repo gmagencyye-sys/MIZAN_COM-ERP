@@ -165,6 +165,7 @@ fun ReportsScreen(
                     Batch3CloudScreen(
                         company = state.activeCompany,
                         accountingEntityId = state.activeCompany?.cloudWorkspaceId.orEmpty(),
+                        userUid = userUid,
                         isArabic = state.isArabic,
                         viewModel = batch3CloudViewModel,
                         initialTab = 5,

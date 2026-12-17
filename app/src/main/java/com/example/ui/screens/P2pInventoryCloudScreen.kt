@@ -74,6 +74,7 @@ import kotlinx.coroutines.launch
 fun P2pInventoryCloudScreen(
     company: CompanyEntity?,
     accountingEntityId: String,
+    userUid: String,
     isArabic: Boolean,
     viewModel: P2pInventoryCloudViewModel,
     onClose: (() -> Unit)? = null
@@ -84,12 +85,11 @@ fun P2pInventoryCloudScreen(
 
     val activeCompany = company?.takeIf { !it.isDemo && !it.cloudWorkspaceId.isNullOrBlank() }
 
-    val currentUid = remember {
-        com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty().ifBlank { "and-uid-production" }
-    }
     val refreshWorkspace = {
-        if (activeCompany != null && accountingEntityId.isNotBlank() && currentUid.isNotBlank()) {
-            viewModel.launchRefresh(activeCompany, accountingEntityId, currentUid)
+        if (activeCompany != null && accountingEntityId.isNotBlank() && userUid.isNotBlank()) {
+            viewModel.launchRefresh(activeCompany, accountingEntityId, userUid)
+        } else {
+            viewModel.clearOnEntitySwitchOrSignOut()
         }
     }
 

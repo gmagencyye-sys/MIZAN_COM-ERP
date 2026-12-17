@@ -887,7 +887,8 @@ fun MizanAppRoot(
                                             onSaveUom = viewModel::saveUnitOfMeasure,
                                             governanceViewModel = inventoryGovernanceViewModel,
                                             dataImportViewModel = dataImportViewModel,
-                                            p2pCloudViewModel = p2pInventoryCloudViewModel
+                                            p2pCloudViewModel = p2pInventoryCloudViewModel,
+                                            userUid = cloudState.userUid.orEmpty()
                                         )
                                     }
                                     composable<RentalsRoute> {
@@ -1018,7 +1019,8 @@ fun MizanAppRoot(
                                                     showAiAdvisorSheet = true
                                                 }
                                             },
-                                            batch3CloudViewModel = vms.batch3Cloud
+                                            batch3CloudViewModel = vms.batch3Cloud,
+                                            userUid = cloudState.userUid.orEmpty()
                                         )
                                     }
                                     composable<TreasuryRoute> {
@@ -1033,7 +1035,8 @@ fun MizanAppRoot(
                                             voucherEditorViewModel = voucherEditorViewModel,
                                             thermalPrinterViewModel = thermalPrinterViewModel,
                                             documentAttachmentsViewModel = documentAttachmentsViewModel,
-                                            batch3CloudViewModel = vms.batch3Cloud
+                                            batch3CloudViewModel = vms.batch3Cloud,
+                                            userUid = cloudState.userUid.orEmpty()
                                         )
                                     }
                                     composable<CurrencyExchangeRoute> {
@@ -1064,7 +1067,8 @@ fun MizanAppRoot(
                                             onDisbursePayrollRun = viewModel::disbursePayrollRun,
                                             onSubmitExpenseClaim = viewModel::submitExpenseClaim,
                                             onReimburseExpenseClaim = viewModel::reimburseExpenseClaim,
-                                            batch3CloudViewModel = vms.batch3Cloud
+                                            batch3CloudViewModel = vms.batch3Cloud,
+                                            userUid = cloudState.userUid.orEmpty()
                                         )
                                     }
                                     composable<ApprovalsRoute> {

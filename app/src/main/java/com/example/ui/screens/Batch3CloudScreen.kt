@@ -70,6 +70,7 @@ import kotlinx.coroutines.launch
 fun Batch3CloudScreen(
     company: CompanyEntity?,
     accountingEntityId: String,
+    userUid: String,
     isArabic: Boolean,
     viewModel: Batch3CloudViewModel,
     initialTab: Int = 0,
@@ -81,12 +82,11 @@ fun Batch3CloudScreen(
 
     val activeCompany = company?.takeIf { !it.isDemo && !it.cloudWorkspaceId.isNullOrBlank() }
 
-    val currentUid = remember {
-        com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty().ifBlank { "and-uid-production" }
-    }
     val refreshWorkspace = {
-        if (activeCompany != null && accountingEntityId.isNotBlank() && currentUid.isNotBlank()) {
-            viewModel.launchRefresh(activeCompany, accountingEntityId, currentUid)
+        if (activeCompany != null && accountingEntityId.isNotBlank() && userUid.isNotBlank()) {
+            viewModel.launchRefresh(activeCompany, accountingEntityId, userUid)
+        } else {
+            viewModel.clearOnEntitySwitchOrSignOut()
         }
     }
 
