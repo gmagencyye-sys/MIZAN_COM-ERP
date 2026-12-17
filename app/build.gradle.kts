@@ -12,7 +12,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.aistudio.mizanerp.qvrkzm"
+        applicationId = "com.mizancom.erp"
         minSdk = 26
         targetSdk = 36
         versionCode = 1

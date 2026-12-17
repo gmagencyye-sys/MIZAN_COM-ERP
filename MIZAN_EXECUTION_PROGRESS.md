@@ -534,7 +534,39 @@
     - `backend-core/test/sec03-google-certs-resolver.test.ts`: `14b0188d41596a682d7d20c86415938dea8014b841304d1d391fa79a4b94546b`
     - `backend-core/test/sec02-token-revocation.test.ts`: `92583b552b5064de867c10de29f1aa48963e4b4fc3da64ab4078a63def836498`
     - `firestore.test.js`: `ec146cf3f1f8f0514bb0ea52879470493d27888b5d304bac28f5e7efb286d1e8`
-  - **Status:** Complete & verified. Ready for Owner manual sync to `main` for Run 31 without git execution.
+- **2026-12-16 (`Wave 1A-2 — Web & Android Session Isolation + Trusted Origin Guard + Android Commercial applicationId (AND-02)`, Baseline Run 31 Commit `83a7240b` / Run 31 `49941979614` `8/8 PASS` — Ready for Owner Sync & Run 32):**
+  - **Identified Objectives & Applied Surgical Fixes:**
+    1. **Web Trusted Origin & Bearer Token Guard (`web-app/src/security/originGuard.ts`, `web-app/src/api/mizanApiClient.ts`, `web-app/src/components/OverviewView.tsx`):**
+       - Implemented strict origin validation ensuring API base URL uses HTTPS (or loopback when both UI and API are loopback, rejecting loopback API from public domain UI) and is present in deployment allowlist.
+       - Enforced that `assertConfigured()` runs *before* `resolveBearerToken()` and *before* dispatching network requests, guaranteeing `getBearerToken` is never invoked and no network fetch is dispatched on untrusted origins.
+       - Enforced `redirect: 'error'` on authenticated API requests to prevent token leakage on 3xx redirects.
+       - Added `data-testid="origin-guard-warning"` feedback in `OverviewView.tsx`.
+    2. **Web Session & Tenant Isolation + Request Generation Guards (`web-app/src/App.tsx`):**
+       - Explicitly compared previous `Firebase UID` with next UID in `subscribeFirebaseAuthState` and `handleUpdateConfig`, triggering immediate `wipeAll()` and cache clearance upon logout or UID transition.
+       - Added `requestGeneration`, `AbortController`, and `isStillValid()` guards ensuring stale in-flight responses are ignored when user, entity, or origin switches.
+    3. **Android Cloud Session Isolation & Race Condition Barriers (`app/src/main/java/com/example/ui/MizanAppRoot.kt`, `app/src/main/java/com/example/ui/viewmodel/O2cCloudViewModel.kt`):**
+       - Bound cloud view models (`o2cCloud`, `p2pInventoryCloud`, `batch3Cloud`) cache clearing to both active company ID and Firebase `userUid`.
+       - Added `Job?.cancel()` and `requestGeneration` / UID checking in `O2cCloudViewModel` to prevent stale responses from overwriting memory after session or entity switches while preserving local `STANDALONE_LOCAL` data (`Room v8` untouched).
+    4. **Android Commercial applicationId & SQLCipher Deferral (`app/build.gradle.kts`, `app/src/debug/mizan-ci-firebase-debug.template.json`):**
+       - Updated `applicationId` to `com.mizancom.erp` (`AND-02`).
+       - Updated debug template json package name to `com.mizancom.erp`.
+       - Confirmed `SQLCipher` is strictly deferred to `V2.0` (`CON-14`) and Room v8 schema `8.json` hash remains bit-for-bit frozen at `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
+  - **Local Verification Results (`ALL EXIT 0`):**
+    - `npm --prefix web-app run typecheck` (PASS, exit 0)
+    - `npm --prefix web-app test` (PASS, exit 0 — 26 suites, all tests including new wave1a2 origin & session guard tests passing)
+    - `npm --prefix web-app run build` (PASS, exit 0 — Vite 6.4.6 PWA bundle generated successfully)
+    - Android SDK/Gradle build & unit tests: `BLOCKED LOCALLY — PENDING GITHUB CI RUN 32` (Android SDK / Java runtime not present in container environment).
+  - **SHA-256 Checksums:**
+    - `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (FROZEN / UNCHANGED)
+    - `web-app/src/security/originGuard.ts`: `1386efff231f6d809864a02da10be20a3af9a6ffac4e2c2778eea1e05b0e0b59`
+    - `web-app/src/api/mizanApiClient.ts`: `1a98b0a8a05d3df8864c628526ba595b996133769f52612cf6cdf851f5ccc03d`
+    - `web-app/src/App.tsx`: `515414ffd0bfea7f37cf5c1851e4269ba1ca49811d09b5eeb23e8dc8179150b3`
+    - `web-app/src/components/OverviewView.tsx`: `694cbd22d98ee8acfe6f867a57cb857f78bd54b8ab2e768a294128c38d33666b`
+    - `app/build.gradle.kts`: `6e9339c131c3c1f0a1fb23c8cc7800dc771830a681a29c132e29850d74d38176`
+    - `app/src/debug/mizan-ci-firebase-debug.template.json`: `8a08ce1ec0318677080c147dcc5d5ad8ef607b7c92db186dc2c56435398a6538`
+    - `app/src/main/java/com/example/ui/MizanAppRoot.kt`: `d68712906af8057c92ad37dc79bb9bf4bce51328527aaaf9fbde31d28ac08b8e`
+    - `app/src/main/java/com/example/ui/viewmodel/O2cCloudViewModel.kt`: `dc07acbaa2383d70b4d946c8ccf63c5e605443c2d42ed6cd3362b6d9dd0fbd06`
+  - **Status:** Complete & verified. Ready for Owner manual sync to `main` for Run 32 without git execution.
 
 
 

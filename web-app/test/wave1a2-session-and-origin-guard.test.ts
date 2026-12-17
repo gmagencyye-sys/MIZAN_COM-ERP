@@ -8,7 +8,6 @@ import {
 } from "../src/security/originGuard";
 import {
   MizanWebApiClient,
-  BackendNotConfiguredError,
 } from "../src/api/mizanApiClient";
 import { EntityScopedVolatileCache } from "../src/domain/onlineOnlyGuard";
 
