@@ -863,3 +863,10 @@
 
 - **Status:** Complete & ready for manual sync to GitHub `main` (Run 46).
 
+---
+### **Wave 1B E2E Migration Count Compatibility Fix (`15 -> 16` for `0016`) (Dec 17, 2026)**
+- **Scope (Owner Exception — 3 files only):** Updated migration count assertion from `15` (`0001..0015`) to `16` (`0001..0016`) in `e2e/o2c-browser-e2e.mjs`, `e2e/p2p-browser-e2e.mjs`, and `e2e/batch3-browser-e2e.mjs` matching forward-only migration `0016_sec01_workspace_identity_rls.sql`.
+- **Syntax Check:** `node --check e2e/o2c-browser-e2e.mjs e2e/p2p-browser-e2e.mjs e2e/batch3-browser-e2e.mjs` -> **PASS (Exit 0)**.
+- **Room v8 Schema Checksum:** `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**FROZEN / UNCHANGED**).
+- **Status:** Complete & ready for manual sync to GitHub `main` (Run 47).
+
