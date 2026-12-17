@@ -775,3 +775,132 @@ export const onboardingIdempotencyRecords = pgTable(
   },
   (t) => [unique("uq_onboarding_idem_uid_key").on(t.firebaseUid, t.idempotencyKey)]
 );
+
+export const items = pgTable(
+  "items",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    sku: text("sku").notNull(),
+    name: text("name").notNull(),
+    uomId: uuid("uom_id").notNull(),
+    valuationMethod: text("valuation_method").notNull(),
+    inventoryAccountId: uuid("inventory_account_id").notNull(),
+    cogsAccountId: uuid("cogs_account_id").notNull(),
+    revenueAccountId: uuid("revenue_account_id").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    trackBatches: boolean("track_batches").notNull().default(false),
+    trackExpiry: boolean("track_expiry").notNull().default(false),
+    expiryPolicy: text("expiry_policy").notNull().default("WARN"),
+    minStockScaled: bigint("min_stock_scaled", { mode: "bigint" }).notNull().default(0n),
+    version: bigint("version", { mode: "bigint" }).notNull().default(1n),
+  },
+  (t) => [
+    unique("uq_items_sku").on(t.accountingEntityId, t.sku),
+    unique("uq_items_id").on(t.accountingEntityId, t.id),
+  ]
+);
+
+export const itemBarcodes = pgTable(
+  "item_barcodes",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => items.id),
+    barcode: text("barcode").notNull(),
+    barcodeFormat: text("barcode_format").notNull().default("EAN13"),
+    isPrimary: boolean("is_primary").notNull().default(false),
+    packageName: text("package_name"),
+    uomId: uuid("uom_id"),
+    conversionNumerator: bigint("conversion_numerator", { mode: "bigint" }).notNull().default(1n),
+    conversionDenominator: bigint("conversion_denominator", { mode: "bigint" }).notNull().default(1n),
+    unitPriceMinor: bigint("unit_price_minor", { mode: "bigint" }),
+    unitCostMinor: bigint("unit_cost_minor", { mode: "bigint" }),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_item_barcodes_ae_barcode").on(t.accountingEntityId, t.barcode)]
+);
+
+export const itemBatches = pgTable(
+  "item_batches",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => items.id),
+    warehouseId: uuid("warehouse_id").notNull(),
+    lotNumber: text("lot_number").notNull(),
+    status: text("status").notNull().default("active"),
+    quantityOnHandScaled: bigint("quantity_on_hand_scaled", { mode: "bigint" }).notNull().default(0n),
+    reservedQuantityScaled: bigint("reserved_quantity_scaled", { mode: "bigint" }).notNull().default(0n),
+    unitScale: smallint("unit_scale").notNull().default(2),
+    receivedDate: date("received_date").notNull(),
+    expiryDate: date("expiry_date"),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("uq_item_batches_ae_id").on(t.accountingEntityId, t.id),
+    unique("uq_item_batches_ae_item_wh_lot").on(
+      t.accountingEntityId,
+      t.itemId,
+      t.warehouseId,
+      t.lotNumber
+    ),
+  ]
+);
+
+export const notificationPreferences = pgTable(
+  "notification_preferences",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    principalId: uuid("principal_id")
+      .notNull()
+      .references(() => principals.id),
+    globalEnabled: boolean("global_enabled").notNull().default(true),
+    expiryAlertsEnabled: boolean("expiry_alerts_enabled").notNull().default(true),
+    leadDaysJson: jsonb("lead_days_json").notNull(),
+    reminderTimeLocal: text("reminder_time_local").notNull().default("09:00"),
+    timezone: text("timezone").notNull().default("UTC"),
+    quietHoursStart: text("quiet_hours_start"),
+    quietHoursEnd: text("quiet_hours_end"),
+    categoriesJson: jsonb("categories_json").notNull(),
+    channelsJson: jsonb("channels_json").notNull(),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_notif_prefs_principal").on(t.principalId)]
+);
+
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    principalId: uuid("principal_id")
+      .notNull()
+      .references(() => principals.id),
+    accountingEntityId: uuid("accounting_entity_id").references(() => accountingEntities.id),
+    category: text("category").notNull(),
+    severity: text("severity").notNull().default("INFO"),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    dedupeKey: text("dedupe_key").notNull(),
+    status: text("status").notNull().default("unread"),
+    readAtUtc: timestamp("read_at_utc", { withTimezone: true }),
+    dismissedAtUtc: timestamp("dismissed_at_utc", { withTimezone: true }),
+    metadataJson: jsonb("metadata_json").notNull(),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_notifications_principal_dedupe").on(t.principalId, t.dedupeKey)]
+);
+

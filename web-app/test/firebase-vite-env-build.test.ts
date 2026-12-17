@@ -152,6 +152,7 @@ test("Vite 6 build inlines static VITE_FIREBASE_* env vars (configured=true, aut
           uid: null,
           email: null,
           displayName: null,
+          emailVerified: false,
         },
       })
     );
@@ -167,6 +168,7 @@ test("Vite 6 build inlines static VITE_FIREBASE_* env vars (configured=true, aut
           uid: null,
           email: null,
           displayName: null,
+          emailVerified: false,
         },
       })
     );

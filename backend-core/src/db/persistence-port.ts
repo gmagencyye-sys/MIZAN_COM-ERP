@@ -48,6 +48,7 @@ import type { MizanO2cPersistencePort } from "./o2c-port.js";
 import type { MizanOnboardingPersistencePort } from "./onboarding-port.js";
 import type { MizanP2pPersistencePort } from "./p2p-port.js";
 import type { MizanBatch3PersistencePort } from "./batch3-port.js";
+import { createInMemoryWave2bPersistencePort, type MizanWave2bPersistencePort } from "./wave2b-port.js";
 
 /**
  * MIZAN ERP — Hexagonal Persistence Port (ADR-023 / Batch 4)
@@ -254,6 +255,7 @@ export interface MizanPersistencePort {
   readonly p2p?: MizanP2pPersistencePort;
   readonly batch3?: MizanBatch3PersistencePort;
   readonly onboarding?: MizanOnboardingPersistencePort;
+  readonly wave2b?: MizanWave2bPersistencePort;
 }
 
 export function formatDocumentNumber(seriesCode: string, siteCode: string | null, seq: number | bigint): string {
@@ -1072,5 +1074,7 @@ export function createInMemoryPersistencePort(repo: BackendCoreRepository): Miza
     async listAuditEvents() {
       return [];
     },
+
+    wave2b: createInMemoryWave2bPersistencePort(repo),
   };
 }

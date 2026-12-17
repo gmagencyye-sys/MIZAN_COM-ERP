@@ -60,6 +60,13 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
     schema: { type: "string", format: "uuid" },
   });
 
+  const stringPathParam = (name: string) => ({
+    name,
+    in: "path",
+    required: true,
+    schema: { type: "string" },
+  });
+
   const commandRequestBody = {
     required: true,
     content: {
@@ -1905,6 +1912,289 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           },
         },
       },
+      "/entities/{ae_id}/items/by-barcode/{barcode}": {
+        get: {
+          operationId: "lookupItemByBarcode",
+          summary: "Scan barcode and resolve item master data, packaging UOM conversions & pricing",
+          parameters: [aeIdParam, stringPathParam("barcode")],
+          responses: {
+            "200": {
+              description: "Item barcode resolved",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/BarcodeLookupResponseEnvelope" },
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      "/entities/{ae_id}/items/{item_id}/barcodes": {
+        post: {
+          operationId: "registerItemBarcode",
+          summary: "Register new barcode or packaging multiplier for item",
+          parameters: [aeIdParam, uuidPathParam("item_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/CreateItemBarcodeRequest" },
+              },
+            },
+          },
+          responses: {
+            "201": {
+              description: "Item barcode registered",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/ItemBarcodeResponseEnvelope" },
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      "/entities/{ae_id}/batches": {
+        get: {
+          operationId: "listItemBatches",
+          summary: "List batches/lots filtered by item, warehouse, or status",
+          parameters: [
+            aeIdParam,
+            { name: "item_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+            { name: "warehouse_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+            { name: "status", in: "query", required: false, schema: { type: "string", enum: ["active", "quarantined", "expired", "exhausted"] } },
+          ],
+          responses: {
+            "200": {
+              description: "List of batches/lots",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/BatchListResponseEnvelope" },
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
+        },
+        post: {
+          operationId: "createItemBatch",
+          summary: "Create new batch/lot with lot_number, received_date, and expiry_date",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/CreateBatchRequest" },
+              },
+            },
+          },
+          responses: {
+            "201": {
+              description: "Batch created",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/BatchResponseEnvelope" },
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      "/entities/{ae_id}/batches/{batch_id}": {
+        patch: {
+          operationId: "updateItemBatch",
+          summary: "Update batch status (quarantine/active/expired), expiry date, or quantities",
+          parameters: [aeIdParam, uuidPathParam("batch_id")],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/UpdateBatchRequest" },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "Batch updated",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/BatchResponseEnvelope" },
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      "/entities/{ae_id}/batches/fefo-allocate-preview": {
+        post: {
+          operationId: "previewFefoAllocation",
+          summary: "Deterministic simulation of First-Expired, First-Out batch allocation without state mutation",
+          parameters: [aeIdParam],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/FefoAllocatePreviewRequest" },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "FEFO allocation preview result",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/FefoAllocatePreviewResponseEnvelope" },
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      "/me/notification-preferences": {
+        get: {
+          operationId: "getMyNotificationPreferences",
+          summary: "Get current caller M51 notification preferences",
+          responses: {
+            "200": {
+              description: "Notification preferences",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/NotificationPreferencesResponseEnvelope" },
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
+        },
+        put: {
+          operationId: "updateMyNotificationPreferences",
+          summary: "Update current caller M51 notification preferences",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/NotificationPreferencesRequest" },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "Updated notification preferences",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/NotificationPreferencesResponseEnvelope" },
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      "/me/notifications": {
+        get: {
+          operationId: "listMyNotifications",
+          summary: "List notifications feed for current user principal",
+          parameters: [
+            { name: "status", in: "query", required: false, schema: { type: "string", enum: ["unread", "read", "dismissed"] } },
+            { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 200 } },
+          ],
+          responses: {
+            "200": {
+              description: "List of notifications",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/NotificationListResponseEnvelope" },
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      "/me/notifications/{notification_id}/read": {
+        post: {
+          operationId: "markMyNotificationRead",
+          summary: "Mark specific notification as read",
+          parameters: [uuidPathParam("notification_id")],
+          responses: {
+            "200": {
+              description: "Notification marked as read",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/NotificationResponseEnvelope" },
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      "/me/notifications/{notification_id}/dismiss": {
+        post: {
+          operationId: "dismissMyNotification",
+          summary: "Dismiss specific notification",
+          parameters: [uuidPathParam("notification_id")],
+          responses: {
+            "200": {
+              description: "Notification dismissed",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/NotificationResponseEnvelope" },
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      "/me/notifications/read-all": {
+        post: {
+          operationId: "markAllMyNotificationsRead",
+          summary: "Mark all unread notifications as read for current user principal",
+          responses: {
+            "200": {
+              description: "All notifications marked as read",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/ReadAllNotificationsResponseEnvelope" },
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      "/entities/{ae_id}/notifications/evaluate-alerts": {
+        post: {
+          operationId: "evaluateAlerts",
+          summary: "Evaluate expiry/reorder alerts and emit idempotent notifications to entity members",
+          parameters: [aeIdParam],
+          requestBody: {
+            required: false,
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/EvaluateAlertsRequest" },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "Evaluated alerts result",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/EvaluateAlertsResponseEnvelope" },
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
+        },
+      },
     },
     components: {
       securitySchemes: {
@@ -2495,6 +2785,353 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
                 status: { $ref: "#/components/schemas/MemberStatus" },
                 workspace_membership: { type: ["object", "null"] },
                 updated_at_utc: { type: "string", format: "date-time" },
+              },
+            },
+            meta: { $ref: "#/components/schemas/ResponseMeta" },
+          },
+        },
+        CreateItemBarcodeRequest: {
+          type: "object",
+          additionalProperties: false,
+          required: ["barcode"],
+          properties: {
+            barcode: { type: "string", minLength: 1, maxLength: 64 },
+            barcode_format: { type: "string", minLength: 1, maxLength: 32, default: "EAN13" },
+            is_primary: { type: "boolean", default: false },
+            package_name: { type: ["string", "null"] },
+            uom_id: { type: ["string", "null"], format: "uuid" },
+            conversion_numerator: { type: "string", pattern: "^[1-9][0-9]{0,18}$", default: "1" },
+            conversion_denominator: { type: "string", pattern: "^[1-9][0-9]{0,18}$", default: "1" },
+            unit_price_minor: { type: ["string", "null"], pattern: "^[0-9]{1,18}$" },
+            unit_cost_minor: { type: ["string", "null"], pattern: "^[0-9]{1,18}$" },
+            is_active: { type: "boolean", default: true },
+          },
+        },
+        ItemBarcodeOutput: {
+          type: "object",
+          additionalProperties: false,
+          required: [
+            "id", "accounting_entity_id", "item_id", "barcode", "barcode_format",
+            "is_primary", "package_name", "uom_id", "conversion_numerator",
+            "conversion_denominator", "unit_price_minor", "is_active", "created_at_utc"
+          ],
+          properties: {
+            id: { type: "string", format: "uuid" },
+            accounting_entity_id: { type: "string", format: "uuid" },
+            item_id: { type: "string", format: "uuid" },
+            barcode: { type: "string" },
+            barcode_format: { type: "string" },
+            is_primary: { type: "boolean" },
+            package_name: { type: ["string", "null"] },
+            uom_id: { type: ["string", "null"], format: "uuid" },
+            conversion_numerator: { type: "string" },
+            conversion_denominator: { type: "string" },
+            unit_price_minor: { type: ["string", "null"] },
+            unit_cost_minor: { type: ["string", "null"] },
+            is_active: { type: "boolean" },
+            created_at_utc: { type: "string", format: "date-time" },
+          },
+        },
+        ItemBarcodeResponseEnvelope: {
+          type: "object",
+          additionalProperties: false,
+          required: ["ok", "data", "meta"],
+          properties: {
+            ok: { type: "boolean", const: true },
+            data: { $ref: "#/components/schemas/ItemBarcodeOutput" },
+            meta: { $ref: "#/components/schemas/ResponseMeta" },
+          },
+        },
+        BarcodeLookupResponseEnvelope: {
+          type: "object",
+          additionalProperties: false,
+          required: ["ok", "data", "meta"],
+          properties: {
+            ok: { type: "boolean", const: true },
+            data: {
+              type: "object",
+              additionalProperties: false,
+              required: ["barcode", "item"],
+              properties: {
+                barcode: { $ref: "#/components/schemas/ItemBarcodeOutput" },
+                item: { type: "object" },
+              },
+            },
+            meta: { $ref: "#/components/schemas/ResponseMeta" },
+          },
+        },
+        CreateBatchRequest: {
+          type: "object",
+          additionalProperties: false,
+          required: ["item_id", "warehouse_id", "lot_number", "quantity_on_hand_scaled", "received_date"],
+          properties: {
+            item_id: { type: "string", format: "uuid" },
+            warehouse_id: { type: "string", format: "uuid" },
+            lot_number: { type: "string", minLength: 1, maxLength: 128 },
+            status: { type: "string", enum: ["active", "quarantined", "expired", "exhausted"], default: "active" },
+            quantity_on_hand_scaled: { type: "string", pattern: "^[0-9]{1,18}$" },
+            reserved_quantity_scaled: { type: "string", pattern: "^[0-9]{1,18}$", default: "0" },
+            unit_scale: { type: "integer", minimum: 0, maximum: 6, default: 2 },
+            received_date: { type: "string", format: "date" },
+            expiry_date: { type: ["string", "null"], format: "date" },
+          },
+        },
+        UpdateBatchRequest: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            status: { type: "string", enum: ["active", "quarantined", "expired", "exhausted"] },
+            expiry_date: { type: ["string", "null"], format: "date" },
+            quantity_on_hand_scaled: { type: "string", pattern: "^[0-9]{1,18}$" },
+            reserved_quantity_scaled: { type: "string", pattern: "^[0-9]{1,18}$" },
+          },
+        },
+        ItemBatchOutput: {
+          type: "object",
+          additionalProperties: false,
+          required: [
+            "id", "accounting_entity_id", "item_id", "warehouse_id", "lot_number",
+            "status", "quantity_on_hand_scaled", "reserved_quantity_scaled",
+            "unit_scale", "received_date", "expiry_date", "created_at_utc", "updated_at_utc"
+          ],
+          properties: {
+            id: { type: "string", format: "uuid" },
+            accounting_entity_id: { type: "string", format: "uuid" },
+            item_id: { type: "string", format: "uuid" },
+            warehouse_id: { type: "string", format: "uuid" },
+            lot_number: { type: "string" },
+            status: { type: "string", enum: ["active", "quarantined", "expired", "exhausted"] },
+            quantity_on_hand_scaled: { type: "string" },
+            reserved_quantity_scaled: { type: "string" },
+            unit_scale: { type: "integer" },
+            received_date: { type: "string", format: "date" },
+            expiry_date: { type: ["string", "null"], format: "date" },
+            created_at_utc: { type: "string", format: "date-time" },
+            updated_at_utc: { type: "string", format: "date-time" },
+          },
+        },
+        BatchResponseEnvelope: {
+          type: "object",
+          additionalProperties: false,
+          required: ["ok", "data", "meta"],
+          properties: {
+            ok: { type: "boolean", const: true },
+            data: { $ref: "#/components/schemas/ItemBatchOutput" },
+            meta: { $ref: "#/components/schemas/ResponseMeta" },
+          },
+        },
+        BatchListResponseEnvelope: {
+          type: "object",
+          additionalProperties: false,
+          required: ["ok", "data", "meta"],
+          properties: {
+            ok: { type: "boolean", const: true },
+            data: {
+              type: "array",
+              items: { $ref: "#/components/schemas/ItemBatchOutput" },
+            },
+            meta: { $ref: "#/components/schemas/ResponseMeta" },
+          },
+        },
+        FefoAllocatePreviewRequest: {
+          type: "object",
+          additionalProperties: false,
+          required: ["item_id", "requested_quantity_scaled"],
+          properties: {
+            item_id: { type: "string", format: "uuid" },
+            warehouse_id: { type: "string", format: "uuid" },
+            requested_quantity_scaled: { type: "string", pattern: "^[1-9][0-9]{0,18}$" },
+            as_of_date: { type: "string", format: "date" },
+          },
+        },
+        FefoAllocatePreviewResponseEnvelope: {
+          type: "object",
+          additionalProperties: false,
+          required: ["ok", "data", "meta"],
+          properties: {
+            ok: { type: "boolean", const: true },
+            data: {
+              type: "object",
+              additionalProperties: false,
+              required: [
+                "item_id", "requested_quantity_scaled", "allocated_quantity_scaled",
+                "remaining_unallocated_scaled", "allocations", "expiry_policy",
+                "has_expired_batches", "blocked", "message"
+              ],
+              properties: {
+                item_id: { type: "string", format: "uuid" },
+                requested_quantity_scaled: { type: "string" },
+                allocated_quantity_scaled: { type: "string" },
+                remaining_unallocated_scaled: { type: "string" },
+                allocations: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    additionalProperties: false,
+                    required: [
+                      "batch_id", "lot_number", "warehouse_id", "expiry_date",
+                      "status", "available_quantity_scaled", "allocated_quantity_scaled",
+                      "is_expired", "warning"
+                    ],
+                    properties: {
+                      batch_id: { type: "string", format: "uuid" },
+                      lot_number: { type: "string" },
+                      warehouse_id: { type: "string", format: "uuid" },
+                      expiry_date: { type: ["string", "null"], format: "date" },
+                      status: { type: "string" },
+                      available_quantity_scaled: { type: "string" },
+                      allocated_quantity_scaled: { type: "string" },
+                      is_expired: { type: "boolean" },
+                      warning: { type: ["string", "null"] },
+                    },
+                  },
+                },
+                expiry_policy: { type: "string", enum: ["ALLOW", "WARN", "BLOCK"] },
+                has_expired_batches: { type: "boolean" },
+                blocked: { type: "boolean" },
+                message: { type: "string" },
+              },
+            },
+            meta: { $ref: "#/components/schemas/ResponseMeta" },
+          },
+        },
+        NotificationPreferencesRequest: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            global_enabled: { type: "boolean" },
+            expiry_alerts_enabled: { type: "boolean" },
+            lead_days: { type: "array", items: { type: "integer", minimum: 1 } },
+            reminder_time_local: { type: "string", pattern: "^[0-2][0-9]:[0-5][0-9]$" },
+            timezone: { type: "string" },
+            quiet_hours_start: { type: ["string", "null"] },
+            quiet_hours_end: { type: ["string", "null"] },
+            categories: { type: "object", additionalProperties: { type: "boolean" } },
+            channels: { type: "object", additionalProperties: { type: "boolean" } },
+          },
+        },
+        NotificationPreferencesResponseEnvelope: {
+          type: "object",
+          additionalProperties: false,
+          required: ["ok", "data", "meta"],
+          properties: {
+            ok: { type: "boolean", const: true },
+            data: {
+              type: "object",
+              additionalProperties: false,
+              required: [
+                "principal_id", "global_enabled", "expiry_alerts_enabled",
+                "lead_days", "reminder_time_local", "timezone", "quiet_hours_start",
+                "quiet_hours_end", "categories", "channels", "updated_at_utc"
+              ],
+              properties: {
+                principal_id: { type: "string", format: "uuid" },
+                global_enabled: { type: "boolean" },
+                expiry_alerts_enabled: { type: "boolean" },
+                lead_days: { type: "array", items: { type: "integer" } },
+                reminder_time_local: { type: "string" },
+                timezone: { type: "string" },
+                quiet_hours_start: { type: ["string", "null"] },
+                quiet_hours_end: { type: ["string", "null"] },
+                categories: { type: "object" },
+                channels: { type: "object" },
+                updated_at_utc: { type: "string", format: "date-time" },
+              },
+            },
+            meta: { $ref: "#/components/schemas/ResponseMeta" },
+          },
+        },
+        NotificationOutput: {
+          type: "object",
+          additionalProperties: false,
+          required: [
+            "id", "principal_id", "accounting_entity_id", "category", "severity",
+            "title", "body", "dedupe_key", "status", "read_at_utc", "dismissed_at_utc",
+            "metadata", "created_at_utc"
+          ],
+          properties: {
+            id: { type: "string", format: "uuid" },
+            principal_id: { type: "string", format: "uuid" },
+            accounting_entity_id: { type: ["string", "null"], format: "uuid" },
+            category: { type: "string" },
+            severity: { type: "string", enum: ["INFO", "WARNING", "CRITICAL"] },
+            title: { type: "string" },
+            body: { type: "string" },
+            dedupe_key: { type: "string" },
+            status: { type: "string", enum: ["unread", "read", "dismissed"] },
+            read_at_utc: { type: ["string", "null"], format: "date-time" },
+            dismissed_at_utc: { type: ["string", "null"], format: "date-time" },
+            metadata: { type: "object" },
+            created_at_utc: { type: "string", format: "date-time" },
+          },
+        },
+        NotificationResponseEnvelope: {
+          type: "object",
+          additionalProperties: false,
+          required: ["ok", "data", "meta"],
+          properties: {
+            ok: { type: "boolean", const: true },
+            data: { $ref: "#/components/schemas/NotificationOutput" },
+            meta: { $ref: "#/components/schemas/ResponseMeta" },
+          },
+        },
+        NotificationListResponseEnvelope: {
+          type: "object",
+          additionalProperties: false,
+          required: ["ok", "data", "meta"],
+          properties: {
+            ok: { type: "boolean", const: true },
+            data: {
+              type: "array",
+              items: { $ref: "#/components/schemas/NotificationOutput" },
+            },
+            meta: { $ref: "#/components/schemas/ResponseMeta" },
+          },
+        },
+        ReadAllNotificationsResponseEnvelope: {
+          type: "object",
+          additionalProperties: false,
+          required: ["ok", "data", "meta"],
+          properties: {
+            ok: { type: "boolean", const: true },
+            data: {
+              type: "object",
+              additionalProperties: false,
+              required: ["updated_count"],
+              properties: {
+                updated_count: { type: "integer" },
+              },
+            },
+            meta: { $ref: "#/components/schemas/ResponseMeta" },
+          },
+        },
+        EvaluateAlertsRequest: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            as_of_date: { type: "string", format: "date" },
+            channel_dispatch: { type: "string", enum: ["in_app_only", "all_configured"], default: "in_app_only" },
+          },
+        },
+        EvaluateAlertsResponseEnvelope: {
+          type: "object",
+          additionalProperties: false,
+          required: ["ok", "data", "meta"],
+          properties: {
+            ok: { type: "boolean", const: true },
+            data: {
+              type: "object",
+              additionalProperties: false,
+              required: ["accounting_entity_id", "evaluated_at_utc", "alerts_generated_count", "alerts", "channel_results"],
+              properties: {
+                accounting_entity_id: { type: "string", format: "uuid" },
+                evaluated_at_utc: { type: "string", format: "date-time" },
+                alerts_generated_count: { type: "integer" },
+                alerts: {
+                  type: "array",
+                  items: { $ref: "#/components/schemas/NotificationOutput" },
+                },
+                channel_results: { type: "object" },
               },
             },
             meta: { $ref: "#/components/schemas/ResponseMeta" },

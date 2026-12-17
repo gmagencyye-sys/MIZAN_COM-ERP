@@ -27,6 +27,19 @@ export interface Dictionary {
   readonly navReports: string;
   readonly navGovernance: string;
   readonly navOperations: string;
+  readonly navOnboarding: string;
+  readonly navBatches: string;
+  readonly navNotifications: string;
+  readonly onboardingTitle: string;
+  readonly teamInvitationsTitle: string;
+  readonly barcodesBatchesTitle: string;
+  readonly notificationsCenterTitle: string;
+  readonly signInTitle: string;
+  readonly signUpTitle: string;
+  readonly toggleSignUp: string;
+  readonly toggleSignIn: string;
+  readonly emailVerifiedBadge: string;
+  readonly emailUnverifiedBadge: string;
   readonly backendConnectionTitle: string;
   readonly backendConnectionDesc: string;
   readonly apiBaseUrlLabel: string;
@@ -96,6 +109,19 @@ const AR: Dictionary = {
   navReports: "التقارير المالية الأساسية",
   navGovernance: "الصلاحيات (187) والتدقيق",
   navOperations: "العمليات واسترداد التكرار",
+  navOnboarding: "تهيئة المنشأة والأوضاع الثلاثة",
+  navBatches: "الباركود والدفعات وتوزيع FEFO",
+  navNotifications: "مركز الإشعارات والتنبيهات",
+  onboardingTitle: "معالج تهيئة المنشأة ومساحات العمل (Wave 2A)",
+  teamInvitationsTitle: "إدارة دعوات الفريق وأعضاء المنشأة",
+  barcodesBatchesTitle: "الباركود والعبوات وتتبع الدفعات وتوزيع FEFO (Wave 2B)",
+  notificationsCenterTitle: "مركز الإشعارات وتفضيلات التنبيهات (M51)",
+  signInTitle: "تسجيل الدخول",
+  signUpTitle: "إنشاء حساب جديد",
+  toggleSignUp: "ليس لديك حساب؟ أنشئ حساباً جديداً",
+  toggleSignIn: "لديك حساب بالفعل؟ سجّل دخولك",
+  emailVerifiedBadge: "البريد الإلكتروني موثّق",
+  emailUnverifiedBadge: "البريد غير موثّق (مطلوب للدعوات)",
   backendConnectionTitle: "إعداد الاتصال بالخادم الموحّد (REST /api/v1)",
   backendConnectionDesc:
     "يقرأ التطبيق البيانات المالية حصرياً من الخادم الموحّد وقاعدة PostgreSQL. لا تُعرض أرقام مالية وهمية عند عدم تهيئة الاتصال.",
@@ -169,6 +195,19 @@ const EN: Dictionary = {
   navReports: "Core Financial Reports",
   navGovernance: "RBAC (187) & Audit Log",
   navOperations: "Operations & Recovery",
+  navOnboarding: "Onboarding & 3 Modes",
+  navBatches: "Barcodes, Batches & FEFO",
+  navNotifications: "Notifications Center",
+  onboardingTitle: "Entity & Workspace Onboarding Wizard (Wave 2A)",
+  teamInvitationsTitle: "Team Invitations & Member Roles",
+  barcodesBatchesTitle: "Barcodes, Packaging, Batches & FEFO Simulation (Wave 2B)",
+  notificationsCenterTitle: "Notifications Feed & Alert Preferences (M51)",
+  signInTitle: "Sign In",
+  signUpTitle: "Create Account",
+  toggleSignUp: "Need an account? Sign up",
+  toggleSignIn: "Already have an account? Sign in",
+  emailVerifiedBadge: "Email Verified",
+  emailUnverifiedBadge: "Email Unverified (required for team invites)",
   backendConnectionTitle: "Unified Backend Connection (REST /api/v1)",
   backendConnectionDesc:
     "All financial statements and ledger mutations execute exclusively against the unified Node.js + PostgreSQL backend. Zero fabricated figures are shown when unconfigured.",

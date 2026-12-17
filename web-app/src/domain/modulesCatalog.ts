@@ -17,7 +17,10 @@ export type WorkspaceSectionId =
   | "period_close"
   | "reports"
   | "governance"
-  | "operations";
+  | "operations"
+  | "onboarding"
+  | "batches"
+  | "notifications";
 
 export interface WebV1ModuleDescriptor {
   readonly code: string;

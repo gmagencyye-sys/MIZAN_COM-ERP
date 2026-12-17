@@ -44,6 +44,7 @@ import { createPgO2cPersistencePort } from "./pg-o2c-repository.js";
 import { createPgOnboardingPersistencePort } from "./pg-onboarding-repository.js";
 import { createPgP2pPersistencePort } from "./pg-p2p-procurement-repo.js";
 import { createPgBatch3PersistencePort } from "./pg-batch3-repository.js";
+import { createPgWave2bPersistencePort } from "./pg-wave2b-repository.js";
 
 /**
  * MIZAN ERP — Real PostgreSQL 16/17/18 Transactional Repository & Membership Store
@@ -2026,5 +2027,6 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
     p2p: createPgP2pPersistencePort(runner),
     batch3: createPgBatch3PersistencePort(runner),
     onboarding: createPgOnboardingPersistencePort(runner),
+    wave2b: createPgWave2bPersistencePort(runner),
   };
 }

@@ -1,6 +1,7 @@
 import { getApps, initializeApp, type FirebaseApp } from "@firebase/app";
 import {
   connectAuthEmulator,
+  createUserWithEmailAndPassword,
   getAuth,
   inMemoryPersistence,
   onAuthStateChanged,
@@ -35,6 +36,7 @@ export interface AuthSessionSnapshot {
   readonly uid: string | null;
   readonly email: string | null;
   readonly displayName: string | null;
+  readonly emailVerified: boolean;
 }
 
 export class FirebaseAuthNotConfiguredError extends Error {
@@ -143,6 +145,7 @@ function toSnapshot(configured: boolean, user: User | null): AuthSessionSnapshot
       uid: null,
       email: null,
       displayName: null,
+      emailVerified: false,
     };
   }
   return {
@@ -151,6 +154,7 @@ function toSnapshot(configured: boolean, user: User | null): AuthSessionSnapshot
     uid: user.uid,
     email: user.email,
     displayName: user.displayName,
+    emailVerified: user.emailVerified === true,
   };
 }
 
@@ -198,6 +202,16 @@ export async function signInWithFirebaseEmail(
     await signOut(auth);
     throw new Error("ANONYMOUS_AUTH_FORBIDDEN");
   }
+  return toSnapshot(true, credential.user);
+}
+
+export async function signUpWithFirebaseEmail(
+  email: string,
+  password: string,
+  envSource?: Record<string, string | undefined>
+): Promise<AuthSessionSnapshot> {
+  const auth = await ensureAuthInstance(envSource);
+  const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
   return toSnapshot(true, credential.user);
 }
 

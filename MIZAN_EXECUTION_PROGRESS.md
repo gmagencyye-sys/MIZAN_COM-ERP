@@ -959,3 +959,49 @@
   - `e2e/batch3-browser-e2e.mjs`: `6e3329ab6a9d072aa6ca1c3203f544f711fe35bc914cb0bb2871fd029e67a7a0`
 - **Status:** Complete & ready for manual sync to GitHub `main` (`Run 49`).
 
+### Wave 2B-1 Execution Record — Spec Enrichment, Migration 0019, Full Public Web UX & Debug APK Artifact (`2026-12-17`)
+#### **1. Baseline & Invariants Preserved**
+- **Baseline:** Commit `202d2b29d3bca1568ee780185273ff25f2f57b9a` — GitHub Actions Run 49 (`8/8 PASS`).
+- **Scope Limits Respected:** Zero modifications to migrations `0001..0018`. Zero modifications to `app/` (Room v8 `8.json` SHA-256 strictly frozen). Strict single-line migration count edit (`18 -> 19`) in `e2e/*.mjs`. Strict Online-Only model preserved with 0 localStorage/sessionStorage/IndexedDB persistent tokens. Zero hardcoded USD defaults (CON-13). Zero float columns/drift (minor/scaled integers only). Exact 187 canonical RBAC permissions catalog.
+
+#### **2. Implemented Across Spec, Database, Backend, Web UX & CI**
+1. **Spec & Governance:**
+   - Enriched `/docs/unified_spec/MIZAN_MASTER_SPEC_V2_0_UNIFIED.md` Section 9 with Wave 2B-1 Annex (M18/M23 Multi-Barcode Packaging, Batch/Lot FEFO Tracking, and M51 Notifications Center & Preferences).
+   - Created `/docs/governance/MIZAN_Functional_Diff_Register_v1.0.2_ADR023_Run49.md` covering all 60 enterprise modules (`M01..M60`) and 22 shared technical requirements.
+2. **PostgreSQL Migration `0019_wave2b_barcodes_batches_notifications.sql`:**
+   - Extended `public.items` with `track_batches`, `track_expiry`, `expiry_policy IN ('ALLOW','WARN','BLOCK')`, and `min_stock_scaled BIGINT >= 0`.
+   - Extended `public.item_barcodes` with `package_name`, `uom_id`, `conversion_numerator BIGINT > 0`, `conversion_denominator BIGINT > 0`, `unit_price_minor BIGINT >= 0`, `unit_cost_minor BIGINT >= 0`, and composite foreign keys.
+   - Created `public.item_batches` (Table 119) with `lot_number`, status `('active','quarantined','expired','exhausted')`, `quantity_on_hand_scaled BIGINT >= 0`, `reserved_quantity_scaled BIGINT >= 0`, `unit_scale SMALLINT`, `received_date DATE`, `expiry_date DATE`, and composite foreign keys.
+   - Created `public.notification_preferences` (Table 120) per principal with lead days, reminder time, timezone, categories JSON, and channels JSON.
+   - Created `public.notifications` (Table 121) feed with category, severity, dedupe key, status, and metadata JSON.
+   - Enabled `ENABLE + FORCE ROW LEVEL SECURITY` across all 3 new tables (`item_batches`, `notification_preferences`, `notifications`), bringing total `FORCE RLS` count from `118` to `121`.
+3. **Backend API Contracts & OpenAPI 3.1 Parity:**
+   - Added `wave2b-schemas.ts`, `wave2b-port.ts`, `pg-wave2b-repository.ts`, `wave2b-routes.ts` (13 REST endpoints), and updated `app.ts`, `persistence-port.ts`, `pg-repository.ts`, and `schema.ts`.
+   - Regenerated `backend-core/openapi/mizan-v2.openapi.json` with 100% route/OpenAPI parity verified.
+4. **Web App Security & Public UX:**
+   - Resolved 4 moderate npm advisories via overrides (`glob: "^14.0.9"`, `minimatch: "^11.0.15"`): `npm --prefix web-app audit` reports **0 vulnerabilities**.
+   - Added Firebase email sign-up/in with verified email indicators in `OverviewView.tsx` and `firebaseAuth.ts` (preserving all E2E test IDs: `auth-email-input`, `auth-password-input`, `auth-submit-btn`, `auth-signed-in`, `config-api-url`, `config-entity-id`, `config-period-id`, `connect-refresh-btn`).
+   - Extended `mizanApiClient.ts` with all Wave 2A and Wave 2B client methods.
+   - Built full view components: `OnboardingWizardView.tsx`, `TeamInvitationsView.tsx`, `BarcodeBatchesView.tsx`, `NotificationsCenterView.tsx`, and wired them with LayoutShell navigation, notification badge, and workspace switching.
+5. **CI Workflow Update:**
+   - Updated `/.github/workflows/mizan-ci-postgres-and-android.yml` to upload `app/build/outputs/apk/debug/app-debug.apk` as `mizan-debug-apk` via `actions/upload-artifact@v4` (retention: 14 days, fail-fast on missing file).
+6. **Testing & Quality Assurance:**
+   - Created `backend-core/test/wave2b-http-contracts.test.ts` (7 integration tests covering barcodes, batches, FEFO ordering, alerts evaluation, notifications feed, and RBAC isolation).
+   - Created `web-app/test/wave2b-public-ux-batches-notifications.test.ts` (SSR rendering across Arabic RTL and English LTR, zero persistent storage tokens, 187 canonical RBAC parity).
+   - Updated migration count `18 -> 19` across static audit, test-pg suites, and E2E scripts.
+
+#### **3. Verification Results (100% Pass Across All Suites)**
+- `npm --prefix backend-core run openapi:generate`: **PASS (Exit 0)**
+- `npm --prefix backend-core run typecheck`: **PASS (Exit 0)**
+- `npm --prefix backend-core run build`: **PASS (Exit 0)**
+- `npm --prefix backend-core run sql:audit`: **PASS (Exit 0 — 19 migrations verified, 0 float types, all security invariants present)**
+- `npm --prefix backend-core test`: **PASS (Exit 0 — 90/90 passing across 19 suites)**
+- `npm --prefix web-app run typecheck`: **PASS (Exit 0)**
+- `npm --prefix web-app test`: **PASS (Exit 0 — 28/28 passing across 6 suites)**
+- `npm --prefix web-app run build`: **PASS (Exit 0 — Vite 6.4.6 PWA build in 5.15s)**
+- `npm --prefix web-app audit`: **PASS (Exit 0 — found 0 vulnerabilities)**
+- `node --check e2e/*.mjs`: **PASS (Exit 0 across all 3 E2E scripts)**
+- `Room v8 8.json SHA-256`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**FROZEN / MATCHED**)
+- **Applet Compilation:** `compile_applet` **PASSED** (Exit 0).
+
+

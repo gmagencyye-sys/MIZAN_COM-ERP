@@ -25,6 +25,7 @@ interface OverviewViewProps {
     tenantContext: ActiveTenantContext;
   }) => void;
   readonly onSignInEmail: (email: string, password: string) => Promise<void>;
+  readonly onSignUpEmail?: (email: string, password: string) => Promise<void>;
   readonly onSignOut: () => Promise<void>;
   readonly onTriggerSync: () => void;
   readonly onNavigateSection: (section: WorkspaceSectionId) => void;
@@ -51,12 +52,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   lastSyncMessage,
   onUpdateConfig,
   onSignInEmail,
+  onSignUpEmail,
   onSignOut,
   onTriggerSync,
   onNavigateSection,
 }) => {
   const [searchQuery, setSearchQuery] = useState("");
   const [priorityFilter, setPriorityFilter] = useState<"ALL" | ModulePriority>("ALL");
+  const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
@@ -142,52 +145,76 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               : "Fail-Closed: VITE_FIREBASE_* environment variables are not configured. Zero hardcoded credentials exist in source."}
           </div>
         ) : authSession.signedIn ? (
-          <div data-testid="auth-signed-in" className="flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400 font-mono-tabular">
+          <div data-testid="auth-signed-in" className="flex flex-wrap items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400 font-mono-tabular">
             <ShieldCheck className="w-4 h-4 shrink-0" />
             <span>
               {locale === "ar" ? "مسجل الدخول:" : "Signed in:"} {authSession.email ?? authSession.uid}
             </span>
+            <span
+              className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                authSession.emailVerified
+                  ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                  : "bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+              }`}
+            >
+              {authSession.emailVerified ? dict.emailVerifiedBadge : dict.emailUnverifiedBadge}
+            </span>
           </div>
         ) : (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void onSignInEmail(email, password).then(() => setPassword(""));
-            }}
-            className="grid grid-cols-1 sm:grid-cols-3 gap-3"
-          >
-            <input
-              type="email"
-              data-testid="auth-email-input"
-              dir="ltr"
-              required
-              autoComplete="username"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder={locale === "ar" ? "البريد الإلكتروني" : "Email address"}
-              className="px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-            />
-            <input
-              type="password"
-              data-testid="auth-password-input"
-              dir="ltr"
-              required
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder={locale === "ar" ? "كلمة المرور" : "Password"}
-              className="px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-            />
-            <button
-              type="submit"
-              data-testid="auth-submit-btn"
-              disabled={authBusy}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-50 text-white text-xs font-medium"
+          <div className="space-y-2">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (isSignUp && onSignUpEmail) {
+                  void onSignUpEmail(email, password).then(() => setPassword(""));
+                } else {
+                  void onSignInEmail(email, password).then(() => setPassword(""));
+                }
+              }}
+              className="grid grid-cols-1 sm:grid-cols-3 gap-3"
             >
-              <LogIn className="w-3.5 h-3.5" />
-              <span>{locale === "ar" ? "تسجيل الدخول" : "Sign In"}</span>
-            </button>
-          </form>
+              <input
+                type="email"
+                data-testid="auth-email-input"
+                dir="ltr"
+                required
+                autoComplete="username"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder={locale === "ar" ? "البريد الإلكتروني" : "Email address"}
+                className="px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+              />
+              <input
+                type="password"
+                data-testid="auth-password-input"
+                dir="ltr"
+                required
+                autoComplete={isSignUp ? "new-password" : "current-password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={locale === "ar" ? "كلمة المرور" : "Password"}
+                className="px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+              />
+              <button
+                type="submit"
+                data-testid="auth-submit-btn"
+                disabled={authBusy}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-50 text-white text-xs font-medium"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>{isSignUp ? dict.signUpTitle : (locale === "ar" ? "تسجيل الدخول" : "Sign In")}</span>
+              </button>
+            </form>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setIsSignUp((prev) => !prev)}
+                className="text-[11px] text-[#155E59] hover:underline dark:text-teal-400 font-medium"
+              >
+                {isSignUp ? dict.toggleSignIn : dict.toggleSignUp}
+              </button>
+            </div>
+          </div>
         )}
 
         {authError && (

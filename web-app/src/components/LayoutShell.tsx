@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import {
   BarChart3,
+  Bell,
   BookOpen,
   Boxes,
   Building2,
@@ -15,17 +16,20 @@ import {
   Menu,
   Moon,
   Package,
+  QrCode,
   Receipt,
   Scale,
   ShieldCheck,
   Sun,
   Trash2,
+  UserPlus,
   WifiOff,
   X,
 } from "lucide-react";
 import type { Dictionary, LocaleCode } from "../domain/i18n";
 import type { WorkspaceSectionId } from "../domain/modulesCatalog";
 import type { ActiveTenantContext } from "../domain/onlineOnlyGuard";
+import type { MeWorkspacesResult } from "../api/mizanApiClient";
 
 interface LayoutShellProps {
   readonly locale: LocaleCode;
@@ -35,6 +39,9 @@ interface LayoutShellProps {
   readonly canInstall: boolean;
   readonly activeSection: WorkspaceSectionId;
   readonly tenantContext: ActiveTenantContext;
+  readonly unreadNotificationsCount?: number;
+  readonly meWorkspaces?: MeWorkspacesResult | null;
+  readonly onSwitchWorkspace?: (workspaceId: string, entityId: string) => void;
   readonly onSelectSection: (section: WorkspaceSectionId) => void;
   readonly onToggleLocale: () => void;
   readonly onToggleDarkMode: () => void;
@@ -51,6 +58,9 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
   canInstall,
   activeSection,
   tenantContext,
+  unreadNotificationsCount = 0,
+  meWorkspaces,
+  onSwitchWorkspace,
   onSelectSection,
   onToggleLocale,
   onToggleDarkMode,
@@ -66,16 +76,19 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
     icon: React.ComponentType<{ className?: string }>;
   }[] = [
     { id: "overview", label: dict.navOverview, icon: LayoutGrid },
+    { id: "onboarding", label: dict.navOnboarding, icon: UserPlus },
     { id: "ledger", label: dict.navLedger, icon: BookOpen },
     { id: "commercial", label: dict.navCommercial, icon: FileSpreadsheet },
     { id: "reconciliation", label: dict.navReconciliation, icon: Scale },
     { id: "inventory", label: dict.navInventory, icon: Package },
+    { id: "batches", label: dict.navBatches, icon: QrCode },
     { id: "treasury", label: dict.navTreasury, icon: Landmark },
     { id: "expenses", label: dict.navExpenses, icon: Receipt },
     { id: "assets", label: dict.navAssets, icon: Boxes },
     { id: "fx", label: dict.navFx, icon: Globe2 },
     { id: "period_close", label: dict.navPeriodClose, icon: CalendarCheck2 },
     { id: "reports", label: dict.navReports, icon: BarChart3 },
+    { id: "notifications", label: dict.navNotifications, icon: Bell },
     { id: "governance", label: dict.navGovernance, icon: ShieldCheck },
     { id: "operations", label: dict.navOperations, icon: Layers },
   ];
@@ -227,7 +240,51 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2">
+            {meWorkspaces && meWorkspaces.workspaces.length > 0 && onSwitchWorkspace && (
+              <select
+                aria-label="Switch Workspace Entity"
+                className="text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded px-2 py-1 text-slate-700 dark:text-slate-200 max-w-[140px] truncate"
+                value={tenantContext.accountingEntityId || ""}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  for (const ws of meWorkspaces.workspaces) {
+                    const found = ws.entities.find((ent) => ent.accounting_entity_id === val);
+                    if (found) {
+                      onSwitchWorkspace(ws.workspace_id, found.accounting_entity_id);
+                      break;
+                    }
+                  }
+                }}
+              >
+                {meWorkspaces.workspaces.map((ws) => (
+                  <optgroup key={ws.workspace_id} label={ws.workspace_name}>
+                    {ws.entities.map((ent) => (
+                      <option key={ent.accounting_entity_id} value={ent.accounting_entity_id}>
+                        {ent.legal_name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            )}
+
+            {/* Notifications Bell */}
+            <button
+              type="button"
+              onClick={() => onSelectSection("notifications")}
+              className="relative p-2 rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
+              aria-label="Notifications"
+              title={dict.navNotifications}
+            >
+              <Bell className="w-3.5 h-3.5" />
+              {unreadNotificationsCount > 0 && (
+                <span className="absolute -top-1 -end-1 px-1 py-0.2 min-w-[16px] text-center bg-teal-600 text-white rounded-full text-[10px] font-bold leading-tight">
+                  {unreadNotificationsCount > 99 ? "99+" : unreadNotificationsCount}
+                </span>
+              )}
+            </button>
+
             {canInstall && (
               <button
                 type="button"

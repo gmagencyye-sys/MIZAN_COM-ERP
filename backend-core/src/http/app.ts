@@ -16,6 +16,7 @@ import { registerO2cRoutes } from "./o2c-routes.js";
 import { registerOnboardingRoutes } from "./onboarding-routes.js";
 import { registerP2pRoutes } from "./p2p-routes.js";
 import { registerBatch3Routes } from "./batch3-routes.js";
+import { registerWave2bRoutes } from "./wave2b-routes.js";
 import {
   AiFinancialAdvisorPayloadSchema,
   AiInvoiceDraftExtractPayloadSchema,
@@ -1156,6 +1157,17 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
 
   // --- Wave 2A: Self-Registration, 3-Mode Onboarding, Invitations & Member Management ---
   registerOnboardingRoutes({
+    app,
+    tokenVerifier: deps.tokenVerifier,
+    membershipStore: deps.membershipStore,
+    persistence,
+    clock,
+    buildMeta,
+    requireIdempotencyKeyHeader,
+  });
+
+  // --- Wave 2B: Barcodes, Batches, Expiry & Notifications Center ---
+  registerWave2bRoutes({
     app,
     tokenVerifier: deps.tokenVerifier,
     membershipStore: deps.membershipStore,

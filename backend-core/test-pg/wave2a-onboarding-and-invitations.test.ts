@@ -170,7 +170,7 @@ async function reqJson(
 }
 
 describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (PostgreSQL Suite)", () => {
-  it("supports clean 0001..0018, legacy 0001..0016 -> 0017 -> 0018 cleanup, strict mizan_app grants, and 118 FORCE RLS tables", async () => {
+  it("supports clean 0001..0019, legacy 0001..0016 -> 0017 -> 0018 -> 0019 cleanup, strict mizan_app grants, and 121 FORCE RLS tables", async () => {
     assert.equal(CANONICAL_PERMISSIONS_187.length, 187, "Permission count must remain strictly 187");
 
     const db = await createIsolatedDb("mig");
@@ -178,7 +178,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
     const preDir18 = mkdtempSync(join(tmpdir(), "mizan-pre-0018-"));
     try {
       const allFiles = listMigrationFiles(DEFAULT_MIGRATIONS_DIR);
-      assert.equal(allFiles.length, 18);
+      assert.equal(allFiles.length, 19);
       const pre0017Files = allFiles.filter((f) => f < "0017_");
       const pre0018Files = allFiles.filter((f) => f < "0018_");
       assert.equal(pre0017Files.length, 16);
@@ -227,16 +227,18 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
       assert.equal(up17Res[16]?.filename, "0017_wave2a_onboarding_and_invitations.sql");
       assert.equal(up17Res[16]?.newlyApplied, true);
 
-      // Upgrade 0017 -> 0018 (expires legacy 0008 placeholder invite without deleting history, restricts function grants to mizan_app)
+      // Upgrade 0017 -> 0019 (expires legacy 0008 placeholder invite, applies 0018 + 0019)
       const up18Res = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(up18Res.length, 18);
+      assert.equal(up18Res.length, 19);
       assert.ok(up18Res.slice(0, 17).every((r) => r.newlyApplied === false));
       assert.equal(up18Res[17]?.filename, "0018_wave2a_invitation_legacy_cleanup.sql");
       assert.equal(up18Res[17]?.newlyApplied, true);
+      assert.equal(up18Res[18]?.filename, "0019_wave2b_barcodes_batches_notifications.sql");
+      assert.equal(up18Res[18]?.newlyApplied, true);
 
       // Idempotent re-run
       const idempRes = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(idempRes.length, 18);
+      assert.equal(idempRes.length, 19);
       assert.ok(idempRes.every((r) => r.newlyApplied === false));
 
       // Verify legacy invitation is preserved historically but cleanly EXPIRED so it never leaks as actionable
@@ -316,7 +318,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
          JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true AND c.relforcerowsecurity = true`
       );
-      assert.equal(rlsCount.rows[0]?.cnt, 118, "FORCE RLS table count must remain 118");
+      assert.equal(rlsCount.rows[0]?.cnt, 121, "FORCE RLS table count must remain 121");
 
       const floats = await db.adminExec.query(
         `SELECT table_name, column_name FROM information_schema.columns

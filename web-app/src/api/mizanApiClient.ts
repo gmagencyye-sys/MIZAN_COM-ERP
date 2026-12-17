@@ -148,7 +148,7 @@ export interface EntityContextData {
     readonly id: string;
     readonly code: string;
     readonly name: string;
-    readonly account_class: "asset" | "liability" | "equity" | "revenue" | "expense";
+    readonly account_class: "asset" | "liability" | "equity" | "revenue" | "expense" | "fx_position";
     readonly currency_code: string;
     readonly is_postable: boolean;
   }[];
@@ -2826,4 +2826,435 @@ export class MizanWebApiClient {
       { accountingEntityId: aeId, payload, wrapCommandEnvelope: false }
     );
   }
+
+  // --- Wave 2A: Onboarding, Workspaces & Invitations ---
+  getMeWorkspaces() {
+    return this.requestJson<MeWorkspacesResult>("GET", "/api/v1/me/workspaces");
+  }
+
+  onboardBootstrap(payload: {
+    readonly mode: "FREELANCER_MICRO" | "DISTRIBUTED_RETAIL_ENTERPRISE" | "HOLDING_CONGLOMERATE";
+    readonly entity_legal_name: string;
+    readonly trade_name?: string;
+    readonly base_currency: string;
+    readonly initial_fiscal_year_start?: string;
+    readonly operating_branches?: readonly { code: string; name: string }[];
+  }) {
+    return this.requestJson<OnboardBootstrapResult>("POST", "/api/v1/onboarding/bootstrap", {
+      payload,
+      wrapCommandEnvelope: false,
+    });
+  }
+
+  switchProfileMode(payload: {
+    readonly target_profile_mode: "FREELANCER_MICRO" | "DISTRIBUTED_RETAIL_ENTERPRISE" | "HOLDING_CONGLOMERATE";
+    readonly reason?: string;
+  }) {
+    return this.requestJson<{ readonly updated: boolean; readonly active_profile_mode: string }>(
+      "POST",
+      "/api/v1/me/profile-mode",
+      { payload, wrapCommandEnvelope: false }
+    );
+  }
+
+  createInvitation(
+    aeId: string,
+    payload: {
+      readonly invited_email: string;
+      readonly role_code: "owner" | "admin" | "accountant" | "operator" | "viewer";
+      readonly custom_message?: string;
+    }
+  ) {
+    return this.requestJson<EntityInvitationItem>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/invitations`,
+      { accountingEntityId: aeId, payload, wrapCommandEnvelope: false }
+    );
+  }
+
+  listInvitations(aeId: string) {
+    return this.requestJson<readonly EntityInvitationItem[]>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/invitations`
+    );
+  }
+
+  revokeInvitation(aeId: string, invitationId: string) {
+    return this.requestJson<EntityInvitationItem>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/invitations/${encodeURIComponent(invitationId)}/revoke`,
+      { accountingEntityId: aeId, wrapCommandEnvelope: false }
+    );
+  }
+
+  acceptInvitation(payload: { readonly invitation_token?: string; readonly invitation_id?: string }) {
+    return this.requestJson<{ readonly accepted: boolean; readonly membership_id: string }>(
+      "POST",
+      "/api/v1/invitations/accept",
+      { payload, wrapCommandEnvelope: false }
+    );
+  }
+
+  listEntityMembers(aeId: string) {
+    return this.requestJson<readonly EntityMemberItem[]>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/members`
+    );
+  }
+
+  updateEntityMember(
+    aeId: string,
+    membershipId: string,
+    payload: {
+      readonly role_code?: "owner" | "admin" | "accountant" | "operator" | "viewer";
+      readonly status?: "active" | "suspended" | "revoked";
+    }
+  ) {
+    return this.requestJson<EntityMemberItem>(
+      "PATCH",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/members/${encodeURIComponent(membershipId)}`,
+      { accountingEntityId: aeId, payload, wrapCommandEnvelope: false }
+    );
+  }
+
+  // --- Wave 2B: Barcodes, Batches & Notifications ---
+  lookupBarcode(aeId: string, barcode: string) {
+    return this.requestJson<BarcodeLookupResult>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/items/by-barcode/${encodeURIComponent(barcode)}`
+    );
+  }
+
+  createBarcode(
+    aeId: string,
+    itemId: string,
+    payload: {
+      readonly barcode: string;
+      readonly barcode_format?: string;
+      readonly is_primary?: boolean;
+      readonly package_name?: string | null;
+      readonly uom_id?: string | null;
+      readonly conversion_numerator?: string;
+      readonly conversion_denominator?: string;
+      readonly unit_price_minor?: string | null;
+      readonly unit_cost_minor?: string | null;
+      readonly is_active?: boolean;
+    }
+  ) {
+    return this.requestJson<WebItemBarcode>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/items/${encodeURIComponent(itemId)}/barcodes`,
+      { accountingEntityId: aeId, payload, wrapCommandEnvelope: false }
+    );
+  }
+
+  listBatches(
+    aeId: string,
+    filters?: {
+      readonly itemId?: string;
+      readonly warehouseId?: string;
+      readonly status?: string;
+    }
+  ) {
+    const q = new URLSearchParams();
+    if (filters?.itemId) q.set("item_id", filters.itemId);
+    if (filters?.warehouseId) q.set("warehouse_id", filters.warehouseId);
+    if (filters?.status) q.set("status", filters.status);
+    const qs = q.toString() ? `?${q.toString()}` : "";
+    return this.requestJson<readonly WebItemBatch[]>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/batches${qs}`
+    );
+  }
+
+  createBatch(
+    aeId: string,
+    payload: {
+      readonly item_id: string;
+      readonly warehouse_id: string;
+      readonly lot_number: string;
+      readonly status?: "active" | "quarantined" | "expired" | "exhausted";
+      readonly quantity_on_hand_scaled: string;
+      readonly reserved_quantity_scaled?: string;
+      readonly unit_scale?: number;
+      readonly received_date: string;
+      readonly expiry_date?: string | null;
+    }
+  ) {
+    return this.requestJson<WebItemBatch>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/batches`,
+      { accountingEntityId: aeId, payload, wrapCommandEnvelope: false }
+    );
+  }
+
+  updateBatch(
+    aeId: string,
+    batchId: string,
+    payload: {
+      readonly status?: "active" | "quarantined" | "expired" | "exhausted";
+      readonly expiry_date?: string | null;
+      readonly quantity_on_hand_scaled?: string;
+      readonly reserved_quantity_scaled?: string;
+    }
+  ) {
+    return this.requestJson<WebItemBatch>(
+      "PATCH",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/batches/${encodeURIComponent(batchId)}`,
+      { accountingEntityId: aeId, payload, wrapCommandEnvelope: false }
+    );
+  }
+
+  fefoAllocatePreview(
+    aeId: string,
+    payload: {
+      readonly item_id: string;
+      readonly warehouse_id?: string;
+      readonly requested_quantity_scaled: string;
+      readonly as_of_date?: string;
+    }
+  ) {
+    return this.requestJson<FefoAllocatePreviewResult>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/batches/fefo-allocate-preview`,
+      { accountingEntityId: aeId, payload, wrapCommandEnvelope: false }
+    );
+  }
+
+  getMyNotificationPreferences() {
+    return this.requestJson<WebNotificationPreferences>("GET", "/api/v1/me/notification-preferences");
+  }
+
+  updateMyNotificationPreferences(payload: Partial<WebNotificationPreferences>) {
+    return this.requestJson<WebNotificationPreferences>(
+      "PUT",
+      "/api/v1/me/notification-preferences",
+      { payload, wrapCommandEnvelope: false }
+    );
+  }
+
+  listMyNotifications(params?: { readonly status?: string; readonly limit?: number }) {
+    const q = new URLSearchParams();
+    if (params?.status) q.set("status", params.status);
+    if (params?.limit) q.set("limit", String(params.limit));
+    const qs = q.toString() ? `?${q.toString()}` : "";
+    return this.requestJson<readonly WebNotification[]>("GET", `/api/v1/me/notifications${qs}`);
+  }
+
+  markMyNotificationRead(notificationId: string) {
+    return this.requestJson<WebNotification>(
+      "POST",
+      `/api/v1/me/notifications/${encodeURIComponent(notificationId)}/read`,
+      { wrapCommandEnvelope: false }
+    );
+  }
+
+  dismissMyNotification(notificationId: string) {
+    return this.requestJson<WebNotification>(
+      "POST",
+      `/api/v1/me/notifications/${encodeURIComponent(notificationId)}/dismiss`,
+      { wrapCommandEnvelope: false }
+    );
+  }
+
+  markAllMyNotificationsRead() {
+    return this.requestJson<{ readonly updated_count: number }>(
+      "POST",
+      "/api/v1/me/notifications/read-all",
+      { wrapCommandEnvelope: false }
+    );
+  }
+
+  evaluateAlerts(
+    aeId: string,
+    payload?: {
+      readonly as_of_date?: string;
+      readonly channel_dispatch?: "in_app_only" | "all_configured";
+    }
+  ) {
+    return this.requestJson<EvaluateAlertsResult>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/notifications/evaluate-alerts`,
+      { accountingEntityId: aeId, payload: payload ?? {}, wrapCommandEnvelope: false }
+    );
+  }
 }
+
+export interface WorkspaceItemSummary {
+  readonly workspace_id: string;
+  readonly workspace_name: string;
+  readonly workspace_role: string;
+  readonly entities: readonly {
+    readonly accounting_entity_id: string;
+    readonly entity_code: string;
+    readonly legal_name: string;
+    readonly entity_role: string;
+    readonly base_currency_code: string;
+    readonly profile_mode: string;
+  }[];
+}
+
+export interface MeWorkspacesResult {
+  readonly principal: {
+    readonly principal_id: string;
+    readonly username: string;
+    readonly display_name: string;
+    readonly email: string | null;
+    readonly email_verified: boolean;
+    readonly active_role: string;
+    readonly profile_mode: string;
+    readonly is_active: boolean;
+  };
+  readonly workspaces: readonly WorkspaceItemSummary[];
+  readonly pending_invitations: readonly {
+    readonly id: string;
+    readonly accounting_entity_id: string;
+    readonly entity_name: string;
+    readonly invited_email: string;
+    readonly role_code: string;
+    readonly expires_at_utc: string;
+  }[];
+}
+
+export interface OnboardBootstrapResult {
+  readonly workspace_id: string;
+  readonly workspace_name: string;
+  readonly accounting_entity_id: string;
+  readonly legal_name: string;
+  readonly profile_mode: string;
+  readonly base_currency: string;
+  readonly fiscal_period_id: string;
+}
+
+export interface EntityInvitationItem {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly invited_email: string;
+  readonly role_code: string;
+  readonly status: "pending" | "accepted" | "revoked" | "expired";
+  readonly expires_at_utc: string;
+  readonly created_at_utc: string;
+}
+
+export interface EntityMemberItem {
+  readonly membership_id: string;
+  readonly accounting_entity_id: string;
+  readonly principal_id: string;
+  readonly username: string;
+  readonly display_name: string;
+  readonly email: string;
+  readonly role_code: string;
+  readonly status: "active" | "suspended" | "revoked";
+  readonly created_at_utc: string;
+  readonly updated_at_utc: string;
+}
+
+export interface WebItemBarcode {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly item_id: string;
+  readonly barcode: string;
+  readonly barcode_format: string;
+  readonly is_primary: boolean;
+  readonly package_name: string | null;
+  readonly uom_id: string | null;
+  readonly conversion_numerator: string;
+  readonly conversion_denominator: string;
+  readonly unit_price_minor: string | null;
+  readonly unit_cost_minor?: string | null;
+  readonly is_active: boolean;
+  readonly created_at_utc: string;
+}
+
+export interface BarcodeLookupResult {
+  readonly barcode: WebItemBarcode;
+  readonly item: {
+    readonly id: string;
+    readonly sku: string;
+    readonly name: string;
+    readonly uom_id: string;
+    readonly valuation_method: string;
+    readonly track_batches: boolean;
+    readonly track_expiry: boolean;
+    readonly expiry_policy: "ALLOW" | "WARN" | "BLOCK";
+    readonly min_stock_scaled: string;
+    readonly is_active: boolean;
+  };
+}
+
+export interface WebItemBatch {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly item_id: string;
+  readonly warehouse_id: string;
+  readonly lot_number: string;
+  readonly status: "active" | "quarantined" | "expired" | "exhausted";
+  readonly quantity_on_hand_scaled: string;
+  readonly reserved_quantity_scaled: string;
+  readonly unit_scale: number;
+  readonly received_date: string;
+  readonly expiry_date: string | null;
+  readonly created_at_utc: string;
+  readonly updated_at_utc: string;
+}
+
+export interface FefoAllocatePreviewResult {
+  readonly item_id: string;
+  readonly requested_quantity_scaled: string;
+  readonly allocated_quantity_scaled: string;
+  readonly remaining_unallocated_scaled: string;
+  readonly allocations: readonly {
+    readonly batch_id: string;
+    readonly lot_number: string;
+    readonly warehouse_id: string;
+    readonly expiry_date: string | null;
+    readonly status: string;
+    readonly available_quantity_scaled: string;
+    readonly allocated_quantity_scaled: string;
+    readonly is_expired: boolean;
+    readonly warning: string | null;
+  }[];
+  readonly expiry_policy: "ALLOW" | "WARN" | "BLOCK";
+  readonly has_expired_batches: boolean;
+  readonly blocked: boolean;
+  readonly message: string;
+}
+
+export interface WebNotificationPreferences {
+  readonly principal_id: string;
+  readonly global_enabled: boolean;
+  readonly expiry_alerts_enabled: boolean;
+  readonly lead_days: readonly number[];
+  readonly reminder_time_local: string;
+  readonly timezone: string;
+  readonly quiet_hours_start: string | null;
+  readonly quiet_hours_end: string | null;
+  readonly categories: Record<string, boolean>;
+  readonly channels: Record<string, boolean>;
+  readonly updated_at_utc: string;
+}
+
+export interface WebNotification {
+  readonly id: string;
+  readonly principal_id: string;
+  readonly accounting_entity_id: string | null;
+  readonly category: string;
+  readonly severity: "INFO" | "WARNING" | "CRITICAL";
+  readonly title: string;
+  readonly body: string;
+  readonly dedupe_key: string;
+  readonly status: "unread" | "read" | "dismissed";
+  readonly read_at_utc: string | null;
+  readonly dismissed_at_utc: string | null;
+  readonly metadata: Record<string, unknown>;
+  readonly created_at_utc: string;
+}
+
+export interface EvaluateAlertsResult {
+  readonly accounting_entity_id: string;
+  readonly evaluated_at_utc: string;
+  readonly alerts_generated_count: number;
+  readonly alerts: readonly WebNotification[];
+  readonly channel_results: Record<string, { readonly attempted: boolean; readonly status: string; readonly reason?: string }>;
+}
+

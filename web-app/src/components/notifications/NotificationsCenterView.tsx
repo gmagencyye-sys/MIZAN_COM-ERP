@@ -1,0 +1,504 @@
+import React, { useState, useEffect, useCallback } from "react";
+import type {
+  MizanWebApiClient,
+  WebNotification,
+  WebNotificationPreferences,
+  EvaluateAlertsResult,
+} from "../../api/mizanApiClient";
+import type { LocaleCode, Dictionary } from "../../domain/i18n";
+
+export interface NotificationsCenterViewProps {
+  readonly locale: LocaleCode;
+  readonly dict: Dictionary;
+  readonly isOnline: boolean;
+  readonly apiClient: MizanWebApiClient;
+  readonly accountingEntityId: string;
+  readonly onUnreadCountChanged?: (count: number) => void;
+}
+
+export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = ({
+  locale,
+  dict,
+  isOnline,
+  apiClient,
+  accountingEntityId,
+  onUnreadCountChanged,
+}) => {
+  const isAr = locale === "ar";
+  const [tab, setTab] = useState<"feed" | "preferences">("feed");
+  const [notifications, setNotifications] = useState<readonly WebNotification[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  // Filters
+  const [statusFilter, setStatusFilter] = useState<string>("unread");
+  const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
+
+  // Preferences
+  const [prefs, setPrefs] = useState<WebNotificationPreferences | null>(null);
+  const [prefsBusy, setPrefsBusy] = useState(false);
+  const [evalResult, setEvalResult] = useState<EvaluateAlertsResult | null>(null);
+  const [evalBusy, setEvalBusy] = useState(false);
+
+  const loadNotifications = useCallback(async () => {
+    if (!isOnline) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await apiClient.listMyNotifications({
+        status: statusFilter === "all" ? undefined : statusFilter,
+      });
+      if (res.ok && res.data) {
+        setNotifications(res.data);
+        const unread = res.data.filter((n) => n.status === "unread").length;
+        onUnreadCountChanged?.(unread);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load notifications");
+    } finally {
+      setLoading(false);
+    }
+  }, [apiClient, isOnline, statusFilter, onUnreadCountChanged]);
+
+  const loadPreferences = useCallback(async () => {
+    if (!isOnline) return;
+    setPrefsBusy(true);
+    try {
+      const res = await apiClient.getMyNotificationPreferences();
+      if (res.ok && res.data) {
+        setPrefs(res.data);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setPrefsBusy(false);
+    }
+  }, [apiClient, isOnline]);
+
+  useEffect(() => {
+    if (tab === "feed") {
+      void loadNotifications();
+    } else {
+      void loadPreferences();
+    }
+  }, [tab, loadNotifications, loadPreferences]);
+
+  const handleMarkRead = async (id: string) => {
+    try {
+      const res = await apiClient.markMyNotificationRead(id);
+      if (res.ok) {
+        await loadNotifications();
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleDismiss = async (id: string) => {
+    try {
+      const res = await apiClient.dismissMyNotification(id);
+      if (res.ok) {
+        await loadNotifications();
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    try {
+      const res = await apiClient.markAllMyNotificationsRead();
+      if (res.ok) {
+        setMessage(
+          isAr
+            ? `تم تحديد ${res.data?.updated_count ?? 0} إشعار كمقروء.`
+            : `Marked ${res.data?.updated_count ?? 0} notifications as read.`
+        );
+        await loadNotifications();
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleEvaluateAlerts = async () => {
+    if (!accountingEntityId) return;
+    setEvalBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await apiClient.evaluateAlerts(accountingEntityId);
+      if (res.ok && res.data) {
+        setEvalResult(res.data);
+        setMessage(
+          isAr
+            ? `تم تقييم التنبيهات: تم إنشاء ${res.data.alerts_generated_count} إشعار جديد.`
+            : `Evaluated alerts: generated ${res.data.alerts_generated_count} new notifications.`
+        );
+        await loadNotifications();
+      } else {
+        setError(res.errorMessage || "Failed to evaluate alerts");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error evaluating alerts");
+    } finally {
+      setEvalBusy(false);
+    }
+  };
+
+  const handleSavePreferences = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!prefs) return;
+    setPrefsBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await apiClient.updateMyNotificationPreferences(prefs);
+      if (res.ok && res.data) {
+        setPrefs(res.data);
+        setMessage(isAr ? "تم حفظ تفضيلات الإشعارات بنجاح." : "Notification preferences saved successfully.");
+      } else {
+        setError(res.errorMessage || "Failed to save preferences");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error saving preferences");
+    } finally {
+      setPrefsBusy(false);
+    }
+  };
+
+  const filteredNotifications = notifications.filter((n) => {
+    if (categoryFilter !== "ALL" && n.category !== categoryFilter) return false;
+    return true;
+  });
+
+  return (
+    <div className="space-y-6">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+              {dict.notificationsCenterTitle}
+            </h2>
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              {isAr
+                ? "تنبيهات قرب انتهاء الصلاحية ونقص المخزون والاعتمادات وأمان الحساب مع عزل المعاملات وقنوات التسليم الآمنة (M51)."
+                : "Expiry alerts, low-stock notifications, approvals, and security alerts isolated by principal ID (M51)."}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleEvaluateAlerts}
+              disabled={evalBusy || !isOnline || !accountingEntityId}
+              className="px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-md transition-colors disabled:opacity-50"
+            >
+              {evalBusy ? (isAr ? "جارٍ التقييم..." : "Evaluating...") : (isAr ? "فحص وتوليد التنبيهات" : "Evaluate Live Alerts")}
+            </button>
+          </div>
+        </div>
+
+        {message && (
+          <div className="mb-4 p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-md text-xs text-emerald-700 dark:text-emerald-300">
+            {message}
+          </div>
+        )}
+
+        {evalResult && (
+          <div className="mb-4 p-3 bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 rounded-md text-xs text-teal-800 dark:text-teal-200 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <span className="font-semibold">{isAr ? "التنبيهات المنشأة:" : "Alerts Generated:"}</span>{" "}
+              {evalResult.alerts_generated_count}
+            </div>
+            <div>
+              <span className="font-semibold">{isAr ? "وقت التقييم:" : "Evaluated At:"}</span>{" "}
+              <span className="font-mono">{evalResult.evaluated_at_utc}</span>
+            </div>
+            <div>
+              <span className="font-semibold">{isAr ? "عدد الإشعارات المضافة:" : "Alert Count in Response:"}</span>{" "}
+              {evalResult.alerts.length}
+            </div>
+          </div>
+        )}
+
+        {error && (
+          <div className="mb-4 p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-md text-xs text-rose-700 dark:text-rose-300">
+            {error}
+          </div>
+        )}
+
+        {/* Tab switcher */}
+        <div className="flex gap-2 border-b border-slate-200 dark:border-slate-800 pb-3 mb-6">
+          <button
+            type="button"
+            onClick={() => setTab("feed")}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+              tab === "feed"
+                ? "bg-[#155E59] text-white"
+                : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200"
+            }`}
+          >
+            {isAr ? "صندوق الإشعارات الواردة" : "Notifications Feed"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("preferences")}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+              tab === "preferences"
+                ? "bg-[#155E59] text-white"
+                : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200"
+            }`}
+          >
+            {isAr ? "تفضيلات وقنوات التنبيه" : "Alert Preferences & Channels"}
+          </button>
+        </div>
+
+        {/* Feed Tab */}
+        {tab === "feed" && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-slate-50 dark:bg-slate-800/40 rounded-md border border-slate-200 dark:border-slate-800">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-1.5 text-xs">
+                  <span className="text-slate-500">{isAr ? "الحالة:" : "Status:"}</span>
+                  <select
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value)}
+                    className="px-2 py-1 text-xs border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800"
+                  >
+                    <option value="unread">{isAr ? "غير المقروءة فقط" : "Unread Only"}</option>
+                    <option value="all">{isAr ? "جميع الإشعارات" : "All"}</option>
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-1.5 text-xs">
+                  <span className="text-slate-500">{isAr ? "التصنيف:" : "Category:"}</span>
+                  <select
+                    value={categoryFilter}
+                    onChange={(e) => setCategoryFilter(e.target.value)}
+                    className="px-2 py-1 text-xs border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800"
+                  >
+                    <option value="ALL">{isAr ? "الكل" : "All"}</option>
+                    <option value="EXPIRY_SOON">EXPIRY_SOON</option>
+                    <option value="EXPIRED_STOCK">EXPIRED_STOCK</option>
+                    <option value="LOW_STOCK">LOW_STOCK</option>
+                    <option value="APPROVAL_PENDING">APPROVAL_PENDING</option>
+                    <option value="INVITATION">INVITATION</option>
+                    <option value="SECURITY_ALERT">SECURITY_ALERT</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleMarkAllRead}
+                  disabled={loading || !isOnline}
+                  className="px-3 py-1 text-xs font-semibold text-teal-700 dark:text-teal-300 border border-teal-600 rounded hover:bg-teal-50 dark:hover:bg-teal-950/30 transition-colors"
+                >
+                  {isAr ? "تحديد الكل كمقروء" : "Mark All as Read"}
+                </button>
+                <button
+                  type="button"
+                  onClick={loadNotifications}
+                  disabled={loading || !isOnline}
+                  className="px-3 py-1 text-xs font-semibold text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                >
+                  {loading ? (isAr ? "تحميل..." : "Loading...") : (isAr ? "تحديث" : "Refresh")}
+                </button>
+              </div>
+            </div>
+
+            {/* Notifications Feed List */}
+            <div className="space-y-3">
+              {filteredNotifications.length === 0 ? (
+                <div className="p-8 text-center text-slate-500 text-xs border border-dashed border-slate-200 dark:border-slate-800 rounded-lg">
+                  {loading ? (isAr ? "جارٍ جلب الإشعارات..." : "Fetching notifications...") : (isAr ? "لا توجد إشعارات تطابق الفلتر" : "No notifications match this filter")}
+                </div>
+              ) : (
+                filteredNotifications.map((n) => (
+                  <div
+                    key={n.id}
+                    className={`p-4 rounded-lg border transition-colors ${
+                      n.status === "unread"
+                        ? "bg-white dark:bg-slate-900 border-teal-500/50 shadow-xs"
+                        : "bg-slate-50/50 dark:bg-slate-800/30 border-slate-200 dark:border-slate-800 opacity-80"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3 mb-1">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            n.severity === "CRITICAL"
+                              ? "bg-rose-100 text-rose-800 dark:bg-rose-950/50 dark:text-rose-300"
+                              : n.severity === "WARNING"
+                              ? "bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
+                              : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                          }`}
+                        >
+                          {n.severity}
+                        </span>
+                        <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">
+                          {n.category}
+                        </span>
+                        <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                          {n.title}
+                        </h4>
+                      </div>
+
+                      <div className="text-[10px] text-slate-500 whitespace-nowrap">
+                        {new Date(n.created_at_utc).toLocaleString()}
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-slate-700 dark:text-slate-300 mb-3">
+                      {n.body}
+                    </p>
+
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 border-t border-slate-100 dark:border-slate-800 pt-2">
+                      <div className="font-mono text-[10px] truncate max-w-xs">
+                        dedupe: {n.dedupe_key}
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        {n.status === "unread" && (
+                          <button
+                            type="button"
+                            onClick={() => handleMarkRead(n.id)}
+                            className="text-xs font-semibold text-teal-600 hover:text-teal-800"
+                          >
+                            {isAr ? "تحديد كمقروء" : "Mark as read"}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleDismiss(n.id)}
+                          className="text-xs text-slate-400 hover:text-slate-600"
+                        >
+                          {isAr ? "تجاهل" : "Dismiss"}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Preferences Tab */}
+        {tab === "preferences" && prefs && (
+          <form onSubmit={handleSavePreferences} className="space-y-4 max-w-xl">
+            <div className="space-y-3">
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={prefs.global_enabled}
+                  onChange={(e) => setPrefs({ ...prefs, global_enabled: e.target.checked })}
+                  className="rounded text-teal-600"
+                />
+                {isAr ? "تفعيل نظام الإشعارات والتنبيهات عالمياً" : "Enable Global Notifications"}
+              </label>
+
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={prefs.expiry_alerts_enabled}
+                  onChange={(e) => setPrefs({ ...prefs, expiry_alerts_enabled: e.target.checked })}
+                  className="rounded text-teal-600"
+                />
+                {isAr ? "تفعيل تنبيهات انتهاء صلاحية الأدوية/المخزون (FEFO Alerts)" : "Enable Expiry & Batch Tracking Alerts"}
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {isAr ? "وقت التذكير اليومي (HH:MM)" : "Daily Reminder Time (HH:MM)"}
+                </label>
+                <input
+                  type="text"
+                  value={prefs.reminder_time_local}
+                  onChange={(e) => setPrefs({ ...prefs, reminder_time_local: e.target.value })}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {isAr ? "المنطقة الزمنية" : "Timezone"}
+                </label>
+                <input
+                  type="text"
+                  value={prefs.timezone}
+                  onChange={(e) => setPrefs({ ...prefs, timezone: e.target.value })}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="pt-2">
+              <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
+                {isAr ? "أيام الإشعار المسبق لانتهاء الصلاحية (Lead Days)" : "Expiry Warning Lead Days"}
+              </span>
+              <div className="flex gap-2">
+                <span className="px-2.5 py-1 bg-slate-100 dark:bg-slate-800 rounded text-xs font-mono">
+                  {prefs.lead_days.join(", ")} {isAr ? "يوماً" : "days"}
+                </span>
+              </div>
+            </div>
+
+            <div className="pt-2">
+              <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
+                {isAr ? "قنوات التسليم الآمنة (Fail-Closed)" : "Delivery Channels (Fail-Closed)"}
+              </span>
+              <div className="space-y-1.5 text-xs text-slate-600 dark:text-slate-400">
+                <div className="flex items-center gap-2">
+                  <input type="checkbox" checked={true} disabled className="rounded text-teal-600" />
+                  <span>in_app (مفعّلة دائماً لأمان الحساب)</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={prefs.channels["email"] ?? false}
+                    onChange={(e) =>
+                      setPrefs({
+                        ...prefs,
+                        channels: { ...prefs.channels, email: e.target.checked },
+                      })
+                    }
+                    className="rounded text-teal-600"
+                  />
+                  <span>email (عبر المزوّد المعتمد)</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={prefs.channels["push"] ?? false}
+                    onChange={(e) =>
+                      setPrefs({
+                        ...prefs,
+                        channels: { ...prefs.channels, push: e.target.checked },
+                      })
+                    }
+                    className="rounded text-teal-600"
+                  />
+                  <span>push (إشعارات الويب PWA)</span>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={prefsBusy || !isOnline}
+              className="px-5 py-2.5 bg-[#155E59] hover:bg-[#114b47] text-white text-xs font-semibold rounded-md shadow-xs transition-colors disabled:opacity-50"
+            >
+              {prefsBusy ? (isAr ? "جارٍ الحفظ..." : "Saving...") : (isAr ? "حفظ التفضيلات" : "Save Preferences")}
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+};

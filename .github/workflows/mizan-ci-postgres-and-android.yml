@@ -90,6 +90,14 @@ jobs:
       - name: Assemble Debug APK
         run: ./gradlew :app:assembleDebug --console=plain
 
+      - name: Upload Debug APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mizan-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Run All Android Unit & Robolectric Tests (Bounded HTTP-429-Only Retry)
         shell: bash
         run: |

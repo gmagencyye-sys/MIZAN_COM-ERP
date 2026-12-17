@@ -24,11 +24,13 @@ import {
   type RbacCatalogResponse,
   type SubledgerReconciliationReport,
   type TrialBalanceRow,
+  type MeWorkspacesResult,
 } from "./api/mizanApiClient";
 import {
   getFirebaseBearerIdToken,
   isFirebaseConfigured,
   signInWithFirebaseEmail,
+  signUpWithFirebaseEmail,
   signOutFirebaseSession,
   subscribeFirebaseAuthState,
   type AuthSessionSnapshot,
@@ -42,6 +44,10 @@ import { DebitNoteView } from "./components/DebitNoteView";
 import { ReconciliationView } from "./components/ReconciliationView";
 import { GovernanceRbacView } from "./components/GovernanceRbacView";
 import { OperationalModuleView } from "./components/OperationalModuleView";
+import { OnboardingWizardView } from "./components/onboarding/OnboardingWizardView";
+import { TeamInvitationsView } from "./components/onboarding/TeamInvitationsView";
+import { BarcodeBatchesView } from "./components/inventory/BarcodeBatchesView";
+import { NotificationsCenterView } from "./components/notifications/NotificationsCenterView";
 import {
   EMPTY_O2C_BUNDLE,
   O2cWorkspaceView,
@@ -79,6 +85,7 @@ export const App: React.FC = () => {
     uid: null,
     email: null,
     displayName: null,
+    emailVerified: false,
   }));
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -109,6 +116,9 @@ export const App: React.FC = () => {
   const [fxProposals, setFxProposals] = useState<Batch3ExchangeRateProposal[]>([]);
   const [fxRevaluations, setFxRevaluations] = useState<Batch3FxRevaluationBatch[]>([]);
   const [fiscalPeriodsDetail, setFiscalPeriodsDetail] = useState<Batch3FiscalPeriodDetail[]>([]);
+  const [onboardingTab, setOnboardingTab] = useState<"wizard" | "invitations">("wizard");
+  const [meWorkspaces, setMeWorkspaces] = useState<MeWorkspacesResult | null>(null);
+  const [unreadNotificationsCount, setUnreadNotificationsCount] = useState<number>(0);
 
   const volatileCacheRef = useRef(new EntityScopedVolatileCache());
   const syncContextRef = useRef<{
@@ -146,6 +156,8 @@ export const App: React.FC = () => {
     setFxProposals([]);
     setFxRevaluations([]);
     setFiscalPeriodsDetail([]);
+    setMeWorkspaces(null);
+    setUnreadNotificationsCount(0);
     setLastSyncMessage(null);
   }, []);
 
@@ -223,6 +235,73 @@ export const App: React.FC = () => {
       setAuthBusy(false);
     }
   };
+
+  const handleSignUpEmail = async (email: string, pass: string) => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const snapshot = await signUpWithFirebaseEmail(email, pass);
+      setAuthSession(snapshot);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : "Sign up failed");
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const loadWorkspaces = useCallback(async () => {
+    if (!authSession.signedIn || !isOnline) return;
+    try {
+      const res = await apiClient.getMeWorkspaces();
+      if (res.ok && res.data) {
+        setMeWorkspaces(res.data);
+        const firstEntity = res.data.workspaces[0]?.entities[0];
+        const firstWorkspace = res.data.workspaces[0];
+        if (firstEntity && !tenantContext.accountingEntityId) {
+          setTenantContext({
+            ...createEmptyTenantContext(),
+            workspaceId: firstWorkspace?.workspace_id ?? "",
+            accountingEntityId: firstEntity.accounting_entity_id,
+            accountingEntityName: firstEntity.legal_name,
+            currencyCode: firstEntity.base_currency_code,
+            currencyScale: 2,
+          });
+        }
+      }
+    } catch {
+      // Fail-closed
+    }
+  }, [apiClient, authSession.signedIn, isOnline, tenantContext.accountingEntityId]);
+
+  const handleSwitchWorkspace = (workspaceId: string, entityId: string) => {
+    const ws = meWorkspaces?.workspaces.find((w) => w.workspace_id === workspaceId);
+    const ent = ws?.entities.find((e) => e.accounting_entity_id === entityId);
+    if (ent) {
+      clearVolatileFinancialState();
+      setTenantContext({
+        ...createEmptyTenantContext(),
+        workspaceId,
+        accountingEntityId: ent.accounting_entity_id,
+        accountingEntityName: ent.legal_name,
+        currencyCode: ent.base_currency_code,
+        currencyScale: 2,
+      });
+    }
+  };
+
+  useEffect(() => {
+    if (authSession.signedIn && isOnline) {
+      void loadWorkspaces();
+      void apiClient
+        .listMyNotifications({ status: "unread" })
+        .then((res) => {
+          if (res.ok && res.data) {
+            setUnreadNotificationsCount(res.data.length);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [authSession.signedIn, isOnline, loadWorkspaces, apiClient]);
 
   const handleWipeSession = async () => {
     syncContextRef.current.abortController?.abort();
@@ -485,6 +564,9 @@ export const App: React.FC = () => {
       canInstall={canInstall}
       activeSection={activeSection}
       tenantContext={tenantContext}
+      unreadNotificationsCount={unreadNotificationsCount}
+      meWorkspaces={meWorkspaces}
+      onSwitchWorkspace={handleSwitchWorkspace}
       onSelectSection={setActiveSection}
       onToggleLocale={() => setLocale((prev) => (prev === "ar" ? "en" : "ar"))}
       onToggleDarkMode={() => setDarkMode((prev) => !prev)}
@@ -508,6 +590,7 @@ export const App: React.FC = () => {
           lastSyncMessage={lastSyncMessage}
           onUpdateConfig={handleUpdateConfig}
           onSignInEmail={handleSignInEmail}
+          onSignUpEmail={handleSignUpEmail}
           onSignOut={handleWipeSession}
           onTriggerSync={() => {
             void handleSyncFromBackend();
@@ -724,6 +807,86 @@ export const App: React.FC = () => {
           tenantContext={tenantContext}
           entityContext={entityContext}
           apiClient={apiClient}
+        />
+      )}
+
+      {activeSection === "onboarding" && (
+        <div className="space-y-4">
+          <div className="flex items-center gap-2 border-b border-border pb-2">
+            <button
+              type="button"
+              onClick={() => setOnboardingTab("wizard")}
+              className={`px-4 py-2 text-sm font-semibold rounded-lg transition-colors ${
+                onboardingTab === "wizard"
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "bg-muted/50 hover:bg-muted text-muted-foreground"
+              }`}
+            >
+              {locale === "ar" ? "معالج الإعداد والأوضاع" : "Onboarding & Modes"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setOnboardingTab("invitations")}
+              className={`px-4 py-2 text-sm font-semibold rounded-lg transition-colors ${
+                onboardingTab === "invitations"
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "bg-muted/50 hover:bg-muted text-muted-foreground"
+              }`}
+            >
+              {locale === "ar" ? "دعوات الفريق والأعضاء" : "Team & Invitations"}
+            </button>
+          </div>
+
+          {onboardingTab === "wizard" ? (
+            <OnboardingWizardView
+              locale={locale}
+              dict={dict}
+              isOnline={isOnline}
+              apiClient={apiClient}
+              meWorkspaces={meWorkspaces}
+              onWorkspaceSwitched={(_wsId, entId) => {
+                handleUpdateConfig({
+                  apiBaseUrl,
+                  tenantContext: {
+                    ...tenantContext,
+                    accountingEntityId: entId,
+                  },
+                });
+              }}
+              onRefreshWorkspaces={loadWorkspaces}
+            />
+          ) : (
+            <TeamInvitationsView
+              locale={locale}
+              dict={dict}
+              isOnline={isOnline}
+              apiClient={apiClient}
+              accountingEntityId={tenantContext.accountingEntityId}
+            />
+          )}
+        </div>
+      )}
+
+      {activeSection === "batches" && (
+        <BarcodeBatchesView
+          locale={locale}
+          dict={dict}
+          isOnline={isOnline}
+          apiClient={apiClient}
+          accountingEntityId={tenantContext.accountingEntityId}
+          items={o2cData.items}
+          warehouses={o2cData.warehouses}
+        />
+      )}
+
+      {activeSection === "notifications" && (
+        <NotificationsCenterView
+          locale={locale}
+          dict={dict}
+          isOnline={isOnline}
+          apiClient={apiClient}
+          accountingEntityId={tenantContext.accountingEntityId}
+          onUnreadCountChanged={(count) => setUnreadNotificationsCount(count)}
         />
       )}
 
