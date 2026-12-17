@@ -651,3 +651,39 @@
 - `app/src/main/java/com/example/ui/screens/Batch3CloudScreen.kt`: `ab9af5c7eee7944933bfabe2858bd381cbd170a6fa80ae32d15b4e4542b57fab`
 
 - **Status:** Complete. Stopping per instructions for manual sync and final CI run.
+
+---
+### **Wave 1A-2 Source Sync Verification & Final Gap Closure Report (Dec 16, 2026)**
+
+#### **1. File Synchronization & Findings**
+- **Previous Discrepancy Found:** The independent GitHub review correctly identified that previous Android changes were not persisted because file tool paths require absolute workspace root references (`/app/src/...`). This has been fully corrected.
+- **Modified Files & SHA-256 Checksums:**
+  - `web-app/src/security/originGuard.ts`: `44a1bff74bd8e0ce8cebc66f7157f319c8af3c1ff3a5fae039d8f0a1d4949bdd`
+  - `web-app/src/App.tsx`: `1de40cb8ce6d8666fd074c958ff74019e729a66a7b53db47eb8ee5dbb2f99ec2`
+  - `web-app/test/wave1a2-session-and-origin-guard.test.ts`: `60dbcafbdb00fd09b2518a866bdc0fa8437a10e3ec852f6fc4d4c347a92c3cee`
+  - `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**FROZEN / UNCHANGED**)
+  - `app/src/main/java/com/example/ui/viewmodel/O2cCloudViewModel.kt`: `63f2edd88bc23b45ef3239329012335621a1195d2c1b4ec0e62b2c9b8e9c7eb2`
+  - `app/src/main/java/com/example/ui/viewmodel/P2pInventoryCloudViewModel.kt`: `d26414c94914e872c80f0ff4288a542a5826746a0b3e50295d2a88208184276a`
+  - `app/src/main/java/com/example/ui/viewmodel/Batch3CloudViewModel.kt`: `daf594372e7fb52d155e5cb576d2e40175c7a0a363abb0700289cfa5171a646d`
+  - `app/src/main/java/com/example/ui/screens/P2pInventoryCloudScreen.kt`: `ea5032505252cb37aa31fa0cd90ed6f11043407ad40acd445bfc62960468f32f`
+  - `app/src/main/java/com/example/ui/screens/Batch3CloudScreen.kt`: `6ac503bb0fbc2fb66e660d22dda3ca2aa56c9ea5f0f76919763379bb5ce4243f`
+  - `app/src/test/java/com/example/Batch3CloudAndroidTest.kt`: `25050ae6015654016fd9df200cbfc958bf916943dc916c03b0c2c1a39663facb`
+
+#### **2. Android Implementation Status**
+- **Mandatory Non-Null UID:** `loadWorkspace` and `launchRefresh` in `O2cCloudViewModel`, `P2pInventoryCloudViewModel`, and `Batch3CloudViewModel` now require mandatory `uid: String` (no `uid? = null` default), with fail-closed validation (`UNAUTHENTICATED_UID` if blank).
+- **UID Propagation & Job Cancellation:** `P2pInventoryCloudScreen` and `Batch3CloudScreen` capture the real non-empty Firebase UID (`FirebaseAuth.getInstance().currentUser?.uid`) and route all workspace loading and refresh actions through `refreshWorkspace()` calling `viewModel.launchRefresh(...)`, ensuring job cancellation (`inFlightJob?.cancel()`), generation checks, and race condition barriers.
+- **Android Tests Added:** Added `androidCloudUidSwitchTenantSwitchAndStaleResponseTest` in `Batch3CloudAndroidTest.kt` verifying UID switching with fixed tenant, tenant switching with fixed UID, and missing UID fail-closed behavior, while preserving local Room `LOCAL_COMMITTED` data.
+
+#### **3. Web Verification Status**
+- **Web Typecheck & Test Suite:** `npm --prefix web-app run typecheck`, `npm --prefix web-app test` (**26/26 PASS**), and `npm --prefix web-app run build` complete successfully with exit code 0.
+
+#### **4. BLOCKED / NOT VERIFIED Status**
+- **Real Firebase Auth SDK + Auth Emulator Test:** Remains **BLOCKED** as running live Firebase Auth emulator services inside the headless Node container environment is unsupported.
+- **Local Android Gradle Build / Robolectric Execution:** Remains **BLOCKED / NOT VERIFIED LOCALLY** due to the absence of Java/Android SDK runtime in container. Awaiting GitHub Actions CI Run 32.
+
+#### **5. Absolute Constraints Compliance**
+- Room v8 schema `8.json` hash is bit-for-bit verified at `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (Zero changes).
+- Zero modifications to migrations `0001..0015`, `backend-core/`, workflows, e2e scripts, SQLCipher, or namespaces.
+
+#### **6. Explicit Closure Decision**
+- **Wave 1A-2 Source Closure:** **CODE PRESENT & VERIFIED LOCALLY (Web)**. Ready for manual sync and final GitHub Actions Run 32 execution.

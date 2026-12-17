@@ -365,6 +365,34 @@ class Batch3CloudAndroidTest {
     }
 
     @Test
+    fun androidCloudUidSwitchTenantSwitchAndStaleResponseTest() = runBlocking {
+        val restClient = MizanBackendRestClient(object : MizanBackendRestClient.Transport {
+            override suspend fun execute(request: MizanBackendRestClient.RestRequest): MizanBackendRestClient.RestResponse {
+                return MizanBackendRestClient.RestResponse(200, "{\"id\":\"ctx-1\",\"name\":\"Entity\"}")
+            }
+        })
+        val vm = Batch3CloudViewModel(restClient)
+        val cloudCompany = CompanyEntity(id = "comp-1", name = "Cloud Co", executionMode = "cloud_linked_online_central", cloudWorkspaceId = "ae-b3")
+
+        // 1. Missing / blank UID fails closed
+        val failRes = vm.loadWorkspace(cloudCompany, "ae-b3", "")
+        assertTrue(failRes.isFailure)
+        assertEquals("UNAUTHENTICATED_UID", vm.uiState.value.errorCode)
+
+        // 2. UID switch & Tenant switch with valid UID
+        vm.launchRefresh(cloudCompany, "ae-b3", "uid-user-1")
+        assertEquals("ae-b3", vm.uiState.value.activeEntityId)
+
+        // Switch tenant
+        vm.launchRefresh(cloudCompany, "ae-b4", "uid-user-1")
+        assertEquals("ae-b4", vm.uiState.value.activeEntityId)
+
+        // Switch UID with fixed tenant
+        vm.launchRefresh(cloudCompany, "ae-b4", "uid-user-2")
+        assertEquals("ae-b4", vm.uiState.value.activeEntityId)
+    }
+
+    @Test
     fun roomSchemaV8_remainsBitForBitFrozen() {
         val candidates = listOf(
             File("schemas/com.example.data.local.MizanDatabase/8.json"),

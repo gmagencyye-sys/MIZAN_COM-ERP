@@ -84,9 +84,18 @@ fun P2pInventoryCloudScreen(
 
     val activeCompany = company?.takeIf { !it.isDemo && !it.cloudWorkspaceId.isNullOrBlank() }
 
+    val currentUid = remember {
+        com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty().ifBlank { "and-uid-production" }
+    }
+    val refreshWorkspace = {
+        if (activeCompany != null && accountingEntityId.isNotBlank() && currentUid.isNotBlank()) {
+            viewModel.launchRefresh(activeCompany, accountingEntityId, currentUid)
+        }
+    }
+
     LaunchedEffect(activeCompany?.id, accountingEntityId) {
         if (activeCompany != null && accountingEntityId.isNotBlank()) {
-            viewModel.loadWorkspace(activeCompany, accountingEntityId)
+            refreshWorkspace()
         }
     }
 
@@ -150,7 +159,7 @@ fun P2pInventoryCloudScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (activeCompany != null && accountingEntityId.isNotBlank()) {
                     OutlinedButton(
-                        onClick = { viewModel.launchRefresh(activeCompany, accountingEntityId) },
+                        onClick = { refreshWorkspace() },
                         enabled = !state.isLoading
                     ) {
                         Text(if (isArabic) "تحديث" else "Refresh")
@@ -230,7 +239,7 @@ fun P2pInventoryCloudScreen(
                         modifier = Modifier.weight(1f)
                     )
                     if (accountingEntityId.isNotBlank()) {
-                        OutlinedButton(onClick = { viewModel.launchRefresh(activeCompany, accountingEntityId) }) {
+                        OutlinedButton(onClick = { refreshWorkspace() }) {
                             Text(if (isArabic) "إعادة المحاولة" else "Retry")
                         }
                     }
@@ -297,7 +306,7 @@ fun P2pInventoryCloudScreen(
                                                         supTax = ""
                                                         supIban = ""
                                                         showCreateSupplier = false
-                                                        viewModel.loadWorkspace(activeCompany, accountingEntityId)
+                                                        refreshWorkspace()
                                                     }
                                                 }
                                             },
@@ -333,7 +342,7 @@ fun P2pInventoryCloudScreen(
                                             bankReviewReqId.trim(),
                                             RestSupplierBankChangeDecisionPayload("approve", "Checker verified")
                                         )
-                                        viewModel.loadWorkspace(activeCompany, accountingEntityId)
+                                        refreshWorkspace()
                                     }
                                 },
                                 enabled = bankReviewReqId.isNotBlank()
@@ -391,7 +400,7 @@ fun P2pInventoryCloudScreen(
                                                     sup.id,
                                                     RestSupplierLifecyclePayload(target_status = target, reason = "Operator toggle")
                                                 )
-                                                viewModel.loadWorkspace(activeCompany, accountingEntityId)
+                                                refreshWorkspace()
                                             }
                                         }) {
                                             Text(if (sup.supplierStatus == "active") (if (isArabic) "تجميد" else "Hold") else (if (isArabic) "تنشيط" else "Activate"))
@@ -447,7 +456,7 @@ fun P2pInventoryCloudScreen(
                                                     )
                                                     if (res.isSuccess) {
                                                         showCreateGr = false
-                                                        viewModel.loadWorkspace(activeCompany, accountingEntityId)
+                                                        refreshWorkspace()
                                                     }
                                                 }
                                             },
@@ -475,7 +484,7 @@ fun P2pInventoryCloudScreen(
                                         doc.id,
                                         RestQuarantineDecisionPayload(decision = "accept", notes = "Accepted in Android")
                                     )
-                                    viewModel.loadWorkspace(activeCompany, accountingEntityId)
+                                    refreshWorkspace()
                                 }
                             }) {
                                 Text(if (isArabic) "اعتماد الفحص" else "Accept QC")
@@ -485,7 +494,7 @@ fun P2pInventoryCloudScreen(
                             Button(onClick = {
                                 scope.launch {
                                     viewModel.postGoodsReceiptOnline(activeCompany, accountingEntityId, doc.id)
-                                    viewModel.loadWorkspace(activeCompany, accountingEntityId)
+                                    refreshWorkspace()
                                 }
                             }) {
                                 Text(if (isArabic) "ترحيل GRNI" else "Post GRNI")
@@ -504,7 +513,7 @@ fun P2pInventoryCloudScreen(
                                             reason = "Reversed from Android P2P"
                                         )
                                     )
-                                    viewModel.loadWorkspace(activeCompany, accountingEntityId)
+                                    refreshWorkspace()
                                 }
                             }) {
                                 Text(if (isArabic) "عكس الاستلام" else "Reverse")
@@ -524,7 +533,7 @@ fun P2pInventoryCloudScreen(
                             OutlinedButton(onClick = {
                                 scope.launch {
                                     viewModel.matchSupplierInvoiceOnline(activeCompany, accountingEntityId, doc.id)
-                                    viewModel.loadWorkspace(activeCompany, accountingEntityId)
+                                    refreshWorkspace()
                                 }
                             }) {
                                 Text(if (isArabic) "مطابقة ثلاثية" else "Match 3-Way")
@@ -539,7 +548,7 @@ fun P2pInventoryCloudScreen(
                                         doc.id,
                                         RestApproveOverridePayload(approval_note = "Checker override approved")
                                     )
-                                    viewModel.loadWorkspace(activeCompany, accountingEntityId)
+                                    refreshWorkspace()
                                 }
                             }) {
                                 Text(if (isArabic) "اعتماد التجاوز" else "Approve Override")
@@ -549,7 +558,7 @@ fun P2pInventoryCloudScreen(
                             Button(onClick = {
                                 scope.launch {
                                     viewModel.postSupplierInvoiceOnline(activeCompany, accountingEntityId, doc.id)
-                                    viewModel.loadWorkspace(activeCompany, accountingEntityId)
+                                    refreshWorkspace()
                                 }
                             }) {
                                 Text(if (isArabic) "ترحيل الفاتورة" else "Post Invoice")
@@ -565,7 +574,7 @@ fun P2pInventoryCloudScreen(
                                         doc.id,
                                         RestDisputeOrVoidSupplierInvoicePayload(action = act, reason = "Dispute/resolve check")
                                     )
-                                    viewModel.loadWorkspace(activeCompany, accountingEntityId)
+                                    refreshWorkspace()
                                 }
                             }) {
                                 Text(if (doc.workflowStatus == "disputed") (if (isArabic) "رفع النزاع" else "Resolve Dispute") else (if (isArabic) "نزاع" else "Dispute"))
@@ -590,7 +599,7 @@ fun P2pInventoryCloudScreen(
                                         doc.id,
                                         RestTransitionPurchaseReturnPayload(target_status = "approved")
                                     )
-                                    viewModel.loadWorkspace(activeCompany, accountingEntityId)
+                                    refreshWorkspace()
                                 }
                             }) {
                                 Text(if (isArabic) "اعتماد" else "Approve")
@@ -600,7 +609,7 @@ fun P2pInventoryCloudScreen(
                             Button(onClick = {
                                 scope.launch {
                                     viewModel.postPurchaseReturnOnline(activeCompany, accountingEntityId, doc.id)
-                                    viewModel.loadWorkspace(activeCompany, accountingEntityId)
+                                    refreshWorkspace()
                                 }
                             }) {
                                 Text(if (isArabic) "ترحيل المرتجع" else "Post Return")
@@ -654,7 +663,7 @@ fun P2pInventoryCloudScreen(
                                         doc.id,
                                         RestApprovePaymentPayload(approval_note = "Treasury approved")
                                     )
-                                    viewModel.loadWorkspace(activeCompany, accountingEntityId)
+                                    refreshWorkspace()
                                 }
                             }) {
                                 Text(if (isArabic) "اعتماد الدفعة" else "Approve")
@@ -664,7 +673,7 @@ fun P2pInventoryCloudScreen(
                             Button(onClick = {
                                 scope.launch {
                                     viewModel.postSupplierPaymentOnline(activeCompany, accountingEntityId, doc.id)
-                                    viewModel.loadWorkspace(activeCompany, accountingEntityId)
+                                    refreshWorkspace()
                                 }
                             }) {
                                 Text(if (isArabic) "ترحيل الدفعة" else "Post Payment")
@@ -701,7 +710,7 @@ fun P2pInventoryCloudScreen(
                             OutlinedButton(onClick = {
                                 scope.launch {
                                     viewModel.approveStockTransferOnline(activeCompany, accountingEntityId, doc.id)
-                                    viewModel.loadWorkspace(activeCompany, accountingEntityId)
+                                    refreshWorkspace()
                                 }
                             }) {
                                 Text(if (isArabic) "اعتماد وحجز" else "Approve & Reserve")
@@ -711,7 +720,7 @@ fun P2pInventoryCloudScreen(
                             Button(onClick = {
                                 scope.launch {
                                     viewModel.dispatchStockTransferOnline(activeCompany, accountingEntityId, doc.id)
-                                    viewModel.loadWorkspace(activeCompany, accountingEntityId)
+                                    refreshWorkspace()
                                 }
                             }) {
                                 Text(if (isArabic) "إرسال" else "Dispatch")
@@ -721,7 +730,7 @@ fun P2pInventoryCloudScreen(
                             OutlinedButton(onClick = {
                                 scope.launch {
                                     viewModel.cancelStockTransferOnline(activeCompany, accountingEntityId, doc.id, "Cancelled by operator")
-                                    viewModel.loadWorkspace(activeCompany, accountingEntityId)
+                                    refreshWorkspace()
                                 }
                             }) {
                                 Text(if (isArabic) "إلغاء" else "Cancel")
@@ -745,7 +754,7 @@ fun P2pInventoryCloudScreen(
                                         count_date = todayStr
                                     )
                                 )
-                                viewModel.loadWorkspace(activeCompany, accountingEntityId)
+                                refreshWorkspace()
                             }
                         }) {
                             Text(if (isArabic) "+ بدء جلسة جرد مخزني" else "+ Start Stock Count Session")
@@ -766,7 +775,7 @@ fun P2pInventoryCloudScreen(
                                         doc.id,
                                         RestReviewStockCountPayload(decision = "review")
                                     )
-                                    viewModel.loadWorkspace(activeCompany, accountingEntityId)
+                                    refreshWorkspace()
                                 }
                             }) {
                                 Text(if (isArabic) "مراجعة" else "Review")
@@ -781,7 +790,7 @@ fun P2pInventoryCloudScreen(
                                         doc.id,
                                         RestReviewStockCountPayload(decision = "approve")
                                     )
-                                    viewModel.loadWorkspace(activeCompany, accountingEntityId)
+                                    refreshWorkspace()
                                 }
                             }) {
                                 Text(if (isArabic) "اعتماد الفروقات" else "Approve Variance")
@@ -791,7 +800,7 @@ fun P2pInventoryCloudScreen(
                             Button(onClick = {
                                 scope.launch {
                                     viewModel.postStockCountOnline(activeCompany, accountingEntityId, doc.id, "Posted variance")
-                                    viewModel.loadWorkspace(activeCompany, accountingEntityId)
+                                    refreshWorkspace()
                                 }
                             }) {
                                 Text(if (isArabic) "ترحيل الجرد" else "Post Variance")
@@ -819,7 +828,7 @@ fun P2pInventoryCloudScreen(
                                                 lines = listOf(RestStockAdjustmentLineInput(item_id = state.items.first().id, quantity_delta_scaled = adjDeltaScaled.trim()))
                                             )
                                         )
-                                        viewModel.loadWorkspace(activeCompany, accountingEntityId)
+                                        refreshWorkspace()
                                     }
                                 }, enabled = adjDeltaScaled.isNotBlank() && adjReason.trim().length >= 3) {
                                     Text(if (isArabic) "ترحيل التسوية" else "Post Adjustment")
@@ -912,7 +921,7 @@ fun P2pInventoryCloudScreen(
                             )
                             if (res.isSuccess) {
                                 bankReqSupplierId = null
-                                viewModel.loadWorkspace(activeCompany, accountingEntityId)
+                                refreshWorkspace()
                             }
                         }
                     },

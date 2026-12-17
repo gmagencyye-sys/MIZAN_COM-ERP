@@ -130,8 +130,13 @@ class Batch3CloudViewModel(
     suspend fun loadWorkspace(
         company: CompanyEntity,
         accountingEntityId: String,
-        uid: String? = null
+        uid: String
     ): Result<RestEntityContext> {
+        if (uid.isBlank()) {
+            val ex = MizanBackendClientException("UNAUTHENTICATED_UID", 401, "Firebase UID is required. Fail-closed.")
+            _uiState.update { it.copy(isLoading = false, errorCode = ex.code, errorMessage = ex.message) }
+            return Result.failure(ex)
+        }
         val mode = MizanBackendRestClient.resolveExecutionModeForCompany(company, isExplicitOnlineAction = true)
         if (mode != AndroidExecutionMode.CLOUD_LINKED_ONLINE_CENTRAL) {
             val ex = MizanBackendClientException(
@@ -225,7 +230,11 @@ class Batch3CloudViewModel(
         }
     }
 
-    fun launchRefresh(company: CompanyEntity, accountingEntityId: String, uid: String? = null) {
+    fun launchRefresh(company: CompanyEntity, accountingEntityId: String, uid: String) {
+        if (uid.isBlank()) {
+            _uiState.update { it.copy(isLoading = false, errorCode = "UNAUTHENTICATED_UID", errorMessage = "Firebase UID is required. Fail-closed.") }
+            return
+        }
         inFlightJob?.cancel()
         inFlightJob = viewModelScope.launch {
             loadWorkspace(company, accountingEntityId, uid)
