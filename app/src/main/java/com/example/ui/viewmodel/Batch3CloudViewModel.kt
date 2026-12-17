@@ -47,6 +47,8 @@ import com.example.data.cloud.RestTransitionFixedAssetStatusPayload
 import com.example.data.cloud.RestTransitionFxRevaluationBatchPayload
 import com.example.data.cloud.RestUnmatchBankStatementPayload
 import com.example.data.local.entity.CompanyEntity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -111,13 +113,24 @@ class Batch3CloudViewModel(
     private val _uiState = MutableStateFlow(Batch3CloudUiState())
     val uiState: StateFlow<Batch3CloudUiState> = _uiState.asStateFlow()
 
+    private var inFlightJob: Job? = null
+    private var currentGeneration: Long = 0L
+    private var currentUid: String? = null
+    private var currentAccountingEntityId: String? = null
+
     fun clearOnEntitySwitchOrSignOut() {
+        inFlightJob?.cancel()
+        inFlightJob = null
+        currentGeneration++
+        currentUid = null
+        currentAccountingEntityId = null
         _uiState.value = Batch3CloudUiState()
     }
 
     suspend fun loadWorkspace(
         company: CompanyEntity,
-        accountingEntityId: String
+        accountingEntityId: String,
+        uid: String? = null
     ): Result<RestEntityContext> {
         val mode = MizanBackendRestClient.resolveExecutionModeForCompany(company, isExplicitOnlineAction = true)
         if (mode != AndroidExecutionMode.CLOUD_LINKED_ONLINE_CENTRAL) {
@@ -130,9 +143,17 @@ class Batch3CloudViewModel(
             return Result.failure(ex)
         }
 
-        if (_uiState.value.activeEntityId != null && _uiState.value.activeEntityId != accountingEntityId) {
+        if ((_uiState.value.activeEntityId != null && _uiState.value.activeEntityId != accountingEntityId) ||
+            (currentUid != null && currentUid != uid)
+        ) {
             clearOnEntitySwitchOrSignOut()
         }
+
+        inFlightJob?.cancel()
+        val generation = ++currentGeneration
+        currentUid = uid
+        currentAccountingEntityId = accountingEntityId
+
         _uiState.update {
             it.copy(
                 isLoading = true,
@@ -160,6 +181,10 @@ class Batch3CloudViewModel(
             val fpRaw = runCatching { restClient.listFiscalPeriodsDetail(accountingEntityId) }.getOrDefault(JsonArray(emptyList()))
             val recon = runCatching { restClient.getSubledgerReconciliation(accountingEntityId, strict = false) }.getOrNull()
 
+            if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != accountingEntityId) {
+                throw CancellationException("Stale Batch 3 response ignored after session or entity switch.")
+            }
+
             _uiState.update {
                 it.copy(
                     isLoading = false,
@@ -185,6 +210,10 @@ class Batch3CloudViewModel(
             }
             ctx
         }.onFailure { err ->
+            if (err is CancellationException) return@onFailure
+            if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != accountingEntityId) {
+                return@onFailure
+            }
             val apiErr = err as? MizanBackendClientException
             _uiState.update {
                 it.copy(
@@ -196,9 +225,10 @@ class Batch3CloudViewModel(
         }
     }
 
-    fun launchRefresh(company: CompanyEntity, accountingEntityId: String) {
-        viewModelScope.launch {
-            loadWorkspace(company, accountingEntityId)
+    fun launchRefresh(company: CompanyEntity, accountingEntityId: String, uid: String? = null) {
+        inFlightJob?.cancel()
+        inFlightJob = viewModelScope.launch {
+            loadWorkspace(company, accountingEntityId, uid)
         }
     }
 

@@ -43,6 +43,8 @@ import com.example.data.cloud.RestSupplierStatementSummary
 import com.example.data.cloud.RestTransitionPurchaseReturnPayload
 import com.example.data.cloud.RestUpdateSupplierPayload
 import com.example.data.local.entity.CompanyEntity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -114,7 +116,17 @@ class P2pInventoryCloudViewModel(
     private val _uiState = MutableStateFlow(P2pInventoryCloudUiState())
     val uiState: StateFlow<P2pInventoryCloudUiState> = _uiState.asStateFlow()
 
+    private var inFlightJob: Job? = null
+    private var currentGeneration: Long = 0L
+    private var currentUid: String? = null
+    private var currentAccountingEntityId: String? = null
+
     fun clearOnEntitySwitchOrSignOut() {
+        inFlightJob?.cancel()
+        inFlightJob = null
+        currentGeneration++
+        currentUid = null
+        currentAccountingEntityId = null
         _uiState.value = P2pInventoryCloudUiState()
     }
 
@@ -124,7 +136,8 @@ class P2pInventoryCloudViewModel(
 
     suspend fun loadWorkspace(
         company: CompanyEntity,
-        accountingEntityId: String
+        accountingEntityId: String,
+        uid: String? = null
     ): Result<RestEntityContext> {
         val mode = MizanBackendRestClient.resolveExecutionModeForCompany(company, isExplicitOnlineAction = true)
         if (mode != AndroidExecutionMode.CLOUD_LINKED_ONLINE_CENTRAL) {
@@ -137,9 +150,17 @@ class P2pInventoryCloudViewModel(
             return Result.failure(ex)
         }
 
-        if (_uiState.value.activeEntityId != null && _uiState.value.activeEntityId != accountingEntityId) {
+        if ((_uiState.value.activeEntityId != null && _uiState.value.activeEntityId != accountingEntityId) ||
+            (currentUid != null && currentUid != uid)
+        ) {
             clearOnEntitySwitchOrSignOut()
         }
+
+        inFlightJob?.cancel()
+        val generation = ++currentGeneration
+        currentUid = uid
+        currentAccountingEntityId = accountingEntityId
+
         _uiState.update {
             it.copy(
                 isLoading = true,
@@ -166,6 +187,10 @@ class P2pInventoryCloudViewModel(
             val valRaw = restClient.getInventoryValuation(accountingEntityId)
             val recon = restClient.getSubledgerReconciliation(accountingEntityId, strict = false)
 
+            if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != accountingEntityId) {
+                throw CancellationException("Stale P2P response ignored after session or entity switch.")
+            }
+
             _uiState.update {
                 it.copy(
                     isLoading = false,
@@ -190,6 +215,10 @@ class P2pInventoryCloudViewModel(
             }
             ctx
         }.onFailure { err ->
+            if (err is CancellationException) return@onFailure
+            if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != accountingEntityId) {
+                return@onFailure
+            }
             val apiErr = err as? MizanBackendClientException
             _uiState.update {
                 it.copy(
@@ -201,9 +230,10 @@ class P2pInventoryCloudViewModel(
         }
     }
 
-    fun launchRefresh(company: CompanyEntity, accountingEntityId: String) {
-        viewModelScope.launch {
-            loadWorkspace(company, accountingEntityId)
+    fun launchRefresh(company: CompanyEntity, accountingEntityId: String, uid: String? = null) {
+        inFlightJob?.cancel()
+        inFlightJob = viewModelScope.launch {
+            loadWorkspace(company, accountingEntityId, uid)
         }
     }
 

@@ -27,13 +27,7 @@ export class UntrustedOriginError extends Error {
  */
 export function isLoopbackHost(hostname: string): boolean {
   const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  return (
-    h === "localhost" ||
-    h === "127.0.0.1" ||
-    h.startsWith("127.") ||
-    h === "::1" ||
-    h === "0.0.0.0"
-  );
+  return h === "localhost" || h === "::1" || h === "127.0.0.1" || h === "0.0.0.0" || h.startsWith("127.");
 }
 
 /**
@@ -160,9 +154,16 @@ export function validateApiOrigin(
   const uiIsLoopback = hasWindowContext ? isLoopbackOrigin(rawWindowOrigin) : true;
   const targetIsLoopback = isLoopbackHost(targetHost);
 
-  // Scenario 1: Target is loopback (e.g. localhost, 127.0.0.1)
+  // Scenario 1: Target is loopback (e.g. localhost, 127.0.0.1, [::1])
   if (targetIsLoopback) {
-    if (hasWindowContext && !uiIsLoopback) {
+    if (!hasWindowContext) {
+      return {
+        ok: false,
+        reason:
+          "LOOPBACK_CONTEXT_REQUIRED: Cannot verify UI origin context for local loopback API exception. Fail-closed: origin rejected.",
+      };
+    }
+    if (!uiIsLoopback) {
       // Web UI is on a public domain, but trying to talk to a local loopback API
       return {
         ok: false,
@@ -170,7 +171,7 @@ export function validateApiOrigin(
           "LOOPBACK_FORBIDDEN_FROM_PUBLIC_ORIGIN: Loopback API addresses (127.0.0.1/localhost) are forbidden when Web UI is hosted on a public domain.",
       };
     }
-    // Both UI and API are loopback, or running in local dev/preview/test environment
+    // Both UI and API are proven loopback
     return { ok: true, targetOrigin };
   }
 
