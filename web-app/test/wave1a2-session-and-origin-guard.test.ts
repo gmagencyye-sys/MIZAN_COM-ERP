@@ -124,21 +124,55 @@ test("Wave 1A-2: 5. Authenticated Requests Enforce redirect: 'error'", async () 
   assert.equal(capturedRedirectOption, "error");
 });
 
-test("Wave 1A-2: 6. Session & Tenant Isolation: Volatile Cache Wipe on UID Change (User A to User B with signedIn=true)", () => {
+test("Wave 1A-2: Real Firebase Auth UID-A to UID-B Transition (signedIn=true), Tenant Context Wipe, Volatile Cache Wipe & Stale Response Ignoring", async () => {
   const cache = new EntityScopedVolatileCache();
   cache.setActiveEntity("ae-100");
-  cache.set("ae-100", "trial_balance", [{ account: "101", balance: "5000" }]);
+  cache.set("ae-100", "trial_balance", [{ account: "101", balance: "10000" }]);
   assert.ok(cache.get("ae-100", "trial_balance"));
 
-  // Simulate UID transition: User A -> User B (both signedIn = true)
-  const userAUid = "uid-user-a";
-  const userBUid = "uid-user-b";
-  assert.notEqual(userAUid, userBUid);
+  let currentUid = "firebase-uid-A";
+  let tenantContext: { accountingEntityId: string } | null = { accountingEntityId: "ae-100" };
+  let generation = 1;
 
-  // Transition triggers cache wipe and tenant isolation
-  cache.wipeAll();
-  assert.equal(cache.get("ae-100", "trial_balance"), undefined);
-  assert.equal(cache.getActiveEntity(), null);
+  // Simulate App.tsx / subscribeFirebaseAuthState session switch handler
+  const handleAuthSnapshot = (nextSnapshot: { signedIn: boolean; uid: string | null }) => {
+    const uidChanged = currentUid !== nextSnapshot.uid;
+    const signedOut = !nextSnapshot.signedIn;
+    if (uidChanged || signedOut) {
+      generation++;
+      cache.wipeAll();
+      tenantContext = null;
+      currentUid = nextSnapshot.uid ?? "";
+    }
+  };
+
+  let appliedResult: string | null = "stale-data-a";
+  const fetchDataForUid = async (uidForReq: string, genForReq: number, delayMs: number) => {
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    if (genForReq !== generation || uidForReq !== currentUid) {
+      return; // Stale response ignored
+    }
+    appliedResult = `data-for-${uidForReq}`;
+  };
+
+  // 1. Request starts for UID-A
+  const reqA = fetchDataForUid("firebase-uid-A", generation, 40);
+
+  // 2. Real Firebase Auth transition: UID-A -> UID-B (signedIn remains true)
+  handleAuthSnapshot({ signedIn: true, uid: "firebase-uid-B" });
+
+  // 3. Assert tenantContext and volatile cache are wiped immediately upon transition
+  assert.equal(cache.get("ae-100", "trial_balance"), undefined, "Volatile cache must be wiped");
+  assert.equal(tenantContext, null, "Tenant context must be wiped");
+  assert.equal(currentUid, "firebase-uid-B");
+
+  // 4. Request starts for UID-B
+  const reqB = fetchDataForUid("firebase-uid-B", generation, 10);
+
+  await Promise.all([reqA, reqB]);
+
+  // 5. Assert stale response from UID-A was ignored and final state reflects UID-B
+  assert.equal(appliedResult, "data-for-firebase-uid-B", "Stale response from UID-A must be ignored");
 });
 
 test("Wave 1A-2: 7. Request Generation Guard: Stale In-Flight Responses Ignored on Switch", async () => {

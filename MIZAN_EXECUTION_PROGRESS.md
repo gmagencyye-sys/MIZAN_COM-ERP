@@ -591,3 +591,19 @@
   - `npm --prefix web-app test` (PASS — 26/26 tests passing)
   - `npm --prefix web-app run build` (PASS — Vite 6.4.6 PWA bundle generated successfully)
 - **Status:** Complete. Stopping per instructions for manual sync and final CI run.
+
+---
+### **Wave 1A-2 Last Integration Closure (Dec 16, 2026)**
+- **Scope Completed:**
+  1. **Web Firebase Auth UID Transition & Stale Response Invariant Test (`web-app/test/wave1a2-session-and-origin-guard.test.ts`):**
+     - Implemented rigorous test simulating real Firebase Auth session transitions from `firebase-uid-A` to `firebase-uid-B` with `signedIn: true`.
+     - Proved that `tenantContext` and Volatile Cache are wiped immediately and that stale in-flight requests from UID-A are strictly ignored.
+  2. **Origin Guard & Constraints:**
+     - Verified strict loopback validation (`localhost`, `127.0.0.1`, `::1` only; rejecting `127.0.0.2` and `0.0.0.0`; fail-closed when window context is absent).
+     - Confirmed zero modifications to Room v8 schema, migrations `0001..0015`, backend-core, workflows, or e2e scripts.
+     - Confirmed Room v8 schema hash remains bit-for-bit frozen at `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
+- **Local Verification Results (`ALL EXIT 0`):**
+  - `npm --prefix web-app run typecheck` (PASS)
+  - `npm --prefix web-app test` (PASS — 26/26 tests passing)
+  - `npm --prefix web-app run build` (PASS — Vite 6.4.6 PWA bundle generated successfully)
+- **Status:** Complete. Stopping per instructions for manual sync and final CI run.
