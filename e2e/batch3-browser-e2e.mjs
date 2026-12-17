@@ -258,7 +258,7 @@ async function main() {
     const runner = pgRepo.createNodePgRunner(pool);
 
     const appliedMigrations = await pgMigrator.runForwardOnlyMigrations(adminExec, MIGRATIONS_DIR);
-    assert.equal(appliedMigrations.length, 16, "Expected all 16 forward-only migrations (0001..0016)");
+    assert.equal(appliedMigrations.length, 17, "Expected all 17 forward-only migrations (0001..0017)");
 
     // Provision TWO distinct Firebase Auth Emulator users:
     //   Maker   = accountant (creates/submits Batch 3 docs, cannot approve/reopen/lock or create bank/cash accounts)

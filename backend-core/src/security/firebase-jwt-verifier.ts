@@ -65,6 +65,7 @@ interface FirebaseJwtPayload {
   readonly iss?: unknown;
   readonly sub?: unknown;
   readonly email?: unknown;
+  readonly email_verified?: unknown;
   readonly iat?: unknown;
   readonly exp?: unknown;
   readonly auth_time?: unknown;
@@ -479,6 +480,7 @@ export class FirebaseIdTokenVerifier implements TokenVerifier {
     return {
       firebaseUid: payload.sub,
       email: typeof payload.email === "string" ? payload.email : "",
+      emailVerified: payload.email_verified === true,
       signInProvider,
       revoked,
     };

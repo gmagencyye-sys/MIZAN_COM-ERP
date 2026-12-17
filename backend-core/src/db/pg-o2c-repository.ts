@@ -768,7 +768,7 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
             `SELECT id, code, name, rate_bps, country_code, is_zatca_applicable, is_active FROM public.tax_rates WHERE accounting_entity_id = $1 ORDER BY code ASC`,
             [aeId]
           );
-          const accRes = await tx.query<{ id: string; code: string; name: string; account_class: "asset" | "liability" | "equity" | "revenue" | "expense"; currency_code: string; is_postable: boolean }>(
+          const accRes = await tx.query<{ id: string; code: string; name: string; account_class: "asset" | "liability" | "equity" | "revenue" | "expense" | "fx_position"; currency_code: string; is_postable: boolean }>(
             `SELECT id, code, name, account_class, currency_code, is_postable FROM public.ledger_accounts WHERE accounting_entity_id = $1 ORDER BY code ASC`,
             [aeId]
           );

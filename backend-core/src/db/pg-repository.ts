@@ -41,6 +41,7 @@ import {
   type StoredMediaAsset,
 } from "./persistence-port.js";
 import { createPgO2cPersistencePort } from "./pg-o2c-repository.js";
+import { createPgOnboardingPersistencePort } from "./pg-onboarding-repository.js";
 import { createPgP2pPersistencePort } from "./pg-p2p-procurement-repo.js";
 import { createPgBatch3PersistencePort } from "./pg-batch3-repository.js";
 
@@ -2024,5 +2025,6 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
     o2c: createPgO2cPersistencePort(runner),
     p2p: createPgP2pPersistencePort(runner),
     batch3: createPgBatch3PersistencePort(runner),
+    onboarding: createPgOnboardingPersistencePort(runner),
   };
 }

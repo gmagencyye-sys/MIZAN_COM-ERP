@@ -870,3 +870,40 @@
 - **Room v8 Schema Checksum:** `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**FROZEN / UNCHANGED**).
 - **Status:** Complete & ready for manual sync to GitHub `main` (Run 47).
 
+---
+### **Wave 2A Final Backend Closure Report — Self-Registration, 3-Mode Onboarding & Team Invitations (Dec 17, 2026)**
+
+#### **1. Baseline & Scope Boundaries**
+- **Baseline:** `gmagencyye-sys/MIZAN_COM-ERP` (`main`) @ `b125ef077cc439b32a6eb77e7253a839949f2918` (Run 47 `50091625706` — `8/8 PASS`).
+- **Scope:** Strictly `backend-core/` (+ append-only progress section in `MIZAN_EXECUTION_PROGRESS.md`, plus the Owner-approved 1-line migration-count update `16 -> 17` / `0001..0016 -> 0001..0017` in `e2e/o2c-browser-e2e.mjs`, `e2e/p2p-browser-e2e.mjs`, and `e2e/batch3-browser-e2e.mjs`).
+- **Strictly Untouched:** `0001..0016` migrations, `app/`, `web-app/`, `firestore.rules`, `firestore.test.js`, `.github/workflows/*`, 187-key RBAC count (`CANONICAL_PERMISSIONS_187.length === 187`), and Room schema `app/schemas/com.example.data.local.MizanDatabase/8.json` (`c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`).
+
+#### **2. Implemented Architecture (`Wave 2A` — Backend Only)**
+1. **Forward-Only Migration `0017_wave2a_onboarding_and_invitations.sql` & Drizzle Schema (`schema.ts`):**
+   - Added `fn_current_verified_email()`, `entity_profile_mode` (`PERSONAL | SMALL_BUSINESS | ENTERPRISE`), and `feature_flags JSONB` on `public.accounting_entities`.
+   - Upgraded legacy `0008` `public.workspace_invitations` idempotently (dropping old status check before uppercasing status values, adding `workspace_id` + composite FK `(workspace_id, accounting_entity_id) ON DELETE CASCADE`, normalized `invited_email`, `token_hash UNIQUE CHECK (^[a-f0-9]{64}$)`, partial unique index `uq_workspace_invitations_pending_email`, and `accepted_by_principal_id` / `accepted_at` / `revoked_at`).
+   - Added `public.onboarding_idempotency_records` with `ENABLE + FORCE ROW LEVEL SECURITY`, `REVOKE ALL` from `PUBLIC`, and `REVOKE TRUNCATE`.
+   - Hardened `SECURITY DEFINER SET search_path = pg_catalog, pg_temp` functions: `fn_wave2a_upsert_principal`, `fn_wave2a_list_user_workspaces_and_invites`, `fn_wave2a_accept_invitation`, and `fn_wave2a_sync_workspace_membership`.
+2. **Domain Catalogs & Contracts:**
+   - Verified `FirebaseTokenClaims.emailVerified` & `authenticateVerifiedFirebaseUser(...)` in `firebase-jwt-verifier.ts` / `trusted-context.ts`.
+   - Added global-neutral ISO-4217 currency catalog (`iso-currencies.ts` supporting `0`, `2`, `3` decimal scales) and cumulative 3-mode CoA + `posting_maps` presets (`PERSONAL` 12 accounts, `SMALL_BUSINESS` 25 accounts, `ENTERPRISE` 34 accounts in `coa-templates.ts`).
+   - Updated `EntityContextOutputSchema` (`o2c-schemas.ts`) and `pg-o2c-repository.ts` to include `"fx_position"` in `ledger_accounts[].account_class` matching SQL `0002`, enabling `/entities/:ae_id/context` on `ENTERPRISE`-mode entities.
+   - Added strict Zod onboarding/invitation contracts (`onboarding-schemas.ts`) and registered all 9 routes (`GET /api/v1/me/workspaces`, `POST /api/v1/onboarding/bootstrap`, `POST /api/v1/invitations/accept`, `PATCH /api/v1/entities/:ae_id/profile-mode`, `GET/POST /api/v1/entities/:ae_id/invitations`, `POST /api/v1/entities/:ae_id/invitations/:invitation_id/revoke`, `GET /api/v1/entities/:ae_id/members`, `PATCH /api/v1/entities/:ae_id/members/:membership_id`) in `onboarding-routes.ts`, `app.ts`, and `openapi-generator.ts` (`mizan-v2.openapi.json`).
+3. **Security & Transactional Guards (`pg-onboarding-repository.ts` & `onboarding-port.ts`):**
+   - `token_hash` SHA-256 storage only (raw token shown once on `201 Created`, redacted on idempotency replay and absent from `GET /invitations`, `/me/workspaces`, `idempotency_records`, and `audit_logs`).
+   - Strict `email_verified === true` and matching email verification gate on invitation visibility & acceptance.
+   - Privilege-escalation prevention (`assertCanAssignOrManageRole` against 187-key catalog), `409 LAST_ACTIVE_OWNER_PROTECTED`, `409 DUPLICATE_PENDING_INVITATION`, `409 INVITATION_EXPIRED` (with persistent `'EXPIRED'` status commit), redacted PostgreSQL error mapping, and `118` `FORCE RLS` tables verified.
+
+#### **3. Local Verification Results (Executed in Container)**
+- `npm --prefix backend-core run sql:audit`: **PASS (Exit 0 — 17 migrations, 0 floats, all RLS & accounting invariants verified)**
+- `npm --prefix backend-core run openapi:generate`: **PASS (Exit 0 — OpenAPI 3.1.0 updated & validated)**
+- `npm --prefix backend-core run typecheck`: **PASS (Exit 0)**
+- `npm --prefix backend-core run build`: **PASS (Exit 0)**
+- `npm --prefix backend-core run test`: **PASS (Exit 0 — 82/82 tests passing across 18 suites, including OpenAPI-route parity)**
+- `npm --prefix backend-core run test:pg`: **PASS (Exit 0 — 35 pass, 0 fail, 1 TCP-only `DATABASE_URL` concurrency lock test skipped in embedded `PGlite` PG 17 WASM across 10 suites, including `wave2a-onboarding-and-invitations.test.ts` clean 0001..0017 & legacy 0001..0016 -> 0017 upgrade)**
+- `node --check e2e/o2c-browser-e2e.mjs e2e/p2p-browser-e2e.mjs e2e/batch3-browser-e2e.mjs`: **PASS (Exit 0)**
+- `PERMISSIONS_COUNT`: **`187`** (verified via built `permissions.js`)
+- **External TCP PostgreSQL 16/17 Server (`DATABASE_URL`) & Full Playwright E2E:** **PENDING RUN 48** (not running in local container)
+- **Room v8 Schema Checksum:** `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**FROZEN / UNCHANGED**)
+
+- **Status:** Complete & ready for manual sync to GitHub `main` (`Run 48`).

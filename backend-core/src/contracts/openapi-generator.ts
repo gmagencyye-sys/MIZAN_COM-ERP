@@ -1689,6 +1689,106 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           responses: { "200": { description: "Formula-safe CSV payload" }, ...standardErrorResponses },
         },
       },
+      // --- Wave 2A: Self-Registration, 3-Mode Onboarding & Team Invitations ---
+      "/me/workspaces": {
+        get: {
+          operationId: "getMeWorkspaces",
+          summary: "Discover caller's active workspaces, accounting entities, and verified-email pending invitations",
+          responses: {
+            "200": { description: "Workspaces, entities, and pending invitations summary" },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      "/onboarding/bootstrap": {
+        post: {
+          operationId: "bootstrapOnboardingWorkspace",
+          summary: "Atomically bootstrap a new workspace/accounting entity in PERSONAL, SMALL_BUSINESS, or ENTERPRISE mode",
+          parameters: [idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: {
+            required: true,
+            content: { "application/json": { schema: { type: "object" } } },
+          },
+          responses: {
+            "201": { description: "Workspace & accounting entity bootstrapped" },
+            "200": { description: "Idempotent replay returned" },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      "/entities/{ae_id}/profile-mode": {
+        patch: {
+          operationId: "updateEntityProfileMode",
+          summary: "Switch accounting entity profile mode (PERSONAL / SMALL_BUSINESS / ENTERPRISE) with additive CoA & posting_maps seeding",
+          parameters: [aeIdParam],
+          requestBody: {
+            required: true,
+            content: { "application/json": { schema: { type: "object" } } },
+          },
+          responses: { "200": { description: "Entity profile mode updated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/invitations": {
+        get: {
+          operationId: "listEntityInvitations",
+          summary: "List invitations for the accounting entity (token hashes strictly excluded)",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Entity invitations list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createEntityInvitation",
+          summary: "Create a team invitation (SHA-256 token hash persisted; plaintext invite_token returned once only on 201)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: {
+            required: true,
+            content: { "application/json": { schema: { type: "object" } } },
+          },
+          responses: {
+            "201": { description: "Invitation created with one-time invite_token" },
+            "200": { description: "Idempotent replay with token redacted" },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      "/entities/{ae_id}/invitations/{invitation_id}/revoke": {
+        post: {
+          operationId: "revokeEntityInvitation",
+          summary: "Revoke an active PENDING invitation for the accounting entity",
+          parameters: [aeIdParam, uuidPathParam("invitation_id")],
+          responses: { "200": { description: "Invitation revoked" }, ...standardErrorResponses },
+        },
+      },
+      "/invitations/accept": {
+        post: {
+          operationId: "acceptInvitation",
+          summary: "Accept a team invitation using one-time invite_token and verified matching Firebase email",
+          requestBody: {
+            required: true,
+            content: { "application/json": { schema: { type: "object" } } },
+          },
+          responses: { "200": { description: "Invitation accepted and membership activated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/members": {
+        get: {
+          operationId: "listEntityMembers",
+          summary: "List active and historical accounting entity members and their roles",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Accounting entity members list" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/members/{membership_id}": {
+        patch: {
+          operationId: "updateEntityMember",
+          summary: "Update member role or status (enforces Last-Active-Owner 409 guard and anti-privilege-escalation)",
+          parameters: [aeIdParam, uuidPathParam("membership_id")],
+          requestBody: {
+            required: true,
+            content: { "application/json": { schema: { type: "object" } } },
+          },
+          responses: { "200": { description: "Entity member updated and workspace membership synchronized" }, ...standardErrorResponses },
+        },
+      },
     },
     components: {
       securitySchemes: {

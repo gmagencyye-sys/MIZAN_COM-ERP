@@ -45,6 +45,7 @@ import type { AllowedImageMimeType } from "../security/media-validator.js";
 import { projectSensitiveFields } from "../security/permissions.js";
 import type { AuthenticatedPrincipalContext, TrustedRequestContext } from "../security/trusted-context.js";
 import type { MizanO2cPersistencePort } from "./o2c-port.js";
+import type { MizanOnboardingPersistencePort } from "./onboarding-port.js";
 import type { MizanP2pPersistencePort } from "./p2p-port.js";
 import type { MizanBatch3PersistencePort } from "./batch3-port.js";
 
@@ -252,6 +253,7 @@ export interface MizanPersistencePort {
   readonly o2c?: MizanO2cPersistencePort;
   readonly p2p?: MizanP2pPersistencePort;
   readonly batch3?: MizanBatch3PersistencePort;
+  readonly onboarding?: MizanOnboardingPersistencePort;
 }
 
 export function formatDocumentNumber(seriesCode: string, siteCode: string | null, seq: number | bigint): string {

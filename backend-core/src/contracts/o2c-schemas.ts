@@ -74,7 +74,7 @@ export const EntityContextOutputSchema = z.strictObject({
       id: z.string().uuid(),
       code: z.string(),
       name: z.string(),
-      account_class: z.enum(["asset", "liability", "equity", "revenue", "expense"]),
+      account_class: z.enum(["asset", "liability", "equity", "revenue", "expense", "fx_position"]),
       currency_code: CurrencyCodeSchema,
       is_postable: z.boolean(),
     })

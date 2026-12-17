@@ -14,6 +14,7 @@ import type { RoleCode } from "./permissions.js";
 export interface VerifiedTokenClaims {
   readonly firebaseUid: string;
   readonly email: string;
+  readonly emailVerified?: boolean;
   readonly signInProvider: string;
   readonly revoked?: boolean;
 }
@@ -63,6 +64,13 @@ export interface AuthenticatedPrincipalContext {
   readonly firebaseUid: string;
 }
 
+export interface VerifiedFirebaseUser {
+  readonly firebaseUid: string;
+  readonly email: string;
+  readonly emailVerified: boolean;
+  readonly signInProvider: string;
+}
+
 async function verifyNonAnonymousBearerToken(
   authorizationHeader: string | undefined,
   tokenVerifier: TokenVerifier
@@ -105,6 +113,19 @@ async function verifyNonAnonymousBearerToken(
   }
 
   return claims;
+}
+
+export async function authenticateVerifiedFirebaseUser(params: {
+  readonly authorizationHeader: string | undefined;
+  readonly tokenVerifier: TokenVerifier;
+}): Promise<VerifiedFirebaseUser> {
+  const claims = await verifyNonAnonymousBearerToken(params.authorizationHeader, params.tokenVerifier);
+  return {
+    firebaseUid: claims.firebaseUid,
+    email: claims.email,
+    emailVerified: claims.emailVerified === true,
+    signInProvider: claims.signInProvider,
+  };
 }
 
 export async function authenticateActivePrincipal(params: {

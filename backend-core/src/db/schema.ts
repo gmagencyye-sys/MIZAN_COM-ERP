@@ -3,6 +3,7 @@ import {
   boolean,
   date,
   integer,
+  jsonb,
   numeric,
   pgTable,
   primaryKey,
@@ -67,6 +68,8 @@ export const accountingEntities = pgTable(
     setupState: text("setup_state").notNull().default("pending"),
     baseCurrencyCode: text("base_currency_code"),
     entityTimezone: text("entity_timezone").notNull().default("UTC"),
+    entityProfileMode: text("entity_profile_mode").notNull().default("ENTERPRISE"),
+    featureFlags: jsonb("feature_flags").notNull().default({}),
     firstPostedAtUtc: timestamp("first_posted_at_utc", { withTimezone: true }),
     version: bigint("version", { mode: "bigint" }).notNull().default(1n),
     createdByUserId: uuid("created_by_user_id")
@@ -732,4 +735,43 @@ export const fiscalPeriodCloseRuns = pgTable(
   (t) => [unique("uq_fpc_doc_num").on(t.accountingEntityId, t.documentNumber)]
 );
 
+export const workspaceInvitations = pgTable(
+  "workspace_invitations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    invitedEmail: text("invited_email").notNull(),
+    roleCode: text("role_code").notNull(),
+    status: text("status").notNull().default("PENDING"),
+    tokenHash: text("token_hash").notNull(),
+    invitedByPrincipalId: uuid("invited_by_principal_id")
+      .notNull()
+      .references(() => principals.id),
+    acceptedByPrincipalId: uuid("accepted_by_principal_id").references(() => principals.id),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_workspace_invitations_token_hash").on(t.tokenHash)]
+);
 
+export const onboardingIdempotencyRecords = pgTable(
+  "onboarding_idempotency_records",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    firebaseUid: text("firebase_uid").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    requestHash: text("request_hash").notNull(),
+    requestHashVersion: smallint("request_hash_version").notNull().default(1),
+    responseStatus: smallint("response_status").notNull(),
+    responseBody: jsonb("response_body").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_onboarding_idem_uid_key").on(t.firebaseUid, t.idempotencyKey)]
+);

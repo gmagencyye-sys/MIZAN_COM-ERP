@@ -13,6 +13,7 @@ import {
 } from "../contracts/canonical-hash.js";
 import { createCommandEnvelopeSchema } from "../contracts/command-envelope.js";
 import { registerO2cRoutes } from "./o2c-routes.js";
+import { registerOnboardingRoutes } from "./onboarding-routes.js";
 import { registerP2pRoutes } from "./p2p-routes.js";
 import { registerBatch3Routes } from "./batch3-routes.js";
 import {
@@ -334,6 +335,7 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
         ["sales_return.", "sales_return.read"],
         ["cash_receipt.", "cash_receipt.read"],
         ["debit_note.", "purchase_return.read"],
+        ["invitation.", "entity.members.read"],
       ];
       for (const eff of effects) {
         if (eff && typeof eff === "object" && !Array.isArray(eff)) {
@@ -1143,6 +1145,17 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
 
   // --- Batch 3 Final V1.0 Treasury, Assets, Expenses, FX, Period Close & Reports ---
   registerBatch3Routes({
+    app,
+    tokenVerifier: deps.tokenVerifier,
+    membershipStore: deps.membershipStore,
+    persistence,
+    clock,
+    buildMeta,
+    requireIdempotencyKeyHeader,
+  });
+
+  // --- Wave 2A: Self-Registration, 3-Mode Onboarding, Invitations & Member Management ---
+  registerOnboardingRoutes({
     app,
     tokenVerifier: deps.tokenVerifier,
     membershipStore: deps.membershipStore,
