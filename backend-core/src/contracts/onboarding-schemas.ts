@@ -14,12 +14,36 @@ export const MemberStatusSchema = z.enum(["active", "suspended", "revoked"]);
 
 export const OnboardingBootstrapPayloadSchema = z.strictObject({
   workspace_id: z.string().uuid().optional(),
-  workspace_name: z.string().trim().min(2).max(120).optional(),
-  entity_name: z.string().trim().min(2).max(120),
+  workspace_name: z
+    .string()
+    .trim()
+    .min(2)
+    .max(120)
+    .optional()
+    .describe("Workspace name when creating a new workspace (defaults to entity_name if omitted)."),
+  entity_name: z
+    .string()
+    .trim()
+    .min(2)
+    .max(120)
+    .describe("Accounting entity / ledger display name (persisted on accounting_entities.display_name)."),
   entity_profile_mode: EntityProfileModeSchema,
   base_currency_code: CurrencyCodeSchema,
   entity_timezone: z.string().trim().min(2).max(64).default("UTC"),
-  legal_name: z.string().trim().min(2).max(160).optional(),
+  legal_name: z
+    .string()
+    .trim()
+    .min(2)
+    .max(160)
+    .optional()
+    .describe("Optional official legal entity name; required whenever country_code or tax_number is supplied."),
+  tax_number: z
+    .string()
+    .trim()
+    .min(2)
+    .max(64)
+    .optional()
+    .describe("Optional tax/VAT registration number persisted to legal_entities.tax_registration_number."),
   country_code: z
     .string()
     .trim()
@@ -32,7 +56,13 @@ export const OnboardingBootstrapPayloadSchema = z.strictObject({
     .optional(),
   fiscal_period_start_date: IsoDateSchema.optional(),
   fiscal_period_end_date: IsoDateSchema.optional(),
-  display_name: z.string().trim().min(1).max(120).optional(),
+  display_name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe("Caller user profile display name (persisted on principals.display_name, NOT entity_name)."),
 });
 
 export type OnboardingBootstrapPayload = z.infer<typeof OnboardingBootstrapPayloadSchema>;

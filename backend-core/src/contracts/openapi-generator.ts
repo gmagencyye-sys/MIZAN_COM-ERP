@@ -1,3 +1,4 @@
+import { SUPPORTED_ISO_4217_CODES } from "../accounting/iso-currencies.js";
 import { ERROR_CATALOG } from "./error-catalog.js";
 
 /**
@@ -1695,7 +1696,14 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           operationId: "getMeWorkspaces",
           summary: "Discover caller's active workspaces, accounting entities, and verified-email pending invitations",
           responses: {
-            "200": { description: "Workspaces, entities, and pending invitations summary" },
+            "200": {
+              description: "Workspaces, entities, and pending invitations summary",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/MeWorkspacesResponseEnvelope" },
+                },
+              },
+            },
             ...standardErrorResponses,
           },
         },
@@ -1707,11 +1715,29 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           parameters: [idempotencyHeaderParam, requestHashHeaderParam],
           requestBody: {
             required: true,
-            content: { "application/json": { schema: { type: "object" } } },
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/OnboardingBootstrapRequest" },
+              },
+            },
           },
           responses: {
-            "201": { description: "Workspace & accounting entity bootstrapped" },
-            "200": { description: "Idempotent replay returned" },
+            "201": {
+              description: "Workspace & accounting entity bootstrapped",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/OnboardingBootstrapResponseEnvelope" },
+                },
+              },
+            },
+            "200": {
+              description: "Idempotent replay returned",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/OnboardingBootstrapResponseEnvelope" },
+                },
+              },
+            },
             ...standardErrorResponses,
           },
         },
@@ -1723,9 +1749,23 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           parameters: [aeIdParam],
           requestBody: {
             required: true,
-            content: { "application/json": { schema: { type: "object" } } },
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/UpdateProfileModeRequest" },
+              },
+            },
           },
-          responses: { "200": { description: "Entity profile mode updated" }, ...standardErrorResponses },
+          responses: {
+            "200": {
+              description: "Entity profile mode updated",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/UpdateProfileModeResponseEnvelope" },
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
         },
       },
       "/entities/{ae_id}/invitations": {
@@ -1733,19 +1773,47 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           operationId: "listEntityInvitations",
           summary: "List invitations for the accounting entity (token hashes strictly excluded)",
           parameters: [aeIdParam],
-          responses: { "200": { description: "Entity invitations list" }, ...standardErrorResponses },
+          responses: {
+            "200": {
+              description: "Entity invitations list",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/ListEntityInvitationsResponseEnvelope" },
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
         },
         post: {
           operationId: "createEntityInvitation",
-          summary: "Create a team invitation (SHA-256 token hash persisted; plaintext invite_token returned once only on 201)",
+          summary: "Create a team invitation (SHA-256 token hash persisted; high-entropy plaintext invite_token returned once only on 201)",
           parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
           requestBody: {
             required: true,
-            content: { "application/json": { schema: { type: "object" } } },
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/CreateInvitationRequest" },
+              },
+            },
           },
           responses: {
-            "201": { description: "Invitation created with one-time invite_token" },
-            "200": { description: "Idempotent replay with token redacted" },
+            "201": {
+              description: "Invitation created with one-time invite_token",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/CreateInvitationResponseEnvelope" },
+                },
+              },
+            },
+            "200": {
+              description: "Idempotent replay with token redacted",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/CreateInvitationResponseEnvelope" },
+                },
+              },
+            },
             ...standardErrorResponses,
           },
         },
@@ -1755,7 +1823,17 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           operationId: "revokeEntityInvitation",
           summary: "Revoke an active PENDING invitation for the accounting entity",
           parameters: [aeIdParam, uuidPathParam("invitation_id")],
-          responses: { "200": { description: "Invitation revoked" }, ...standardErrorResponses },
+          responses: {
+            "200": {
+              description: "Invitation revoked",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/RevokeInvitationResponseEnvelope" },
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
         },
       },
       "/invitations/accept": {
@@ -1764,9 +1842,23 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           summary: "Accept a team invitation using one-time invite_token and verified matching Firebase email",
           requestBody: {
             required: true,
-            content: { "application/json": { schema: { type: "object" } } },
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/AcceptInvitationRequest" },
+              },
+            },
           },
-          responses: { "200": { description: "Invitation accepted and membership activated" }, ...standardErrorResponses },
+          responses: {
+            "200": {
+              description: "Invitation accepted and membership activated",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/AcceptInvitationResponseEnvelope" },
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
         },
       },
       "/entities/{ae_id}/members": {
@@ -1774,7 +1866,17 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           operationId: "listEntityMembers",
           summary: "List active and historical accounting entity members and their roles",
           parameters: [aeIdParam],
-          responses: { "200": { description: "Accounting entity members list" }, ...standardErrorResponses },
+          responses: {
+            "200": {
+              description: "Accounting entity members list",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/ListEntityMembersResponseEnvelope" },
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
         },
       },
       "/entities/{ae_id}/members/{membership_id}": {
@@ -1784,9 +1886,23 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           parameters: [aeIdParam, uuidPathParam("membership_id")],
           requestBody: {
             required: true,
-            content: { "application/json": { schema: { type: "object" } } },
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/UpdateMemberRequest" },
+              },
+            },
           },
-          responses: { "200": { description: "Entity member updated and workspace membership synchronized" }, ...standardErrorResponses },
+          responses: {
+            "200": {
+              description: "Entity member updated and workspace membership synchronized",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/UpdateMemberResponseEnvelope" },
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
         },
       },
     },
@@ -1882,6 +1998,507 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
         CanonicalErrorCode: {
           type: "string",
           enum: errorCodes,
+        },
+        ResponseMeta: {
+          type: "object",
+          additionalProperties: false,
+          required: ["correlation_id", "trace_id", "request_id"],
+          properties: {
+            correlation_id: { type: "string", minLength: 4, maxLength: 128 },
+            trace_id: { type: "string", minLength: 4, maxLength: 128 },
+            request_id: { type: "string", minLength: 4, maxLength: 128 },
+          },
+        },
+        EntityProfileMode: {
+          type: "string",
+          enum: ["PERSONAL", "SMALL_BUSINESS", "ENTERPRISE"],
+        },
+        RoleCode: {
+          type: "string",
+          enum: ["owner", "admin", "accountant", "operator", "viewer"],
+        },
+        MemberStatus: {
+          type: "string",
+          enum: ["active", "suspended", "revoked"],
+        },
+        SupportedCurrencyCode: {
+          type: "string",
+          description:
+            "Currently supported ISO-4217 currency subset with verified 0/2/3 minor unit scales (not a full global ISO-4217 registry).",
+          enum: [...SUPPORTED_ISO_4217_CODES],
+        },
+        OnboardingBootstrapRequest: {
+          type: "object",
+          additionalProperties: false,
+          required: ["entity_name", "entity_profile_mode", "base_currency_code"],
+          properties: {
+            workspace_id: { type: "string", format: "uuid" },
+            workspace_name: {
+              type: "string",
+              minLength: 2,
+              maxLength: 120,
+              description: "Workspace name when creating a new workspace (defaults to entity_name if omitted).",
+            },
+            entity_name: {
+              type: "string",
+              minLength: 2,
+              maxLength: 120,
+              description: "Accounting entity / ledger display name (persisted on accounting_entities.display_name).",
+            },
+            entity_profile_mode: { $ref: "#/components/schemas/EntityProfileMode" },
+            base_currency_code: { $ref: "#/components/schemas/SupportedCurrencyCode" },
+            entity_timezone: { type: "string", minLength: 2, maxLength: 64, default: "UTC" },
+            legal_name: {
+              type: "string",
+              minLength: 2,
+              maxLength: 160,
+              description: "Official legal entity name; required whenever country_code or tax_number is supplied.",
+            },
+            tax_number: {
+              type: "string",
+              minLength: 2,
+              maxLength: 64,
+              description: "Tax/VAT registration number persisted to legal_entities.tax_registration_number.",
+            },
+            country_code: { type: "string", pattern: "^[A-Z]{2}$" },
+            fiscal_year_code: { type: "string", pattern: "^[A-Za-z0-9_-]{2,24}$" },
+            fiscal_period_start_date: { type: "string", format: "date" },
+            fiscal_period_end_date: { type: "string", format: "date" },
+            display_name: {
+              type: "string",
+              minLength: 1,
+              maxLength: 120,
+              description: "Caller user profile display name (principals.display_name), distinct from entity_name.",
+            },
+          },
+        },
+        OnboardingBootstrapResponseEnvelope: {
+          type: "object",
+          additionalProperties: false,
+          required: ["ok", "data", "meta"],
+          properties: {
+            ok: { type: "boolean", const: true },
+            data: {
+              type: "object",
+              additionalProperties: false,
+              required: [
+                "principal_id",
+                "workspace",
+                "accounting_entity",
+                "legal_entity_id",
+                "tax_number",
+                "main_site_id",
+                "coa_accounts_created",
+                "posting_maps_created",
+                "fiscal_periods_created",
+                "role_code",
+                "replayed",
+              ],
+              properties: {
+                principal_id: { type: "string", format: "uuid" },
+                workspace: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["id", "display_name", "workspace_type", "created_new"],
+                  properties: {
+                    id: { type: "string", format: "uuid" },
+                    display_name: { type: "string" },
+                    workspace_type: { type: "string" },
+                    created_new: { type: "boolean" },
+                  },
+                },
+                accounting_entity: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: [
+                    "id",
+                    "workspace_id",
+                    "entity_name",
+                    "display_name",
+                    "entity_type",
+                    "entity_profile_mode",
+                    "feature_flags",
+                    "setup_state",
+                    "base_currency_code",
+                    "base_currency_minor_unit_scale",
+                    "entity_timezone",
+                  ],
+                  properties: {
+                    id: { type: "string", format: "uuid" },
+                    workspace_id: { type: "string", format: "uuid" },
+                    entity_name: { type: "string" },
+                    display_name: { type: "string" },
+                    entity_type: { type: "string", enum: ["personal", "business"] },
+                    entity_profile_mode: { $ref: "#/components/schemas/EntityProfileMode" },
+                    feature_flags: { type: "object", additionalProperties: { type: "boolean" } },
+                    setup_state: { type: "string" },
+                    base_currency_code: { $ref: "#/components/schemas/SupportedCurrencyCode" },
+                    base_currency_minor_unit_scale: { type: "integer", enum: [0, 2, 3] },
+                    entity_timezone: { type: "string" },
+                  },
+                },
+                legal_entity_id: { type: ["string", "null"], format: "uuid" },
+                tax_number: { type: ["string", "null"] },
+                main_site_id: { type: "string", format: "uuid" },
+                coa_accounts_created: { type: "integer", minimum: 0 },
+                posting_maps_created: { type: "integer", minimum: 0 },
+                fiscal_periods_created: { type: "integer", minimum: 0 },
+                role_code: { $ref: "#/components/schemas/RoleCode" },
+                replayed: { type: "boolean" },
+              },
+            },
+            meta: { $ref: "#/components/schemas/ResponseMeta" },
+          },
+        },
+        MeWorkspacesResponseEnvelope: {
+          type: "object",
+          additionalProperties: false,
+          required: ["ok", "data", "meta"],
+          properties: {
+            ok: { type: "boolean", const: true },
+            data: {
+              type: "object",
+              additionalProperties: false,
+              required: ["requires_onboarding", "principal", "workspaces", "pending_invitations"],
+              properties: {
+                requires_onboarding: { type: "boolean" },
+                principal: {
+                  oneOf: [
+                    { type: "null" },
+                    {
+                      type: "object",
+                      additionalProperties: false,
+                      required: ["id", "firebase_uid", "username", "display_name", "email", "preferred_timezone"],
+                      properties: {
+                        id: { type: "string", format: "uuid" },
+                        firebase_uid: { type: "string" },
+                        username: { type: "string" },
+                        display_name: { type: "string" },
+                        email: { type: "string" },
+                        preferred_timezone: { type: "string" },
+                      },
+                    },
+                  ],
+                },
+                workspaces: { type: "array", items: { type: "object" } },
+                pending_invitations: { type: "array", items: { type: "object" } },
+              },
+            },
+            meta: { $ref: "#/components/schemas/ResponseMeta" },
+          },
+        },
+        UpdateProfileModeRequest: {
+          type: "object",
+          additionalProperties: false,
+          required: ["entity_profile_mode"],
+          properties: {
+            entity_profile_mode: { $ref: "#/components/schemas/EntityProfileMode" },
+          },
+        },
+        UpdateProfileModeResponseEnvelope: {
+          type: "object",
+          additionalProperties: false,
+          required: ["ok", "data", "meta"],
+          properties: {
+            ok: { type: "boolean", const: true },
+            data: {
+              type: "object",
+              additionalProperties: false,
+              required: [
+                "accounting_entity_id",
+                "previous_profile_mode",
+                "entity_profile_mode",
+                "entity_type",
+                "feature_flags",
+                "version",
+                "coa_accounts_added",
+                "posting_maps_added",
+              ],
+              properties: {
+                accounting_entity_id: { type: "string", format: "uuid" },
+                previous_profile_mode: { $ref: "#/components/schemas/EntityProfileMode" },
+                entity_profile_mode: { $ref: "#/components/schemas/EntityProfileMode" },
+                entity_type: { type: "string", enum: ["personal", "business"] },
+                feature_flags: { type: "object", additionalProperties: { type: "boolean" } },
+                version: { type: "integer", minimum: 1 },
+                coa_accounts_added: { type: "integer", minimum: 0 },
+                posting_maps_added: { type: "integer", minimum: 0 },
+              },
+            },
+            meta: { $ref: "#/components/schemas/ResponseMeta" },
+          },
+        },
+        CreateInvitationRequest: {
+          type: "object",
+          additionalProperties: false,
+          required: ["invited_email", "role_code"],
+          properties: {
+            invited_email: { type: "string", format: "email", minLength: 3, maxLength: 320 },
+            role_code: { $ref: "#/components/schemas/RoleCode" },
+            expires_in_hours: { type: "integer", minimum: 1, maximum: 720, default: 72 },
+          },
+        },
+        CreateInvitationResponseEnvelope: {
+          type: "object",
+          additionalProperties: false,
+          required: ["ok", "resource_id", "data", "effects", "meta"],
+          properties: {
+            ok: { type: "boolean", const: true },
+            resource_id: { type: "string", format: "uuid" },
+            data: {
+              type: "object",
+              additionalProperties: false,
+              required: [
+                "id",
+                "workspace_id",
+                "accounting_entity_id",
+                "invited_email",
+                "role_code",
+                "status",
+                "expires_at",
+                "created_at",
+                "invite_token",
+                "token_redacted_on_replay",
+                "replayed",
+              ],
+              properties: {
+                id: { type: "string", format: "uuid" },
+                workspace_id: { type: "string", format: "uuid" },
+                accounting_entity_id: { type: "string", format: "uuid" },
+                invited_email: { type: "string", format: "email" },
+                role_code: { $ref: "#/components/schemas/RoleCode" },
+                status: { type: "string", enum: ["PENDING", "ACCEPTED", "REVOKED", "EXPIRED"] },
+                expires_at: { type: "string", format: "date-time" },
+                created_at: { type: "string", format: "date-time" },
+                invite_token: { type: ["string", "null"] },
+                token_redacted_on_replay: { type: "boolean" },
+                replayed: { type: "boolean" },
+              },
+            },
+            effects: { type: "array", items: { type: "object" } },
+            meta: { $ref: "#/components/schemas/ResponseMeta" },
+          },
+        },
+        ListEntityInvitationsResponseEnvelope: {
+          type: "object",
+          additionalProperties: false,
+          required: ["ok", "data", "meta"],
+          properties: {
+            ok: { type: "boolean", const: true },
+            data: {
+              type: "object",
+              additionalProperties: false,
+              required: ["accounting_entity_id", "invitations"],
+              properties: {
+                accounting_entity_id: { type: "string", format: "uuid" },
+                invitations: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    additionalProperties: false,
+                    required: [
+                      "id",
+                      "workspace_id",
+                      "accounting_entity_id",
+                      "invited_email",
+                      "role_code",
+                      "status",
+                      "invited_by_principal_id",
+                      "accepted_by_principal_id",
+                      "accepted_at",
+                      "revoked_at",
+                      "expires_at",
+                      "created_at",
+                    ],
+                    properties: {
+                      id: { type: "string", format: "uuid" },
+                      workspace_id: { type: "string", format: "uuid" },
+                      accounting_entity_id: { type: "string", format: "uuid" },
+                      invited_email: { type: "string", format: "email" },
+                      role_code: { $ref: "#/components/schemas/RoleCode" },
+                      status: { type: "string", enum: ["PENDING", "ACCEPTED", "REVOKED", "EXPIRED"] },
+                      invited_by_principal_id: { type: "string", format: "uuid" },
+                      accepted_by_principal_id: { type: ["string", "null"], format: "uuid" },
+                      accepted_at: { type: ["string", "null"], format: "date-time" },
+                      revoked_at: { type: ["string", "null"], format: "date-time" },
+                      expires_at: { type: "string", format: "date-time" },
+                      created_at: { type: "string", format: "date-time" },
+                    },
+                  },
+                },
+              },
+            },
+            meta: { $ref: "#/components/schemas/ResponseMeta" },
+          },
+        },
+        RevokeInvitationResponseEnvelope: {
+          type: "object",
+          additionalProperties: false,
+          required: ["ok", "data", "meta"],
+          properties: {
+            ok: { type: "boolean", const: true },
+            data: {
+              type: "object",
+              additionalProperties: false,
+              required: [
+                "id",
+                "workspace_id",
+                "accounting_entity_id",
+                "invited_email",
+                "role_code",
+                "status",
+                "revoked_at",
+                "expires_at",
+                "created_at",
+              ],
+              properties: {
+                id: { type: "string", format: "uuid" },
+                workspace_id: { type: "string", format: "uuid" },
+                accounting_entity_id: { type: "string", format: "uuid" },
+                invited_email: { type: "string", format: "email" },
+                role_code: { $ref: "#/components/schemas/RoleCode" },
+                status: { type: "string", enum: ["REVOKED"] },
+                revoked_at: { type: "string", format: "date-time" },
+                expires_at: { type: "string", format: "date-time" },
+                created_at: { type: "string", format: "date-time" },
+              },
+            },
+            meta: { $ref: "#/components/schemas/ResponseMeta" },
+          },
+        },
+        AcceptInvitationRequest: {
+          type: "object",
+          additionalProperties: false,
+          required: ["invite_token"],
+          properties: {
+            invite_token: { type: "string", minLength: 16, maxLength: 256 },
+            display_name: { type: "string", minLength: 1, maxLength: 120 },
+          },
+        },
+        AcceptInvitationResponseEnvelope: {
+          type: "object",
+          additionalProperties: false,
+          required: ["ok", "data", "meta"],
+          properties: {
+            ok: { type: "boolean", const: true },
+            data: {
+              type: "object",
+              additionalProperties: false,
+              required: [
+                "invitation_id",
+                "workspace_id",
+                "accounting_entity_id",
+                "accounting_entity_name",
+                "entity_profile_mode",
+                "base_currency_code",
+                "role_code",
+                "membership_id",
+                "principal_id",
+                "status",
+              ],
+              properties: {
+                invitation_id: { type: "string", format: "uuid" },
+                workspace_id: { type: "string", format: "uuid" },
+                accounting_entity_id: { type: "string", format: "uuid" },
+                accounting_entity_name: { type: "string" },
+                entity_profile_mode: { $ref: "#/components/schemas/EntityProfileMode" },
+                base_currency_code: { $ref: "#/components/schemas/SupportedCurrencyCode" },
+                role_code: { $ref: "#/components/schemas/RoleCode" },
+                membership_id: { type: "string", format: "uuid" },
+                principal_id: { type: "string", format: "uuid" },
+                status: { type: "string", enum: ["ACCEPTED"] },
+              },
+            },
+            meta: { $ref: "#/components/schemas/ResponseMeta" },
+          },
+        },
+        ListEntityMembersResponseEnvelope: {
+          type: "object",
+          additionalProperties: false,
+          required: ["ok", "data", "meta"],
+          properties: {
+            ok: { type: "boolean", const: true },
+            data: {
+              type: "object",
+              additionalProperties: false,
+              required: ["accounting_entity_id", "members"],
+              properties: {
+                accounting_entity_id: { type: "string", format: "uuid" },
+                members: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    additionalProperties: false,
+                    required: [
+                      "membership_id",
+                      "accounting_entity_id",
+                      "principal_id",
+                      "username",
+                      "display_name",
+                      "email",
+                      "role_code",
+                      "status",
+                      "created_at_utc",
+                      "updated_at_utc",
+                    ],
+                    properties: {
+                      membership_id: { type: "string", format: "uuid" },
+                      accounting_entity_id: { type: "string", format: "uuid" },
+                      principal_id: { type: "string", format: "uuid" },
+                      username: { type: "string" },
+                      display_name: { type: "string" },
+                      email: { type: "string", format: "email" },
+                      role_code: { $ref: "#/components/schemas/RoleCode" },
+                      status: { $ref: "#/components/schemas/MemberStatus" },
+                      created_at_utc: { type: "string", format: "date-time" },
+                      updated_at_utc: { type: "string", format: "date-time" },
+                    },
+                  },
+                },
+              },
+            },
+            meta: { $ref: "#/components/schemas/ResponseMeta" },
+          },
+        },
+        UpdateMemberRequest: {
+          type: "object",
+          additionalProperties: false,
+          minProperties: 1,
+          properties: {
+            role_code: { $ref: "#/components/schemas/RoleCode" },
+            status: { $ref: "#/components/schemas/MemberStatus" },
+          },
+        },
+        UpdateMemberResponseEnvelope: {
+          type: "object",
+          additionalProperties: false,
+          required: ["ok", "data", "meta"],
+          properties: {
+            ok: { type: "boolean", const: true },
+            data: {
+              type: "object",
+              additionalProperties: false,
+              required: [
+                "membership_id",
+                "accounting_entity_id",
+                "principal_id",
+                "role_code",
+                "status",
+                "workspace_membership",
+                "updated_at_utc",
+              ],
+              properties: {
+                membership_id: { type: "string", format: "uuid" },
+                accounting_entity_id: { type: "string", format: "uuid" },
+                principal_id: { type: "string", format: "uuid" },
+                role_code: { $ref: "#/components/schemas/RoleCode" },
+                status: { $ref: "#/components/schemas/MemberStatus" },
+                workspace_membership: { type: ["object", "null"] },
+                updated_at_utc: { type: "string", format: "date-time" },
+              },
+            },
+            meta: { $ref: "#/components/schemas/ResponseMeta" },
+          },
         },
       },
     },

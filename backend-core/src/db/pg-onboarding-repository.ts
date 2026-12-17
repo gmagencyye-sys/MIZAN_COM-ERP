@@ -163,13 +163,13 @@ export function createPgOnboardingPersistencePort(runner: PgSessionRunner): Miza
       if (!currencySpec) {
         throw new MizanApiError(
           "VALIDATION_FAILED",
-          `Unsupported or unrecognized ISO-4217 base_currency_code '${payload.base_currency_code}'.`,
+          `Unsupported or unrecognized base_currency_code '${payload.base_currency_code}' in MIZAN's supported ISO-4217 currency catalog.`,
           {
             field_errors: [
               {
                 path: "base_currency_code",
                 code: "UNSUPPORTED_ISO_CURRENCY",
-                message: "Must be a valid ISO-4217 currency code.",
+                message: "Must be one of MIZAN's supported ISO-4217 currency codes with verified minor unit scale.",
               },
             ],
           }
@@ -186,6 +186,22 @@ export function createPgOnboardingPersistencePort(runner: PgSessionRunner): Miza
                 path: "legal_name",
                 code: "LEGAL_NAME_REQUIRED_WITH_COUNTRY",
                 message: "Provide legal_name when specifying country_code.",
+              },
+            ],
+          }
+        );
+      }
+
+      if (payload.tax_number && !payload.legal_name) {
+        throw new MizanApiError(
+          "VALIDATION_FAILED",
+          "tax_number cannot be supplied without legal_name.",
+          {
+            field_errors: [
+              {
+                path: "legal_name",
+                code: "LEGAL_NAME_REQUIRED_WITH_TAX_NUMBER",
+                message: "Provide legal_name when specifying tax_number.",
               },
             ],
           }
@@ -366,8 +382,8 @@ export function createPgOnboardingPersistencePort(runner: PgSessionRunner): Miza
             await tx.query(
               `INSERT INTO public.legal_entities (
                  id, workspace_id, legal_name, registration_number, tax_registration_number, country_code
-               ) VALUES ($1, $2, $3, NULL, NULL, $4)`,
-              [legalEntityId, workspaceId, payload.legal_name, payload.country_code ?? null]
+               ) VALUES ($1, $2, $3, NULL, $4, $5)`,
+              [legalEntityId, workspaceId, payload.legal_name, payload.tax_number ?? null, payload.country_code ?? null]
             );
 
             await tx.query(
@@ -504,6 +520,7 @@ export function createPgOnboardingPersistencePort(runner: PgSessionRunner): Miza
               accounting_entity: {
                 id: aeId,
                 workspace_id: workspaceId,
+                entity_name: payload.entity_name,
                 display_name: payload.entity_name,
                 entity_type: preset.entityType,
                 entity_profile_mode: preset.mode,
@@ -514,6 +531,7 @@ export function createPgOnboardingPersistencePort(runner: PgSessionRunner): Miza
                 entity_timezone: payload.entity_timezone,
               },
               legal_entity_id: legalEntityId,
+              tax_number: legalEntityId ? (payload.tax_number ?? null) : null,
               main_site_id: siteId,
               coa_accounts_created: coaInsertedCount,
               posting_maps_created: postingMapsCount,
@@ -761,7 +779,7 @@ export function createPgOnboardingPersistencePort(runner: PgSessionRunner): Miza
               [aeId, payload.invited_email]
             );
 
-            const rawToken = `mzn_inv_${randomBytes(24).toString("base64url")}`;
+            const rawToken = `mzn_inv_${randomBytes(32).toString("base64url")}`;
             const tokenHash = sha256Hex(rawToken);
             const invitationId = randomUUID();
 

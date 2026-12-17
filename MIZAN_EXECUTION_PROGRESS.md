@@ -907,3 +907,55 @@
 - **Room v8 Schema Checksum:** `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**FROZEN / UNCHANGED**)
 
 - **Status:** Complete & ready for manual sync to GitHub `main` (`Run 48`).
+
+---
+### **Wave 2A.1 Closure Report — Targeted Hardening, First-Invoice Proof & Run 49 Readiness (Dec 17, 2026)**
+
+#### **1. Baseline & Scope Boundaries**
+- **Baseline:** `gmagencyye-sys/MIZAN_COM-ERP` (`main`) @ `6791cfda992fadb767bf54a04fcbc38272e88f61` (GitHub Actions Run 48 `50113264476` — **`8/8 PASS`**: `82/82` Unit, `36/36` PG16, `36/36` PG17, `26/26` Web, `7/7` Firestore, Android, 3 Browser E2E — historical independent CI evidence; live TCP/Playwright re-run for `0018` pending Run 49).
+- **Scope:** Strictly `backend-core/` (+ append-only closure entry in `MIZAN_EXECUTION_PROGRESS.md`, plus the single migration-count assertion `17 -> 18` / `0001..0017 -> 0001..0018` in `e2e/o2c-browser-e2e.mjs`, `e2e/p2p-browser-e2e.mjs`, and `e2e/batch3-browser-e2e.mjs`).
+- **Strictly Untouched:** `0001..0017` migrations, `app/`, `web-app/`, `firestore.rules`, `firestore.test.js`, `.github/workflows/*`, `permissions.ts` (`CANONICAL_PERMISSIONS_187.length === 187`, SHA-256 `1c75759fef7a933844de61e143faafc8c407dc7dfc8463d5ecc5e5e534a2f083`), and Room schema `app/schemas/com.example.data.local.MizanDatabase/8.json` (`c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`).
+- **Deferred Web Security Advisories Note:** The 4 medium npm advisories in `web-app/` remain explicitly deferred to `Wave 2B` so `web-app/` stays 100% unmodified during `Wave 2A.1`.
+
+#### **2. Implemented Hardening & First-Invoice Proof (`Wave 2A.1`)**
+1. **Forward-Only Migration `0018_wave2a_invitation_legacy_cleanup.sql`:**
+   - Idempotently expires any still-`PENDING` legacy `0008` `public.workspace_invitations` rows carrying `0017`'s `md5(...)||md5(...)` placeholder `token_hash` (`status = 'EXPIRED'`, `expires_at <= now() - interval '1 second'`) while preserving full historical audit rows.
+   - Restricts `EXECUTE` on all 4 Wave 2A definer functions (`fn_wave2a_upsert_principal`, `fn_wave2a_list_user_workspaces_and_invites`, `fn_wave2a_accept_invitation`, `fn_wave2a_sync_workspace_membership`) strictly to `mizan_app` (revoked from `PUBLIC` and `mizan_internal`).
+   - Preserves `118` `FORCE ROW LEVEL SECURITY` tables and `0` floating-point SQL columns.
+2. **Contract, Currency Catalog & OpenAPI 3.1 Hardening:**
+   - `onboarding-schemas.ts` & `pg-onboarding-repository.ts`: added optional `tax_number` persisted to `legal_entities.tax_registration_number` strictly when `legal_name` is supplied (422 `LEGAL_NAME_REQUIRED_WITH_TAX_NUMBER` otherwise; zero fabricated registration/tax numbers), added explicit `entity_name` / `display_name` / `tax_number` fields and OpenAPI descriptions, and upgraded invitation tokens to 32-byte `randomBytes(32).toString("base64url")` (`>= 51` chars with `mzn_inv_`) with SHA-256 DB storage & replay redaction preserved.
+   - `iso-currencies.ts`: expanded curated catalog with verified `0`/`2`/`3` decimal scales (`SUPPORTED_ISO_4217_CODES`) and explicitly documented it in code & OpenAPI (`SupportedCurrencyCode`) as the currently supported ISO-4217 currency catalog subset.
+   - `openapi-generator.ts` & `mizan-v2.openapi.json`: added component `$ref` schemas across all 9 Wave 2A routes and regenerated `backend-core/openapi/mizan-v2.openapi.json`.
+3. **Unit, PG & First-Invoice End-to-End Verification (`test/` + `test-pg/`):**
+   - `firebase-jwt-and-ai-gateway.test.ts`: added real RS256 signed JWT test proving `emailVerified` (`true -> true`, `false -> false`, omitted -> `false`).
+   - `route-openapi-parity.test.ts`: added assertions verifying Wave 2A component schemas and `$ref` wiring on Wave 2A routes.
+   - `sql-and-drizzle-static-audit.test.ts` & 8 existing `test-pg/*.test.ts` suites + 3 `e2e/*.mjs` assertions updated `17 -> 18` for `0001..0018`.
+   - `wave2a-onboarding-and-invitations.test.ts`: verifies `0016 -> 0017 -> 0018` legacy invite expiration (preserved history + hidden from `/me/workspaces`), strict `mizan_app`-only `EXECUTE` grants, `118` `FORCE RLS` tables, `tax_number`, `>= 51`-char invite tokens, and full First Real O2C Sales Invoice -> GL Post -> Cash Receipt -> 100% Allocation -> Strict Subledger-to-GL Reconciliation (`overall_status === "RECONCILED"`, `variance_minor === "0"`, `SUM(base_amount_minor) === "0"`) directly from fresh `POST /api/v1/onboarding/bootstrap` with zero manual DB seeding.
+
+#### **3. Local Verification Results & Checksums (Executed After Final Edit)**
+- `npm --prefix backend-core run sql:audit`: **PASS (Exit 0 — 18 migrations `0001..0018`)**
+- `npm --prefix backend-core run openapi:generate`: **PASS (Exit 0)**
+- `npm --prefix backend-core run typecheck`: **PASS (Exit 0)**
+- `npm --prefix backend-core run build`: **PASS (Exit 0)**
+- `npm --prefix backend-core test`: **PASS (Exit 0 — `83/83` passing across `18` suites, `0` fail, `0` skipped)**
+- `backend-core/test-pg/*.test.ts` (all 10 suites executed sequentially via `tsx --test --test-concurrency=1` under embedded `PGlite` PG 17 WASM): **PASS (Exit 0 across all 4 sequential groups — `36` pass, `0` fail, `1` expected TCP-only `DATABASE_URL` concurrency skip across all `37` subtests / `10` suites)**
+- `node --check e2e/o2c-browser-e2e.mjs e2e/p2p-browser-e2e.mjs e2e/batch3-browser-e2e.mjs`: **PASS (Exit 0)**
+- `PERMISSIONS_COUNT`: **`187`** (verified via `backend-core/dist/security/permissions.js`)
+- **Live TCP PostgreSQL 16/17 Server (`DATABASE_URL`) & Full Playwright Browser E2E:** **PENDING RUN 49**
+- **Room v8 Schema Checksum:** `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**FROZEN / UNCHANGED**)
+- **Wave 2A.1 Artifact SHA-256 Checksums:**
+  - `backend-core/src/db/migrations/0018_wave2a_invitation_legacy_cleanup.sql`: `4c7bf774118b650708a6ab28325c9cef6860f962718183bf9118c2ca9c82be68`
+  - `backend-core/src/contracts/onboarding-schemas.ts`: `c5662bf3b877be8e906dbb9d2a54ea751c943d5e1ff41062401f5a98a1306a3f`
+  - `backend-core/src/accounting/iso-currencies.ts`: `2db12c1b5c7bdfc70b598974e6cc5dedfd4f9cf2c276e388bc4f2b958bc5ce97`
+  - `backend-core/src/db/pg-onboarding-repository.ts`: `c00bb6b436dfd6199998086435861de56991d301a3849182eeb63db3b179275a`
+  - `backend-core/src/contracts/openapi-generator.ts`: `48e39d8708fa1bbd7abf59bd80fc73a54a32f282e52638e282c069d6ae037d9f`
+  - `backend-core/openapi/mizan-v2.openapi.json`: `91987fdd01678c40c19912b037c29939fb0e21a57664398df45e108a6060d255`
+  - `backend-core/test/firebase-jwt-and-ai-gateway.test.ts`: `c7d761842398902ce141e69bf38e85142312c00d067f3c64894899555e70f062`
+  - `backend-core/test/route-openapi-parity.test.ts`: `b717d418ab81fbd0b84def76bb8c93a02cd1e34bda55797ea438ed554addf2d1`
+  - `backend-core/test/sql-and-drizzle-static-audit.test.ts`: `ea48badb3095a9758fdaaeedda743a2fd2be683429b0f5a212f30559684615fc`
+  - `backend-core/test-pg/wave2a-onboarding-and-invitations.test.ts`: `e54db37bec31cf3e8d08582dbff6cdb903d98d92bda44a8ad748dea5d522c9ab`
+  - `e2e/o2c-browser-e2e.mjs`: `6bc2f3208cd15a6cda97d65ac37d5f76a3b7319b3de97d41daf0b55256491f5e`
+  - `e2e/p2p-browser-e2e.mjs`: `e6d25ed4541a3afedf0b6c54cac6a9354409358d281264cb9b7f8ea2ed0ea19a`
+  - `e2e/batch3-browser-e2e.mjs`: `6e3329ab6a9d072aa6ca1c3203f544f711fe35bc914cb0bb2871fd029e67a7a0`
+- **Status:** Complete & ready for manual sync to GitHub `main` (`Run 49`).
+

@@ -101,6 +101,20 @@ describe("FirebaseIdTokenVerifier (RS256 Server-Side Cryptographic Verification)
     const claims = await revokingVerifier.verifyBearerToken(token);
     assert.equal(claims.revoked, true);
   });
+
+  it("extracts email_verified faithfully (true -> true, false -> false, omitted -> false) on verified RS256 tokens", async () => {
+    const tokenVerified = signJwt({ alg: "RS256", kid: KID }, validClaims({ email_verified: true }));
+    const claimsVerified = await verifier.verifyBearerToken(tokenVerified);
+    assert.equal(claimsVerified.emailVerified, true);
+
+    const tokenFalse = signJwt({ alg: "RS256", kid: KID }, validClaims({ email_verified: false }));
+    const claimsFalse = await verifier.verifyBearerToken(tokenFalse);
+    assert.equal(claimsFalse.emailVerified, false);
+
+    const tokenOmitted = signJwt({ alg: "RS256", kid: KID }, validClaims());
+    const claimsOmitted = await verifier.verifyBearerToken(tokenOmitted);
+    assert.equal(claimsOmitted.emailVerified, false);
+  });
 });
 
 describe("ServerAiGateway (CON-06 Fail-Closed + CON-07 Privacy Sanitizer, Prompt Injection Defense & No Auto-Post)", () => {

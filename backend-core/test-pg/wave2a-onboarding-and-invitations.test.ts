@@ -170,20 +170,27 @@ async function reqJson(
 }
 
 describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (PostgreSQL Suite)", () => {
-  it("supports clean 0001..0017, legacy 0001..0016 -> 0017 upgrade preserving workspace_invitations, idempotency, and RLS invariants", async () => {
+  it("supports clean 0001..0018, legacy 0001..0016 -> 0017 -> 0018 cleanup, strict mizan_app grants, and 118 FORCE RLS tables", async () => {
     assert.equal(CANONICAL_PERMISSIONS_187.length, 187, "Permission count must remain strictly 187");
 
     const db = await createIsolatedDb("mig");
-    const preDir = mkdtempSync(join(tmpdir(), "mizan-pre-0017-"));
+    const preDir17 = mkdtempSync(join(tmpdir(), "mizan-pre-0017-"));
+    const preDir18 = mkdtempSync(join(tmpdir(), "mizan-pre-0018-"));
     try {
       const allFiles = listMigrationFiles(DEFAULT_MIGRATIONS_DIR);
+      assert.equal(allFiles.length, 18);
       const pre0017Files = allFiles.filter((f) => f < "0017_");
+      const pre0018Files = allFiles.filter((f) => f < "0018_");
       assert.equal(pre0017Files.length, 16);
+      assert.equal(pre0018Files.length, 17);
       for (const f of pre0017Files) {
-        copyFileSync(join(DEFAULT_MIGRATIONS_DIR, f), join(preDir, f));
+        copyFileSync(join(DEFAULT_MIGRATIONS_DIR, f), join(preDir17, f));
+      }
+      for (const f of pre0018Files) {
+        copyFileSync(join(DEFAULT_MIGRATIONS_DIR, f), join(preDir18, f));
       }
 
-      const preRes = await runForwardOnlyMigrations(db.adminExec, preDir);
+      const preRes = await runForwardOnlyMigrations(db.adminExec, preDir17);
       assert.equal(preRes.length, 16);
 
       // Seed a legacy 0008 workspace_invitations row BEFORE 0017 runs
@@ -213,38 +220,82 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
         [legacyInvId, aeId, pId]
       );
 
-      // Upgrade 0016 -> 0017
-      const upRes = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(upRes.length, 17);
-      assert.ok(upRes.slice(0, 16).every((r) => r.newlyApplied === false));
-      assert.equal(upRes[16]?.filename, "0017_wave2a_onboarding_and_invitations.sql");
-      assert.equal(upRes[16]?.newlyApplied, true);
+      // Upgrade 0016 -> 0017 (legacy row gets normalized and assigned md5||md5 placeholder token_hash)
+      const up17Res = await runForwardOnlyMigrations(db.adminExec, preDir18);
+      assert.equal(up17Res.length, 17);
+      assert.ok(up17Res.slice(0, 16).every((r) => r.newlyApplied === false));
+      assert.equal(up17Res[16]?.filename, "0017_wave2a_onboarding_and_invitations.sql");
+      assert.equal(up17Res[16]?.newlyApplied, true);
+
+      // Upgrade 0017 -> 0018 (expires legacy 0008 placeholder invite without deleting history, restricts function grants to mizan_app)
+      const up18Res = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
+      assert.equal(up18Res.length, 18);
+      assert.ok(up18Res.slice(0, 17).every((r) => r.newlyApplied === false));
+      assert.equal(up18Res[17]?.filename, "0018_wave2a_invitation_legacy_cleanup.sql");
+      assert.equal(up18Res[17]?.newlyApplied, true);
 
       // Idempotent re-run
       const idempRes = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(idempRes.length, 17);
+      assert.equal(idempRes.length, 18);
       assert.ok(idempRes.every((r) => r.newlyApplied === false));
 
-      // Verify legacy invitation migrated cleanly
+      // Verify legacy invitation is preserved historically but cleanly EXPIRED so it never leaks as actionable
       const invRow = await db.adminExec.query<{
         workspace_id: string;
         invited_email: string;
         status: string;
         invited_by_principal_id: string;
         token_hash: string;
+        expires_in_past: boolean;
       }>(
-        `SELECT workspace_id, invited_email, status, invited_by_principal_id, token_hash
+        `SELECT workspace_id, invited_email, status, invited_by_principal_id, token_hash, (expires_at < now()) AS expires_in_past
          FROM public.workspace_invitations
          WHERE id = $1`,
         [legacyInvId]
       );
       assert.equal(invRow.rows[0]?.workspace_id, wsId);
       assert.equal(invRow.rows[0]?.invited_email, "mixed.case@mizan.test");
-      assert.equal(invRow.rows[0]?.status, "PENDING");
+      assert.equal(invRow.rows[0]?.status, "EXPIRED");
+      assert.equal(invRow.rows[0]?.expires_in_past, true);
       assert.equal(invRow.rows[0]?.invited_by_principal_id, pId);
       assert.match(invRow.rows[0]?.token_hash ?? "", /^[a-f0-9]{64}$/);
 
-      // Verify ENABLE + FORCE RLS on workspace_invitations & onboarding_idempotency_records and 0 floats
+      // Legacy expired invitation does NOT appear in /me/workspaces pending_invitations
+      const legacyInviteeRes = await db.runner.withTransaction(async (tx) => {
+        await tx.query("SET LOCAL ROLE mizan_app");
+        await tx.query("SELECT set_config('app.firebase_uid', 'uid-legacy-mixed', true)");
+        await tx.query("SELECT set_config('app.verified_email', 'mixed.case@mizan.test', true)");
+        return tx.query<{ payload: { pending_invitations: unknown[] } }>(
+          "SELECT public.fn_wave2a_list_user_workspaces_and_invites('uid-legacy-mixed', 'mixed.case@mizan.test') AS payload"
+        );
+      });
+      assert.deepEqual(legacyInviteeRes.rows[0]?.payload.pending_invitations, []);
+
+      // Verify strict EXECUTE grants on all 4 Wave 2A definer functions: mizan_app=true, public=false, mizan_internal=false
+      const fnSigs = [
+        "public.fn_wave2a_upsert_principal(text, text, text, text)",
+        "public.fn_wave2a_list_user_workspaces_and_invites(text, text)",
+        "public.fn_wave2a_accept_invitation(text, text, text, text, text)",
+        "public.fn_wave2a_sync_workspace_membership(uuid, uuid)",
+      ];
+      for (const sig of fnSigs) {
+        const privRes = await db.adminExec.query<{
+          public_can_exec: boolean;
+          internal_can_exec: boolean;
+          app_can_exec: boolean;
+        }>(
+          `SELECT
+             has_function_privilege('public', $1, 'EXECUTE') AS public_can_exec,
+             has_function_privilege('mizan_internal', $1, 'EXECUTE') AS internal_can_exec,
+             has_function_privilege('mizan_app', $1, 'EXECUTE') AS app_can_exec`,
+          [sig]
+        );
+        assert.equal(privRes.rows[0]?.public_can_exec, false, `PUBLIC must NOT execute ${sig}`);
+        assert.equal(privRes.rows[0]?.internal_can_exec, false, `mizan_internal must NOT execute ${sig}`);
+        assert.equal(privRes.rows[0]?.app_can_exec, true, `mizan_app MUST execute ${sig}`);
+      }
+
+      // Verify ENABLE + FORCE RLS on workspace_invitations & onboarding_idempotency_records and total 118 FORCE RLS tables
       const rlsRows = await db.adminExec.query<{ relname: string; relrowsecurity: boolean; relforcerowsecurity: boolean }>(
         `SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
          FROM pg_class c
@@ -259,6 +310,14 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
         assert.equal(r.relforcerowsecurity, true);
       }
 
+      const rlsCount = await db.adminExec.query<{ cnt: number }>(
+        `SELECT count(*)::int AS cnt
+         FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true AND c.relforcerowsecurity = true`
+      );
+      assert.equal(rlsCount.rows[0]?.cnt, 118, "FORCE RLS table count must remain 118");
+
       const floats = await db.adminExec.query(
         `SELECT table_name, column_name FROM information_schema.columns
          WHERE table_schema = 'public'
@@ -266,7 +325,8 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
       );
       assert.equal(floats.rows.length, 0);
     } finally {
-      rmSync(preDir, { recursive: true, force: true });
+      rmSync(preDir17, { recursive: true, force: true });
+      rmSync(preDir18, { recursive: true, force: true });
       await db.close();
     }
   });
@@ -275,7 +335,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
     const db = await createIsolatedDb("e2e");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 17);
+      assert.equal(migs.length, 18);
 
       const tokOwnerA = "tok_owner_a_verified_12345";
       const tokInviteeUnverified = "tok_invitee_unverified_123";
@@ -379,6 +439,17 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
       });
       assert.equal(spoofAttrRes.status, 422);
 
+      const taxNoLegalRes = await reqJson(app, "POST", "/api/v1/onboarding/bootstrap", tokOwnerA, {
+        idempotencyKey: "onb-bad-tax-no-legal-01",
+        body: {
+          entity_name: "No Legal Tax",
+          entity_profile_mode: "ENTERPRISE",
+          base_currency_code: "USD",
+          tax_number: "300012345600003",
+        },
+      });
+      assert.equal(taxNoLegalRes.status, 422);
+
       // 3. Bootstrap Mode 1: PERSONAL with 0-decimal JPY (zero legal entity, 12 CoA accounts)
       const personalPayload = {
         entity_name: "Amina Personal Ledger",
@@ -406,9 +477,12 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
       const wsAId = String(personalWs["id"]);
       assert.equal(personalAe["entity_profile_mode"], "PERSONAL");
       assert.equal(personalAe["entity_type"], "personal");
+      assert.equal(personalAe["entity_name"], "Amina Personal Ledger");
+      assert.equal(personalAe["display_name"], "Amina Personal Ledger");
       assert.equal(personalAe["base_currency_code"], "JPY");
       assert.equal(personalAe["base_currency_minor_unit_scale"], 0);
       assert.equal(onbPersonalData["legal_entity_id"], null);
+      assert.equal(onbPersonalData["tax_number"], null);
       assert.equal(onbPersonalData["coa_accounts_created"], 12);
       assert.equal(onbPersonalData["fiscal_periods_created"], 12);
 
@@ -457,7 +531,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
       assert.equal((ctxCheckData["base_currency"] as Record<string, unknown>)["code"], "KWD");
       assert.equal((ctxCheckData["base_currency"] as Record<string, unknown>)["minor_unit_scale"], 3);
 
-      // 5. Bootstrap Mode 3: ENTERPRISE for Tenant B with YER (2 decimals) & optional legal_entity (zero fabricated tax IDs)
+      // 5. Bootstrap Mode 3: ENTERPRISE for Tenant B with YER (2 decimals) & optional legal_entity + optional tax_number (zero fabricated registration_number)
       const entBRes = await reqJson(app, "POST", "/api/v1/onboarding/bootstrap", tokTenantB, {
         idempotencyKey: "onb-enterprise-yer-b1",
         body: {
@@ -468,6 +542,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
           entity_timezone: "Asia/Aden",
           legal_name: "Beta Trading Co Ltd",
           country_code: "YE",
+          tax_number: "YE-TAX-998877",
         },
       });
       assert.equal(entBRes.status, 201);
@@ -475,6 +550,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
       const entBAeId = String((entBData["accounting_entity"] as Record<string, unknown>)["id"]);
       assert.equal(entBData["coa_accounts_created"], 34);
       assert.ok(entBData["legal_entity_id"]);
+      assert.equal(entBData["tax_number"], "YE-TAX-998877");
 
       const leRow = await db.adminExec.query<{
         legal_name: string;
@@ -488,7 +564,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
       assert.equal(leRow.rows[0]?.legal_name, "Beta Trading Co Ltd");
       assert.equal(leRow.rows[0]?.country_code, "YE");
       assert.equal(leRow.rows[0]?.registration_number, null, "Must NEVER fabricate registration_number");
-      assert.equal(leRow.rows[0]?.tax_registration_number, null, "Must NEVER fabricate tax_registration_number");
+      assert.equal(leRow.rows[0]?.tax_registration_number, "YE-TAX-998877");
 
       // Owner A cannot bootstrap a new AE into Tenant B's workspace (404)
       const crossWsBootstrap = await reqJson(app, "POST", "/api/v1/onboarding/bootstrap", tokOwnerA, {
@@ -548,6 +624,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
       const inviteId = String(invData["id"]);
       const rawInviteToken = String(invData["invite_token"]);
       assert.ok(rawInviteToken.startsWith("mzn_inv_"));
+      assert.ok(rawInviteToken.length >= 51, `High-entropy 32-byte invite token must be >= 51 chars, got ${rawInviteToken.length}`);
       assert.equal(invData["token_redacted_on_replay"], false);
       assert.equal(invData["invited_email"], "accountant.new@mizan.test");
 
@@ -860,6 +937,247 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
           /row-level security/i
         );
       });
+    } finally {
+      await db.close();
+    }
+  });
+
+  it("completes onboarding -> context -> customer -> UOM -> item -> cash account -> sales invoice -> cash receipt -> allocation -> GL reconciliation (zero manual DB seeding)", async () => {
+    const db = await createIsolatedDb("first_invoice");
+    try {
+      const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
+      assert.equal(migs.length, 18);
+
+      const tokFounder = "tok_founder_first_invoice_123";
+      const app = createMizanBackendApp({
+        tokenVerifier: createMapTokenVerifier({
+          [tokFounder]: {
+            firebaseUid: "uid-founder-o2c",
+            email: "founder@al-noor.test",
+            emailVerified: true,
+            signInProvider: "password",
+          },
+        }),
+        membershipStore: createPgMembershipStore(db.runner),
+        persistence: createPgPersistencePort(db.runner),
+        clock: { nowUtcIso: () => "2026-06-15T10:00:00.000Z" },
+      });
+
+      const signedCmd = async (
+        method: "POST" | "PATCH",
+        path: string,
+        aeId: string,
+        idempotencyKey: string,
+        payload: Record<string, unknown>,
+        expectedVersion?: number
+      ) => {
+        const { requestHash } = computeCanonicalRequestHash({
+          method,
+          path,
+          accountingEntityId: aeId,
+          payload,
+          ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+        });
+        const body: Record<string, unknown> = {
+          command_id: randomUUID(),
+          execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL",
+          schema_version: 1,
+          payload,
+          ...(expectedVersion !== undefined ? { expected_version: expectedVersion } : {}),
+        };
+        return reqJson(app, method, path, tokFounder, {
+          idempotencyKey,
+          requestHash,
+          body,
+        });
+      };
+
+      // 1. Fresh onboarding bootstrap (SMALL_BUSINESS in SAR with optional legal_name + tax_number)
+      const bootRes = await reqJson(app, "POST", "/api/v1/onboarding/bootstrap", tokFounder, {
+        idempotencyKey: "onb-first-inv-boot-01",
+        body: {
+          workspace_name: "Al-Noor Group",
+          entity_name: "Al-Noor Advisory Co",
+          entity_profile_mode: "SMALL_BUSINESS",
+          base_currency_code: "SAR",
+          entity_timezone: "Asia/Riyadh",
+          legal_name: "Al-Noor Advisory LLC",
+          country_code: "SA",
+          tax_number: "300099988800003",
+        },
+      });
+      assert.equal(bootRes.status, 201);
+      const aeId = String(((bootRes.json["data"] as Record<string, unknown>)["accounting_entity"] as Record<string, unknown>)["id"]);
+
+      // 2. Discover seeded fiscal periods & posting maps from live /context
+      const ctxRes = await reqJson(app, "GET", `/api/v1/entities/${aeId}/context`, tokFounder);
+      assert.equal(ctxRes.status, 200);
+      const ctxData = ctxRes.json["data"] as {
+        fiscal_periods: Array<{ id: string; start_date: string; end_date: string; status: string }>;
+        posting_maps: Record<string, string>;
+      };
+      const junePeriod = ctxData.fiscal_periods.find(
+        (p) => p.status === "open" && p.start_date <= "2026-06-15" && p.end_date >= "2026-06-15"
+      );
+      assert.ok(junePeriod, "Onboarding must seed an open fiscal period covering 2026-06-15");
+      const cashControlLedgerId = ctxData.posting_maps["cash_control"];
+      const revenueLedgerId = ctxData.posting_maps["sales_revenue"];
+      assert.ok(cashControlLedgerId, "SMALL_BUSINESS CoA must seed cash_control posting map");
+      assert.ok(revenueLedgerId, "SMALL_BUSINESS CoA must seed sales_revenue posting map");
+
+      // 3. Create Customer, UOM, Service Item, Cash Account strictly via REST
+      const custRes = await signedCmd("POST", `/api/v1/entities/${aeId}/customers`, aeId, "fi-cust-01", {
+        code: "CUST-001",
+        display_name: "Oasis Retail Partner",
+        party_role: "customer",
+      });
+      assert.equal(custRes.status, 201);
+      const customerId = String(custRes.json["resource_id"]);
+
+      const uomRes = await signedCmd("POST", `/api/v1/entities/${aeId}/uoms`, aeId, "fi-uom-01", {
+        code: "HR",
+        name: "Consulting Hour",
+        unit_scale: 2,
+      });
+      assert.equal(uomRes.status, 201);
+      const uomId = String(uomRes.json["resource_id"]);
+
+      const itemRes = await signedCmd("POST", `/api/v1/entities/${aeId}/items`, aeId, "fi-item-01", {
+        sku: "SRV-ADV-01",
+        name: "ERP Implementation Advisory",
+        item_type: "service",
+        uom_id: uomId,
+        valuation_method: "fifo",
+        default_unit_price_minor: "50000",
+        revenue_account_id: revenueLedgerId,
+      });
+      assert.equal(itemRes.status, 201);
+      const itemId = String(itemRes.json["resource_id"]);
+
+      const cashAccRes = await signedCmd("POST", `/api/v1/entities/${aeId}/cash-accounts`, aeId, "fi-cash-01", {
+        code: "CASH-SAR-MAIN",
+        name: "Main SAR Cash",
+        ledger_account_id: cashControlLedgerId,
+        currency_code: "SAR",
+        opening_balance_minor: "0",
+      });
+      assert.equal(cashAccRes.status, 201);
+      const cashAccountId = String(cashAccRes.json["resource_id"]);
+
+      // 4. Create Sales Invoice Draft (2.00 hrs @ 500.00 SAR + 15% VAT = 1,000.00 + 150.00 = 1,150.00 SAR = 115000 minor)
+      const invDraftRes = await signedCmd("POST", `/api/v1/entities/${aeId}/sales-invoices`, aeId, "fi-sinv-draft-01", {
+        party_id: customerId,
+        fiscal_period_id: junePeriod.id,
+        issue_date: "2026-06-15",
+        due_date: "2026-07-15",
+        currency_code: "SAR",
+        exchange_rate: "1.000000",
+        notes: "First invoice from Wave 2A.1 onboarding",
+        lines: [
+          {
+            item_id: itemId,
+            description: "ERP Implementation Advisory",
+            quantity_scaled: "200",
+            unit_scale: 2,
+            unit_price_minor: "50000",
+            tax_rate_bps: 1500,
+          },
+        ],
+      });
+      assert.equal(invDraftRes.status, 201);
+      const sinvId = String(invDraftRes.json["resource_id"]);
+
+      // 5. Validate & Post Sales Invoice to GL
+      const valRes = await signedCmd(
+        "POST",
+        `/api/v1/entities/${aeId}/sales-invoices/${sinvId}/validate`,
+        aeId,
+        "fi-sinv-val-01",
+        { confirm: true },
+        1
+      );
+      assert.equal(valRes.status, 200);
+
+      const postInvRes = await signedCmd(
+        "POST",
+        `/api/v1/entities/${aeId}/sales-invoices/${sinvId}/post`,
+        aeId,
+        "fi-sinv-post-01",
+        { confirm_post: true },
+        1
+      );
+      assert.equal(postInvRes.status, 200);
+      const postedInvData = postInvRes.json["data"] as Record<string, unknown>;
+      assert.equal(postedInvData["status"], "posted");
+      assert.equal(postedInvData["grand_total_minor"], "115000");
+      assert.equal(postedInvData["outstanding_minor"], "115000");
+
+      // 6. Create & Post Cash Receipt (115000 SAR) and Allocate 100%
+      const crDraftRes = await signedCmd("POST", `/api/v1/entities/${aeId}/cash-receipts`, aeId, "fi-cr-draft-01", {
+        party_id: customerId,
+        fiscal_period_id: junePeriod.id,
+        receipt_date: "2026-06-15",
+        currency_code: "SAR",
+        exchange_rate: "1.000000",
+        amount_minor: "115000",
+        cash_account_id: cashAccountId,
+        reference: "SETTLE-INV-001",
+      });
+      assert.equal(crDraftRes.status, 201);
+      const crDraftId = String(crDraftRes.json["resource_id"]);
+
+      const crPostRes = await signedCmd(
+        "POST",
+        `/api/v1/entities/${aeId}/cash-receipts/${crDraftId}/post`,
+        aeId,
+        "fi-cr-post-01",
+        { confirm_post: true },
+        1
+      );
+      assert.equal(crPostRes.status, 200);
+      const postedCrId = String(crPostRes.json["resource_id"]);
+
+      const allocRes = await signedCmd("POST", `/api/v1/entities/${aeId}/allocations`, aeId, "fi-alloc-01", {
+        cash_receipt_id: postedCrId,
+        allocations: [{ sales_invoice_id: sinvId, allocated_minor: "115000" }],
+      });
+      assert.equal(allocRes.status, 201);
+      assert.equal((allocRes.json["data"] as Record<string, unknown>)["receipt_unallocated_minor"], "0");
+
+      // 7. Re-read invoice + run strict Subledger-to-GL reconciliation + check balanced postings
+      const invAfter = await reqJson(app, "GET", `/api/v1/entities/${aeId}/sales-invoices/${sinvId}`, tokFounder);
+      assert.equal(invAfter.status, 200);
+      assert.equal((invAfter.json["data"] as Record<string, unknown>)["outstanding_minor"], "0");
+      assert.equal((invAfter.json["data"] as Record<string, unknown>)["allocated_total_minor"], "115000");
+
+      const reconRes = await reqJson(
+        app,
+        "GET",
+        `/api/v1/entities/${aeId}/reconciliation/subledger-to-gl?strict=true`,
+        tokFounder
+      );
+      assert.equal(reconRes.status, 200);
+      const reconData = reconRes.json["data"] as {
+        overall_status: string;
+        rows: Array<{ subledger_code: string; subledger_minor: string; gl_minor: string; variance_minor: string; reconciled: boolean }>;
+      };
+      assert.equal(reconData.overall_status, "RECONCILED");
+      for (const row of reconData.rows) {
+        assert.equal(row.variance_minor, "0", `${row.subledger_code} variance must be 0`);
+        assert.equal(row.reconciled, true, `${row.subledger_code} must be reconciled`);
+      }
+      const arRow = reconData.rows.find((r) => r.subledger_code === "AR");
+      const cashRow = reconData.rows.find((r) => r.subledger_code === "CASH");
+      assert.equal(arRow?.subledger_minor, "0");
+      assert.equal(arRow?.gl_minor, "0");
+      assert.equal(cashRow?.subledger_minor, "115000");
+      assert.equal(cashRow?.gl_minor, "115000");
+
+      const glNet = await db.adminExec.query<{ net: string }>(
+        "SELECT COALESCE(SUM(base_amount_minor), 0)::bigint::text AS net FROM public.postings WHERE accounting_entity_id = $1",
+        [aeId]
+      );
+      assert.equal(glNet.rows[0]?.net, "0", "All GL postings for freshly bootstrapped entity must balance strictly to 0");
     } finally {
       await db.close();
     }

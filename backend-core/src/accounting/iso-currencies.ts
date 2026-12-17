@@ -1,8 +1,11 @@
 /**
- * MIZAN ERP — Authoritative ISO-4217 Currency Dictionary (CON-13 Global-Neutral)
+ * MIZAN ERP — Currently Supported ISO-4217 Currency Catalog (CON-13 Global-Neutral)
  *
  * Strictly forbids defaulting or guessing currency scale. Every currency accepted during
- * onboarding MUST exist in ISO-4217 with its exact minor unit scale (0, 2, or 3).
+ * onboarding MUST exist in this curated ISO-4217 catalog with its verified minor unit
+ * scale (0, 2, or 3). This represents MIZAN's currently supported currency subset (not
+ * every global ISO-4217 territory code); additional active ISO-4217 currencies may be
+ * added forward-only after verifying their exact minor unit scale.
  */
 
 export interface Iso4217CurrencySpec {
@@ -26,6 +29,10 @@ const ISO_4217_LIST: readonly Iso4217CurrencySpec[] = [
   { code: "RWF", name: "Rwandan Franc", symbol: "RF", minorUnitScale: 0 },
   { code: "DJF", name: "Djiboutian Franc", symbol: "Fdj", minorUnitScale: 0 },
   { code: "GNF", name: "Guinean Franc", symbol: "FG", minorUnitScale: 0 },
+  { code: "XPF", name: "CFP Franc", symbol: "₣", minorUnitScale: 0 },
+  { code: "BIF", name: "Burundian Franc", symbol: "FBu", minorUnitScale: 0 },
+  { code: "KMF", name: "Comorian Franc", symbol: "CF", minorUnitScale: 0 },
+  { code: "VUV", name: "Vanuatu Vatu", symbol: "VT", minorUnitScale: 0 },
 
   // 3-decimal currencies
   { code: "KWD", name: "Kuwaiti Dinar", symbol: "د.ك", minorUnitScale: 3 },
@@ -80,10 +87,22 @@ const ISO_4217_LIST: readonly Iso4217CurrencySpec[] = [
   { code: "ARS", name: "Argentine Peso", symbol: "$", minorUnitScale: 2 },
   { code: "COP", name: "Colombian Peso", symbol: "$", minorUnitScale: 2 },
   { code: "PEN", name: "Peruvian Sol", symbol: "S/", minorUnitScale: 2 },
+  { code: "BDT", name: "Bangladeshi Taka", symbol: "৳", minorUnitScale: 2 },
+  { code: "LKR", name: "Sri Lankan Rupee", symbol: "Rs", minorUnitScale: 2 },
+  { code: "NPR", name: "Nepalese Rupee", symbol: "₨", minorUnitScale: 2 },
+  { code: "ETB", name: "Ethiopian Birr", symbol: "Br", minorUnitScale: 2 },
+  { code: "GHS", name: "Ghanaian Cedi", symbol: "₵", minorUnitScale: 2 },
+  { code: "TZS", name: "Tanzanian Shilling", symbol: "TSh", minorUnitScale: 2 },
+  { code: "ZMW", name: "Zambian Kwacha", symbol: "ZK", minorUnitScale: 2 },
+  { code: "MUR", name: "Mauritian Rupee", symbol: "₨", minorUnitScale: 2 },
 ];
 
 export const ISO_4217_CURRENCY_MAP: ReadonlyMap<string, Iso4217CurrencySpec> = new Map(
   ISO_4217_LIST.map((spec) => [spec.code, spec])
+);
+
+export const SUPPORTED_ISO_4217_CODES: readonly string[] = Object.freeze(
+  ISO_4217_LIST.map((spec) => spec.code)
 );
 
 export function resolveIso4217Currency(rawCode: string): Iso4217CurrencySpec | null {

@@ -123,5 +123,46 @@ describe("Phase 2-D P0-D — Automated 1:1 Route / OpenAPI 3.1 Parity Gate", () 
         `Implemented Batch 2 route '${livePath}' must be documented in OpenAPI.`
       );
     }
+
+    const components = (diskJson["components"] as Record<string, unknown>)["schemas"] as Record<string, unknown>;
+    const requiredWave2aSchemas = [
+      "SupportedCurrencyCode",
+      "OnboardingBootstrapRequest",
+      "OnboardingBootstrapResponseEnvelope",
+      "MeWorkspacesResponseEnvelope",
+      "UpdateProfileModeRequest",
+      "UpdateProfileModeResponseEnvelope",
+      "CreateInvitationRequest",
+      "CreateInvitationResponseEnvelope",
+      "ListEntityInvitationsResponseEnvelope",
+      "RevokeInvitationResponseEnvelope",
+      "AcceptInvitationRequest",
+      "AcceptInvitationResponseEnvelope",
+      "ListEntityMembersResponseEnvelope",
+      "UpdateMemberRequest",
+      "UpdateMemberResponseEnvelope",
+    ];
+    for (const schemaName of requiredWave2aSchemas) {
+      assert.ok(components[schemaName], `Missing Wave 2A OpenAPI component schema '${schemaName}'`);
+    }
+
+    const paths = diskJson["paths"] as Record<string, Record<string, Record<string, unknown>>>;
+    const assertJsonRef = (obj: unknown, expectedRef: string, label: string) => {
+      const schema = (obj as { content?: { "application/json"?: { schema?: { $ref?: string } } } })?.content?.[
+        "application/json"
+      ]?.schema;
+      assert.equal(schema?.$ref, expectedRef, `${label} must use component $ref '${expectedRef}'`);
+    };
+
+    assertJsonRef(paths["/me/workspaces"]?.["get"]?.["responses"]?.["200"], "#/components/schemas/MeWorkspacesResponseEnvelope", "GET /me/workspaces 200");
+    assertJsonRef(paths["/onboarding/bootstrap"]?.["post"]?.["requestBody"], "#/components/schemas/OnboardingBootstrapRequest", "POST /onboarding/bootstrap req");
+    assertJsonRef(paths["/onboarding/bootstrap"]?.["post"]?.["responses"]?.["201"], "#/components/schemas/OnboardingBootstrapResponseEnvelope", "POST /onboarding/bootstrap 201");
+    assertJsonRef(paths["/entities/{ae_id}/profile-mode"]?.["patch"]?.["requestBody"], "#/components/schemas/UpdateProfileModeRequest", "PATCH /profile-mode req");
+    assertJsonRef(paths["/entities/{ae_id}/invitations"]?.["get"]?.["responses"]?.["200"], "#/components/schemas/ListEntityInvitationsResponseEnvelope", "GET /invitations 200");
+    assertJsonRef(paths["/entities/{ae_id}/invitations"]?.["post"]?.["requestBody"], "#/components/schemas/CreateInvitationRequest", "POST /invitations req");
+    assertJsonRef(paths["/entities/{ae_id}/invitations/{invitation_id}/revoke"]?.["post"]?.["responses"]?.["200"], "#/components/schemas/RevokeInvitationResponseEnvelope", "POST /invitations/revoke 200");
+    assertJsonRef(paths["/invitations/accept"]?.["post"]?.["requestBody"], "#/components/schemas/AcceptInvitationRequest", "POST /invitations/accept req");
+    assertJsonRef(paths["/entities/{ae_id}/members"]?.["get"]?.["responses"]?.["200"], "#/components/schemas/ListEntityMembersResponseEnvelope", "GET /members 200");
+    assertJsonRef(paths["/entities/{ae_id}/members/{membership_id}"]?.["patch"]?.["requestBody"], "#/components/schemas/UpdateMemberRequest", "PATCH /members req");
   });
 });
