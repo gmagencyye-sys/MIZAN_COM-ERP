@@ -746,3 +746,27 @@
 
 - **Status:** Complete. Stopping per instructions.
 
+---
+### **Wave 1A-2 Tenant Race Test & Final Closure Patch Report (Dec 16, 2026)**
+
+#### **1. Scope & Fixes Applied**
+- **Separation & Decoupling of UID Switch vs. Tenant Switch Tests (`Batch3CloudAndroidTest.kt`):**
+  - Split `androidCloudUidSwitchTenantSwitchAndStaleResponseTest` into two distinct, dedicated test cases: `androidCloudUidSwitchAndStaleResponseTest` and `androidCloudTenantSwitchAndStaleResponseTest`.
+  - Implemented independent Fake Transports for each test case mapping explicitly to tenant IDs (`ae-A` vs `ae-B`).
+  - Added independent entry signals (`transportTenantASignal`, `transportTenantBSignal`) and independent `CompletableDeferred` instances (`deferredTenantRespA`, `deferredTenantRespB`).
+  - Enforced deterministic ordering: Wait for Tenant A to enter transport, start Tenant B (canceling A), complete Tenant B first, verify B's state (`"Tenant B"`), complete delayed Tenant A response, and prove that stale response A does not overwrite B's state.
+  - Verified blank UID blocks all network requests and returns `UNAUTHENTICATED_UID`.
+
+#### **2. Local Verification Results**
+- **Web Typecheck, Tests & Build:**
+  - `npm --prefix web-app run typecheck`: **PASS (Exit 0)**
+  - `npm --prefix web-app test`: **PASS (Exit 0 — 26/26 test suites passing)**
+  - `npm --prefix web-app run build`: **PASS (Exit 0 — Vite 6.4.6 PWA bundle)**
+- **Room v8 Schema Checksum:**
+  - `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**FROZEN / UNCHANGED**).
+- **Android Gradle Build & Tests:**
+  - `NOT VERIFIED LOCALLY` (missing Java/Android SDK runtime in container environment; awaiting GitHub Actions CI verification).
+
+- **Status:** Complete. Stopping per instructions.
+
+
