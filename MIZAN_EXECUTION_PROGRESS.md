@@ -1272,3 +1272,31 @@
   - `npm --prefix web-app audit --audit-level=high`: **EXIT 0** — `0` vulnerabilities.
 - **Not Verified (Honest Separation):** Real TCP PostgreSQL 16 & 17 CI execution (including the 1 skipped 2-connection `FOR UPDATE` test), Browser E2E on this patch, Android Gradle/SDK, physical device, and production Firebase/Cloud SQL. **M02 & M45 are NOT yet declared closed on real TCP PG16/17 until GitHub CI runs after manual sync.**
 - **Frozen Room v8 Schema Checksum:** `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**EXACT MATCH**).
+
+
+### **M45 Final Acceptance & Recovery Verification (Preparing Run 58)**
+- **Date:** 2026-12-18 (local `/app/applet`, repository `gmagencyye-sys/MIZAN_COM-ERP` `main`)
+- **Authorized Baseline:** Commit `5c2ede333e6d5e9531be9fd2eac66818584033cb` — **Run 57 (`50368759629`: `8/8 PASS`)** (M02 Posting Maps `30/30` closed on TCP PG 16.16 & 17.12, `41/41` PG per version, `95/95` backend unit/HTTP, `31/31` web, Android build & Room v8 freeze pass, `0` npm audit vulns, `121 FORCE RLS`). **M02 was NOT reopened.**
+- **Red Lines Preserved:** Zero new SQL migrations (strictly `20` files: `0001..0020`), zero edits to `0001..0020`, `app/`, `8.json`, `e2e/*.mjs`, `.github/workflows/*`, `web-app/`, `backend-core/src/accounting/posting-map-policy.ts` (`23302490c4ee4354150621f67a28be76edcb84e9fff5adc641483c8e1e6a1f0f`), `CANONICAL_PERMISSIONS_187` (`187`), or `WEB_V1_0_THIRTY_THREE_MODULES` (`33`). Zero `git` or cloud actions.
+- **Changes Delivered (M45 Only):**
+  - **Partial-Failure Recovery & Collision-Free Idempotency (`backend-core/src/db/pg-v1-closure-repository.ts`):**
+    - Added `deriveDomainSubIdempotencyKey` (`m45d:${decision}:${sha256}` when length > 128) eliminating truncation collisions between `:domain:approve` and `:domain:reject` on max-length 128-char keys.
+    - Added `computeSubReqHash` and `verifySubIdemRecoveryInTx` verifying committed `public.idempotency_records` for the derived sub-key bound to `ctx.actor.user_id`, exact `subReqHash`, and live source `reconcileApprovalStatus(...) === intendedStatus`.
+    - Step 1 (`pre`) now recovers both Case A (`approval_instances` finalized + matching sub-idempotency + matching live state) and Case B (`approval_instances` pending or direct `domain_document` whose source already committed + matching sub-idempotency + matching live state + `maker !== checker`) via `recoverOnly: true`, skipping Step 2 so retrying with the same actor/decision/key never re-executes the domain service and never returns misleading `DOCUMENT_NOT_PENDING_APPROVAL` / `APPROVAL_ALREADY_DECIDED`.
+    - Non-matching actor/decision/key fails closed (`403 IDEMPOTENCY_ACTOR_MISMATCH` on different actor with same key; `409 APPROVAL_ALREADY_DECIDED` on different decision or different key).
+    - Step 3 idempotently reuses/updates/inserts `approval_instances`, guards `public.audit_logs` against duplicate success rows with `EXISTS`, and commits outer `idempotency_records`.
+  - **New PG Integration Suite (`backend-core/test-pg/m45-final-acceptance-and-recovery.test.ts`):**
+    - Zero test hooks added to production code; uses a test-local fault-injecting `PgSessionRunner` wrapper (`withTransaction` + `query`).
+    - Covers: (1) Table-driven approval acceptance across all 8 document types (`supplier_invoice`, `supplier_payment`, `stock_transfer`, `expense_claim`, `depreciation_run`, `fx_revaluation`, `remittance_change_request`, `exchange_rate_proposal`), both `domain_document` and `approval_instance` flows, exact domain/inventory/FX/remittance effects, zero GL journal entries/postings on approve-only, RBAC, self-approval block, cross-AE RLS isolation, idempotency replay; (2) Exact rejection coverage (`3` native supported types succeed; `5` unsupported types fail closed `409 REJECTION_NOT_SUPPORTED` with zero mutation/audit); (3) Partial-failure recovery (injected Step 3 `UPDATE` failure on `exchange_rate_proposal`, Case A deleted outer idempotency recovery on `stock_transfer`, direct `domain_document` injected `INSERT` failure on `expense_claim` with 128-char key, plus negative guards); (4) Concurrency (true 2-connection parallel `Promise.all` approve-vs-reject + same-key parallel replay when `DATABASE_URL` is set in TCP PG16/17 CI; safe non-deadlocking sequential competing matrix on local single-connection embedded `PGlite`).
+- **Local Verification Results (Exact Exit Codes & Counts):**
+  - `npm --prefix backend-core run sql:audit`: **EXIT 0** — `20` migrations verified, `0` float types.
+  - `npm --prefix backend-core run typecheck`: **EXIT 0**.
+  - `npm --prefix backend-core run build`: **EXIT 0**.
+  - `npm --prefix backend-core test`: **EXIT 0** — `20` suites, `95/95` pass, `0` fail, `0` skipped.
+  - `env -C backend-core node --import tsx --test test-pg/m45-final-acceptance-and-recovery.test.ts`: **EXIT 0 (embedded PGlite)** — `4/4` pass, `0` fail.
+  - `npm --prefix backend-core run test:pg -- --test-concurrency=1`: **EXIT 0 (embedded PGlite; `DATABASE_URL` unset)** — `13` suites, `45` tests (`44` pass, `0` fail, `1` TCP-only `FOR UPDATE` test skipped).
+- **Evidence Separation & Not Verified:**
+  - **Local `PGlite` Verified:** All `95/95` unit/HTTP tests and `44/45` PG tests (including all 4 new M45 acceptance/reject/recovery/sequential-competing tests).
+  - **Pending Real TCP PostgreSQL 16/17 (`Run 58` — NOT YET RUN):** True 2-connection parallel `Promise.all` (`approve` vs `reject` + same-key parallel replay) in test 4 of `m45-final-acceptance-and-recovery.test.ts` and the 1 skipped TCP-only `FOR UPDATE` period-close test.
+  - **Not Verified:** GitHub Actions **Run 58**, physical Android device, production Firebase/Cloud SQL/external delivery providers.
+- **Frozen Room v8 Schema Checksum:** `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**EXACT MATCH**).

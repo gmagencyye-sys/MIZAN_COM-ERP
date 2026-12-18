@@ -2574,15 +2574,39 @@ export function createPgV1ClosurePersistencePort(
 
     async decideApproval({ ctx, commandId, idempotencyKey, requestHash, approvalId, payload, nowUtcIso, meta }) {
       const aeId = ctx.entity.accounting_entity_id;
+      const intendedStatus: "approved" | "rejected" = payload.decision === "approve" ? "approved" : "rejected";
+      const deriveDomainSubIdempotencyKey = (key: string, decision: "approve" | "reject"): string => {
+        const candidate = `${key}:domain:${decision}`;
+        if (candidate.length <= 128) return candidate;
+        return `m45d:${decision}:${createHash("sha256").update(candidate, "utf8").digest("hex")}`;
+      };
+      const subIdemKey = deriveDomainSubIdempotencyKey(idempotencyKey, payload.decision);
+      const computeSubReqHash = (docType: ApprovalDocumentType, docId: string): string =>
+        digestJson({ approvalId, docType, docId, decision: payload.decision, requestHash });
+
+      const verifySubIdemRecoveryInTx = async (
+        tx: SqlExecutor,
+        docType: ApprovalDocumentType,
+        docId: string,
+        snap: NonNullable<Awaited<ReturnType<typeof loadDocumentSnapshotInTx>>>
+      ): Promise<boolean> => {
+        const subReqHash = computeSubReqHash(docType, docId);
+        const subReplay = await lookupIdemInTx(tx, aeId, subIdemKey, subReqHash, ctx.actor.user_id);
+        if (!subReplay) return false;
+        const reconciled = reconcileApprovalStatus(docType, "pending", snap.docStatus, snap.workflowStatus);
+        return reconciled === intendedStatus;
+      };
+
       try {
-        // Step 1: Pre-check idempotency + lock approval instance & source document + verify ALL Maker-Checker & eligibility invariants
+        // Step 1: Pre-check idempotency + lock approval instance & source document + verify ALL Maker-Checker, eligibility, and partial-failure recovery invariants
         const pre = await withTenantAppTransaction(runner, aeId, async (tx) => {
           const replay = await lookupIdemInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return { replay };
 
           const res = await tx.query<Record<string, unknown>>(
             `SELECT ai.id, ai.entity_table, ai.entity_id, ai.maker_user_id,
-                    COALESCE(mp.display_name, 'Maker') AS maker_name, ai.status, ai.created_at_utc
+                    COALESCE(mp.display_name, 'Maker') AS maker_name, ai.status,
+                    ai.checker_user_id, ai.decision_note, ai.created_at_utc, ai.decided_at_utc
              FROM public.approval_instances ai
              LEFT JOIN public.principals mp ON mp.id = ai.maker_user_id
              WHERE ai.accounting_entity_id = $1 AND ai.id = $2
@@ -2592,23 +2616,72 @@ export function createPgV1ClosurePersistencePort(
           const row = res.rows[0];
 
           if (row) {
-            if (String(row["status"]) !== "pending") {
-              throw new MizanApiError("CONFLICT", "Approval has already been decided.", {
-                conflict_reason: "APPROVAL_ALREADY_DECIDED",
-              });
-            }
             const docType = mapTableToDocumentType(String(row["entity_table"]));
             if (!docType) {
               throw new MizanApiError("VALIDATION_FAILED", "Unsupported approval document type.");
             }
             const entityTable = String(row["entity_table"]);
             const docId = String(row["entity_id"]);
+            const makerUserId = String(row["maker_user_id"]);
             await acquireApprovalLockInTx(tx, aeId, entityTable, docId);
             const snap = await loadDocumentSnapshotInTx(tx, aeId, docType, docId, true);
             if (!snap) {
               throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Underlying domain document not found.");
             }
+            const aiStatus = String(row["status"]);
+            const aiCheckerId = row["checker_user_id"] ? String(row["checker_user_id"]) : null;
+
+            // Case A: approval_instances already finalized — only recover if exact same actor/key/decision/live-state committed Step 2
+            if (aiStatus !== "pending") {
+              if (
+                aiStatus === intendedStatus &&
+                aiCheckerId === ctx.actor.user_id &&
+                makerUserId !== ctx.actor.user_id &&
+                snap.makerUserId !== ctx.actor.user_id &&
+                (await verifySubIdemRecoveryInTx(tx, docType, docId, snap))
+              ) {
+                return {
+                  replay: null,
+                  recoverOnly: true as const,
+                  approvalInstanceId: approvalId,
+                  createdAtUtc: normalizeIsoTs(row["created_at_utc"]),
+                  decidedAtUtc: row["decided_at_utc"] ? normalizeIsoTs(row["decided_at_utc"]) : nowUtcIso,
+                  decisionNote: row["decision_note"] ? String(row["decision_note"]) : (payload.note ?? null),
+                  docType,
+                  docId,
+                  entityTable,
+                  makerUserId,
+                  makerName: String(row["maker_name"]),
+                  snap,
+                };
+              }
+              throw new MizanApiError("CONFLICT", "Approval has already been decided.", {
+                conflict_reason: "APPROVAL_ALREADY_DECIDED",
+              });
+            }
+
+            // Case B: approval_instances is still pending, but live source document already transitioned — check partial-failure recovery
             if (!isDocumentPendingApproval(docType, snap.docStatus, snap.workflowStatus)) {
+              if (
+                makerUserId !== ctx.actor.user_id &&
+                snap.makerUserId !== ctx.actor.user_id &&
+                (await verifySubIdemRecoveryInTx(tx, docType, docId, snap))
+              ) {
+                return {
+                  replay: null,
+                  recoverOnly: true as const,
+                  approvalInstanceId: approvalId,
+                  createdAtUtc: normalizeIsoTs(row["created_at_utc"]),
+                  decidedAtUtc: nowUtcIso,
+                  decisionNote: payload.note ?? null,
+                  docType,
+                  docId,
+                  entityTable,
+                  makerUserId,
+                  makerName: String(row["maker_name"]),
+                  snap,
+                };
+              }
               const reconciled = reconcileApprovalStatus(docType, "pending", snap.docStatus, snap.workflowStatus);
               throw new MizanApiError(
                 "CONFLICT",
@@ -2622,6 +2695,7 @@ export function createPgV1ClosurePersistencePort(
                 }
               );
             }
+
             if (
               payload.expected_version !== undefined &&
               snap.version !== null &&
@@ -2629,7 +2703,6 @@ export function createPgV1ClosurePersistencePort(
             ) {
               throw new MizanApiError("STALE_VERSION", "Underlying document version conflict.", {}, snap.version);
             }
-            const makerUserId = String(row["maker_user_id"]);
             if (makerUserId === ctx.actor.user_id || snap.makerUserId === ctx.actor.user_id) {
               throw new MizanApiError("CONFLICT", "Maker-Checker policy forbids approving or rejecting your own submission.", {
                 conflict_reason: "SELF_APPROVAL_FORBIDDEN",
@@ -2647,8 +2720,11 @@ export function createPgV1ClosurePersistencePort(
             }
             return {
               replay: null,
+              recoverOnly: false as const,
               approvalInstanceId: approvalId,
               createdAtUtc: normalizeIsoTs(row["created_at_utc"]),
+              decidedAtUtc: nowUtcIso,
+              decisionNote: payload.note ?? null,
               docType,
               docId,
               entityTable,
@@ -2668,7 +2744,53 @@ export function createPgV1ClosurePersistencePort(
           if (!lockedSnap) {
             throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Underlying domain document not found.");
           }
+          const existingInst = await tx.query<{
+            id: string;
+            maker_user_id: string;
+            checker_user_id: string | null;
+            status: string;
+            decision_note: string | null;
+            created_at_utc: unknown;
+            decided_at_utc: unknown;
+          }>(
+            `SELECT id, maker_user_id, checker_user_id, status, decision_note, created_at_utc, decided_at_utc
+             FROM public.approval_instances
+             WHERE accounting_entity_id = $1 AND entity_table = $2 AND entity_id = $3::uuid
+             ORDER BY (status = 'pending') DESC, created_at_utc DESC
+             LIMIT 1
+             FOR UPDATE`,
+            [aeId, located.entityTable, approvalId]
+          );
+          const instRow = existingInst.rows[0] ?? null;
+          if (instRow && String(instRow.maker_user_id) === ctx.actor.user_id) {
+            throw new MizanApiError("CONFLICT", "Maker-Checker policy forbids approving or rejecting your own submission.", {
+              conflict_reason: "SELF_APPROVAL_FORBIDDEN",
+            });
+          }
+
           if (!isDocumentPendingApproval(located.docType, lockedSnap.docStatus, lockedSnap.workflowStatus)) {
+            if (
+              lockedSnap.makerUserId !== ctx.actor.user_id &&
+              (!instRow ||
+                instRow.status === "pending" ||
+                (instRow.status === intendedStatus && instRow.checker_user_id === ctx.actor.user_id)) &&
+              (await verifySubIdemRecoveryInTx(tx, located.docType, approvalId, lockedSnap))
+            ) {
+              return {
+                replay: null,
+                recoverOnly: true as const,
+                approvalInstanceId: instRow ? String(instRow.id) : null,
+                createdAtUtc: instRow ? normalizeIsoTs(instRow.created_at_utc) : lockedSnap.createdAtUtc,
+                decidedAtUtc: instRow?.decided_at_utc ? normalizeIsoTs(instRow.decided_at_utc) : nowUtcIso,
+                decisionNote: instRow?.decision_note ? String(instRow.decision_note) : (payload.note ?? null),
+                docType: located.docType,
+                docId: approvalId,
+                entityTable: located.entityTable,
+                makerUserId: lockedSnap.makerUserId,
+                makerName: lockedSnap.makerName,
+                snap: lockedSnap,
+              };
+            }
             const reconciled = reconcileApprovalStatus(
               located.docType,
               "pending",
@@ -2709,25 +2831,14 @@ export function createPgV1ClosurePersistencePort(
               }
             );
           }
-          const existingInst = await tx.query<{ id: string; maker_user_id: string; created_at_utc: unknown }>(
-            `SELECT id, maker_user_id, created_at_utc
-             FROM public.approval_instances
-             WHERE accounting_entity_id = $1 AND entity_table = $2 AND entity_id = $3::uuid AND status = 'pending'
-             LIMIT 1
-             FOR UPDATE`,
-            [aeId, located.entityTable, approvalId]
-          );
-          if (existingInst.rows[0] && String(existingInst.rows[0].maker_user_id) === ctx.actor.user_id) {
-            throw new MizanApiError("CONFLICT", "Maker-Checker policy forbids approving or rejecting your own submission.", {
-              conflict_reason: "SELF_APPROVAL_FORBIDDEN",
-            });
-          }
+          const pendingInst = instRow && instRow.status === "pending" ? instRow : null;
           return {
             replay: null,
-            approvalInstanceId: existingInst.rows[0] ? String(existingInst.rows[0].id) : null,
-            createdAtUtc: existingInst.rows[0]
-              ? normalizeIsoTs(existingInst.rows[0].created_at_utc)
-              : lockedSnap.createdAtUtc,
+            recoverOnly: false as const,
+            approvalInstanceId: pendingInst ? String(pendingInst.id) : null,
+            createdAtUtc: pendingInst ? normalizeIsoTs(pendingInst.created_at_utc) : lockedSnap.createdAtUtc,
+            decidedAtUtc: nowUtcIso,
+            decisionNote: payload.note ?? null,
             docType: located.docType,
             docId: approvalId,
             entityTable: located.entityTable,
@@ -2739,53 +2850,119 @@ export function createPgV1ClosurePersistencePort(
 
         if (pre.replay) return pre.replay;
 
-        // Step 2: Reuse the authoritative existing domain service (fail-closed: throws before approval_instances updates!)
-        const subIdemKey = `${idempotencyKey}:domain:${payload.decision}`.slice(0, 128);
-        const subReqHash = digestJson({ approvalId, docType: pre.docType, docId: pre.docId, decision: payload.decision, requestHash });
-        const expectedVersion = payload.expected_version ?? pre.snap.version ?? 1;
+        // Step 2: Execute authoritative native domain service ONLY when not recovering a previously committed Step 2
+        if (!pre.recoverOnly) {
+          const subReqHash = computeSubReqHash(pre.docType, pre.docId);
+          const expectedVersion = payload.expected_version ?? pre.snap.version ?? 1;
 
-        if (payload.decision === "approve") {
-          switch (pre.docType) {
-            case "supplier_invoice":
-              await deps.p2p.approveSupplierInvoice({
-                ctx,
-                invoiceId: pre.docId,
-                commandId: randomUUID(),
-                idempotencyKey: subIdemKey,
-                requestHash: subReqHash,
-                expectedVersion,
-                payload: payload.note ? { approval_note: payload.note } : {},
-                nowUtcIso,
-                meta,
-              });
-              break;
-            case "supplier_payment":
-              await deps.p2p.approveSupplierPayment({
-                ctx,
-                paymentId: pre.docId,
-                commandId: randomUUID(),
-                idempotencyKey: subIdemKey,
-                requestHash: subReqHash,
-                expectedVersion,
-                payload: payload.note ? { approval_note: payload.note } : {},
-                nowUtcIso,
-                meta,
-              });
-              break;
-            case "stock_transfer":
-              await deps.p2p.approveStockTransfer({
-                ctx,
-                transferId: pre.docId,
-                commandId: randomUUID(),
-                idempotencyKey: subIdemKey,
-                requestHash: subReqHash,
-                expectedVersion,
-                payload: { reserve_stock: true, ...(payload.note ? { note: payload.note } : {}) },
-                nowUtcIso,
-                meta,
-              });
-              break;
-            case "expense_claim":
+          if (payload.decision === "approve") {
+            switch (pre.docType) {
+              case "supplier_invoice":
+                await deps.p2p.approveSupplierInvoice({
+                  ctx,
+                  invoiceId: pre.docId,
+                  commandId: randomUUID(),
+                  idempotencyKey: subIdemKey,
+                  requestHash: subReqHash,
+                  expectedVersion,
+                  payload: payload.note ? { approval_note: payload.note } : {},
+                  nowUtcIso,
+                  meta,
+                });
+                break;
+              case "supplier_payment":
+                await deps.p2p.approveSupplierPayment({
+                  ctx,
+                  paymentId: pre.docId,
+                  commandId: randomUUID(),
+                  idempotencyKey: subIdemKey,
+                  requestHash: subReqHash,
+                  expectedVersion,
+                  payload: payload.note ? { approval_note: payload.note } : {},
+                  nowUtcIso,
+                  meta,
+                });
+                break;
+              case "stock_transfer":
+                await deps.p2p.approveStockTransfer({
+                  ctx,
+                  transferId: pre.docId,
+                  commandId: randomUUID(),
+                  idempotencyKey: subIdemKey,
+                  requestHash: subReqHash,
+                  expectedVersion,
+                  payload: { reserve_stock: true, ...(payload.note ? { note: payload.note } : {}) },
+                  nowUtcIso,
+                  meta,
+                });
+                break;
+              case "expense_claim":
+                await deps.batch3.transitionExpenseClaim({
+                  ctx,
+                  expenseId: pre.docId,
+                  commandId: randomUUID(),
+                  idempotencyKey: subIdemKey,
+                  requestHash: subReqHash,
+                  expectedVersion,
+                  payload: { action: "approve", ...(payload.note ? { reason: payload.note } : {}) },
+                  nowUtcIso,
+                  meta,
+                });
+                break;
+              case "depreciation_run":
+                await deps.batch3.transitionDepreciationRun({
+                  ctx,
+                  runId: pre.docId,
+                  commandId: randomUUID(),
+                  idempotencyKey: subIdemKey,
+                  requestHash: subReqHash,
+                  expectedVersion,
+                  payload: { action: "approve" },
+                  nowUtcIso,
+                  meta,
+                });
+                break;
+              case "fx_revaluation":
+                await deps.batch3.transitionFxRevaluationBatch({
+                  ctx,
+                  batchId: pre.docId,
+                  commandId: randomUUID(),
+                  idempotencyKey: subIdemKey,
+                  requestHash: subReqHash,
+                  expectedVersion,
+                  payload: { action: "approve" },
+                  nowUtcIso,
+                  meta,
+                });
+                break;
+              case "remittance_change_request":
+                await deps.p2p.reviewRemittanceChange({
+                  ctx,
+                  requestId: pre.docId,
+                  commandId: randomUUID(),
+                  idempotencyKey: subIdemKey,
+                  requestHash: subReqHash,
+                  payload: { decision: "approve", review_note: payload.note ?? "Approved via unified inbox." },
+                  nowUtcIso,
+                  meta,
+                });
+                break;
+              case "exchange_rate_proposal":
+                await deps.batch3.reviewExchangeRateProposal({
+                  ctx,
+                  proposalId: pre.docId,
+                  commandId: randomUUID(),
+                  idempotencyKey: subIdemKey,
+                  requestHash: subReqHash,
+                  payload: { decision: "approved", ...(payload.note ? { review_note: payload.note } : {}) },
+                  nowUtcIso,
+                  meta,
+                });
+                break;
+            }
+          } else {
+            // Rejections delegated strictly to native domain services (pre-check already blocked unsupported types with 409)
+            if (pre.docType === "expense_claim") {
               await deps.batch3.transitionExpenseClaim({
                 ctx,
                 expenseId: pre.docId,
@@ -2793,110 +2970,48 @@ export function createPgV1ClosurePersistencePort(
                 idempotencyKey: subIdemKey,
                 requestHash: subReqHash,
                 expectedVersion,
-                payload: { action: "approve", ...(payload.note ? { reason: payload.note } : {}) },
+                payload: { action: "reject", ...(payload.note ? { reason: payload.note } : {}) },
                 nowUtcIso,
                 meta,
               });
-              break;
-            case "depreciation_run":
-              await deps.batch3.transitionDepreciationRun({
-                ctx,
-                runId: pre.docId,
-                commandId: randomUUID(),
-                idempotencyKey: subIdemKey,
-                requestHash: subReqHash,
-                expectedVersion,
-                payload: { action: "approve" },
-                nowUtcIso,
-                meta,
-              });
-              break;
-            case "fx_revaluation":
-              await deps.batch3.transitionFxRevaluationBatch({
-                ctx,
-                batchId: pre.docId,
-                commandId: randomUUID(),
-                idempotencyKey: subIdemKey,
-                requestHash: subReqHash,
-                expectedVersion,
-                payload: { action: "approve" },
-                nowUtcIso,
-                meta,
-              });
-              break;
-            case "remittance_change_request":
+            } else if (pre.docType === "remittance_change_request") {
               await deps.p2p.reviewRemittanceChange({
                 ctx,
                 requestId: pre.docId,
                 commandId: randomUUID(),
                 idempotencyKey: subIdemKey,
                 requestHash: subReqHash,
-                payload: { decision: "approve", review_note: payload.note ?? "Approved via unified inbox." },
+                payload: { decision: "reject", review_note: payload.note ?? "Rejected via unified inbox." },
                 nowUtcIso,
                 meta,
               });
-              break;
-            case "exchange_rate_proposal":
+            } else if (pre.docType === "exchange_rate_proposal") {
               await deps.batch3.reviewExchangeRateProposal({
                 ctx,
                 proposalId: pre.docId,
                 commandId: randomUUID(),
                 idempotencyKey: subIdemKey,
                 requestHash: subReqHash,
-                payload: { decision: "approved", ...(payload.note ? { review_note: payload.note } : {}) },
+                payload: { decision: "rejected", ...(payload.note ? { review_note: payload.note } : {}) },
                 nowUtcIso,
                 meta,
               });
-              break;
-          }
-        } else {
-          // Rejections delegated strictly to native domain services (pre-check already blocked unsupported types with 409)
-          if (pre.docType === "expense_claim") {
-            await deps.batch3.transitionExpenseClaim({
-              ctx,
-              expenseId: pre.docId,
-              commandId: randomUUID(),
-              idempotencyKey: subIdemKey,
-              requestHash: subReqHash,
-              expectedVersion,
-              payload: { action: "reject", ...(payload.note ? { reason: payload.note } : {}) },
-              nowUtcIso,
-              meta,
-            });
-          } else if (pre.docType === "remittance_change_request") {
-            await deps.p2p.reviewRemittanceChange({
-              ctx,
-              requestId: pre.docId,
-              commandId: randomUUID(),
-              idempotencyKey: subIdemKey,
-              requestHash: subReqHash,
-              payload: { decision: "reject", review_note: payload.note ?? "Rejected via unified inbox." },
-              nowUtcIso,
-              meta,
-            });
-          } else if (pre.docType === "exchange_rate_proposal") {
-            await deps.batch3.reviewExchangeRateProposal({
-              ctx,
-              proposalId: pre.docId,
-              commandId: randomUUID(),
-              idempotencyKey: subIdemKey,
-              requestHash: subReqHash,
-              payload: { decision: "rejected", ...(payload.note ? { review_note: payload.note } : {}) },
-              nowUtcIso,
-              meta,
-            });
-          } else {
-            throw new MizanApiError(
-              "CONFLICT",
-              getApprovalRejectBlockReason(pre.docType) ?? "Rejection is not supported for this document type.",
-              { conflict_reason: "REJECTION_NOT_SUPPORTED", document_type: pre.docType }
-            );
+            } else {
+              throw new MizanApiError(
+                "CONFLICT",
+                getApprovalRejectBlockReason(pre.docType) ?? "Rejection is not supported for this document type.",
+                { conflict_reason: "REJECTION_NOT_SUPPORTED", document_type: pre.docType }
+              );
+            }
           }
         }
 
-        // Step 3: Atomically finalize approval_instances + idempotency + audit reconciled against source document
-        const intendedStatus: "approved" | "rejected" = payload.decision === "approve" ? "approved" : "rejected";
+        // Step 3: Idempotently finalize approval_instances + audit + idempotency reconciled against live source document
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          await acquireApprovalLockInTx(tx, aeId, pre.entityTable, pre.docId);
+          const alreadyCommitted = await lookupIdemInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (alreadyCommitted) return alreadyCommitted;
+
           const updatedSnap = await loadDocumentSnapshotInTx(tx, aeId, pre.docType, pre.docId, false);
           const finalStatus = reconcileApprovalStatus(
             pre.docType,
@@ -2905,8 +3020,11 @@ export function createPgV1ClosurePersistencePort(
             updatedSnap?.workflowStatus ?? null
           );
           let resolvedInstanceId = pre.approvalInstanceId;
+          let resolvedDecidedAtUtc = pre.decidedAtUtc;
+          let resolvedNote = pre.decisionNote;
+
           if (resolvedInstanceId) {
-            const upd = await tx.query<Record<string, unknown>>(
+            const upd = await tx.query<{ id: string }>(
               `UPDATE public.approval_instances
                SET status = $3, checker_user_id = $4::uuid, decision_note = $5, decided_at_utc = $6::timestamptz
                WHERE accounting_entity_id = $1 AND id = $2 AND status = 'pending'
@@ -2914,45 +3032,113 @@ export function createPgV1ClosurePersistencePort(
               [aeId, resolvedInstanceId, finalStatus, ctx.actor.user_id, payload.note ?? null, nowUtcIso]
             );
             if (upd.rows.length === 0) {
+              const curAi = await tx.query<{
+                status: string;
+                checker_user_id: string | null;
+                decision_note: string | null;
+                decided_at_utc: unknown;
+              }>(
+                `SELECT status, checker_user_id, decision_note, decided_at_utc
+                 FROM public.approval_instances
+                 WHERE accounting_entity_id = $1 AND id = $2`,
+                [aeId, resolvedInstanceId]
+              );
+              const ai = curAi.rows[0];
+              if (!ai || ai.status !== finalStatus || ai.checker_user_id !== ctx.actor.user_id) {
+                throw new MizanApiError("CONFLICT", "Approval has already been decided concurrently.", {
+                  conflict_reason: "APPROVAL_ALREADY_DECIDED",
+                });
+              }
+              resolvedDecidedAtUtc = ai.decided_at_utc ? normalizeIsoTs(ai.decided_at_utc) : resolvedDecidedAtUtc;
+              resolvedNote = ai.decision_note ? String(ai.decision_note) : resolvedNote;
+            }
+          } else {
+            const existingByDoc = await tx.query<{
+              id: string;
+              status: string;
+              checker_user_id: string | null;
+              decision_note: string | null;
+              decided_at_utc: unknown;
+            }>(
+              `SELECT id, status, checker_user_id, decision_note, decided_at_utc
+               FROM public.approval_instances
+               WHERE accounting_entity_id = $1 AND entity_table = $2 AND entity_id = $3::uuid
+               ORDER BY (status = $4) DESC, created_at_utc DESC
+               LIMIT 1`,
+              [aeId, pre.entityTable, pre.docId, finalStatus]
+            );
+            const found = existingByDoc.rows[0];
+            if (found && found.status === finalStatus && found.checker_user_id === ctx.actor.user_id) {
+              resolvedInstanceId = String(found.id);
+              resolvedDecidedAtUtc = found.decided_at_utc ? normalizeIsoTs(found.decided_at_utc) : resolvedDecidedAtUtc;
+              resolvedNote = found.decision_note ? String(found.decision_note) : resolvedNote;
+            } else if (found && found.status === "pending") {
+              const upd = await tx.query<{ id: string }>(
+                `UPDATE public.approval_instances
+                 SET status = $3, checker_user_id = $4::uuid, decision_note = $5, decided_at_utc = $6::timestamptz
+                 WHERE accounting_entity_id = $1 AND id = $2 AND status = 'pending'
+                 RETURNING id`,
+                [aeId, found.id, finalStatus, ctx.actor.user_id, payload.note ?? null, nowUtcIso]
+              );
+              if (upd.rows.length === 0) {
+                throw new MizanApiError("CONFLICT", "Approval has already been decided concurrently.", {
+                  conflict_reason: "APPROVAL_ALREADY_DECIDED",
+                });
+              }
+              resolvedInstanceId = String(found.id);
+            } else if (found) {
               throw new MizanApiError("CONFLICT", "Approval has already been decided concurrently.", {
                 conflict_reason: "APPROVAL_ALREADY_DECIDED",
               });
+            } else {
+              const ins = await tx.query<{ id: string }>(
+                `INSERT INTO public.approval_instances (
+                   accounting_entity_id, entity_table, entity_id, maker_user_id,
+                   checker_user_id, status, decision_note, created_at_utc, decided_at_utc
+                 ) VALUES ($1,$2,$3::uuid,$4::uuid,$5::uuid,$6,$7,$8::timestamptz,$9::timestamptz)
+                 RETURNING id`,
+                [
+                  aeId,
+                  pre.entityTable,
+                  pre.docId,
+                  pre.makerUserId,
+                  ctx.actor.user_id,
+                  finalStatus,
+                  payload.note ?? null,
+                  pre.createdAtUtc,
+                  nowUtcIso,
+                ]
+              );
+              resolvedInstanceId = String(ins.rows[0]!.id);
             }
-          } else {
-            const ins = await tx.query<{ id: string }>(
-              `INSERT INTO public.approval_instances (
-                 accounting_entity_id, entity_table, entity_id, maker_user_id,
-                 checker_user_id, status, decision_note, created_at_utc, decided_at_utc
-               ) VALUES ($1,$2,$3::uuid,$4::uuid,$5::uuid,$6,$7,$8::timestamptz,$9::timestamptz)
-               RETURNING id`,
-              [
-                aeId,
-                pre.entityTable,
-                pre.docId,
-                pre.makerUserId,
-                ctx.actor.user_id,
-                finalStatus,
-                payload.note ?? null,
-                pre.createdAtUtc,
-                nowUtcIso,
-              ]
-            );
-            resolvedInstanceId = String(ins.rows[0]!.id);
           }
 
-          await appendAuditInTx(tx, {
-            aeId,
-            siteId: ctx.entity.site_id,
-            actorUserId: ctx.actor.user_id,
-            actorName: ctx.actor.display_name,
-            actorRole: ctx.actor.role_code,
-            action: `approval.${finalStatus}`,
-            entityTable: "approval_instances",
-            entityId: resolvedInstanceId,
-            documentNumber: updatedSnap?.documentNumber ?? pre.snap.documentNumber,
-            summary: `Approval ${finalStatus} for ${pre.docType} ${pre.snap.documentNumber}${payload.note ? `: ${payload.note}` : ""}`,
-            requestId: meta.request_id,
-          });
+          const auditAction = `approval.${finalStatus}`;
+          const existingAudit = await tx.query(
+            `SELECT 1 FROM public.audit_logs
+             WHERE accounting_entity_id = $1
+               AND entity_table = 'approval_instances'
+               AND entity_id = $2::uuid
+               AND action = $3
+             LIMIT 1`,
+            [aeId, resolvedInstanceId, auditAction]
+          );
+          if (existingAudit.rows.length === 0) {
+            await appendAuditInTx(tx, {
+              aeId,
+              siteId: ctx.entity.site_id,
+              actorUserId: ctx.actor.user_id,
+              actorName: ctx.actor.display_name,
+              actorRole: ctx.actor.role_code,
+              action: auditAction,
+              entityTable: "approval_instances",
+              entityId: resolvedInstanceId,
+              documentNumber: updatedSnap?.documentNumber ?? pre.snap.documentNumber,
+              summary: `Approval ${finalStatus} for ${pre.docType} ${pre.snap.documentNumber}${resolvedNote ? `: ${resolvedNote}` : ""}`,
+              requestId: meta.request_id,
+            });
+          }
+
           const item: ApprovalInboxItem = {
             id: resolvedInstanceId,
             source: "approval_instance",
@@ -2971,9 +3157,9 @@ export function createPgV1ClosurePersistencePort(
             maker_name: pre.makerName,
             checker_user_id: ctx.actor.user_id,
             checker_name: ctx.actor.display_name,
-            decision_note: payload.note ?? null,
+            decision_note: resolvedNote,
             created_at_utc: pre.createdAtUtc,
-            decided_at_utc: nowUtcIso,
+            decided_at_utc: resolvedDecidedAtUtc,
             can_current_actor_decide: false,
             supports_reject: supportsNativeApprovalReject(pre.docType),
             reject_block_reason: getApprovalRejectBlockReason(pre.docType),

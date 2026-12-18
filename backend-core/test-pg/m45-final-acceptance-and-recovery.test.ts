@@ -1,0 +1,1121 @@
+import assert from "node:assert/strict";
+import { randomBytes, randomUUID } from "node:crypto";
+import { describe, it } from "node:test";
+import { Pool } from "pg";
+import { PGlite } from "@electric-sql/pglite";
+import { btree_gist } from "@electric-sql/pglite/contrib/btree_gist";
+import { computeCanonicalRequestHash } from "../src/contracts/canonical-hash.js";
+import type { ApprovalDocumentType } from "../src/contracts/v1-closure-schemas.js";
+import {
+  DEFAULT_MIGRATIONS_DIR,
+  listMigrationFiles,
+  runForwardOnlyMigrations,
+  type SqlExecutor,
+} from "../src/db/pg-migrator.js";
+import {
+  createNodePgRunner,
+  createPgMembershipStore,
+  createPgPersistencePort,
+  createSingleExecutorPgRunner,
+  type PgSessionRunner,
+} from "../src/db/pg-repository.js";
+import { createMizanBackendApp } from "../src/http/app.js";
+import type { TokenVerifier, VerifiedTokenClaims } from "../src/security/trusted-context.js";
+
+/**
+ * MIZAN ERP — M45 Final Acceptance, Partial-Failure Recovery & Concurrency Suite
+ *
+ * Covers:
+ * 1. Table-driven end-to-end approval acceptance across ALL 8 approval document types
+ *    (live domain_document AND approval_instance flows, exact domain/inventory/GL effects,
+ *    RBAC, tenant/entity RLS isolation, self-approval block, idempotency replay, duplicate guard).
+ * 2. Exact rejection coverage: 3 natively supported types + 5 fail-closed blocked types (409 REJECTION_NOT_SUPPORTED).
+ * 3. Fault-injected partial-failure recovery after Step 2 domain commit (before Step 3 approval/audit/idempotency commit),
+ *    including Case A pre-synced approval_instances, direct domain_document recovery, 128-char key collision protection,
+ *    cross-actor/cross-decision fail-closed rejection, and repeated retries with zero duplicate domain/audit side effects.
+ * 4. Concurrency test: TRUE 2-connection parallel Promise.all (approve vs reject) when DATABASE_URL is set (TCP PG16/17 CI);
+ *    safe non-deadlocking sequential competing-decision test on single-connection local embedded PGlite.
+ */
+
+interface IsolatedDb {
+  readonly mode: "tcp-pg-pool" | "embedded-pglite";
+  readonly adminExec: SqlExecutor;
+  readonly runner: PgSessionRunner;
+  close(): Promise<void>;
+}
+
+async function createIsolatedDb(label: string): Promise<IsolatedDb> {
+  const dbUrl = process.env["DATABASE_URL"]?.trim();
+  if (dbUrl) {
+    const parsed = new URL(dbUrl);
+    const tempDbName = `mizan_m45_${label}_${randomBytes(4).toString("hex")}`.toLowerCase();
+    const maintUrl = new URL(dbUrl);
+    maintUrl.pathname = "/postgres";
+    const maintPool = new Pool({ connectionString: maintUrl.toString(), max: 2 });
+    await maintPool.query(`
+      DO $$
+      BEGIN
+        BEGIN CREATE ROLE mizan_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+        EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END;
+        BEGIN CREATE ROLE mizan_internal NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+        EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END;
+        BEGIN CREATE ROLE mizan_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+        EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END;
+      END $$;
+    `);
+    await maintPool.query(`CREATE DATABASE ${tempDbName}`);
+    parsed.pathname = `/${tempDbName}`;
+    const pool = new Pool({ connectionString: parsed.toString(), max: 10 });
+    const runner = createNodePgRunner(pool);
+    const adminExec: SqlExecutor = {
+      async query(text, params) {
+        const res = await pool.query(text, params ? [...params] : undefined);
+        return { rows: res.rows, rowCount: res.rowCount };
+      },
+      async exec(sql) {
+        await pool.query(sql);
+      },
+    };
+    return {
+      mode: "tcp-pg-pool",
+      adminExec,
+      runner,
+      async close() {
+        await pool.end();
+        const deadline = Date.now() + 4000;
+        while (Date.now() < deadline) {
+          const r = await maintPool.query<{ cnt: number }>(
+            `SELECT count(*)::int AS cnt FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`,
+            [tempDbName]
+          );
+          if ((r.rows[0]?.cnt ?? 0) === 0) break;
+          await new Promise((res) => setTimeout(res, 50));
+        }
+        try {
+          await maintPool.query(`DROP DATABASE IF EXISTS ${tempDbName} WITH (FORCE)`);
+        } finally {
+          await maintPool.end();
+        }
+      },
+    };
+  }
+
+  const pglite = new PGlite({ extensions: { btree_gist } });
+  await pglite.waitReady;
+  const adminExec: SqlExecutor = {
+    async query(text, params) {
+      const res = await pglite.query(text, params ? [...params] : undefined);
+      return { rows: res.rows as readonly never[], rowCount: res.affectedRows ?? res.rows.length };
+    },
+    async exec(sql) {
+      await pglite.exec(sql);
+    },
+  };
+  await adminExec.exec(`
+    DO $$
+    BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mizan_owner') THEN
+        CREATE ROLE mizan_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+      END IF;
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mizan_internal') THEN
+        CREATE ROLE mizan_internal NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+      END IF;
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mizan_app') THEN
+        CREATE ROLE mizan_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+      END IF;
+    END $$;
+  `);
+
+  return {
+    mode: "embedded-pglite",
+    adminExec,
+    runner: createSingleExecutorPgRunner(adminExec),
+    async close() {
+      await pglite.close();
+    },
+  };
+}
+
+function createMapTokenVerifier(claimsMap: Record<string, VerifiedTokenClaims>): TokenVerifier {
+  return {
+    async verifyBearerToken(token: string) {
+      const hit = claimsMap[token];
+      if (!hit) throw new Error("UNKNOWN_TEST_TOKEN");
+      return hit;
+    },
+  };
+}
+
+function createFaultInjectingRunner(
+  inner: PgSessionRunner,
+  shouldFail: (sql: string) => boolean
+): PgSessionRunner {
+  return {
+    async query(text, params) {
+      if (shouldFail(text)) {
+        throw new Error("INJECTED_STEP3_PARTIAL_FAILURE");
+      }
+      return inner.query(text, params);
+    },
+    async withTransaction<T>(fn: (client: SqlExecutor) => Promise<T>): Promise<T> {
+      return inner.withTransaction(async (client) => {
+        const wrapped: SqlExecutor = {
+          async query(text, params) {
+            if (shouldFail(text)) {
+              throw new Error("INJECTED_STEP3_PARTIAL_FAILURE");
+            }
+            return client.query(text, params);
+          },
+          exec: (sql) => client.exec(sql),
+        };
+        return fn(wrapped);
+      });
+    },
+  };
+}
+
+interface SeedEnv {
+  readonly ownerA: string;
+  readonly checkerA: string;
+  readonly checkerA2: string;
+  readonly viewerA: string;
+  readonly ownerB: string;
+  readonly wsA: string;
+  readonly wsB: string;
+  readonly aeA: string;
+  readonly aeB: string;
+  readonly siteA: string;
+  readonly siteB: string;
+  readonly fpA: string;
+  readonly supLinkA: string;
+  readonly expAccA: string;
+  readonly invAccA: string;
+  readonly cogsAccA: string;
+  readonly revAccA: string;
+  readonly apAccA: string;
+  readonly whFromA: string;
+  readonly whToA: string;
+  readonly uomA: string;
+  readonly itemA: string;
+}
+
+async function seedBaseTenant(adminExec: SqlExecutor, tag: string): Promise<SeedEnv> {
+  const ownerA = randomUUID();
+  const checkerA = randomUUID();
+  const checkerA2 = randomUUID();
+  const viewerA = randomUUID();
+  const ownerB = randomUUID();
+  const wsA = randomUUID();
+  const wsB = randomUUID();
+  const aeA = randomUUID();
+  const aeB = randomUUID();
+  const leA = randomUUID();
+  const leB = randomUUID();
+  const siteA = randomUUID();
+  const siteB = randomUUID();
+  const fpA = randomUUID();
+  const wpSup = randomUUID();
+  const supLinkA = randomUUID();
+  const expAccA = randomUUID();
+  const invAccA = randomUUID();
+  const cogsAccA = randomUUID();
+  const revAccA = randomUUID();
+  const apAccA = randomUUID();
+  const whFromA = randomUUID();
+  const whToA = randomUUID();
+  const uomA = randomUUID();
+  const itemA = randomUUID();
+
+  await adminExec.query(
+    `INSERT INTO public.principals (id, firebase_uid, username, display_name, email, status)
+     VALUES
+       ($1, $6, $11, 'M45 Owner A', $16, 'active'),
+       ($2, $7, $12, 'M45 Checker A', $17, 'active'),
+       ($3, $8, $13, 'M45 Checker A2', $18, 'active'),
+       ($4, $9, $14, 'M45 Viewer A', $19, 'active'),
+       ($5, $10, $15, 'M45 Owner B', $20, 'active')`,
+    [
+      ownerA, checkerA, checkerA2, viewerA, ownerB,
+      `fb-${tag}-oa`, `fb-${tag}-ca`, `fb-${tag}-ca2`, `fb-${tag}-va`, `fb-${tag}-ob`,
+      `${tag}_oa`, `${tag}_ca`, `${tag}_ca2`, `${tag}_va`, `${tag}_ob`,
+      `${tag}.oa@m45.test`, `${tag}.ca@m45.test`, `${tag}.ca2@m45.test`, `${tag}.va@m45.test`, `${tag}.ob@m45.test`,
+    ]
+  );
+
+  await adminExec.query(
+    `INSERT INTO public.workspaces (id, workspace_type, display_name, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name)
+     VALUES
+       ($1, 'organization', 'M45 WS A', $3, 'M45 Owner A', $3, 'M45 Owner A'),
+       ($2, 'organization', 'M45 WS B', $4, 'M45 Owner B', $4, 'M45 Owner B')`,
+    [wsA, wsB, ownerA, ownerB]
+  );
+  await adminExec.query(
+    `INSERT INTO public.accounting_entities (id, workspace_id, entity_type, display_name, setup_state, base_currency_code, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name)
+     VALUES
+       ($1, $3, 'business', 'M45 Alpha Co', 'configured', 'SAR', $5, 'M45 Owner A', $5, 'M45 Owner A'),
+       ($2, $4, 'business', 'M45 Beta Co', 'configured', 'SAR', $6, 'M45 Owner B', $6, 'M45 Owner B')`,
+    [aeA, aeB, wsA, wsB, ownerA, ownerB]
+  );
+  await adminExec.query(
+    `INSERT INTO public.currencies (accounting_entity_id, code, name, symbol, minor_unit_scale, display_scale, is_base)
+     VALUES
+       ($1, 'SAR', 'Saudi Riyal', 'SAR', 2, 2, true),
+       ($1, 'USD', 'US Dollar', 'USD', 2, 2, false),
+       ($2, 'SAR', 'Saudi Riyal', 'SAR', 2, 2, true)`,
+    [aeA, aeB]
+  );
+  await adminExec.query(
+    `INSERT INTO public.legal_entities (id, workspace_id, legal_name, country_code)
+     VALUES ($1, $3, 'M45 Alpha LLC', 'SA'), ($2, $4, 'M45 Beta LLC', 'SA')`,
+    [leA, leB, wsA, wsB]
+  );
+  await adminExec.query(
+    `INSERT INTO public.accounting_entity_legal_entity_links (accounting_entity_id, legal_entity_id)
+     VALUES ($1, $2), ($3, $4)`,
+    [aeA, leA, aeB, leB]
+  );
+  await adminExec.query(
+    `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, is_main, is_active)
+     VALUES ($1, $3, 'HQ-A', 'HQ Alpha', true, true), ($2, $4, 'HQ-B', 'HQ Beta', true, true)`,
+    [siteA, siteB, aeA, aeB]
+  );
+  await adminExec.query(
+    `INSERT INTO public.accounting_entity_memberships (accounting_entity_id, principal_id, role_code, status)
+     VALUES
+       ($1, $3, 'owner', 'active'),
+       ($1, $4, 'admin', 'active'),
+       ($1, $5, 'admin', 'active'),
+       ($1, $6, 'viewer', 'active'),
+       ($2, $7, 'owner', 'active')`,
+    [aeA, aeB, ownerA, checkerA, checkerA2, viewerA, ownerB]
+  );
+  await adminExec.query(
+    `INSERT INTO public.fiscal_periods (id, accounting_entity_id, code, name, start_date, end_date, status, version)
+     VALUES ($1, $2, '2026-02', 'Feb 2026', '2026-02-01', '2026-02-28', 'open', 1)`,
+    [fpA, aeA]
+  );
+  await adminExec.query(
+    `INSERT INTO public.ledger_accounts (id, accounting_entity_id, code, name, account_class, normal_side, currency_code, is_postable, is_fx_position, is_active, version)
+     VALUES
+       ($1, $6, '1300', 'Inventory', 'asset', 'debit', 'SAR', true, false, true, 1),
+       ($2, $6, '2100', 'AP Control', 'liability', 'credit', 'SAR', true, false, true, 1),
+       ($3, $6, '4100', 'Sales Revenue', 'revenue', 'credit', 'SAR', true, false, true, 1),
+       ($4, $6, '5100', 'COGS', 'expense', 'debit', 'SAR', true, false, true, 1),
+       ($5, $6, '5200', 'Operating Expense', 'expense', 'debit', 'SAR', true, false, true, 1)`,
+    [invAccA, apAccA, revAccA, cogsAccA, expAccA, aeA]
+  );
+  await adminExec.query(
+    `INSERT INTO public.workspace_party_identities (id, workspace_id, display_name) VALUES ($1, $2, 'M45 Supplier')`,
+    [wpSup, wsA]
+  );
+  await adminExec.query(
+    `INSERT INTO public.accounting_entity_party_links (id, accounting_entity_id, workspace_party_id, party_kind, code, credit_limit_minor, currency_code, control_account_id)
+     VALUES ($1, $2, $3, 'supplier', 'SUP-M45', 500000, 'SAR', $4)`,
+    [supLinkA, aeA, wpSup, apAccA]
+  );
+  await adminExec.query(
+    `INSERT INTO public.warehouses (id, accounting_entity_id, site_id, code, name, status, allow_negative_stock, version, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name)
+     VALUES
+       ($1, $3, $4, 'WH-SRC', 'Source WH', 'active', false, 1, $5, 'M45 Owner A', $5, 'M45 Owner A'),
+       ($2, $3, $4, 'WH-DST', 'Dest WH', 'active', false, 1, $5, 'M45 Owner A', $5, 'M45 Owner A')`,
+    [whFromA, whToA, aeA, siteA, ownerA]
+  );
+  await adminExec.query(
+    `INSERT INTO public.units_of_measure (id, accounting_entity_id, code, name, unit_scale)
+     VALUES ($1, $2, 'EA', 'Each', 2)`,
+    [uomA, aeA]
+  );
+  await adminExec.query(
+    `INSERT INTO public.items (id, accounting_entity_id, sku, name, uom_id, valuation_method, inventory_account_id, cogs_account_id, revenue_account_id, is_active)
+     VALUES ($1, $2, 'SKU-M45', 'Widget M45', $3, 'fifo', $4, $5, $6, true)`,
+    [itemA, aeA, uomA, invAccA, cogsAccA, revAccA]
+  );
+  await adminExec.query(
+    `INSERT INTO public.warehouse_stock (accounting_entity_id, warehouse_id, item_id, on_hand_qty_scaled, reserved_qty_scaled)
+     VALUES ($1, $2, $3, 1000, 0)`,
+    [aeA, whFromA, itemA]
+  );
+
+  return {
+    ownerA, checkerA, checkerA2, viewerA, ownerB,
+    wsA, wsB, aeA, aeB, siteA, siteB, fpA, supLinkA,
+    expAccA, invAccA, cogsAccA, revAccA, apAccA,
+    whFromA, whToA, uomA, itemA,
+  };
+}
+
+function buildApp(runner: PgSessionRunner, tag: string) {
+  const tokenVerifier = createMapTokenVerifier({
+    "tok-m45-owner-a": { firebaseUid: `fb-${tag}-oa`, email: `${tag}.oa@m45.test`, signInProvider: "password" },
+    "tok-m45-checker-a": { firebaseUid: `fb-${tag}-ca`, email: `${tag}.ca@m45.test`, signInProvider: "password" },
+    "tok-m45-checker-a2": { firebaseUid: `fb-${tag}-ca2`, email: `${tag}.ca2@m45.test`, signInProvider: "password" },
+    "tok-m45-viewer-a": { firebaseUid: `fb-${tag}-va`, email: `${tag}.va@m45.test`, signInProvider: "password" },
+    "tok-m45-owner-b": { firebaseUid: `fb-${tag}-ob`, email: `${tag}.ob@m45.test`, signInProvider: "password" },
+  });
+  const app = createMizanBackendApp({
+    tokenVerifier,
+    membershipStore: createPgMembershipStore(runner),
+    persistence: createPgPersistencePort(runner),
+    clock: { nowUtcIso: () => "2026-03-01T12:00:00.000Z" },
+  });
+  return async function api(
+    method: "GET" | "POST" | "PATCH" | "PUT",
+    path: string,
+    aeId: string,
+    token: string,
+    payload?: Record<string, unknown>,
+    idemKey?: string,
+    expectedVersion?: number
+  ) {
+    const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+    if (idemKey) headers["Idempotency-Key"] = idemKey;
+    if (payload !== undefined) {
+      headers["Content-Type"] = "application/json";
+      if (method !== "GET") {
+        const { requestHash } = computeCanonicalRequestHash({
+          method,
+          path: path.split("?")[0]!,
+          accountingEntityId: aeId,
+          payload,
+          ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+        });
+        headers["X-Request-Hash"] = requestHash;
+      }
+    }
+    const res = await app.request(path, {
+      method,
+      headers,
+      ...(payload !== undefined ? { body: JSON.stringify(payload) } : {}),
+    });
+    const json = (await res.json()) as Record<string, unknown>;
+    return { status: res.status, json };
+  };
+}
+
+async function seedPendingDoc(
+  adminExec: SqlExecutor,
+  env: SeedEnv,
+  docType: ApprovalDocumentType,
+  suffix: string
+): Promise<string> {
+  const id = randomUUID();
+  const hash = "c".repeat(64);
+  switch (docType) {
+    case "supplier_invoice":
+      await adminExec.query(
+        `INSERT INTO public.supplier_invoices (
+           id, accounting_entity_id, site_id, document_number, status, workflow_status, party_link_id, fiscal_period_id,
+           issue_date, due_date, currency_code, exchange_rate, subtotal_minor, tax_total_minor, grand_total_minor,
+           idempotency_key, request_hash, entity_name_snapshot, version,
+           created_by_user_id, created_by_name, created_by_role, updated_by_user_id, updated_by_name
+         ) VALUES (
+           $1, $2, $3, $4, 'draft', 'matched', $5, $6,
+           '2026-02-10', '2026-03-10', 'SAR', 1.000000, 4000, 0, 4000,
+           $7, $8, 'M45 Alpha Co', 1,
+           $9, 'M45 Owner A', 'owner', $9, 'M45 Owner A'
+         )`,
+        [id, env.aeA, env.siteA, `PINV-${suffix}`, env.supLinkA, env.fpA, `idem-pinv-${suffix}`, hash, env.ownerA]
+      );
+      return id;
+    case "supplier_payment":
+      await adminExec.query(
+        `INSERT INTO public.payments (
+           id, accounting_entity_id, site_id, document_number, party_link_id, payment_date,
+           currency_code, exchange_rate, amount_minor, status, workflow_status,
+           idempotency_key, request_hash, version,
+           created_by_user_id, created_by_name, created_by_role, updated_by_user_id, updated_by_name
+         ) VALUES (
+           $1, $2, $3, $4, $5, '2026-02-11',
+           'SAR', 1.000000, 2500, 'draft', 'submitted',
+           $6, $7, 1,
+           $8, 'M45 Owner A', 'owner', $8, 'M45 Owner A'
+         )`,
+        [id, env.aeA, env.siteA, `PAY-${suffix}`, env.supLinkA, `idem-pay-${suffix}`, hash, env.ownerA]
+      );
+      return id;
+    case "stock_transfer":
+      await adminExec.query(
+        `INSERT INTO public.stock_transfers (
+           id, accounting_entity_id, document_number, from_warehouse_id, to_warehouse_id,
+           status, workflow_status, transfer_date, version, created_by_user_id
+         ) VALUES ($1, $2, $3, $4, $5, 'draft', 'draft', '2026-02-12', 1, $6)`,
+        [id, env.aeA, `TRF-${suffix}`, env.whFromA, env.whToA, env.ownerA]
+      );
+      await adminExec.query(
+        `INSERT INTO public.stock_transfer_lines (
+           id, accounting_entity_id, stock_transfer_id, line_no, item_id, uom_id, unit_scale, requested_qty_scaled
+         ) VALUES ($1, $2, $3, 1, $4, $5, 2, 100)`,
+        [randomUUID(), env.aeA, id, env.itemA, env.uomA]
+      );
+      return id;
+    case "expense_claim":
+      await adminExec.query(
+        `INSERT INTO public.expenses (
+           id, accounting_entity_id, document_number, fiscal_period_id, expense_date,
+           expense_account_id, currency_code, amount_minor, tax_minor, status, description, version, created_by_user_id
+         ) VALUES ($1, $2, $3, $4, '2026-02-13', $5, 'SAR', 1800, 0, 'submitted', 'Travel Expense', 1, $6)`,
+        [id, env.aeA, `EXP-${suffix}`, env.fpA, env.expAccA, env.ownerA]
+      );
+      return id;
+    case "depreciation_run":
+      await adminExec.query(
+        `INSERT INTO public.depreciation_runs (
+           id, accounting_entity_id, document_number, fiscal_period_id, run_date,
+           total_depreciation_minor, status, workflow_status, version, created_by_user_id, created_by_name, created_by_role
+         ) VALUES ($1, $2, $3, $4, '2026-02-28', 1200, 'preview', 'calculated', 1, $5, 'M45 Owner A', 'owner')`,
+        [id, env.aeA, `DEP-${suffix}`, env.fpA, env.ownerA]
+      );
+      return id;
+    case "fx_revaluation":
+      await adminExec.query(
+        `INSERT INTO public.fx_revaluation_batches (
+           id, accounting_entity_id, document_number, fiscal_period_id, revaluation_date, exchange_rate_date,
+           status, total_gain_loss_base_minor, idempotency_key, request_hash, version, entity_name_snapshot,
+           created_by_user_id, created_by_name, created_by_role
+         ) VALUES ($1, $2, $3, $4, '2026-02-28', '2026-02-28', 'calculated', 350, $5, $6, 1, 'M45 Alpha Co', $7, 'M45 Owner A', 'owner')`,
+        [id, env.aeA, `FXB-${suffix}`, env.fpA, `idem-fxb-${suffix}`, hash, env.ownerA]
+      );
+      return id;
+    case "remittance_change_request":
+      await adminExec.query(
+        `INSERT INTO public.supplier_remittance_change_requests (
+           id, accounting_entity_id, party_link_id, status,
+           proposed_bank_name, proposed_account_masked, proposed_beneficiary_name,
+           reason, requested_by_user_id, requested_by_name
+         ) VALUES ($1, $2, $3, 'pending', 'Al Rajhi Bank', '****1234', 'M45 Supplier LLC', $4, $5, 'M45 Owner A')`,
+        [id, env.aeA, env.supLinkA, `Update bank ${suffix}`, env.ownerA]
+      );
+      return id;
+    case "exchange_rate_proposal":
+      await adminExec.query(
+        `INSERT INTO public.exchange_rate_proposals (
+           id, accounting_entity_id, document_number, from_currency, to_currency,
+           effective_date, proposed_rate, source, status,
+           proposed_by_user_id, proposed_by_name, idempotency_key, request_hash
+         ) VALUES ($1, $2, $3, 'USD', 'SAR', '2026-02-20', 3.750000, 'manual', 'pending', $4, 'M45 Owner A', $5, $6)`,
+        [id, env.aeA, `FXP-${suffix}`, env.ownerA, `idem-fxp-${suffix}`, hash]
+      );
+      return id;
+  }
+}
+
+describe("M45 Final Acceptance, Partial-Failure Recovery & Concurrency (PostgreSQL / PGlite)", () => {
+  it("1) Table-driven approval acceptance for ALL 8 document types (domain_document & approval_instance flows, exact domain/inventory/GL impact, RBAC, RLS, idempotency replay)", async () => {
+    const db = await createIsolatedDb("all8");
+    try {
+      assert.equal(listMigrationFiles(DEFAULT_MIGRATIONS_DIR).length, 20);
+      await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
+      const env = await seedBaseTenant(db.adminExec, "a8");
+      const api = buildApp(db.runner, "a8");
+
+      const cases: ReadonlyArray<{
+        docType: ApprovalDocumentType;
+        useApprovalInstance: boolean;
+        expectedWorkflowAfter: string;
+        assertDomainEffect: (docId: string) => Promise<void>;
+      }> = [
+        {
+          docType: "supplier_invoice",
+          useApprovalInstance: false,
+          expectedWorkflowAfter: "approved",
+          assertDomainEffect: async (docId) => {
+            const r = await db.adminExec.query<{ status: string; workflow_status: string; approved_by_user_id: string }>(
+              `SELECT status, workflow_status, approved_by_user_id FROM public.supplier_invoices WHERE id = $1`,
+              [docId]
+            );
+            assert.equal(r.rows[0]?.status, "draft");
+            assert.equal(r.rows[0]?.workflow_status, "approved");
+            assert.equal(r.rows[0]?.approved_by_user_id, env.checkerA);
+          },
+        },
+        {
+          docType: "supplier_payment",
+          useApprovalInstance: true,
+          expectedWorkflowAfter: "approved",
+          assertDomainEffect: async (docId) => {
+            const r = await db.adminExec.query<{ status: string; workflow_status: string; approved_by_user_id: string }>(
+              `SELECT status, workflow_status, approved_by_user_id FROM public.payments WHERE id = $1`,
+              [docId]
+            );
+            assert.equal(r.rows[0]?.status, "draft");
+            assert.equal(r.rows[0]?.workflow_status, "approved");
+            assert.equal(r.rows[0]?.approved_by_user_id, env.checkerA);
+          },
+        },
+        {
+          docType: "stock_transfer",
+          useApprovalInstance: true,
+          expectedWorkflowAfter: "reserved",
+          assertDomainEffect: async (docId) => {
+            const tr = await db.adminExec.query<{ workflow_status: string; approved_by_user_id: string }>(
+              `SELECT workflow_status, approved_by_user_id FROM public.stock_transfers WHERE id = $1`,
+              [docId]
+            );
+            assert.equal(tr.rows[0]?.workflow_status, "reserved");
+            assert.equal(tr.rows[0]?.approved_by_user_id, env.checkerA);
+            const ws = await db.adminExec.query<{ on_hand: string; reserved: string }>(
+              `SELECT on_hand_qty_scaled::text AS on_hand, reserved_qty_scaled::text AS reserved
+               FROM public.warehouse_stock WHERE accounting_entity_id = $1 AND warehouse_id = $2 AND item_id = $3`,
+              [env.aeA, env.whFromA, env.itemA]
+            );
+            assert.equal(ws.rows[0]?.on_hand, "1000");
+            assert.equal(ws.rows[0]?.reserved, "100", "Approving stock_transfer must reserve exact requested qty once");
+          },
+        },
+        {
+          docType: "expense_claim",
+          useApprovalInstance: true,
+          expectedWorkflowAfter: "approved",
+          assertDomainEffect: async (docId) => {
+            const r = await db.adminExec.query<{ status: string; approved_by_user_id: string }>(
+              `SELECT status, approved_by_user_id FROM public.expenses WHERE id = $1`,
+              [docId]
+            );
+            assert.equal(r.rows[0]?.status, "approved");
+            assert.equal(r.rows[0]?.approved_by_user_id, env.checkerA);
+          },
+        },
+        {
+          docType: "depreciation_run",
+          useApprovalInstance: false,
+          expectedWorkflowAfter: "approved",
+          assertDomainEffect: async (docId) => {
+            const r = await db.adminExec.query<{ workflow_status: string; approved_by_user_id: string }>(
+              `SELECT workflow_status, approved_by_user_id FROM public.depreciation_runs WHERE id = $1`,
+              [docId]
+            );
+            assert.equal(r.rows[0]?.workflow_status, "approved");
+            assert.equal(r.rows[0]?.approved_by_user_id, env.checkerA);
+          },
+        },
+        {
+          docType: "fx_revaluation",
+          useApprovalInstance: true,
+          expectedWorkflowAfter: "approved",
+          assertDomainEffect: async (docId) => {
+            const r = await db.adminExec.query<{ status: string; approved_by_user_id: string }>(
+              `SELECT status, approved_by_user_id FROM public.fx_revaluation_batches WHERE id = $1`,
+              [docId]
+            );
+            assert.equal(r.rows[0]?.status, "approved");
+            assert.equal(r.rows[0]?.approved_by_user_id, env.checkerA);
+          },
+        },
+        {
+          docType: "remittance_change_request",
+          useApprovalInstance: false,
+          expectedWorkflowAfter: "approved",
+          assertDomainEffect: async (docId) => {
+            const req = await db.adminExec.query<{ status: string; reviewed_by_user_id: string }>(
+              `SELECT status, reviewed_by_user_id FROM public.supplier_remittance_change_requests WHERE id = $1`,
+              [docId]
+            );
+            assert.equal(req.rows[0]?.status, "approved");
+            assert.equal(req.rows[0]?.reviewed_by_user_id, env.checkerA);
+            const pl = await db.adminExec.query<{ bank: string | null; ben: string | null }>(
+              `SELECT remittance_bank_name AS bank, remittance_beneficiary_name AS ben
+               FROM public.accounting_entity_party_links WHERE id = $1`,
+              [env.supLinkA]
+            );
+            assert.equal(pl.rows[0]?.bank, "Al Rajhi Bank");
+            assert.equal(pl.rows[0]?.ben, "M45 Supplier LLC");
+          },
+        },
+        {
+          docType: "exchange_rate_proposal",
+          useApprovalInstance: true,
+          expectedWorkflowAfter: "approved",
+          assertDomainEffect: async (docId) => {
+            const pr = await db.adminExec.query<{ status: string; approved_exchange_rate_id: string | null }>(
+              `SELECT status, approved_exchange_rate_id FROM public.exchange_rate_proposals WHERE id = $1`,
+              [docId]
+            );
+            assert.equal(pr.rows[0]?.status, "approved");
+            assert.ok(pr.rows[0]?.approved_exchange_rate_id, "Approving exchange_rate_proposal must create exchange_rates revision");
+            const fx = await db.adminExec.query<{ cnt: number; rate: string }>(
+              `SELECT count(*)::int AS cnt, max(rate)::text AS rate FROM public.exchange_rates WHERE accounting_entity_id = $1`,
+              [env.aeA]
+            );
+            assert.equal(fx.rows[0]?.cnt, 1);
+            assert.equal(fx.rows[0]?.rate, "3.750000");
+          },
+        },
+      ];
+
+      assert.equal(cases.length, 8);
+      for (const tc of cases) {
+        const docId = await seedPendingDoc(db.adminExec, env, tc.docType, `A-${tc.docType.slice(0, 6)}`);
+
+        // Live inbox surfaces doc BEFORE any approval_instances row exists
+        const inboxLive = await api("GET", `/api/v1/entities/${env.aeA}/approvals?document_type=${tc.docType}`, env.aeA, "tok-m45-checker-a");
+        assert.equal(inboxLive.status, 200, `${tc.docType} list failed`);
+        const liveItems = (inboxLive.json["data"] as Record<string, unknown>)["items"] as Array<Record<string, unknown>>;
+        assert.equal(liveItems.length, 1, `${tc.docType} must appear in live inbox`);
+        assert.equal(liveItems[0]!["document_id"], docId);
+        assert.equal(liveItems[0]!["source"], "domain_document");
+        assert.equal(liveItems[0]!["can_current_actor_decide"], true);
+
+        // Tenant/entity isolation: Owner B sees zero items in Entity B and is denied access to Entity A
+        const inboxB = await api("GET", `/api/v1/entities/${env.aeB}/approvals?document_type=${tc.docType}`, env.aeB, "tok-m45-owner-b");
+        assert.equal(inboxB.status, 200);
+        assert.equal((inboxB.json["data"] as Record<string, unknown>)["total_count"], 0);
+        const crossDeny = await api("GET", `/api/v1/entities/${env.aeA}/approvals/${docId}`, env.aeA, "tok-m45-owner-b");
+        assert.ok(crossDeny.status === 403 || crossDeny.status === 404);
+
+        let targetId = docId;
+        if (tc.useApprovalInstance) {
+          const sub = await api(
+            "POST",
+            `/api/v1/entities/${env.aeA}/approvals/submit`,
+            env.aeA,
+            "tok-m45-owner-a",
+            { document_type: tc.docType, document_id: docId, note: `Submit ${tc.docType}` },
+            `m45-sub-${tc.docType}`
+          );
+          assert.equal(sub.status, 201, `${tc.docType} submit failed: ${JSON.stringify(sub.json)}`);
+          targetId = ((sub.json["data"] as Record<string, unknown>)["id"]) as string;
+        }
+
+        // RBAC denied (viewer)
+        const vDeny = await api(
+          "POST",
+          `/api/v1/entities/${env.aeA}/approvals/${targetId}/decide`,
+          env.aeA,
+          "tok-m45-viewer-a",
+          { decision: "approve", note: "Viewer try" },
+          `m45-v-${tc.docType}`
+        );
+        assert.equal(vDeny.status, 403, `${tc.docType} viewer must get 403`);
+
+        // Self-approval denied (owner/maker)
+        const sDeny = await api(
+          "POST",
+          `/api/v1/entities/${env.aeA}/approvals/${targetId}/decide`,
+          env.aeA,
+          "tok-m45-owner-a",
+          { decision: "approve", note: "Self try" },
+          `m45-s-${tc.docType}`
+        );
+        assert.equal(sDeny.status, 409, `${tc.docType} maker must get 409 self-approval`);
+        assert.equal(((sDeny.json["error"] as Record<string, unknown>)["details"] as Record<string, unknown>)["conflict_reason"], "SELF_APPROVAL_FORBIDDEN");
+
+        // Checker approves via native domain service
+        const idemApprove = `m45-ok-${tc.docType}`;
+        const decPayload = { decision: "approve", note: `Approved ${tc.docType}` };
+        const ok = await api(
+          "POST",
+          `/api/v1/entities/${env.aeA}/approvals/${targetId}/decide`,
+          env.aeA,
+          "tok-m45-checker-a",
+          decPayload,
+          idemApprove
+        );
+        assert.equal(ok.status, 200, `${tc.docType} approve failed: ${JSON.stringify(ok.json)}`);
+        const okData = ok.json["data"] as Record<string, unknown>;
+        assert.equal(okData["status"], "approved");
+        assert.equal(okData["workflow_status"], tc.expectedWorkflowAfter);
+        const resolvedInstId = String(okData["id"]);
+
+        // Domain effect exact match
+        await tc.assertDomainEffect(docId);
+
+        // approval_instances + audit consistency
+        const aiRow = await db.adminExec.query<{ cnt: number; status: string; checker: string }>(
+          `SELECT count(*)::int AS cnt, max(status) AS status, max(checker_user_id::text) AS checker
+           FROM public.approval_instances
+           WHERE accounting_entity_id = $1 AND entity_id = $2`,
+          [env.aeA, docId]
+        );
+        assert.equal(aiRow.rows[0]?.cnt, 1, `${tc.docType} must have exactly 1 approval_instances row`);
+        assert.equal(aiRow.rows[0]?.status, "approved");
+        assert.equal(aiRow.rows[0]?.checker, env.checkerA);
+
+        const audRow = await db.adminExec.query<{ cnt: number; actor: string }>(
+          `SELECT count(*)::int AS cnt, max(actor_user_id::text) AS actor
+           FROM public.audit_logs
+           WHERE accounting_entity_id = $1 AND entity_table = 'approval_instances' AND entity_id = $2 AND action = 'approval.approved'`,
+          [env.aeA, resolvedInstId]
+        );
+        assert.equal(audRow.rows[0]?.cnt, 1);
+        assert.equal(audRow.rows[0]?.actor, env.checkerA);
+
+        // Idempotent replay with same key returns 200 with zero duplicate side effects
+        const replay = await api(
+          "POST",
+          `/api/v1/entities/${env.aeA}/approvals/${targetId}/decide`,
+          env.aeA,
+          "tok-m45-checker-a",
+          decPayload,
+          idemApprove
+        );
+        assert.equal(replay.status, 200);
+        await tc.assertDomainEffect(docId);
+
+        // Re-deciding with a new key fails closed with 409
+        const dup = await api(
+          "POST",
+          `/api/v1/entities/${env.aeA}/approvals/${targetId}/decide`,
+          env.aeA,
+          "tok-m45-checker-a2",
+          { decision: "approve", note: "Second checker" },
+          `m45-dup-${tc.docType}`
+        );
+        assert.equal(dup.status, 409, `${tc.docType} duplicate decision must get 409`);
+
+        // Confirm zero duplicate audit entries after replay + rejected duplicate
+        const audAfter = await db.adminExec.query<{ cnt: number }>(
+          `SELECT count(*)::int AS cnt FROM public.audit_logs
+           WHERE accounting_entity_id = $1 AND entity_table = 'approval_instances' AND entity_id = $2 AND action = 'approval.approved'`,
+          [env.aeA, resolvedInstId]
+        );
+        assert.equal(audAfter.rows[0]?.cnt, 1);
+      }
+
+      // None of the 8 approve-only transitions create GL journal entries or postings (GL posting is a separate explicit step)
+      const glTotals = await db.adminExec.query<{ je: number; po: number }>(
+        `SELECT
+           (SELECT count(*)::int FROM public.journal_entries WHERE accounting_entity_id = $1) AS je,
+           (SELECT count(*)::int FROM public.postings WHERE accounting_entity_id = $1) AS po`,
+        [env.aeA]
+      );
+      assert.equal(glTotals.rows[0]?.je, 0);
+      assert.equal(glTotals.rows[0]?.po, 0);
+    } finally {
+      await db.close();
+    }
+  });
+
+  it("2) Exact rejection coverage: 3 natively supported types succeed cleanly; 5 unsupported types fail closed with 409 REJECTION_NOT_SUPPORTED and zero mutation", async () => {
+    const db = await createIsolatedDb("reject");
+    try {
+      await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
+      const env = await seedBaseTenant(db.adminExec, "rj");
+      const api = buildApp(db.runner, "rj");
+
+      const supported: ReadonlyArray<ApprovalDocumentType> = [
+        "expense_claim",
+        "remittance_change_request",
+        "exchange_rate_proposal",
+      ];
+      for (const docType of supported) {
+        const docId = await seedPendingDoc(db.adminExec, env, docType, `R-${docType.slice(0, 6)}`);
+        const detail = await api("GET", `/api/v1/entities/${env.aeA}/approvals/${docId}`, env.aeA, "tok-m45-checker-a");
+        assert.equal(detail.status, 200);
+        assert.equal((detail.json["data"] as Record<string, unknown>)["supports_reject"], true);
+        assert.equal((detail.json["data"] as Record<string, unknown>)["reject_block_reason"], null);
+
+        // Viewer denied
+        const vDeny = await api("POST", `/api/v1/entities/${env.aeA}/approvals/${docId}/decide`, env.aeA, "tok-m45-viewer-a", { decision: "reject", note: "No perm" }, `rj-v-${docType}`);
+        assert.equal(vDeny.status, 403);
+
+        // Self-reject denied
+        const sDeny = await api("POST", `/api/v1/entities/${env.aeA}/approvals/${docId}/decide`, env.aeA, "tok-m45-owner-a", { decision: "reject", note: "Self rej" }, `rj-s-${docType}`);
+        assert.equal(sDeny.status, 409);
+
+        // Real reject succeeds
+        const rej = await api(
+          "POST",
+          `/api/v1/entities/${env.aeA}/approvals/${docId}/decide`,
+          env.aeA,
+          "tok-m45-checker-a",
+          { decision: "reject", note: `Rejected ${docType}` },
+          `rj-ok-${docType}`
+        );
+        assert.equal(rej.status, 200, `${docType} reject failed: ${JSON.stringify(rej.json)}`);
+        assert.equal((rej.json["data"] as Record<string, unknown>)["status"], "rejected");
+        const aiId = String((rej.json["data"] as Record<string, unknown>)["id"]);
+
+        const aud = await db.adminExec.query<{ cnt: number }>(
+          `SELECT count(*)::int AS cnt FROM public.audit_logs
+           WHERE accounting_entity_id = $1 AND entity_table = 'approval_instances' AND entity_id = $2 AND action = 'approval.rejected'`,
+          [env.aeA, aiId]
+        );
+        assert.equal(aud.rows[0]?.cnt, 1);
+
+        if (docType === "expense_claim") {
+          const r = await db.adminExec.query<{ status: string }>(`SELECT status FROM public.expenses WHERE id = $1`, [docId]);
+          assert.equal(r.rows[0]?.status, "rejected");
+        } else if (docType === "remittance_change_request") {
+          const r = await db.adminExec.query<{ status: string }>(`SELECT status FROM public.supplier_remittance_change_requests WHERE id = $1`, [docId]);
+          assert.equal(r.rows[0]?.status, "rejected");
+          const pl = await db.adminExec.query<{ bank: string | null }>(`SELECT remittance_bank_name AS bank FROM public.accounting_entity_party_links WHERE id = $1`, [env.supLinkA]);
+          assert.equal(pl.rows[0]?.bank, null, "Rejected remittance request must not mutate supplier bank");
+        } else {
+          const r = await db.adminExec.query<{ status: string; rate_id: string | null }>(`SELECT status, approved_exchange_rate_id AS rate_id FROM public.exchange_rate_proposals WHERE id = $1`, [docId]);
+          assert.equal(r.rows[0]?.status, "rejected");
+          assert.equal(r.rows[0]?.rate_id, null);
+          const fx = await db.adminExec.query<{ cnt: number }>(`SELECT count(*)::int AS cnt FROM public.exchange_rates WHERE accounting_entity_id = $1`, [env.aeA]);
+          assert.equal(fx.rows[0]?.cnt, 0, "Rejected FX proposal must not insert exchange_rates row");
+        }
+      }
+
+      const unsupported: ReadonlyArray<ApprovalDocumentType> = [
+        "supplier_invoice",
+        "supplier_payment",
+        "stock_transfer",
+        "depreciation_run",
+        "fx_revaluation",
+      ];
+      for (const docType of unsupported) {
+        const docId = await seedPendingDoc(db.adminExec, env, docType, `U-${docType.slice(0, 6)}`);
+        const sub = await api("POST", `/api/v1/entities/${env.aeA}/approvals/submit`, env.aeA, "tok-m45-owner-a", { document_type: docType, document_id: docId, note: "Pending review" }, `rj-usub-${docType}`);
+        assert.equal(sub.status, 201);
+        const aiId = String((sub.json["data"] as Record<string, unknown>)["id"]);
+        assert.equal((sub.json["data"] as Record<string, unknown>)["supports_reject"], false);
+        assert.ok(String((sub.json["data"] as Record<string, unknown>)["reject_block_reason"] ?? "").length > 0);
+
+        const blocked = await api(
+          "POST",
+          `/api/v1/entities/${env.aeA}/approvals/${aiId}/decide`,
+          env.aeA,
+          "tok-m45-checker-a",
+          { decision: "reject", note: "Should be blocked" },
+          `rj-ublk-${docType}`
+        );
+        assert.equal(blocked.status, 409, `${docType} reject must fail closed with 409`);
+        assert.equal(((blocked.json["error"] as Record<string, unknown>)["details"] as Record<string, unknown>)["conflict_reason"], "REJECTION_NOT_SUPPORTED");
+
+        // approval_instances remains pending; zero approval.rejected audit log
+        const ai = await db.adminExec.query<{ status: string }>(`SELECT status FROM public.approval_instances WHERE id = $1`, [aiId]);
+        assert.equal(ai.rows[0]?.status, "pending");
+        const rejAud = await db.adminExec.query<{ cnt: number }>(
+          `SELECT count(*)::int AS cnt FROM public.audit_logs WHERE accounting_entity_id = $1 AND entity_id = $2 AND action = 'approval.rejected'`,
+          [env.aeA, aiId]
+        );
+        assert.equal(rejAud.rows[0]?.cnt, 0);
+      }
+
+      // Zero GL or inventory reservation mutation across all rejection tests
+      const checkSide = await db.adminExec.query<{ je: number; po: number; resv: string }>(
+        `SELECT
+           (SELECT count(*)::int FROM public.journal_entries WHERE accounting_entity_id = $1) AS je,
+           (SELECT count(*)::int FROM public.postings WHERE accounting_entity_id = $1) AS po,
+           (SELECT reserved_qty_scaled::text FROM public.warehouse_stock WHERE accounting_entity_id = $1 AND warehouse_id = $2 AND item_id = $3) AS resv`,
+        [env.aeA, env.whFromA, env.itemA]
+      );
+      assert.equal(checkSide.rows[0]?.je, 0);
+      assert.equal(checkSide.rows[0]?.po, 0);
+      assert.equal(checkSide.rows[0]?.resv, "0");
+    } finally {
+      await db.close();
+    }
+  });
+
+  it("3) Partial-failure recovery after committed domain transition (injected Step 3 failure, Case A pre-synced instance, direct domain_document 128-char key, cross-actor/cross-decision fail-closed)", async () => {
+    const db = await createIsolatedDb("rec");
+    try {
+      await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
+      const env = await seedBaseTenant(db.adminExec, "rc");
+
+      // Sub-case A: exchange_rate_proposal with approval_instance; fail UPDATE approval_instances ONCE after Step 2 commits
+      const fxPropId = await seedPendingDoc(db.adminExec, env, "exchange_rate_proposal", "REC-A");
+      const cleanApi = buildApp(db.runner, "rc");
+      const subRes = await cleanApi("POST", `/api/v1/entities/${env.aeA}/approvals/submit`, env.aeA, "tok-m45-owner-a", { document_type: "exchange_rate_proposal", document_id: fxPropId, note: "Need rate" }, "rec-sub-fxp");
+      assert.equal(subRes.status, 201);
+      const fxAiId = String((subRes.json["data"] as Record<string, unknown>)["id"]);
+
+      let failOnce = true;
+      const faultyRunner = createFaultInjectingRunner(db.runner, (sql) => {
+        if (failOnce && sql.includes("UPDATE public.approval_instances")) {
+          failOnce = false;
+          return true;
+        }
+        return false;
+      });
+      const faultyApi = buildApp(faultyRunner, "rc");
+      const keyA = "rec-fxp-approve-001";
+      const payloadA = { decision: "approve", note: "Approved rate" };
+
+      const firstAttempt = await faultyApi("POST", `/api/v1/entities/${env.aeA}/approvals/${fxAiId}/decide`, env.aeA, "tok-m45-checker-a", payloadA, keyA);
+      assert.equal(firstAttempt.status, 500, "Injected Step 3 failure must surface 500");
+
+      // Verify partial failure state: domain committed (1 exchange_rates row!), approval_instances still pending
+      const midState = await db.adminExec.query<{ fx_cnt: number; prop_status: string; ai_status: string }>(
+        `SELECT
+           (SELECT count(*)::int FROM public.exchange_rates WHERE accounting_entity_id = $1) AS fx_cnt,
+           (SELECT status FROM public.exchange_rate_proposals WHERE id = $2) AS prop_status,
+           (SELECT status FROM public.approval_instances WHERE id = $3) AS ai_status`,
+        [env.aeA, fxPropId, fxAiId]
+      );
+      assert.equal(midState.rows[0]?.fx_cnt, 1);
+      assert.equal(midState.rows[0]?.prop_status, "approved");
+      assert.equal(midState.rows[0]?.ai_status, "pending");
+
+      // Inbox detail immediately reconciles live status to 'approved'
+      const detailMid = await cleanApi("GET", `/api/v1/entities/${env.aeA}/approvals/${fxAiId}`, env.aeA, "tok-m45-checker-a");
+      assert.equal((detailMid.json["data"] as Record<string, unknown>)["status"], "approved");
+
+      // Negative guards: DIFFERENT actor + same key -> fail closed with canonical 403 IDEMPOTENCY_ACTOR_MISMATCH!
+      const wrongActorSameKey = await cleanApi("POST", `/api/v1/entities/${env.aeA}/approvals/${fxAiId}/decide`, env.aeA, "tok-m45-checker-a2", payloadA, keyA);
+      assert.equal(wrongActorSameKey.status, 403);
+      assert.equal(
+        ((wrongActorSameKey.json["error"] as Record<string, unknown>)["details"] as Record<string, unknown>)["conflict_reason"],
+        "IDEMPOTENCY_ACTOR_MISMATCH"
+      );
+
+      // Negative guard: SAME actor + DIFFERENT decision + same key -> fail closed!
+      const wrongDecSameKey = await cleanApi("POST", `/api/v1/entities/${env.aeA}/approvals/${fxAiId}/decide`, env.aeA, "tok-m45-checker-a", { decision: "reject", note: "Flip" }, keyA);
+      assert.equal(wrongDecSameKey.status, 409);
+
+      // Negative guard: DIFFERENT actor + DIFFERENT key -> fail closed!
+      const wrongActorNewKey = await cleanApi("POST", `/api/v1/entities/${env.aeA}/approvals/${fxAiId}/decide`, env.aeA, "tok-m45-checker-a2", payloadA, "rec-fxp-other-actor");
+      assert.equal(wrongActorNewKey.status, 409);
+
+      // Recovery retry with SAME actor + SAME decision + SAME key -> 200 OK, zero duplicate exchange_rates or audit!
+      const recovered = await cleanApi("POST", `/api/v1/entities/${env.aeA}/approvals/${fxAiId}/decide`, env.aeA, "tok-m45-checker-a", payloadA, keyA);
+      assert.equal(recovered.status, 200, `Expected recovery 200, got ${JSON.stringify(recovered.json)}`);
+      assert.equal((recovered.json["data"] as Record<string, unknown>)["status"], "approved");
+
+      // Third retry -> idempotent replay 200 OK
+      const retry3 = await cleanApi("POST", `/api/v1/entities/${env.aeA}/approvals/${fxAiId}/decide`, env.aeA, "tok-m45-checker-a", payloadA, keyA);
+      assert.equal(retry3.status, 200);
+
+      const finalA = await db.adminExec.query<{ fx_cnt: number; ai_status: string; ai_checker: string; aud_cnt: number }>(
+        `SELECT
+           (SELECT count(*)::int FROM public.exchange_rates WHERE accounting_entity_id = $1) AS fx_cnt,
+           (SELECT status FROM public.approval_instances WHERE id = $2) AS ai_status,
+           (SELECT checker_user_id::text FROM public.approval_instances WHERE id = $2) AS ai_checker,
+           (SELECT count(*)::int FROM public.audit_logs WHERE accounting_entity_id = $1 AND entity_table = 'approval_instances' AND entity_id = $2 AND action = 'approval.approved') AS aud_cnt`,
+        [env.aeA, fxAiId]
+      );
+      assert.equal(finalA.rows[0]?.fx_cnt, 1, "Recovery MUST NOT re-execute exchange_rate_proposal domain service");
+      assert.equal(finalA.rows[0]?.ai_status, "approved");
+      assert.equal(finalA.rows[0]?.ai_checker, env.checkerA);
+      assert.equal(finalA.rows[0]?.aud_cnt, 1, "Recovery MUST NOT create duplicate approval.approved audit logs");
+
+      // Sub-case B: stock_transfer — simulate Case A where BOTH domain AND approval_instances committed, but outer idempotency_records failed
+      const trfId = await seedPendingDoc(db.adminExec, env, "stock_transfer", "REC-B");
+      const subTrf = await cleanApi("POST", `/api/v1/entities/${env.aeA}/approvals/submit`, env.aeA, "tok-m45-owner-a", { document_type: "stock_transfer", document_id: trfId, note: "Move stock" }, "rec-sub-trf");
+      assert.equal(subTrf.status, 201);
+      const trfAiId = String((subTrf.json["data"] as Record<string, unknown>)["id"]);
+
+      const keyB = "rec-trf-approve-002";
+      const okTrf = await cleanApi("POST", `/api/v1/entities/${env.aeA}/approvals/${trfAiId}/decide`, env.aeA, "tok-m45-checker-a", { decision: "approve", note: "OK" }, keyB);
+      assert.equal(okTrf.status, 200);
+      // Delete ONLY the outer idempotency record to simulate crash right after Step 3 approval_instances/audit update
+      await db.adminExec.query(
+        `DELETE FROM public.idempotency_records WHERE accounting_entity_id = $1 AND idempotency_key = $2`,
+        [env.aeA, keyB]
+      );
+
+      // Retry recovers cleanly via Case A (no double stock reservation, no duplicate audit row!)
+      const recTrf = await cleanApi("POST", `/api/v1/entities/${env.aeA}/approvals/${trfAiId}/decide`, env.aeA, "tok-m45-checker-a", { decision: "approve", note: "OK" }, keyB);
+      assert.equal(recTrf.status, 200, JSON.stringify(recTrf.json));
+      const trfFinal = await db.adminExec.query<{ resv: string; aud_cnt: number }>(
+        `SELECT
+           (SELECT reserved_qty_scaled::text FROM public.warehouse_stock WHERE accounting_entity_id = $1 AND warehouse_id = $2 AND item_id = $3) AS resv,
+           (SELECT count(*)::int FROM public.audit_logs WHERE accounting_entity_id = $1 AND entity_table = 'approval_instances' AND entity_id = $4 AND action = 'approval.approved') AS aud_cnt`,
+        [env.aeA, env.whFromA, env.itemA, trfAiId]
+      );
+      assert.equal(trfFinal.rows[0]?.resv, "100", "Case A recovery MUST NOT double stock reservation");
+      assert.equal(trfFinal.rows[0]?.aud_cnt, 1, "Case A recovery MUST NOT duplicate audit log");
+
+      // Sub-case C: Direct domain_document recovery on expense_claim using MAX-LENGTH 128-char Idempotency-Key (tests collision-free SHA-256 derivation)
+      const expId = await seedPendingDoc(db.adminExec, env, "expense_claim", "REC-C");
+      const maxLenKey = "k".repeat(128);
+      let failInsertOnce = true;
+      const faultyInsertRunner = createFaultInjectingRunner(db.runner, (sql) => {
+        if (failInsertOnce && sql.includes("INSERT INTO public.approval_instances")) {
+          failInsertOnce = false;
+          return true;
+        }
+        return false;
+      });
+      const faultyInsertApi = buildApp(faultyInsertRunner, "rc");
+      const failC = await faultyInsertApi("POST", `/api/v1/entities/${env.aeA}/approvals/${expId}/decide`, env.aeA, "tok-m45-checker-a", { decision: "approve", note: "Long key" }, maxLenKey);
+      assert.equal(failC.status, 500);
+
+      // Opposite decision with SAME 128-char key MUST fail closed (no truncation collision!)
+      const collideReject = await cleanApi("POST", `/api/v1/entities/${env.aeA}/approvals/${expId}/decide`, env.aeA, "tok-m45-checker-a", { decision: "reject", note: "Long key" }, maxLenKey);
+      assert.equal(collideReject.status, 409);
+
+      // Same decision + same 128-char key recovers cleanly with exactly 1 approval_instances row
+      const recC = await cleanApi("POST", `/api/v1/entities/${env.aeA}/approvals/${expId}/decide`, env.aeA, "tok-m45-checker-a", { decision: "approve", note: "Long key" }, maxLenKey);
+      assert.equal(recC.status, 200, JSON.stringify(recC.json));
+      const cAi = await db.adminExec.query<{ cnt: number }>(
+        `SELECT count(*)::int AS cnt FROM public.approval_instances WHERE accounting_entity_id = $1 AND entity_id = $2`,
+        [env.aeA, expId]
+      );
+      assert.equal(cAi.rows[0]?.cnt, 1);
+    } finally {
+      await db.close();
+    }
+  });
+
+  it("4) Concurrency: TRUE 2-connection parallel approve vs reject (TCP PG16/17 CI) / safe sequential competing matrix (local single-connection PGlite)", async () => {
+    const db = await createIsolatedDb("conc");
+    try {
+      await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
+      const env = await seedBaseTenant(db.adminExec, "cc");
+      const api = buildApp(db.runner, "cc");
+
+      const expId = await seedPendingDoc(db.adminExec, env, "expense_claim", "CONC-EXP");
+      const subExp = await api("POST", `/api/v1/entities/${env.aeA}/approvals/submit`, env.aeA, "tok-m45-owner-a", { document_type: "expense_claim", document_id: expId, note: "Race expense" }, "conc-sub-exp");
+      assert.equal(subExp.status, 201);
+      const expAiId = String((subExp.json["data"] as Record<string, unknown>)["id"]);
+
+      const fxpId = await seedPendingDoc(db.adminExec, env, "exchange_rate_proposal", "CONC-FXP");
+      const subFxp = await api("POST", `/api/v1/entities/${env.aeA}/approvals/submit`, env.aeA, "tok-m45-owner-a", { document_type: "exchange_rate_proposal", document_id: fxpId, note: "Race rate" }, "conc-sub-fxp");
+      assert.equal(subFxp.status, 201);
+      const fxpAiId = String((subFxp.json["data"] as Record<string, unknown>)["id"]);
+
+      if (db.mode === "tcp-pg-pool") {
+        // Real 2-connection parallel Promise.all (approve vs reject with distinct Idempotency-Keys)
+        const [expApprove, expReject] = await Promise.all([
+          api("POST", `/api/v1/entities/${env.aeA}/approvals/${expAiId}/decide`, env.aeA, "tok-m45-checker-a", { decision: "approve", note: "Parallel approve" }, "conc-exp-app-1"),
+          api("POST", `/api/v1/entities/${env.aeA}/approvals/${expAiId}/decide`, env.aeA, "tok-m45-checker-a2", { decision: "reject", note: "Parallel reject" }, "conc-exp-rej-1"),
+        ]);
+        const expStatuses = [expApprove.status, expReject.status].sort((a, b) => a - b);
+        assert.deepEqual(expStatuses, [200, 409], `Expected [200, 409] on parallel expense_claim race, got ${JSON.stringify([expApprove, expReject])}`);
+
+        const [fxApprove, fxReject] = await Promise.all([
+          api("POST", `/api/v1/entities/${env.aeA}/approvals/${fxpAiId}/decide`, env.aeA, "tok-m45-checker-a", { decision: "approve", note: "Parallel FX approve" }, "conc-fx-app-1"),
+          api("POST", `/api/v1/entities/${env.aeA}/approvals/${fxpAiId}/decide`, env.aeA, "tok-m45-checker-a2", { decision: "reject", note: "Parallel FX reject" }, "conc-fx-rej-1"),
+        ]);
+        const fxStatuses = [fxApprove.status, fxReject.status].sort((a, b) => a - b);
+        assert.deepEqual(fxStatuses, [200, 409], `Expected [200, 409] on parallel exchange_rate_proposal race, got ${JSON.stringify([fxApprove, fxReject])}`);
+
+        // Same-key parallel replay returns 200 without duplicate FX rates or audit logs
+        const winningFx = fxApprove.status === 200 ? { token: "tok-m45-checker-a", key: "conc-fx-app-1", decision: "approve", note: "Parallel FX approve" } : { token: "tok-m45-checker-a2", key: "conc-fx-rej-1", decision: "reject", note: "Parallel FX reject" };
+        const [r1, r2] = await Promise.all([
+          api("POST", `/api/v1/entities/${env.aeA}/approvals/${fxpAiId}/decide`, env.aeA, winningFx.token, { decision: winningFx.decision, note: winningFx.note }, winningFx.key),
+          api("POST", `/api/v1/entities/${env.aeA}/approvals/${fxpAiId}/decide`, env.aeA, winningFx.token, { decision: winningFx.decision, note: winningFx.note }, winningFx.key),
+        ]);
+        assert.equal(r1.status, 200);
+        assert.equal(r2.status, 200);
+
+        const fxCount = await db.adminExec.query<{ cnt: number }>(`SELECT count(*)::int AS cnt FROM public.exchange_rates WHERE accounting_entity_id = $1`, [env.aeA]);
+        assert.equal(fxCount.rows[0]?.cnt, fxApprove.status === 200 ? 1 : 0);
+      } else {
+        // Local embedded-pglite single-connection safe verification (NOT a 2-connection concurrency proof; Run 58 TCP PG16/17 proves parallel race)
+        const expApprove = await api("POST", `/api/v1/entities/${env.aeA}/approvals/${expAiId}/decide`, env.aeA, "tok-m45-checker-a", { decision: "approve", note: "Seq approve" }, "conc-exp-app-1");
+        assert.equal(expApprove.status, 200);
+        const expReject = await api("POST", `/api/v1/entities/${env.aeA}/approvals/${expAiId}/decide`, env.aeA, "tok-m45-checker-a2", { decision: "reject", note: "Seq reject" }, "conc-exp-rej-1");
+        assert.equal(expReject.status, 409);
+
+        const fxReject = await api("POST", `/api/v1/entities/${env.aeA}/approvals/${fxpAiId}/decide`, env.aeA, "tok-m45-checker-a2", { decision: "reject", note: "Seq FX reject" }, "conc-fx-rej-1");
+        assert.equal(fxReject.status, 200);
+        const fxApprove = await api("POST", `/api/v1/entities/${env.aeA}/approvals/${fxpAiId}/decide`, env.aeA, "tok-m45-checker-a", { decision: "approve", note: "Seq FX approve" }, "conc-fx-app-1");
+        assert.equal(fxApprove.status, 409);
+        const fxCount = await db.adminExec.query<{ cnt: number }>(`SELECT count(*)::int AS cnt FROM public.exchange_rates WHERE accounting_entity_id = $1`, [env.aeA]);
+        assert.equal(fxCount.rows[0]?.cnt, 0);
+      }
+
+      // Verify exactly 1 final decision audit log per approval instance & zero GL postings
+      const finalAudit = await db.adminExec.query<{ exp_aud: number; fxp_aud: number; je: number; po: number }>(
+        `SELECT
+           (SELECT count(*)::int FROM public.audit_logs WHERE accounting_entity_id = $1 AND entity_table = 'approval_instances' AND entity_id = $2 AND action IN ('approval.approved','approval.rejected')) AS exp_aud,
+           (SELECT count(*)::int FROM public.audit_logs WHERE accounting_entity_id = $1 AND entity_table = 'approval_instances' AND entity_id = $3 AND action IN ('approval.approved','approval.rejected')) AS fxp_aud,
+           (SELECT count(*)::int FROM public.journal_entries WHERE accounting_entity_id = $1) AS je,
+           (SELECT count(*)::int FROM public.postings WHERE accounting_entity_id = $1) AS po`,
+        [env.aeA, expAiId, fxpAiId]
+      );
+      assert.equal(finalAudit.rows[0]?.exp_aud, 1);
+      assert.equal(finalAudit.rows[0]?.fxp_aud, 1);
+      assert.equal(finalAudit.rows[0]?.je, 0);
+      assert.equal(finalAudit.rows[0]?.po, 0);
+    } finally {
+      await db.close();
+    }
+  });
+});
