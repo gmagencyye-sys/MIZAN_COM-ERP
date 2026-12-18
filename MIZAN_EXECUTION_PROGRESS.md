@@ -1322,3 +1322,35 @@
   - **Cloud Deployment:** `NOT VERIFIED`.
   - **Physical Device Testing:** `NOT VERIFIED`.
 - **Governance Note:** تحديث توثيقي نهائي (`Append-Only` فقط) دون أي تعديل على أي ملف آخر ودون أي عمليات Git أو نشر سحابي.
+
+
+### **M45 Deadlock (40P01) Fix + Zero-Billing Staging Deployment Prep (Preparing Run 60)**
+- **Date:** 2026-12-18 (local `/app/applet`, repository `gmagencyye-sys/MIZAN_COM-ERP` `main`)
+- **Baseline:** Commit `adff6bf48a5f48cf8480ee0ccb2a4989b59dc7d7` — **CI Run `50375701988`** (where `SQLSTATE 40P01` deadlock surfaced on PostgreSQL 16 as `[200, 500]` instead of `[200, 409]`).
+- **Owner Decision (Temporary Zero-Billing Staging Exception):** Approved **`Firebase Spark + Railway Free + Neon Free`** strictly for Zero-Billing Staging; **`ADR-023` Google Cloud** remains the target production architecture. Zero cloud provisioning/enabling/billing executed (`CON-06`).
+- **Red Lines Preserved:** Zero edits to migrations `0001..0020`, zero new migration `0021` (`20` migrations, `0` float types), zero edits to `app/`, `8.json`, `web-app/src/`, `e2e/*.mjs`, `firestore.rules`, `firestore.test.js`, `.github/workflows/*`, `posting-map-policy.ts` (`M02` closed), `CANONICAL_PERMISSIONS_187` (`187`), or `WEB_V1_0_THIRTY_THREE_MODULES` (`33`). Zero `git` actions.
+- **Part 1 — M45 Deadlock (`40P01`) Root Cause & Fix:**
+  - **Root Cause:** Lock-order inversion in Step 1 of `decideApproval` (`approval_instances` path acquired `FOR UPDATE OF ai` before `acquireApprovalLockInTx`, and `domain_document` path locked `source_document` before `approval_instances`), inverting against Step 3 (`advisory_lock` → `approval_instances`).
+  - **Fix (`backend-core/src/db/pg-v1-closure-repository.ts`):** Unified canonical global lock order across all `M45` paths (`pg_advisory_xact_lock(aeId, entityTable, docId)` → `approval_instances FOR UPDATE` → `source_document FOR UPDATE`) via unlocked `(id, entity_table, entity_id)` discovery first; kept `mapClosurePgError` untouched (no blind `40P01 -> 409`); added disciplined live-state `40P01` recovery loop inside `decideApproval` (committed replay → `200`, already decided → `409`, still pending/recoverable → max `1` retry).
+  - **Hardened Test (`backend-core/test-pg/m45-final-acceptance-and-recovery.test.ts`):** Expanded `tcp-pg-pool` branch to run `5` rapid parallel `Promise.all` approve-vs-reject rounds directly on `approval_instances` for both `expense_claim` and `exchange_rate_proposal`, asserting `[200, 409]` every round, exact `exchange_rates` count, and exactly `1` audit log per instance.
+- **Part 2 — Zero-Billing Staging Deployment Prep:**
+  - Added `backend-core/scripts/migrate.ts` (reads `DATABASE_MIGRATOR_URL` exclusively, no fallback to `DATABASE_URL`, single pinned client session, SSL URI support, redacted errors).
+  - Updated `backend-core/package.json` (`build` copies `src/db/migrations` → `dist/db/migrations`; added `"db:migrate": "node --import tsx scripts/migrate.ts"`).
+  - Added `backend-core/Dockerfile` (multi-stage `node:22-slim`, `HOST=0.0.0.0`, `0700` media dir, `USER node`, zero auto-migrations) and `backend-core/.dockerignore`.
+  - Updated `backend-core/src/security/firebase-jwt-verifier.ts` & `backend-core/src/http/node-server.ts` to support optional `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY` via `cert(...)` with fail-closed validation on partial config, while keeping `ADC / GOOGLE_APPLICATION_CREDENTIALS` default intact.
+  - Added `backend-core/test/staging-deploy-prep.test.ts` (5 unit tests covering fail-closed migrator, `dist/db/migrations` 20-file copy, partial Firebase credentials, and default ADC path).
+  - Updated `firebase.json` (kept `firestore` & `emulators` verbatim; added Spark `hosting` block for `web-app/dist` with SPA rewrite and security/PWA headers) and documented env options in `.env.example` & `web-app/.env.example`.
+- **Local Verification Results (Exact Exit Codes & Counts):**
+  - `npm --prefix backend-core run sql:audit`: **EXIT 0** (`20` migrations, `0` float types).
+  - `npm --prefix backend-core run typecheck`: **EXIT 0**.
+  - `npm --prefix backend-core run build`: **EXIT 0** (`dist/db/migrations` = `20` `.sql` files).
+  - `npm --prefix backend-core test`: **EXIT 0** (`21` suites, `100/100` pass, `0` fail, `0` skipped).
+  - `npm --prefix backend-core run test:pg -- --test-concurrency=1`: **EXIT 0 (embedded PGlite; `DATABASE_URL` unset)** (`13` suites, `45` tests: `44` pass, `0` fail, `1` TCP-only skipped).
+  - `npm --prefix web-app run typecheck`: **EXIT 0**.
+  - `npm --prefix web-app test`: **EXIT 0** (`31/31` pass, `0` fail).
+  - `npm --prefix web-app run build`: **EXIT 0**.
+  - `firebase.json` JSON validation: **EXIT 0** (`keys=firestore,emulators,hosting`).
+- **Evidence Separation & Pending CI:**
+  - **Local `PGlite` Verified:** Unit/HTTP `100/100`, Web `31/31`, PG integration `44/45` (sequential competing matrix only in M45 Test 4).
+  - **Pending Real TCP PostgreSQL 16/17 (`Run 60` — NOT YET RUN):** Multi-round parallel 2-connection `Promise.all` proof eliminating `SQLSTATE 40P01` on PG 16 & 17, plus `FOR UPDATE` period-close concurrency test.
+- **Frozen Room v8 Schema Checksum:** `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**EXACT MATCH**).

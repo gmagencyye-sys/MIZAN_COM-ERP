@@ -1,5 +1,5 @@
 import { createPublicKey, createVerify, type KeyObject } from "node:crypto";
-import { getApps, initializeApp, type App } from "firebase-admin/app";
+import { cert, getApps, initializeApp, type App } from "firebase-admin/app";
 import { getAuth, type Auth } from "firebase-admin/auth";
 import { MizanApiError } from "../contracts/error-catalog.js";
 import type { TokenVerifier, VerifiedTokenClaims } from "./trusted-context.js";
@@ -304,6 +304,8 @@ export function createStaticPublicKeyResolver(pemByKid: Readonly<Record<string, 
 export interface FirebaseAdminRevocationCheckerOptions {
   readonly auth?: Auth | undefined;
   readonly projectId?: string | undefined;
+  readonly clientEmail?: string | undefined;
+  readonly privateKey?: string | undefined;
 }
 
 /**
@@ -314,20 +316,51 @@ export interface FirebaseAdminRevocationCheckerOptions {
  *  - Rejection of disabled user accounts (`auth/user-disabled` -> UNAUTHENTICATED USER_DISABLED).
  *  - Subject UID matching (`decoded.uid === firebaseUid`).
  *  - Fail-Closed: 503 DEPENDENCY_UNAVAILABLE if Firebase Auth service is unreachable or errors.
+ *  - Fail-Closed credentials: if one of clientEmail/privateKey is set without the other, throws immediately.
+ *    If both are set, initializes Firebase Admin with `cert(...)` (for non-GCP hosts like Railway Free).
+ *    If neither is set, uses standard ADC / GOOGLE_APPLICATION_CREDENTIALS (ideal for Google Cloud Run).
  */
 export function createFirebaseAdminTokenRevocationChecker(
   options: FirebaseAdminRevocationCheckerOptions = {}
 ): TokenRevocationChecker {
+  const clientEmail = options.clientEmail?.trim() ?? "";
+  const rawPrivateKey = options.privateKey?.trim() ?? "";
+  const hasEmail = clientEmail.length > 0;
+  const hasKey = rawPrivateKey.length > 0;
+
+  if (hasEmail !== hasKey) {
+    throw new Error(
+      "MIZAN_CONFIG_ERROR (Fail-Closed Startup): Both FIREBASE_CLIENT_EMAIL and FIREBASE_PRIVATE_KEY must be provided together, or omit both to use ADC / GOOGLE_APPLICATION_CREDENTIALS."
+    );
+  }
+
   let adminAuth: Auth;
   if (options.auth) {
     adminAuth = options.auth;
   } else {
     const existingApps = getApps();
-    const app: App =
-      existingApps.length > 0
-        ? existingApps[0]!
-        : initializeApp(options.projectId ? { projectId: options.projectId } : undefined);
-    adminAuth = getAuth(app);
+    if (existingApps.length > 0) {
+      adminAuth = getAuth(existingApps[0]!);
+    } else if (hasEmail && hasKey) {
+      if (!options.projectId?.trim()) {
+        throw new Error(
+          "MIZAN_CONFIG_ERROR (Fail-Closed Startup): FIREBASE_PROJECT_ID is required when using FIREBASE_CLIENT_EMAIL and FIREBASE_PRIVATE_KEY."
+        );
+      }
+      const privateKey = rawPrivateKey.replace(/\\n/g, "\n");
+      const app: App = initializeApp({
+        projectId: options.projectId.trim(),
+        credential: cert({
+          projectId: options.projectId.trim(),
+          clientEmail,
+          privateKey,
+        }),
+      });
+      adminAuth = getAuth(app);
+    } else {
+      const app: App = initializeApp(options.projectId ? { projectId: options.projectId } : undefined);
+      adminAuth = getAuth(app);
+    }
   }
 
   return {

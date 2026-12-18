@@ -1060,34 +1060,100 @@ describe("M45 Final Acceptance, Partial-Failure Recovery & Concurrency (PostgreS
       const fxpAiId = String((subFxp.json["data"] as Record<string, unknown>)["id"]);
 
       if (db.mode === "tcp-pg-pool") {
-        // Real 2-connection parallel Promise.all (approve vs reject with distinct Idempotency-Keys)
-        const [expApprove, expReject] = await Promise.all([
-          api("POST", `/api/v1/entities/${env.aeA}/approvals/${expAiId}/decide`, env.aeA, "tok-m45-checker-a", { decision: "approve", note: "Parallel approve" }, "conc-exp-app-1"),
-          api("POST", `/api/v1/entities/${env.aeA}/approvals/${expAiId}/decide`, env.aeA, "tok-m45-checker-a2", { decision: "reject", note: "Parallel reject" }, "conc-exp-rej-1"),
-        ]);
-        const expStatuses = [expApprove.status, expReject.status].sort((a, b) => a - b);
-        assert.deepEqual(expStatuses, [200, 409], `Expected [200, 409] on parallel expense_claim race, got ${JSON.stringify([expApprove, expReject])}`);
+        // Real 2-connection parallel Promise.all across multiple rapid rounds directly on approval_instances
+        // Proves strict global lock ordering eliminates SQLSTATE 40P01 ([200, 500]) completely
+        const ROUNDS = 5;
+        let totalFxApproves = 0;
+        const checkedExpAiIds: string[] = [];
+        const checkedFxpAiIds: string[] = [];
 
-        const [fxApprove, fxReject] = await Promise.all([
-          api("POST", `/api/v1/entities/${env.aeA}/approvals/${fxpAiId}/decide`, env.aeA, "tok-m45-checker-a", { decision: "approve", note: "Parallel FX approve" }, "conc-fx-app-1"),
-          api("POST", `/api/v1/entities/${env.aeA}/approvals/${fxpAiId}/decide`, env.aeA, "tok-m45-checker-a2", { decision: "reject", note: "Parallel FX reject" }, "conc-fx-rej-1"),
-        ]);
-        const fxStatuses = [fxApprove.status, fxReject.status].sort((a, b) => a - b);
-        assert.deepEqual(fxStatuses, [200, 409], `Expected [200, 409] on parallel exchange_rate_proposal race, got ${JSON.stringify([fxApprove, fxReject])}`);
+        for (let r = 0; r < ROUNDS; r++) {
+          const rExpId = r === 0 ? expId : await seedPendingDoc(db.adminExec, env, "expense_claim", `CONC-EXP-${r}`);
+          const rExpAiId =
+            r === 0
+              ? expAiId
+              : String(
+                  (
+                    (
+                      await api(
+                        "POST",
+                        `/api/v1/entities/${env.aeA}/approvals/submit`,
+                        env.aeA,
+                        "tok-m45-owner-a",
+                        { document_type: "expense_claim", document_id: rExpId, note: `Race expense ${r}` },
+                        `conc-sub-exp-${r}`
+                      )
+                    ).json["data"] as Record<string, unknown>
+                  )["id"]
+                );
+          checkedExpAiIds.push(rExpAiId);
 
-        // Same-key parallel replay returns 200 without duplicate FX rates or audit logs
-        const winningFx = fxApprove.status === 200 ? { token: "tok-m45-checker-a", key: "conc-fx-app-1", decision: "approve", note: "Parallel FX approve" } : { token: "tok-m45-checker-a2", key: "conc-fx-rej-1", decision: "reject", note: "Parallel FX reject" };
-        const [r1, r2] = await Promise.all([
-          api("POST", `/api/v1/entities/${env.aeA}/approvals/${fxpAiId}/decide`, env.aeA, winningFx.token, { decision: winningFx.decision, note: winningFx.note }, winningFx.key),
-          api("POST", `/api/v1/entities/${env.aeA}/approvals/${fxpAiId}/decide`, env.aeA, winningFx.token, { decision: winningFx.decision, note: winningFx.note }, winningFx.key),
-        ]);
-        assert.equal(r1.status, 200);
-        assert.equal(r2.status, 200);
+          const [expApprove, expReject] = await Promise.all([
+            api("POST", `/api/v1/entities/${env.aeA}/approvals/${rExpAiId}/decide`, env.aeA, "tok-m45-checker-a", { decision: "approve", note: `Parallel approve ${r}` }, `conc-exp-app-${r}`),
+            api("POST", `/api/v1/entities/${env.aeA}/approvals/${rExpAiId}/decide`, env.aeA, "tok-m45-checker-a2", { decision: "reject", note: `Parallel reject ${r}` }, `conc-exp-rej-${r}`),
+          ]);
+          const expStatuses = [expApprove.status, expReject.status].sort((a, b) => a - b);
+          assert.deepEqual(expStatuses, [200, 409], `Round ${r}: Expected [200, 409] on parallel expense_claim race, got ${JSON.stringify([expApprove, expReject])}`);
+
+          const rFxpId = r === 0 ? fxpId : await seedPendingDoc(db.adminExec, env, "exchange_rate_proposal", `CONC-FXP-${r}`);
+          if (r > 0) {
+            await db.adminExec.query(
+              `UPDATE public.exchange_rate_proposals SET effective_date = ($2::date + ($3::int || ' days')::interval)::date WHERE id = $1`,
+              [rFxpId, "2026-02-20", r]
+            );
+          }
+          const rFxpAiId =
+            r === 0
+              ? fxpAiId
+              : String(
+                  (
+                    (
+                      await api(
+                        "POST",
+                        `/api/v1/entities/${env.aeA}/approvals/submit`,
+                        env.aeA,
+                        "tok-m45-owner-a",
+                        { document_type: "exchange_rate_proposal", document_id: rFxpId, note: `Race rate ${r}` },
+                        `conc-sub-fxp-${r}`
+                      )
+                    ).json["data"] as Record<string, unknown>
+                  )["id"]
+                );
+          checkedFxpAiIds.push(rFxpAiId);
+
+          const [fxApprove, fxReject] = await Promise.all([
+            api("POST", `/api/v1/entities/${env.aeA}/approvals/${rFxpAiId}/decide`, env.aeA, "tok-m45-checker-a", { decision: "approve", note: `Parallel FX approve ${r}` }, `conc-fx-app-${r}`),
+            api("POST", `/api/v1/entities/${env.aeA}/approvals/${rFxpAiId}/decide`, env.aeA, "tok-m45-checker-a2", { decision: "reject", note: `Parallel FX reject ${r}` }, `conc-fx-rej-${r}`),
+          ]);
+          const fxStatuses = [fxApprove.status, fxReject.status].sort((a, b) => a - b);
+          assert.deepEqual(fxStatuses, [200, 409], `Round ${r}: Expected [200, 409] on parallel exchange_rate_proposal race, got ${JSON.stringify([fxApprove, fxReject])}`);
+          if (fxApprove.status === 200) totalFxApproves++;
+
+          // Same-key parallel replay returns 200 without duplicate FX rates or audit logs
+          const winningFx =
+            fxApprove.status === 200
+              ? { token: "tok-m45-checker-a", key: `conc-fx-app-${r}`, decision: "approve", note: `Parallel FX approve ${r}` }
+              : { token: "tok-m45-checker-a2", key: `conc-fx-rej-${r}`, decision: "reject", note: `Parallel FX reject ${r}` };
+          const [rep1, rep2] = await Promise.all([
+            api("POST", `/api/v1/entities/${env.aeA}/approvals/${rFxpAiId}/decide`, env.aeA, winningFx.token, { decision: winningFx.decision, note: winningFx.note }, winningFx.key),
+            api("POST", `/api/v1/entities/${env.aeA}/approvals/${rFxpAiId}/decide`, env.aeA, winningFx.token, { decision: winningFx.decision, note: winningFx.note }, winningFx.key),
+          ]);
+          assert.equal(rep1.status, 200);
+          assert.equal(rep2.status, 200);
+        }
 
         const fxCount = await db.adminExec.query<{ cnt: number }>(`SELECT count(*)::int AS cnt FROM public.exchange_rates WHERE accounting_entity_id = $1`, [env.aeA]);
-        assert.equal(fxCount.rows[0]?.cnt, fxApprove.status === 200 ? 1 : 0);
+        assert.equal(fxCount.rows[0]?.cnt, totalFxApproves, "Exact 1 exchange_rates row per winning approve round");
+
+        for (const aiId of [...checkedExpAiIds, ...checkedFxpAiIds]) {
+          const audRes = await db.adminExec.query<{ cnt: number }>(
+            `SELECT count(*)::int AS cnt FROM public.audit_logs WHERE accounting_entity_id = $1 AND entity_table = 'approval_instances' AND entity_id = $2 AND action IN ('approval.approved','approval.rejected')`,
+            [env.aeA, aiId]
+          );
+          assert.equal(audRes.rows[0]?.cnt, 1, `Expected exactly 1 final audit log for approval_instance ${aiId}`);
+        }
       } else {
-        // Local embedded-pglite single-connection safe verification (NOT a 2-connection concurrency proof; Run 58 TCP PG16/17 proves parallel race)
+        // Local embedded-pglite single-connection safe verification (NOT a 2-connection concurrency proof; Run 60 TCP PG16/17 proves parallel race)
         const expApprove = await api("POST", `/api/v1/entities/${env.aeA}/approvals/${expAiId}/decide`, env.aeA, "tok-m45-checker-a", { decision: "approve", note: "Seq approve" }, "conc-exp-app-1");
         assert.equal(expApprove.status, 200);
         const expReject = await api("POST", `/api/v1/entities/${env.aeA}/approvals/${expAiId}/decide`, env.aeA, "tok-m45-checker-a2", { decision: "reject", note: "Seq reject" }, "conc-exp-rej-1");
@@ -1101,7 +1167,7 @@ describe("M45 Final Acceptance, Partial-Failure Recovery & Concurrency (PostgreS
         assert.equal(fxCount.rows[0]?.cnt, 0);
       }
 
-      // Verify exactly 1 final decision audit log per approval instance & zero GL postings
+      // Verify exactly 1 final decision audit log per initial approval instance & zero GL postings
       const finalAudit = await db.adminExec.query<{ exp_aud: number; fxp_aud: number; je: number; po: number }>(
         `SELECT
            (SELECT count(*)::int FROM public.audit_logs WHERE accounting_entity_id = $1 AND entity_table = 'approval_instances' AND entity_id = $2 AND action IN ('approval.approved','approval.rejected')) AS exp_aud,

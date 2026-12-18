@@ -223,6 +223,8 @@ export function createProductionMizanRuntime(
   if (isStrictEnv) {
     revocationChecker = createFirebaseAdminTokenRevocationChecker({
       projectId: config.firebaseProjectId,
+      clientEmail: env["FIREBASE_CLIENT_EMAIL"],
+      privateKey: env["FIREBASE_PRIVATE_KEY"],
       auth: overrides?.adminAuth,
     });
   } else {

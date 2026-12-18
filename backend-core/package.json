@@ -6,9 +6,10 @@
   "description": "MIZAN ERP Unified Backend Core (ADR-023): BigInt Accounting Engine, Zod/OpenAPI 3.1 Contracts, 187-Permission RBAC (OD-2026-12-13-05), Hono/Node Router, Drizzle ORM, Forward-Only PostgreSQL Migrations & Live PG RLS Adapter",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "tsc",
+    "build": "tsc && node -e \"import('node:fs').then((fs)=>fs.cpSync('src/db/migrations','dist/db/migrations',{recursive:true}))\"",
     "start": "node dist/server.js",
     "start:dev": "node --import tsx src/server.ts",
+    "db:migrate": "node --import tsx scripts/migrate.ts",
     "test": "node --import tsx --test \"test/**/*.test.ts\"",
     "test:pg": "node --import tsx --test \"test-pg/**/*.test.ts\"",
     "openapi:generate": "node --import tsx scripts/generate-openapi.ts",

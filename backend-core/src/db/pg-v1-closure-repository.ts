@@ -2597,33 +2597,59 @@ export function createPgV1ClosurePersistencePort(
         return reconciled === intendedStatus;
       };
 
-      try {
-        // Step 1: Pre-check idempotency + lock approval instance & source document + verify ALL Maker-Checker, eligibility, and partial-failure recovery invariants
+      let lastKnownTarget: {
+        entityTable: string;
+        docType: ApprovalDocumentType;
+        docId: string;
+        approvalInstanceId: string | null;
+      } | null = null;
+
+      const executeDecisionAttempt = async () => {
+        // Step 1: Pre-check idempotency + acquire locks in strict canonical global order:
+        // pg_advisory_xact_lock(aeId, entityTable, docId) -> approval_instances FOR UPDATE -> source_document FOR UPDATE
         const pre = await withTenantAppTransaction(runner, aeId, async (tx) => {
           const replay = await lookupIdemInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return { replay };
 
-          const res = await tx.query<Record<string, unknown>>(
-            `SELECT ai.id, ai.entity_table, ai.entity_id, ai.maker_user_id,
-                    COALESCE(mp.display_name, 'Maker') AS maker_name, ai.status,
-                    ai.checker_user_id, ai.decision_note, ai.created_at_utc, ai.decided_at_utc
-             FROM public.approval_instances ai
-             LEFT JOIN public.principals mp ON mp.id = ai.maker_user_id
-             WHERE ai.accounting_entity_id = $1 AND ai.id = $2
-             FOR UPDATE OF ai`,
+          // Unlocked lightweight read to discover immutable (entity_table, entity_id) BEFORE taking any row lock
+          const metaRes = await tx.query<{ id: string; entity_table: string; entity_id: string }>(
+            `SELECT id, entity_table, entity_id
+             FROM public.approval_instances
+             WHERE accounting_entity_id = $1 AND id = $2`,
             [aeId, approvalId]
           );
-          const row = res.rows[0];
+          const metaRow = metaRes.rows[0];
 
-          if (row) {
-            const docType = mapTableToDocumentType(String(row["entity_table"]));
+          if (metaRow) {
+            const docType = mapTableToDocumentType(String(metaRow.entity_table));
             if (!docType) {
               throw new MizanApiError("VALIDATION_FAILED", "Unsupported approval document type.");
             }
-            const entityTable = String(row["entity_table"]);
-            const docId = String(row["entity_id"]);
-            const makerUserId = String(row["maker_user_id"]);
+            const entityTable = String(metaRow.entity_table);
+            const docId = String(metaRow.entity_id);
+            lastKnownTarget = { entityTable, docType, docId, approvalInstanceId: approvalId };
+
+            // Lock #1: advisory transaction lock
             await acquireApprovalLockInTx(tx, aeId, entityTable, docId);
+
+            // Lock #2: approval_instances row lock
+            const res = await tx.query<Record<string, unknown>>(
+              `SELECT ai.id, ai.entity_table, ai.entity_id, ai.maker_user_id,
+                      COALESCE(mp.display_name, 'Maker') AS maker_name, ai.status,
+                      ai.checker_user_id, ai.decision_note, ai.created_at_utc, ai.decided_at_utc
+               FROM public.approval_instances ai
+               LEFT JOIN public.principals mp ON mp.id = ai.maker_user_id
+               WHERE ai.accounting_entity_id = $1 AND ai.id = $2
+               FOR UPDATE OF ai`,
+              [aeId, approvalId]
+            );
+            const row = res.rows[0];
+            if (!row) {
+              throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Approval item not found.");
+            }
+            const makerUserId = String(row["maker_user_id"]);
+
+            // Lock #3: source document row lock
             const snap = await loadDocumentSnapshotInTx(tx, aeId, docType, docId, true);
             if (!snap) {
               throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Underlying domain document not found.");
@@ -2739,11 +2765,17 @@ export function createPgV1ClosurePersistencePort(
           if (!located) {
             throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Approval item not found.");
           }
+          lastKnownTarget = {
+            entityTable: located.entityTable,
+            docType: located.docType,
+            docId: approvalId,
+            approvalInstanceId: null,
+          };
+
+          // Lock #1: advisory transaction lock
           await acquireApprovalLockInTx(tx, aeId, located.entityTable, approvalId);
-          const lockedSnap = await loadDocumentSnapshotInTx(tx, aeId, located.docType, approvalId, true);
-          if (!lockedSnap) {
-            throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Underlying domain document not found.");
-          }
+
+          // Lock #2: approval_instances row lock (same global order as approval_instances path & Step 3)
           const existingInst = await tx.query<{
             id: string;
             maker_user_id: string;
@@ -2762,6 +2794,12 @@ export function createPgV1ClosurePersistencePort(
             [aeId, located.entityTable, approvalId]
           );
           const instRow = existingInst.rows[0] ?? null;
+
+          // Lock #3: source document row lock
+          const lockedSnap = await loadDocumentSnapshotInTx(tx, aeId, located.docType, approvalId, true);
+          if (!lockedSnap) {
+            throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Underlying domain document not found.");
+          }
           if (instRow && String(instRow.maker_user_id) === ctx.actor.user_id) {
             throw new MizanApiError("CONFLICT", "Maker-Checker policy forbids approving or rejecting your own submission.", {
               conflict_reason: "SELF_APPROVAL_FORBIDDEN",
@@ -3172,11 +3210,104 @@ export function createPgV1ClosurePersistencePort(
             meta,
           };
           await saveIdemInTx(tx, aeId, idempotencyKey, requestHash, resolvedInstanceId, body, ctx.actor.user_id);
-          return { statusCode: 200, body };
+          return { statusCode: 200 as const, body };
         });
-      } catch (err) {
-        mapClosurePgError(err);
+      };
+
+      // Defense-in-depth for PostgreSQL SQLSTATE 40P01 (deadlock_detected):
+      // NEVER blindly map all 40P01 to 409 in mapClosurePgError. Instead re-check live committed state
+      // under the advisory lock: return committed replay (200), throw explicit 409 if already decided,
+      // or retry AT MOST ONCE if still pending/recoverable.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          return await executeDecisionAttempt();
+        } catch (err) {
+          const pgCode = (err as { code?: string } | null)?.code;
+          if (pgCode !== "40P01") {
+            mapClosurePgError(err);
+          }
+
+          const target = lastKnownTarget as {
+            entityTable: string;
+            docType: ApprovalDocumentType;
+            docId: string;
+            approvalInstanceId: string | null;
+          } | null;
+
+          const liveOutcome = await withTenantAppTransaction(runner, aeId, async (tx) => {
+            if (target) {
+              await acquireApprovalLockInTx(tx, aeId, target.entityTable, target.docId);
+            }
+            const replay = await lookupIdemInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+            if (replay) {
+              return { kind: "replay" as const, result: replay };
+            }
+            if (!target) {
+              return { kind: "retry" as const };
+            }
+            const snap = await loadDocumentSnapshotInTx(tx, aeId, target.docType, target.docId, false);
+            if (!snap) {
+              return { kind: "retry" as const };
+            }
+            if (target.approvalInstanceId) {
+              const aiRes = await tx.query<{ status: string; checker_user_id: string | null }>(
+                `SELECT status, checker_user_id
+                 FROM public.approval_instances
+                 WHERE accounting_entity_id = $1 AND id = $2`,
+                [aeId, target.approvalInstanceId]
+              );
+              const ai = aiRes.rows[0];
+              if (ai && ai.status !== "pending") {
+                const recoverable =
+                  ai.status === intendedStatus &&
+                  ai.checker_user_id === ctx.actor.user_id &&
+                  (await verifySubIdemRecoveryInTx(tx, target.docType, target.docId, snap));
+                if (!recoverable) {
+                  return { kind: "already_decided" as const, reason: "APPROVAL_ALREADY_DECIDED" as const };
+                }
+                return { kind: "retry" as const };
+              }
+            }
+            if (!isDocumentPendingApproval(target.docType, snap.docStatus, snap.workflowStatus)) {
+              const recoverable = await verifySubIdemRecoveryInTx(tx, target.docType, target.docId, snap);
+              if (!recoverable) {
+                const reconciled = reconcileApprovalStatus(
+                  target.docType,
+                  "pending",
+                  snap.docStatus,
+                  snap.workflowStatus
+                );
+                return {
+                  kind: "already_decided" as const,
+                  reason:
+                    reconciled === "approved" || reconciled === "rejected"
+                      ? ("APPROVAL_ALREADY_DECIDED" as const)
+                      : ("DOCUMENT_NOT_PENDING_APPROVAL" as const),
+                };
+              }
+            }
+            return { kind: "retry" as const };
+          }).catch(() => ({ kind: "rethrow" as const }));
+
+          if (liveOutcome.kind === "replay") {
+            return liveOutcome.result;
+          }
+          if (liveOutcome.kind === "already_decided") {
+            throw new MizanApiError(
+              "CONFLICT",
+              liveOutcome.reason === "APPROVAL_ALREADY_DECIDED"
+                ? "Approval has already been decided concurrently."
+                : "Underlying document is no longer pending approval.",
+              { conflict_reason: liveOutcome.reason }
+            );
+          }
+          if (liveOutcome.kind === "retry" && attempt === 0) {
+            continue;
+          }
+          mapClosurePgError(err);
+        }
       }
+      throw new MizanApiError("INTERNAL", "Approval decision retry limit exhausted.");
     },
   };
 }
