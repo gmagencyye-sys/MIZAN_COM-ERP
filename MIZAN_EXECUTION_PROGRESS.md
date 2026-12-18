@@ -1457,3 +1457,38 @@
   - **Docker build + runtime image removal/import/migrator verification:** **`NOT VERIFIED LOCALLY`** (`docker` binary unavailable locally; pending **Run 63** `backend-docker-verify`).
   - **TCP PostgreSQL 16 & 17 (`p2p-client-wire-parity.test.ts` standalone & full `45/45` `test:pg`):** **`NOT VERIFIED LOCALLY`** (no local TCP PG16/17 server; pending **Run 63**).
   - **Cloud Deployment & Physical Device:** **`NOT VERIFIED`**.
+
+
+### **Run 63 — Independent GitHub CI Closure of Docker and PostgreSQL 17 Failures**
+- **Commit:** `f30638b5719ac0a3b5ff8d1f4cc3056b8dc2f8e8`
+- **Run 63:** `50402077934` (GitHub Actions on `gmagencyye-sys/MIZAN_COM-ERP` `main`)
+- **Overall CI Status:** Completed / Success — all 9 jobs succeeded (**9/9 success**).
+- **Independent Evidence Recorded:**
+  1. **Docker Runtime Image Verification (`backend-docker-verify`):**
+     - **Build:** `docker build` using `backend-core/Dockerfile` succeeded.
+     - **Non-Root User:** Verified `Config.User=node`, `UID=1000` / user `node` (`uid != 0`).
+     - **Media Directory:** `/var/lib/mizan/media` present with mode `700` (`chown -R node:node`).
+     - **Compiled Entrypoints & Migrations:** `/app/dist/server.js` and `/app/dist/migrate.js` present; all `20` forward-only SQL migrations (`0001..0020`) present inside `/app/dist/db/migrations` with filenames and SHA-256 hashes matching source migrations byte-for-byte.
+     - **Dev/DevOptional Removal:** `@electric-sql/pglite`, `@types/pg`, `tsx`, `typescript`, and `tsc` completely eliminated from verified paths in `/app/node_modules` and `PATH`.
+     - **Core Production Dependencies:** `RUNTIME_PROD_IMPORTS=OK` for all 6 runtime packages (`pg`, `drizzle-orm`, `firebase-admin/app`, `firebase-admin/auth`, `hono`, `zod`).
+     - **Fail-Closed Migrator (Missing Migrator URL):** `DATABASE_MIGRATOR_URL=""` with dummy `DATABASE_URL` exited non-zero (`DATABASE_MIGRATOR_URL is required`), emitted zero `mizan_migrate_succeeded`, and leaked zero credentials or URLs to stdout/stderr (`--network none`).
+     - **Fail-Closed Migrator (Unsupported Protocol):** Rejection of `mysql://...` protocol verified (`postgres://`) without credential leakage.
+     - **Security & Cloud Isolation:** Zero Docker Registry Push, zero Cloud Deployment, and zero connection to any real database.
+  2. **PostgreSQL 17 Matrix (`Backend Core + Live PostgreSQL 17 RLS & Concurrency`):**
+     - Backend Unit/HTTP: **`102/102`** pass.
+     - PostgreSQL Integration: **`45/45`** pass (**0 failures, 0 skipped**).
+     - Hardened teardown in `backend-core/test-pg/p2p-client-wire-parity.test.ts` resolved the `SQLSTATE 57P01` issue completely.
+  3. **PostgreSQL 16 Matrix (`Backend Core + Live PostgreSQL 16 RLS & Concurrency`):**
+     - Backend Unit/HTTP: **`102/102`** pass.
+     - PostgreSQL Integration: **`45/45`** pass (**0 failures, 0 skipped**).
+  4. **Web & Android Client Wire Parity:**
+     - Passed cleanly on both PostgreSQL 16 and PostgreSQL 17.
+  5. **Remaining Workflow Jobs (All 9/9 PASS):**
+     - `web-o2c-browser-e2e`: Real browser O2C E2E cycle passed (`0.00 variance`).
+     - `web-p2p-browser-e2e`: Real browser P2P & Inventory E2E cycle passed (`0.00 variance`).
+     - `web-batch3-browser-e2e`: Real browser Batch 3 final V1.0 E2E cycle passed (`0.00 variance`).
+     - `firestore-rules-test`: CON-10 security rules emulator suite passed (`7/7`).
+     - `web-app-pwa`: Typecheck, invariant tests (`31/31`), and production PWA build passed.
+     - `android-room-v8-guard`: Room v8 checksum verified (`c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`), assembleDebug passed, Robolectric debug unit tests passed.
+  6. **Evidence Separation & Boundaries (What Remains NOT VERIFIED):**
+     - **Cloud Deployment** (production deployment on Railway / Neon / Firebase Hosting), **Physical Device** testing on actual Android hardware, **Production Firebase Auth** / live Google Cloud production credentials, and **Production Database Migrator Execution** against a live production database remain **`NOT VERIFIED`** (fully isolated to local and GitHub Actions CI runner environments).
