@@ -375,4 +375,165 @@ jobs:
         run: |
           npx --yes firebase-tools emulators:exec --only auth --project demo-mizan-erp "node e2e/batch3-browser-e2e.mjs"
 
+  backend-docker-verify:
+    name: Backend Docker Image Runtime & Fail-Closed Migrator Verification (No Push)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
 
+      - name: Build backend-core Docker image (local daemon only — no registry login or push)
+        run: |
+          docker build \
+            --file backend-core/Dockerfile \
+            --tag mizan-backend-core:ci-verify \
+            backend-core
+
+      - name: Verify image metadata (non-root default user, NODE_ENV=production, CMD)
+        shell: bash
+        run: |
+          set -euo pipefail
+          IMAGE_USER="$(docker image inspect --format '{{.Config.User}}' mizan-backend-core:ci-verify)"
+          echo "Image Config.User=${IMAGE_USER}"
+          test "$IMAGE_USER" = "node"
+
+          IMAGE_CMD="$(docker image inspect --format '{{json .Config.Cmd}}' mizan-backend-core:ci-verify)"
+          echo "Image Config.Cmd=${IMAGE_CMD}"
+          test "$IMAGE_CMD" = '["node","dist/server.js"]'
+
+      - name: Verify runtime files, 20 SQL migrations, non-root UID, and omitted devDependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          EXPECTED_MIGRATIONS="$(cd backend-core/src/db/migrations && ls -1 [0-9][0-9][0-9][0-9]_*.sql | sort)"
+          EXPECTED_SHA256="$(cd backend-core/src/db/migrations && sha256sum [0-9][0-9][0-9][0-9]_*.sql | sort)"
+          EXPECTED_COUNT="$(printf '%s\n' "$EXPECTED_MIGRATIONS" | wc -l | tr -d ' ')"
+          test "$EXPECTED_COUNT" -eq 20
+
+          docker run --rm --network none --entrypoint /bin/sh \
+            -e EXPECTED_MIGRATIONS="$EXPECTED_MIGRATIONS" \
+            -e EXPECTED_SHA256="$EXPECTED_SHA256" \
+            mizan-backend-core:ci-verify -ceu '
+              # 1. Confirm non-root execution identity and media dir permissions
+              UID_NUM="$(id -u)"
+              USER_NAME="$(id -un)"
+              echo "Runtime id: uid=${UID_NUM} user=${USER_NAME}"
+              test "$UID_NUM" -ne 0
+              test "$USER_NAME" = "node"
+              test -d /var/lib/mizan/media
+              MEDIA_MODE="$(stat -c "%a" /var/lib/mizan/media)"
+              echo "Media dir mode=${MEDIA_MODE}"
+              test "$MEDIA_MODE" = "700"
+
+              # 2. Confirm compiled entrypoints exist
+              test -f /app/dist/server.js
+              test -f /app/dist/migrate.js
+
+              # 3. Confirm all 20 SQL migrations exist verbatim inside dist/db/migrations
+              ACTUAL_MIGRATIONS="$(cd /app/dist/db/migrations && ls -1 [0-9][0-9][0-9][0-9]_*.sql | sort)"
+              ACTUAL_COUNT="$(printf "%s\n" "$ACTUAL_MIGRATIONS" | wc -l | tr -d " ")"
+              echo "dist/db/migrations count=${ACTUAL_COUNT}"
+              test "$ACTUAL_COUNT" -eq 20
+              test "$ACTUAL_MIGRATIONS" = "$EXPECTED_MIGRATIONS"
+              ACTUAL_SHA256="$(cd /app/dist/db/migrations && sha256sum [0-9][0-9][0-9][0-9]_*.sql | sort)"
+              test "$ACTUAL_SHA256" = "$EXPECTED_SHA256"
+
+              # 4. Confirm tsx and dev-only packages are NOT installed in final runtime image
+              # Note: @types/node is allowed ONLY if pulled transitively at runtime by protobufjs (firebase-admin).
+              for forbidden in \
+                /app/node_modules/tsx \
+                /app/node_modules/.bin/tsx \
+                /app/node_modules/typescript \
+                /app/node_modules/.bin/tsc \
+                /app/node_modules/@electric-sql/pglite \
+                /app/node_modules/@types/pg; do
+                if [ -e "$forbidden" ]; then
+                  echo "FAIL: Forbidden dev dependency present in final image: $forbidden" >&2
+                  exit 1
+                fi
+              done
+              if command -v tsx >/dev/null 2>&1; then
+                echo "FAIL: tsx executable found in PATH" >&2
+                exit 1
+              fi
+              echo "RUNTIME_FILE_AND_OMIT_DEV_CHECKS=OK"
+            '
+
+      - name: Verify compiled dist/migrate.js fails closed without DATABASE_MIGRATOR_URL (network=none, no secret leak)
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT_FILE="$(mktemp)"
+          ERR_FILE="$(mktemp)"
+          trap 'rm -f "$OUT_FILE" "$ERR_FILE"' EXIT
+
+          DUMMY_USER="ci_dummy_migrator_check_user"
+          DUMMY_SECRET="ci_dummy_secret_value_never_leak_98765"
+          DUMMY_DB_URL="postgresql://${DUMMY_USER}:${DUMMY_SECRET}@127.0.0.1:5432/mizan_dummy_never_connect"
+
+          set +e
+          docker run --rm --network none \
+            -e DATABASE_MIGRATOR_URL="" \
+            -e DATABASE_URL="$DUMMY_DB_URL" \
+            --entrypoint node \
+            mizan-backend-core:ci-verify dist/migrate.js >"$OUT_FILE" 2>"$ERR_FILE"
+          EXIT_CODE=$?
+          set -e
+
+          echo "dist/migrate.js empty DATABASE_MIGRATOR_URL exit_code=${EXIT_CODE}"
+          cat "$ERR_FILE"
+          test "$EXIT_CODE" -ne 0
+          grep -q "DATABASE_MIGRATOR_URL is required" "$ERR_FILE"
+
+          if grep -Fq "$DUMMY_SECRET" "$ERR_FILE" "$OUT_FILE"; then
+            echo "FAIL: Dummy password leaked in migrate.js output" >&2
+            exit 1
+          fi
+          if grep -Fq "$DUMMY_USER" "$ERR_FILE" "$OUT_FILE"; then
+            echo "FAIL: Dummy username leaked in migrate.js output" >&2
+            exit 1
+          fi
+          if grep -Fq "mizan_dummy_never_connect" "$ERR_FILE" "$OUT_FILE"; then
+            echo "FAIL: Dummy DATABASE_URL leaked in migrate.js output" >&2
+            exit 1
+          fi
+          if grep -Fq "mizan_migrate_succeeded" "$OUT_FILE"; then
+            echo "FAIL: Unexpected migration success output" >&2
+            exit 1
+          fi
+
+      - name: Verify compiled dist/migrate.js rejects non-postgres protocol without leaking URI (network=none)
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT_FILE="$(mktemp)"
+          ERR_FILE="$(mktemp)"
+          trap 'rm -f "$OUT_FILE" "$ERR_FILE"' EXIT
+
+          BAD_SECRET="ci_bad_proto_secret_never_leak_12345"
+          BAD_URL="mysql://ci_bad_user:${BAD_SECRET}@127.0.0.1:3306/mizan_bad_db"
+
+          set +e
+          docker run --rm --network none \
+            -e DATABASE_MIGRATOR_URL="$BAD_URL" \
+            --entrypoint node \
+            mizan-backend-core:ci-verify dist/migrate.js >"$OUT_FILE" 2>"$ERR_FILE"
+          EXIT_CODE=$?
+          set -e
+
+          echo "dist/migrate.js bad protocol exit_code=${EXIT_CODE}"
+          cat "$ERR_FILE"
+          test "$EXIT_CODE" -ne 0
+          grep -q "postgres://" "$ERR_FILE"
+
+          if grep -Fq "$BAD_SECRET" "$ERR_FILE" "$OUT_FILE"; then
+            echo "FAIL: Bad protocol password leaked in migrate.js output" >&2
+            exit 1
+          fi
+          if grep -Fq "ci_bad_user" "$ERR_FILE" "$OUT_FILE"; then
+            echo "FAIL: Bad protocol username leaked in migrate.js output" >&2
+            exit 1
+          fi
+          if grep -Fq "mizan_bad_db" "$ERR_FILE" "$OUT_FILE"; then
+            echo "FAIL: Bad protocol DB name leaked in migrate.js output" >&2
+            exit 1
+          fi

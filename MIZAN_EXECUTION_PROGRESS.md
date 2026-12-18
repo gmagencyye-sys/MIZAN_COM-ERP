@@ -1385,3 +1385,36 @@
   - `backend-core/Dockerfile`: `8a6d491e7905de4d1bd8bb5fafd0ee83ef530a7d8d5fdfdf9d560603a784bc59`
   - `.env.example`: `ad4677b8a857b1dc2ba27d0d05944c812c250e7b7732afbe3ce279a7da57f1ae`
   - `backend-core/test/staging-deploy-prep.test.ts`: `ae0212cd9f41d8020a648406b469eb9853860e1a6db5ffd9790bed80e505c545`
+
+
+### **Run 61 Verified Correction + Docker Runtime Verification Workflow Job (Preparing Docker CI)**
+- **Date:** 2026-12-18 (local `/app/applet`, repository `gmagencyye-sys/MIZAN_COM-ERP` `main`)
+- **Commit (last known baseline):** `31b961c73982addaea3e124b9514f5db368bbcda`
+- **Run 61 Correction (`Append-Only` — previous pre-Run-61 notes untouched):** **Run 61 (`50387707218`)** HAS already executed and achieved **`SUCCESS 8/8`**, establishing:
+  - **PostgreSQL 16 TCP:** `45/45`
+  - **PostgreSQL 17 TCP:** `45/45`
+  - **Backend Unit/HTTP:** `102/102`
+  - **Web:** `31/31`
+  - **Firestore Emulator:** `7/7`
+  - **O2C E2E:** `0.00 variance`
+  - **P2P & Inventory E2E:** `0.00 variance`
+  - **Batch 3 E2E:** `0.00 variance`
+  - **`P0-A` Execution `0011`:** اجتياز اختبارات اتصالين مستقلين (2 independent connections).
+  - **Execution `0012` و`M45` و`M02`:** وفق الأدلة المثبتة في تشغيلات CI المغلقة (`M02` و`M45` مغلقان).
+  - **Docker (قبل تنفيذ هذه الدفعة):** `NOT VERIFIED`.
+  - **Cloud Deployment وPhysical Device:** `NOT VERIFIED`.
+- **Docker Verification Workflow Added (Local Only — No Registry Push, No Deploy, No DB Connection):**
+  - Inspected `backend-core/Dockerfile`, `backend-core/.dockerignore`, `backend-core/package.json`, `backend-core/package-lock.json`, and `backend-core/src/migrate.ts` (all valid; zero changes needed to them).
+  - Added independent 9th job **`backend-docker-verify`** to `.github/workflows/mizan-ci-postgres-and-android.yml` (all 8 existing jobs preserved verbatim). The job runs `docker build` using `backend-core/Dockerfile` without registry login/push/deploy and executes isolated `--network none` checks confirming:
+    1. Image builds cleanly (`mizan-backend-core:ci-verify`).
+    2. `dist/server.js` and `dist/migrate.js` exist in `/app/dist`.
+    3. All `20` SQL migrations exist verbatim inside `/app/dist/db/migrations` (exact filenames + SHA-256 manifest match against `backend-core/src/db/migrations`).
+    4. `tsx`, `.bin/tsx`, `typescript`, `.bin/tsc`, `@electric-sql/pglite`, and `@types/pg` are absent from `/app/node_modules` and `tsx` is absent from `PATH` *(note: `@types/node` may appear transitively at runtime via `protobufjs` from `firebase-admin` per `package-lock.json`)*.
+    5. Default image user is non-root `node` (`uid != 0`), `CMD ["node","dist/server.js"]`, and `/var/lib/mizan/media` has mode `0700`.
+    6. `node dist/migrate.js` with empty `DATABASE_MIGRATOR_URL` and dummy `DATABASE_URL` exits non-zero, prints `DATABASE_MIGRATOR_URL is required`, emits zero `mizan_migrate_succeeded`, and leaks zero credentials/URL to `stdout`/`stderr`.
+    7. `node dist/migrate.js` with non-postgres `DATABASE_MIGRATOR_URL` exits non-zero, mentions `postgres://`, and leaks zero credentials/URL.
+    8. Zero connection to any real database and zero migration executed (`--network none`).
+- **Red Lines Preserved:** Zero edits to `0001..0020`, zero `0021`, zero edits to `Room v8` / `8.json`, `187` permissions, `33` Web modules, `posting-map-policy.ts`, accounting logic, app UI, `Dockerfile`, Firebase/Neon/Railway configs. Zero cloud resources, zero billing, zero image push, zero `git` actions, zero `AGENTS.md`/`GEMINI.md`.
+- **Local Verification vs Pending Independent CI:**
+  - **Local Docker Binary:** `DOCKER_MISSING` — **`DOCKER BUILD: NOT VERIFIED LOCALLY`**.
+  - **Pending GitHub Actions CI:** Execution of `backend-docker-verify` on GitHub Actions is **`NOT VERIFIED`** until manual sync and CI run completes; once Docker CI finishes, its independent result will be appended in a new `Append-Only` entry without editing this entry.
