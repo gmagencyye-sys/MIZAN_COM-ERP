@@ -43,6 +43,8 @@ import { JournalLedgerView } from "./components/JournalLedgerView";
 import { DebitNoteView } from "./components/DebitNoteView";
 import { ReconciliationView } from "./components/ReconciliationView";
 import { GovernanceRbacView } from "./components/GovernanceRbacView";
+import { ChartOfAccountsView } from "./components/accounting/ChartOfAccountsView";
+import { ApprovalsInboxView } from "./components/governance/ApprovalsInboxView";
 import { OperationalModuleView } from "./components/OperationalModuleView";
 import { OnboardingWizardView } from "./components/onboarding/OnboardingWizardView";
 import { TeamInvitationsView } from "./components/onboarding/TeamInvitationsView";
@@ -73,6 +75,8 @@ export const App: React.FC = () => {
   const [locale, setLocale] = useState<LocaleCode>("ar");
   const [darkMode, setDarkMode] = useState(false);
   const [activeSection, setActiveSection] = useState<WorkspaceSectionId>("overview");
+  const [ledgerSubTab, setLedgerSubTab] = useState<"journal" | "coa">("journal");
+  const [governanceSubTab, setGovernanceSubTab] = useState<"rbac" | "approvals">("rbac");
   const [commercialSubTab, setCommercialSubTab] = useState<"o2c" | "debit_note">("o2c");
 
   // Strict Online-Only: configuration & Firebase Auth session remain strictly in volatile memory
@@ -104,6 +108,9 @@ export const App: React.FC = () => {
     useState<SubledgerReconciliationReport | null>(null);
   const [rbacCatalog, setRbacCatalog] = useState<RbacCatalogResponse | null>(null);
   const [auditEvents, setAuditEvents] = useState<AuditEventRecord[]>([]);
+  const [auditTotalCount, setAuditTotalCount] = useState<number>(0);
+  const [auditOffset, setAuditOffset] = useState<number>(0);
+  const auditPageLimit = 50;
   const [o2cData, setO2cData] = useState<O2cDataBundle>(EMPTY_O2C_BUNDLE);
   const [p2pData, setP2pData] = useState<P2pDataBundle>(EMPTY_P2P_BUNDLE);
   const [treasuryData, setTreasuryData] = useState<TreasuryBundle>(EMPTY_TREASURY_BUNDLE);
@@ -144,6 +151,8 @@ export const App: React.FC = () => {
     setReconciliationReport(null);
     setRbacCatalog(null);
     setAuditEvents([]);
+    setAuditTotalCount(0);
+    setAuditOffset(0);
     setO2cData(EMPTY_O2C_BUNDLE);
     setP2pData(EMPTY_P2P_BUNDLE);
     setTreasuryData(EMPTY_TREASURY_BUNDLE);
@@ -487,6 +496,8 @@ export const App: React.FC = () => {
       if (auditRes.ok && auditRes.data) {
         volatileCacheRef.current.set(aeId, "audit_events", auditRes.data.events);
         setAuditEvents(auditRes.data.events);
+        setAuditTotalCount(auditRes.data.total_count ?? auditRes.data.events.length);
+        setAuditOffset(0);
       }
 
       setO2cData({
@@ -555,6 +566,32 @@ export const App: React.FC = () => {
     }
   }, [apiBaseUrl, apiClient, authSession.uid, dict.unconfiguredTitle, locale, tenantContext.accountingEntityId, tenantContext.fiscalPeriodId]);
 
+  const handleAuditPageChange = useCallback(
+    async (nextOffset: number) => {
+      const aeId = tenantContext.accountingEntityId.trim();
+      if (!aeId || !isOnline) return;
+      const expectedGen = syncContextRef.current.generation;
+      const expectedAeId = aeId;
+      try {
+        const res = await apiClient.getAuditEvents(aeId, auditPageLimit, nextOffset);
+        if (
+          syncContextRef.current.generation !== expectedGen ||
+          syncContextRef.current.accountingEntityId !== expectedAeId
+        ) {
+          return;
+        }
+        if (res.ok && res.data) {
+          setAuditEvents(res.data.events);
+          setAuditTotalCount(res.data.total_count ?? res.data.events.length);
+          setAuditOffset(nextOffset);
+        }
+      } catch {
+        // Keep current page intact on transient failure
+      }
+    },
+    [apiClient, auditPageLimit, isOnline, tenantContext.accountingEntityId]
+  );
+
   return (
     <LayoutShell
       locale={locale}
@@ -600,26 +637,68 @@ export const App: React.FC = () => {
       )}
 
       {activeSection === "ledger" && (
-        <JournalLedgerView
-          locale={locale}
-          dict={dict}
-          isOnline={isOnline}
-          tenantContext={tenantContext}
-          trialBalanceRows={trialBalanceRows}
-          onPostJournal={async (payload) => {
-            try {
-              const res = await apiClient.postJournalEntry(
-                tenantContext.accountingEntityId.trim(),
-                payload
-              );
-              return res.ok
-                ? `HTTP ${res.status} POSTED: ${JSON.stringify(res.data)}`
-                : `HTTP ${res.status} ${res.errorCode}: ${res.errorMessage}`;
-            } catch (err) {
-              return err instanceof Error ? err.message : "Failed to post journal entry";
-            }
-          }}
-        />
+        <div className="space-y-5">
+          <div className="no-print flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="ledger-tab-journal"
+              onClick={() => setLedgerSubTab("journal")}
+              className={`px-3.5 py-2 rounded-md text-xs font-semibold ${
+                ledgerSubTab === "journal"
+                  ? "bg-[#155E59] text-white"
+                  : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
+              }`}
+            >
+              {locale === "ar" ? "سجل القيود واليومية (M01)" : "Journal & Ledger (M01)"}
+            </button>
+            <button
+              type="button"
+              data-testid="ledger-tab-coa"
+              onClick={() => setLedgerSubTab("coa")}
+              className={`px-3.5 py-2 rounded-md text-xs font-semibold ${
+                ledgerSubTab === "coa"
+                  ? "bg-[#155E59] text-white"
+                  : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
+              }`}
+            >
+              {locale === "ar" ? "دليل الحسابات والربط (M02)" : "Chart of Accounts & Maps (M02)"}
+            </button>
+          </div>
+
+          {ledgerSubTab === "journal" ? (
+            <JournalLedgerView
+              locale={locale}
+              dict={dict}
+              isOnline={isOnline}
+              tenantContext={tenantContext}
+              entityContext={entityContext}
+              apiClient={apiClient}
+              trialBalanceRows={trialBalanceRows}
+              onPostJournal={async (payload) => {
+                try {
+                  const res = await apiClient.postJournalEntry(
+                    tenantContext.accountingEntityId.trim(),
+                    payload
+                  );
+                  return res.ok
+                    ? `HTTP ${res.status} POSTED: ${JSON.stringify(res.data)}`
+                    : `HTTP ${res.status} ${res.errorCode}: ${res.errorMessage}`;
+                } catch (err) {
+                  return err instanceof Error ? err.message : "Failed to post journal entry";
+                }
+              }}
+            />
+          ) : (
+            <ChartOfAccountsView
+              locale={locale}
+              isOnline={isOnline}
+              tenantContext={tenantContext}
+              entityContext={entityContext}
+              apiClient={apiClient}
+              onRefreshEntityContext={handleSyncFromBackend}
+            />
+          )}
+        </div>
       )}
 
       {activeSection === "commercial" && (
@@ -708,12 +787,57 @@ export const App: React.FC = () => {
       )}
 
       {activeSection === "governance" && (
-        <GovernanceRbacView
-          locale={locale}
-          dict={dict}
-          rbacCatalog={rbacCatalog}
-          auditEvents={auditEvents}
-        />
+        <div className="space-y-5">
+          <div className="no-print flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="governance-tab-rbac"
+              onClick={() => setGovernanceSubTab("rbac")}
+              className={`px-3.5 py-2 rounded-md text-xs font-semibold ${
+                governanceSubTab === "rbac"
+                  ? "bg-[#155E59] text-white"
+                  : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
+              }`}
+            >
+              {locale === "ar" ? "الصلاحيات وسجل التدقيق (M55)" : "RBAC & Audit Log (M55)"}
+            </button>
+            <button
+              type="button"
+              data-testid="governance-tab-approvals"
+              onClick={() => setGovernanceSubTab("approvals")}
+              className={`px-3.5 py-2 rounded-md text-xs font-semibold ${
+                governanceSubTab === "approvals"
+                  ? "bg-[#155E59] text-white"
+                  : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
+              }`}
+            >
+              {locale === "ar" ? "صندوق الاعتمادات الموحد (M45)" : "Approvals Inbox (M45)"}
+            </button>
+          </div>
+
+          {governanceSubTab === "rbac" ? (
+            <GovernanceRbacView
+              locale={locale}
+              dict={dict}
+              rbacCatalog={rbacCatalog}
+              auditEvents={auditEvents}
+              auditTotalCount={auditTotalCount}
+              auditLimit={auditPageLimit}
+              auditOffset={auditOffset}
+              onAuditPageChange={(nextOffset) => {
+                void handleAuditPageChange(nextOffset);
+              }}
+            />
+          ) : (
+            <ApprovalsInboxView
+              locale={locale}
+              isOnline={isOnline}
+              tenantContext={tenantContext}
+              apiClient={apiClient}
+              onRefreshAll={handleSyncFromBackend}
+            />
+          )}
+        </div>
       )}
 
       {activeSection === "inventory" && (
@@ -807,6 +931,7 @@ export const App: React.FC = () => {
           tenantContext={tenantContext}
           entityContext={entityContext}
           apiClient={apiClient}
+          customers={o2cData.customers}
         />
       )}
 

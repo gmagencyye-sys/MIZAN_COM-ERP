@@ -45,6 +45,7 @@ import { createPgOnboardingPersistencePort } from "./pg-onboarding-repository.js
 import { createPgP2pPersistencePort } from "./pg-p2p-procurement-repo.js";
 import { createPgBatch3PersistencePort } from "./pg-batch3-repository.js";
 import { createPgWave2bPersistencePort } from "./pg-wave2b-repository.js";
+import { createPgV1ClosurePersistencePort } from "./pg-v1-closure-repository.js";
 
 /**
  * MIZAN ERP — Real PostgreSQL 16/17/18 Transactional Repository & Membership Store
@@ -2008,18 +2009,28 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
       });
     },
 
-    async listAuditEvents({ accountingEntityId, limit }) {
+    async listAuditEvents({ accountingEntityId, limit, offset = 0 }) {
       const safeLimit = Math.max(1, Math.min(200, Math.floor(limit)));
+      const safeOffset = Math.max(0, Math.floor(offset));
       return withTenantAppTransaction(runner, accountingEntityId, async (tx) => {
         const res = await tx.query<Record<string, unknown>>(
           `SELECT id, site_id, actor_user_id, actor_name, actor_role, action,
                   entity_table, entity_id, document_number, summary, request_id, created_at_utc
            FROM public.audit_logs
-           ORDER BY created_at_utc DESC
-           LIMIT $1`,
-          [safeLimit]
+           ORDER BY created_at_utc DESC, id DESC
+           LIMIT $1 OFFSET $2`,
+          [safeLimit, safeOffset]
         );
         return res.rows;
+      });
+    },
+
+    async countAuditEvents({ accountingEntityId }) {
+      return withTenantAppTransaction(runner, accountingEntityId, async (tx) => {
+        const res = await tx.query<{ cnt: string }>(
+          `SELECT COUNT(*)::text AS cnt FROM public.audit_logs`
+        );
+        return Number(res.rows[0]?.cnt ?? "0");
       });
     },
 
@@ -2028,5 +2039,9 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
     batch3: createPgBatch3PersistencePort(runner),
     onboarding: createPgOnboardingPersistencePort(runner),
     wave2b: createPgWave2bPersistencePort(runner),
+    v1Closure: createPgV1ClosurePersistencePort(runner, {
+      p2p: createPgP2pPersistencePort(runner),
+      batch3: createPgBatch3PersistencePort(runner),
+    }),
   };
 }

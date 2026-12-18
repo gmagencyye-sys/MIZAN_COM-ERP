@@ -186,6 +186,25 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
         },
       },
       "/entities/{ae_id}/journal-entries": {
+        get: {
+          operationId: "listJournalEntries",
+          summary: "List and search posted journal entries with pagination and reversal links (M01)",
+          parameters: [
+            aeIdParam,
+            { name: "from_date", in: "query", required: false, schema: { type: "string", format: "date" } },
+            { name: "to_date", in: "query", required: false, schema: { type: "string", format: "date" } },
+            { name: "fiscal_period_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+            { name: "document_number", in: "query", required: false, schema: { type: "string" } },
+            { name: "search", in: "query", required: false, schema: { type: "string" } },
+            { name: "status", in: "query", required: false, schema: { type: "string", enum: ["posted", "reversal", "reversed"] } },
+            { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 200, default: 50 } },
+            { name: "offset", in: "query", required: false, schema: { type: "integer", minimum: 0, default: 0 } },
+          ],
+          responses: {
+            "200": { description: "Paginated journal register" },
+            ...standardErrorResponses,
+          },
+        },
         post: {
           operationId: "postJournalEntry",
           summary: "Atomically post a balanced double-entry journal entry (Append-Only)",
@@ -543,9 +562,13 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       "/entities/{ae_id}/audit-events": {
         get: {
           operationId: "listAuditEvents",
-          summary: "Canonical CON-08 append-only audit log query (backed exclusively by audit_logs)",
-          parameters: [aeIdParam],
-          responses: { "200": { description: "Audit events page" }, ...standardErrorResponses },
+          summary: "Canonical CON-08 append-only audit log query with offset pagination and total_count (backed exclusively by audit_logs)",
+          parameters: [
+            aeIdParam,
+            { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 200, default: 100 } },
+            { name: "offset", in: "query", required: false, schema: { type: "integer", minimum: 0, default: 0 } },
+          ],
+          responses: { "200": { description: "Audit events page with total_count, limit, offset" }, ...standardErrorResponses },
         },
       },
       "/entities/{ae_id}/ai/financial-advisor": {
@@ -1567,6 +1590,13 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           parameters: [aeIdParam],
           responses: { "200": { description: "Fiscal periods list" }, ...standardErrorResponses },
         },
+        post: {
+          operationId: "createFiscalPeriod",
+          summary: "Create a new non-overlapping fiscal period (M03; btree_gist rejects overlaps with 409)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
+          responses: { "201": { description: "Fiscal period created" }, ...standardErrorResponses },
+        },
       },
       "/entities/{ae_id}/fiscal-periods/{period_id}/close-preview": {
         get: {
@@ -2202,6 +2232,152 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
             },
             ...standardErrorResponses,
           },
+        },
+      },
+      "/entities/{ae_id}/journal-entries/{entry_id}": {
+        get: {
+          operationId: "getJournalEntryDetail",
+          summary: "Fetch full immutable journal entry detail with postings and reversal links (M01)",
+          parameters: [aeIdParam, uuidPathParam("entry_id")],
+          responses: { "200": { description: "Journal entry detail" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/accounts": {
+        get: {
+          operationId: "listAccounts",
+          summary: "List chart of accounts for the entity (M02)",
+          parameters: [
+            aeIdParam,
+            { name: "include_inactive", in: "query", required: false, schema: { type: "boolean" } },
+            { name: "account_class", in: "query", required: false, schema: { type: "string" } },
+            { name: "search", in: "query", required: false, schema: { type: "string" } },
+          ],
+          responses: { "200": { description: "Chart of accounts list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createAccount",
+          summary: "Create a new ledger account (M02)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
+          responses: { "201": { description: "Ledger account created" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/accounts/{account_id}": {
+        patch: {
+          operationId: "updateAccount",
+          summary: "Update editable attributes of a ledger account with hierarchy cycle protection (M02)",
+          parameters: [aeIdParam, uuidPathParam("account_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
+          responses: { "200": { description: "Ledger account updated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/accounts/{account_id}/deactivate": {
+        post: {
+          operationId: "deactivateAccount",
+          summary: "Deactivate an unused ledger account (rejects accounts with postings, active posting maps, or active children)",
+          parameters: [aeIdParam, uuidPathParam("account_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
+          responses: { "200": { description: "Ledger account deactivated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/posting-maps": {
+        get: {
+          operationId: "listPostingMaps",
+          summary: "List configured control/posting maps across the 30 canonical keys (M02)",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Posting maps list" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/posting-maps/{mapping_key}": {
+        put: {
+          operationId: "upsertPostingMap",
+          summary: "Create or update a canonical posting map binding (M02)",
+          parameters: [aeIdParam, stringPathParam("mapping_key"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
+          responses: { "200": { description: "Posting map updated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/receivables": {
+        get: {
+          operationId: "listReceivables",
+          summary: "List open and partially paid posted sales invoices as of date",
+          parameters: [
+            aeIdParam,
+            { name: "as_of_date", in: "query", required: false, schema: { type: "string", format: "date" } },
+            { name: "party_link_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+            { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 200, default: 50 } },
+            { name: "offset", in: "query", required: false, schema: { type: "integer", minimum: 0, default: 0 } },
+          ],
+          responses: { "200": { description: "Open receivables page" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/customers/{customer_id}/statement": {
+        get: {
+          operationId: "getCustomerStatement",
+          summary: "Currency-separated customer statement with opening and running balances",
+          parameters: [
+            aeIdParam,
+            uuidPathParam("customer_id"),
+            { name: "from_date", in: "query", required: false, schema: { type: "string", format: "date" } },
+            { name: "to_date", in: "query", required: false, schema: { type: "string", format: "date" } },
+          ],
+          responses: { "200": { description: "Customer statement separated by currency" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/reports/aging": {
+        get: {
+          operationId: "getUnifiedAgingReport",
+          summary: "Historically accurate AR/AP aging report with per-currency Subledger-to-GL control account reconciliation",
+          parameters: [
+            aeIdParam,
+            { name: "ledger_type", in: "query", required: true, schema: { type: "string", enum: ["ar", "ap"] } },
+            { name: "as_of_date", in: "query", required: false, schema: { type: "string", format: "date" } },
+            { name: "party_link_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+            { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 200, default: 50 } },
+            { name: "offset", in: "query", required: false, schema: { type: "integer", minimum: 0, default: 0 } },
+          ],
+          responses: { "200": { description: "Unified aging report with GL control reconciliation" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/approvals": {
+        get: {
+          operationId: "listApprovals",
+          summary: "Unified maker-checker approvals inbox over real domain documents (M45)",
+          parameters: [
+            aeIdParam,
+            { name: "status", in: "query", required: false, schema: { type: "string", enum: ["pending", "approved", "rejected", "expired"] } },
+            { name: "document_type", in: "query", required: false, schema: { type: "string" } },
+            { name: "mine", in: "query", required: false, schema: { type: "boolean" } },
+            { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 200, default: 50 } },
+            { name: "offset", in: "query", required: false, schema: { type: "integer", minimum: 0, default: 0 } },
+          ],
+          responses: { "200": { description: "Approvals inbox page" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/approvals/submit": {
+        post: {
+          operationId: "submitApprovalRequest",
+          summary: "Submit an existing domain document for maker-checker approval (M45)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
+          responses: { "201": { description: "Approval request submitted" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/approvals/{approval_id}": {
+        get: {
+          operationId: "getApprovalDetail",
+          summary: "Fetch maker-checker approval item detail (M45)",
+          parameters: [aeIdParam, uuidPathParam("approval_id")],
+          responses: { "200": { description: "Approval item detail" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/approvals/{approval_id}/decide": {
+        post: {
+          operationId: "decideApproval",
+          summary: "Approve or reject a pending maker-checker request (enforces checker <> maker and delegates to real domain service)",
+          parameters: [aeIdParam, uuidPathParam("approval_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
+          responses: { "200": { description: "Approval decided" }, ...standardErrorResponses },
         },
       },
     },

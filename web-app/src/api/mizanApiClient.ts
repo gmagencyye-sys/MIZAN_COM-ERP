@@ -1346,10 +1346,16 @@ export class MizanWebApiClient {
     );
   }
 
-  getAuditEvents(aeId: string, limit = 50) {
-    return this.requestJson<{ events: AuditEventRecord[] }>(
+  getAuditEvents(aeId: string, limit = 100, offset = 0) {
+    return this.requestJson<{
+      accounting_entity_id?: string;
+      events: AuditEventRecord[];
+      total_count?: number;
+      limit?: number;
+      offset?: number;
+    }>(
       "GET",
-      `/api/v1/entities/${encodeURIComponent(aeId)}/audit-events?limit=${limit}`
+      `/api/v1/entities/${encodeURIComponent(aeId)}/audit-events?limit=${encodeURIComponent(String(limit))}&offset=${encodeURIComponent(String(offset))}`
     );
   }
 
@@ -3105,6 +3111,254 @@ export class MizanWebApiClient {
       { accountingEntityId: aeId, payload: payload ?? {}, wrapCommandEnvelope: false }
     );
   }
+
+  // ===========================================================================
+  // Wave 3 V1.0 Operational Closure (M01, M02, M03, AR/AP Aging, Statements, M45)
+  // ===========================================================================
+
+  listJournalEntries(
+    aeId: string,
+    params: {
+      readonly from_date?: string;
+      readonly to_date?: string;
+      readonly fiscal_period_id?: string;
+      readonly document_number?: string;
+      readonly search?: string;
+      readonly status?: "posted" | "reversal" | "reversed";
+      readonly limit?: number;
+      readonly offset?: number;
+    } = {}
+  ) {
+    const q = new URLSearchParams();
+    if (params.from_date) q.set("from_date", params.from_date);
+    if (params.to_date) q.set("to_date", params.to_date);
+    if (params.fiscal_period_id) q.set("fiscal_period_id", params.fiscal_period_id);
+    if (params.document_number) q.set("document_number", params.document_number);
+    if (params.search) q.set("search", params.search);
+    if (params.status) q.set("status", params.status);
+    if (params.limit !== undefined) q.set("limit", String(params.limit));
+    if (params.offset !== undefined) q.set("offset", String(params.offset));
+    const qs = q.toString() ? `?${q.toString()}` : "";
+    return this.requestJson<Wave3JournalRegisterResponse>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/journal-entries${qs}`
+    );
+  }
+
+  getJournalEntryDetail(aeId: string, entryId: string) {
+    return this.requestJson<Wave3JournalEntryDetail>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/journal-entries/${encodeURIComponent(entryId)}`
+    );
+  }
+
+  listAccounts(
+    aeId: string,
+    params: { readonly includeInactive?: boolean; readonly accountClass?: string; readonly search?: string } = {}
+  ) {
+    const q = new URLSearchParams();
+    if (params.includeInactive) q.set("include_inactive", "true");
+    if (params.accountClass) q.set("account_class", params.accountClass);
+    if (params.search) q.set("search", params.search);
+    const qs = q.toString() ? `?${q.toString()}` : "";
+    return this.requestJson<{ accounting_entity_id: string; items: Wave3LedgerAccount[] }>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/accounts${qs}`
+    );
+  }
+
+  createAccount(
+    aeId: string,
+    payload: {
+      readonly code: string;
+      readonly name: string;
+      readonly account_class: Wave3LedgerAccount["account_class"];
+      readonly normal_side: Wave3LedgerAccount["normal_side"];
+      readonly currency_code: string;
+      readonly parent_id?: string | null;
+      readonly is_postable?: boolean;
+      readonly is_fx_position?: boolean;
+    },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<Wave3LedgerAccount>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/accounts`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: false }
+    );
+  }
+
+  updateAccount(
+    aeId: string,
+    accountId: string,
+    payload: {
+      readonly expected_version: number;
+      readonly name?: string;
+      readonly parent_id?: string | null;
+      readonly is_postable?: boolean;
+      readonly is_fx_position?: boolean;
+    },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<Wave3LedgerAccount>(
+      "PATCH",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/accounts/${encodeURIComponent(accountId)}`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: false }
+    );
+  }
+
+  deactivateAccount(
+    aeId: string,
+    accountId: string,
+    payload: { readonly expected_version: number; readonly reason?: string },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<Wave3LedgerAccount>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/accounts/${encodeURIComponent(accountId)}/deactivate`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: false }
+    );
+  }
+
+  listPostingMaps(aeId: string) {
+    return this.requestJson<{ accounting_entity_id: string; items: Wave3PostingMap[] }>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/posting-maps`
+    );
+  }
+
+  upsertPostingMap(
+    aeId: string,
+    mappingKey: string,
+    payload: { readonly account_id: string; readonly is_active?: boolean },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<Wave3PostingMap>(
+      "PUT",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/posting-maps/${encodeURIComponent(mappingKey)}`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: false }
+    );
+  }
+
+  createFiscalPeriod(
+    aeId: string,
+    payload: {
+      readonly code: string;
+      readonly name: string;
+      readonly start_date: string;
+      readonly end_date: string;
+    },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<Record<string, unknown>>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/fiscal-periods`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: false }
+    );
+  }
+
+  listReceivables(
+    aeId: string,
+    params: { readonly as_of_date?: string; readonly party_link_id?: string; readonly limit?: number; readonly offset?: number } = {}
+  ) {
+    const q = new URLSearchParams();
+    if (params.as_of_date) q.set("as_of_date", params.as_of_date);
+    if (params.party_link_id) q.set("party_link_id", params.party_link_id);
+    if (params.limit !== undefined) q.set("limit", String(params.limit));
+    if (params.offset !== undefined) q.set("offset", String(params.offset));
+    const qs = q.toString() ? `?${q.toString()}` : "";
+    return this.requestJson<Wave3ReceivablesResponse>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/receivables${qs}`
+    );
+  }
+
+  getCustomerStatement(aeId: string, customerId: string, params: { readonly from_date?: string; readonly to_date?: string } = {}) {
+    const q = new URLSearchParams();
+    if (params.from_date) q.set("from_date", params.from_date);
+    if (params.to_date) q.set("to_date", params.to_date);
+    const qs = q.toString() ? `?${q.toString()}` : "";
+    return this.requestJson<Wave3CustomerStatement>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/customers/${encodeURIComponent(customerId)}/statement${qs}`
+    );
+  }
+
+  getUnifiedAgingReport(
+    aeId: string,
+    params: {
+      readonly ledger_type: "ar" | "ap";
+      readonly as_of_date?: string;
+      readonly party_link_id?: string;
+      readonly limit?: number;
+      readonly offset?: number;
+    }
+  ) {
+    const q = new URLSearchParams({ ledger_type: params.ledger_type });
+    if (params.as_of_date) q.set("as_of_date", params.as_of_date);
+    if (params.party_link_id) q.set("party_link_id", params.party_link_id);
+    if (params.limit !== undefined) q.set("limit", String(params.limit));
+    if (params.offset !== undefined) q.set("offset", String(params.offset));
+    return this.requestJson<Wave3UnifiedAgingReport>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/reports/aging?${q.toString()}`
+    );
+  }
+
+  listApprovals(
+    aeId: string,
+    params: {
+      readonly status?: "pending" | "approved" | "rejected" | "expired";
+      readonly document_type?: string;
+      readonly mine?: boolean;
+      readonly limit?: number;
+      readonly offset?: number;
+    } = {}
+  ) {
+    const q = new URLSearchParams();
+    if (params.status) q.set("status", params.status);
+    if (params.document_type) q.set("document_type", params.document_type);
+    if (params.mine) q.set("mine", "true");
+    if (params.limit !== undefined) q.set("limit", String(params.limit));
+    if (params.offset !== undefined) q.set("offset", String(params.offset));
+    const qs = q.toString() ? `?${q.toString()}` : "";
+    return this.requestJson<Wave3ApprovalsListResponse>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/approvals${qs}`
+    );
+  }
+
+  submitApprovalRequest(
+    aeId: string,
+    payload: { readonly document_type: string; readonly document_id: string; readonly note?: string },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<Wave3ApprovalItem>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/approvals/submit`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: false }
+    );
+  }
+
+  getApprovalDetail(aeId: string, approvalId: string) {
+    return this.requestJson<Wave3ApprovalItem>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/approvals/${encodeURIComponent(approvalId)}`
+    );
+  }
+
+  decideApproval(
+    aeId: string,
+    approvalId: string,
+    payload: { readonly decision: "approve" | "reject"; readonly note?: string; readonly expected_version?: number },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<Wave3ApprovalItem>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/approvals/${encodeURIComponent(approvalId)}/decide`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: false }
+    );
+  }
 }
 
 export interface WorkspaceItemSummary {
@@ -3308,4 +3562,239 @@ export interface EvaluateAlertsResult {
   readonly alerts: readonly WebNotification[];
   readonly channel_results: Record<string, { readonly attempted: boolean; readonly status: string; readonly reason?: string }>;
 }
+
+// =============================================================================
+// Wave 3 V1.0 Operational Closure DTOs
+// =============================================================================
+
+export const CANONICAL_POSTING_MAP_KEYS_30 = [
+  "ar_control",
+  "ap_control",
+  "inventory_control",
+  "grni_control",
+  "cash_control",
+  "bank_control",
+  "sales_revenue",
+  "sales_returns",
+  "cogs",
+  "purchase_allowance",
+  "purchase_expense",
+  "purchase_price_variance",
+  "tax_output",
+  "tax_input",
+  "fx_gain_loss",
+  "retained_earnings",
+  "depreciation_expense",
+  "accumulated_depreciation",
+  "inventory_variance",
+  "inventory_gain",
+  "inventory_loss",
+  "fixed_asset_control",
+  "cip_control",
+  "expense_payable",
+  "bank_charges",
+  "interest_income",
+  "asset_disposal_gain_loss",
+  "unrealized_fx_gain_loss",
+  "realized_fx_gain_loss",
+  "fx_clearing",
+] as const;
+
+export interface Wave3JournalRegisterItem {
+  readonly id: string;
+  readonly document_number: string;
+  readonly entry_number: string;
+  readonly fiscal_period_id: string;
+  readonly fiscal_period_code: string | null;
+  readonly entry_date: string;
+  readonly description: string;
+  readonly status: "posted" | "reversal" | "reversed";
+  readonly reversal_of_id: string | null;
+  readonly reversed_by_id: string | null;
+  readonly reversed_by_document_number: string | null;
+  readonly total_debit_base_minor: string;
+  readonly total_credit_base_minor: string;
+  readonly line_count: number;
+  readonly created_by_user_id: string;
+  readonly created_by_name: string;
+  readonly created_at_utc: string;
+}
+
+export interface Wave3JournalEntryDetail extends Wave3JournalRegisterItem {
+  readonly lines: readonly {
+    readonly id: string;
+    readonly line_no: number;
+    readonly account_id: string;
+    readonly account_code: string;
+    readonly account_name: string;
+    readonly currency_code: string;
+    readonly amount_minor: string;
+    readonly exchange_rate: string;
+    readonly base_amount_minor: string;
+    readonly memo: string;
+  }[];
+}
+
+export interface Wave3JournalRegisterResponse {
+  readonly accounting_entity_id: string;
+  readonly total_count: number;
+  readonly limit: number;
+  readonly offset: number;
+  readonly items: readonly Wave3JournalRegisterItem[];
+}
+
+export interface Wave3LedgerAccount {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly account_class: "asset" | "liability" | "equity" | "revenue" | "expense" | "fx_position";
+  readonly normal_side: "debit" | "credit";
+  readonly currency_code: string;
+  readonly parent_id: string | null;
+  readonly is_postable: boolean;
+  readonly is_fx_position: boolean;
+  readonly is_active: boolean;
+  readonly has_postings: boolean;
+  readonly version: number;
+  readonly created_at_utc: string;
+}
+
+export interface Wave3PostingMap {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly mapping_key: string;
+  readonly account_id: string;
+  readonly account_code: string;
+  readonly account_name: string;
+  readonly account_class: string;
+  readonly is_active: boolean;
+  readonly updated_by_user_id: string;
+  readonly updated_at_utc: string;
+}
+
+export interface Wave3ReceivablesResponse {
+  readonly accounting_entity_id: string;
+  readonly as_of_date: string;
+  readonly total_count: number;
+  readonly limit: number;
+  readonly offset: number;
+  readonly items: readonly {
+    readonly sales_invoice_id: string;
+    readonly document_number: string;
+    readonly party_link_id: string;
+    readonly customer_code: string | null;
+    readonly customer_name: string;
+    readonly issue_date: string;
+    readonly due_date: string;
+    readonly currency_code: string;
+    readonly invoiced_minor: string;
+    readonly returned_minor: string;
+    readonly allocated_minor: string;
+    readonly outstanding_minor: string;
+    readonly status: "open" | "partially_paid";
+  }[];
+}
+
+export interface Wave3CustomerStatement {
+  readonly accounting_entity_id: string;
+  readonly customer_id: string;
+  readonly customer_code: string | null;
+  readonly customer_name: string;
+  readonly from_date: string;
+  readonly to_date: string;
+  readonly currencies: readonly {
+    readonly currency_code: string;
+    readonly opening_balance_minor: string;
+    readonly closing_balance_minor: string;
+    readonly total_debit_minor: string;
+    readonly total_credit_minor: string;
+    readonly lines: readonly {
+      readonly date: string;
+      readonly document_type: string;
+      readonly document_id: string;
+      readonly document_number: string;
+      readonly reference: string | null;
+      readonly currency_code: string;
+      readonly debit_minor: string;
+      readonly credit_minor: string;
+      readonly running_balance_minor: string;
+    }[];
+  }[];
+}
+
+export interface Wave3UnifiedAgingReport {
+  readonly accounting_entity_id: string;
+  readonly ledger_type: "ar" | "ap";
+  readonly as_of_date: string;
+  readonly total_count: number;
+  readonly limit: number;
+  readonly offset: number;
+  readonly reconciliation_status: "RECONCILED" | "UNRECONCILED";
+  readonly by_currency: readonly {
+    readonly currency_code: string;
+    readonly control_account_id: string | null;
+    readonly control_account_code: string | null;
+    readonly subledger_balance_minor: string;
+    readonly gl_control_balance_minor: string | null;
+    readonly variance_minor: string | null;
+    readonly status: "RECONCILED" | "UNRECONCILED" | "UNMAPPED_CONTROL_ACCOUNT";
+    readonly buckets: {
+      readonly current: string;
+      readonly days_1_30: string;
+      readonly days_31_60: string;
+      readonly days_61_90: string;
+      readonly days_91_plus: string;
+    };
+  }[];
+  readonly items: readonly {
+    readonly document_id: string;
+    readonly document_number: string;
+    readonly party_link_id: string;
+    readonly party_code: string | null;
+    readonly party_name: string;
+    readonly issue_date: string;
+    readonly due_date: string;
+    readonly currency_code: string;
+    readonly invoiced_minor: string;
+    readonly adjusted_minor: string;
+    readonly allocated_minor: string;
+    readonly outstanding_minor: string;
+    readonly days_past_due: number;
+    readonly aging_bucket: string;
+  }[];
+}
+
+export interface Wave3ApprovalItem {
+  readonly id: string;
+  readonly source: "approval_instance" | "domain_document";
+  readonly document_type: string;
+  readonly entity_table: string;
+  readonly document_id: string;
+  readonly document_number: string;
+  readonly status: "pending" | "approved" | "rejected" | "expired";
+  readonly workflow_status: string;
+  readonly summary: string;
+  readonly expected_impact: string;
+  readonly currency_code: string | null;
+  readonly amount_minor: string | null;
+  readonly version: number | null;
+  readonly maker_user_id: string;
+  readonly maker_name: string;
+  readonly checker_user_id: string | null;
+  readonly checker_name: string | null;
+  readonly decision_note: string | null;
+  readonly created_at_utc: string;
+  readonly decided_at_utc: string | null;
+  readonly can_current_actor_decide: boolean;
+}
+
+export interface Wave3ApprovalsListResponse {
+  readonly accounting_entity_id: string;
+  readonly total_count: number;
+  readonly limit: number;
+  readonly offset: number;
+  readonly items: readonly Wave3ApprovalItem[];
+}
+
 

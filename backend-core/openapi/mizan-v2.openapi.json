@@ -298,6 +298,127 @@
       }
     },
     "/entities/{ae_id}/journal-entries": {
+      "get": {
+        "operationId": "listJournalEntries",
+        "summary": "List and search posted journal entries with pagination and reversal links (M01)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "fiscal_period_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "document_number",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "posted",
+                "reversal",
+                "reversed"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated journal register"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Retry-After header present."
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      },
       "post": {
         "operationId": "postJournalEntry",
         "summary": "Atomically post a balanced double-entry journal entry (Append-Only)",
@@ -3029,7 +3150,7 @@
     "/entities/{ae_id}/audit-events": {
       "get": {
         "operationId": "listAuditEvents",
-        "summary": "Canonical CON-08 append-only audit log query (backed exclusively by audit_logs)",
+        "summary": "Canonical CON-08 append-only audit log query with offset pagination and total_count (backed exclusively by audit_logs)",
         "parameters": [
           {
             "name": "ae_id",
@@ -3039,11 +3160,32 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 100
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Audit events page"
+            "description": "Audit events page with total_count, limit, offset"
           },
           "401": {
             "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
@@ -10979,6 +11121,81 @@
             "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
           }
         }
+      },
+      "post": {
+        "operationId": "createFiscalPeriod",
+        "summary": "Create a new non-overlapping fiscal period (M03; btree_gist rejects overlaps with 409)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Fiscal period created"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Retry-After header present."
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
       }
     },
     "/entities/{ae_id}/fiscal-periods/{period_id}/close-preview": {
@@ -13312,6 +13529,1079 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Retry-After header present."
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/journal-entries/{entry_id}": {
+      "get": {
+        "operationId": "getJournalEntryDetail",
+        "summary": "Fetch full immutable journal entry detail with postings and reversal links (M01)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entry_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Journal entry detail"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Retry-After header present."
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/accounts": {
+      "get": {
+        "operationId": "listAccounts",
+        "summary": "List chart of accounts for the entity (M02)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "include_inactive",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "account_class",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Chart of accounts list"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Retry-After header present."
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      },
+      "post": {
+        "operationId": "createAccount",
+        "summary": "Create a new ledger account (M02)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Ledger account created"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Retry-After header present."
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/accounts/{account_id}": {
+      "patch": {
+        "operationId": "updateAccount",
+        "summary": "Update editable attributes of a ledger account with hierarchy cycle protection (M02)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ledger account updated"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Retry-After header present."
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/accounts/{account_id}/deactivate": {
+      "post": {
+        "operationId": "deactivateAccount",
+        "summary": "Deactivate an unused ledger account (rejects accounts with postings, active posting maps, or active children)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ledger account deactivated"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Retry-After header present."
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/posting-maps": {
+      "get": {
+        "operationId": "listPostingMaps",
+        "summary": "List configured control/posting maps across the 30 canonical keys (M02)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Posting maps list"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Retry-After header present."
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/posting-maps/{mapping_key}": {
+      "put": {
+        "operationId": "upsertPostingMap",
+        "summary": "Create or update a canonical posting map binding (M02)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "mapping_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Posting map updated"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Retry-After header present."
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/receivables": {
+      "get": {
+        "operationId": "listReceivables",
+        "summary": "List open and partially paid posted sales invoices as of date",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "party_link_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Open receivables page"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Retry-After header present."
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/customers/{customer_id}/statement": {
+      "get": {
+        "operationId": "getCustomerStatement",
+        "summary": "Currency-separated customer statement with opening and running balances",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Customer statement separated by currency"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Retry-After header present."
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/reports/aging": {
+      "get": {
+        "operationId": "getUnifiedAgingReport",
+        "summary": "Historically accurate AR/AP aging report with per-currency Subledger-to-GL control account reconciliation",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "ledger_type",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ar",
+                "ap"
+              ]
+            }
+          },
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "party_link_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Unified aging report with GL control reconciliation"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Retry-After header present."
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/approvals": {
+      "get": {
+        "operationId": "listApprovals",
+        "summary": "Unified maker-checker approvals inbox over real domain documents (M45)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "approved",
+                "rejected",
+                "expired"
+              ]
+            }
+          },
+          {
+            "name": "document_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mine",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Approvals inbox page"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Retry-After header present."
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/approvals/submit": {
+      "post": {
+        "operationId": "submitApprovalRequest",
+        "summary": "Submit an existing domain document for maker-checker approval (M45)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Approval request submitted"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Retry-After header present."
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/approvals/{approval_id}": {
+      "get": {
+        "operationId": "getApprovalDetail",
+        "summary": "Fetch maker-checker approval item detail (M45)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "approval_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Approval item detail"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Retry-After header present."
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/approvals/{approval_id}/decide": {
+      "post": {
+        "operationId": "decideApproval",
+        "summary": "Approve or reject a pending maker-checker request (enforces checker <> maker and delegates to real domain service)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "approval_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Approval decided"
           },
           "401": {
             "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."

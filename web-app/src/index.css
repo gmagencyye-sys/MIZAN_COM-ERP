@@ -25,21 +25,67 @@
   }
 }
 
+@page {
+  size: A4;
+  margin: 12mm;
+}
+
 @media print {
-  .no-print {
+  .no-print,
+  nav,
+  aside,
+  header .no-print,
+  button {
     display: none !important;
   }
+  html,
   body {
     background: #ffffff !important;
     color: #0f172a !important;
+    font-size: 11px !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  .print-header {
+    display: block !important;
+    border-bottom: 2px solid #0f172a;
+    padding-bottom: 8px;
+    margin-bottom: 12px;
+  }
+  section {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    break-inside: avoid;
   }
   table {
     border-collapse: collapse !important;
     width: 100% !important;
+    page-break-inside: auto;
+  }
+  tr {
+    page-break-inside: avoid;
+    page-break-after: auto;
+  }
+  thead {
+    display: table-header-group;
   }
   th,
   td {
     border: 1px solid #cbd5e1 !important;
-    padding: 6px 8px !important;
+    padding: 5px 7px !important;
   }
+  html[dir="rtl"] th,
+  html[dir="rtl"] td {
+    text-align: right;
+  }
+  html[dir="ltr"] th,
+  html[dir="ltr"] td {
+    text-align: left;
+  }
+}
+
+.print-only {
+  display: none;
 }

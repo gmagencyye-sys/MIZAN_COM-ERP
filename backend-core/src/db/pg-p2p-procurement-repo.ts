@@ -4638,8 +4638,20 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
       const refMs = Date.parse(`${refDateStr}T00:00:00Z`);
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const params: unknown[] = [aeId];
-          const conds = ["si.accounting_entity_id = $1", "si.status = 'posted'", "si.reversal_of_id IS NULL"];
+          const params: unknown[] = [aeId, refDateStr];
+          const conds = [
+            "si.accounting_entity_id = $1",
+            "si.status = 'posted'",
+            "si.reversal_of_id IS NULL",
+            "si.issue_date <= $2::date",
+            `NOT EXISTS (
+               SELECT 1 FROM public.supplier_invoices rev
+               WHERE rev.accounting_entity_id = si.accounting_entity_id
+                 AND rev.reversal_of_id = si.id
+                 AND rev.status = 'posted'
+                 AND rev.issue_date <= $2::date
+             )`,
+          ];
           if (partyLinkId) {
             params.push(partyLinkId);
             conds.push(`si.party_link_id = $${params.length}`);
@@ -4650,13 +4662,33 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
                     si.issue_date, si.due_date, si.currency_code, si.grand_total_minor::text,
                     COALESCE((SELECT SUM(CASE WHEN pr.reversal_of_id IS NULL THEN pr.total_minor ELSE -pr.total_minor END)
                               FROM public.purchase_returns pr
-                              WHERE pr.accounting_entity_id = si.accounting_entity_id AND pr.supplier_invoice_id = si.id AND pr.status = 'posted'), 0)::text AS returned_minor,
+                              WHERE pr.accounting_entity_id = si.accounting_entity_id
+                                AND pr.supplier_invoice_id = si.id
+                                AND pr.status = 'posted'
+                                AND pr.return_date <= $2::date), 0)::text AS returned_minor,
                     COALESCE((SELECT SUM(CASE WHEN dn.reversal_of_id IS NULL THEN dn.amount_minor ELSE -dn.amount_minor END)
                               FROM public.debit_notes dn
-                              WHERE dn.accounting_entity_id = si.accounting_entity_id AND dn.supplier_invoice_id = si.id AND dn.status = 'posted'), 0)::text AS dn_minor,
+                              WHERE dn.accounting_entity_id = si.accounting_entity_id
+                                AND dn.supplier_invoice_id = si.id
+                                AND dn.status = 'posted'
+                                AND dn.issue_date <= $2::date), 0)::text AS dn_minor,
                     COALESCE((SELECT SUM(spa.allocated_minor)
                               FROM public.supplier_payable_allocations spa
-                              WHERE spa.accounting_entity_id = si.accounting_entity_id AND spa.supplier_invoice_id = si.id), 0)::text AS allocated_minor
+                              JOIN public.payments py
+                                ON py.accounting_entity_id = spa.accounting_entity_id
+                               AND py.id = spa.payment_id
+                              WHERE spa.accounting_entity_id = si.accounting_entity_id
+                                AND spa.supplier_invoice_id = si.id
+                                AND py.status = 'posted'
+                                AND py.reversal_of_id IS NULL
+                                AND py.payment_date <= $2::date
+                                AND NOT EXISTS (
+                                  SELECT 1 FROM public.payments pyrev
+                                  WHERE pyrev.accounting_entity_id = py.accounting_entity_id
+                                    AND pyrev.reversal_of_id = py.id
+                                    AND pyrev.status = 'posted'
+                                    AND pyrev.payment_date <= $2::date
+                                )), 0)::text AS allocated_minor
              FROM public.supplier_invoices si
              JOIN public.accounting_entity_party_links pl
                ON pl.accounting_entity_id = si.accounting_entity_id AND pl.id = si.party_link_id
@@ -4675,11 +4707,12 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
 
           const items: Record<string, unknown>[] = [];
           for (const r of res.rows) {
-            const outstanding =
-              BigInt(String(r["grand_total_minor"])) -
-              BigInt(String(r["returned_minor"])) -
-              BigInt(String(r["dn_minor"])) -
-              BigInt(String(r["allocated_minor"]));
+            const invoiced = BigInt(String(r["grand_total_minor"]));
+            const returned = BigInt(String(r["returned_minor"]));
+            const dn = BigInt(String(r["dn_minor"]));
+            const allocated = BigInt(String(r["allocated_minor"]));
+            const adjusted = safeAdd(returned, dn);
+            const outstanding = invoiced - adjusted - allocated;
             if (outstanding <= 0n) continue;
 
             const dueStr = normalizeDate(r["due_date"]);
@@ -4714,6 +4747,9 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
               currency_code: String(r["currency_code"]),
               days_past_due: Math.max(0, daysPastDue),
               aging_bucket: bucket,
+              invoiced_minor: invoiced.toString(),
+              adjusted_minor: adjusted.toString(),
+              allocated_minor: allocated.toString(),
               outstanding_minor: outstanding.toString(),
             });
           }

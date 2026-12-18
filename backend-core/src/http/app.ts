@@ -17,6 +17,7 @@ import { registerOnboardingRoutes } from "./onboarding-routes.js";
 import { registerP2pRoutes } from "./p2p-routes.js";
 import { registerBatch3Routes } from "./batch3-routes.js";
 import { registerWave2bRoutes } from "./wave2b-routes.js";
+import { registerV1ClosureRoutes } from "./v1-closure-routes.js";
 import {
   AiFinancialAdvisorPayloadSchema,
   AiInvoiceDraftExtractPayloadSchema,
@@ -996,7 +997,12 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
   app.get("/api/v1/entities/:aeId/audit-events", async (c) => {
     const aeId = c.req.param("aeId");
     const meta = buildMeta(c);
-    const limitParam = Number(c.req.query("limit") ?? "50");
+    const rawLimit = c.req.query("limit");
+    const rawOffset = c.req.query("offset");
+    const limitParam = rawLimit !== undefined ? Number(rawLimit) : 100;
+    const offsetParam = rawOffset !== undefined ? Number(rawOffset) : 0;
+    const safeLimit = Number.isFinite(limitParam) ? Math.max(1, Math.min(200, Math.floor(limitParam))) : 100;
+    const safeOffset = Number.isFinite(offsetParam) ? Math.max(0, Math.floor(offsetParam)) : 0;
 
     const ctx = await authenticateAndResolveContext({
       authorizationHeader: c.req.header("Authorization"),
@@ -1009,11 +1015,30 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
     if (!persistence.listAuditEvents) {
       throw new MizanApiError("DEPENDENCY_UNAVAILABLE", "Audit events port is not enabled.");
     }
-    const events = await persistence.listAuditEvents({
-      accountingEntityId: aeId,
-      limit: Number.isFinite(limitParam) ? limitParam : 50,
-    });
-    return c.json({ ok: true, data: { accounting_entity_id: aeId, events }, meta }, 200);
+    const [events, totalCount] = await Promise.all([
+      persistence.listAuditEvents({
+        accountingEntityId: aeId,
+        limit: safeLimit,
+        offset: safeOffset,
+      }),
+      persistence.countAuditEvents
+        ? persistence.countAuditEvents({ accountingEntityId: aeId })
+        : Promise.resolve(0),
+    ]);
+    return c.json(
+      {
+        ok: true,
+        data: {
+          accounting_entity_id: aeId,
+          events,
+          total_count: persistence.countAuditEvents ? totalCount : events.length,
+          limit: safeLimit,
+          offset: safeOffset,
+        },
+        meta,
+      },
+      200
+    );
   });
 
   // --- Phase 2-B/D: Canonical 187-Permission RBAC Catalog & Actor Grants ---
@@ -1168,6 +1193,17 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
 
   // --- Wave 2B: Barcodes, Batches, Expiry & Notifications Center ---
   registerWave2bRoutes({
+    app,
+    tokenVerifier: deps.tokenVerifier,
+    membershipStore: deps.membershipStore,
+    persistence,
+    clock,
+    buildMeta,
+    requireIdempotencyKeyHeader,
+  });
+
+  // --- Wave 3: V1.0 Operational Closure (M01, M02, M03, AR/AP Aging, Statements, M45 Approvals) ---
+  registerV1ClosureRoutes({
     app,
     tokenVerifier: deps.tokenVerifier,
     membershipStore: deps.membershipStore,

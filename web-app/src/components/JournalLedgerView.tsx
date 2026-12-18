@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from "react";
-import { Download, Plus, Printer, Send, Trash2 } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Download, Eye, Plus, Printer, RefreshCw, Search, Send, Trash2 } from "lucide-react";
 import type { Dictionary, LocaleCode } from "../domain/i18n";
 import {
   formatMinorBigInt,
@@ -7,7 +7,13 @@ import {
   type DraftJournalLine,
 } from "../domain/monetary";
 import { buildSafeCsv, triggerCsvDownload } from "../domain/csvSanitizer";
-import type { TrialBalanceRow } from "../api/mizanApiClient";
+import type {
+  EntityContextData,
+  MizanWebApiClient,
+  TrialBalanceRow,
+  Wave3JournalEntryDetail,
+  Wave3JournalRegisterItem,
+} from "../api/mizanApiClient";
 import type { ActiveTenantContext } from "../domain/onlineOnlyGuard";
 
 interface JournalLedgerViewProps {
@@ -15,6 +21,8 @@ interface JournalLedgerViewProps {
   readonly dict: Dictionary;
   readonly isOnline: boolean;
   readonly tenantContext: ActiveTenantContext;
+  readonly entityContext?: EntityContextData | null;
+  readonly apiClient?: MizanWebApiClient;
   readonly trialBalanceRows: readonly TrialBalanceRow[];
   readonly onPostJournal: (payload: Record<string, unknown>) => Promise<string>;
 }
@@ -24,9 +32,18 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
   dict,
   isOnline,
   tenantContext,
+  entityContext,
+  apiClient,
   trialBalanceRows,
   onPostJournal,
 }) => {
+  const isAr = locale === "ar";
+  const aeId = tenantContext.accountingEntityId.trim();
+  const postableAccounts = useMemo(
+    () => (entityContext?.ledger_accounts ?? []).filter((a) => a.is_postable),
+    [entityContext]
+  );
+
   const [entryDate, setEntryDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [journalId, setJournalId] = useState("");
   const [description, setDescription] = useState("");
@@ -36,6 +53,49 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
   ]);
   const [submitMessage, setSubmitMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  // M01 Journal Register state
+  const [regSearch, setRegSearch] = useState("");
+  const [regStatus, setRegStatus] = useState<"" | "posted" | "reversal" | "reversed">("");
+  const [regOffset, setRegOffset] = useState(0);
+  const regLimit = 20;
+  const [regItems, setRegItems] = useState<Wave3JournalRegisterItem[]>([]);
+  const [regTotal, setRegTotal] = useState(0);
+  const [regLoading, setRegLoading] = useState(false);
+  const [regError, setRegError] = useState<string | null>(null);
+  const [detail, setDetail] = useState<Wave3JournalEntryDetail | null>(null);
+
+  const loadRegister = useCallback(async () => {
+    if (!apiClient || !aeId || !isOnline) return;
+    setRegLoading(true);
+    setRegError(null);
+    try {
+      const res = await apiClient.listJournalEntries(aeId, {
+        ...(regSearch.trim() ? { search: regSearch.trim() } : {}),
+        ...(regStatus ? { status: regStatus } : {}),
+        limit: regLimit,
+        offset: regOffset,
+      });
+      if (res.ok && res.data) {
+        setRegItems([...res.data.items]);
+        setRegTotal(res.data.total_count);
+      } else {
+        setRegError(`HTTP ${res.status} ${res.errorCode ?? ""}: ${res.errorMessage ?? ""}`);
+      }
+    } finally {
+      setRegLoading(false);
+    }
+  }, [apiClient, aeId, isOnline, regSearch, regStatus, regOffset]);
+
+  useEffect(() => {
+    void loadRegister();
+  }, [loadRegister]);
+
+  const openDetail = async (entryId: string) => {
+    if (!apiClient || !aeId || !isOnline) return;
+    const res = await apiClient.getJournalEntryDetail(aeId, entryId);
+    if (res.ok && res.data) setDetail(res.data);
+  };
 
   const summary = useMemo(() => validateBalancedJournalLines(lines), [lines]);
 
@@ -67,6 +127,7 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
         })),
       });
       setSubmitMessage(result);
+      await loadRegister();
     } finally {
       setSubmitting(false);
     }
@@ -111,7 +172,7 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-              {locale === "ar" ? "معرّف اليومية (Journal UUID)" : "Journal UUID"}
+              {isAr ? "معرّف اليومية (Journal UUID)" : "Journal UUID"}
             </label>
             <input
               type="text"
@@ -125,7 +186,7 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-              {locale === "ar" ? "تاريخ القيد" : "Entry Date"}
+              {isAr ? "تاريخ القيد" : "Entry Date"}
             </label>
             <input
               type="date"
@@ -138,7 +199,7 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-              {locale === "ar" ? "البيان / الوصف" : "Description"}
+              {isAr ? "البيان / الوصف" : "Description"}
             </label>
             <input
               type="text"
@@ -146,7 +207,7 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder={
-                locale === "ar"
+                isAr
                   ? "تسوية قيد تشغيلي معتمد"
                   : "Authorized operational ledger entry"
               }
@@ -160,16 +221,16 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
             <thead>
               <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
                 <th className="py-2 px-3 text-start">
-                  {locale === "ar" ? "معرّف الحساب (UUID)" : "Account UUID"}
+                  {isAr ? "الحساب" : "Account"}
                 </th>
                 <th className="py-2 px-3 text-start">
-                  {locale === "ar" ? "البيان" : "Memo"}
+                  {isAr ? "البيان" : "Memo"}
                 </th>
                 <th className="py-2 px-3 text-end w-40">
-                  {locale === "ar" ? "مدين (وحدة صغرى)" : "Debit (Minor)"}
+                  {isAr ? "مدين (وحدة صغرى)" : "Debit (Minor)"}
                 </th>
                 <th className="py-2 px-3 text-end w-40">
-                  {locale === "ar" ? "دائن (وحدة صغرى)" : "Credit (Minor)"}
+                  {isAr ? "دائن (وحدة صغرى)" : "Credit (Minor)"}
                 </th>
                 <th className="py-2 px-2 w-10" />
               </tr>
@@ -178,14 +239,33 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
               {lines.map((line, idx) => (
                 <tr key={idx}>
                   <td className="p-2">
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={line.account_id}
-                      onChange={(e) => updateLine(idx, { account_id: e.target.value })}
-                      placeholder="UUID"
-                      className="w-full px-2 py-1.5 font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                    />
+                    {postableAccounts.length > 0 ? (
+                      <select
+                        data-testid={`journal-line-account-${idx}`}
+                        value={line.account_id}
+                        onChange={(e) => updateLine(idx, { account_id: e.target.value })}
+                        className="w-full px-2 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                      >
+                        <option value="">
+                          {isAr ? "— اختر حساباً قابلاً للترحيل —" : "— Select postable account —"}
+                        </option>
+                        {postableAccounts.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.code} - {a.name} ({a.currency_code})
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type="text"
+                        dir="ltr"
+                        data-testid={`journal-line-account-${idx}`}
+                        value={line.account_id}
+                        onChange={(e) => updateLine(idx, { account_id: e.target.value })}
+                        placeholder="UUID"
+                        className="w-full px-2 py-1.5 font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                      />
+                    )}
                   </td>
                   <td className="p-2">
                     <input
@@ -297,6 +377,195 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
         )}
       </form>
 
+      {/* M01 — Posted Journal Register (Append-Only, Read-Only) */}
+      <section
+        data-testid="journal-register-section"
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden"
+      >
+        <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+            {isAr ? "سجل القيود اليومية المرحّلة (للقراءة فقط)" : "Posted Journal Register (Append-Only)"}
+          </h2>
+          <div className="no-print flex flex-wrap items-center gap-2 text-xs">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute top-2 start-2.5 pointer-events-none" />
+              <input
+                type="search"
+                data-testid="journal-register-search"
+                value={regSearch}
+                onChange={(e) => {
+                  setRegSearch(e.target.value);
+                  setRegOffset(0);
+                }}
+                placeholder={isAr ? "رقم المستند أو البيان..." : "Doc # or description..."}
+                className="ps-8 pe-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 w-52"
+              />
+            </div>
+            <select
+              value={regStatus}
+              onChange={(e) => {
+                setRegStatus(e.target.value as "" | "posted" | "reversal" | "reversed");
+                setRegOffset(0);
+              }}
+              className="px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+            >
+              <option value="">{isAr ? "كل الحالات" : "All Statuses"}</option>
+              <option value="posted">posted</option>
+              <option value="reversed">reversed</option>
+              <option value="reversal">reversal</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => void loadRegister()}
+              disabled={!isOnline || regLoading || !apiClient}
+              className="p-1.5 rounded border border-slate-300 dark:border-slate-700"
+              aria-label="Refresh journal register"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${regLoading ? "animate-spin" : ""}`} />
+            </button>
+          </div>
+        </div>
+
+        {regError && (
+          <div className="m-4 p-2.5 rounded bg-rose-50 dark:bg-rose-950/40 text-xs text-rose-700 dark:text-rose-300 font-mono-tabular">
+            {regError}
+          </div>
+        )}
+
+        {regItems.length === 0 ? (
+          <div className="p-6 text-center text-xs text-slate-500">
+            {isAr ? "لا توجد قيود مرحّلة مطابقة." : "No posted journal entries found."}
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs border-collapse">
+              <thead>
+                <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
+                  <th className="py-2 px-3 text-start">{isAr ? "رقم القيد" : "Document #"}</th>
+                  <th className="py-2 px-3 text-start">{isAr ? "التاريخ" : "Date"}</th>
+                  <th className="py-2 px-3 text-start">{isAr ? "البيان" : "Description"}</th>
+                  <th className="py-2 px-3 text-end">{isAr ? "مدين (أساس)" : "Debit (Base)"}</th>
+                  <th className="py-2 px-3 text-start">{isAr ? "الحالة" : "Status"}</th>
+                  <th className="py-2 px-3 text-end">{isAr ? "عرض" : "View"}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {regItems.map((je) => (
+                  <tr key={je.id}>
+                    <td className="py-2 px-3 font-mono-tabular font-semibold">{je.document_number}</td>
+                    <td className="py-2 px-3 font-mono-tabular">{je.entry_date}</td>
+                    <td className="py-2 px-3">{je.description}</td>
+                    <td className="py-2 px-3 text-end font-mono-tabular">{je.total_debit_base_minor}</td>
+                    <td className="py-2 px-3 uppercase font-semibold">{je.status}</td>
+                    <td className="py-2 px-3 text-end">
+                      <button
+                        type="button"
+                        onClick={() => void openDetail(je.id)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 text-[11px]"
+                      >
+                        <Eye className="w-3 h-3" />
+                        <span>{isAr ? "التفاصيل" : "Detail"}</span>
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {regTotal > regLimit && (
+          <div className="p-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs">
+            <span>{`${regOffset + 1} - ${Math.min(regOffset + regLimit, regTotal)} / ${regTotal}`}</span>
+            <div className="space-x-2">
+              <button
+                type="button"
+                disabled={regOffset === 0}
+                onClick={() => setRegOffset(Math.max(0, regOffset - regLimit))}
+                className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 disabled:opacity-40"
+              >
+                {isAr ? "السابق" : "Prev"}
+              </button>
+              <button
+                type="button"
+                disabled={regOffset + regLimit >= regTotal}
+                onClick={() => setRegOffset(regOffset + regLimit)}
+                className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 disabled:opacity-40"
+              >
+                {isAr ? "التالي" : "Next"}
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {detail && (
+        <section
+          data-testid="journal-detail-panel"
+          className="bg-white dark:bg-slate-900 border border-[#155E59]/40 rounded-lg p-5 space-y-3 text-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-bold text-sm font-mono-tabular">
+              {detail.document_number} — {detail.entry_date} ({detail.status.toUpperCase()})
+            </h3>
+            <button type="button" onClick={() => setDetail(null)} className="text-slate-500 hover:underline">
+              {isAr ? "إغلاق" : "Close"}
+            </button>
+          </div>
+          <p className="text-slate-600 dark:text-slate-300">{detail.description}</p>
+          {(detail.reversal_of_id || detail.reversed_by_id) && (
+            <div className="flex flex-wrap gap-3 text-[11px]">
+              {detail.reversal_of_id && (
+                <button
+                  type="button"
+                  onClick={() => void openDetail(detail.reversal_of_id!)}
+                  className="text-[#155E59] underline"
+                >
+                  {isAr ? "عرض القيد الأصلي المعكوس" : "View Original Reversed Entry"}
+                </button>
+              )}
+              {detail.reversed_by_id && (
+                <button
+                  type="button"
+                  onClick={() => void openDetail(detail.reversed_by_id!)}
+                  className="text-amber-700 dark:text-amber-300 underline"
+                >
+                  {isAr
+                    ? `معكوس بواسطة: ${detail.reversed_by_document_number ?? detail.reversed_by_id}`
+                    : `Reversed by: ${detail.reversed_by_document_number ?? detail.reversed_by_id}`}
+                </button>
+              )}
+            </div>
+          )}
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs border-collapse">
+              <thead>
+                <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+                  <th className="py-1.5 px-2 text-start">#</th>
+                  <th className="py-1.5 px-2 text-start">{isAr ? "الحساب" : "Account"}</th>
+                  <th className="py-1.5 px-2 text-start">{isAr ? "العملة" : "CCY"}</th>
+                  <th className="py-1.5 px-2 text-end">{isAr ? "المبلغ" : "Amount"}</th>
+                  <th className="py-1.5 px-2 text-end">{isAr ? "بالأساس" : "Base Amount"}</th>
+                  <th className="py-1.5 px-2 text-start">{isAr ? "ملاحظة" : "Memo"}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {detail.lines.map((l) => (
+                  <tr key={l.id}>
+                    <td className="py-1.5 px-2 font-mono-tabular">{l.line_no}</td>
+                    <td className="py-1.5 px-2">{l.account_code} - {l.account_name}</td>
+                    <td className="py-1.5 px-2 font-mono-tabular">{l.currency_code}</td>
+                    <td className="py-1.5 px-2 text-end font-mono-tabular">{l.amount_minor}</td>
+                    <td className="py-1.5 px-2 text-end font-mono-tabular font-semibold">{l.base_amount_minor}</td>
+                    <td className="py-1.5 px-2">{l.memo}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
       {/* Live Trial Balance Table */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
         <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
@@ -339,19 +608,19 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
               <thead>
                 <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
                   <th className="py-2.5 px-4 text-start">
-                    {locale === "ar" ? "الرمز" : "Code"}
+                    {isAr ? "الرمز" : "Code"}
                   </th>
                   <th className="py-2.5 px-4 text-start">
-                    {locale === "ar" ? "الحساب" : "Account"}
+                    {isAr ? "الحساب" : "Account"}
                   </th>
                   <th className="py-2.5 px-4 text-end">
-                    {locale === "ar" ? "إجمالي مدين" : "Total Debit"}
+                    {isAr ? "إجمالي مدين" : "Total Debit"}
                   </th>
                   <th className="py-2.5 px-4 text-end">
-                    {locale === "ar" ? "إجمالي دائن" : "Total Credit"}
+                    {isAr ? "إجمالي دائن" : "Total Credit"}
                   </th>
                   <th className="py-2.5 px-4 text-end">
-                    {locale === "ar" ? "الصافي" : "Net Balance"}
+                    {isAr ? "الصافي" : "Net Balance"}
                   </th>
                 </tr>
               </thead>

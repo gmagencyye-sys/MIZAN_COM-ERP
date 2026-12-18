@@ -9,6 +9,10 @@ interface GovernanceRbacViewProps {
   readonly dict: Dictionary;
   readonly rbacCatalog: RbacCatalogResponse | null;
   readonly auditEvents: readonly AuditEventRecord[];
+  readonly auditTotalCount?: number;
+  readonly auditLimit?: number;
+  readonly auditOffset?: number;
+  readonly onAuditPageChange?: (nextOffset: number) => void;
 }
 
 export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
@@ -16,8 +20,18 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
   dict,
   rbacCatalog,
   auditEvents,
+  auditTotalCount,
+  auditLimit = 50,
+  auditOffset = 0,
+  onAuditPageChange,
 }) => {
   const [permQuery, setPermQuery] = useState("");
+  const totalCount = auditTotalCount ?? auditEvents.length;
+  const hasPagination = Boolean(onAuditPageChange) && totalCount > auditLimit;
+  const canPrev = auditOffset > 0;
+  const canNext = auditOffset + auditLimit < totalCount;
+  const rangeStart = totalCount === 0 ? 0 : auditOffset + 1;
+  const rangeEnd = Math.min(auditOffset + auditEvents.length, totalCount);
 
   const filteredPermissions = useMemo(() => {
     const perms = rbacCatalog?.permissions ?? [];
@@ -122,9 +136,16 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
       {/* Immutable Audit Events */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
         <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-            {dict.auditLogHeading}
-          </h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+              {dict.auditLogHeading}
+            </h2>
+            {totalCount > 0 && (
+              <span className="text-xs font-mono-tabular text-slate-500 dark:text-slate-400">
+                ({totalCount})
+              </span>
+            )}
+          </div>
           <button
             type="button"
             onClick={handleExportAuditCsv}
@@ -170,6 +191,39 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {hasPagination && (
+          <div
+            data-testid="audit-pagination-bar"
+            className="no-print px-4 py-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 text-xs text-slate-600 dark:text-slate-400"
+          >
+            <span className="font-mono-tabular">
+              {locale === "ar"
+                ? `عرض ${rangeStart}–${rangeEnd} من ${totalCount}`
+                : `Showing ${rangeStart}–${rangeEnd} of ${totalCount}`}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                data-testid="audit-pagination-prev"
+                disabled={!canPrev}
+                onClick={() => onAuditPageChange?.(Math.max(0, auditOffset - auditLimit))}
+                className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 disabled:opacity-40"
+              >
+                {locale === "ar" ? "السابق" : "Previous"}
+              </button>
+              <button
+                type="button"
+                data-testid="audit-pagination-next"
+                disabled={!canNext}
+                onClick={() => onAuditPageChange?.(auditOffset + auditLimit)}
+                className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 disabled:opacity-40"
+              >
+                {locale === "ar" ? "التالي" : "Next"}
+              </button>
+            </div>
           </div>
         )}
       </section>

@@ -49,6 +49,7 @@ import { createInMemoryOnboardingPersistencePort, type MizanOnboardingPersistenc
 import type { MizanP2pPersistencePort } from "./p2p-port.js";
 import type { MizanBatch3PersistencePort } from "./batch3-port.js";
 import { createInMemoryWave2bPersistencePort, type MizanWave2bPersistencePort } from "./wave2b-port.js";
+import { createInMemoryV1ClosurePersistencePort, type MizanV1ClosurePersistencePort } from "./v1-closure-port.js";
 
 /**
  * MIZAN ERP — Hexagonal Persistence Port (ADR-023 / Batch 4)
@@ -249,13 +250,19 @@ export interface MizanPersistencePort {
   listAuditEvents?(params: {
     readonly accountingEntityId: string;
     readonly limit: number;
+    readonly offset?: number;
   }): Promise<readonly Record<string, unknown>[]>;
+
+  countAuditEvents?(params: {
+    readonly accountingEntityId: string;
+  }): Promise<number>;
 
   readonly o2c?: MizanO2cPersistencePort;
   readonly p2p?: MizanP2pPersistencePort;
   readonly batch3?: MizanBatch3PersistencePort;
   readonly onboarding?: MizanOnboardingPersistencePort;
   readonly wave2b?: MizanWave2bPersistencePort;
+  readonly v1Closure?: MizanV1ClosurePersistencePort;
 }
 
 export function formatDocumentNumber(seriesCode: string, siteCode: string | null, seq: number | bigint): string {
@@ -1075,7 +1082,12 @@ export function createInMemoryPersistencePort(repo: BackendCoreRepository): Miza
       return [];
     },
 
+    async countAuditEvents() {
+      return 0;
+    },
+
     wave2b: createInMemoryWave2bPersistencePort(repo),
     onboarding: createInMemoryOnboardingPersistencePort(),
+    v1Closure: createInMemoryV1ClosurePersistencePort(repo),
   };
 }

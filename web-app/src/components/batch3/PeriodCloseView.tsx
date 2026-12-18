@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { AlertTriangle, CalendarCheck2, CheckCircle2, Lock, Unlock } from "lucide-react";
+import { AlertTriangle, CalendarCheck2, CheckCircle2, Lock, Plus, Unlock } from "lucide-react";
 import type { LocaleCode } from "../../domain/i18n";
 import type { ActiveTenantContext } from "../../domain/onlineOnlyGuard";
 import type {
@@ -40,6 +40,10 @@ export const PeriodCloseView: React.FC<PeriodCloseViewProps> = ({
   const [overrideReason, setOverrideReason] = useState("");
   const [reopenReason, setReopenReason] = useState("");
   const [annualDesc, setAnnualDesc] = useState("Year-End Retained Earnings Closing");
+  const [newCode, setNewCode] = useState("");
+  const [newName, setNewName] = useState("");
+  const [newStart, setNewStart] = useState("");
+  const [newEnd, setNewEnd] = useState("");
 
   const loadPreview = async (periodId: string) => {
     if (!aeId) return;
@@ -66,6 +70,73 @@ export const PeriodCloseView: React.FC<PeriodCloseViewProps> = ({
       </div>
 
       <Batch3FeedbackBanner feedback={feedback} />
+
+      {hasPerm(tenantContext, "fiscal_period.create") && (
+        <form
+          data-testid="create-fiscal-period-form"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!aeId || !newCode.trim() || !newName.trim() || !newStart || !newEnd) return;
+            await runAction(
+              () =>
+                apiClient.createFiscalPeriod(aeId, {
+                  code: newCode.trim(),
+                  name: newName.trim(),
+                  start_date: newStart,
+                  end_date: newEnd,
+                }),
+              locale === "ar" ? `تم إنشاء الفترة المالية ${newCode.trim()}` : `Created fiscal period ${newCode.trim()}`
+            );
+            setNewCode("");
+            setNewName("");
+            setNewStart("");
+            setNewEnd("");
+          }}
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 grid grid-cols-1 md:grid-cols-5 gap-3 text-xs"
+        >
+          <input
+            data-testid="fp-code-input"
+            required
+            value={newCode}
+            onChange={(e) => setNewCode(e.target.value)}
+            placeholder={locale === "ar" ? "رمز الفترة (مثال 2027-01)" : "Code (e.g. 2027-01)"}
+            className="px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono-tabular"
+          />
+          <input
+            data-testid="fp-name-input"
+            required
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            placeholder={locale === "ar" ? "اسم الفترة المالية" : "Period Name"}
+            className="px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+          />
+          <input
+            type="date"
+            data-testid="fp-start-input"
+            required
+            value={newStart}
+            onChange={(e) => setNewStart(e.target.value)}
+            className="px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono-tabular"
+          />
+          <input
+            type="date"
+            data-testid="fp-end-input"
+            required
+            value={newEnd}
+            onChange={(e) => setNewEnd(e.target.value)}
+            className="px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono-tabular"
+          />
+          <button
+            type="submit"
+            data-testid="fp-create-btn"
+            disabled={!isOnline || busy}
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-[#155E59] text-white font-semibold disabled:opacity-40"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>{locale === "ar" ? "إنشاء فترة" : "Create Period"}</span>
+          </button>
+        </form>
+      )}
 
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">

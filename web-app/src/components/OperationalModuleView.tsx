@@ -59,16 +59,30 @@ export const OperationalModuleView: React.FC<OperationalModuleViewProps> = ({
       {section === "operations" && (
         <form
           onSubmit={handleLookup}
+          data-testid="idempotency-lookup-form"
           className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-3"
         >
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-            {dict.idempotencyLookupTitle}
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+              {dict.idempotencyLookupTitle}
+            </h2>
+            <span className="text-[11px] font-mono-tabular text-slate-500">
+              {locale === "ar"
+                ? "استعلام فقط — لا يوجد إعادة إرسال آلي ولا Outbox مالي على الويب"
+                : "Read-only recovery — zero automatic replay, no Web financial outbox"}
+            </span>
+          </div>
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            {locale === "ar"
+              ? "يميز النظام بين LOCAL_COMMITTED (حفظ محلي على Android فقط) وCLOUD_POSTED (ترحيل خادمي مؤكد). تعيد هذه الأداة حالة الطلب الخاص بك فقط."
+              : "Distinguishes LOCAL_COMMITTED (Android local-only) from CLOUD_POSTED (authoritative server commit). Scoped strictly to your own submissions."}
+          </p>
           <div className="flex flex-col sm:flex-row gap-3">
             <input
               type="text"
               dir="ltr"
               required
+              data-testid="idempotency-key-input"
               value={idempotencyKey}
               onChange={(e) => setIdempotencyKey(e.target.value)}
               placeholder="Idempotency-Key (UUID)"
@@ -76,6 +90,7 @@ export const OperationalModuleView: React.FC<OperationalModuleViewProps> = ({
             />
             <button
               type="submit"
+              data-testid="idempotency-check-btn"
               disabled={!isOnline || loading}
               className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-medium whitespace-nowrap"
             >
@@ -84,7 +99,14 @@ export const OperationalModuleView: React.FC<OperationalModuleViewProps> = ({
             </button>
           </div>
           {lookupResult && (
-            <div className="p-3 rounded-md bg-slate-100 dark:bg-slate-800 text-xs font-mono-tabular text-slate-800 dark:text-slate-200">
+            <div
+              data-testid="idempotency-lookup-result"
+              className={`p-3 rounded-md text-xs font-mono-tabular whitespace-pre-wrap break-all ${
+                lookupResult.includes("IDEMPOTENCY_CONFLICT") || lookupResult.includes("HTTP 4") || lookupResult.includes("HTTP 5")
+                  ? "bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-800 dark:text-rose-200"
+                  : "bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-emerald-900 dark:text-emerald-200"
+              }`}
+            >
               {lookupResult}
             </div>
           )}

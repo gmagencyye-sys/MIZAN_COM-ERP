@@ -1213,3 +1213,37 @@
   2. **Honest Alert Evaluation:** `evaluateAlerts` accurately returns `channel_results.in_app: { attempted: false, status: "DISABLED" }` when operational alerts are suppressed by `global_enabled = false`.
   3. **Multi-Database CI Proof:** Verified pass on real TCP PostgreSQL 16 & 17 suites, full unit tests, Android suites, Web suites, and Browser E2E.
 - **Wave Status:** **`Wave 2B-1` & `Wave 2B-2` FULLY CLOSED.** Room v8 schema frozen at `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`. Zero migrations added beyond `0020`.
+
+
+---
+
+### **Wave 3 — V1.0 Final Operational Closure (Backend + Web — Zero New Migrations — Android Frozen)**
+
+- **Date:** 2026-12-18 (local `/app/applet`, repository `gmagencyye-sys/MIZAN_COM-ERP` `main`)
+- **Prior Independent CI Baseline (NOT Wave 3 proof):** Commit `54c14a5a54c36696b454b07bc49763c74504bd88` — Run 54 (`50346528345`: `8/8 PASS`) and Run 55 (`50349931521`: `8/8 PASS`).
+- **Delivered Scope (no changes to `app/`, `0001..0020`, `e2e/*.mjs`, `firestore.rules`, `firestore.test.js`, `.github/workflows/*`, `CANONICAL_PERMISSIONS_187`, or the 33-module manifest):**
+  - **M01:** Journal Register list/search/filter/pagination, read-only detail & reversal links (`GET /journal-entries`, `GET /journal-entries/:entryId`), and Web postable account dropdown picker (`JournalLedgerView.tsx`).
+  - **M02:** Chart of Accounts CRUD + deactivate guards + 30-key Posting Maps (`POSTING_MAP_KEYS` = 30; cycle check returns `422 VALIDATION_FAILED`) and `ChartOfAccountsView.tsx`.
+  - **M03:** Fiscal period creation (`POST /fiscal-periods`; `23P01` -> `409 OVERLAPPING_FISCAL_PERIOD`, duplicate code -> `409 FISCAL_PERIOD_CODE_CONFLICT`) and form in `PeriodCloseView.tsx`.
+  - **AR / Customer Statement / Historical AR & AP Aging** (functional coverage under existing 33-module manifest; manifest count strictly `33`, no `M30`/`M31` added): `GET /receivables`, `GET /customers/:customerId/statement`, `GET /reports/aging?ledger_type=ar|ap` with GL control reconciliation and `customers` wired into `FinancialReportsView.tsx`.
+  - **M45:** Unified Maker-Checker Approvals Inbox (`GET /approvals`, `POST /approvals/submit`, `GET /approvals/:approvalId`, `POST /approvals/:approvalId/decide`; blocks self-approval & duplicate decisions; fixed PG `0A000` by changing `FOR UPDATE` -> `FOR UPDATE OF ai` on `LEFT JOIN`) and `ApprovalsInboxView.tsx`.
+  - **M55:** Audit Events pagination (`offset`, `limit`, `total_count`, deterministic ordering) wired into `GovernanceRbacView.tsx` & `App.tsx` with `generation` and `accountingEntityId` stale-response guards.
+  - **M57:** Canonical raw-wire JSON `X-Request-Hash` v1 hashing across all 7 mutating Wave 3 routes (`rawBody`) and enhanced `LOCAL_COMMITTED` vs `CLOUD_POSTED` / conflict UX with zero Web outbox/replay.
+  - **M58:** Clean A4/PDF `@media print` styling (`web-app/src/index.css`) + `window.print()` gated by `export.pdf`.
+  - **M56 (Read-Only):** Verified existing Android backup/export/print/release test files present (`MegaSprint2PrintExportImportAttachmentsTest.kt`, `Phase2EAndroidRestAndTailsTest.kt`, `MizanV3ReleaseTest.kt`, `Phase1ClosureVerificationTest.kt`, `MizanEnterpriseTest.kt`); zero edits to `app/`.
+- **Governance Record:** Created `docs/governance/MIZAN_Functional_Diff_Register_v1.0.3_ADR023_Wave3.md` (`v1.0.1` and `v1.0.2` untouched).
+- **Local Verification Results:**
+  - `npm --prefix backend-core run sql:audit`: **PASS (Exit 0)** — 20 migrations verified, 0 float types.
+  - `npm --prefix backend-core run openapi:generate`: **PASS (Exit 0)** — 166 paths / 214 operations.
+  - `npm --prefix backend-core run typecheck`: **PASS (Exit 0)**
+  - `npm --prefix backend-core run build`: **PASS (Exit 0)**
+  - `npm --prefix backend-core test`: **PASS (Exit 0)** — `20` suites, `95/95` pass, `0` fail, `0` skipped.
+  - `npm --prefix backend-core run test:pg -- --test-concurrency=1`: **PASS (Exit 0, embedded PGlite)** — `12` suites, `40` tests (`39` pass, `0` fail, `1` TCP-only skipped without `DATABASE_URL`).
+  - `npm --prefix web-app run typecheck`: **PASS (Exit 0)**
+  - `npm --prefix web-app test`: **PASS (Exit 0)** — `31/31` pass, `0` fail, `0` skipped.
+  - `npm --prefix web-app run build`: **PASS (Exit 0)**
+  - `npm --prefix web-app audit --audit-level=high`: **PASS (Exit 0)** — `0` vulnerabilities.
+  - `for f in e2e/*.mjs; do node --check "$f" || exit $?; done`: **PASS (Exit 0)**
+- **Not Verified / Blocked Locally (Pending Manual Sync & GitHub CI):**
+  - Wave 3 CI real TCP PostgreSQL 16 & 17, Wave 3 Playwright Browser E2E (`NO_LOCAL_PLAYWRIGHT_BROWSER`), Android Gradle/SDK (`BLOCKED LOCALLY — PENDING GITHUB CI`), physical Android device, and production Firebase/Cloud SQL/external delivery providers.
+- **Frozen Room v8 Schema Checksum:** `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**EXACT MATCH**).
