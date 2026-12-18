@@ -2245,14 +2245,18 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       "/entities/{ae_id}/accounts": {
         get: {
           operationId: "listAccounts",
-          summary: "List chart of accounts for the entity (M02)",
+          summary: "List paginated chart of accounts for the entity with SQL limit/offset and classification filters (M02)",
           parameters: [
             aeIdParam,
             { name: "include_inactive", in: "query", required: false, schema: { type: "boolean" } },
+            { name: "is_active", in: "query", required: false, schema: { type: "boolean" } },
+            { name: "is_postable", in: "query", required: false, schema: { type: "boolean" } },
             { name: "account_class", in: "query", required: false, schema: { type: "string" } },
             { name: "search", in: "query", required: false, schema: { type: "string" } },
+            { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 200, default: 100 } },
+            { name: "offset", in: "query", required: false, schema: { type: "integer", minimum: 0, default: 0 } },
           ],
-          responses: { "200": { description: "Chart of accounts list" }, ...standardErrorResponses },
+          responses: { "200": { description: "Paginated chart of accounts list with total_count, limit, offset" }, ...standardErrorResponses },
         },
         post: {
           operationId: "createAccount",
@@ -2291,7 +2295,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       "/entities/{ae_id}/posting-maps/{mapping_key}": {
         put: {
           operationId: "upsertPostingMap",
-          summary: "Create or update a canonical posting map binding (M02)",
+          summary: "Create or update a canonical posting map binding enforcing 30-key class, normal_side, base-currency, and non-FX-position policy (M02)",
           parameters: [aeIdParam, stringPathParam("mapping_key"), idempotencyHeaderParam, requestHashHeaderParam],
           requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
           responses: { "200": { description: "Posting map updated" }, ...standardErrorResponses },
@@ -2342,7 +2346,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       "/entities/{ae_id}/approvals": {
         get: {
           operationId: "listApprovals",
-          summary: "Unified maker-checker approvals inbox over real domain documents (M45)",
+          summary: "Unified SQL-paginated maker-checker approvals inbox over approval_instances and live pending domain documents (M45)",
           parameters: [
             aeIdParam,
             { name: "status", in: "query", required: false, schema: { type: "string", enum: ["pending", "approved", "rejected", "expired"] } },
@@ -2351,13 +2355,13 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
             { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 200, default: 50 } },
             { name: "offset", in: "query", required: false, schema: { type: "integer", minimum: 0, default: 0 } },
           ],
-          responses: { "200": { description: "Approvals inbox page" }, ...standardErrorResponses },
+          responses: { "200": { description: "Approvals inbox page with supports_reject and reject_block_reason flags" }, ...standardErrorResponses },
         },
       },
       "/entities/{ae_id}/approvals/submit": {
         post: {
           operationId: "submitApprovalRequest",
-          summary: "Submit an existing domain document for maker-checker approval (M45)",
+          summary: "Submit a pending domain document for maker-checker approval with concurrency locking (M45)",
           parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
           requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
           responses: { "201": { description: "Approval request submitted" }, ...standardErrorResponses },
@@ -2366,7 +2370,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       "/entities/{ae_id}/approvals/{approval_id}": {
         get: {
           operationId: "getApprovalDetail",
-          summary: "Fetch maker-checker approval item detail (M45)",
+          summary: "Fetch maker-checker approval item detail reconciled against live source document state (M45)",
           parameters: [aeIdParam, uuidPathParam("approval_id")],
           responses: { "200": { description: "Approval item detail" }, ...standardErrorResponses },
         },
@@ -2374,7 +2378,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       "/entities/{ae_id}/approvals/{approval_id}/decide": {
         post: {
           operationId: "decideApproval",
-          summary: "Approve or reject a pending maker-checker request (enforces checker <> maker and delegates to real domain service)",
+          summary: "Approve or reject a pending maker-checker request (enforces checker <> maker, source-doc eligibility, native reject support fail-closed 409, and delegates to real domain service)",
           parameters: [aeIdParam, uuidPathParam("approval_id"), idempotencyHeaderParam, requestHashHeaderParam],
           requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
           responses: { "200": { description: "Approval decided" }, ...standardErrorResponses },

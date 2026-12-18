@@ -3154,17 +3154,32 @@ export class MizanWebApiClient {
 
   listAccounts(
     aeId: string,
-    params: { readonly includeInactive?: boolean; readonly accountClass?: string; readonly search?: string } = {}
+    params: {
+      readonly includeInactive?: boolean;
+      readonly isActive?: boolean;
+      readonly isPostable?: boolean;
+      readonly accountClass?: string;
+      readonly search?: string;
+      readonly limit?: number;
+      readonly offset?: number;
+    } = {}
   ) {
     const q = new URLSearchParams();
     if (params.includeInactive) q.set("include_inactive", "true");
+    if (params.isActive !== undefined) q.set("is_active", String(params.isActive));
+    if (params.isPostable !== undefined) q.set("is_postable", String(params.isPostable));
     if (params.accountClass) q.set("account_class", params.accountClass);
     if (params.search) q.set("search", params.search);
+    if (params.limit !== undefined) q.set("limit", String(params.limit));
+    if (params.offset !== undefined) q.set("offset", String(params.offset));
     const qs = q.toString() ? `?${q.toString()}` : "";
-    return this.requestJson<{ accounting_entity_id: string; items: Wave3LedgerAccount[] }>(
-      "GET",
-      `/api/v1/entities/${encodeURIComponent(aeId)}/accounts${qs}`
-    );
+    return this.requestJson<{
+      accounting_entity_id: string;
+      total_count: number;
+      limit: number;
+      offset: number;
+      items: Wave3LedgerAccount[];
+    }>("GET", `/api/v1/entities/${encodeURIComponent(aeId)}/accounts${qs}`);
   }
 
   createAccount(
@@ -3787,6 +3802,8 @@ export interface Wave3ApprovalItem {
   readonly created_at_utc: string;
   readonly decided_at_utc: string | null;
   readonly can_current_actor_decide: boolean;
+  readonly supports_reject: boolean;
+  readonly reject_block_reason: string | null;
 }
 
 export interface Wave3ApprovalsListResponse {

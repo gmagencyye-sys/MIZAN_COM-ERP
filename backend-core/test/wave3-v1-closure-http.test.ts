@@ -239,7 +239,19 @@ describe("Wave 3 — V1.0 Operational Closure HTTP Contract Suite", () => {
     assert.equal(childRes.status, 201);
     const childId = ((childRes.json["data"] as Record<string, unknown>)["id"]) as string;
 
-    // Cycle rejected
+    // Self-parent cycle rejected with 409 ACCOUNT_CYCLE_DETECTED
+    const selfCycleRes = await callApi(
+      "PATCH",
+      `/api/v1/entities/${aeId}/accounts/${parentId}`,
+      "tok-owner-w3",
+      { expected_version: 1, parent_id: parentId },
+      "w3-acc-self-cycle-1",
+      1
+    );
+    assert.equal(selfCycleRes.status, 409);
+    assert.equal(((selfCycleRes.json["error"] as Record<string, unknown>)["details"] as Record<string, unknown>)["conflict_reason"], "ACCOUNT_CYCLE_DETECTED");
+
+    // Ancestor cycle rejected with 409 ACCOUNT_CYCLE_DETECTED
     const cycleRes = await callApi(
       "PATCH",
       `/api/v1/entities/${aeId}/accounts/${parentId}`,
@@ -248,9 +260,54 @@ describe("Wave 3 — V1.0 Operational Closure HTTP Contract Suite", () => {
       "w3-acc-cycle-1",
       1
     );
-    assert.equal(cycleRes.status, 422);
+    assert.equal(cycleRes.status, 409);
+    assert.equal(((cycleRes.json["error"] as Record<string, unknown>)["details"] as Record<string, unknown>)["conflict_reason"], "ACCOUNT_CYCLE_DETECTED");
 
-    // Valid posting map succeeds; invalid key rejected
+    // Postable parent rejected with 409 INVALID_PARENT_ACCOUNT
+    const postableParentRes = await callApi(
+      "POST",
+      `/api/v1/entities/${aeId}/accounts`,
+      "tok-owner-w3",
+      {
+        code: "1105",
+        name: "Bad Child Under Postable",
+        account_class: "asset",
+        normal_side: "debit",
+        currency_code: "SAR",
+        parent_id: childId,
+        is_postable: true,
+      },
+      "w3-acc-postable-parent-1"
+    );
+    assert.equal(postableParentRes.status, 409);
+    assert.equal(((postableParentRes.json["error"] as Record<string, unknown>)["details"] as Record<string, unknown>)["conflict_reason"], "INVALID_PARENT_ACCOUNT");
+
+    // Marking header account with active child as postable rejected with 409 INVALID_PARENT_ACCOUNT
+    const makeParentPostable = await callApi(
+      "PATCH",
+      `/api/v1/entities/${aeId}/accounts/${parentId}`,
+      "tok-owner-w3",
+      { expected_version: 1, is_postable: true },
+      "w3-acc-parent-postable-1",
+      1
+    );
+    assert.equal(makeParentPostable.status, 409);
+    assert.equal(((makeParentPostable.json["error"] as Record<string, unknown>)["details"] as Record<string, unknown>)["conflict_reason"], "INVALID_PARENT_ACCOUNT");
+
+    // Paginated GET /accounts with filters
+    const accPage = await callApi(
+      "GET",
+      `/api/v1/entities/${aeId}/accounts?limit=1&offset=0&is_postable=true`,
+      "tok-owner-w3"
+    );
+    assert.equal(accPage.status, 200);
+    const accPageData = accPage.json["data"] as Record<string, unknown>;
+    assert.equal(accPageData["limit"], 1);
+    assert.equal(accPageData["offset"], 0);
+    assert.equal(accPageData["total_count"], 1);
+    assert.equal((accPageData["items"] as unknown[]).length, 1);
+
+    // Valid posting map succeeds; wrong classification and invalid key rejected
     const pmOk = await callApi(
       "PUT",
       `/api/v1/entities/${aeId}/posting-maps/ar_control`,
@@ -260,6 +317,44 @@ describe("Wave 3 — V1.0 Operational Closure HTTP Contract Suite", () => {
     );
     assert.equal(pmOk.status, 200);
 
+    const pmWrongClass = await callApi(
+      "PUT",
+      `/api/v1/entities/${aeId}/posting-maps/sales_revenue`,
+      "tok-owner-w3",
+      { account_id: childId, is_active: true },
+      "w3-pm-wrong-class-1"
+    );
+    assert.equal(pmWrongClass.status, 422);
+    assert.equal(((pmWrongClass.json["error"] as Record<string, unknown>)["details"] as Record<string, unknown>)["conflict_reason"], "INVALID_POSTING_MAP_ACCOUNT");
+
+    // Create expense account and verify ar_control rejects expense
+    const expRes = await callApi(
+      "POST",
+      `/api/v1/entities/${aeId}/accounts`,
+      "tok-owner-w3",
+      {
+        code: "5100",
+        name: "Operating Expense",
+        account_class: "expense",
+        normal_side: "debit",
+        currency_code: "SAR",
+        is_postable: true,
+      },
+      "w3-acc-exp-1"
+    );
+    assert.equal(expRes.status, 201);
+    const expId = ((expRes.json["data"] as Record<string, unknown>)["id"]) as string;
+
+    const pmArExp = await callApi(
+      "PUT",
+      `/api/v1/entities/${aeId}/posting-maps/ar_control`,
+      "tok-owner-w3",
+      { account_id: expId, is_active: true },
+      "w3-pm-ar-exp-1"
+    );
+    assert.equal(pmArExp.status, 422);
+    assert.equal(((pmArExp.json["error"] as Record<string, unknown>)["details"] as Record<string, unknown>)["conflict_reason"], "INVALID_POSTING_MAP_ACCOUNT");
+
     const pmBad = await callApi(
       "PUT",
       `/api/v1/entities/${aeId}/posting-maps/nonexistent_key`,
@@ -268,6 +363,18 @@ describe("Wave 3 — V1.0 Operational Closure HTTP Contract Suite", () => {
       "w3-pm-bad-1"
     );
     assert.equal(pmBad.status, 422);
+
+    // Cannot mark account referenced by active posting map as is_fx_position = true
+    const fxToggleBlocked = await callApi(
+      "PATCH",
+      `/api/v1/entities/${aeId}/accounts/${childId}`,
+      "tok-owner-w3",
+      { expected_version: 1, is_fx_position: true },
+      "w3-acc-fx-block-1",
+      1
+    );
+    assert.equal(fxToggleBlocked.status, 409);
+    assert.equal(((fxToggleBlocked.json["error"] as Record<string, unknown>)["details"] as Record<string, unknown>)["conflict_reason"], "ACCOUNT_IN_USE");
 
     // Cannot deactivate account referenced by active posting map
     const deactBlocked = await callApi(
@@ -434,5 +541,30 @@ describe("Wave 3 — V1.0 Operational Closure HTTP Contract Suite", () => {
       "w3-app-ok-1"
     );
     assert.equal(replay.status, 200);
+
+    // Unsupported native reject (supplier_invoice) exposes supports_reject=false and fails closed with 409
+    const supInvDocId = randomUUID();
+    const supSub = await callApi(
+      "POST",
+      `/api/v1/entities/${aeId}/approvals/submit`,
+      "tok-owner-w3",
+      { document_type: "supplier_invoice", document_id: supInvDocId, note: "Review AP bill" },
+      "w3-app-sup-sub-1"
+    );
+    assert.equal(supSub.status, 201);
+    const supSubData = supSub.json["data"] as Record<string, unknown>;
+    assert.equal(supSubData["supports_reject"], false);
+    assert.ok(typeof supSubData["reject_block_reason"] === "string" && (supSubData["reject_block_reason"] as string).length > 0);
+    const supApprovalId = supSubData["id"] as string;
+
+    const supReject = await callApi(
+      "POST",
+      `/api/v1/entities/${aeId}/approvals/${supApprovalId}/decide`,
+      "tok-admin-w3",
+      { decision: "reject", note: "Not supported" },
+      "w3-app-sup-rej-1"
+    );
+    assert.equal(supReject.status, 409);
+    assert.equal(((supReject.json["error"] as Record<string, unknown>)["details"] as Record<string, unknown>)["conflict_reason"], "REJECTION_NOT_SUPPORTED");
   });
 });

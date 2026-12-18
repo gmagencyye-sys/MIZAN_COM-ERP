@@ -10,6 +10,10 @@ import {
   validateDoubleEntryPostings,
   type ValidatedPostingLine,
 } from "../accounting/money-engine.js";
+import {
+  assertAccountMatchesPostingMapPolicy,
+  isPostingMapKey,
+} from "../accounting/posting-map-policy.js";
 import { assertIdempotencyHashMatches, REQUEST_HASH_VERSION } from "../contracts/canonical-hash.js";
 import { attachInternalErrorDiagnostic, MizanApiError } from "../contracts/error-catalog.js";
 import { hasPermission, type RoleCode } from "../security/permissions.js";
@@ -446,12 +450,17 @@ export async function resolveAccountChecked(
 ): Promise<{ id: string; currencyCode: string; minorUnitScale: number }> {
   const res = await tx.query<{
     id: string;
+    code: string;
+    account_class: string;
+    normal_side: string;
     currency_code: string;
     is_postable: boolean;
     is_active: boolean;
+    is_fx_position: boolean;
     minor_unit_scale: number;
   }>(
-    `SELECT a.id, a.currency_code, a.is_postable, a.is_active, c.minor_unit_scale
+    `SELECT a.id, a.code, a.account_class, a.normal_side, a.currency_code,
+            a.is_postable, a.is_active, a.is_fx_position, c.minor_unit_scale
      FROM public.ledger_accounts a
      JOIN public.currencies c
        ON c.accounting_entity_id = a.accounting_entity_id AND c.code = a.currency_code
@@ -470,6 +479,21 @@ export async function resolveAccountChecked(
     throw new MizanApiError(
       "VALIDATION_FAILED",
       `Currency mismatch for ${label}: account currency ${acc.currency_code} != expected ${expectedCurrency}.`
+    );
+  }
+  if (isPostingMapKey(label)) {
+    assertAccountMatchesPostingMapPolicy(
+      label,
+      {
+        code: acc.code,
+        accountClass: acc.account_class,
+        normalSide: acc.normal_side,
+        currencyCode: acc.currency_code,
+        isActive: acc.is_active,
+        isPostable: acc.is_postable,
+        isFxPosition: acc.is_fx_position,
+      },
+      expectedCurrency
     );
   }
   return { id: acc.id, currencyCode: acc.currency_code, minorUnitScale: Number(acc.minor_unit_scale) };

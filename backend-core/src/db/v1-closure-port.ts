@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { assertAccountMatchesPostingMapPolicy } from "../accounting/posting-map-policy.js";
 import {
   assertIdempotencyHashMatches,
   REQUEST_HASH_VERSION,
@@ -62,9 +63,19 @@ export interface MizanV1ClosurePersistencePort {
   listAccounts(params: {
     readonly ctx: TrustedRequestContext;
     readonly includeInactive: boolean;
+    readonly isActive?: boolean;
+    readonly isPostable?: boolean;
     readonly accountClass?: string;
     readonly search?: string;
-  }): Promise<readonly LedgerAccountOutput[]>;
+    readonly limit: number;
+    readonly offset: number;
+  }): Promise<{
+    readonly accounting_entity_id: string;
+    readonly total_count: number;
+    readonly limit: number;
+    readonly offset: number;
+    readonly items: readonly LedgerAccountOutput[];
+  }>;
 
   createAccount(params: {
     readonly ctx: TrustedRequestContext;
@@ -209,6 +220,80 @@ const DOC_TABLE_MAP: Record<ApprovalDocumentType, string> = {
 
 export function mapApprovalDocumentTypeToTable(docType: ApprovalDocumentType): string {
   return DOC_TABLE_MAP[docType];
+}
+
+const NATIVE_REJECT_SUPPORTED_TYPES: ReadonlySet<ApprovalDocumentType> = new Set<ApprovalDocumentType>([
+  "expense_claim",
+  "remittance_change_request",
+  "exchange_rate_proposal",
+]);
+
+export function supportsNativeApprovalReject(docType: ApprovalDocumentType): boolean {
+  return NATIVE_REJECT_SUPPORTED_TYPES.has(docType);
+}
+
+export function getApprovalRejectBlockReason(docType: ApprovalDocumentType): string | null {
+  if (supportsNativeApprovalReject(docType)) return null;
+  return `Rejection is blocked for '${docType}' because the underlying domain table and service do not define a native 'rejected' workflow state (zero-migration hardening).`;
+}
+
+export function isDocumentPendingApproval(
+  docType: ApprovalDocumentType,
+  status: string | null | undefined,
+  workflowStatus: string | null | undefined
+): boolean {
+  const s = (status ?? "").toLowerCase();
+  const wf = (workflowStatus ?? "").toLowerCase();
+  switch (docType) {
+    case "supplier_invoice":
+      return s === "draft" && (wf === "draft" || wf === "matched" || wf === "exception");
+    case "supplier_payment":
+      return s === "draft" && (wf === "draft" || wf === "submitted");
+    case "stock_transfer":
+      return s === "draft" && wf === "draft";
+    case "expense_claim":
+      return s === "submitted";
+    case "depreciation_run":
+      return wf === "calculated" || wf === "reviewed";
+    case "fx_revaluation":
+      return s === "calculated" || s === "reviewed";
+    case "remittance_change_request":
+    case "exchange_rate_proposal":
+      return s === "pending";
+  }
+}
+
+export function reconcileApprovalStatus(
+  docType: ApprovalDocumentType,
+  instanceStatus: ApprovalStatus,
+  docStatus: string | null | undefined,
+  docWorkflowStatus: string | null | undefined
+): ApprovalStatus {
+  const s = (docStatus ?? "").toLowerCase();
+  const wf = (docWorkflowStatus ?? "").toLowerCase();
+  if (docStatus === null && docWorkflowStatus === null) {
+    return instanceStatus;
+  }
+  if (s === "rejected" || wf === "rejected" || s === "cancelled" || wf === "cancelled" || s === "voided" || wf === "voided") {
+    return "rejected";
+  }
+  if (
+    s === "approved" ||
+    wf === "approved" ||
+    s === "posted" ||
+    wf === "posted" ||
+    wf === "reserved" ||
+    wf === "in_transit" ||
+    wf === "partially_received" ||
+    wf === "received" ||
+    wf === "closed"
+  ) {
+    return "approved";
+  }
+  if (isDocumentPendingApproval(docType, docStatus, docWorkflowStatus)) {
+    return instanceStatus;
+  }
+  return instanceStatus;
 }
 
 export function createInMemoryV1ClosurePersistencePort(
@@ -377,15 +462,25 @@ export function createInMemoryV1ClosurePersistencePort(
       };
     },
 
-    async listAccounts({ ctx, includeInactive, accountClass, search }) {
+    async listAccounts({ ctx, includeInactive, isActive, isPostable, accountClass, search, limit, offset }) {
       const aeId = ctx.entity.accounting_entity_id;
+      const safeLimit = Math.max(1, Math.min(200, Math.floor(limit)));
+      const safeOffset = Math.max(0, Math.floor(offset));
       const q = search?.trim().toLowerCase();
-      return [...accounts.values()]
+      const matched = [...accounts.values()]
         .filter((a) => a.accounting_entity_id === aeId)
-        .filter((a) => includeInactive || a.is_active)
+        .filter((a) => (isActive !== undefined ? a.is_active === isActive : includeInactive || a.is_active))
+        .filter((a) => (isPostable !== undefined ? a.is_postable === isPostable : true))
         .filter((a) => !accountClass || a.account_class === accountClass)
         .filter((a) => !q || a.code.toLowerCase().includes(q) || a.name.toLowerCase().includes(q))
-        .sort((a, b) => a.code.localeCompare(b.code));
+        .sort((a, b) => a.code.localeCompare(b.code) || a.id.localeCompare(b.id));
+      return {
+        accounting_entity_id: aeId,
+        total_count: matched.length,
+        limit: safeLimit,
+        offset: safeOffset,
+        items: matched.slice(safeOffset, safeOffset + safeLimit),
+      };
     },
 
     async createAccount({ ctx, commandId, idempotencyKey, requestHash, payload, nowUtcIso, meta }) {
@@ -404,6 +499,13 @@ export function createInMemoryV1ClosurePersistencePort(
         const parent = accounts.get(payload.parent_id);
         if (!parent || parent.accounting_entity_id !== aeId) {
           throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Parent account not found in this entity.");
+        }
+        if (!parent.is_active || parent.is_postable) {
+          throw new MizanApiError(
+            "CONFLICT",
+            "Parent account must be active and non-postable (header/group account).",
+            { conflict_reason: "INVALID_PARENT_ACCOUNT" }
+          );
         }
       }
       const id = randomUUID();
@@ -448,12 +550,48 @@ export function createInMemoryV1ClosurePersistencePort(
         throw new MizanApiError("STALE_VERSION", "Account version mismatch.", {}, existing.version);
       }
       if (payload.parent_id !== undefined && payload.parent_id !== null) {
+        if (payload.parent_id === accountId) {
+          throw new MizanApiError("CONFLICT", "An account cannot be its own parent.", {
+            conflict_reason: "ACCOUNT_CYCLE_DETECTED",
+          });
+        }
         const parent = accounts.get(payload.parent_id);
         if (!parent || parent.accounting_entity_id !== aeId) {
           throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Parent account not found in this entity.");
         }
         if (hasParentCycle(accountId, payload.parent_id)) {
-          throw new MizanApiError("VALIDATION_FAILED", "Circular parent account hierarchy is forbidden.");
+          throw new MizanApiError("CONFLICT", "Circular parent account hierarchy is forbidden.", {
+            conflict_reason: "ACCOUNT_CYCLE_DETECTED",
+          });
+        }
+        if (!parent.is_active || parent.is_postable) {
+          throw new MizanApiError(
+            "CONFLICT",
+            "Parent account must be active and non-postable (header/group account).",
+            { conflict_reason: "INVALID_PARENT_ACCOUNT" }
+          );
+        }
+      }
+      if (payload.is_postable === true) {
+        for (const child of accounts.values()) {
+          if (child.accounting_entity_id === aeId && child.parent_id === accountId) {
+            throw new MizanApiError(
+              "CONFLICT",
+              "Cannot mark an account with child accounts as postable.",
+              { conflict_reason: "INVALID_PARENT_ACCOUNT" }
+            );
+          }
+        }
+      }
+      if (payload.is_fx_position === true) {
+        for (const pm of postingMaps.values()) {
+          if (pm.accounting_entity_id === aeId && pm.is_active && pm.account_id === accountId) {
+            throw new MizanApiError(
+              "CONFLICT",
+              "Cannot mark an account referenced by an active posting map as an FX position account.",
+              { conflict_reason: "ACCOUNT_IN_USE" }
+            );
+          }
         }
       }
       const updated: LedgerAccountOutput = {
@@ -532,8 +670,23 @@ export function createInMemoryV1ClosurePersistencePort(
         throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Target ledger account not found.");
       }
       if (!acc.is_active || !acc.is_postable) {
-        throw new MizanApiError("VALIDATION_FAILED", "Posting map target account must be active and postable.");
+        throw new MizanApiError("VALIDATION_FAILED", "Posting map target account must be active and postable.", {
+          conflict_reason: "INVALID_POSTING_MAP_ACCOUNT",
+        });
       }
+      assertAccountMatchesPostingMapPolicy(
+        mappingKey,
+        {
+          code: acc.code,
+          accountClass: acc.account_class,
+          normalSide: acc.normal_side,
+          currencyCode: acc.currency_code,
+          isActive: acc.is_active,
+          isPostable: acc.is_postable,
+          isFxPosition: acc.is_fx_position,
+        },
+        null
+      );
       const key = `${aeId}|${mappingKey}`;
       const existing = postingMaps.get(key);
       const saved: PostingMapOutput = {
@@ -710,6 +863,8 @@ export function createInMemoryV1ClosurePersistencePort(
         created_at_utc: nowUtcIso,
         decided_at_utc: null,
         can_current_actor_decide: false,
+        supports_reject: supportsNativeApprovalReject(payload.document_type),
+        reject_block_reason: getApprovalRejectBlockReason(payload.document_type),
       };
       approvals.set(id, item);
       const body = {
@@ -742,6 +897,16 @@ export function createInMemoryV1ClosurePersistencePort(
           conflict_reason: "SELF_APPROVAL_FORBIDDEN",
         });
       }
+      if (payload.decision === "reject" && !supportsNativeApprovalReject(existing.document_type)) {
+        throw new MizanApiError(
+          "CONFLICT",
+          getApprovalRejectBlockReason(existing.document_type) ?? "Rejection is not supported for this document type.",
+          {
+            conflict_reason: "REJECTION_NOT_SUPPORTED",
+            document_type: existing.document_type,
+          }
+        );
+      }
       const decided: ApprovalInboxItem = {
         ...existing,
         status: payload.decision === "approve" ? "approved" : "rejected",
@@ -751,6 +916,8 @@ export function createInMemoryV1ClosurePersistencePort(
         decision_note: payload.note ?? null,
         decided_at_utc: nowUtcIso,
         can_current_actor_decide: false,
+        supports_reject: supportsNativeApprovalReject(existing.document_type),
+        reject_block_reason: getApprovalRejectBlockReason(existing.document_type),
       };
       approvals.set(approvalId, decided);
       const body = {

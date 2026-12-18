@@ -300,7 +300,7 @@ export const ApprovalsInboxView: React.FC<ApprovalsInboxViewProps> = ({
                         <span>{isAr ? "اعتماد" : "Approve"}</span>
                       </button>
                     )}
-                    {hasPerm(tenantContext, "approval.reject") && (
+                    {hasPerm(tenantContext, "approval.reject") && selected.supports_reject && (
                       <button
                         type="button"
                         data-testid="approval-reject-btn"
@@ -311,6 +311,16 @@ export const ApprovalsInboxView: React.FC<ApprovalsInboxViewProps> = ({
                         <XCircle className="w-3.5 h-3.5" />
                         <span>{isAr ? "رفض" : "Reject"}</span>
                       </button>
+                    )}
+                    {!selected.supports_reject && (
+                      <div
+                        data-testid="approval-reject-blocked"
+                        className="px-3 py-1.5 rounded border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200 text-[11px] font-semibold"
+                      >
+                        {isAr
+                          ? `الرفض محجوب (BLOCKED): لا يوجد مسار رفض أصلي لـ ${selected.document_type}.`
+                          : `Reject BLOCKED: ${selected.reject_block_reason ?? `No native reject workflow for '${selected.document_type}'.`}`}
+                      </div>
                     )}
                   </div>
                 </>

@@ -43,8 +43,13 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
 
   const [tab, setTab] = useState<"accounts" | "posting_maps">("accounts");
   const [accounts, setAccounts] = useState<Wave3LedgerAccount[]>([]);
+  const [selectorAccounts, setSelectorAccounts] = useState<Wave3LedgerAccount[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const limit = 50;
   const [postingMaps, setPostingMaps] = useState<Wave3PostingMap[]>([]);
   const [includeInactive, setIncludeInactive] = useState(false);
+  const [postableFilter, setPostableFilter] = useState<"" | "true" | "false">("");
   const [search, setSearch] = useState("");
   const [classFilter, setClassFilter] = useState("");
   const [loading, setLoading] = useState(false);
@@ -76,18 +81,30 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
     if (!aeId || !isOnline) return;
     setLoading(true);
     try {
-      const [accRes, pmRes] = await Promise.all([
+      const [accRes, selRes, pmRes] = await Promise.all([
         apiClient.listAccounts(aeId, {
           includeInactive,
+          ...(postableFilter !== "" ? { isPostable: postableFilter === "true" } : {}),
           ...(classFilter ? { accountClass: classFilter } : {}),
           ...(search.trim() ? { search: search.trim() } : {}),
+          limit,
+          offset,
+        }),
+        apiClient.listAccounts(aeId, {
+          isActive: true,
+          limit: 200,
+          offset: 0,
         }),
         apiClient.listPostingMaps(aeId),
       ]);
       if (accRes.ok && accRes.data) {
         setAccounts(accRes.data.items);
+        setTotalCount(accRes.data.total_count ?? accRes.data.items.length);
       } else {
         setFeedback({ kind: "error", text: formatApiError(accRes, locale) });
+      }
+      if (selRes.ok && selRes.data) {
+        setSelectorAccounts(selRes.data.items);
       }
       if (pmRes.ok && pmRes.data) {
         setPostingMaps(pmRes.data.items);
@@ -98,7 +115,7 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [aeId, isOnline, includeInactive, classFilter, search, apiClient, locale]);
+  }, [aeId, isOnline, includeInactive, postableFilter, classFilter, search, offset, apiClient, locale]);
 
   useEffect(() => {
     void loadAll();
@@ -106,13 +123,19 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
 
   const accountsById = useMemo(() => {
     const map = new Map<string, Wave3LedgerAccount>();
+    for (const a of selectorAccounts) map.set(a.id, a);
     for (const a of accounts) map.set(a.id, a);
     return map;
-  }, [accounts]);
+  }, [accounts, selectorAccounts]);
+
+  const parentCandidateAccounts = useMemo(
+    () => selectorAccounts.filter((a) => a.is_active && !a.is_postable),
+    [selectorAccounts]
+  );
 
   const postableActiveAccounts = useMemo(
-    () => accounts.filter((a) => a.is_active && a.is_postable),
-    [accounts]
+    () => selectorAccounts.filter((a) => a.is_active && a.is_postable),
+    [selectorAccounts]
   );
 
   const postingMapByKey = useMemo(() => {
@@ -356,7 +379,7 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
                 className="px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
               >
                 <option value="">{isAr ? "بدون حساب أب (رئيسي)" : "No parent (root)"}</option>
-                {accounts.filter((a) => a.is_active).map((a) => (
+                {parentCandidateAccounts.map((a) => (
                   <option key={a.id} value={a.id}>{a.code} - {a.name}</option>
                 ))}
               </select>
@@ -387,14 +410,20 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
               <input
                 type="search"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setOffset(0);
+                }}
                 placeholder={isAr ? "بحث بالرمز أو الاسم..." : "Search code or name..."}
                 className="ps-8 pe-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 w-56"
               />
             </div>
             <select
               value={classFilter}
-              onChange={(e) => setClassFilter(e.target.value)}
+              onChange={(e) => {
+                setClassFilter(e.target.value);
+                setOffset(0);
+              }}
               className="px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
             >
               <option value="">{isAr ? "كل التصنيفات" : "All Classes"}</option>
@@ -402,11 +431,27 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
                 <option key={cls} value={cls}>{cls}</option>
               ))}
             </select>
+            <select
+              data-testid="coa-postable-filter"
+              value={postableFilter}
+              onChange={(e) => {
+                setPostableFilter(e.target.value as "" | "true" | "false");
+                setOffset(0);
+              }}
+              className="px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+            >
+              <option value="">{isAr ? "الكل (رئيسي + مرحّل)" : "All (Group + Postable)"}</option>
+              <option value="true">{isAr ? "قابلة للترحيل فقط" : "Postable Only"}</option>
+              <option value="false">{isAr ? "حسابات رئيسية فقط" : "Header / Group Only"}</option>
+            </select>
             <label className="inline-flex items-center gap-1.5 px-2">
               <input
                 type="checkbox"
                 checked={includeInactive}
-                onChange={(e) => setIncludeInactive(e.target.checked)}
+                onChange={(e) => {
+                  setIncludeInactive(e.target.checked);
+                  setOffset(0);
+                }}
               />
               <span>{isAr ? "إظهار المعطّلة" : "Show Inactive"}</span>
             </label>
@@ -426,7 +471,7 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
                 className="px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
               >
                 <option value="">{isAr ? "بدون حساب أب" : "No parent"}</option>
-                {accounts.filter((a) => a.id !== editing.id && a.is_active).map((a) => (
+                {parentCandidateAccounts.filter((a) => a.id !== editing.id).map((a) => (
                   <option key={a.id} value={a.id}>{a.code} - {a.name}</option>
                 ))}
               </select>
@@ -533,6 +578,34 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
               </table>
             )}
           </div>
+
+          {totalCount > 0 && (
+            <div className="flex items-center justify-between text-xs" data-testid="coa-pagination">
+              <span className="font-mono-tabular text-slate-600 dark:text-slate-400">
+                {`${offset + 1} - ${Math.min(offset + accounts.length, totalCount)} / ${totalCount}`}
+              </span>
+              {totalCount > limit && (
+                <div className="space-x-2">
+                  <button
+                    type="button"
+                    disabled={offset === 0 || loading}
+                    onClick={() => setOffset(Math.max(0, offset - limit))}
+                    className="px-3 py-1 rounded border border-slate-300 dark:border-slate-700 disabled:opacity-40"
+                  >
+                    {isAr ? "السابق" : "Prev"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={offset + limit >= totalCount || loading}
+                    onClick={() => setOffset(offset + limit)}
+                    className="px-3 py-1 rounded border border-slate-300 dark:border-slate-700 disabled:opacity-40"
+                  >
+                    {isAr ? "التالي" : "Next"}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -568,7 +641,9 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
                       >
                         <option value="">{isAr ? "— اختر حساباً قابلاً للترحيل —" : "— Select postable account —"}</option>
                         {postableActiveAccounts.map((a) => (
-                          <option key={a.id} value={a.id}>{a.code} - {a.name}</option>
+                          <option key={a.id} value={a.id}>
+                            {a.code} - {a.name} ({a.account_class}/{a.normal_side})
+                          </option>
                         ))}
                       </select>
                     </td>

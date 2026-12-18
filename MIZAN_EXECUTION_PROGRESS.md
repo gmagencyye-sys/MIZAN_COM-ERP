@@ -1247,3 +1247,28 @@
 - **Not Verified / Blocked Locally (Pending Manual Sync & GitHub CI):**
   - Wave 3 CI real TCP PostgreSQL 16 & 17, Wave 3 Playwright Browser E2E (`NO_LOCAL_PLAYWRIGHT_BROWSER`), Android Gradle/SDK (`BLOCKED LOCALLY — PENDING GITHUB CI`), physical Android device, and production Firebase/Cloud SQL/external delivery providers.
 - **Frozen Room v8 Schema Checksum:** `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**EXACT MATCH**).
+
+
+### **Wave 3 — P0 M02 Posting Map Safety & M45 Approval Integrity Hardening**
+- **Date:** 2026-12-18 (local `/app/applet`, repository `gmagencyye-sys/MIZAN_COM-ERP` `main`)
+- **Prior Independent CI Baseline (NOT proof of this hardening):** Commit `320a8656e26129a3b206e451a4df9fc7bfd8050a` — Run 56 (`50362867415`: `8/8 PASS`).
+- **Red Lines Preserved:** Zero edits to migrations `0001..0020`, zero new migration `0021`, zero edits to `app/`, `e2e/*.mjs`, `firestore.rules`, `firestore.test.js`, `.github/workflows/*`, `CANONICAL_PERMISSIONS_187` (`187`), or `WEB_V1_0_THIRTY_THREE_MODULES` (`33`).
+- **Hardening Delivered:**
+  - **M02 Posting Maps Safety (P0):** Added authoritative 30-key `POSTING_MAP_ACCOUNT_POLICY` (`backend-core/src/accounting/posting-map-policy.ts`) enforcing `(account_class, normal_side, base_currency, is_fx_position = false, is_active = true, is_postable = true)` across `upsertPostingMap`, O2C, P2P, and Batch 3 shared helpers. Invalid mappings commit a `posting_map.rejected` row to `public.audit_logs` and fail with `422 INVALID_POSTING_MAP_ACCOUNT` with zero mutation to `posting_maps`/`journal_entries`/`postings`. Fixed O2C `sales_returns` fallback check (`sales_returns` vs `sales_revenue`) and P2P explicit non-stock `line.expense_account` override. Blocked toggling `is_fx_position = true` on accounts used by active posting maps (`409 ACCOUNT_IN_USE`).
+  - **M02 CoA Hierarchy & SQL Pagination:** Enforced same-AE active non-postable parent (`409 INVALID_PARENT_ACCOUNT`), self-parent & recursive ancestor cycle checks (`409 ACCOUNT_CYCLE_DETECTED`, validated before `is_postable` in both PG and in-memory port), blocked marking parent with children postable (`409 INVALID_PARENT_ACCOUNT`), and implemented true SQL `COUNT(*)` + `ORDER BY code ASC, id ASC LIMIT/OFFSET` pagination with `is_active`, `is_postable`, `account_class`, `search` filters.
+  - **M45 Maker-Checker Approval Integrity:** Unified SQL `UNION ALL` inbox joining `approval_instances` (reconciled against all 8 domain tables) with live pending domain rows lacking an instance; true SQL `COUNT(*)` + `LIMIT/OFFSET`; advisory transaction locking (`pg_advisory_xact_lock(hashtextextended(...))`) + `FOR UPDATE` serialization; `maker !== checker` enforced against both `approval_instances.maker_user_id` and source doc `makerUserId`; direct `domain_document` decision support; fail-closed `409 REJECTION_NOT_SUPPORTED` (`supports_reject: false`, `reject_block_reason`) for the 5 types lacking native reject workflows (`supplier_invoice`, `supplier_payment`, `stock_transfer`, `depreciation_run`, `fx_revaluation`); native reject enabled for `expense_claim`, `remittance_change_request`, `exchange_rate_proposal`.
+  - **OpenAPI 3.1 + Web UI:** Regenerated `backend-core/openapi/mizan-v2.openapi.json`. Updated `mizanApiClient.ts`, `ChartOfAccountsView.tsx` (`coa-pagination`, `coa-postable-filter`, header-only parent pickers, `(account_class/normal_side)` labels), and `ApprovalsInboxView.tsx` (`approval-reject-blocked` when `!supports_reject`) while preserving all existing `data-testid`s.
+  - **Tests:** Updated `backend-core/test/wave3-v1-closure-http.test.ts`, expanded `backend-core/test-pg/wave3-v1-operational-closure.test.ts` with all 15 P0 hardening checks (fixed `public.audit_logs`, `entity_id`, `error.code === "STALE_VERSION"`, and 8+ char `Idempotency-Key` headers), and updated `web-app/test/wave3-v1-closure-ux.test.ts`.
+- **Local Verification Results (Exact Exit Codes & Counts):**
+  - `npm --prefix backend-core run sql:audit`: **EXIT 0** — 20 migrations verified, 0 float types.
+  - `npm --prefix backend-core run openapi:generate`: **EXIT 0** — OpenAPI 3.1.0 validated.
+  - `npm --prefix backend-core run typecheck`: **EXIT 0**
+  - `npm --prefix backend-core run build`: **EXIT 0**
+  - `npm --prefix backend-core test`: **EXIT 0** — `20` suites, `95/95` pass, `0` fail, `0` skipped.
+  - `npm --prefix backend-core run test:pg -- --test-concurrency=1`: **EXIT 0 (embedded PGlite; `DATABASE_URL` unset)** — `12` suites, `41` tests (`40` pass, `0` fail, `1` TCP-only `FOR UPDATE` test skipped).
+  - `npm --prefix web-app run typecheck`: **EXIT 0**
+  - `npm --prefix web-app test`: **EXIT 0** — `31/31` pass, `0` fail, `0` skipped.
+  - `npm --prefix web-app run build`: **EXIT 0**
+  - `npm --prefix web-app audit --audit-level=high`: **EXIT 0** — `0` vulnerabilities.
+- **Not Verified (Honest Separation):** Real TCP PostgreSQL 16 & 17 CI execution (including the 1 skipped 2-connection `FOR UPDATE` test), Browser E2E on this patch, Android Gradle/SDK, physical device, and production Firebase/Cloud SQL. **M02 & M45 are NOT yet declared closed on real TCP PG16/17 until GitHub CI runs after manual sync.**
+- **Frozen Room v8 Schema Checksum:** `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**EXACT MATCH**).

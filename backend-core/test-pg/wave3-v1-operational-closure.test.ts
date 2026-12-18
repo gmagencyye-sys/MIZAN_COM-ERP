@@ -387,7 +387,19 @@ describe("Wave 3 — V1.0 Operational Closure (PostgreSQL / PGlite Suite)", () =
       assert.equal(accUnused.status, 201);
       const unusedId = ((accUnused.json["data"] as Record<string, unknown>)["id"]) as string;
 
-      // Cycle detection
+      // Self-parent and ancestor cycle detection (409 ACCOUNT_CYCLE_DETECTED)
+      const selfCycleErr = await api(
+        "PATCH",
+        `/api/v1/entities/${aeA}/accounts/${parentId}`,
+        aeA,
+        "tok-owner-a",
+        { expected_version: 1, parent_id: parentId },
+        "pg-w3-acc-self-cycle",
+        1
+      );
+      assert.equal(selfCycleErr.status, 409);
+      assert.equal(((selfCycleErr.json["error"] as Record<string, unknown>)["details"] as Record<string, unknown>)["conflict_reason"], "ACCOUNT_CYCLE_DETECTED");
+
       const cycleErr = await api(
         "PATCH",
         `/api/v1/entities/${aeA}/accounts/${parentId}`,
@@ -397,9 +409,47 @@ describe("Wave 3 — V1.0 Operational Closure (PostgreSQL / PGlite Suite)", () =
         "pg-w3-acc-cycle",
         1
       );
-      assert.equal(cycleErr.status, 422);
+      assert.equal(cycleErr.status, 409);
+      assert.equal(((cycleErr.json["error"] as Record<string, unknown>)["details"] as Record<string, unknown>)["conflict_reason"], "ACCOUNT_CYCLE_DETECTED");
 
-      // Posting maps
+      // Postable parent rejected on create AND update (409 INVALID_PARENT_ACCOUNT)
+      const postableParentCreate = await api(
+        "POST",
+        `/api/v1/entities/${aeA}/accounts`,
+        aeA,
+        "tok-owner-a",
+        { code: "1210", name: "Child Under Postable", account_class: "asset", normal_side: "debit", currency_code: "SAR", parent_id: arId, is_postable: true },
+        "pg-w3-acc-pp-create"
+      );
+      assert.equal(postableParentCreate.status, 409);
+      assert.equal(((postableParentCreate.json["error"] as Record<string, unknown>)["details"] as Record<string, unknown>)["conflict_reason"], "INVALID_PARENT_ACCOUNT");
+
+      const postableParentUpdate = await api(
+        "PATCH",
+        `/api/v1/entities/${aeA}/accounts/${cashId}`,
+        aeA,
+        "tok-owner-a",
+        { expected_version: 1, parent_id: arId },
+        "pg-w3-acc-pp-update",
+        1
+      );
+      assert.equal(postableParentUpdate.status, 409);
+      assert.equal(((postableParentUpdate.json["error"] as Record<string, unknown>)["details"] as Record<string, unknown>)["conflict_reason"], "INVALID_PARENT_ACCOUNT");
+
+      // Marking parent with active child as postable rejected (409 INVALID_PARENT_ACCOUNT)
+      const parentBecomePostable = await api(
+        "PATCH",
+        `/api/v1/entities/${aeA}/accounts/${parentId}`,
+        aeA,
+        "tok-owner-a",
+        { expected_version: 1, is_postable: true },
+        "pg-w3-acc-parent-post",
+        1
+      );
+      assert.equal(parentBecomePostable.status, 409);
+      assert.equal(((parentBecomePostable.json["error"] as Record<string, unknown>)["details"] as Record<string, unknown>)["conflict_reason"], "INVALID_PARENT_ACCOUNT");
+
+      // Posting maps: valid + strict classification policy checks
       const pmAr = await api(
         "PUT",
         `/api/v1/entities/${aeA}/posting-maps/ar_control`,
@@ -409,6 +459,19 @@ describe("Wave 3 — V1.0 Operational Closure (PostgreSQL / PGlite Suite)", () =
         "pg-w3-pm-ar"
       );
       assert.equal(pmAr.status, 200);
+
+      // Block setting is_fx_position = true on account referenced by active posting map
+      const fxFlagBlocked = await api(
+        "PATCH",
+        `/api/v1/entities/${aeA}/accounts/${arId}`,
+        aeA,
+        "tok-owner-a",
+        { expected_version: 1, is_fx_position: true },
+        "pg-w3-acc-fx-blocked",
+        1
+      );
+      assert.equal(fxFlagBlocked.status, 409);
+      assert.equal(((fxFlagBlocked.json["error"] as Record<string, unknown>)["details"] as Record<string, unknown>)["conflict_reason"], "ACCOUNT_IN_USE");
 
       const pmInvalid = await api(
         "PUT",
@@ -694,6 +757,494 @@ describe("Wave 3 — V1.0 Operational Closure (PostgreSQL / PGlite Suite)", () =
 
       void fpA1;
       void fpA2;
+    } finally {
+      await db.close();
+    }
+  });
+
+  it("Hardening P0 (15 checks): enforces 30-key posting map policy + committed audit + zero impact, CoA SQL pagination, and M45 concurrency/live-source/fail-closed reject integrity", async () => {
+    const db = await createIsolatedDb("hardening");
+    try {
+      const files = listMigrationFiles(DEFAULT_MIGRATIONS_DIR);
+      assert.equal(files.length, 20);
+      await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
+
+      const ownerA = randomUUID();
+      const checkerA = randomUUID();
+      const ownerB = randomUUID();
+      const wsA = randomUUID();
+      const wsB = randomUUID();
+      const aeA = randomUUID();
+      const aeB = randomUUID();
+      const leA = randomUUID();
+      const leB = randomUUID();
+      const siteA = randomUUID();
+      const siteB = randomUUID();
+
+      await db.adminExec.query(
+        `INSERT INTO public.principals (id, firebase_uid, username, display_name, email, status)
+         VALUES
+           ($1, 'fb-h-owner-a', 'h_owner_a', 'H Owner A', 'hownera@w3.test', 'active'),
+           ($2, 'fb-h-checker-a', 'h_checker_a', 'H Checker A', 'hcheckera@w3.test', 'active'),
+           ($3, 'fb-h-owner-b', 'h_owner_b', 'H Owner B', 'hownerb@w3.test', 'active')`,
+        [ownerA, checkerA, ownerB]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.workspaces (id, workspace_type, display_name, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name)
+         VALUES
+           ($1, 'organization', 'WS H Alpha', $3, 'H Owner A', $3, 'H Owner A'),
+           ($2, 'organization', 'WS H Beta', $4, 'H Owner B', $4, 'H Owner B')`,
+        [wsA, wsB, ownerA, ownerB]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.accounting_entities (id, workspace_id, entity_type, display_name, setup_state, base_currency_code, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name)
+         VALUES
+           ($1, $3, 'business', 'Alpha H Co', 'configured', 'SAR', $5, 'H Owner A', $5, 'H Owner A'),
+           ($2, $4, 'business', 'Beta H Co', 'configured', 'SAR', $6, 'H Owner B', $6, 'H Owner B')`,
+        [aeA, aeB, wsA, wsB, ownerA, ownerB]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.currencies (accounting_entity_id, code, name, symbol, minor_unit_scale, display_scale, is_base)
+         VALUES
+           ($1, 'SAR', 'Saudi Riyal', 'SAR', 2, 2, true),
+           ($1, 'USD', 'US Dollar', 'USD', 2, 2, false),
+           ($2, 'SAR', 'Saudi Riyal', 'SAR', 2, 2, true)`,
+        [aeA, aeB]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.legal_entities (id, workspace_id, legal_name, country_code)
+         VALUES ($1, $3, 'Alpha H LLC', 'SA'), ($2, $4, 'Beta H LLC', 'SA')`,
+        [leA, leB, wsA, wsB]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.accounting_entity_legal_entity_links (accounting_entity_id, legal_entity_id)
+         VALUES ($1, $2), ($3, $4)`,
+        [aeA, leA, aeB, leB]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, is_main, is_active)
+         VALUES ($1, $3, 'HQ-HA', 'HQ H Alpha', true, true), ($2, $4, 'HQ-HB', 'HQ H Beta', true, true)`,
+        [siteA, siteB, aeA, aeB]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.accounting_entity_memberships (accounting_entity_id, principal_id, role_code, status)
+         VALUES
+           ($1, $3, 'owner', 'active'),
+           ($1, $4, 'admin', 'active'),
+           ($2, $5, 'owner', 'active')`,
+        [aeA, aeB, ownerA, checkerA, ownerB]
+      );
+
+      const tokenVerifier = createMapTokenVerifier({
+        "tok-h-owner-a": { firebaseUid: "fb-h-owner-a", email: "hownera@w3.test", signInProvider: "password" },
+        "tok-h-checker-a": { firebaseUid: "fb-h-checker-a", email: "hcheckera@w3.test", signInProvider: "password" },
+        "tok-h-owner-b": { firebaseUid: "fb-h-owner-b", email: "hownerb@w3.test", signInProvider: "password" },
+      });
+      const app = createMizanBackendApp({
+        tokenVerifier,
+        membershipStore: createPgMembershipStore(db.runner),
+        persistence: createPgPersistencePort(db.runner),
+        clock: { nowUtcIso: () => "2026-03-01T12:00:00.000Z" },
+      });
+
+      async function api(
+        method: "GET" | "POST" | "PATCH" | "PUT",
+        path: string,
+        aeId: string,
+        token: string,
+        payload?: Record<string, unknown>,
+        idemKey?: string,
+        expectedVersion?: number
+      ) {
+        const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+        if (idemKey) headers["Idempotency-Key"] = idemKey;
+        if (payload !== undefined) {
+          headers["Content-Type"] = "application/json";
+          if (method !== "GET") {
+            const { requestHash } = computeCanonicalRequestHash({
+              method,
+              path: path.split("?")[0]!,
+              accountingEntityId: aeId,
+              payload,
+              ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+            });
+            headers["X-Request-Hash"] = requestHash;
+          }
+        }
+        const res = await app.request(path, {
+          method,
+          headers,
+          ...(payload !== undefined ? { body: JSON.stringify(payload) } : {}),
+        });
+        const json = (await res.json()) as Record<string, unknown>;
+        return { status: res.status, json };
+      }
+
+      async function createAcc(code: string, name: string, account_class: string, normal_side: string, opts?: { currency_code?: string; is_postable?: boolean; is_fx_position?: boolean; parent_id?: string }) {
+        const r = await api(
+          "POST",
+          `/api/v1/entities/${aeA}/accounts`,
+          aeA,
+          "tok-h-owner-a",
+          {
+            code,
+            name,
+            account_class,
+            normal_side,
+            currency_code: opts?.currency_code ?? "SAR",
+            is_postable: opts?.is_postable ?? true,
+            is_fx_position: opts?.is_fx_position ?? false,
+            ...(opts?.parent_id ? { parent_id: opts.parent_id } : {}),
+          },
+          `h-acc-${code}`
+        );
+        assert.equal(r.status, 201, `Failed creating ${code}: ${JSON.stringify(r.json)}`);
+        return ((r.json["data"] as Record<string, unknown>)["id"]) as string;
+      }
+
+      // Create minimal account per (account_class, normal_side) signature + header + foreign + fx_position
+      const hdrAsset = await createAcc("1000", "Assets Header", "asset", "debit", { is_postable: false });
+      const assetDr = await createAcc("1100", "Asset Debit", "asset", "debit", { parent_id: hdrAsset });
+      const assetCr = await createAcc("1900", "Accumulated Depr", "asset", "credit", { parent_id: hdrAsset });
+      const liabCr = await createAcc("2100", "Liability Credit", "liability", "credit");
+      const eqCr = await createAcc("3100", "Retained Earnings", "equity", "credit");
+      const revCr = await createAcc("4100", "Sales Revenue", "revenue", "credit");
+      const revDr = await createAcc("4200", "Sales Returns", "revenue", "debit");
+      const expDr = await createAcc("5100", "Expense Debit", "expense", "debit");
+      const expCr = await createAcc("5200", "Purchase Allowance", "expense", "credit");
+      const fxPosAcc = await createAcc("1180", "FX Position EUR/USD", "asset", "debit", { is_fx_position: true });
+      const usdAcc = await createAcc("1190", "USD Bank", "asset", "debit", { currency_code: "USD" });
+
+      // (1) & (2) Reject wrong class, wrong normal_side, FX position, and foreign currency
+      const badCases: Array<{ key: string; acc: string; label: string }> = [
+        { key: "sales_revenue", acc: assetDr, label: "sales_revenue->asset" },
+        { key: "ar_control", acc: expDr, label: "ar_control->expense" },
+        { key: "sales_revenue", acc: revDr, label: "sales_revenue->contra-revenue(debit)" },
+        { key: "ar_control", acc: assetCr, label: "ar_control->contra-asset(credit)" },
+        { key: "cash_control", acc: fxPosAcc, label: "cash_control->fx_position" },
+        { key: "bank_control", acc: usdAcc, label: "bank_control->USD(non-base)" },
+      ];
+      for (const bc of badCases) {
+        const res = await api(
+          "PUT",
+          `/api/v1/entities/${aeA}/posting-maps/${bc.key}`,
+          aeA,
+          "tok-h-owner-a",
+          { account_id: bc.acc, is_active: true },
+          `h-bad-pm-${bc.label}`
+        );
+        assert.equal(res.status, 422, `Expected 422 for ${bc.label}, got ${res.status}`);
+        assert.equal(
+          ((res.json["error"] as Record<string, unknown>)["details"] as Record<string, unknown>)["conflict_reason"],
+          "INVALID_POSTING_MAP_ACCOUNT",
+          bc.label
+        );
+      }
+
+      // (3) Zero financial impact AND committed posting_map.rejected audit rows
+      const countsAfterReject = await db.adminExec.query<{ pm: number; je: number; po: number; aud: number }>(
+        `SELECT
+           (SELECT count(*)::int FROM public.posting_maps WHERE accounting_entity_id = $1) AS pm,
+           (SELECT count(*)::int FROM public.journal_entries WHERE accounting_entity_id = $1) AS je,
+           (SELECT count(*)::int FROM public.postings WHERE accounting_entity_id = $1) AS po,
+           (SELECT count(*)::int FROM public.audit_logs WHERE accounting_entity_id = $1 AND action = 'posting_map.rejected') AS aud`,
+        [aeA]
+      );
+      assert.equal(countsAfterReject.rows[0]?.pm, 0);
+      assert.equal(countsAfterReject.rows[0]?.je, 0);
+      assert.equal(countsAfterReject.rows[0]?.po, 0);
+      assert.equal(countsAfterReject.rows[0]?.aud, badCases.length);
+
+      // (4) ALL 30 canonical posting map keys succeed with valid accounts
+      const validMappings: ReadonlyArray<readonly [string, string]> = [
+        ["ar_control", assetDr],
+        ["inventory_control", assetDr],
+        ["cash_control", assetDr],
+        ["bank_control", assetDr],
+        ["tax_input", assetDr],
+        ["fixed_asset_control", assetDr],
+        ["cip_control", assetDr],
+        ["fx_clearing", assetDr],
+        ["accumulated_depreciation", assetCr],
+        ["ap_control", liabCr],
+        ["grni_control", liabCr],
+        ["tax_output", liabCr],
+        ["expense_payable", liabCr],
+        ["retained_earnings", eqCr],
+        ["sales_revenue", revCr],
+        ["inventory_gain", revCr],
+        ["interest_income", revCr],
+        ["sales_returns", revDr],
+        ["cogs", expDr],
+        ["purchase_expense", expDr],
+        ["purchase_price_variance", expDr],
+        ["depreciation_expense", expDr],
+        ["inventory_variance", expDr],
+        ["inventory_loss", expDr],
+        ["bank_charges", expDr],
+        ["purchase_allowance", expCr],
+        ["fx_gain_loss", revCr],
+        ["realized_fx_gain_loss", expDr],
+        ["unrealized_fx_gain_loss", revCr],
+        ["asset_disposal_gain_loss", expDr],
+      ];
+      assert.equal(validMappings.length, 30);
+      for (const [k, accId] of validMappings) {
+        const res = await api(
+          "PUT",
+          `/api/v1/entities/${aeA}/posting-maps/${k}`,
+          aeA,
+          "tok-h-owner-a",
+          { account_id: accId, is_active: true },
+          `h-ok-pm-${k}`
+        );
+        assert.equal(res.status, 200, `Expected 200 for ${k}: ${JSON.stringify(res.json)}`);
+      }
+
+      // (5) & (6) Hierarchy 3-node cycle check (A -> B -> C, then C -> A blocked with 409)
+      const hA = await createAcc("8000", "Hdr A", "asset", "debit", { is_postable: false });
+      const hB = await createAcc("8100", "Hdr B", "asset", "debit", { is_postable: false, parent_id: hA });
+      const hC = await createAcc("8200", "Hdr C", "asset", "debit", { is_postable: false, parent_id: hB });
+      const cyc3 = await api(
+        "PATCH",
+        `/api/v1/entities/${aeA}/accounts/${hA}`,
+        aeA,
+        "tok-h-owner-a",
+        { expected_version: 1, parent_id: hC },
+        "h-cyc3-check",
+        1
+      );
+      assert.equal(cyc3.status, 409);
+      assert.equal(((cyc3.json["error"] as Record<string, unknown>)["details"] as Record<string, unknown>)["conflict_reason"], "ACCOUNT_CYCLE_DETECTED");
+
+      // (7) True SQL Pagination + filters on GET /accounts
+      const accP1 = await api("GET", `/api/v1/entities/${aeA}/accounts?limit=2&offset=0&is_postable=true`, aeA, "tok-h-owner-a");
+      const accP2 = await api("GET", `/api/v1/entities/${aeA}/accounts?limit=2&offset=2&is_postable=true`, aeA, "tok-h-owner-a");
+      assert.equal(accP1.status, 200);
+      assert.equal(accP2.status, 200);
+      const ap1 = accP1.json["data"] as Record<string, unknown>;
+      const ap2 = accP2.json["data"] as Record<string, unknown>;
+      assert.equal(ap1["limit"], 2);
+      assert.equal(ap1["offset"], 0);
+      assert.equal(ap2["offset"], 2);
+      assert.equal(ap1["total_count"], 10);
+      const codes1 = (ap1["items"] as Array<Record<string, unknown>>).map((i) => String(i["code"]));
+      const codes2 = (ap2["items"] as Array<Record<string, unknown>>).map((i) => String(i["code"]));
+      assert.deepEqual([...codes1, ...codes2], ["1100", "1180", "1190", "1900"]);
+
+      const accHdrOnly = await api("GET", `/api/v1/entities/${aeA}/accounts?is_postable=false&account_class=asset&search=Hdr`, aeA, "tok-h-owner-a");
+      assert.equal(accHdrOnly.status, 200);
+      assert.equal(((accHdrOnly.json["data"] as Record<string, unknown>)["total_count"]), 3);
+
+      // Seed fiscal period + supplier + customer + documents for M45 tests (8..15)
+      const fpRes = await api(
+        "POST",
+        `/api/v1/entities/${aeA}/fiscal-periods`,
+        aeA,
+        "tok-h-owner-a",
+        { code: "2026-02", name: "Feb 2026", start_date: "2026-02-01", end_date: "2026-02-28" },
+        "h-fp-2026-02"
+      );
+      assert.equal(fpRes.status, 201);
+      const fpId = ((fpRes.json["data"] as Record<string, unknown>)["id"]) as string;
+
+      const wpSup = randomUUID();
+      const supLink = randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.workspace_party_identities (id, workspace_id, display_name) VALUES ($1, $2, 'Vendor H')`,
+        [wpSup, wsA]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.accounting_entity_party_links (id, accounting_entity_id, workspace_party_id, party_kind, code, credit_limit_minor, currency_code, control_account_id)
+         VALUES ($1, $2, $3, 'supplier', 'SUP-H1', 100000, 'SAR', $4)`,
+        [supLink, aeA, wpSup, liabCr]
+      );
+
+      // Seed live pending documents WITHOUT approval_instances rows
+      const expSubmitted1 = randomUUID(); // approve flow
+      const expSubmitted2 = randomUUID(); // reject flow
+      const expDraft = randomUUID();      // non-pending flow
+      const expDirect = randomUUID();     // direct domain_document decision
+      const supInvPending = randomUUID(); // unsupported reject flow
+      const remPending = randomUUID();    // remittance_change_request reject supported
+      const fxPropPending = randomUUID(); // exchange_rate_proposal reject supported
+      const reqHashDummy = "b".repeat(64);
+
+      await db.adminExec.query(
+        `INSERT INTO public.expenses (
+           id, accounting_entity_id, document_number, fiscal_period_id, expense_date,
+           expense_account_id, currency_code, amount_minor, tax_minor, status, description, created_by_user_id
+         ) VALUES
+           ($1, $5, 'EXP-H1', $6, '2026-02-10', $7, 'SAR', 1500, 0, 'submitted', 'Travel 1', $8),
+           ($2, $5, 'EXP-H2', $6, '2026-02-11', $7, 'SAR', 2000, 0, 'submitted', 'Travel 2', $8),
+           ($3, $5, 'EXP-H3-DRF', $6, '2026-02-12', $7, 'SAR', 500, 0, 'draft', 'Draft Only', $8),
+           ($4, $5, 'EXP-H4-DIR', $6, '2026-02-13', $7, 'SAR', 900, 0, 'submitted', 'Direct Decide', $8)`,
+        [expSubmitted1, expSubmitted2, expDraft, expDirect, aeA, fpId, expDr, ownerA]
+      );
+
+      await db.adminExec.query(
+        `INSERT INTO public.supplier_invoices (
+           id, accounting_entity_id, site_id, document_number, status, workflow_status, party_link_id, fiscal_period_id,
+           issue_date, due_date, currency_code, exchange_rate, subtotal_minor, tax_total_minor, grand_total_minor,
+           idempotency_key, request_hash, entity_name_snapshot,
+           created_by_user_id, created_by_name, created_by_role, updated_by_user_id, updated_by_name
+         ) VALUES (
+           $1, $2, $3, 'PINV-H1', 'draft', 'matched', $4, $5,
+           '2026-02-14', '2026-03-14', 'SAR', 1.000000, 3000, 0, 3000,
+           'h-pinv-1', $6, 'Alpha H Co',
+           $7, 'H Owner A', 'owner', $7, 'H Owner A'
+         )`,
+        [supInvPending, aeA, siteA, supLink, fpId, reqHashDummy, ownerA]
+      );
+
+      await db.adminExec.query(
+        `INSERT INTO public.supplier_remittance_change_requests (
+           id, accounting_entity_id, party_link_id, status, reason, requested_by_user_id, requested_by_name
+         ) VALUES ($1, $2, $3, 'pending', 'New IBAN', $4, 'H Owner A')`,
+        [remPending, aeA, supLink, ownerA]
+      );
+
+      await db.adminExec.query(
+        `INSERT INTO public.exchange_rate_proposals (
+           id, accounting_entity_id, document_number, from_currency, to_currency, effective_date, proposed_rate,
+           source, status, proposed_by_user_id, proposed_by_name, idempotency_key, request_hash
+         ) VALUES (
+           $1, $2, 'FXP-H1', 'USD', 'SAR', '2026-02-15', 3.750000,
+           'manual', 'pending', $3, 'H Owner A', 'h-fxp-1', $4
+         )`,
+        [fxPropPending, aeA, ownerA, reqHashDummy]
+      );
+
+      // (8) Live pending domain_documents surfaced in inbox WITHOUT approval_instances + SQL pagination + RLS
+      const inboxP1 = await api("GET", `/api/v1/entities/${aeA}/approvals?limit=2&offset=0`, aeA, "tok-h-owner-a");
+      const inboxP2 = await api("GET", `/api/v1/entities/${aeA}/approvals?limit=2&offset=2`, aeA, "tok-h-owner-a");
+      assert.equal(inboxP1.status, 200);
+      assert.equal(inboxP2.status, 200);
+      const ip1 = inboxP1.json["data"] as Record<string, unknown>;
+      const ip2 = inboxP2.json["data"] as Record<string, unknown>;
+      assert.equal(ip1["total_count"], 6, "Should surface all 6 live pending docs (excluding draft EXP-H3-DRF)");
+      const idsP1 = new Set((ip1["items"] as Array<Record<string, unknown>>).map((x) => String(x["id"])));
+      const idsP2 = (ip2["items"] as Array<Record<string, unknown>>).map((x) => String(x["id"]));
+      for (const id2 of idsP2) assert.ok(!idsP1.has(id2), "Approvals pagination pages must be strictly disjoint");
+
+      const inboxB = await api("GET", `/api/v1/entities/${aeB}/approvals`, aeB, "tok-h-owner-b");
+      assert.equal(inboxB.status, 200);
+      assert.equal(((inboxB.json["data"] as Record<string, unknown>)["total_count"]), 0, "Owner B must see zero approvals from Entity A");
+
+      // Verify supports_reject metadata on all items
+      const inboxAll = await api("GET", `/api/v1/entities/${aeA}/approvals?limit=50&offset=0`, aeA, "tok-h-owner-a");
+      const allItems = ((inboxAll.json["data"] as Record<string, unknown>)["items"]) as Array<Record<string, unknown>>;
+      const byDoc = new Map(allItems.map((i) => [String(i["document_id"]), i]));
+      assert.equal(byDoc.get(supInvPending)?.["supports_reject"], false);
+      assert.ok(typeof byDoc.get(supInvPending)?.["reject_block_reason"] === "string");
+      assert.equal(byDoc.get(expSubmitted1)?.["supports_reject"], true);
+      assert.equal(byDoc.get(remPending)?.["supports_reject"], true);
+      assert.equal(byDoc.get(fxPropPending)?.["supports_reject"], true);
+
+      // (9) Concurrent duplicate submitApprovalRequest -> exactly one 201 and one 409 APPROVAL_ALREADY_PENDING
+      const [conc1, conc2] = await Promise.all([
+        api("POST", `/api/v1/entities/${aeA}/approvals/submit`, aeA, "tok-h-owner-a", { document_type: "expense_claim", document_id: expSubmitted1, note: "Race 1" }, "h-race-1"),
+        api("POST", `/api/v1/entities/${aeA}/approvals/submit`, aeA, "tok-h-owner-a", { document_type: "expense_claim", document_id: expSubmitted1, note: "Race 2" }, "h-race-2"),
+      ]);
+      const statuses = [conc1.status, conc2.status].sort((a, b) => a - b);
+      assert.deepEqual(statuses, [201, 409], `Expected [201, 409], got ${JSON.stringify([conc1, conc2])}`);
+      const conflictRes = conc1.status === 409 ? conc1 : conc2;
+      assert.equal(((conflictRes.json["error"] as Record<string, unknown>)["details"] as Record<string, unknown>)["conflict_reason"], "APPROVAL_ALREADY_PENDING");
+      const winnerRes = conc1.status === 201 ? conc1 : conc2;
+      const app1Id = ((winnerRes.json["data"] as Record<string, unknown>)["id"]) as string;
+
+      const aiCount = await db.adminExec.query<{ cnt: number }>(
+        `SELECT count(*)::int AS cnt FROM public.approval_instances WHERE accounting_entity_id = $1 AND entity_id = $2 AND status = 'pending'`,
+        [aeA, expSubmitted1]
+      );
+      assert.equal(aiCount.rows[0]?.cnt, 1);
+
+      // (10) Missing / cross-AE document on submitApprovalRequest -> 404
+      const missingSub = await api("POST", `/api/v1/entities/${aeA}/approvals/submit`, aeA, "tok-h-owner-a", { document_type: "expense_claim", document_id: randomUUID(), note: "Missing" }, "h-sub-miss");
+      assert.equal(missingSub.status, 404);
+      const crossSub = await api("POST", `/api/v1/entities/${aeB}/approvals/submit`, aeB, "tok-h-owner-b", { document_type: "expense_claim", document_id: expSubmitted1, note: "Cross AE" }, "h-sub-cross");
+      assert.equal(crossSub.status, 404);
+
+      // (11) Non-pending document (draft) on submitApprovalRequest -> 409 DOCUMENT_NOT_PENDING_APPROVAL
+      const draftSub = await api("POST", `/api/v1/entities/${aeA}/approvals/submit`, aeA, "tok-h-owner-a", { document_type: "expense_claim", document_id: expDraft, note: "Draft" }, "h-sub-draft");
+      assert.equal(draftSub.status, 409);
+      assert.equal(((draftSub.json["error"] as Record<string, unknown>)["details"] as Record<string, unknown>)["conflict_reason"], "DOCUMENT_NOT_PENDING_APPROVAL");
+
+      // (12) Fail-closed reject on unsupported type (supplier_invoice) + real approve & real reject on supported types
+      const supRejectDirect = await api(
+        "POST",
+        `/api/v1/entities/${aeA}/approvals/${supInvPending}/decide`,
+        aeA,
+        "tok-h-checker-a",
+        { decision: "reject", note: "Cannot reject AP bill here" },
+        "h-sup-rej-blocked"
+      );
+      assert.equal(supRejectDirect.status, 409);
+      assert.equal(((supRejectDirect.json["error"] as Record<string, unknown>)["details"] as Record<string, unknown>)["conflict_reason"], "REJECTION_NOT_SUPPORTED");
+      const supStatusCheck = await db.adminExec.query<{ status: string; workflow_status: string }>(
+        `SELECT status, workflow_status FROM public.supplier_invoices WHERE id = $1`,
+        [supInvPending]
+      );
+      assert.equal(supStatusCheck.rows[0]?.status, "draft");
+      assert.equal(supStatusCheck.rows[0]?.workflow_status, "matched");
+
+      // Real reject on expense_claim (via direct domain_document decision)
+      const expReject = await api(
+        "POST",
+        `/api/v1/entities/${aeA}/approvals/${expSubmitted2}/decide`,
+        aeA,
+        "tok-h-checker-a",
+        { decision: "reject", note: "Missing receipt" },
+        "h-exp-rej-ok"
+      );
+      assert.equal(expReject.status, 200, JSON.stringify(expReject.json));
+      assert.equal((expReject.json["data"] as Record<string, unknown>)["status"], "rejected");
+
+      // (14) Self-approval, stale expected_version, approve, and duplicate decision
+      const selfApp = await api("POST", `/api/v1/entities/${aeA}/approvals/${app1Id}/decide`, aeA, "tok-h-owner-a", { decision: "approve" }, "h-self-app");
+      assert.equal(selfApp.status, 409);
+      assert.equal(((selfApp.json["error"] as Record<string, unknown>)["details"] as Record<string, unknown>)["conflict_reason"], "SELF_APPROVAL_FORBIDDEN");
+
+      const staleVer = await api("POST", `/api/v1/entities/${aeA}/approvals/${app1Id}/decide`, aeA, "tok-h-checker-a", { decision: "approve", expected_version: 99 }, "h-stale-ver", 99);
+      assert.equal(staleVer.status, 409);
+      assert.equal((staleVer.json["error"] as Record<string, unknown>)["code"], "STALE_VERSION");
+
+      const approveOk = await api("POST", `/api/v1/entities/${aeA}/approvals/${app1Id}/decide`, aeA, "tok-h-checker-a", { decision: "approve", note: "Looks good", expected_version: 1 }, "h-app1-ok", 1);
+      assert.equal(approveOk.status, 200, JSON.stringify(approveOk.json));
+      assert.equal((approveOk.json["data"] as Record<string, unknown>)["status"], "approved");
+
+      const dupDec = await api("POST", `/api/v1/entities/${aeA}/approvals/${app1Id}/decide`, aeA, "tok-h-checker-a", { decision: "reject", note: "Too late" }, "h-app1-dup");
+      assert.equal(dupDec.status, 409);
+      assert.equal(((dupDec.json["error"] as Record<string, unknown>)["details"] as Record<string, unknown>)["conflict_reason"], "APPROVAL_ALREADY_DECIDED");
+
+      // (13) Source document state synced when transitioned outside M45
+      const remSub = await api("POST", `/api/v1/entities/${aeA}/approvals/submit`, aeA, "tok-h-owner-a", { document_type: "remittance_change_request", document_id: remPending, note: "IBAN review" }, "h-rem-sub");
+      assert.equal(remSub.status, 201);
+      const remAppId = ((remSub.json["data"] as Record<string, unknown>)["id"]) as string;
+      await db.adminExec.query(
+        `UPDATE public.supplier_remittance_change_requests
+         SET status = 'rejected', reviewed_by_user_id = $2, reviewed_by_name = 'H Checker A', reviewed_at_utc = now(), review_note = 'External reject'
+         WHERE id = $1`,
+        [remPending, checkerA]
+      );
+      const remDetail = await api("GET", `/api/v1/entities/${aeA}/approvals/${remAppId}`, aeA, "tok-h-owner-a");
+      assert.equal(remDetail.status, 200);
+      assert.equal((remDetail.json["data"] as Record<string, unknown>)["status"], "rejected");
+
+      // (15) Direct domain_document approve + zero duplicate journal_entries / postings
+      const directDec = await api("POST", `/api/v1/entities/${aeA}/approvals/${expDirect}/decide`, aeA, "tok-h-checker-a", { decision: "approve", note: "Direct approve" }, "h-exp-dir-ok");
+      assert.equal(directDec.status, 200, JSON.stringify(directDec.json));
+      const directReplay = await api("POST", `/api/v1/entities/${aeA}/approvals/${expDirect}/decide`, aeA, "tok-h-checker-a", { decision: "approve", note: "Direct approve" }, "h-exp-dir-ok");
+      assert.equal(directReplay.status, 200);
+
+      const glCounts = await db.adminExec.query<{ je: number; po: number }>(
+        `SELECT
+           (SELECT count(*)::int FROM public.journal_entries WHERE accounting_entity_id = $1) AS je,
+           (SELECT count(*)::int FROM public.postings WHERE accounting_entity_id = $1) AS po`,
+        [aeA]
+      );
+      assert.equal(glCounts.rows[0]?.je, 0, "Approving expense claims without posting must not create duplicate/unrequested JEs");
+      assert.equal(glCounts.rows[0]?.po, 0);
     } finally {
       await db.close();
     }

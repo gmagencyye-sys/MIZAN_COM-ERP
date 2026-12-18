@@ -192,6 +192,26 @@ export const LedgerAccountOutputSchema = z.object({
   created_at_utc: z.string(),
 });
 
+export const ListAccountsQuerySchema = z
+  .object({
+    include_inactive: z.enum(["true", "false"]).optional(),
+    is_active: z.enum(["true", "false"]).optional(),
+    is_postable: z.enum(["true", "false"]).optional(),
+    account_class: LedgerAccountClassSchema.optional(),
+    search: z.string().trim().min(1).max(160).optional(),
+    limit: z.coerce.number().int().min(1).max(200).default(100),
+    offset: z.coerce.number().int().min(0).default(0),
+  })
+  .strict();
+
+export const AccountsListOutputSchema = z.object({
+  accounting_entity_id: z.string().uuid(),
+  total_count: z.number().int().nonnegative(),
+  limit: z.number().int().positive(),
+  offset: z.number().int().nonnegative(),
+  items: z.array(LedgerAccountOutputSchema),
+});
+
 export const UpsertPostingMapPayloadSchema = z
   .object({
     account_id: z.string().uuid(),
@@ -410,6 +430,8 @@ export const ApprovalInboxItemSchema = z.object({
   created_at_utc: z.string(),
   decided_at_utc: z.string().nullable(),
   can_current_actor_decide: z.boolean(),
+  supports_reject: z.boolean(),
+  reject_block_reason: z.string().nullable(),
 });
 
 export const ApprovalInboxListOutputSchema = z.object({

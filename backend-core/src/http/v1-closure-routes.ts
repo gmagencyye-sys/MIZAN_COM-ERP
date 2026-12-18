@@ -16,6 +16,7 @@ import {
   DecideApprovalPayloadSchema,
   ISO_DATE_REGEX,
   JournalRegisterQuerySchema,
+  ListAccountsQuerySchema,
   PostingMapKeySchema,
   SubmitApprovalRequestPayloadSchema,
   UpdateAccountPayloadSchema,
@@ -181,16 +182,40 @@ export function registerV1ClosureRoutes(deps: {
     });
     assertPermission(ctx.actor.role_code, "account.read");
 
-    const includeInactive = c.req.query("include_inactive") === "true";
-    const accountClass = c.req.query("account_class");
-    const search = c.req.query("search");
-    const items = await requireV1ClosurePort(persistence).listAccounts({
-      ctx,
-      includeInactive,
-      ...(accountClass ? { accountClass } : {}),
-      ...(search ? { search } : {}),
+    const parsed = ListAccountsQuerySchema.safeParse({
+      include_inactive: c.req.query("include_inactive"),
+      is_active: c.req.query("is_active"),
+      is_postable: c.req.query("is_postable"),
+      account_class: c.req.query("account_class"),
+      search: c.req.query("search"),
+      limit: c.req.query("limit"),
+      offset: c.req.query("offset"),
     });
-    return c.json({ ok: true, data: { accounting_entity_id: aeId, items }, meta }, 200);
+    if (!parsed.success) {
+      throw new MizanApiError("VALIDATION_FAILED", "Invalid chart of accounts query parameters.", {
+        field_errors: parsed.error.issues.map((i) => ({
+          path: i.path.map(String).join("."),
+          code: i.code,
+          message: i.message,
+        })),
+      });
+    }
+    const q = parsed.data;
+    const isActive =
+      q.is_active === "true" ? true : q.is_active === "false" ? false : undefined;
+    const isPostable =
+      q.is_postable === "true" ? true : q.is_postable === "false" ? false : undefined;
+    const data = await requireV1ClosurePort(persistence).listAccounts({
+      ctx,
+      includeInactive: q.include_inactive === "true",
+      ...(isActive !== undefined ? { isActive } : {}),
+      ...(isPostable !== undefined ? { isPostable } : {}),
+      ...(q.account_class ? { accountClass: q.account_class } : {}),
+      ...(q.search ? { search: q.search } : {}),
+      limit: q.limit,
+      offset: q.offset,
+    });
+    return c.json({ ok: true, data, meta }, 200);
   });
 
   app.post("/api/v1/entities/:aeId/accounts", async (c) => {

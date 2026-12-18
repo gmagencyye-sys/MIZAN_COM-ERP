@@ -2951,7 +2951,13 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
                   conflict_reason: "POSTING_MAP_MISSING",
                 });
               }
-              await resolveAccountChecked(tx, aeId, targetAccId, baseCurr.code, "purchase_expense");
+              await resolveAccountChecked(
+                tx,
+                aeId,
+                targetAccId,
+                baseCurr.code,
+                l["expense_account_id"] ? "line.expense_account" : "purchase_expense"
+              );
               if (lineGrossBase > 0n) {
                 postingLines.push({
                   accountId: targetAccId,

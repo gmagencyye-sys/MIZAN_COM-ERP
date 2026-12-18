@@ -209,4 +209,18 @@ test("Wave 3 UX: print CSS uses clean A4 @media print, FinancialReports gates wi
     assert.ok(clientSrc.includes(`  ${method}(`), `Missing API client method ${method}`);
   }
   assert.ok(clientSrc.includes('redirect: "error"'));
+  assert.ok(clientSrc.includes("isPostable"));
+  assert.ok(clientSrc.includes("isActive"));
+  assert.ok(clientSrc.includes("supports_reject"));
+  assert.ok(clientSrc.includes("reject_block_reason"));
+
+  const coaSrc = fs.readFileSync(path.join(rootDir, "src/components/accounting/ChartOfAccountsView.tsx"), "utf8");
+  assert.ok(coaSrc.includes("coa-postable-filter"));
+  assert.ok(coaSrc.includes("coa-pagination"));
+  assert.ok(coaSrc.includes("account_class"));
+  assert.ok(coaSrc.includes("normal_side"));
+
+  const approvalsSrc = fs.readFileSync(path.join(rootDir, "src/components/governance/ApprovalsInboxView.tsx"), "utf8");
+  assert.ok(approvalsSrc.includes("supports_reject"));
+  assert.ok(approvalsSrc.includes("approval-reject-blocked"));
 });

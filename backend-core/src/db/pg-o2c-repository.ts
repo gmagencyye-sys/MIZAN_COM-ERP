@@ -13,6 +13,10 @@ import {
   validateDoubleEntryPostings,
   type ValidatedPostingLine,
 } from "../accounting/money-engine.js";
+import {
+  assertAccountMatchesPostingMapPolicy,
+  isPostingMapKey,
+} from "../accounting/posting-map-policy.js";
 import { buildServerDocumentAttribution } from "../contracts/attribution.js";
 import { assertIdempotencyHashMatches, REQUEST_HASH_VERSION } from "../contracts/canonical-hash.js";
 import { attachInternalErrorDiagnostic, MizanApiError } from "../contracts/error-catalog.js";
@@ -336,13 +340,17 @@ async function resolveAccountChecked(
 ): Promise<{ id: string; currencyCode: string; minorUnitScale: number; isFxPosition: boolean }> {
   const res = await tx.query<{
     id: string;
+    code: string;
+    account_class: string;
+    normal_side: string;
     currency_code: string;
     is_postable: boolean;
     is_active: boolean;
     is_fx_position: boolean;
     minor_unit_scale: number;
   }>(
-    `SELECT a.id, a.currency_code, a.is_postable, a.is_active, a.is_fx_position, c.minor_unit_scale
+    `SELECT a.id, a.code, a.account_class, a.normal_side, a.currency_code,
+            a.is_postable, a.is_active, a.is_fx_position, c.minor_unit_scale
      FROM public.ledger_accounts a
      JOIN public.currencies c
        ON c.accounting_entity_id = a.accounting_entity_id AND c.code = a.currency_code
@@ -361,6 +369,22 @@ async function resolveAccountChecked(
     throw new MizanApiError(
       "VALIDATION_FAILED",
       `Currency mismatch for ${label}: account currency ${acc.currency_code} != document currency ${expectedCurrency}.`
+    );
+  }
+  if (isPostingMapKey(label)) {
+    // O2C already verified currency against document currency; enforce class, normal_side, and non-FX-position here.
+    assertAccountMatchesPostingMapPolicy(
+      label,
+      {
+        code: acc.code,
+        accountClass: acc.account_class,
+        normalSide: acc.normal_side,
+        currencyCode: acc.currency_code,
+        isActive: acc.is_active,
+        isPostable: acc.is_postable,
+        isFxPosition: acc.is_fx_position,
+      },
+      null
     );
   }
   return {
@@ -3323,14 +3347,16 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
 
           const maps = await loadPostingMaps(tx, aeId);
           const arAccId = maps.get("ar_control");
-          const salesReturnsAccId = maps.get("sales_returns") ?? maps.get("sales_revenue");
+          const salesReturnsMappedId = maps.get("sales_returns");
+          const salesReturnsKey = salesReturnsMappedId ? "sales_returns" : "sales_revenue";
+          const salesReturnsAccId = salesReturnsMappedId ?? maps.get("sales_revenue");
           if (!arAccId || !salesReturnsAccId) {
             throw new MizanApiError("CONFLICT", "Posting maps 'ar_control' and 'sales_returns' (or 'sales_revenue') are required.", {
               conflict_reason: "POSTING_MAP_MISSING",
             });
           }
           const arAcc = await resolveAccountChecked(tx, aeId, arAccId, currCode, "ar_control");
-          const sretAcc = await resolveAccountChecked(tx, aeId, salesReturnsAccId, currCode, "sales_returns");
+          const sretAcc = await resolveAccountChecked(tx, aeId, salesReturnsAccId, currCode, salesReturnsKey);
 
           const retLinesRes = await tx.query<Record<string, unknown>>(
             `SELECT * FROM public.sales_return_lines

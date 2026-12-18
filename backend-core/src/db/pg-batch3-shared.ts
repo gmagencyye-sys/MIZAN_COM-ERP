@@ -8,6 +8,10 @@ import {
   validateDoubleEntryPostings,
   type ValidatedPostingLine,
 } from "../accounting/money-engine.js";
+import {
+  assertAccountMatchesPostingMapPolicy,
+  isPostingMapKey,
+} from "../accounting/posting-map-policy.js";
 import { buildServerDocumentAttribution, type DocumentAttribution } from "../contracts/attribution.js";
 import { assertIdempotencyHashMatches, REQUEST_HASH_VERSION } from "../contracts/canonical-hash.js";
 import { attachInternalErrorDiagnostic, MizanApiError, type ResponseMeta } from "../contracts/error-catalog.js";
@@ -298,38 +302,87 @@ export async function getPostingMapAccountId(
   aeId: string,
   mappingKey: string
 ): Promise<string> {
-  const res = await tx.query<{ account_id: string }>(
-    `SELECT account_id
-     FROM public.posting_maps
-     WHERE accounting_entity_id = $1 AND mapping_key = $2 AND is_active = true
+  const res = await tx.query<{
+    account_id: string;
+    code: string;
+    account_class: string;
+    normal_side: string;
+    currency_code: string;
+    is_postable: boolean;
+    is_active: boolean;
+    is_fx_position: boolean;
+    base_currency_code: string | null;
+  }>(
+    `SELECT pm.account_id,
+            la.code,
+            la.account_class,
+            la.normal_side,
+            la.currency_code,
+            la.is_postable,
+            la.is_active,
+            la.is_fx_position,
+            (SELECT c.code FROM public.currencies c
+             WHERE c.accounting_entity_id = pm.accounting_entity_id AND c.is_base = true
+             LIMIT 1) AS base_currency_code
+     FROM public.posting_maps pm
+     JOIN public.ledger_accounts la
+       ON la.accounting_entity_id = pm.accounting_entity_id AND la.id = pm.account_id
+     WHERE pm.accounting_entity_id = $1 AND pm.mapping_key = $2 AND pm.is_active = true
      LIMIT 1`,
     [aeId, mappingKey]
   );
-  if (!res.rows[0]) {
+  const row = res.rows[0];
+  if (!row) {
     throw new MizanApiError(
       "VALIDATION_FAILED",
       `Posting map '${mappingKey}' is not configured (CON-13 fail-closed: configure Chart of Accounts posting map first).`
     );
   }
-  return res.rows[0].account_id;
+  if (isPostingMapKey(mappingKey)) {
+    assertAccountMatchesPostingMapPolicy(
+      mappingKey,
+      {
+        code: row.code,
+        accountClass: row.account_class,
+        normalSide: row.normal_side,
+        currencyCode: row.currency_code,
+        isActive: row.is_active,
+        isPostable: row.is_postable,
+        isFxPosition: row.is_fx_position,
+      },
+      row.base_currency_code
+    );
+  }
+  return row.account_id;
 }
 
 export async function verifyPostableAccount(
   tx: SqlExecutor,
   aeId: string,
   accountId: string,
-  expectedCurrency?: string
-): Promise<{ id: string; code: string; name: string; accountClass: string; currencyCode: string }> {
+  expectedCurrency?: string,
+  mappingKey?: string
+): Promise<{
+  id: string;
+  code: string;
+  name: string;
+  accountClass: string;
+  normalSide: string;
+  currencyCode: string;
+  isFxPosition: boolean;
+}> {
   const res = await tx.query<{
     id: string;
     code: string;
     name: string;
     account_class: string;
+    normal_side: string;
     currency_code: string;
     is_postable: boolean;
     is_active: boolean;
+    is_fx_position: boolean;
   }>(
-    `SELECT id, code, name, account_class, currency_code, is_postable, is_active
+    `SELECT id, code, name, account_class, normal_side, currency_code, is_postable, is_active, is_fx_position
      FROM public.ledger_accounts
      WHERE accounting_entity_id = $1 AND id = $2
      LIMIT 1`,
@@ -345,12 +398,29 @@ export async function verifyPostableAccount(
       `Ledger account ${row.code} currency '${row.currency_code}' does not match expected '${expectedCurrency}'.`
     );
   }
+  if (mappingKey && isPostingMapKey(mappingKey)) {
+    assertAccountMatchesPostingMapPolicy(
+      mappingKey,
+      {
+        code: row.code,
+        accountClass: row.account_class,
+        normalSide: row.normal_side,
+        currencyCode: row.currency_code,
+        isActive: row.is_active,
+        isPostable: row.is_postable,
+        isFxPosition: row.is_fx_position,
+      },
+      expectedCurrency ?? null
+    );
+  }
   return {
     id: row.id,
     code: row.code,
     name: row.name,
     accountClass: row.account_class,
+    normalSide: row.normal_side,
     currencyCode: row.currency_code,
+    isFxPosition: row.is_fx_position,
   };
 }
 

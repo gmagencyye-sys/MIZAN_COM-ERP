@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { safeAdd, safeSubtract } from "../accounting/money-engine.js";
+import { evaluatePostingMapPolicy } from "../accounting/posting-map-policy.js";
 import {
   assertIdempotencyHashMatches,
   REQUEST_HASH_VERSION,
@@ -30,7 +31,11 @@ import {
   type CommandExecutionResult,
 } from "./persistence-port.js";
 import {
+  getApprovalRejectBlockReason,
+  isDocumentPendingApproval,
   mapApprovalDocumentTypeToTable,
+  reconcileApprovalStatus,
+  supportsNativeApprovalReject,
   type MizanV1ClosurePersistencePort,
 } from "./v1-closure-port.js";
 
@@ -282,14 +287,10 @@ export function createPgV1ClosurePersistencePort(
     readonly batch3: MizanBatch3PersistencePort;
   }
 ): MizanV1ClosurePersistencePort {
-  async function loadDocumentSnapshotInTx(
-    tx: SqlExecutor,
-    aeId: string,
-    docType: ApprovalDocumentType,
-    docId: string
-  ): Promise<{
+  type DocumentSnapshot = {
     exists: boolean;
     documentNumber: string;
+    docStatus: string;
     workflowStatus: string;
     summary: string;
     expectedImpact: string;
@@ -298,14 +299,36 @@ export function createPgV1ClosurePersistencePort(
     version: number | null;
     makerUserId: string;
     makerName: string;
-  } | null> {
+    createdAtUtc: string;
+  };
+
+  async function acquireApprovalLockInTx(
+    tx: SqlExecutor,
+    aeId: string,
+    entityTable: string,
+    docId: string
+  ): Promise<void> {
+    await tx.query(
+      `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+      [`m45:${aeId}:${entityTable}:${docId}`]
+    );
+  }
+
+  async function loadDocumentSnapshotInTx(
+    tx: SqlExecutor,
+    aeId: string,
+    docType: ApprovalDocumentType,
+    docId: string,
+    forUpdate = false
+  ): Promise<DocumentSnapshot | null> {
+    const lockClause = forUpdate ? " FOR UPDATE" : "";
     if (docType === "supplier_invoice") {
       const r = (
         await tx.query<Record<string, unknown>>(
           `SELECT id, document_number, status, workflow_status, currency_code,
-                  grand_total_minor::text, version, created_by_user_id, created_by_name
+                  grand_total_minor::text, version, created_by_user_id, created_by_name, created_at_utc
            FROM public.supplier_invoices
-           WHERE accounting_entity_id = $1 AND id = $2`,
+           WHERE accounting_entity_id = $1 AND id = $2${lockClause}`,
           [aeId, docId]
         )
       ).rows[0];
@@ -313,6 +336,7 @@ export function createPgV1ClosurePersistencePort(
       return {
         exists: true,
         documentNumber: String(r["document_number"]),
+        docStatus: String(r["status"]),
         workflowStatus: String(r["workflow_status"] ?? r["status"]),
         summary: `Supplier invoice ${String(r["document_number"])} (${String(r["workflow_status"])})`,
         expectedImpact: "Approves supplier invoice for posting / AP recognition.",
@@ -321,15 +345,16 @@ export function createPgV1ClosurePersistencePort(
         version: Number(r["version"]),
         makerUserId: String(r["created_by_user_id"]),
         makerName: String(r["created_by_name"]),
+        createdAtUtc: normalizeIsoTs(r["created_at_utc"]),
       };
     }
     if (docType === "supplier_payment") {
       const r = (
         await tx.query<Record<string, unknown>>(
           `SELECT id, document_number, status, workflow_status, currency_code,
-                  amount_minor::text, version, created_by_user_id, created_by_name
+                  amount_minor::text, version, created_by_user_id, created_by_name, created_at_utc
            FROM public.payments
-           WHERE accounting_entity_id = $1 AND id = $2`,
+           WHERE accounting_entity_id = $1 AND id = $2${lockClause}`,
           [aeId, docId]
         )
       ).rows[0];
@@ -337,6 +362,7 @@ export function createPgV1ClosurePersistencePort(
       return {
         exists: true,
         documentNumber: String(r["document_number"]),
+        docStatus: String(r["status"]),
         workflowStatus: String(r["workflow_status"] ?? r["status"]),
         summary: `Supplier payment ${String(r["document_number"])} (${String(r["workflow_status"])})`,
         expectedImpact: "Approves outbound payment voucher for posting.",
@@ -345,16 +371,18 @@ export function createPgV1ClosurePersistencePort(
         version: Number(r["version"]),
         makerUserId: String(r["created_by_user_id"]),
         makerName: String(r["created_by_name"]),
+        createdAtUtc: normalizeIsoTs(r["created_at_utc"]),
       };
     }
     if (docType === "stock_transfer") {
       const r = (
         await tx.query<Record<string, unknown>>(
-          `SELECT st.id, st.document_number, st.workflow_status, st.version,
-                  st.created_by_user_id, COALESCE(p.display_name, 'User') AS maker_name
+          `SELECT st.id, st.document_number, st.status, st.workflow_status, st.version,
+                  st.created_by_user_id, COALESCE(p.display_name, 'User') AS maker_name,
+                  st.created_at_utc
            FROM public.stock_transfers st
            LEFT JOIN public.principals p ON p.id = st.created_by_user_id
-           WHERE st.accounting_entity_id = $1 AND st.id = $2`,
+           WHERE st.accounting_entity_id = $1 AND st.id = $2${forUpdate ? " FOR UPDATE OF st" : ""}`,
           [aeId, docId]
         )
       ).rows[0];
@@ -362,6 +390,7 @@ export function createPgV1ClosurePersistencePort(
       return {
         exists: true,
         documentNumber: String(r["document_number"]),
+        docStatus: String(r["status"]),
         workflowStatus: String(r["workflow_status"]),
         summary: `Stock transfer ${String(r["document_number"])} (${String(r["workflow_status"])})`,
         expectedImpact: "Approves inter-warehouse stock transfer and reserves stock.",
@@ -370,6 +399,7 @@ export function createPgV1ClosurePersistencePort(
         version: Number(r["version"]),
         makerUserId: String(r["created_by_user_id"]),
         makerName: String(r["maker_name"]),
+        createdAtUtc: normalizeIsoTs(r["created_at_utc"]),
       };
     }
     if (docType === "expense_claim") {
@@ -377,9 +407,10 @@ export function createPgV1ClosurePersistencePort(
         await tx.query<Record<string, unknown>>(
           `SELECT id, document_number, status, currency_code,
                   (amount_minor + tax_minor)::text AS gross_minor, version,
-                  created_by_user_id, COALESCE(created_by_name, 'User') AS maker_name
+                  created_by_user_id, COALESCE(created_by_name, 'User') AS maker_name,
+                  created_at_utc
            FROM public.expenses
-           WHERE accounting_entity_id = $1 AND id = $2`,
+           WHERE accounting_entity_id = $1 AND id = $2${lockClause}`,
           [aeId, docId]
         )
       ).rows[0];
@@ -387,6 +418,7 @@ export function createPgV1ClosurePersistencePort(
       return {
         exists: true,
         documentNumber: String(r["document_number"]),
+        docStatus: String(r["status"]),
         workflowStatus: String(r["status"]),
         summary: `Expense claim ${String(r["document_number"])} (${String(r["status"])})`,
         expectedImpact: "Approves or rejects employee/operating expense claim prior to GL posting.",
@@ -395,16 +427,18 @@ export function createPgV1ClosurePersistencePort(
         version: Number(r["version"]),
         makerUserId: String(r["created_by_user_id"]),
         makerName: String(r["maker_name"]),
+        createdAtUtc: normalizeIsoTs(r["created_at_utc"]),
       };
     }
     if (docType === "depreciation_run") {
       const r = (
         await tx.query<Record<string, unknown>>(
-          `SELECT id, COALESCE(document_number, id::text) AS doc_no, workflow_status,
+          `SELECT id, COALESCE(document_number, id::text) AS doc_no, status, workflow_status,
                   total_depreciation_minor::text, version,
-                  created_by_user_id, COALESCE(created_by_name, 'User') AS maker_name
+                  created_by_user_id, COALESCE(created_by_name, 'User') AS maker_name,
+                  created_at_utc
            FROM public.depreciation_runs
-           WHERE accounting_entity_id = $1 AND id = $2`,
+           WHERE accounting_entity_id = $1 AND id = $2${lockClause}`,
           [aeId, docId]
         )
       ).rows[0];
@@ -412,6 +446,7 @@ export function createPgV1ClosurePersistencePort(
       return {
         exists: true,
         documentNumber: String(r["doc_no"]),
+        docStatus: String(r["status"]),
         workflowStatus: String(r["workflow_status"]),
         summary: `Depreciation run ${String(r["doc_no"])} (${String(r["workflow_status"])})`,
         expectedImpact: "Approves fixed asset depreciation run for GL posting.",
@@ -420,15 +455,16 @@ export function createPgV1ClosurePersistencePort(
         version: Number(r["version"]),
         makerUserId: String(r["created_by_user_id"]),
         makerName: String(r["maker_name"]),
+        createdAtUtc: normalizeIsoTs(r["created_at_utc"]),
       };
     }
     if (docType === "fx_revaluation") {
       const r = (
         await tx.query<Record<string, unknown>>(
           `SELECT id, document_number, status, total_gain_loss_base_minor::text,
-                  version, created_by_user_id, created_by_name
+                  version, created_by_user_id, created_by_name, created_at_utc
            FROM public.fx_revaluation_batches
-           WHERE accounting_entity_id = $1 AND id = $2`,
+           WHERE accounting_entity_id = $1 AND id = $2${lockClause}`,
           [aeId, docId]
         )
       ).rows[0];
@@ -436,6 +472,7 @@ export function createPgV1ClosurePersistencePort(
       return {
         exists: true,
         documentNumber: String(r["document_number"]),
+        docStatus: String(r["status"]),
         workflowStatus: String(r["status"]),
         summary: `FX revaluation batch ${String(r["document_number"])} (${String(r["status"])})`,
         expectedImpact: "Approves unrealized FX revaluation batch for GL posting.",
@@ -444,14 +481,15 @@ export function createPgV1ClosurePersistencePort(
         version: Number(r["version"]),
         makerUserId: String(r["created_by_user_id"]),
         makerName: String(r["created_by_name"]),
+        createdAtUtc: normalizeIsoTs(r["created_at_utc"]),
       };
     }
     if (docType === "remittance_change_request") {
       const r = (
         await tx.query<Record<string, unknown>>(
-          `SELECT id, status, reason, requested_by_user_id, requested_by_name
+          `SELECT id, status, reason, requested_by_user_id, requested_by_name, requested_at_utc
            FROM public.supplier_remittance_change_requests
-           WHERE accounting_entity_id = $1 AND id = $2`,
+           WHERE accounting_entity_id = $1 AND id = $2${lockClause}`,
           [aeId, docId]
         )
       ).rows[0];
@@ -459,6 +497,7 @@ export function createPgV1ClosurePersistencePort(
       return {
         exists: true,
         documentNumber: `REMIT-${docId.slice(0, 8)}`,
+        docStatus: String(r["status"]),
         workflowStatus: String(r["status"]),
         summary: `Supplier remittance change: ${String(r["reason"])}`,
         expectedImpact: "Updates supplier verified bank/remittance destination upon approval.",
@@ -467,15 +506,16 @@ export function createPgV1ClosurePersistencePort(
         version: null,
         makerUserId: String(r["requested_by_user_id"]),
         makerName: String(r["requested_by_name"]),
+        createdAtUtc: normalizeIsoTs(r["requested_at_utc"]),
       };
     }
     if (docType === "exchange_rate_proposal") {
       const r = (
         await tx.query<Record<string, unknown>>(
           `SELECT id, document_number, status, from_currency, to_currency, proposed_rate::text,
-                  proposed_by_user_id, proposed_by_name
+                  proposed_by_user_id, proposed_by_name, proposed_at_utc
            FROM public.exchange_rate_proposals
-           WHERE accounting_entity_id = $1 AND id = $2`,
+           WHERE accounting_entity_id = $1 AND id = $2${lockClause}`,
           [aeId, docId]
         )
       ).rows[0];
@@ -483,6 +523,7 @@ export function createPgV1ClosurePersistencePort(
       return {
         exists: true,
         documentNumber: String(r["document_number"]),
+        docStatus: String(r["status"]),
         workflowStatus: String(r["status"]),
         summary: `FX rate proposal ${String(r["from_currency"])}/${String(r["to_currency"])} = ${String(r["proposed_rate"])}`,
         expectedImpact: "Appends an immutable exchange_rates revision upon approval.",
@@ -491,7 +532,32 @@ export function createPgV1ClosurePersistencePort(
         version: null,
         makerUserId: String(r["proposed_by_user_id"]),
         makerName: String(r["proposed_by_name"]),
+        createdAtUtc: normalizeIsoTs(r["proposed_at_utc"]),
       };
+    }
+    return null;
+  }
+
+  async function findDomainDocumentByIdInTx(
+    tx: SqlExecutor,
+    aeId: string,
+    docId: string
+  ): Promise<{ docType: ApprovalDocumentType; entityTable: string; snap: DocumentSnapshot } | null> {
+    const order: readonly ApprovalDocumentType[] = [
+      "supplier_invoice",
+      "supplier_payment",
+      "stock_transfer",
+      "expense_claim",
+      "depreciation_run",
+      "fx_revaluation",
+      "remittance_change_request",
+      "exchange_rate_proposal",
+    ];
+    for (const docType of order) {
+      const snap = await loadDocumentSnapshotInTx(tx, aeId, docType, docId, false);
+      if (snap) {
+        return { docType, entityTable: mapApprovalDocumentTypeToTable(docType), snap };
+      }
     }
     return null;
   }
@@ -692,13 +758,24 @@ export function createPgV1ClosurePersistencePort(
       }
     },
 
-    async listAccounts({ ctx, includeInactive, accountClass, search }) {
+    async listAccounts({ ctx, includeInactive, isActive, isPostable, accountClass, search, limit, offset }) {
       const aeId = ctx.entity.accounting_entity_id;
+      const safeLimit = Math.max(1, Math.min(200, Math.floor(limit)));
+      const safeOffset = Math.max(0, Math.floor(offset));
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
           const params: unknown[] = [aeId];
           const conds: string[] = ["la.accounting_entity_id = $1"];
-          if (!includeInactive) conds.push("la.is_active = true");
+          if (isActive !== undefined) {
+            params.push(isActive);
+            conds.push(`la.is_active = $${params.length}`);
+          } else if (!includeInactive) {
+            conds.push("la.is_active = true");
+          }
+          if (isPostable !== undefined) {
+            params.push(isPostable);
+            conds.push(`la.is_postable = $${params.length}`);
+          }
           if (accountClass) {
             params.push(accountClass);
             conds.push(`la.account_class = $${params.length}`);
@@ -707,6 +784,16 @@ export function createPgV1ClosurePersistencePort(
             params.push(`%${search}%`);
             conds.push(`(la.code ILIKE $${params.length} OR la.name ILIKE $${params.length})`);
           }
+          const whereSql = conds.join(" AND ");
+          const countRes = await tx.query<{ cnt: string }>(
+            `SELECT COUNT(*)::text AS cnt
+             FROM public.ledger_accounts la
+             WHERE ${whereSql}`,
+            params
+          );
+          const totalCount = Number(countRes.rows[0]?.cnt ?? "0");
+
+          params.push(safeLimit, safeOffset);
           const res = await tx.query<Record<string, unknown>>(
             `SELECT la.id, la.accounting_entity_id, la.code, la.name, la.account_class,
                     la.normal_side, la.currency_code, la.parent_id, la.is_postable,
@@ -716,11 +803,18 @@ export function createPgV1ClosurePersistencePort(
                       WHERE p.accounting_entity_id = la.accounting_entity_id AND p.account_id = la.id
                     ) AS has_postings
              FROM public.ledger_accounts la
-             WHERE ${conds.join(" AND ")}
-             ORDER BY la.code ASC`,
+             WHERE ${whereSql}
+             ORDER BY la.code ASC, la.id ASC
+             LIMIT $${params.length - 1} OFFSET $${params.length}`,
             params
           );
-          return res.rows.map(mapAccountRow);
+          return {
+            accounting_entity_id: aeId,
+            total_count: totalCount,
+            limit: safeLimit,
+            offset: safeOffset,
+            items: res.rows.map(mapAccountRow),
+          };
         });
       } catch (err) {
         mapClosurePgError(err);
@@ -742,12 +836,28 @@ export function createPgV1ClosurePersistencePort(
             throw new MizanApiError("VALIDATION_FAILED", `Currency '${payload.currency_code}' is not configured for this entity.`);
           }
           if (payload.parent_id) {
-            const parentRes = await tx.query<{ id: string }>(
-              `SELECT id FROM public.ledger_accounts WHERE accounting_entity_id = $1 AND id = $2`,
+            const parentRes = await tx.query<{
+              id: string;
+              code: string;
+              is_postable: boolean;
+              is_active: boolean;
+            }>(
+              `SELECT id, code, is_postable, is_active
+               FROM public.ledger_accounts
+               WHERE accounting_entity_id = $1 AND id = $2
+               FOR SHARE`,
               [aeId, payload.parent_id]
             );
-            if (parentRes.rows.length === 0) {
+            const parent = parentRes.rows[0];
+            if (!parent) {
               throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Parent account not found in this entity.");
+            }
+            if (!parent.is_active || parent.is_postable) {
+              throw new MizanApiError(
+                "CONFLICT",
+                `Parent account ${parent.code} must be active and non-postable (header/group account).`,
+                { conflict_reason: "INVALID_PARENT_ACCOUNT" }
+              );
             }
           }
 
@@ -826,13 +936,24 @@ export function createPgV1ClosurePersistencePort(
 
           if (payload.parent_id !== undefined && payload.parent_id !== null) {
             if (payload.parent_id === accountId) {
-              throw new MizanApiError("VALIDATION_FAILED", "An account cannot be its own parent.");
+              throw new MizanApiError("CONFLICT", "An account cannot be its own parent.", {
+                conflict_reason: "ACCOUNT_CYCLE_DETECTED",
+              });
             }
-            const pRes = await tx.query<{ id: string }>(
-              `SELECT id FROM public.ledger_accounts WHERE accounting_entity_id = $1 AND id = $2`,
+            const pRes = await tx.query<{
+              id: string;
+              code: string;
+              is_postable: boolean;
+              is_active: boolean;
+            }>(
+              `SELECT id, code, is_postable, is_active
+               FROM public.ledger_accounts
+               WHERE accounting_entity_id = $1 AND id = $2
+               FOR SHARE`,
               [aeId, payload.parent_id]
             );
-            if (pRes.rows.length === 0) {
+            const parent = pRes.rows[0];
+            if (!parent) {
               throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Parent account not found in this entity.");
             }
             const cycleRes = await tx.query<{ has_cycle: boolean }>(
@@ -850,7 +971,16 @@ export function createPgV1ClosurePersistencePort(
               [aeId, payload.parent_id, accountId]
             );
             if (cycleRes.rows[0]?.has_cycle) {
-              throw new MizanApiError("VALIDATION_FAILED", "Circular parent account hierarchy is forbidden.");
+              throw new MizanApiError("CONFLICT", "Circular parent account hierarchy is forbidden.", {
+                conflict_reason: "ACCOUNT_CYCLE_DETECTED",
+              });
+            }
+            if (!parent.is_active || parent.is_postable) {
+              throw new MizanApiError(
+                "CONFLICT",
+                `Parent account ${parent.code} must be active and non-postable (header/group account).`,
+                { conflict_reason: "INVALID_PARENT_ACCOUNT" }
+              );
             }
           }
 
@@ -859,6 +989,38 @@ export function createPgV1ClosurePersistencePort(
             throw new MizanApiError("CONFLICT", "Cannot mark an account with historical postings as non-postable.", {
               conflict_reason: "ACCOUNT_IN_USE",
             });
+          }
+          if (payload.is_postable === true) {
+            const childCheck = await tx.query<{ exists_child: boolean }>(
+              `SELECT EXISTS (
+                 SELECT 1 FROM public.ledger_accounts
+                 WHERE accounting_entity_id = $1 AND parent_id = $2
+               ) AS exists_child`,
+              [aeId, accountId]
+            );
+            if (childCheck.rows[0]?.exists_child) {
+              throw new MizanApiError(
+                "CONFLICT",
+                "Cannot mark an account with child accounts as postable.",
+                { conflict_reason: "INVALID_PARENT_ACCOUNT" }
+              );
+            }
+          }
+          if (payload.is_fx_position === true) {
+            const mapCheck = await tx.query<{ exists_map: boolean }>(
+              `SELECT EXISTS (
+                 SELECT 1 FROM public.posting_maps
+                 WHERE accounting_entity_id = $1 AND account_id = $2 AND is_active = true
+               ) AS exists_map`,
+              [aeId, accountId]
+            );
+            if (mapCheck.rows[0]?.exists_map) {
+              throw new MizanApiError(
+                "CONFLICT",
+                "Cannot mark an account referenced by an active posting map as an FX position account.",
+                { conflict_reason: "ACCOUNT_IN_USE" }
+              );
+            }
           }
 
           const nextName = payload.name ?? String(existing["name"]);
@@ -1028,22 +1190,67 @@ export function createPgV1ClosurePersistencePort(
     async upsertPostingMap({ ctx, commandId, idempotencyKey, requestHash, mappingKey, payload, nowUtcIso, meta }) {
       const aeId = ctx.entity.accounting_entity_id;
       try {
-        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+        const outcome = await withTenantAppTransaction(runner, aeId, async (tx) => {
           const replay = await lookupIdemInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
-          if (replay) return replay;
+          if (replay) return { kind: "ok" as const, result: replay };
 
           const accRes = await tx.query<Record<string, unknown>>(
-            `SELECT id, code, name, account_class, is_active, is_postable
+            `SELECT id, code, name, account_class, normal_side, currency_code,
+                    is_active, is_postable, is_fx_position,
+                    (SELECT c.code FROM public.currencies c
+                     WHERE c.accounting_entity_id = $1 AND c.is_base = true
+                     LIMIT 1) AS base_currency_code
              FROM public.ledger_accounts
-             WHERE accounting_entity_id = $1 AND id = $2`,
+             WHERE accounting_entity_id = $1 AND id = $2
+             FOR SHARE`,
             [aeId, payload.account_id]
           );
           const acc = accRes.rows[0];
           if (!acc) {
             throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Target ledger account not found in this entity.");
           }
-          if (!acc["is_active"] || !acc["is_postable"]) {
-            throw new MizanApiError("VALIDATION_FAILED", "Posting map target account must be active and postable.");
+
+          const baseCurrencyCode = acc["base_currency_code"] ? String(acc["base_currency_code"]) : null;
+          const violation = evaluatePostingMapPolicy(
+            mappingKey,
+            {
+              code: String(acc["code"]),
+              accountClass: String(acc["account_class"]),
+              normalSide: String(acc["normal_side"]),
+              currencyCode: String(acc["currency_code"]),
+              isActive: Boolean(acc["is_active"]),
+              isPostable: Boolean(acc["is_postable"]),
+              isFxPosition: Boolean(acc["is_fx_position"]),
+            },
+            baseCurrencyCode
+          );
+          if (violation) {
+            // Return rejection after appending audit log so the audit row COMMITS
+            // while posting_maps / journal_entries / postings remain completely untouched.
+            await appendAuditInTx(tx, {
+              aeId,
+              siteId: ctx.entity.site_id,
+              actorUserId: ctx.actor.user_id,
+              actorName: ctx.actor.display_name,
+              actorRole: ctx.actor.role_code,
+              action: "posting_map.rejected",
+              entityTable: "posting_maps",
+              entityId: payload.account_id,
+              documentNumber: mappingKey,
+              summary: `Rejected posting map '${mappingKey}' -> ${String(acc["code"])}: ${violation.message}`,
+              requestId: meta.request_id,
+            });
+            return {
+              kind: "rejected" as const,
+              error: new MizanApiError("VALIDATION_FAILED", violation.message, {
+                conflict_reason: "INVALID_POSTING_MAP_ACCOUNT",
+                mapping_key: mappingKey,
+                policy_violation: violation.reason,
+                allowed_signatures: violation.allowedSignatures,
+                actual_account: violation.actual,
+                ...(baseCurrencyCode ? { expected_base_currency: baseCurrencyCode } : {}),
+              }),
+            };
           }
 
           const up = await tx.query<Record<string, unknown>>(
@@ -1092,8 +1299,13 @@ export function createPgV1ClosurePersistencePort(
             meta,
           };
           await saveIdemInTx(tx, aeId, idempotencyKey, requestHash, out.id, body, ctx.actor.user_id);
-          return { statusCode: 200, body };
+          return { kind: "ok" as const, result: { statusCode: 200 as const, body } };
         });
+
+        if (outcome.kind === "rejected") {
+          throw outcome.error;
+        }
+        return outcome.result;
       } catch (err) {
         mapClosurePgError(err);
       }
@@ -1742,57 +1954,389 @@ export function createPgV1ClosurePersistencePort(
       const safeOffset = Math.max(0, Math.floor(offset));
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const unifiedCte = `
+            WITH unified_approvals AS (
+              -- 1) Recorded approval_instances reconciled with live source document state
+              SELECT
+                ai.id::uuid AS id,
+                'approval_instance'::text AS source,
+                CASE ai.entity_table
+                  WHEN 'supplier_invoices' THEN 'supplier_invoice'
+                  WHEN 'payments' THEN 'supplier_payment'
+                  WHEN 'stock_transfers' THEN 'stock_transfer'
+                  WHEN 'expenses' THEN 'expense_claim'
+                  WHEN 'depreciation_runs' THEN 'depreciation_run'
+                  WHEN 'fx_revaluation_batches' THEN 'fx_revaluation'
+                  WHEN 'supplier_remittance_change_requests' THEN 'remittance_change_request'
+                  WHEN 'exchange_rate_proposals' THEN 'exchange_rate_proposal'
+                  ELSE NULL
+                END::text AS document_type,
+                ai.entity_table::text AS entity_table,
+                ai.entity_id::uuid AS document_id,
+                COALESCE(
+                  si.document_number,
+                  py.document_number,
+                  st.document_number,
+                  ex.document_number,
+                  dr.document_number,
+                  fx.document_number,
+                  CASE WHEN rc.id IS NOT NULL THEN 'REMIT-' || left(rc.id::text, 8) ELSE NULL END,
+                  erp.document_number,
+                  left(ai.entity_id::text, 8)
+                )::text AS document_number,
+                CASE
+                  WHEN COALESCE(si.status, py.status, st.status, ex.status, dr.status, fx.status, rc.status, erp.status) IN ('rejected', 'cancelled', 'voided')
+                    OR COALESCE(si.workflow_status, py.workflow_status, st.workflow_status, dr.workflow_status) IN ('rejected', 'cancelled', 'voided')
+                    THEN 'rejected'
+                  WHEN COALESCE(si.status, py.status, st.status, ex.status, dr.status, fx.status, rc.status, erp.status) IN ('approved', 'posted')
+                    OR COALESCE(si.workflow_status, py.workflow_status, st.workflow_status, dr.workflow_status) IN ('approved', 'posted', 'reserved', 'in_transit', 'partially_received', 'received', 'closed')
+                    THEN 'approved'
+                  ELSE ai.status
+                END::text AS status,
+                COALESCE(
+                  si.workflow_status,
+                  py.workflow_status,
+                  st.workflow_status,
+                  ex.status,
+                  dr.workflow_status,
+                  fx.status,
+                  rc.status,
+                  erp.status,
+                  ai.status
+                )::text AS workflow_status,
+                COALESCE(
+                  CASE WHEN si.id IS NOT NULL THEN 'Supplier invoice ' || si.document_number || ' (' || si.workflow_status || ')' END,
+                  CASE WHEN py.id IS NOT NULL THEN 'Supplier payment ' || py.document_number || ' (' || py.workflow_status || ')' END,
+                  CASE WHEN st.id IS NOT NULL THEN 'Stock transfer ' || st.document_number || ' (' || st.workflow_status || ')' END,
+                  CASE WHEN ex.id IS NOT NULL THEN 'Expense claim ' || ex.document_number || ' (' || ex.status || ')' END,
+                  CASE WHEN dr.id IS NOT NULL THEN 'Depreciation run ' || COALESCE(dr.document_number, dr.id::text) || ' (' || dr.workflow_status || ')' END,
+                  CASE WHEN fx.id IS NOT NULL THEN 'FX revaluation batch ' || fx.document_number || ' (' || fx.status || ')' END,
+                  CASE WHEN rc.id IS NOT NULL THEN 'Supplier remittance change: ' || rc.reason END,
+                  CASE WHEN erp.id IS NOT NULL THEN 'FX rate proposal ' || erp.from_currency || '/' || erp.to_currency || ' = ' || erp.proposed_rate::text END,
+                  ai.entity_table || ' (' || left(ai.entity_id::text, 8) || ')'
+                )::text AS summary,
+                CASE ai.entity_table
+                  WHEN 'supplier_invoices' THEN 'Approves supplier invoice for posting / AP recognition.'
+                  WHEN 'payments' THEN 'Approves outbound payment voucher for posting.'
+                  WHEN 'stock_transfers' THEN 'Approves inter-warehouse stock transfer and reserves stock.'
+                  WHEN 'expenses' THEN 'Approves or rejects employee/operating expense claim prior to GL posting.'
+                  WHEN 'depreciation_runs' THEN 'Approves fixed asset depreciation run for GL posting.'
+                  WHEN 'fx_revaluation_batches' THEN 'Approves unrealized FX revaluation batch for GL posting.'
+                  WHEN 'supplier_remittance_change_requests' THEN 'Updates supplier verified bank/remittance destination upon approval.'
+                  WHEN 'exchange_rate_proposals' THEN 'Appends an immutable exchange_rates revision upon approval.'
+                  ELSE 'Updates domain workflow state upon checker decision.'
+                END::text AS expected_impact,
+                COALESCE(si.currency_code, py.currency_code, ex.currency_code, erp.to_currency)::text AS currency_code,
+                COALESCE(
+                  si.grand_total_minor,
+                  py.amount_minor,
+                  CASE WHEN ex.id IS NOT NULL THEN ex.amount_minor + ex.tax_minor ELSE NULL END,
+                  dr.total_depreciation_minor,
+                  fx.total_gain_loss_base_minor
+                )::text AS amount_minor,
+                COALESCE(si.version, py.version, st.version, ex.version, dr.version, fx.version)::int AS version,
+                ai.maker_user_id::uuid AS maker_user_id,
+                COALESCE(mp.display_name, 'Maker')::text AS maker_name,
+                ai.checker_user_id::uuid AS checker_user_id,
+                cp.display_name::text AS checker_name,
+                ai.decision_note::text AS decision_note,
+                ai.created_at_utc::timestamptz AS created_at_utc,
+                ai.decided_at_utc::timestamptz AS decided_at_utc,
+                COALESCE(
+                  si.created_by_user_id,
+                  py.created_by_user_id,
+                  st.created_by_user_id,
+                  ex.created_by_user_id,
+                  dr.created_by_user_id,
+                  fx.created_by_user_id,
+                  rc.requested_by_user_id,
+                  erp.proposed_by_user_id
+                )::uuid AS doc_maker_user_id,
+                (
+                  CASE
+                    WHEN ai.entity_table = 'supplier_invoices' THEN si.status = 'draft' AND si.workflow_status IN ('draft','matched','exception')
+                    WHEN ai.entity_table = 'payments' THEN py.status = 'draft' AND py.workflow_status IN ('draft','submitted')
+                    WHEN ai.entity_table = 'stock_transfers' THEN st.status = 'draft' AND st.workflow_status = 'draft'
+                    WHEN ai.entity_table = 'expenses' THEN ex.status = 'submitted'
+                    WHEN ai.entity_table = 'depreciation_runs' THEN dr.workflow_status IN ('calculated','reviewed')
+                    WHEN ai.entity_table = 'fx_revaluation_batches' THEN fx.status IN ('calculated','reviewed')
+                    WHEN ai.entity_table = 'supplier_remittance_change_requests' THEN rc.status = 'pending'
+                    WHEN ai.entity_table = 'exchange_rate_proposals' THEN erp.status = 'pending'
+                    ELSE false
+                  END
+                ) AS doc_is_pending
+              FROM public.approval_instances ai
+              LEFT JOIN public.principals mp ON mp.id = ai.maker_user_id
+              LEFT JOIN public.principals cp ON cp.id = ai.checker_user_id
+              LEFT JOIN public.supplier_invoices si
+                ON ai.entity_table = 'supplier_invoices' AND si.accounting_entity_id = ai.accounting_entity_id AND si.id = ai.entity_id
+              LEFT JOIN public.payments py
+                ON ai.entity_table = 'payments' AND py.accounting_entity_id = ai.accounting_entity_id AND py.id = ai.entity_id
+              LEFT JOIN public.stock_transfers st
+                ON ai.entity_table = 'stock_transfers' AND st.accounting_entity_id = ai.accounting_entity_id AND st.id = ai.entity_id
+              LEFT JOIN public.expenses ex
+                ON ai.entity_table = 'expenses' AND ex.accounting_entity_id = ai.accounting_entity_id AND ex.id = ai.entity_id
+              LEFT JOIN public.depreciation_runs dr
+                ON ai.entity_table = 'depreciation_runs' AND dr.accounting_entity_id = ai.accounting_entity_id AND dr.id = ai.entity_id
+              LEFT JOIN public.fx_revaluation_batches fx
+                ON ai.entity_table = 'fx_revaluation_batches' AND fx.accounting_entity_id = ai.accounting_entity_id AND fx.id = ai.entity_id
+              LEFT JOIN public.supplier_remittance_change_requests rc
+                ON ai.entity_table = 'supplier_remittance_change_requests' AND rc.accounting_entity_id = ai.accounting_entity_id AND rc.id = ai.entity_id
+              LEFT JOIN public.exchange_rate_proposals erp
+                ON ai.entity_table = 'exchange_rate_proposals' AND erp.accounting_entity_id = ai.accounting_entity_id AND erp.id = ai.entity_id
+              WHERE ai.accounting_entity_id = $1
+
+              UNION ALL
+
+              -- 2) Live pending supplier invoices without a pending approval_instances record
+              SELECT
+                si.id, 'domain_document', 'supplier_invoice', 'supplier_invoices', si.id,
+                si.document_number, 'pending', si.workflow_status,
+                'Supplier invoice ' || si.document_number || ' (' || si.workflow_status || ')',
+                'Approves supplier invoice for posting / AP recognition.',
+                si.currency_code, si.grand_total_minor::text, si.version::int,
+                si.created_by_user_id, si.created_by_name,
+                NULL::uuid, NULL::text, NULL::text, si.created_at_utc, NULL::timestamptz,
+                si.created_by_user_id, true
+              FROM public.supplier_invoices si
+              WHERE si.accounting_entity_id = $1
+                AND si.status = 'draft'
+                AND si.workflow_status IN ('draft','matched','exception')
+                AND NOT EXISTS (
+                  SELECT 1 FROM public.approval_instances ai2
+                  WHERE ai2.accounting_entity_id = $1
+                    AND ai2.entity_table = 'supplier_invoices'
+                    AND ai2.entity_id = si.id
+                    AND ai2.status = 'pending'
+                )
+
+              UNION ALL
+
+              -- 3) Live pending supplier payments
+              SELECT
+                py.id, 'domain_document', 'supplier_payment', 'payments', py.id,
+                py.document_number, 'pending', py.workflow_status,
+                'Supplier payment ' || py.document_number || ' (' || py.workflow_status || ')',
+                'Approves outbound payment voucher for posting.',
+                py.currency_code, py.amount_minor::text, py.version::int,
+                py.created_by_user_id, py.created_by_name,
+                NULL::uuid, NULL::text, NULL::text, py.created_at_utc, NULL::timestamptz,
+                py.created_by_user_id, true
+              FROM public.payments py
+              WHERE py.accounting_entity_id = $1
+                AND py.status = 'draft'
+                AND py.workflow_status IN ('draft','submitted')
+                AND NOT EXISTS (
+                  SELECT 1 FROM public.approval_instances ai2
+                  WHERE ai2.accounting_entity_id = $1
+                    AND ai2.entity_table = 'payments'
+                    AND ai2.entity_id = py.id
+                    AND ai2.status = 'pending'
+                )
+
+              UNION ALL
+
+              -- 4) Live pending stock transfers
+              SELECT
+                st.id, 'domain_document', 'stock_transfer', 'stock_transfers', st.id,
+                st.document_number, 'pending', st.workflow_status,
+                'Stock transfer ' || st.document_number || ' (' || st.workflow_status || ')',
+                'Approves inter-warehouse stock transfer and reserves stock.',
+                NULL::text, NULL::text, st.version::int,
+                st.created_by_user_id, COALESCE(p.display_name, 'User'),
+                NULL::uuid, NULL::text, NULL::text, st.created_at_utc, NULL::timestamptz,
+                st.created_by_user_id, true
+              FROM public.stock_transfers st
+              LEFT JOIN public.principals p ON p.id = st.created_by_user_id
+              WHERE st.accounting_entity_id = $1
+                AND st.status = 'draft'
+                AND st.workflow_status = 'draft'
+                AND NOT EXISTS (
+                  SELECT 1 FROM public.approval_instances ai2
+                  WHERE ai2.accounting_entity_id = $1
+                    AND ai2.entity_table = 'stock_transfers'
+                    AND ai2.entity_id = st.id
+                    AND ai2.status = 'pending'
+                )
+
+              UNION ALL
+
+              -- 5) Live pending expense claims
+              SELECT
+                ex.id, 'domain_document', 'expense_claim', 'expenses', ex.id,
+                ex.document_number, 'pending', ex.status,
+                'Expense claim ' || ex.document_number || ' (' || ex.status || ')',
+                'Approves or rejects employee/operating expense claim prior to GL posting.',
+                ex.currency_code, (ex.amount_minor + ex.tax_minor)::text, ex.version::int,
+                ex.created_by_user_id, COALESCE(ex.created_by_name, 'User'),
+                NULL::uuid, NULL::text, NULL::text, ex.created_at_utc, NULL::timestamptz,
+                ex.created_by_user_id, true
+              FROM public.expenses ex
+              WHERE ex.accounting_entity_id = $1
+                AND ex.status = 'submitted'
+                AND NOT EXISTS (
+                  SELECT 1 FROM public.approval_instances ai2
+                  WHERE ai2.accounting_entity_id = $1
+                    AND ai2.entity_table = 'expenses'
+                    AND ai2.entity_id = ex.id
+                    AND ai2.status = 'pending'
+                )
+
+              UNION ALL
+
+              -- 6) Live pending depreciation runs
+              SELECT
+                dr.id, 'domain_document', 'depreciation_run', 'depreciation_runs', dr.id,
+                COALESCE(dr.document_number, dr.id::text), 'pending', dr.workflow_status,
+                'Depreciation run ' || COALESCE(dr.document_number, dr.id::text) || ' (' || dr.workflow_status || ')',
+                'Approves fixed asset depreciation run for GL posting.',
+                NULL::text, dr.total_depreciation_minor::text, dr.version::int,
+                dr.created_by_user_id, COALESCE(dr.created_by_name, 'User'),
+                NULL::uuid, NULL::text, NULL::text, dr.created_at_utc, NULL::timestamptz,
+                dr.created_by_user_id, true
+              FROM public.depreciation_runs dr
+              WHERE dr.accounting_entity_id = $1
+                AND dr.workflow_status IN ('calculated','reviewed')
+                AND NOT EXISTS (
+                  SELECT 1 FROM public.approval_instances ai2
+                  WHERE ai2.accounting_entity_id = $1
+                    AND ai2.entity_table = 'depreciation_runs'
+                    AND ai2.entity_id = dr.id
+                    AND ai2.status = 'pending'
+                )
+
+              UNION ALL
+
+              -- 7) Live pending FX revaluation batches
+              SELECT
+                fx.id, 'domain_document', 'fx_revaluation', 'fx_revaluation_batches', fx.id,
+                fx.document_number, 'pending', fx.status,
+                'FX revaluation batch ' || fx.document_number || ' (' || fx.status || ')',
+                'Approves unrealized FX revaluation batch for GL posting.',
+                NULL::text, fx.total_gain_loss_base_minor::text, fx.version::int,
+                fx.created_by_user_id, fx.created_by_name,
+                NULL::uuid, NULL::text, NULL::text, fx.created_at_utc, NULL::timestamptz,
+                fx.created_by_user_id, true
+              FROM public.fx_revaluation_batches fx
+              WHERE fx.accounting_entity_id = $1
+                AND fx.status IN ('calculated','reviewed')
+                AND NOT EXISTS (
+                  SELECT 1 FROM public.approval_instances ai2
+                  WHERE ai2.accounting_entity_id = $1
+                    AND ai2.entity_table = 'fx_revaluation_batches'
+                    AND ai2.entity_id = fx.id
+                    AND ai2.status = 'pending'
+                )
+
+              UNION ALL
+
+              -- 8) Live pending supplier remittance change requests
+              SELECT
+                rc.id, 'domain_document', 'remittance_change_request', 'supplier_remittance_change_requests', rc.id,
+                'REMIT-' || left(rc.id::text, 8), 'pending', rc.status,
+                'Supplier remittance change: ' || rc.reason,
+                'Updates supplier verified bank/remittance destination upon approval.',
+                NULL::text, NULL::text, NULL::int,
+                rc.requested_by_user_id, rc.requested_by_name,
+                NULL::uuid, NULL::text, NULL::text, rc.requested_at_utc, NULL::timestamptz,
+                rc.requested_by_user_id, true
+              FROM public.supplier_remittance_change_requests rc
+              WHERE rc.accounting_entity_id = $1
+                AND rc.status = 'pending'
+                AND NOT EXISTS (
+                  SELECT 1 FROM public.approval_instances ai2
+                  WHERE ai2.accounting_entity_id = $1
+                    AND ai2.entity_table = 'supplier_remittance_change_requests'
+                    AND ai2.entity_id = rc.id
+                    AND ai2.status = 'pending'
+                )
+
+              UNION ALL
+
+              -- 9) Live pending exchange rate proposals
+              SELECT
+                erp.id, 'domain_document', 'exchange_rate_proposal', 'exchange_rate_proposals', erp.id,
+                erp.document_number, 'pending', erp.status,
+                'FX rate proposal ' || erp.from_currency || '/' || erp.to_currency || ' = ' || erp.proposed_rate::text,
+                'Appends an immutable exchange_rates revision upon approval.',
+                erp.to_currency, NULL::text, NULL::int,
+                erp.proposed_by_user_id, erp.proposed_by_name,
+                NULL::uuid, NULL::text, NULL::text, erp.proposed_at_utc, NULL::timestamptz,
+                erp.proposed_by_user_id, true
+              FROM public.exchange_rate_proposals erp
+              WHERE erp.accounting_entity_id = $1
+                AND erp.status = 'pending'
+                AND NOT EXISTS (
+                  SELECT 1 FROM public.approval_instances ai2
+                  WHERE ai2.accounting_entity_id = $1
+                    AND ai2.entity_table = 'exchange_rate_proposals'
+                    AND ai2.entity_id = erp.id
+                    AND ai2.status = 'pending'
+                )
+            )
+          `;
+
           const params: unknown[] = [aeId];
-          const conds = ["ai.accounting_entity_id = $1"];
+          const conds: string[] = ["ua.document_type IS NOT NULL"];
           if (status) {
             params.push(status);
-            conds.push(`ai.status = $${params.length}`);
+            conds.push(`ua.status = $${params.length}`);
           }
           if (documentType) {
-            params.push(mapApprovalDocumentTypeToTable(documentType));
-            conds.push(`ai.entity_table = $${params.length}`);
+            params.push(documentType);
+            conds.push(`ua.document_type = $${params.length}`);
           }
           if (mine) {
             params.push(ctx.actor.user_id);
-            conds.push(`ai.maker_user_id = $${params.length}::uuid`);
+            conds.push(`(ua.maker_user_id = $${params.length}::uuid OR ua.doc_maker_user_id = $${params.length}::uuid)`);
           }
+          const whereSql = conds.join(" AND ");
 
-          const res = await tx.query<Record<string, unknown>>(
-            `SELECT ai.id, ai.entity_table, ai.entity_id, ai.maker_user_id,
-                    COALESCE(mp.display_name, 'Maker') AS maker_name,
-                    ai.checker_user_id,
-                    cp.display_name AS checker_name,
-                    ai.status, ai.decision_note, ai.created_at_utc, ai.decided_at_utc
-             FROM public.approval_instances ai
-             LEFT JOIN public.principals mp ON mp.id = ai.maker_user_id
-             LEFT JOIN public.principals cp ON cp.id = ai.checker_user_id
-             WHERE ${conds.join(" AND ")}
-             ORDER BY ai.created_at_utc DESC, ai.id DESC`,
+          const countRes = await tx.query<{ cnt: string }>(
+            `${unifiedCte}
+             SELECT COUNT(*)::text AS cnt
+             FROM unified_approvals ua
+             WHERE ${whereSql}`,
+            params
+          );
+          const totalCount = Number(countRes.rows[0]?.cnt ?? "0");
+
+          params.push(safeLimit, safeOffset);
+          const listRes = await tx.query<Record<string, unknown>>(
+            `${unifiedCte}
+             SELECT ua.*
+             FROM unified_approvals ua
+             WHERE ${whereSql}
+             ORDER BY ua.created_at_utc DESC, ua.id DESC
+             LIMIT $${params.length - 1} OFFSET $${params.length}`,
             params
           );
 
-          const items: ApprovalInboxItem[] = [];
-          for (const r of res.rows) {
-            const docType = mapTableToDocumentType(String(r["entity_table"]));
-            if (!docType) continue;
-            const docId = String(r["entity_id"]);
-            const snap = await loadDocumentSnapshotInTx(tx, aeId, docType, docId);
-            const appStatus = String(r["status"]) as ApprovalInboxItem["status"];
+          const items: ApprovalInboxItem[] = listRes.rows.map((r) => {
+            const docType = String(r["document_type"]) as ApprovalDocumentType;
+            const effStatus = String(r["status"]) as ApprovalInboxItem["status"];
             const makerId = String(r["maker_user_id"]);
-            items.push({
+            const docMakerId = r["doc_maker_user_id"] ? String(r["doc_maker_user_id"]) : null;
+            const docIsPending = Boolean(r["doc_is_pending"]);
+            const canDecide =
+              effStatus === "pending" &&
+              docIsPending &&
+              makerId !== ctx.actor.user_id &&
+              docMakerId !== ctx.actor.user_id;
+            return {
               id: String(r["id"]),
-              source: "approval_instance",
+              source: String(r["source"]) as ApprovalInboxItem["source"],
               document_type: docType,
               entity_table: String(r["entity_table"]),
-              document_id: docId,
-              document_number: snap?.documentNumber ?? docId.slice(0, 8),
-              status: appStatus,
-              workflow_status: snap?.workflowStatus ?? appStatus,
-              summary: snap?.summary ?? `${docType} (${docId.slice(0, 8)})`,
-              expected_impact: snap?.expectedImpact ?? "Updates domain workflow state upon checker decision.",
-              currency_code: snap?.currencyCode ?? null,
-              amount_minor: snap?.amountMinor ?? null,
-              version: snap?.version ?? null,
+              document_id: String(r["document_id"]),
+              document_number: String(r["document_number"]),
+              status: effStatus,
+              workflow_status: String(r["workflow_status"]),
+              summary: String(r["summary"]),
+              expected_impact: String(r["expected_impact"]),
+              currency_code: r["currency_code"] ? String(r["currency_code"]) : null,
+              amount_minor: r["amount_minor"] ? String(r["amount_minor"]) : null,
+              version: r["version"] !== null && r["version"] !== undefined ? Number(r["version"]) : null,
               maker_user_id: makerId,
               maker_name: String(r["maker_name"]),
               checker_user_id: r["checker_user_id"] ? String(r["checker_user_id"]) : null,
@@ -1800,16 +2344,18 @@ export function createPgV1ClosurePersistencePort(
               decision_note: r["decision_note"] ? String(r["decision_note"]) : null,
               created_at_utc: normalizeIsoTs(r["created_at_utc"]),
               decided_at_utc: r["decided_at_utc"] ? normalizeIsoTs(r["decided_at_utc"]) : null,
-              can_current_actor_decide: appStatus === "pending" && makerId !== ctx.actor.user_id,
-            });
-          }
+              can_current_actor_decide: canDecide,
+              supports_reject: supportsNativeApprovalReject(docType),
+              reject_block_reason: getApprovalRejectBlockReason(docType),
+            };
+          });
 
           return {
             accounting_entity_id: aeId,
-            total_count: items.length,
+            total_count: totalCount,
             limit: safeLimit,
             offset: safeOffset,
-            items: items.slice(safeOffset, safeOffset + safeLimit),
+            items,
           };
         });
       } catch (err) {
@@ -1833,39 +2379,86 @@ export function createPgV1ClosurePersistencePort(
             [aeId, approvalId]
           );
           const r = res.rows[0];
-          if (!r) {
+          if (r) {
+            const docType = mapTableToDocumentType(String(r["entity_table"]));
+            if (!docType) {
+              throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Unsupported approval document type.");
+            }
+            const docId = String(r["entity_id"]);
+            const snap = await loadDocumentSnapshotInTx(tx, aeId, docType, docId);
+            const rawStatus = String(r["status"]) as ApprovalInboxItem["status"];
+            const effStatus = reconcileApprovalStatus(
+              docType,
+              rawStatus,
+              snap?.docStatus ?? null,
+              snap?.workflowStatus ?? null
+            );
+            const makerId = String(r["maker_user_id"]);
+            const docPending = snap ? isDocumentPendingApproval(docType, snap.docStatus, snap.workflowStatus) : false;
+            return {
+              id: String(r["id"]),
+              source: "approval_instance",
+              document_type: docType,
+              entity_table: String(r["entity_table"]),
+              document_id: docId,
+              document_number: snap?.documentNumber ?? docId.slice(0, 8),
+              status: effStatus,
+              workflow_status: snap?.workflowStatus ?? effStatus,
+              summary: snap?.summary ?? `${docType} (${docId.slice(0, 8)})`,
+              expected_impact: snap?.expectedImpact ?? "Updates domain workflow state upon checker decision.",
+              currency_code: snap?.currencyCode ?? null,
+              amount_minor: snap?.amountMinor ?? null,
+              version: snap?.version ?? null,
+              maker_user_id: makerId,
+              maker_name: String(r["maker_name"]),
+              checker_user_id: r["checker_user_id"] ? String(r["checker_user_id"]) : null,
+              checker_name: r["checker_name"] ? String(r["checker_name"]) : null,
+              decision_note: r["decision_note"] ? String(r["decision_note"]) : null,
+              created_at_utc: normalizeIsoTs(r["created_at_utc"]),
+              decided_at_utc: r["decided_at_utc"] ? normalizeIsoTs(r["decided_at_utc"]) : null,
+              can_current_actor_decide:
+                effStatus === "pending" &&
+                docPending &&
+                makerId !== ctx.actor.user_id &&
+                snap?.makerUserId !== ctx.actor.user_id,
+              supports_reject: supportsNativeApprovalReject(docType),
+              reject_block_reason: getApprovalRejectBlockReason(docType),
+            };
+          }
+
+          // Fallback: live domain_document surfaced in unified approvals inbox
+          const found = await findDomainDocumentByIdInTx(tx, aeId, approvalId);
+          if (!found) {
             throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Approval item not found.");
           }
-          const docType = mapTableToDocumentType(String(r["entity_table"]));
-          if (!docType) {
-            throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Unsupported approval document type.");
-          }
-          const docId = String(r["entity_id"]);
-          const snap = await loadDocumentSnapshotInTx(tx, aeId, docType, docId);
-          const appStatus = String(r["status"]) as ApprovalInboxItem["status"];
-          const makerId = String(r["maker_user_id"]);
+          const { docType, entityTable, snap } = found;
+          const docPending = isDocumentPendingApproval(docType, snap.docStatus, snap.workflowStatus);
+          const effStatus = reconcileApprovalStatus(docType, "pending", snap.docStatus, snap.workflowStatus);
           return {
-            id: String(r["id"]),
-            source: "approval_instance",
+            id: approvalId,
+            source: "domain_document",
             document_type: docType,
-            entity_table: String(r["entity_table"]),
-            document_id: docId,
-            document_number: snap?.documentNumber ?? docId.slice(0, 8),
-            status: appStatus,
-            workflow_status: snap?.workflowStatus ?? appStatus,
-            summary: snap?.summary ?? `${docType} (${docId.slice(0, 8)})`,
-            expected_impact: snap?.expectedImpact ?? "Updates domain workflow state upon checker decision.",
-            currency_code: snap?.currencyCode ?? null,
-            amount_minor: snap?.amountMinor ?? null,
-            version: snap?.version ?? null,
-            maker_user_id: makerId,
-            maker_name: String(r["maker_name"]),
-            checker_user_id: r["checker_user_id"] ? String(r["checker_user_id"]) : null,
-            checker_name: r["checker_name"] ? String(r["checker_name"]) : null,
-            decision_note: r["decision_note"] ? String(r["decision_note"]) : null,
-            created_at_utc: normalizeIsoTs(r["created_at_utc"]),
-            decided_at_utc: r["decided_at_utc"] ? normalizeIsoTs(r["decided_at_utc"]) : null,
-            can_current_actor_decide: appStatus === "pending" && makerId !== ctx.actor.user_id,
+            entity_table: entityTable,
+            document_id: approvalId,
+            document_number: snap.documentNumber,
+            status: effStatus,
+            workflow_status: snap.workflowStatus,
+            summary: snap.summary,
+            expected_impact: snap.expectedImpact,
+            currency_code: snap.currencyCode,
+            amount_minor: snap.amountMinor,
+            version: snap.version,
+            maker_user_id: snap.makerUserId,
+            maker_name: snap.makerName,
+            checker_user_id: null,
+            checker_name: null,
+            decision_note: null,
+            created_at_utc: snap.createdAtUtc,
+            decided_at_utc: null,
+            can_current_actor_decide:
+              effStatus === "pending" && docPending && snap.makerUserId !== ctx.actor.user_id,
+            supports_reject: supportsNativeApprovalReject(docType),
+            reject_block_reason: getApprovalRejectBlockReason(docType),
           };
         });
       } catch (err) {
@@ -1881,9 +2474,29 @@ export function createPgV1ClosurePersistencePort(
           const replay = await lookupIdemInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
-          const snap = await loadDocumentSnapshotInTx(tx, aeId, payload.document_type, payload.document_id);
+          // Serialize concurrent submissions for the same (entity, table, document_id)
+          await acquireApprovalLockInTx(tx, aeId, entityTable, payload.document_id);
+
+          const snap = await loadDocumentSnapshotInTx(
+            tx,
+            aeId,
+            payload.document_type,
+            payload.document_id,
+            true
+          );
           if (!snap) {
             throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Target document not found in this entity.");
+          }
+          if (!isDocumentPendingApproval(payload.document_type, snap.docStatus, snap.workflowStatus)) {
+            throw new MizanApiError(
+              "CONFLICT",
+              `Document ${snap.documentNumber} is in status '${snap.workflowStatus}' and is not eligible for approval submission.`,
+              {
+                conflict_reason: "DOCUMENT_NOT_PENDING_APPROVAL",
+                document_status: snap.docStatus,
+                workflow_status: snap.workflowStatus,
+              }
+            );
           }
 
           const dupRes = await tx.query<{ id: string }>(
@@ -1941,6 +2554,8 @@ export function createPgV1ClosurePersistencePort(
             created_at_utc: nowUtcIso,
             decided_at_utc: null,
             can_current_actor_decide: false,
+            supports_reject: supportsNativeApprovalReject(payload.document_type),
+            reject_block_reason: getApprovalRejectBlockReason(payload.document_type),
           };
           const body = {
             ok: true,
@@ -1960,14 +2575,14 @@ export function createPgV1ClosurePersistencePort(
     async decideApproval({ ctx, commandId, idempotencyKey, requestHash, approvalId, payload, nowUtcIso, meta }) {
       const aeId = ctx.entity.accounting_entity_id;
       try {
-        // Step 1: Pre-check idempotency + lock approval instance & verify Maker-Checker invariants
+        // Step 1: Pre-check idempotency + lock approval instance & source document + verify ALL Maker-Checker & eligibility invariants
         const pre = await withTenantAppTransaction(runner, aeId, async (tx) => {
           const replay = await lookupIdemInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return { replay };
 
           const res = await tx.query<Record<string, unknown>>(
             `SELECT ai.id, ai.entity_table, ai.entity_id, ai.maker_user_id,
-                    COALESCE(mp.display_name, 'Maker') AS maker_name, ai.status
+                    COALESCE(mp.display_name, 'Maker') AS maker_name, ai.status, ai.created_at_utc
              FROM public.approval_instances ai
              LEFT JOIN public.principals mp ON mp.id = ai.maker_user_id
              WHERE ai.accounting_entity_id = $1 AND ai.id = $2
@@ -1975,37 +2590,150 @@ export function createPgV1ClosurePersistencePort(
             [aeId, approvalId]
           );
           const row = res.rows[0];
-          if (!row) {
+
+          if (row) {
+            if (String(row["status"]) !== "pending") {
+              throw new MizanApiError("CONFLICT", "Approval has already been decided.", {
+                conflict_reason: "APPROVAL_ALREADY_DECIDED",
+              });
+            }
+            const docType = mapTableToDocumentType(String(row["entity_table"]));
+            if (!docType) {
+              throw new MizanApiError("VALIDATION_FAILED", "Unsupported approval document type.");
+            }
+            const entityTable = String(row["entity_table"]);
+            const docId = String(row["entity_id"]);
+            await acquireApprovalLockInTx(tx, aeId, entityTable, docId);
+            const snap = await loadDocumentSnapshotInTx(tx, aeId, docType, docId, true);
+            if (!snap) {
+              throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Underlying domain document not found.");
+            }
+            if (!isDocumentPendingApproval(docType, snap.docStatus, snap.workflowStatus)) {
+              const reconciled = reconcileApprovalStatus(docType, "pending", snap.docStatus, snap.workflowStatus);
+              throw new MizanApiError(
+                "CONFLICT",
+                `Underlying document ${snap.documentNumber} is no longer pending approval (current state: ${snap.workflowStatus}).`,
+                {
+                  conflict_reason:
+                    reconciled === "approved" || reconciled === "rejected"
+                      ? "APPROVAL_ALREADY_DECIDED"
+                      : "DOCUMENT_NOT_PENDING_APPROVAL",
+                  workflow_status: snap.workflowStatus,
+                }
+              );
+            }
+            if (
+              payload.expected_version !== undefined &&
+              snap.version !== null &&
+              snap.version !== payload.expected_version
+            ) {
+              throw new MizanApiError("STALE_VERSION", "Underlying document version conflict.", {}, snap.version);
+            }
+            const makerUserId = String(row["maker_user_id"]);
+            if (makerUserId === ctx.actor.user_id || snap.makerUserId === ctx.actor.user_id) {
+              throw new MizanApiError("CONFLICT", "Maker-Checker policy forbids approving or rejecting your own submission.", {
+                conflict_reason: "SELF_APPROVAL_FORBIDDEN",
+              });
+            }
+            if (payload.decision === "reject" && !supportsNativeApprovalReject(docType)) {
+              throw new MizanApiError(
+                "CONFLICT",
+                getApprovalRejectBlockReason(docType) ?? "Rejection is not supported for this document type.",
+                {
+                  conflict_reason: "REJECTION_NOT_SUPPORTED",
+                  document_type: docType,
+                }
+              );
+            }
+            return {
+              replay: null,
+              approvalInstanceId: approvalId,
+              createdAtUtc: normalizeIsoTs(row["created_at_utc"]),
+              docType,
+              docId,
+              entityTable,
+              makerUserId,
+              makerName: String(row["maker_name"]),
+              snap,
+            };
+          }
+
+          // Fallback: direct decision against a live domain_document surfaced in unified approvals inbox
+          const located = await findDomainDocumentByIdInTx(tx, aeId, approvalId);
+          if (!located) {
             throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Approval item not found.");
           }
-          if (String(row["status"]) !== "pending") {
-            throw new MizanApiError("CONFLICT", "Approval has already been decided.", {
-              conflict_reason: "APPROVAL_ALREADY_DECIDED",
-            });
+          await acquireApprovalLockInTx(tx, aeId, located.entityTable, approvalId);
+          const lockedSnap = await loadDocumentSnapshotInTx(tx, aeId, located.docType, approvalId, true);
+          if (!lockedSnap) {
+            throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Underlying domain document not found.");
           }
-          const makerUserId = String(row["maker_user_id"]);
-          if (makerUserId === ctx.actor.user_id) {
+          if (!isDocumentPendingApproval(located.docType, lockedSnap.docStatus, lockedSnap.workflowStatus)) {
+            const reconciled = reconcileApprovalStatus(
+              located.docType,
+              "pending",
+              lockedSnap.docStatus,
+              lockedSnap.workflowStatus
+            );
+            throw new MizanApiError(
+              "CONFLICT",
+              `Underlying document ${lockedSnap.documentNumber} is no longer pending approval (current state: ${lockedSnap.workflowStatus}).`,
+              {
+                conflict_reason:
+                  reconciled === "approved" || reconciled === "rejected"
+                    ? "APPROVAL_ALREADY_DECIDED"
+                    : "DOCUMENT_NOT_PENDING_APPROVAL",
+                workflow_status: lockedSnap.workflowStatus,
+              }
+            );
+          }
+          if (
+            payload.expected_version !== undefined &&
+            lockedSnap.version !== null &&
+            lockedSnap.version !== payload.expected_version
+          ) {
+            throw new MizanApiError("STALE_VERSION", "Underlying document version conflict.", {}, lockedSnap.version);
+          }
+          if (lockedSnap.makerUserId === ctx.actor.user_id) {
             throw new MizanApiError("CONFLICT", "Maker-Checker policy forbids approving or rejecting your own submission.", {
               conflict_reason: "SELF_APPROVAL_FORBIDDEN",
             });
           }
-          const docType = mapTableToDocumentType(String(row["entity_table"]));
-          if (!docType) {
-            throw new MizanApiError("VALIDATION_FAILED", "Unsupported approval document type.");
+          if (payload.decision === "reject" && !supportsNativeApprovalReject(located.docType)) {
+            throw new MizanApiError(
+              "CONFLICT",
+              getApprovalRejectBlockReason(located.docType) ?? "Rejection is not supported for this document type.",
+              {
+                conflict_reason: "REJECTION_NOT_SUPPORTED",
+                document_type: located.docType,
+              }
+            );
           }
-          const docId = String(row["entity_id"]);
-          const snap = await loadDocumentSnapshotInTx(tx, aeId, docType, docId);
-          if (!snap) {
-            throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Underlying domain document not found.");
+          const existingInst = await tx.query<{ id: string; maker_user_id: string; created_at_utc: unknown }>(
+            `SELECT id, maker_user_id, created_at_utc
+             FROM public.approval_instances
+             WHERE accounting_entity_id = $1 AND entity_table = $2 AND entity_id = $3::uuid AND status = 'pending'
+             LIMIT 1
+             FOR UPDATE`,
+            [aeId, located.entityTable, approvalId]
+          );
+          if (existingInst.rows[0] && String(existingInst.rows[0].maker_user_id) === ctx.actor.user_id) {
+            throw new MizanApiError("CONFLICT", "Maker-Checker policy forbids approving or rejecting your own submission.", {
+              conflict_reason: "SELF_APPROVAL_FORBIDDEN",
+            });
           }
           return {
             replay: null,
-            docType,
-            docId,
-            entityTable: String(row["entity_table"]),
-            makerUserId,
-            makerName: String(row["maker_name"]),
-            snap,
+            approvalInstanceId: existingInst.rows[0] ? String(existingInst.rows[0].id) : null,
+            createdAtUtc: existingInst.rows[0]
+              ? normalizeIsoTs(existingInst.rows[0].created_at_utc)
+              : lockedSnap.createdAtUtc,
+            docType: located.docType,
+            docId: approvalId,
+            entityTable: located.entityTable,
+            makerUserId: lockedSnap.makerUserId,
+            makerName: lockedSnap.makerName,
+            snap: lockedSnap,
           };
         });
 
@@ -2122,7 +2850,7 @@ export function createPgV1ClosurePersistencePort(
               break;
           }
         } else {
-          // Rejections delegated to native domain services where available
+          // Rejections delegated strictly to native domain services (pre-check already blocked unsupported types with 409)
           if (pre.docType === "expense_claim") {
             await deps.batch3.transitionExpenseClaim({
               ctx,
@@ -2157,47 +2885,83 @@ export function createPgV1ClosurePersistencePort(
               nowUtcIso,
               meta,
             });
+          } else {
+            throw new MizanApiError(
+              "CONFLICT",
+              getApprovalRejectBlockReason(pre.docType) ?? "Rejection is not supported for this document type.",
+              { conflict_reason: "REJECTION_NOT_SUPPORTED", document_type: pre.docType }
+            );
           }
         }
 
-        // Step 3: Atomically finalize approval_instances + idempotency + audit
-        const nextStatus: "approved" | "rejected" = payload.decision === "approve" ? "approved" : "rejected";
+        // Step 3: Atomically finalize approval_instances + idempotency + audit reconciled against source document
+        const intendedStatus: "approved" | "rejected" = payload.decision === "approve" ? "approved" : "rejected";
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const upd = await tx.query<Record<string, unknown>>(
-            `UPDATE public.approval_instances
-             SET status = $3, checker_user_id = $4::uuid, decision_note = $5, decided_at_utc = $6::timestamptz
-             WHERE accounting_entity_id = $1 AND id = $2 AND status = 'pending'
-             RETURNING id`,
-            [aeId, approvalId, nextStatus, ctx.actor.user_id, payload.note ?? null, nowUtcIso]
+          const updatedSnap = await loadDocumentSnapshotInTx(tx, aeId, pre.docType, pre.docId, false);
+          const finalStatus = reconcileApprovalStatus(
+            pre.docType,
+            intendedStatus,
+            updatedSnap?.docStatus ?? null,
+            updatedSnap?.workflowStatus ?? null
           );
-          if (upd.rows.length === 0) {
-            throw new MizanApiError("CONFLICT", "Approval has already been decided concurrently.", {
-              conflict_reason: "APPROVAL_ALREADY_DECIDED",
-            });
+          let resolvedInstanceId = pre.approvalInstanceId;
+          if (resolvedInstanceId) {
+            const upd = await tx.query<Record<string, unknown>>(
+              `UPDATE public.approval_instances
+               SET status = $3, checker_user_id = $4::uuid, decision_note = $5, decided_at_utc = $6::timestamptz
+               WHERE accounting_entity_id = $1 AND id = $2 AND status = 'pending'
+               RETURNING id`,
+              [aeId, resolvedInstanceId, finalStatus, ctx.actor.user_id, payload.note ?? null, nowUtcIso]
+            );
+            if (upd.rows.length === 0) {
+              throw new MizanApiError("CONFLICT", "Approval has already been decided concurrently.", {
+                conflict_reason: "APPROVAL_ALREADY_DECIDED",
+              });
+            }
+          } else {
+            const ins = await tx.query<{ id: string }>(
+              `INSERT INTO public.approval_instances (
+                 accounting_entity_id, entity_table, entity_id, maker_user_id,
+                 checker_user_id, status, decision_note, created_at_utc, decided_at_utc
+               ) VALUES ($1,$2,$3::uuid,$4::uuid,$5::uuid,$6,$7,$8::timestamptz,$9::timestamptz)
+               RETURNING id`,
+              [
+                aeId,
+                pre.entityTable,
+                pre.docId,
+                pre.makerUserId,
+                ctx.actor.user_id,
+                finalStatus,
+                payload.note ?? null,
+                pre.createdAtUtc,
+                nowUtcIso,
+              ]
+            );
+            resolvedInstanceId = String(ins.rows[0]!.id);
           }
-          const updatedSnap = await loadDocumentSnapshotInTx(tx, aeId, pre.docType, pre.docId);
+
           await appendAuditInTx(tx, {
             aeId,
             siteId: ctx.entity.site_id,
             actorUserId: ctx.actor.user_id,
             actorName: ctx.actor.display_name,
             actorRole: ctx.actor.role_code,
-            action: `approval.${nextStatus}`,
+            action: `approval.${finalStatus}`,
             entityTable: "approval_instances",
-            entityId: approvalId,
-            documentNumber: pre.snap.documentNumber,
-            summary: `Approval ${nextStatus} for ${pre.docType} ${pre.snap.documentNumber}${payload.note ? `: ${payload.note}` : ""}`,
+            entityId: resolvedInstanceId,
+            documentNumber: updatedSnap?.documentNumber ?? pre.snap.documentNumber,
+            summary: `Approval ${finalStatus} for ${pre.docType} ${pre.snap.documentNumber}${payload.note ? `: ${payload.note}` : ""}`,
             requestId: meta.request_id,
           });
           const item: ApprovalInboxItem = {
-            id: approvalId,
+            id: resolvedInstanceId,
             source: "approval_instance",
             document_type: pre.docType,
             entity_table: pre.entityTable,
             document_id: pre.docId,
             document_number: updatedSnap?.documentNumber ?? pre.snap.documentNumber,
-            status: nextStatus,
-            workflow_status: updatedSnap?.workflowStatus ?? nextStatus,
+            status: finalStatus,
+            workflow_status: updatedSnap?.workflowStatus ?? finalStatus,
             summary: updatedSnap?.summary ?? pre.snap.summary,
             expected_impact: updatedSnap?.expectedImpact ?? pre.snap.expectedImpact,
             currency_code: updatedSnap?.currencyCode ?? pre.snap.currencyCode,
@@ -2208,9 +2972,11 @@ export function createPgV1ClosurePersistencePort(
             checker_user_id: ctx.actor.user_id,
             checker_name: ctx.actor.display_name,
             decision_note: payload.note ?? null,
-            created_at_utc: nowUtcIso,
+            created_at_utc: pre.createdAtUtc,
             decided_at_utc: nowUtcIso,
             can_current_actor_decide: false,
+            supports_reject: supportsNativeApprovalReject(pre.docType),
+            reject_block_reason: getApprovalRejectBlockReason(pre.docType),
           };
           const body = {
             ok: true,
@@ -2219,7 +2985,7 @@ export function createPgV1ClosurePersistencePort(
             data: item,
             meta,
           };
-          await saveIdemInTx(tx, aeId, idempotencyKey, requestHash, approvalId, body, ctx.actor.user_id);
+          await saveIdemInTx(tx, aeId, idempotencyKey, requestHash, resolvedInstanceId, body, ctx.actor.user_id);
           return { statusCode: 200, body };
         });
       } catch (err) {
