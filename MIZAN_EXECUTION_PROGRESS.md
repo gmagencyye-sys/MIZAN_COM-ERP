@@ -1202,3 +1202,14 @@
 - `backend-core/src/db/wave2b-port.ts`: `66cdc7f0be14d58ccf81c94969a1b83a04d34014a0ca691765943412f75ac738`
 - `backend-core/test/wave2b-http-contracts.test.ts`: `3741f62728b226c9cfb73673b77fd2bb4675d78e3c0e1f462465500cb37798cd`
 - `backend-core/test-pg/wave2b-barcodes-batches-notifications.test.ts`: `b67a47258966e14b724f8d14ab0ac90292fe3262fbcbc17fb30c20b73c8ccbca`
+
+
+---
+
+### **Final Closure Milestone — Wave 2B-1 & Wave 2B-2 (Run 54 Verified)**
+- **Baseline CI Execution:** GitHub Actions **Run 54 (`8/8 PASS`)** on `gmagencyye-sys/MIZAN_COM-ERP` (`main`).
+- **Verified Closure Points:**
+  1. **Production Security Event Emission:** `emitSecurityAlert` wired to `PATCH /api/v1/entities/:aeId/members/:membershipId` on membership update (`200 OK`). Delivers mandatory `SECURITY_ALERT` (`CRITICAL`) on `in_app` channel even when `global_enabled = false`, with strict RLS isolation, deterministic deduplication (`member_sec_*`), and zero financial impact (`journal_entries` / `postings` = 0).
+  2. **Honest Alert Evaluation:** `evaluateAlerts` accurately returns `channel_results.in_app: { attempted: false, status: "DISABLED" }` when operational alerts are suppressed by `global_enabled = false`.
+  3. **Multi-Database CI Proof:** Verified pass on real TCP PostgreSQL 16 & 17 suites, full unit tests, Android suites, Web suites, and Browser E2E.
+- **Wave Status:** **`Wave 2B-1` & `Wave 2B-2` FULLY CLOSED.** Room v8 schema frozen at `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`. Zero migrations added beyond `0020`.
