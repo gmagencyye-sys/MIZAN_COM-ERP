@@ -1300,3 +1300,25 @@
   - **Pending Real TCP PostgreSQL 16/17 (`Run 58` — NOT YET RUN):** True 2-connection parallel `Promise.all` (`approve` vs `reject` + same-key parallel replay) in test 4 of `m45-final-acceptance-and-recovery.test.ts` and the 1 skipped TCP-only `FOR UPDATE` period-close test.
   - **Not Verified:** GitHub Actions **Run 58**, physical Android device, production Firebase/Cloud SQL/external delivery providers.
 - **Frozen Room v8 Schema Checksum:** `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**EXACT MATCH**).
+
+
+### **MIZAN ERP V1.0 — Run 58 Final Acceptance and M45 Closure**
+- **Commit:** `c8e01a9a43bccecca8328eac97c620d6f1411205`
+- **Run 58:** `50373993875` — `SUCCESS 8/8`
+- **Verified CI Evidence (as recorded from Run 58):**
+  - **PostgreSQL 16.16 TCP:** `45/45`
+  - **PostgreSQL 17.12 TCP:** `45/45`
+  - **Backend Unit/HTTP:** `95/95`
+  - **Web:** `31/31`
+  - **M45:** `4/4` اختبارات قبول ناجحة، تشمل الأنواع الثمانية، الاسترداد بعد الفشل الجزئي، والتزامن الحقيقي باتصالين على PostgreSQL TCP.
+  - **npm audit:** `0` ثغرات.
+  - **Android Build / Robolectric / Room v8:** نجاح.
+  - **Room v8 SHA-256:** `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`
+- **Verdict / Closure Status:**
+  - **M02:** مغلق.
+  - **M45:** مغلق.
+  - **العيوب المثبتة في نطاق القبول المعتمد:** لا `P0` أو `P1` مثبت.
+  - **V1.0 Code Closure:** `ACCEPTED`.
+  - **Cloud Deployment:** `NOT VERIFIED`.
+  - **Physical Device Testing:** `NOT VERIFIED`.
+- **Governance Note:** تحديث توثيقي نهائي (`Append-Only` فقط) دون أي تعديل على أي ملف آخر ودون أي عمليات Git أو نشر سحابي.
