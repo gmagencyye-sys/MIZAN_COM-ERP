@@ -31,7 +31,12 @@ ENV NODE_ENV=production \
     PRIVATE_MEDIA_STORAGE_DIR=/var/lib/mizan/media
 
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+# NOTE: Do NOT pass --omit=optional (74 optional packages belong to firebase-admin/@google-cloud/* runtime).
+# Remove ONLY the 2 devOptional peer packages retained by drizzle-orm's optional peerDependenciesMeta.
+RUN npm ci --omit=dev \
+    && rm -rf node_modules/@electric-sql/pglite node_modules/@types/pg \
+    && (rmdir node_modules/@electric-sql 2>/dev/null || true) \
+    && npm cache clean --force
 
 COPY --from=builder /app/dist ./dist
 

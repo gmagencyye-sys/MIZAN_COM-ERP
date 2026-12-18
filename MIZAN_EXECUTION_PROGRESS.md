@@ -1418,3 +1418,42 @@
 - **Local Verification vs Pending Independent CI:**
   - **Local Docker Binary:** `DOCKER_MISSING` — **`DOCKER BUILD: NOT VERIFIED LOCALLY`**.
   - **Pending GitHub Actions CI:** Execution of `backend-docker-verify` on GitHub Actions is **`NOT VERIFIED`** until manual sync and CI run completes; once Docker CI finishes, its independent result will be appended in a new `Append-Only` entry without editing this entry.
+
+
+### **Run 62 Outcome Record — Docker & PostgreSQL 17 Failures**
+- **Commit:** `f42051647fa41595568b5daf8e105299760d2ad1`
+- **Run 62:** `50400227861` (GitHub Actions on `gmagencyye-sys/MIZAN_COM-ERP` `main`)
+- **Observed Docker Verification (`backend-docker-verify`) Evidence:**
+  - `docker build` succeeded.
+  - `Image Config.User=node`, `UID=1000`, `/var/lib/mizan/media` mode `700`.
+  - `/app/dist/server.js` and `/app/dist/migrate.js` present; all `20` SQL migrations present in `/app/dist/db/migrations`.
+  - **FAIL:** `/app/node_modules/@electric-sql/pglite` existed inside the final runtime image (retained by `npm ci --omit=dev` because `package-lock.json` marks `@electric-sql/pglite` and `@types/pg` as `devOptional: true` due to `drizzle-orm` `peerDependenciesMeta` `optional: true`).
+- **Observed PostgreSQL 17 (`Backend Core + Live PostgreSQL 17 RLS & Concurrency`) Evidence:**
+  - Backend Unit/HTTP: `102/102` pass.
+  - PG Integration: `44/45` pass (**1 failure**).
+  - **FAIL:** `backend-core/test-pg/p2p-client-wire-parity.test.ts` — `terminating connection due to administrator command` (`SQLSTATE 57P01`) during teardown where `DROP DATABASE IF EXISTS ... WITH (FORCE)` executed immediately after `await pool.end()` with no `error` listener and no `pg_stat_activity` drain wait.
+
+
+### **Run 62 Local Correction — Docker `devOptional` Removal & Wire-Parity Teardown Hardening (Preparing Run 63)**
+- **Date:** 2026-12-18 (local `/app/applet`, repository `gmagencyye-sys/MIZAN_COM-ERP` `main`)
+- **Root-Cause Verification (Live Workspace Evidence):**
+  1. **Docker (`backend-core/package-lock.json`):** Exactly `2` packages are marked `devOptional: true` (`node_modules/@electric-sql/pglite` and `node_modules/@types/pg`, both `optional: true` in `drizzle-orm` `peerDependenciesMeta`), whereas **`74`** packages are genuine production `optional` dependencies (`firebase-admin` / `@google-cloud/*`). Therefore `--omit=optional` MUST NOT be used.
+  2. **PG17 Teardown (`backend-core/test-pg/p2p-client-wire-parity.test.ts`):** Unlike `p0-final-accounting-lockdown-0012.test.ts`, `p0-child-line-integrity-0011.test.ts`, `p0-accounting-integrity-0010.test.ts`, `p1-o2c-e2e-acceptance.test.ts`, `p1-o2c-gap-closure.test.ts`, and `p2p-and-inventory.test.ts`, `p2p-client-wire-parity.test.ts` called `DROP DATABASE IF EXISTS ... WITH (FORCE)` immediately after `pool.end()` without an `isClosing`-guarded `error` listener or `pg_stat_activity` drain loop.
+- **Changes Delivered (Local Only — Zero Accounting/Migration/UI Edits):**
+  - **`backend-core/Dockerfile`:** Kept `npm ci --omit=dev` (without `--omit=optional` so all 74 optional production packages stay intact); added targeted removal of `node_modules/@electric-sql/pglite` and `node_modules/@types/pg` (plus empty `node_modules/@electric-sql`) inside the same `RUN` layer before `npm cache clean --force`. Kept `USER node` and `/var/lib/mizan/media` (`0700`).
+  - **`.github/workflows/mizan-ci-postgres-and-android.yml`:** Added isolated `--network none` ESM import verification step inside `backend-docker-verify` loading `['pg','drizzle-orm','firebase-admin/app','firebase-admin/auth','hono','zod']` inside the final image. All existing checks preserved (no whitelist, no skipped check, no registry push/deploy).
+  - **`backend-core/test-pg/p2p-client-wire-parity.test.ts`:** Ported the exact hardened teardown pattern from `p0-final-accounting-lockdown-0012.test.ts`: `drainPoolAndWaitSockets`, `isClosing` flag, `error` listeners on `maintPool` and `pool` tolerating ONLY `57P01` while `isClosing === true` (recording/throwing all other errors), `pg_stat_activity` drain poll (4000ms), clean `DROP DATABASE IF EXISTS` when `remaining === 0`, `WITH (FORCE)` fallback only after timeout, and explicit failure on connection leak or unexpected pool error. Zero test assertions or accounting logic altered.
+- **Local Verification Results (Exact Exit Codes & Counts):**
+  - Workflow `bash -n` (all 6 `run: |` blocks) + inner `sh -n` + zero tabs: **EXIT 0**.
+  - Local ESM prod dependency import check (`pg`, `drizzle-orm`, `firebase-admin/app`, `firebase-admin/auth`, `hono`, `zod`): **EXIT 0** (`LOCAL_PROD_IMPORTS=OK`).
+  - `npm --prefix backend-core run typecheck`: **EXIT 0**.
+  - `npm --prefix backend-core run sql:audit`: **EXIT 0** (`20` migrations verified, `0` float types).
+  - `npm --prefix backend-core run build`: **EXIT 0**.
+  - `env -C backend-core node --import tsx --test test-pg/p2p-client-wire-parity.test.ts`: **EXIT 0 (embedded `PGlite`)** — `1/1` pass.
+  - `npm --prefix backend-core test`: **EXIT 0** — `21` suites, `102/102` pass, `0` fail, `0` skipped.
+  - `npm --prefix backend-core run test:pg -- --test-concurrency=1`: **EXIT 0 (embedded `PGlite`; `DATABASE_URL` unset)** — `13` suites, `45` tests (`44` pass, `0` fail, `1` TCP-only skipped).
+- **Red Lines Preserved:** Zero edits to migrations `0001..0020`, zero `0021`, zero edits to `Room v8` / `8.json`, `187` permissions, `33` Web modules, `posting-map-policy.ts`, accounting logic, UI, Firebase/Neon/Railway configs. Zero cloud provisioning, zero billing, zero Docker registry push, zero `git` actions, zero `AGENTS.md`/`GEMINI.md`.
+- **Not Verified Locally / Pending Independent CI (`Run 63`):**
+  - **Docker build + runtime image removal/import/migrator verification:** **`NOT VERIFIED LOCALLY`** (`docker` binary unavailable locally; pending **Run 63** `backend-docker-verify`).
+  - **TCP PostgreSQL 16 & 17 (`p2p-client-wire-parity.test.ts` standalone & full `45/45` `test:pg`):** **`NOT VERIFIED LOCALLY`** (no local TCP PG16/17 server; pending **Run 63**).
+  - **Cloud Deployment & Physical Device:** **`NOT VERIFIED`**.

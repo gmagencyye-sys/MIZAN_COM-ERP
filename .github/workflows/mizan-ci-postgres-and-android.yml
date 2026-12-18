@@ -458,6 +458,13 @@ jobs:
               echo "RUNTIME_FILE_AND_OMIT_DEV_CHECKS=OK"
             '
 
+      - name: Verify core production dependencies load cleanly inside final image (network=none)
+        run: |
+          docker run --rm --network none --entrypoint node \
+            mizan-backend-core:ci-verify \
+            --input-type=module \
+            -e "await Promise.all(['pg','drizzle-orm','firebase-admin/app','firebase-admin/auth','hono','zod'].map((m) => import(m))); console.log('RUNTIME_PROD_IMPORTS=OK');"
+
       - name: Verify compiled dist/migrate.js fails closed without DATABASE_MIGRATOR_URL (network=none, no secret leak)
         shell: bash
         run: |
