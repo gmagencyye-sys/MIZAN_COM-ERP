@@ -1086,3 +1086,66 @@
 - `web-app/src/components/inventory/BarcodeBatchesView.tsx`: `a28fdc6800e7a00dae07a646d6bdae5ae161987271264da5ba60aecb46aa3c4e`
 - `web-app/src/components/notifications/NotificationsCenterView.tsx`: `c999f3281c81ea066cf62906035828cc2da4f59ff3fd13f7eaa32643b98f86d8`
 - `web-app/test/wave2b-public-ux-batches-notifications.test.ts`: `7cc9ad0e0b630f5701e0186524eb468b94595d1a8f28d7d6d516f504f5c7f0cd`
+
+---
+
+### **Wave 2B-2 (Full Android Public UX, Barcodes/Batches FEFO & Notifications) + P1-A Security Alert Fix — Baseline Run 52 (`502832a22fa2c3f0b83114d3a8220712ff13bcb9`)**
+
+- **GitHub Actions Baseline:** Commit `502832a22fa2c3f0b83114d3a8220712ff13bcb9` — **Run 52 (`50335973487`) = `8/8 PASS`** (independent prior CI evidence; not a physical device or production Firebase/Cloud SQL test).
+- **Date:** 2026-12-18 (Local `/app/applet` execution; no git/cloud actions performed).
+
+#### **1. P1-A Closure (Backend Only — Zero New SQL Migration) & P1-B Owner Decision**
+- **`P1-A` Fixed (`backend-core/src/db/wave2b-port.ts`, `backend-core/src/db/pg-wave2b-repository.ts`):**
+  - Added `emitSecurityAlert(...)` to `MizanWave2bPersistencePort` (both in-memory & PostgreSQL under strict `mizan_app` RLS via `withTenantAppTransaction` / `withPrincipalAppTransaction`). Always emits `category = 'SECURITY_ALERT'`, `severity = 'CRITICAL'`, `status = 'unread'` with `ON CONFLICT (principal_id, dedupe_key) DO NOTHING` **even when `global_enabled = false`** (never gated by user toggles).
+  - Updated `evaluateAlerts` so `global_enabled = false` suppresses only optional operational alerts (`BATCH_EXPIRING`, `BATCH_EXPIRED`, `STOCK_LOW`), while `channel_results.in_app` remains `{ attempted: true, status: "DELIVERED", reason: "Operational alerts disabled; mandatory SECURITY_ALERT remains active on in_app" }` (matching `EvaluateAlertsOutputSchema`).
+  - Added explicit P1-A tests in `backend-core/test/wave2b-http-contracts.test.ts` (Test 7) and `backend-core/test-pg/wave2b-barcodes-batches-notifications.test.ts` (Section 5b: `global_enabled=false`, dedupe isolation, cross-principal RLS isolation, zero GL side effects).
+- **`P1-B` Owner Decision (`RECONCILIATION_ALERT`):**
+  - Documented as-is: no production database or historical rows are affected; the 12 canonical notification categories in migration `0020` remain authoritative with **NO migration `0021`** created in this wave.
+- **Unchanged Frozen Boundaries:** Migrations `0001..0020`, `CANONICAL_PERMISSIONS_187` (187), `web-app/*`, `e2e/*.mjs`, `firestore.rules`, `.github/workflows/*`, and Room v8 (`8.json`, 63 entities, 15 triggers).
+
+#### **2. Wave 2B-2 Android Implementation (`app/` — Kotlin + Jetpack Compose + Material 3, Zero New Gradle Deps)**
+- **REST Layer (`MizanBackendRestClient.kt` + `MizanWave2CloudApi.kt`):**
+  - Added optional `detailCode` on `MizanBackendClientException` (extracts `conflict_reason` / `required_action` such as `LAST_ACTIVE_OWNER_PROTECTED`, `EMAIL_NOT_VERIFIED`, `DUPLICATE_PENDING_INVITATION`, `INVITATION_EXPIRED`).
+  - Added minimal `internal` helpers `executeRawJson` and `executeSignedRawJson` (computes `X-Request-Hash` v1 over exact raw JSON body without `RestCommandEnvelope` wrapper).
+  - Implemented `MizanIsoCurrencies.SUPPORTED` mirroring `backend-core/src/accounting/iso-currencies.ts` (0/2/3 minor-unit scale, **zero default currency**), all **9 Wave 2A routes**, and all **13 Wave 2B (`0019/0020`) routes** using `String`/`Int`/`Long` only (zero `Float`/`Double`).
+- **ViewModels & Wiring (`CloudOnboardingTeamViewModel.kt`, `CloudBatchesNotificationsViewModel.kt`, `MizanAppContainer.kt`, `MizanAppRoot.kt`):**
+  - Strict Wave 1A-2 guards: mandatory non-blank `uid` (`UNAUTHENTICATED_UID`, 0 network calls), `inFlightJob?.cancel()` only at launch/clear sites, `(generation, uid, accountingEntityId)` checks on all success/error writes, always rethrows `CancellationException`, and wipes all cloud state (including ephemeral one-time `createdInviteToken`) on entity switch/sign-out without touching Room `LOCAL_COMMITTED` data.
+  - Added 4 `@Serializable` routes (`CloudOnboardingRoute`, `CloudTeamRoute`, `CloudBatchesRoute`, `CloudNotificationsRoute`), TopAppBar notification bell with `unreadCount` badge in cloud signed-in mode, and `More` sheet shortcuts.
+- **Compose Screens (Arabic RTL & English LTR):**
+  - `CloudOnboardingScreen.kt`: workspace/entity switcher, 3-mode wizard (`PERSONAL`/`SMALL_BUSINESS`/`ENTERPRISE`), searchable ISO-4217 picker (NO preselected currency; button disabled until picked), invite acceptance (`email_verified` notice), collapsed-by-default Advanced Connection Settings.
+  - `CloudTeamScreen.kt`: profile mode switcher, member role/status editor (`409 LAST_ACTIVE_OWNER_PROTECTED`), invite creation + one-time `invite_token` modal with `LocalClipboardManager` copy & memory wipe on dismiss, revoke pending invitations.
+  - `CloudBatchesExpiryScreen.kt`: reuses offline ML Kit `BarcodeScannerDialog` + manual/HID Enter search, lookup card (`numerator/denominator`), attach barcode/package dialog, batch create/edit (`production_date <= expiry_date` validation), and `FEFO` allocation preview.
+  - `CloudNotificationsScreen.kt`: Inbox tab (`evaluate-alerts`, read/dismiss/read-all, Fail-Closed channel summary) & Preferences tab (`global_enabled` notice for mandatory `SECURITY_ALERT` on `in_app`, 12 categories with `SECURITY_ALERT` locked `true`, 4 channels with `in_app` locked `true`, `expiry_lead_days`, `reminder_time_local`, `timezone`, quiet hours).
+- **Android Unit Test (`Wave2b2AndroidCloudUxTest.kt`):** Real `RestHttpTransport` anonymous objects, `StandardTestDispatcher`, `CompletableDeferred`, covering Wave 2A/2B contracts, one-time token wipe, P1-A locks, `UID-A -> UID-B` cancellation & delayed-response rejection, blank UID fail-closed, and Room `8.json` checksum freeze.
+
+#### **3. Verification Matrix (Honest Separation)**
+- **LOCAL VERIFIED (Exit Code 0):**
+  - `npm --prefix backend-core run sql:audit`: **PASS (Exit 0 — 20 migrations, 0 float types)**
+  - `npm --prefix backend-core run typecheck && npm --prefix backend-core run build`: **PASS (Exit 0)**
+  - `npm --prefix backend-core test`: **PASS (Exit 0 — `91/91` PASS, `19` suites, `0` fail)**
+  - `./backend-core/node_modules/.bin/tsx --test backend-core/test-pg/wave2b-barcodes-batches-notifications.test.ts` (embedded PGlite): **PASS (Exit 0 — `2/2` PASS incl. P1-A Section 5b, `121` FORCE RLS, `0` floats, zero GL side effects)**
+  - Kotlin static audit (all 11 created/modified `.kt` files): delimiter balance `brace=0 paren=0 bracket=0` on all 11 files, single `MizanViewModels(` call site, zero `Float`/`Double` types in new cloud code, fixed Kotlin raw-string quote ambiguity in `Wave2b2AndroidCloudUxTest.kt` (lines 141-142, 353-354) and outer-dialog `activeAeId` smart-cast safety in `CloudTeamScreen.kt` & `CloudBatchesExpiryScreen.kt`.
+- **BLOCKED LOCALLY — PENDING GITHUB CI RUN 53:**
+  - Android Gradle (`compileDebugKotlin`, `compileDebugUnitTestKotlin`, `testDebugUnitTest`, `assembleDebug`): **No `java`/`javac`/`ANDROID_HOME`/`ANDROID_SDK_ROOT` installed in container.**
+  - External TCP PostgreSQL 16 & 17 (`DATABASE_URL`) and Playwright Browser E2E.
+- **NOT VERIFIED:** Physical Android device camera/HID barcode scan, production Firebase Auth / Cloud SQL / external email/SMS/push providers.
+- **Room v8 Schema Checksum:**
+  - `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**FROZEN / UNCHANGED**)
+
+#### **4. Wave 2B-2 + P1-A Created & Modified File SHA-256 Manifest**
+- `backend-core/src/db/wave2b-port.ts`: `04ca74cdb06d0f0ddfd83d1a35716212b978b96883c56dd6f7c64e94d2feef5e`
+- `backend-core/src/db/pg-wave2b-repository.ts`: `7a667e283bad1f1011d1fba50e51db8968bca5bdcea588e7af1d8aa08c35cdc5`
+- `backend-core/test/wave2b-http-contracts.test.ts`: `a58c34decf0d69145e284d62c8a3600024356b0c0948649a473b1e5731998153`
+- `backend-core/test-pg/wave2b-barcodes-batches-notifications.test.ts`: `c2045126ebdee69d448d680315329b3d7c638417f0610d20a065b174e30dce35`
+- `app/src/main/java/com/example/data/cloud/MizanBackendRestClient.kt`: `266565fa9b37e8b4be258884408f70e50f27c6f60fc35525699b023ce18c7658`
+- `app/src/main/java/com/example/data/cloud/MizanWave2CloudApi.kt`: `953bd27f7f4071bd97b8eae76183dc0d9575c69966f0c4b854395a609019daec`
+- `app/src/main/java/com/example/ui/viewmodel/CloudOnboardingTeamViewModel.kt`: `986901497a34685c05af0549bf23245454258be81470227f44c7a696f8999a88`
+- `app/src/main/java/com/example/ui/viewmodel/CloudBatchesNotificationsViewModel.kt`: `395342d93461f447d8fd2ba1952d481b6ce7b447b4fe2c8677a7ce18a23e32cf`
+- `app/src/main/java/com/example/ui/screens/CloudOnboardingScreen.kt`: `472574102721c2ab4ba153176a51a45c08cc6aacc3f4030e490310e38a79b5be`
+- `app/src/main/java/com/example/ui/screens/CloudTeamScreen.kt`: `7c8e9f04dfc27e568b1913793d38c75fe57732fcaafddce23a6bf0d54c23a46c`
+- `app/src/main/java/com/example/ui/screens/CloudBatchesExpiryScreen.kt`: `cb902d2f95c4d07dda032b4e6b16de2600bf4aad093cdbd2b0f74b3b44e36cbd`
+- `app/src/main/java/com/example/ui/screens/CloudNotificationsScreen.kt`: `2f0b8b4205d0b0216e344aeae3a66fc1ba3dc4498a52374585fac78f2f533f4b`
+- `app/src/main/java/com/example/MizanAppContainer.kt`: `284494b54aec37e2b2c7f4085ec638f2765f748ebad13a5bccd495f62dde06f1`
+- `app/src/main/java/com/example/ui/MizanAppRoot.kt`: `57d377c936f446192221758b0a1b5f530eebd6cbcfe8351a8f109d7fc6ac134d`
+- `app/src/test/java/com/example/Wave2b2AndroidCloudUxTest.kt`: `6d70f4619357588361d2df24aea5d6c55d20757087c05eceb7f5690bed5cbe75`
+

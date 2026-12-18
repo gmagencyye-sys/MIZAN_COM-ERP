@@ -1310,7 +1310,11 @@ export function createPgWave2bPersistencePort(runner: PgSessionRunner): MizanWav
               alerts_generated_count: 0,
               alerts: [],
               channel_results: {
-                in_app: { attempted: false, status: "DISABLED", reason: "Global notifications disabled" },
+                in_app: {
+                  attempted: true,
+                  status: "DELIVERED",
+                  reason: "Operational alerts disabled; mandatory SECURITY_ALERT remains active on in_app",
+                },
                 email: { attempted: false, status: "PROVIDER_NOT_CONFIGURED", reason: "Email gateway unconfigured (Fail-Closed)" },
                 sms: { attempted: false, status: "PROVIDER_NOT_CONFIGURED", reason: "SMS gateway unconfigured (Fail-Closed)" },
                 browser_push: {
@@ -1520,6 +1524,74 @@ export function createPgWave2bPersistencePort(runner: PgSessionRunner): MizanWav
             },
           };
         }, principalId);
+      } catch (err) {
+        mapWave2bPgError(err);
+      }
+    },
+
+    async emitSecurityAlert({ accountingEntityId, principalId, title, body, dedupeKey, metadata, nowUtcIso }) {
+      const insertSecurityAlert = async (tx: SqlExecutor): Promise<NotificationOutput | null> => {
+        const insRes = await tx.query<{
+          id: string;
+          principal_id: string;
+          accounting_entity_id: string | null;
+          category: string;
+          severity: string;
+          title: string;
+          body: string;
+          dedupe_key: string;
+          status: string;
+          read_at_utc: unknown;
+          dismissed_at_utc: unknown;
+          metadata_json: Record<string, unknown>;
+          created_at_utc: unknown;
+        }>(
+          `INSERT INTO public.notifications (
+             id, principal_id, accounting_entity_id, category, severity,
+             title, body, dedupe_key, status, metadata_json, created_at_utc
+           ) VALUES (
+             $1, $2, $3, 'SECURITY_ALERT', 'CRITICAL',
+             $4, $5, $6, 'unread', $7::jsonb, $8
+           )
+           ON CONFLICT (principal_id, dedupe_key) DO NOTHING
+           RETURNING id, principal_id, accounting_entity_id, category, severity,
+                     title, body, dedupe_key, status, read_at_utc, dismissed_at_utc,
+                     metadata_json, created_at_utc`,
+          [
+            randomUUID(),
+            principalId,
+            accountingEntityId,
+            title,
+            body,
+            dedupeKey,
+            JSON.stringify(metadata ?? {}),
+            nowUtcIso,
+          ]
+        );
+        const r = insRes.rows[0];
+        if (!r) return null;
+        return {
+          id: r.id,
+          principal_id: r.principal_id,
+          accounting_entity_id: r.accounting_entity_id,
+          category: r.category as NotificationCategory,
+          severity: r.severity as NotificationSeverity,
+          title: r.title,
+          body: r.body,
+          dedupe_key: r.dedupe_key,
+          status: r.status as NotificationStatus,
+          read_at_utc: null,
+          dismissed_at_utc: null,
+          metadata: r.metadata_json ?? {},
+          created_at_utc: normalizeIsoTs(r.created_at_utc),
+        };
+      };
+
+      try {
+        if (accountingEntityId) {
+          return await withTenantAppTransaction(runner, accountingEntityId, insertSecurityAlert, principalId);
+        }
+        return await withPrincipalAppTransaction(runner, principalId, insertSecurityAlert);
       } catch (err) {
         mapWave2bPgError(err);
       }

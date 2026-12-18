@@ -138,6 +138,21 @@ export interface MizanWave2bPersistencePort {
     readonly nowUtcIso: string;
     readonly meta: ResponseMeta;
   }): Promise<EvaluateAlertsOutput>;
+
+  /**
+   * P1-A: Mandatory SECURITY_ALERT emission.
+   * Must NEVER be suppressed by `global_enabled = false` or user category toggles,
+   * and is always delivered on the immutable `in_app` channel with dedupe_key isolation.
+   */
+  emitSecurityAlert(params: {
+    readonly accountingEntityId: string | null;
+    readonly principalId: string;
+    readonly title: string;
+    readonly body: string;
+    readonly dedupeKey: string;
+    readonly metadata?: Record<string, unknown>;
+    readonly nowUtcIso: string;
+  }): Promise<NotificationOutput | null>;
 }
 
 export interface StoredBarcodeRecord {
@@ -702,7 +717,11 @@ export function createInMemoryWave2bPersistencePort(coreRepo: BackendCoreReposit
         channel_results: {
           in_app: prefs.global_enabled
             ? { attempted: true, status: "DELIVERED" }
-            : { attempted: false, status: "DISABLED", reason: "Global notifications disabled" },
+            : {
+                attempted: true,
+                status: "DELIVERED",
+                reason: "Operational alerts disabled; mandatory SECURITY_ALERT remains active on in_app",
+              },
           email: { attempted: false, status: "PROVIDER_NOT_CONFIGURED", reason: "Email gateway unconfigured (Fail-Closed)" },
           sms: { attempted: false, status: "PROVIDER_NOT_CONFIGURED", reason: "SMS gateway unconfigured (Fail-Closed)" },
           browser_push: {
@@ -712,6 +731,32 @@ export function createInMemoryWave2bPersistencePort(coreRepo: BackendCoreReposit
           },
         },
       };
+    },
+
+    async emitSecurityAlert({ accountingEntityId, principalId, title, body, dedupeKey, metadata, nowUtcIso }) {
+      const dedupeComposite = `${principalId}|${dedupeKey}`;
+      if (notifDedupe.has(dedupeComposite)) {
+        return null;
+      }
+      notifDedupe.add(dedupeComposite);
+      const notifId = randomUUID();
+      const notif: NotificationOutput = {
+        id: notifId,
+        principal_id: principalId,
+        accounting_entity_id: accountingEntityId,
+        category: "SECURITY_ALERT",
+        severity: "CRITICAL",
+        title,
+        body,
+        dedupe_key: dedupeKey,
+        status: "unread",
+        read_at_utc: null,
+        dismissed_at_utc: null,
+        metadata: metadata ?? {},
+        created_at_utc: nowUtcIso,
+      };
+      notifsMap.set(notifId, notif);
+      return notif;
     },
   };
 }

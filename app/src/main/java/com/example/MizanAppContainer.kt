@@ -34,6 +34,8 @@ import com.example.ui.viewmodel.AiFinancialAdvisorViewModel
 import com.example.ui.viewmodel.AiInvoiceScannerViewModel
 import com.example.ui.viewmodel.Batch3CloudViewModel
 import com.example.ui.viewmodel.CloudAuthSyncViewModel
+import com.example.ui.viewmodel.CloudBatchesNotificationsViewModel
+import com.example.ui.viewmodel.CloudOnboardingTeamViewModel
 import com.example.ui.viewmodel.DailyMovementsReviewViewModel
 import com.example.ui.viewmodel.DataImportViewModel
 import com.example.ui.viewmodel.DocumentAttachmentsViewModel
@@ -297,7 +299,15 @@ class MizanAppContainer(private val appContext: Context) {
             batch3Cloud = ViewModelProvider(
                 owner,
                 Batch3CloudViewModel.Factory(backendRestClient)
-            )[Batch3CloudViewModel::class.java]
+            )[Batch3CloudViewModel::class.java],
+            cloudOnboardingTeam = ViewModelProvider(
+                owner,
+                CloudOnboardingTeamViewModel.Factory(backendRestClient)
+            )[CloudOnboardingTeamViewModel::class.java],
+            cloudBatchesNotifications = ViewModelProvider(
+                owner,
+                CloudBatchesNotificationsViewModel.Factory(backendRestClient)
+            )[CloudBatchesNotificationsViewModel::class.java]
         )
     }
 }
@@ -328,5 +338,7 @@ data class MizanViewModels(
     val dailyReview: DailyMovementsReviewViewModel,
     val o2cCloud: O2cCloudViewModel,
     val p2pInventoryCloud: P2pInventoryCloudViewModel,
-    val batch3Cloud: Batch3CloudViewModel
+    val batch3Cloud: Batch3CloudViewModel,
+    val cloudOnboardingTeam: CloudOnboardingTeamViewModel,
+    val cloudBatchesNotifications: CloudBatchesNotificationsViewModel
 )

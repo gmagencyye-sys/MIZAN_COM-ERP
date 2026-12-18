@@ -22,6 +22,7 @@ import {
   createSingleExecutorPgRunner,
   type PgSessionRunner,
 } from "../src/db/pg-repository.js";
+import { createPgWave2bPersistencePort } from "../src/db/pg-wave2b-repository.js";
 import { createMizanBackendApp } from "../src/http/app.js";
 import type { TokenVerifier, VerifiedTokenClaims } from "../src/security/trusted-context.js";
 
@@ -932,6 +933,95 @@ describe("Wave 2B — Multi-Barcodes, Batches/FEFO & M51 Notifications (PostgreS
           /row-level security/i
         );
       });
+
+      // -----------------------------------------------------------------------
+      // 5b. P1-A: global_enabled = false MUST NOT suppress mandatory SECURITY_ALERT on in_app
+      // -----------------------------------------------------------------------
+      const disableGlobal = await reqJson(
+        app,
+        "PUT",
+        `/api/v1/me/notification-preferences?accounting_entity_id=${aeA}`,
+        tokOwnerA,
+        {
+          body: {
+            accounting_entity_id: aeA,
+            global_enabled: false,
+            categories: { SECURITY_ALERT: false },
+            channels: { in_app: false },
+          },
+        }
+      );
+      assert.equal(disableGlobal.status, 200);
+      const dgData = disableGlobal.json["data"] as {
+        global_enabled: boolean;
+        categories: Record<string, boolean>;
+        channels: Record<string, boolean>;
+      };
+      assert.equal(dgData.global_enabled, false);
+      assert.equal(dgData.categories["SECURITY_ALERT"], true, "SECURITY_ALERT stays locked true when global_enabled=false");
+      assert.equal(dgData.channels["in_app"], true, "in_app stays locked true when global_enabled=false");
+
+      const evalDisabled = await reqJson(
+        app,
+        "POST",
+        `/api/v1/entities/${aeA}/notifications/evaluate-alerts`,
+        tokOwnerA,
+        { body: { as_of_date: "2026-03-16" } }
+      );
+      assert.equal(evalDisabled.status, 200);
+      const evDisData = evalDisabled.json["data"] as {
+        alerts_generated_count: number;
+        channel_results: Record<string, { attempted: boolean; status: string; reason?: string }>;
+      };
+      assert.equal(evDisData.alerts_generated_count, 0, "Operational alerts must be suppressed when global_enabled=false");
+      assert.equal(evDisData.channel_results["in_app"]?.attempted, true);
+      assert.equal(evDisData.channel_results["in_app"]?.status, "DELIVERED");
+      assert.match(evDisData.channel_results["in_app"]?.reason ?? "", /SECURITY_ALERT/i);
+
+      const wave2bPgPort = createPgWave2bPersistencePort(db.runner);
+      const secAlert = await wave2bPgPort.emitSecurityAlert({
+        accountingEntityId: aeA,
+        principalId: principalA,
+        title: "Security Alert: Role Policy Change",
+        body: "Mandatory security alert delivered despite global_enabled=false.",
+        dedupeKey: "sec-pg-p1a-001",
+        metadata: { event: "policy_check" },
+        nowUtcIso: "2026-03-16T09:00:00.000Z",
+      });
+      assert.ok(secAlert, "emitSecurityAlert must insert SECURITY_ALERT even when global_enabled=false");
+      assert.equal(secAlert.category, "SECURITY_ALERT");
+      assert.equal(secAlert.severity, "CRITICAL");
+      assert.equal(secAlert.status, "unread");
+
+      // Dedupe isolation check
+      const secDup = await wave2bPgPort.emitSecurityAlert({
+        accountingEntityId: aeA,
+        principalId: principalA,
+        title: "Security Alert: Role Policy Change",
+        body: "Duplicate",
+        dedupeKey: "sec-pg-p1a-001",
+        nowUtcIso: "2026-03-16T09:05:00.000Z",
+      });
+      assert.equal(secDup, null);
+
+      // Owner A sees SECURITY_ALERT via API; Owner B does not (strict RLS isolation)
+      const feedSecA = await reqJson(
+        app,
+        "GET",
+        `/api/v1/me/notifications?accounting_entity_id=${aeA}&category=SECURITY_ALERT&status=unread`,
+        tokOwnerA
+      );
+      assert.equal(feedSecA.status, 200);
+      assert.equal((feedSecA.json["data"] as Array<{ dedupe_key: string }>).length, 1);
+
+      const feedSecB = await reqJson(
+        app,
+        "GET",
+        `/api/v1/me/notifications?category=SECURITY_ALERT&status=unread`,
+        tokOwnerB
+      );
+      assert.equal(feedSecB.status, 200);
+      assert.equal((feedSecB.json["data"] as Array<{ dedupe_key: string }>).length, 0);
 
       // -----------------------------------------------------------------------
       // 6. Zero Financial Posting Side Effects (journal_entries & postings untouched)

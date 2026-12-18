@@ -98,9 +98,13 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import android.content.Intent
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.ui.platform.LocalContext
+import com.google.firebase.auth.FirebaseAuth
 import com.example.MizanApplication
 import com.example.MizanViewModels
 import com.example.data.prefs.AppLaunchMode
@@ -118,6 +122,10 @@ import com.example.ui.screens.AiFinancialAdvisorSheet
 import com.example.ui.screens.AiInvoiceScannerSheet
 import com.example.ui.screens.ApprovalsScreen
 import com.example.ui.screens.BranchesScreen
+import com.example.ui.screens.CloudBatchesExpiryScreen
+import com.example.ui.screens.CloudNotificationsScreen
+import com.example.ui.screens.CloudOnboardingScreen
+import com.example.ui.screens.CloudTeamScreen
 import com.example.ui.screens.CommercialScreen
 import com.example.ui.screens.CompanySetupWizardScreen
 import com.example.ui.screens.DailyMovementsReviewScreen
@@ -174,6 +182,10 @@ import kotlinx.serialization.Serializable
 @Serializable data object SupportRoute
 @Serializable data object CurrencyExchangeRoute
 @Serializable data object DailyReviewRoute
+@Serializable data object CloudOnboardingRoute
+@Serializable data object CloudTeamRoute
+@Serializable data object CloudBatchesRoute
+@Serializable data object CloudNotificationsRoute
 
 private data class NavItemSpec(
     val route: Any,
@@ -214,13 +226,18 @@ fun MizanAppRoot(
     val quickExchangeViewModel = vms.quickExchange
     val dailyReviewViewModel = vms.dailyReview
     val p2pInventoryCloudViewModel = vms.p2pInventoryCloud
+    val cloudOnboardingTeamViewModel = vms.cloudOnboardingTeam
+    val cloudBatchesNotificationsViewModel = vms.cloudBatchesNotifications
 
     val context = LocalContext.current
+    val appPrefs = (context.applicationContext as? MizanApplication)?.preferences
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val wizardState by onboardingViewModel.wizardState.collectAsStateWithLifecycle()
     val lockState by localLockViewModel.lockState.collectAsStateWithLifecycle()
     val localAccount by localLockViewModel.localAccount.collectAsStateWithLifecycle()
     val cloudState by cloudSyncViewModel.status.collectAsStateWithLifecycle()
+    val cloudOnboardingState by cloudOnboardingTeamViewModel.uiState.collectAsStateWithLifecycle()
+    val cloudNotifState by cloudBatchesNotificationsViewModel.uiState.collectAsStateWithLifecycle()
     val teamState by teamInvitesViewModel.uiState.collectAsStateWithLifecycle()
     val localInvites by teamInvitesViewModel.localInvites.collectAsStateWithLifecycle()
     val cloudMembers by teamInvitesViewModel.cloudMembers.collectAsStateWithLifecycle()
@@ -231,6 +248,11 @@ fun MizanAppRoot(
     val supportState by supportFeedbackViewModel.uiState.collectAsStateWithLifecycle()
     val syncBadge by syncOutboxViewModel.badgeSummary.collectAsStateWithLifecycle()
     val syncOutboxItems by syncOutboxViewModel.outboxItems.collectAsStateWithLifecycle()
+    val prefsState = if (appPrefs != null) {
+        appPrefs.preferencesFlow.collectAsStateWithLifecycle(initialValue = null).value
+    } else {
+        null
+    }
 
     val strings = remember(state.isArabic) { MizanStrings(state.isArabic) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -249,6 +271,8 @@ fun MizanAppRoot(
         vms.o2cCloud.clearOnEntitySwitchOrSignOut()
         p2pInventoryCloudViewModel.clearOnEntitySwitchOrSignOut()
         vms.batch3Cloud.clearOnEntitySwitchOrSignOut()
+        cloudOnboardingTeamViewModel.clearOnEntitySwitchOrSignOut()
+        cloudBatchesNotificationsViewModel.clearOnEntitySwitchOrSignOut()
     }
 
     LaunchedEffect(Unit) {
@@ -474,6 +498,7 @@ fun MizanAppRoot(
                 val allMoreDestinations = listOf(
                     // Group 0: Daily Operations, Rentals & Branches
                     NavItemSpec(InventoryRoute, strings.navInventory, Icons.Default.Inventory2, "nav_inventory", "inventory", 0),
+                    NavItemSpec(CloudBatchesRoute, strings.pick("الباركود والدفعات (سحابي)", "Cloud Barcodes & FEFO"), Icons.Default.QrCodeScanner, "nav_cloud_batches", "core", 0),
                     NavItemSpec(RentalsRoute, strings.pick("التأجير والتمليك", "Rentals & Leasing"), Icons.Default.DirectionsCar, "nav_rentals", "rentals", 0, rentalState.overdueInstallmentsCount),
                     NavItemSpec(BranchesRoute, strings.pick("الفروع والربحية", "Branches"), Icons.Default.Store, "nav_branches", "branches", 0),
                     // Group 1: Finance & Accounting
@@ -483,6 +508,9 @@ fun MizanAppRoot(
                     NavItemSpec(DailyReviewRoute, strings.pick("مراجعة الحركات اليومية", "Daily Movements"), Icons.AutoMirrored.Filled.FactCheck, "nav_daily_review", "core", 1),
                     NavItemSpec(ReportsRoute, strings.navReports, Icons.Default.Assessment, "nav_reports", "reports", 1),
                     // Group 2: Team, HR & Governance
+                    NavItemSpec(CloudOnboardingRoute, strings.pick("المساحات السحابية", "Cloud Workspaces"), Icons.Default.CloudSync, "nav_cloud_onboarding", "core", 2),
+                    NavItemSpec(CloudTeamRoute, strings.pick("الفريق والدعوات السحابية", "Cloud Team & Invites"), Icons.Default.Groups, "nav_cloud_team", "core", 2),
+                    NavItemSpec(CloudNotificationsRoute, strings.pick("مركز الإشعارات", "Notifications"), Icons.Default.Notifications, "nav_cloud_notifications", "core", 2, cloudNotifState.unreadCount),
                     NavItemSpec(HrExpensesRoute, strings.navHrExpenses, Icons.Default.Badge, "nav_hr_expenses", "hr", 2),
                     NavItemSpec(ApprovalsRoute, strings.navApprovals, Icons.Default.VerifiedUser, "nav_approvals", "approvals", 2, state.pendingApprovalsCount),
                     NavItemSpec(SecurityBackupRoute, strings.navSecurity, Icons.Default.Security, "nav_security", "security", 2),
@@ -586,6 +614,26 @@ fun MizanAppRoot(
                                                     contentDescription = syncDesc,
                                                     tint = syncTint
                                                 )
+                                            }
+                                        }
+                                        if (cloudState.isSignedIn) {
+                                            IconButton(
+                                                onClick = { navigateTopLevel(CloudNotificationsRoute) },
+                                                modifier = Modifier.testTag("topbar_cloud_notifications_bell")
+                                            ) {
+                                                BadgedBox(
+                                                    badge = {
+                                                        if (cloudNotifState.unreadCount > 0) {
+                                                            Badge { Text("${cloudNotifState.unreadCount}") }
+                                                        }
+                                                    }
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Notifications,
+                                                        contentDescription = strings.pick("الإشعارات السحابية", "Cloud Notifications"),
+                                                        tint = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
                                             }
                                         }
                                         IconButton(
@@ -1187,6 +1235,52 @@ fun MizanAppRoot(
                                             onOpenSupportScreen = { navigateTopLevel(SupportRoute) },
                                             thermalPrinterViewModel = thermalPrinterViewModel,
                                             dataImportViewModel = dataImportViewModel
+                                        )
+                                    }
+                                    composable<CloudOnboardingRoute> {
+                                        val isEmailVerified = runCatching {
+                                            FirebaseAuth.getInstance().currentUser?.isEmailVerified == true
+                                        }.getOrDefault(false)
+                                        CloudOnboardingScreen(
+                                            viewModel = cloudOnboardingTeamViewModel,
+                                            userUid = cloudState.userUid.orEmpty(),
+                                            isArabic = state.isArabic,
+                                            emailVerified = isEmailVerified,
+                                            currentBackendBaseUrl = prefsState?.backendBaseUrl.orEmpty(),
+                                            onSaveBackendBaseUrl = { url -> appPrefs?.setBackendBaseUrl(url) },
+                                            onEntitySelected = { _, _ ->
+                                                vms.o2cCloud.clearOnEntitySwitchOrSignOut()
+                                                p2pInventoryCloudViewModel.clearOnEntitySwitchOrSignOut()
+                                                vms.batch3Cloud.clearOnEntitySwitchOrSignOut()
+                                                cloudBatchesNotificationsViewModel.clearOnEntitySwitchOrSignOut()
+                                            },
+                                            onOpenTeamScreen = { navigateTopLevel(CloudTeamRoute) },
+                                            onOpenBatchesScreen = { navigateTopLevel(CloudBatchesRoute) },
+                                            onOpenNotificationsScreen = { navigateTopLevel(CloudNotificationsRoute) }
+                                        )
+                                    }
+                                    composable<CloudTeamRoute> {
+                                        CloudTeamScreen(
+                                            viewModel = cloudOnboardingTeamViewModel,
+                                            userUid = cloudState.userUid.orEmpty(),
+                                            accountingEntityId = cloudOnboardingState.selectedEntityId,
+                                            isArabic = state.isArabic
+                                        )
+                                    }
+                                    composable<CloudBatchesRoute> {
+                                        CloudBatchesExpiryScreen(
+                                            viewModel = cloudBatchesNotificationsViewModel,
+                                            userUid = cloudState.userUid.orEmpty(),
+                                            accountingEntityId = cloudOnboardingState.selectedEntityId,
+                                            isArabic = state.isArabic
+                                        )
+                                    }
+                                    composable<CloudNotificationsRoute> {
+                                        CloudNotificationsScreen(
+                                            viewModel = cloudBatchesNotificationsViewModel,
+                                            userUid = cloudState.userUid.orEmpty(),
+                                            accountingEntityId = cloudOnboardingState.selectedEntityId,
+                                            isArabic = state.isArabic
                                         )
                                     }
                                 }

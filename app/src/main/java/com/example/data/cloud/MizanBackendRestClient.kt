@@ -69,7 +69,8 @@ fun interface RestHttpTransport {
 class MizanBackendClientException(
     val code: String,
     val httpStatus: Int,
-    override val message: String
+    override val message: String,
+    val detailCode: String? = null
 ) : RuntimeException("$code ($httpStatus): $message")
 
 data class CanonicalHashResult(
@@ -2417,11 +2418,90 @@ class MizanBackendRestClient(
         )
     }
 
+    internal suspend fun executeRawJson(
+        method: String,
+        path: String,
+        bodyJson: String? = null,
+        extraHeaders: Map<String, String> = emptyMap()
+    ): JsonObject {
+        val base = requireConfiguredBaseUrl()
+        val token = requireBearerToken()
+        val headers = buildMap<String, String> {
+            put("Authorization", "Bearer $token")
+            if (bodyJson != null) {
+                put("Content-Type", "application/json")
+            }
+            putAll(extraHeaders)
+        }
+        val response = transport.execute(
+            RestHttpRequest(
+                method = method,
+                url = "$base$path",
+                headers = headers,
+                bodyJson = bodyJson
+            )
+        )
+        if (response.statusCode !in 200..299) {
+            throw parseApiError(response)
+        }
+        return runCatching { json.parseToJsonElement(response.body).jsonObject }
+            .getOrElse { JsonObject(emptyMap()) }
+    }
+
+    internal suspend fun executeSignedRawJson(
+        method: String,
+        accountingEntityId: String,
+        path: String,
+        idempotencyKey: String,
+        payloadJson: JsonObject
+    ): Pair<Int, JsonObject> {
+        val cleanKey = idempotencyKey.trim()
+        require(cleanKey.length >= 8) { "Idempotency-Key must be at least 8 characters." }
+        val base = requireConfiguredBaseUrl()
+        val token = requireBearerToken()
+        val canonical = MizanCanonicalRequestHashV1.compute(
+            method = method,
+            path = path,
+            accountingEntityId = accountingEntityId,
+            payload = payloadJson,
+            expectedVersion = null
+        )
+        val bodyStr = payloadJson.toString()
+        val response = transport.execute(
+            RestHttpRequest(
+                method = method,
+                url = "$base$path",
+                headers = mapOf(
+                    "Authorization" to "Bearer $token",
+                    "Content-Type" to "application/json",
+                    "Idempotency-Key" to cleanKey,
+                    "X-Request-Hash" to canonical.requestHash,
+                    "X-Request-Hash-Version" to MizanCanonicalRequestHashV1.VERSION.toString()
+                ),
+                bodyJson = bodyStr
+            )
+        )
+        if (response.statusCode !in 200..299) {
+            throw parseApiError(response)
+        }
+        val root = runCatching { json.parseToJsonElement(response.body).jsonObject }
+            .getOrElse { JsonObject(emptyMap()) }
+        return response.statusCode to root
+    }
+
     private fun parseApiError(response: RestHttpResponse): MizanBackendClientException {
         val parsed: JsonObject? = runCatching { json.parseToJsonElement(response.body).jsonObject }.getOrNull()
-        val errObj = parsed?.get("error")?.takeIf { it !is JsonNull }?.jsonObject
-        val code = errObj?.get("code")?.jsonPrimitive?.content ?: "HTTP_${response.statusCode}"
-        val message = errObj?.get("message")?.jsonPrimitive?.content ?: response.body.take(240)
-        return MizanBackendClientException(code = code, httpStatus = response.statusCode, message = message)
+        val errObj = parsed?.get("error")?.takeIf { it !is JsonNull && it is JsonObject }?.jsonObject
+        val detailsObj = errObj?.get("details")?.takeIf { it !is JsonNull && it is JsonObject }?.jsonObject
+        val detailCode = detailsObj?.get("conflict_reason")?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+            ?: detailsObj?.get("required_action")?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+        val code = errObj?.get("code")?.takeIf { it !is JsonNull }?.jsonPrimitive?.content ?: "HTTP_${response.statusCode}"
+        val message = errObj?.get("message")?.takeIf { it !is JsonNull }?.jsonPrimitive?.content ?: response.body.take(240)
+        return MizanBackendClientException(
+            code = code,
+            httpStatus = response.statusCode,
+            message = message,
+            detailCode = detailCode
+        )
     }
 }

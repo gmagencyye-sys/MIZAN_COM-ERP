@@ -545,4 +545,81 @@ describe("Wave 2B — Barcodes, Batches, FEFO Preview & M51 Notifications Center
     });
     assert.equal(viewerBatchRes.status, 403);
   });
+
+  it("7. P1-A: keeps mandatory SECURITY_ALERT active on in_app even when global_enabled = false", async () => {
+    const disableGlobalRes = await app.request(`/api/v1/me/notification-preferences?accounting_entity_id=${aeAlphaId}`, {
+      method: "PUT",
+      headers: {
+        Authorization: "Bearer tok-owner-alpha-long",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        accounting_entity_id: aeAlphaId,
+        global_enabled: false,
+        categories: { SECURITY_ALERT: false },
+        channels: { in_app: false },
+      }),
+    });
+    assert.equal(disableGlobalRes.status, 200);
+    const prefsData = ((await disableGlobalRes.json()) as {
+      data: { global_enabled: boolean; categories: Record<string, boolean>; channels: Record<string, boolean> };
+    }).data;
+    assert.equal(prefsData.global_enabled, false);
+    assert.equal(prefsData.categories["SECURITY_ALERT"], true);
+    assert.equal(prefsData.channels["in_app"], true);
+
+    const evalRes = await app.request(`/api/v1/entities/${aeAlphaId}/notifications/evaluate-alerts`, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer tok-owner-alpha-long",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ as_of_date: "2026-06-05" }),
+    });
+    assert.equal(evalRes.status, 200);
+    const evalJson = (await evalRes.json()) as {
+      data: {
+        alerts_generated_count: number;
+        channel_results: Record<string, { attempted: boolean; status: string; reason?: string }>;
+      };
+    };
+    assert.equal(evalJson.data.alerts_generated_count, 0);
+    assert.equal(evalJson.data.channel_results["in_app"]?.attempted, true);
+    assert.equal(evalJson.data.channel_results["in_app"]?.status, "DELIVERED");
+    assert.match(evalJson.data.channel_results["in_app"]?.reason ?? "", /SECURITY_ALERT/i);
+
+    assert.ok(persistence.wave2b, "wave2b port must be attached");
+    const emitted = await persistence.wave2b.emitSecurityAlert({
+      accountingEntityId: aeAlphaId,
+      principalId: ownerPrincipalId,
+      title: "Suspicious Login Attempt",
+      body: "New device sign-in detected.",
+      dedupeKey: "sec-unit-test-001",
+      metadata: { source: "unit-test" },
+      nowUtcIso: "2026-06-05T12:00:00.000Z",
+    });
+    assert.ok(emitted);
+    assert.equal(emitted.category, "SECURITY_ALERT");
+    assert.equal(emitted.severity, "CRITICAL");
+    assert.equal(emitted.status, "unread");
+
+    const dup = await persistence.wave2b.emitSecurityAlert({
+      accountingEntityId: aeAlphaId,
+      principalId: ownerPrincipalId,
+      title: "Suspicious Login Attempt",
+      body: "Duplicate event.",
+      dedupeKey: "sec-unit-test-001",
+      nowUtcIso: "2026-06-05T12:01:00.000Z",
+    });
+    assert.equal(dup, null);
+
+    const secFeedRes = await app.request("/api/v1/me/notifications?category=SECURITY_ALERT&status=unread", {
+      method: "GET",
+      headers: { Authorization: "Bearer tok-owner-alpha-long" },
+    });
+    assert.equal(secFeedRes.status, 200);
+    const secRows = ((await secFeedRes.json()) as { data: { dedupe_key: string; category: string }[] }).data;
+    assert.equal(secRows.length, 1);
+    assert.equal(secRows[0]?.dedupe_key, "sec-unit-test-001");
+  });
 });
