@@ -6,7 +6,11 @@ import { fileURLToPath } from "node:url";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { MizanWebApiClient } from "../src/api/mizanApiClient";
+import {
+  APPROVED_NOTIFICATION_CATEGORIES,
+  MizanWebApiClient,
+  type WebNotificationPreferences,
+} from "../src/api/mizanApiClient";
 import { getDictionary } from "../src/domain/i18n";
 import { OnboardingWizardView } from "../src/components/onboarding/OnboardingWizardView";
 import { TeamInvitationsView } from "../src/components/onboarding/TeamInvitationsView";
@@ -21,6 +25,21 @@ const dummyApiClient = new MizanWebApiClient({
   getBearerToken: async () => "dummy-token-for-ssr-test",
   isOnline: () => true,
 });
+
+const mockPrefs: WebNotificationPreferences = {
+  principal_id: "00000000-0000-4000-8000-000000000001",
+  accounting_entity_id: "22222222-2222-4222-8222-222222222222",
+  global_enabled: true,
+  expiry_alerts_enabled: true,
+  expiry_lead_days: [30, 15, 7, 1],
+  reminder_time_local: "08:00",
+  timezone: "UTC",
+  quiet_hours_start: null,
+  quiet_hours_end: null,
+  categories: Object.fromEntries(APPROVED_NOTIFICATION_CATEGORIES.map((c) => [c, true])),
+  channels: { in_app: true, email: false, sms: false, browser_push: false },
+  updated_at_utc: "2026-03-01T00:00:00.000Z",
+};
 
 test("Wave 2B: 1. SSR render of OnboardingWizardView, TeamInvitationsView, BarcodeBatchesView, and NotificationsCenterView works cleanly in Arabic RTL and English LTR", () => {
   for (const locale of ["ar", "en"] as const) {
@@ -91,7 +110,7 @@ test("Wave 2B: 1. SSR render of OnboardingWizardView, TeamInvitationsView, Barco
       assert.ok(teamHtml.includes("Invite") || teamHtml.includes("Team"));
     }
 
-    // 3. BarcodeBatchesView
+    // 3. BarcodeBatchesView (default scanner tab)
     const batchesHtml = renderToStaticMarkup(
       React.createElement(BarcodeBatchesView, {
         locale,
@@ -110,7 +129,28 @@ test("Wave 2B: 1. SSR render of OnboardingWizardView, TeamInvitationsView, Barco
       assert.ok(batchesHtml.includes("Barcode") || batchesHtml.includes("Batch") || batchesHtml.includes("FEFO"));
     }
 
-    // 4. NotificationsCenterView
+    // 3b. BarcodeBatchesView (batches tab with 0020 production_date & source_document_type)
+    const batchesTabHtml = renderToStaticMarkup(
+      React.createElement(BarcodeBatchesView, {
+        locale,
+        dict,
+        isOnline: true,
+        apiClient: dummyApiClient,
+        accountingEntityId: "22222222-2222-4222-8222-222222222222",
+        items: [{ id: "33333333-3333-4333-8333-333333333333", sku: "SKU-001", name: "Al-Marai Milk 1L" }],
+        warehouses: [{ id: "44444444-4444-4444-8444-444444444444", code: "WH-MAIN", name: "Main Riyadh DC" }],
+        suppliers: [{ id: "55555555-5555-4555-8555-555555555555", code: "SUP-01", name: "Supplier Alpha" }],
+        initialSubTab: "batches",
+      })
+    );
+    assert.ok(batchesTabHtml.includes("GOODS_RECEIPT"), "Expected source document type options");
+    if (locale === "ar") {
+      assert.ok(batchesTabHtml.includes("تاريخ الإنتاج"));
+    } else {
+      assert.ok(batchesTabHtml.includes("Production Date"));
+    }
+
+    // 4. NotificationsCenterView (feed tab)
     const notifsHtml = renderToStaticMarkup(
       React.createElement(NotificationsCenterView, {
         locale,
@@ -121,11 +161,33 @@ test("Wave 2B: 1. SSR render of OnboardingWizardView, TeamInvitationsView, Barco
       })
     );
     assert.ok(notifsHtml.length > 200, `Expected notifsHtml for ${locale} to render`);
+    for (const cat of APPROVED_NOTIFICATION_CATEGORIES) {
+      assert.ok(notifsHtml.includes(cat), `Expected category filter option ${cat}`);
+    }
     if (locale === "ar") {
       assert.ok(notifsHtml.includes("إشعارات") || notifsHtml.includes("تنبيهات"));
     } else {
       assert.ok(notifsHtml.includes("Notification") || notifsHtml.includes("Alert"));
     }
+
+    // 4b. NotificationsCenterView (preferences tab with 12 categories, SECURITY_ALERT lock, 4 channels, expiry_lead_days)
+    const prefsHtml = renderToStaticMarkup(
+      React.createElement(NotificationsCenterView, {
+        locale,
+        dict,
+        isOnline: true,
+        apiClient: dummyApiClient,
+        accountingEntityId: "22222222-2222-4222-8222-222222222222",
+        initialTab: "preferences",
+        initialPrefs: mockPrefs,
+      })
+    );
+    assert.ok(prefsHtml.includes("expiry_lead_days"));
+    assert.ok(prefsHtml.includes("30, 15, 7, 1"));
+    assert.ok(prefsHtml.includes("SECURITY_ALERT"));
+    assert.ok(prefsHtml.includes("sms"));
+    assert.ok(prefsHtml.includes("browser_push"));
+    assert.ok(prefsHtml.includes("Fail-Closed"));
   }
 });
 

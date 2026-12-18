@@ -19,9 +19,11 @@ describe("PostgreSQL Forward-Only Migrations & Drizzle Schema Static Security Au
   const drizzleSchema = readFileSync(schemaPath, "utf8");
 
   it("contains zero FLOAT / REAL / DOUBLE PRECISION columns in SQL migrations and Drizzle schema", () => {
-    assert.equal(sqlFiles.length, 19);
+    assert.equal(sqlFiles.length, 20);
     assert.equal(/\b(FLOAT|FLOAT4|FLOAT8|REAL|DOUBLE\s+PRECISION|DOUBLE)\b/i.test(sqlWithoutComments), false);
     assert.equal(/\b(real|doublePrecision)\s*\(/.test(drizzleSchema), false);
+    assert.match(combinedSql, /chk_item_batches_prod_expiry_dates/);
+    assert.match(combinedSql, /chk_notification_prefs_security_alert_in_app_locked/);
   });
 
   it("enforces CON-09 three NOBYPASSRLS roles, ENABLE+FORCE RLS, REVOKE TRUNCATE, and pinned SECURITY DEFINER search_path", () => {

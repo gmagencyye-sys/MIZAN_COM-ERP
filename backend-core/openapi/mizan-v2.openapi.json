@@ -12654,10 +12654,10 @@
             "schema": {
               "type": "string",
               "enum": [
-                "active",
-                "quarantined",
-                "expired",
-                "exhausted"
+                "ACTIVE",
+                "EXPIRED",
+                "DEPLETED",
+                "QUARANTINED"
               ]
             }
           }
@@ -12920,7 +12920,18 @@
     "/me/notification-preferences": {
       "get": {
         "operationId": "getMyNotificationPreferences",
-        "summary": "Get current caller M51 notification preferences",
+        "summary": "Get current caller M51 notification preferences (global or per accounting_entity_id)",
+        "parameters": [
+          {
+            "name": "accounting_entity_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Notification preferences",
@@ -12960,7 +12971,18 @@
       },
       "put": {
         "operationId": "updateMyNotificationPreferences",
-        "summary": "Update current caller M51 notification preferences",
+        "summary": "Update current caller M51 notification preferences (global or per accounting_entity_id)",
+        "parameters": [
+          {
+            "name": "accounting_entity_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -13014,6 +13036,37 @@
         "operationId": "listMyNotifications",
         "summary": "List notifications feed for current user principal",
         "parameters": [
+          {
+            "name": "accounting_entity_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "BATCH_EXPIRING",
+                "BATCH_EXPIRED",
+                "STOCK_LOW",
+                "INSTALLMENT_DUE",
+                "AR_INVOICE_OVERDUE",
+                "AP_BILL_DUE",
+                "APPROVAL_PENDING",
+                "TEAM_INVITATION",
+                "TEAM_ROLE_CHANGED",
+                "FISCAL_PERIOD_CLOSING",
+                "SECURITY_ALERT",
+                "SYSTEM_BACKUP"
+              ]
+            }
+          },
           {
             "name": "status",
             "in": "query",
@@ -14851,12 +14904,12 @@
           "status": {
             "type": "string",
             "enum": [
-              "active",
-              "quarantined",
-              "expired",
-              "exhausted"
+              "ACTIVE",
+              "EXPIRED",
+              "DEPLETED",
+              "QUARANTINED"
             ],
-            "default": "active"
+            "default": "ACTIVE"
           },
           "quantity_on_hand_scaled": {
             "type": "string",
@@ -14873,6 +14926,13 @@
             "maximum": 6,
             "default": 2
           },
+          "production_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
           "received_date": {
             "type": "string",
             "format": "date"
@@ -14883,6 +14943,28 @@
               "null"
             ],
             "format": "date"
+          },
+          "supplier_party_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "source_document_type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "source_document_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -14893,11 +14975,18 @@
           "status": {
             "type": "string",
             "enum": [
-              "active",
-              "quarantined",
-              "expired",
-              "exhausted"
+              "ACTIVE",
+              "EXPIRED",
+              "DEPLETED",
+              "QUARANTINED"
             ]
+          },
+          "production_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
           },
           "expiry_date": {
             "type": [
@@ -14913,6 +15002,28 @@
           "reserved_quantity_scaled": {
             "type": "string",
             "pattern": "^[0-9]{1,18}$"
+          },
+          "supplier_party_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "source_document_type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "source_document_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -14929,8 +15040,12 @@
           "quantity_on_hand_scaled",
           "reserved_quantity_scaled",
           "unit_scale",
+          "production_date",
           "received_date",
           "expiry_date",
+          "supplier_party_id",
+          "source_document_type",
+          "source_document_id",
           "created_at_utc",
           "updated_at_utc"
         ],
@@ -14957,10 +15072,10 @@
           "status": {
             "type": "string",
             "enum": [
-              "active",
-              "quarantined",
-              "expired",
-              "exhausted"
+              "ACTIVE",
+              "EXPIRED",
+              "DEPLETED",
+              "QUARANTINED"
             ]
           },
           "quantity_on_hand_scaled": {
@@ -14972,6 +15087,13 @@
           "unit_scale": {
             "type": "integer"
           },
+          "production_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
           "received_date": {
             "type": "string",
             "format": "date"
@@ -14982,6 +15104,26 @@
               "null"
             ],
             "format": "date"
+          },
+          "supplier_party_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "source_document_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_document_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "created_at_utc": {
             "type": "string",
@@ -15189,17 +15331,27 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "accounting_entity_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
           "global_enabled": {
             "type": "boolean"
           },
           "expiry_alerts_enabled": {
             "type": "boolean"
           },
-          "lead_days": {
+          "expiry_lead_days": {
             "type": "array",
+            "minItems": 1,
+            "maxItems": 12,
             "items": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 0,
+              "maximum": 365
             }
           },
           "reminder_time_local": {
@@ -15253,9 +15405,10 @@
             "additionalProperties": false,
             "required": [
               "principal_id",
+              "accounting_entity_id",
               "global_enabled",
               "expiry_alerts_enabled",
-              "lead_days",
+              "expiry_lead_days",
               "reminder_time_local",
               "timezone",
               "quiet_hours_start",
@@ -15269,13 +15422,20 @@
                 "type": "string",
                 "format": "uuid"
               },
+              "accounting_entity_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
               "global_enabled": {
                 "type": "boolean"
               },
               "expiry_alerts_enabled": {
                 "type": "boolean"
               },
-              "lead_days": {
+              "expiry_lead_days": {
                 "type": "array",
                 "items": {
                   "type": "integer"
@@ -15351,7 +15511,21 @@
             "format": "uuid"
           },
           "category": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "BATCH_EXPIRING",
+              "BATCH_EXPIRED",
+              "STOCK_LOW",
+              "INSTALLMENT_DUE",
+              "AR_INVOICE_OVERDUE",
+              "AP_BILL_DUE",
+              "APPROVAL_PENDING",
+              "TEAM_INVITATION",
+              "TEAM_ROLE_CHANGED",
+              "FISCAL_PERIOD_CLOSING",
+              "SECURITY_ALERT",
+              "SYSTEM_BACKUP"
+            ]
           },
           "severity": {
             "type": "string",

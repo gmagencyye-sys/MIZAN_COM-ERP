@@ -1005,3 +1005,84 @@
 - **Applet Compilation:** `compile_applet` **PASSED** (Exit 0).
 
 
+
+---
+### **Wave 2B-1.1 Closure Report — Migration `0020` Contract Alignment, Live PG Suite & Run 52 CI Readiness (Dec 18, 2026)**
+
+#### **1. Baseline & Scope Boundaries**
+- **Baseline:** `gmagencyye-sys/MIZAN_COM-ERP` (`main`) @ `145ab768f192278df0f66f6774820a73fcfaaeac` (GitHub Actions Run 51 `50155850251`).
+- **Strictly Untouched:** Migrations `0001..0019`, `app/` (Android), `Room v8` `8.json`, `CANONICAL_PERMISSIONS_187` (187 permissions), `firestore.rules`, `firestore.test.js`, `.github/workflows/*`.
+- **Approved E2E Scope:** Single-line migration count update (`19 -> 20` / `0001..0019 -> 0001..0020`) only in `e2e/o2c-browser-e2e.mjs`, `e2e/p2p-browser-e2e.mjs`, and `e2e/batch3-browser-e2e.mjs`.
+
+#### **2. Implemented Fixes & Alignments (`Wave 2B-1.1`)**
+1. **Forward-Only Migration `0020_wave2b_contract_alignment.sql` & Drizzle Schema (`schema.ts`):**
+   - Extended `public.item_batches` with `production_date DATE`, `supplier_party_id UUID`, `source_document_type TEXT`, `source_document_id UUID`, composite FK `fk_item_batches_ae_supplier_party`, date check `chk_item_batches_prod_expiry_dates`, and dropped legacy `0019` status check BEFORE normalizing batch statuses to uppercase (`ACTIVE | EXPIRED | DEPLETED | QUARANTINED`).
+   - Extended `public.notification_preferences` with per-entity support (`accounting_entity_id`, partial unique indexes `uq_notification_prefs_principal_global` / `uq_notification_prefs_principal_entity`), `expiry_lead_days INTEGER[]`, backfilled 12 canonical categories & 4 channels, and enforced `chk_notification_prefs_security_alert_in_app_locked`.
+   - Dropped legacy `0019` category check on `public.notifications` BEFORE migrating categories and adding `chk_notifications_category_v2` (12 canonical categories), while re-asserting `ENABLE + FORCE ROW LEVEL SECURITY` (121 tables) and strict `mizan_app` / `PUBLIC` privileges.
+2. **Backend Contracts, Repository & OpenAPI 3.1 (`wave2b-schemas.ts`, `wave2b-port.ts`, `pg-wave2b-repository.ts`, `wave2b-routes.ts`, `openapi-generator.ts`, `mizan-v2.openapi.json`):**
+   - Aligned batch fields (`production_date`, `supplier_party_id`, `source_document_*`, uppercase statuses), global + per-entity notification preferences (`z.partialRecord` for partial `PUT` updates on categories/channels), `expiry_lead_days`, and 12 canonical categories.
+   - Fixed `pg-wave2b-repository.ts` `recordIdempotencyInTx` (`state = 'committed'`, `response_digest`, `response_body::jsonb`) and `lookupBarcode` RBAC field stripping (omitting `unit_cost_minor` completely when stripped by `projectSensitiveFields`).
+3. **Web UX Alignment (`mizanApiClient.ts`, `BarcodeBatchesView.tsx`, `NotificationsCenterView.tsx`, `wave2b-public-ux-batches-notifications.test.ts`):**
+   - Aligned batch create/list/FEFO UI (`production_date`, `supplier_party_id`, `source_document_type`, `source_document_id`, uppercase statuses, client `expiry_date >= production_date` check) and M51 notification preferences/feed UI (`entity`/`global` scope, editable `expiry_lead_days`, 12 canonical categories, 4 channels, locked `SECURITY_ALERT` & `in_app`).
+4. **Live PG & Audit Suites (`wave2b-barcodes-batches-notifications.test.ts` & all `test-pg/*.test.ts`):**
+   - Added end-to-end PG suite verifying clean `0001..0020`, `0019 -> 0020` normalization, idempotent re-run, `121` `FORCE RLS` tables, `0` floats, barcode RBAC (`item.cost.read`), batch supplier/date constraints, FEFO ordering/policies, M51 preferences/alerts/`dedupe_key`/Fail-Closed channels, cross-tenant/user `mizan_app` RLS isolation, and zero GL side effects.
+   - Updated migration count assertions (`19 -> 20`) across `sql-and-drizzle-static-audit.test.ts` and all existing `test-pg/*.test.ts` suites.
+
+#### **3. Honest Verification Matrix**
+- **LOCAL VERIFIED (Backend & SQL — Exit Code 0):**
+  - `npm --prefix backend-core run sql:audit`: **PASS (Exit 0 — 20 migrations `0001..0020`)**
+  - `npm --prefix backend-core run openapi:generate`: **PASS (Exit 0)**
+  - `npm --prefix backend-core run typecheck`: **PASS (Exit 0)**
+  - `npm --prefix backend-core run build`: **PASS (Exit 0)**
+  - `npm --prefix backend-core test`: **PASS (Exit 0 — `90/90` across `19` suites, `0` fail)**
+- **LOCAL VERIFIED (`PGlite` Embedded PG 17 WASM — All 11 `test-pg/*.test.ts` Suites Run Sequentially, Exit Code 0):**
+  - `postgres-live-rls-and-adversarial.test.ts`: **10/10 PASS (Exit 0)**
+  - `p0-accounting-integrity-0010.test.ts`: **4/4 PASS (Exit 0)**
+  - `p0-child-line-integrity-0011.test.ts`: **6/6 PASS (Exit 0)**
+  - `p0-final-accounting-lockdown-0012.test.ts`: **4/4 PASS (Exit 0)**
+  - `p1-o2c-e2e-acceptance.test.ts`: **3/3 PASS (Exit 0)**
+  - `p1-o2c-gap-closure.test.ts`: **2/2 PASS (Exit 0)**
+  - `p2p-and-inventory.test.ts`: **2/2 PASS (Exit 0)**
+  - `p2p-client-wire-parity.test.ts`: **1/1 PASS (Exit 0)**
+  - `batch3-treasury-assets-fx-period.test.ts`: **1 PASS, 1 SKIPPED (TCP-only concurrent advisory lock test skipped in PGlite), 0 FAIL (Exit 0)**
+  - `wave2a-onboarding-and-invitations.test.ts`: **3/3 PASS (Exit 0)**
+  - `wave2b-barcodes-batches-notifications.test.ts`: **2/2 PASS (Exit 0)**
+- **LOCAL VERIFIED (Web & E2E Syntax — Exit Code 0):**
+  - `npm --prefix web-app run typecheck`: **PASS (Exit 0)**
+  - `npm --prefix web-app test`: **PASS (Exit 0 — `28/28` PASS)**
+  - `npm --prefix web-app run build`: **PASS (Exit 0 — Vite 6.4.6 PWA bundle)**
+  - `npm --prefix web-app audit`: **PASS (Exit 0 — `found 0 vulnerabilities`)**
+  - `node --check e2e/o2c-browser-e2e.mjs e2e/p2p-browser-e2e.mjs e2e/batch3-browser-e2e.mjs`: **PASS (Exit 0)**
+- **NOT VERIFIED LOCALLY / PENDING GITHUB CI RUN 52:**
+  - External TCP PostgreSQL 16 & 17 (`DATABASE_URL`), full Playwright Browser E2E execution, Android Gradle build/unit tests (`app/` untouched), and live Firebase/Cloud SQL production runtimes.
+- **Room v8 Schema Checksum:**
+  - `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**FROZEN / UNCHANGED**)
+
+#### **4. Wave 2B-1.1 Created & Modified File SHA-256 Manifest**
+- `backend-core/src/db/migrations/0020_wave2b_contract_alignment.sql`: `a936d53938a625f4e91bb33be7f918ece683ce1a24e4faaa04b185409514b274`
+- `backend-core/src/db/schema.ts`: `02a9b7c6b048bff6c14e14475cb6a44c861c066fd81bceaf28c205a462a83b26`
+- `backend-core/src/contracts/wave2b-schemas.ts`: `77f9f6183a127c2fe5fb29fd86ed8373e32c5531fa0948a0fed85619c4160045`
+- `backend-core/src/db/wave2b-port.ts`: `a3cab34dbe9b1b4aa71f4677ef275ea494737117b02484bffe802ff4a1041074`
+- `backend-core/src/db/pg-wave2b-repository.ts`: `3cb94e0986ce788e0e9fcc91e1e4f964084a4697efcf6d9016e1a6ddbc215b74`
+- `backend-core/src/http/wave2b-routes.ts`: `56f5a9ea54c86319a6756993e5a3eadf78a4132a1e7fa2e714cb5d550dc90688`
+- `backend-core/src/contracts/openapi-generator.ts`: `c4e37374b76932c5d1ab3e4631547f67ba75072f9ae45899df85b594a7627267`
+- `backend-core/openapi/mizan-v2.openapi.json`: `7b42dc677033d63432bd43366e8e49d90efe543637069112d9cc253fe8810a3a`
+- `backend-core/test/wave2b-http-contracts.test.ts`: `253ddca4374ee6e86e955e24c01197ad3464c2c80b1efb625c301a29ab4e71b1`
+- `backend-core/test/sql-and-drizzle-static-audit.test.ts`: `365ed7bc18d37957494532cd36b025794c4147947f6a5b15dee4c725add7ec1d`
+- `backend-core/test-pg/wave2b-barcodes-batches-notifications.test.ts`: `7fce9159d54348e8163d711e9ceee33559ab5378622558be6966e47a7a0b7f50`
+- `backend-core/test-pg/postgres-live-rls-and-adversarial.test.ts`: `da253b2560490a8c4824d474e1db3262e95e7efb89decff54db7e7b6a421b78a`
+- `backend-core/test-pg/p2p-and-inventory.test.ts`: `a03c5bfcd7bfa425c26e0f0608ae368611f53a848300451ed8d05cc7fa3d62d8`
+- `backend-core/test-pg/batch3-treasury-assets-fx-period.test.ts`: `ddb7c834941b38ac346a28098670a29a490ed1a73429cec5fbee025c8eb8d9b9`
+- `backend-core/test-pg/wave2a-onboarding-and-invitations.test.ts`: `a2eba7cb67a39ae5c67b2314e00a8661ef99d4efdb3ac2eb55ef3a205e1f1c0b`
+- `backend-core/test-pg/p0-accounting-integrity-0010.test.ts`: `83289b211582443f31df9e90e32bee24ab57cbe8e38098e110e44739f027228e`
+- `backend-core/test-pg/p0-child-line-integrity-0011.test.ts`: `268196ecd460bcc4956ff218caf729f63b62b2c36b3403bb10bee22fc1f19d35`
+- `backend-core/test-pg/p0-final-accounting-lockdown-0012.test.ts`: `a84e5878ae2095bcd2d8d9d4711fbda5620e20f87cb1f75ed1cebfacf00dc021`
+- `backend-core/test-pg/p1-o2c-e2e-acceptance.test.ts`: `2672ecfeaba0cd2ce38dac418b873ea4f4d334bf1cfdda9f3910d15035b83e31`
+- `backend-core/test-pg/p1-o2c-gap-closure.test.ts`: `e2ce8da030f28909a1eec211b628a33f061a65975a64b2d3c3b56d2d0e6ef627`
+- `e2e/o2c-browser-e2e.mjs`: `ab62f4ced5aa196e537a2e74a019103af7a2e382aeea159b5d4c645598c2260f`
+- `e2e/p2p-browser-e2e.mjs`: `9c1d28d745c7754d849d0e9f66829072fa31a22e777ac0e27163caeedb66923f`
+- `e2e/batch3-browser-e2e.mjs`: `069a81f64dc0ab41c342b87662fac8e98941d5715ce14f28affac81d78a8e9c4`
+- `web-app/src/api/mizanApiClient.ts`: `71738e6ac2e52a1d581c1d51df48e89c4ba81de3625550d9565df24582a55896`
+- `web-app/src/components/inventory/BarcodeBatchesView.tsx`: `a28fdc6800e7a00dae07a646d6bdae5ae161987271264da5ba60aecb46aa3c4e`
+- `web-app/src/components/notifications/NotificationsCenterView.tsx`: `c999f3281c81ea066cf62906035828cc2da4f59ff3fd13f7eaa32643b98f86d8`
+- `web-app/test/wave2b-public-ux-batches-notifications.test.ts`: `7cc9ad0e0b630f5701e0186524eb468b94595d1a8f28d7d6d516f504f5c7f0cd`

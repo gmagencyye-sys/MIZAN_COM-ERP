@@ -2973,12 +2973,16 @@ export class MizanWebApiClient {
       readonly item_id: string;
       readonly warehouse_id: string;
       readonly lot_number: string;
-      readonly status?: "active" | "quarantined" | "expired" | "exhausted";
+      readonly status?: BatchStatus;
       readonly quantity_on_hand_scaled: string;
       readonly reserved_quantity_scaled?: string;
       readonly unit_scale?: number;
+      readonly production_date?: string | null;
       readonly received_date: string;
       readonly expiry_date?: string | null;
+      readonly supplier_party_id?: string | null;
+      readonly source_document_type?: string | null;
+      readonly source_document_id?: string | null;
     }
   ) {
     return this.requestJson<WebItemBatch>(
@@ -2992,10 +2996,14 @@ export class MizanWebApiClient {
     aeId: string,
     batchId: string,
     payload: {
-      readonly status?: "active" | "quarantined" | "expired" | "exhausted";
+      readonly status?: BatchStatus;
+      readonly production_date?: string | null;
       readonly expiry_date?: string | null;
       readonly quantity_on_hand_scaled?: string;
       readonly reserved_quantity_scaled?: string;
+      readonly supplier_party_id?: string | null;
+      readonly source_document_type?: string | null;
+      readonly source_document_id?: string | null;
     }
   ) {
     return this.requestJson<WebItemBatch>(
@@ -3021,20 +3029,39 @@ export class MizanWebApiClient {
     );
   }
 
-  getMyNotificationPreferences() {
-    return this.requestJson<WebNotificationPreferences>("GET", "/api/v1/me/notification-preferences");
+  getMyNotificationPreferences(accountingEntityId?: string | null) {
+    const qs = accountingEntityId
+      ? `?accounting_entity_id=${encodeURIComponent(accountingEntityId)}`
+      : "";
+    return this.requestJson<WebNotificationPreferences>(
+      "GET",
+      `/api/v1/me/notification-preferences${qs}`
+    );
   }
 
-  updateMyNotificationPreferences(payload: Partial<WebNotificationPreferences>) {
+  updateMyNotificationPreferences(
+    payload: Partial<WebNotificationPreferences>,
+    accountingEntityId?: string | null
+  ) {
+    const qs = accountingEntityId
+      ? `?accounting_entity_id=${encodeURIComponent(accountingEntityId)}`
+      : "";
     return this.requestJson<WebNotificationPreferences>(
       "PUT",
-      "/api/v1/me/notification-preferences",
+      `/api/v1/me/notification-preferences${qs}`,
       { payload, wrapCommandEnvelope: false }
     );
   }
 
-  listMyNotifications(params?: { readonly status?: string; readonly limit?: number }) {
+  listMyNotifications(params?: {
+    readonly accountingEntityId?: string;
+    readonly category?: string;
+    readonly status?: string;
+    readonly limit?: number;
+  }) {
     const q = new URLSearchParams();
+    if (params?.accountingEntityId) q.set("accounting_entity_id", params.accountingEntityId);
+    if (params?.category) q.set("category", params.category);
     if (params?.status) q.set("status", params.status);
     if (params?.limit) q.set("limit", String(params.limit));
     const qs = q.toString() ? `?${q.toString()}` : "";
@@ -3182,18 +3209,41 @@ export interface BarcodeLookupResult {
   };
 }
 
+export type BatchStatus = "ACTIVE" | "EXPIRED" | "DEPLETED" | "QUARANTINED";
+
+export const APPROVED_NOTIFICATION_CATEGORIES = [
+  "BATCH_EXPIRING",
+  "BATCH_EXPIRED",
+  "STOCK_LOW",
+  "INSTALLMENT_DUE",
+  "AR_INVOICE_OVERDUE",
+  "AP_BILL_DUE",
+  "APPROVAL_PENDING",
+  "TEAM_INVITATION",
+  "TEAM_ROLE_CHANGED",
+  "FISCAL_PERIOD_CLOSING",
+  "SECURITY_ALERT",
+  "SYSTEM_BACKUP",
+] as const;
+
+export type NotificationCategory = (typeof APPROVED_NOTIFICATION_CATEGORIES)[number];
+
 export interface WebItemBatch {
   readonly id: string;
   readonly accounting_entity_id: string;
   readonly item_id: string;
   readonly warehouse_id: string;
   readonly lot_number: string;
-  readonly status: "active" | "quarantined" | "expired" | "exhausted";
+  readonly status: BatchStatus;
   readonly quantity_on_hand_scaled: string;
   readonly reserved_quantity_scaled: string;
   readonly unit_scale: number;
+  readonly production_date: string | null;
   readonly received_date: string;
   readonly expiry_date: string | null;
+  readonly supplier_party_id: string | null;
+  readonly source_document_type: string | null;
+  readonly source_document_id: string | null;
   readonly created_at_utc: string;
   readonly updated_at_utc: string;
 }
@@ -3222,9 +3272,10 @@ export interface FefoAllocatePreviewResult {
 
 export interface WebNotificationPreferences {
   readonly principal_id: string;
+  readonly accounting_entity_id: string | null;
   readonly global_enabled: boolean;
   readonly expiry_alerts_enabled: boolean;
-  readonly lead_days: readonly number[];
+  readonly expiry_lead_days: readonly number[];
   readonly reminder_time_local: string;
   readonly timezone: string;
   readonly quiet_hours_start: string | null;

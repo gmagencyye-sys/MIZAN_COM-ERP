@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback } from "react";
-import type {
-  MizanWebApiClient,
-  WebNotification,
-  WebNotificationPreferences,
-  EvaluateAlertsResult,
+import {
+  APPROVED_NOTIFICATION_CATEGORIES,
+  type MizanWebApiClient,
+  type WebNotification,
+  type WebNotificationPreferences,
+  type EvaluateAlertsResult,
 } from "../../api/mizanApiClient";
 import type { LocaleCode, Dictionary } from "../../domain/i18n";
 
@@ -14,6 +15,8 @@ export interface NotificationsCenterViewProps {
   readonly apiClient: MizanWebApiClient;
   readonly accountingEntityId: string;
   readonly onUnreadCountChanged?: (count: number) => void;
+  readonly initialTab?: "feed" | "preferences";
+  readonly initialPrefs?: WebNotificationPreferences | null;
 }
 
 export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = ({
@@ -23,9 +26,11 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
   apiClient,
   accountingEntityId,
   onUnreadCountChanged,
+  initialTab = "feed",
+  initialPrefs = null,
 }) => {
   const isAr = locale === "ar";
-  const [tab, setTab] = useState<"feed" | "preferences">("feed");
+  const [tab, setTab] = useState<"feed" | "preferences">(initialTab);
   const [notifications, setNotifications] = useState<readonly WebNotification[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,10 +41,22 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
 
   // Preferences
-  const [prefs, setPrefs] = useState<WebNotificationPreferences | null>(null);
+  const [prefScope, setPrefScope] = useState<"entity" | "global">(
+    initialPrefs?.accounting_entity_id === null
+      ? "global"
+      : accountingEntityId
+      ? "entity"
+      : "global"
+  );
+  const [prefs, setPrefs] = useState<WebNotificationPreferences | null>(initialPrefs);
+  const [expiryLeadDaysInput, setExpiryLeadDaysInput] = useState<string>(
+    initialPrefs?.expiry_lead_days?.join(", ") ?? "30, 15, 7, 1"
+  );
   const [prefsBusy, setPrefsBusy] = useState(false);
   const [evalResult, setEvalResult] = useState<EvaluateAlertsResult | null>(null);
   const [evalBusy, setEvalBusy] = useState(false);
+
+  const scopeAeId = prefScope === "entity" && accountingEntityId ? accountingEntityId : null;
 
   const loadNotifications = useCallback(async () => {
     if (!isOnline) return;
@@ -48,6 +65,7 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
     try {
       const res = await apiClient.listMyNotifications({
         status: statusFilter === "all" ? undefined : statusFilter,
+        category: categoryFilter === "ALL" ? undefined : categoryFilter,
       });
       if (res.ok && res.data) {
         setNotifications(res.data);
@@ -59,22 +77,23 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
     } finally {
       setLoading(false);
     }
-  }, [apiClient, isOnline, statusFilter, onUnreadCountChanged]);
+  }, [apiClient, isOnline, statusFilter, categoryFilter, onUnreadCountChanged]);
 
   const loadPreferences = useCallback(async () => {
     if (!isOnline) return;
     setPrefsBusy(true);
     try {
-      const res = await apiClient.getMyNotificationPreferences();
+      const res = await apiClient.getMyNotificationPreferences(scopeAeId);
       if (res.ok && res.data) {
         setPrefs(res.data);
+        setExpiryLeadDaysInput(res.data.expiry_lead_days.join(", "));
       }
     } catch {
       // ignore
     } finally {
       setPrefsBusy(false);
     }
-  }, [apiClient, isOnline]);
+  }, [apiClient, isOnline, scopeAeId]);
 
   useEffect(() => {
     if (tab === "feed") {
@@ -150,13 +169,65 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
   const handleSavePreferences = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!prefs) return;
+
+    const rawTokens = expiryLeadDaysInput
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+    const parsedLeadDays: number[] = [];
+    for (const token of rawTokens) {
+      if (!/^[0-9]+$/.test(token)) {
+        setError(
+          isAr
+            ? "أيام الإشعار المسبق يجب أن تكون أرقاماً صحيحة مفصولة بفاصلة (0–365)."
+            : "Expiry lead days must be comma-separated integers between 0 and 365."
+        );
+        return;
+      }
+      const num = Number.parseInt(token, 10);
+      if (num < 0 || num > 365) {
+        setError(
+          isAr
+            ? "كل يوم في أيام الإشعار المسبق يجب أن يكون بين 0 و 365."
+            : "Each expiry lead day must be between 0 and 365."
+        );
+        return;
+      }
+      if (!parsedLeadDays.includes(num)) {
+        parsedLeadDays.push(num);
+      }
+    }
+    if (parsedLeadDays.length === 0 || parsedLeadDays.length > 12) {
+      setError(
+        isAr
+          ? "يجب إدخال من 1 إلى 12 قيمة لأيام الإشعار المسبق."
+          : "Provide between 1 and 12 expiry lead days."
+      );
+      return;
+    }
+
     setPrefsBusy(true);
     setError(null);
     setMessage(null);
     try {
-      const res = await apiClient.updateMyNotificationPreferences(prefs);
+      const res = await apiClient.updateMyNotificationPreferences(
+        {
+          accounting_entity_id: scopeAeId,
+          global_enabled: prefs.global_enabled,
+          expiry_alerts_enabled: prefs.expiry_alerts_enabled,
+          expiry_lead_days: parsedLeadDays,
+          reminder_time_local: prefs.reminder_time_local,
+          timezone: prefs.timezone,
+          quiet_hours_start: prefs.quiet_hours_start,
+          quiet_hours_end: prefs.quiet_hours_end,
+          categories: { ...prefs.categories, SECURITY_ALERT: true },
+          channels: { ...prefs.channels, in_app: true },
+        },
+        scopeAeId
+      );
       if (res.ok && res.data) {
         setPrefs(res.data);
+        setExpiryLeadDaysInput(res.data.expiry_lead_days.join(", "));
         setMessage(isAr ? "تم حفظ تفضيلات الإشعارات بنجاح." : "Notification preferences saved successfully.");
       } else {
         setError(res.errorMessage || "Failed to save preferences");
@@ -280,12 +351,11 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
                     className="px-2 py-1 text-xs border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800"
                   >
                     <option value="ALL">{isAr ? "الكل" : "All"}</option>
-                    <option value="EXPIRY_SOON">EXPIRY_SOON</option>
-                    <option value="EXPIRED_STOCK">EXPIRED_STOCK</option>
-                    <option value="LOW_STOCK">LOW_STOCK</option>
-                    <option value="APPROVAL_PENDING">APPROVAL_PENDING</option>
-                    <option value="INVITATION">INVITATION</option>
-                    <option value="SECURITY_ALERT">SECURITY_ALERT</option>
+                    {APPROVED_NOTIFICATION_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -389,7 +459,39 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
 
         {/* Preferences Tab */}
         {tab === "preferences" && prefs && (
-          <form onSubmit={handleSavePreferences} className="space-y-4 max-w-xl">
+          <form onSubmit={handleSavePreferences} className="space-y-5 max-w-2xl">
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-slate-50 dark:bg-slate-800/40 rounded-md border border-slate-200 dark:border-slate-800">
+              <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                {isAr ? "نطاق التفضيلات:" : "Preferences Scope:"}
+              </div>
+              <div className="flex items-center gap-2">
+                {accountingEntityId && (
+                  <button
+                    type="button"
+                    onClick={() => setPrefScope("entity")}
+                    className={`px-3 py-1 text-xs font-semibold rounded transition-colors ${
+                      prefScope === "entity"
+                        ? "bg-[#155E59] text-white"
+                        : "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700"
+                    }`}
+                  >
+                    {isAr ? "المنشأة الحالية" : "Current Entity"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPrefScope("global")}
+                  className={`px-3 py-1 text-xs font-semibold rounded transition-colors ${
+                    prefScope === "global"
+                      ? "bg-[#155E59] text-white"
+                      : "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700"
+                  }`}
+                >
+                  {isAr ? "عام (كل المنشآت)" : "Global (All Entities)"}
+                </button>
+              </div>
+            </div>
+
             <div className="space-y-3">
               <label className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
                 <input
@@ -439,13 +541,60 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
             </div>
 
             <div className="pt-2">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                {isAr ? "أيام الإشعار المسبق لانتهاء الصلاحية (expiry_lead_days)" : "Expiry Warning Lead Days (expiry_lead_days)"}
+              </label>
+              <input
+                type="text"
+                value={expiryLeadDaysInput}
+                onChange={(e) => setExpiryLeadDaysInput(e.target.value)}
+                placeholder="30, 15, 7, 1"
+                className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 font-mono"
+              />
+              <p className="mt-1 text-[11px] text-slate-500">
+                {isAr
+                  ? "أدخل قيماً صحيحة من 0 إلى 365 مفصولة بفاصلة (من 1 إلى 12 موعداً)."
+                  : "Comma-separated integers from 0 to 365 (1 to 12 thresholds)."}
+              </p>
+            </div>
+
+            <div className="pt-2">
               <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
-                {isAr ? "أيام الإشعار المسبق لانتهاء الصلاحية (Lead Days)" : "Expiry Warning Lead Days"}
+                {isAr ? "تفضيلات فئات الإشعارات (12 فئة معتمدة)" : "Notification Categories (12 Approved)"}
               </span>
-              <div className="flex gap-2">
-                <span className="px-2.5 py-1 bg-slate-100 dark:bg-slate-800 rounded text-xs font-mono">
-                  {prefs.lead_days.join(", ")} {isAr ? "يوماً" : "days"}
-                </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3 bg-slate-50 dark:bg-slate-800/40 rounded-md border border-slate-200 dark:border-slate-800">
+                {APPROVED_NOTIFICATION_CATEGORIES.map((cat) => {
+                  const isLockedSecurity = cat === "SECURITY_ALERT";
+                  const isChecked = isLockedSecurity ? true : (prefs.categories[cat] ?? true);
+                  return (
+                    <label
+                      key={cat}
+                      className="flex items-center justify-between gap-2 text-xs text-slate-700 dark:text-slate-300"
+                    >
+                      <span className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          disabled={isLockedSecurity}
+                          onChange={(e) => {
+                            if (isLockedSecurity) return;
+                            setPrefs({
+                              ...prefs,
+                              categories: { ...prefs.categories, [cat]: e.target.checked },
+                            });
+                          }}
+                          className="rounded text-teal-600"
+                        />
+                        <span className="font-mono text-[11px]">{cat}</span>
+                      </span>
+                      {isLockedSecurity && (
+                        <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                          {isAr ? "مقفلة للأمان" : "Locked"}
+                        </span>
+                      )}
+                    </label>
+                  );
+                })}
               </div>
             </div>
 
@@ -456,7 +605,11 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
               <div className="space-y-1.5 text-xs text-slate-600 dark:text-slate-400">
                 <div className="flex items-center gap-2">
                   <input type="checkbox" checked={true} disabled className="rounded text-teal-600" />
-                  <span>in_app (مفعّلة دائماً لأمان الحساب)</span>
+                  <span>
+                    {isAr
+                      ? "in_app (مفعّلة دائماً لأمان الحساب SECURITY_ALERT)"
+                      : "in_app (always enabled for SECURITY_ALERT)"}
+                  </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <input
@@ -470,21 +623,47 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
                     }
                     className="rounded text-teal-600"
                   />
-                  <span>email (عبر المزوّد المعتمد)</span>
+                  <span>
+                    {isAr
+                      ? "email (Fail-Closed عند عدم تهيئة المزوّد)"
+                      : "email (Fail-Closed if provider unconfigured)"}
+                  </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <input
                     type="checkbox"
-                    checked={prefs.channels["push"] ?? false}
+                    checked={prefs.channels["sms"] ?? false}
                     onChange={(e) =>
                       setPrefs({
                         ...prefs,
-                        channels: { ...prefs.channels, push: e.target.checked },
+                        channels: { ...prefs.channels, sms: e.target.checked },
                       })
                     }
                     className="rounded text-teal-600"
                   />
-                  <span>push (إشعارات الويب PWA)</span>
+                  <span>
+                    {isAr
+                      ? "sms (Fail-Closed عند عدم تهيئة المزوّد)"
+                      : "sms (Fail-Closed if provider unconfigured)"}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={prefs.channels["browser_push"] ?? false}
+                    onChange={(e) =>
+                      setPrefs({
+                        ...prefs,
+                        channels: { ...prefs.channels, browser_push: e.target.checked },
+                      })
+                    }
+                    className="rounded text-teal-600"
+                  />
+                  <span>
+                    {isAr
+                      ? "browser_push (إشعارات المتصفح PWA — Fail-Closed)"
+                      : "browser_push (PWA Push — Fail-Closed)"}
+                  </span>
                 </div>
               </div>
             </div>

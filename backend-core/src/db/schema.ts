@@ -840,12 +840,16 @@ export const itemBatches = pgTable(
       .references(() => items.id),
     warehouseId: uuid("warehouse_id").notNull(),
     lotNumber: text("lot_number").notNull(),
-    status: text("status").notNull().default("active"),
+    status: text("status").notNull().default("ACTIVE"),
     quantityOnHandScaled: bigint("quantity_on_hand_scaled", { mode: "bigint" }).notNull().default(0n),
     reservedQuantityScaled: bigint("reserved_quantity_scaled", { mode: "bigint" }).notNull().default(0n),
     unitScale: smallint("unit_scale").notNull().default(2),
+    productionDate: date("production_date"),
     receivedDate: date("received_date").notNull(),
     expiryDate: date("expiry_date"),
+    supplierPartyId: uuid("supplier_party_id"),
+    sourceDocumentType: text("source_document_type"),
+    sourceDocumentId: uuid("source_document_id"),
     createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
     updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -860,27 +864,25 @@ export const itemBatches = pgTable(
   ]
 );
 
-export const notificationPreferences = pgTable(
-  "notification_preferences",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    principalId: uuid("principal_id")
-      .notNull()
-      .references(() => principals.id),
-    globalEnabled: boolean("global_enabled").notNull().default(true),
-    expiryAlertsEnabled: boolean("expiry_alerts_enabled").notNull().default(true),
-    leadDaysJson: jsonb("lead_days_json").notNull(),
-    reminderTimeLocal: text("reminder_time_local").notNull().default("09:00"),
-    timezone: text("timezone").notNull().default("UTC"),
-    quietHoursStart: text("quiet_hours_start"),
-    quietHoursEnd: text("quiet_hours_end"),
-    categoriesJson: jsonb("categories_json").notNull(),
-    channelsJson: jsonb("channels_json").notNull(),
-    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
-    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [unique("uq_notif_prefs_principal").on(t.principalId)]
-);
+export const notificationPreferences = pgTable("notification_preferences", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  principalId: uuid("principal_id")
+    .notNull()
+    .references(() => principals.id),
+  accountingEntityId: uuid("accounting_entity_id").references(() => accountingEntities.id),
+  globalEnabled: boolean("global_enabled").notNull().default(true),
+  expiryAlertsEnabled: boolean("expiry_alerts_enabled").notNull().default(true),
+  expiryLeadDays: integer("expiry_lead_days").array().notNull(),
+  leadDaysJson: jsonb("lead_days_json").notNull(),
+  reminderTimeLocal: text("reminder_time_local").notNull().default("09:00"),
+  timezone: text("timezone").notNull().default("UTC"),
+  quietHoursStart: text("quiet_hours_start"),
+  quietHoursEnd: text("quiet_hours_end"),
+  categoriesJson: jsonb("categories_json").notNull(),
+  channelsJson: jsonb("channels_json").notNull(),
+  createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+});
 
 export const notifications = pgTable(
   "notifications",

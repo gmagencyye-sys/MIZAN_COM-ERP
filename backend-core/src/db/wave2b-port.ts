@@ -1,21 +1,25 @@
 import { randomUUID } from "node:crypto";
 import { assertIdempotencyHashMatches, REQUEST_HASH_VERSION } from "../contracts/canonical-hash.js";
 import { MizanApiError, type ResponseMeta } from "../contracts/error-catalog.js";
-import type {
-  BarcodeLookupOutput,
-  CreateBatchPayload,
-  CreateItemBarcodePayload,
-  EvaluateAlertsOutput,
-  EvaluateAlertsPayload,
-  FefoAllocatePreviewOutput,
-  FefoAllocatePreviewPayload,
-  ItemBarcodeOutput,
-  ItemBatchOutput,
-  NotificationOutput,
-  NotificationPreferencesOutput,
-  NotificationPreferencesPayload,
-  UpdateBatchPayload,
-  ExpiryPolicy,
+import {
+  APPROVED_NOTIFICATION_CATEGORIES,
+  NOTIFICATION_CHANNEL_KEYS,
+  type BarcodeLookupOutput,
+  type BatchStatus,
+  type CreateBatchPayload,
+  type CreateItemBarcodePayload,
+  type EvaluateAlertsOutput,
+  type EvaluateAlertsPayload,
+  type ExpiryPolicy,
+  type FefoAllocatePreviewOutput,
+  type FefoAllocatePreviewPayload,
+  type ItemBarcodeOutput,
+  type ItemBatchOutput,
+  type NotificationCategory,
+  type NotificationOutput,
+  type NotificationPreferencesOutput,
+  type NotificationPreferencesPayload,
+  type UpdateBatchPayload,
 } from "../contracts/wave2b-schemas.js";
 import { projectSensitiveFields } from "../security/permissions.js";
 import type { TrustedRequestContext } from "../security/trusted-context.js";
@@ -23,11 +27,27 @@ import type { BackendCoreRepository, CommandExecutionResult } from "./persistenc
 import { assertIdempotencyActorMatches, extractActorPrincipalIdFromBody } from "./persistence-port.js";
 
 /**
- * MIZAN ERP — Wave 2B-1 Persistence Port:
+ * MIZAN ERP — Wave 2B-1.1 Persistence Port (Aligned with Migration 0020):
  *  - Barcodes & Packaging
  *  - Batches, Expiry & FEFO Allocation Preview
  *  - M51 Notification Preferences & Notifications Feed
  */
+
+export function buildDefaultNotificationCategories(): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+  for (const cat of APPROVED_NOTIFICATION_CATEGORIES) {
+    out[cat] = true;
+  }
+  return out;
+}
+
+export function buildDefaultNotificationChannels(): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+  for (const ch of NOTIFICATION_CHANNEL_KEYS) {
+    out[ch] = ch === "in_app";
+  }
+  return out;
+}
 
 export interface MizanWave2bPersistencePort {
   lookupBarcode(params: {
@@ -49,7 +69,7 @@ export interface MizanWave2bPersistencePort {
     readonly ctx: TrustedRequestContext;
     readonly itemId?: string;
     readonly warehouseId?: string;
-    readonly status?: string;
+    readonly status?: BatchStatus;
   }): Promise<readonly ItemBatchOutput[]>;
 
   createBatch(params: {
@@ -74,10 +94,14 @@ export interface MizanWave2bPersistencePort {
     readonly payload: FefoAllocatePreviewPayload;
   }): Promise<FefoAllocatePreviewOutput>;
 
-  getNotificationPreferences(principalId: string): Promise<NotificationPreferencesOutput>;
+  getNotificationPreferences(params: {
+    readonly principalId: string;
+    readonly accountingEntityId?: string | null;
+  }): Promise<NotificationPreferencesOutput>;
 
   updateNotificationPreferences(params: {
     readonly principalId: string;
+    readonly accountingEntityId?: string | null;
     readonly payload: NotificationPreferencesPayload;
     readonly nowUtcIso: string;
     readonly meta: ResponseMeta;
@@ -85,6 +109,8 @@ export interface MizanWave2bPersistencePort {
 
   listNotifications(params: {
     readonly principalId: string;
+    readonly accountingEntityId?: string;
+    readonly category?: string;
     readonly status?: string;
     readonly limit?: number;
   }): Promise<readonly NotificationOutput[]>;
@@ -137,14 +163,40 @@ export interface StoredBatchRecord {
   readonly itemId: string;
   readonly warehouseId: string;
   readonly lotNumber: string;
-  status: "active" | "quarantined" | "expired" | "exhausted";
+  status: BatchStatus;
   quantityOnHandScaled: bigint;
   reservedQuantityScaled: bigint;
   readonly unitScale: number;
+  productionDate: string | null;
   readonly receivedDate: string;
   expiryDate: string | null;
+  supplierPartyId: string | null;
+  sourceDocumentType: string | null;
+  sourceDocumentId: string | null;
   readonly createdAtUtc: string;
   updatedAtUtc: string;
+}
+
+function toBatchOutput(rec: StoredBatchRecord): ItemBatchOutput {
+  return {
+    id: rec.id,
+    accounting_entity_id: rec.accountingEntityId,
+    item_id: rec.itemId,
+    warehouse_id: rec.warehouseId,
+    lot_number: rec.lotNumber,
+    status: rec.status,
+    quantity_on_hand_scaled: rec.quantityOnHandScaled.toString(),
+    reserved_quantity_scaled: rec.reservedQuantityScaled.toString(),
+    unit_scale: rec.unitScale,
+    production_date: rec.productionDate,
+    received_date: rec.receivedDate,
+    expiry_date: rec.expiryDate,
+    supplier_party_id: rec.supplierPartyId,
+    source_document_type: rec.sourceDocumentType,
+    source_document_id: rec.sourceDocumentId,
+    created_at_utc: rec.createdAtUtc,
+    updated_at_utc: rec.updatedAtUtc,
+  };
 }
 
 export function createInMemoryWave2bPersistencePort(coreRepo: BackendCoreRepository): MizanWave2bPersistencePort {
@@ -152,7 +204,7 @@ export function createInMemoryWave2bPersistencePort(coreRepo: BackendCoreReposit
   const barcodesByAeAndCode = new Map<string, string>(); // `${aeId}|${barcode}` -> id
   const batchesMap = new Map<string, StoredBatchRecord>(); // id -> record
   const batchesByUniqueLot = new Map<string, string>(); // `${aeId}|${itemId}|${whId}|${lotNumber}` -> id
-  const prefsMap = new Map<string, NotificationPreferencesOutput>(); // principalId -> prefs
+  const prefsMap = new Map<string, NotificationPreferencesOutput>(); // `${principalId}|${aeId ?? "GLOBAL"}` -> prefs
   const notifsMap = new Map<string, NotificationOutput>(); // id -> notif
   const notifDedupe = new Set<string>(); // `${principalId}|${dedupeKey}`
 
@@ -290,21 +342,7 @@ export function createInMemoryWave2bPersistencePort(coreRepo: BackendCoreReposit
         if (itemId && b.itemId !== itemId) continue;
         if (warehouseId && b.warehouseId !== warehouseId) continue;
         if (status && b.status !== status) continue;
-        results.push({
-          id: b.id,
-          accounting_entity_id: b.accountingEntityId,
-          item_id: b.itemId,
-          warehouse_id: b.warehouseId,
-          lot_number: b.lotNumber,
-          status: b.status,
-          quantity_on_hand_scaled: b.quantityOnHandScaled.toString(),
-          reserved_quantity_scaled: b.reservedQuantityScaled.toString(),
-          unit_scale: b.unitScale,
-          received_date: b.receivedDate,
-          expiry_date: b.expiryDate,
-          created_at_utc: b.createdAtUtc,
-          updated_at_utc: b.updatedAtUtc,
-        });
+        results.push(toBatchOutput(b));
       }
       return results;
     },
@@ -324,6 +362,10 @@ export function createInMemoryWave2bPersistencePort(coreRepo: BackendCoreReposit
           requestHashVersion: existingIdem.requestHashVersion,
         });
         return { statusCode: 200, body: existingIdem.responseBody };
+      }
+
+      if (payload.production_date && payload.expiry_date && payload.expiry_date < payload.production_date) {
+        throw new MizanApiError("VALIDATION_FAILED", "expiry_date must be greater than or equal to production_date.");
       }
 
       const compositeKey = `${aeId}|${payload.item_id}|${payload.warehouse_id}|${payload.lot_number}`;
@@ -346,8 +388,12 @@ export function createInMemoryWave2bPersistencePort(coreRepo: BackendCoreReposit
         quantityOnHandScaled: BigInt(payload.quantity_on_hand_scaled),
         reservedQuantityScaled: BigInt(payload.reserved_quantity_scaled),
         unitScale: payload.unit_scale,
+        productionDate: payload.production_date ?? null,
         receivedDate: payload.received_date,
         expiryDate: payload.expiry_date ?? null,
+        supplierPartyId: payload.supplier_party_id ?? null,
+        sourceDocumentType: payload.source_document_type ?? null,
+        sourceDocumentId: payload.source_document_id ?? null,
         createdAtUtc: nowUtcIso,
         updatedAtUtc: nowUtcIso,
       };
@@ -358,21 +404,7 @@ export function createInMemoryWave2bPersistencePort(coreRepo: BackendCoreReposit
       const responseBody = {
         ok: true,
         resource_id: id,
-        data: {
-          id: rec.id,
-          accounting_entity_id: rec.accountingEntityId,
-          item_id: rec.itemId,
-          warehouse_id: rec.warehouseId,
-          lot_number: rec.lotNumber,
-          status: rec.status,
-          quantity_on_hand_scaled: rec.quantityOnHandScaled.toString(),
-          reserved_quantity_scaled: rec.reservedQuantityScaled.toString(),
-          unit_scale: rec.unitScale,
-          received_date: rec.receivedDate,
-          expiry_date: rec.expiryDate,
-          created_at_utc: rec.createdAtUtc,
-          updated_at_utc: rec.updatedAtUtc,
-        },
+        data: toBatchOutput(rec),
         meta,
       };
 
@@ -396,31 +428,27 @@ export function createInMemoryWave2bPersistencePort(coreRepo: BackendCoreReposit
         throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Item batch not found.");
       }
 
+      const nextProductionDate = payload.production_date !== undefined ? payload.production_date : batch.productionDate;
+      const nextExpiryDate = payload.expiry_date !== undefined ? payload.expiry_date : batch.expiryDate;
+      if (nextProductionDate && nextExpiryDate && nextExpiryDate < nextProductionDate) {
+        throw new MizanApiError("VALIDATION_FAILED", "expiry_date must be greater than or equal to production_date.");
+      }
+
       if (payload.status !== undefined) batch.status = payload.status;
-      if (payload.expiry_date !== undefined) batch.expiryDate = payload.expiry_date;
+      batch.productionDate = nextProductionDate;
+      batch.expiryDate = nextExpiryDate;
       if (payload.quantity_on_hand_scaled !== undefined) batch.quantityOnHandScaled = BigInt(payload.quantity_on_hand_scaled);
       if (payload.reserved_quantity_scaled !== undefined) batch.reservedQuantityScaled = BigInt(payload.reserved_quantity_scaled);
+      if (payload.supplier_party_id !== undefined) batch.supplierPartyId = payload.supplier_party_id;
+      if (payload.source_document_type !== undefined) batch.sourceDocumentType = payload.source_document_type;
+      if (payload.source_document_id !== undefined) batch.sourceDocumentId = payload.source_document_id;
       batch.updatedAtUtc = nowUtcIso;
 
       return {
         statusCode: 200,
         body: {
           ok: true,
-          data: {
-            id: batch.id,
-            accounting_entity_id: batch.accountingEntityId,
-            item_id: batch.itemId,
-            warehouse_id: batch.warehouseId,
-            lot_number: batch.lotNumber,
-            status: batch.status,
-            quantity_on_hand_scaled: batch.quantityOnHandScaled.toString(),
-            reserved_quantity_scaled: batch.reservedQuantityScaled.toString(),
-            unit_scale: batch.unitScale,
-            received_date: batch.receivedDate,
-            expiry_date: batch.expiryDate,
-            created_at_utc: batch.createdAtUtc,
-            updated_at_utc: batch.updatedAtUtc,
-          },
+          data: toBatchOutput(batch),
           meta,
         },
       };
@@ -436,8 +464,8 @@ export function createInMemoryWave2bPersistencePort(coreRepo: BackendCoreReposit
           b.accountingEntityId === aeId &&
           b.itemId === payload.item_id &&
           (!payload.warehouse_id || b.warehouseId === payload.warehouse_id) &&
-          b.status !== "quarantined" &&
-          b.status !== "exhausted" &&
+          b.status !== "QUARANTINED" &&
+          b.status !== "DEPLETED" &&
           b.quantityOnHandScaled > b.reservedQuantityScaled
       );
 
@@ -502,60 +530,70 @@ export function createInMemoryWave2bPersistencePort(coreRepo: BackendCoreReposit
       };
     },
 
-    async getNotificationPreferences(principalId) {
-      const existing = prefsMap.get(principalId);
+    async getNotificationPreferences({ principalId, accountingEntityId }) {
+      const aeKey = accountingEntityId ?? null;
+      const mapKey = `${principalId}|${aeKey ?? "GLOBAL"}`;
+      const existing = prefsMap.get(mapKey);
       if (existing) return existing;
       const def: NotificationPreferencesOutput = {
         principal_id: principalId,
+        accounting_entity_id: aeKey,
         global_enabled: true,
         expiry_alerts_enabled: true,
-        lead_days: [30, 15, 7, 1],
+        expiry_lead_days: [30, 15, 7, 1],
         reminder_time_local: "09:00",
         timezone: "UTC",
         quiet_hours_start: null,
         quiet_hours_end: null,
-        categories: {
-          EXPIRY_SOON: true,
-          EXPIRED_STOCK: true,
-          LOW_STOCK: true,
-          APPROVAL_PENDING: true,
-          INVITATION: true,
-          SECURITY_ALERT: true,
-          PERIOD_CLOSE: true,
-          RECONCILIATION_ALERT: true,
-          SYSTEM: true,
-        },
-        channels: { in_app: true, email: false, push: false },
+        categories: buildDefaultNotificationCategories(),
+        channels: buildDefaultNotificationChannels(),
         updated_at_utc: new Date().toISOString(),
       };
-      prefsMap.set(principalId, def);
+      prefsMap.set(mapKey, def);
       return def;
     },
 
-    async updateNotificationPreferences({ principalId, payload, nowUtcIso }) {
-      const current = await this.getNotificationPreferences(principalId);
+    async updateNotificationPreferences({ principalId, accountingEntityId, payload, nowUtcIso }) {
+      const targetAeId =
+        payload.accounting_entity_id !== undefined
+          ? payload.accounting_entity_id
+          : accountingEntityId ?? null;
+      const current = await this.getNotificationPreferences({ principalId, accountingEntityId: targetAeId });
       const updated: NotificationPreferencesOutput = {
         principal_id: principalId,
+        accounting_entity_id: targetAeId,
         global_enabled: payload.global_enabled ?? current.global_enabled,
         expiry_alerts_enabled: payload.expiry_alerts_enabled ?? current.expiry_alerts_enabled,
-        lead_days: payload.lead_days ?? current.lead_days,
+        expiry_lead_days: payload.expiry_lead_days ?? current.expiry_lead_days,
         reminder_time_local: payload.reminder_time_local ?? current.reminder_time_local,
         timezone: payload.timezone ?? current.timezone,
         quiet_hours_start: payload.quiet_hours_start !== undefined ? payload.quiet_hours_start : current.quiet_hours_start,
         quiet_hours_end: payload.quiet_hours_end !== undefined ? payload.quiet_hours_end : current.quiet_hours_end,
-        categories: { ...current.categories, ...(payload.categories ?? {}) },
-        channels: { ...current.channels, ...(payload.channels ?? {}), in_app: true }, // in_app for SECURITY_ALERT never disabled
+        categories: {
+          ...buildDefaultNotificationCategories(),
+          ...current.categories,
+          ...(payload.categories ?? {}),
+          SECURITY_ALERT: true,
+        },
+        channels: {
+          ...buildDefaultNotificationChannels(),
+          ...current.channels,
+          ...(payload.channels ?? {}),
+          in_app: true,
+        },
         updated_at_utc: nowUtcIso,
       };
-      prefsMap.set(principalId, updated);
+      prefsMap.set(`${principalId}|${targetAeId ?? "GLOBAL"}`, updated);
       return updated;
     },
 
-    async listNotifications({ principalId, status, limit }) {
+    async listNotifications({ principalId, accountingEntityId, category, status, limit }) {
       const results: NotificationOutput[] = [];
       const max = limit ?? 50;
       for (const n of notifsMap.values()) {
         if (n.principal_id !== principalId) continue;
+        if (accountingEntityId && n.accounting_entity_id !== accountingEntityId) continue;
+        if (category && n.category !== category) continue;
         if (status && n.status !== status) continue;
         results.push(n);
         if (results.length >= max) break;
@@ -606,35 +644,53 @@ export function createInMemoryWave2bPersistencePort(coreRepo: BackendCoreReposit
       const aeId = ctx.entity.accounting_entity_id;
       const principalId = ctx.actor.user_id;
       const asOf = payload.as_of_date ?? nowUtcIso.slice(0, 10);
-      const generatedAlerts: NotificationOutput[] = [];
+      const prefs =
+        prefsMap.get(`${principalId}|${aeId}`) ??
+        prefsMap.get(`${principalId}|GLOBAL`) ??
+        (await this.getNotificationPreferences({ principalId, accountingEntityId: aeId }));
 
-      // Check expired or soon-to-expire batches
-      for (const b of batchesMap.values()) {
-        if (b.accountingEntityId !== aeId || !b.expiryDate) continue;
-        const isExpired = b.expiryDate < asOf;
-        const category = isExpired ? "EXPIRED_STOCK" : "EXPIRY_SOON";
-        const dedupeKey = `batch_${b.id}_${b.expiryDate}_${category}`;
-        const dedupeComposite = `${principalId}|${dedupeKey}`;
-        if (!notifDedupe.has(dedupeComposite)) {
-          notifDedupe.add(dedupeComposite);
-          const notifId = randomUUID();
-          const notif: NotificationOutput = {
-            id: notifId,
-            principal_id: principalId,
-            accounting_entity_id: aeId,
-            category,
-            severity: isExpired ? "CRITICAL" : "WARNING",
-            title: isExpired ? `Expired Batch: Lot ${b.lotNumber}` : `Expiring Batch: Lot ${b.lotNumber}`,
-            body: `Batch lot ${b.lotNumber} (${b.quantityOnHandScaled} units) expires on ${b.expiryDate}.`,
-            dedupe_key: dedupeKey,
-            status: "unread",
-            read_at_utc: null,
-            dismissed_at_utc: null,
-            metadata: { batch_id: b.id, lot_number: b.lotNumber, expiry_date: b.expiryDate },
-            created_at_utc: nowUtcIso,
-          };
-          notifsMap.set(notifId, notif);
-          generatedAlerts.push(notif);
+      const generatedAlerts: NotificationOutput[] = [];
+      const maxLeadDays = Math.max(...(prefs.expiry_lead_days.length > 0 ? prefs.expiry_lead_days : [30]), 0);
+      const asOfMs = Date.parse(`${asOf}T00:00:00Z`);
+
+      if (prefs.global_enabled && prefs.expiry_alerts_enabled) {
+        for (const b of batchesMap.values()) {
+          if (b.accountingEntityId !== aeId || !b.expiryDate) continue;
+          if (b.status !== "ACTIVE" && b.status !== "EXPIRED") continue;
+          const avail = b.quantityOnHandScaled - b.reservedQuantityScaled;
+          if (avail <= 0n) continue;
+
+          const isExpired = b.expiryDate < asOf;
+          const expMs = Date.parse(`${b.expiryDate}T00:00:00Z`);
+          const daysUntil = Math.floor((expMs - asOfMs) / 86400000);
+          if (!isExpired && daysUntil > maxLeadDays) continue;
+
+          const category: NotificationCategory = isExpired ? "BATCH_EXPIRED" : "BATCH_EXPIRING";
+          if (prefs.categories[category] === false) continue;
+
+          const dedupeKey = `batch_${b.id}_${b.expiryDate}_${category}`;
+          const dedupeComposite = `${principalId}|${dedupeKey}`;
+          if (!notifDedupe.has(dedupeComposite)) {
+            notifDedupe.add(dedupeComposite);
+            const notifId = randomUUID();
+            const notif: NotificationOutput = {
+              id: notifId,
+              principal_id: principalId,
+              accounting_entity_id: aeId,
+              category,
+              severity: isExpired ? "CRITICAL" : "WARNING",
+              title: isExpired ? `Expired Batch: Lot ${b.lotNumber}` : `Expiring Batch: Lot ${b.lotNumber}`,
+              body: `Batch lot ${b.lotNumber} (${avail} units) ${isExpired ? "expired on" : "expires on"} ${b.expiryDate}.`,
+              dedupe_key: dedupeKey,
+              status: "unread",
+              read_at_utc: null,
+              dismissed_at_utc: null,
+              metadata: { batch_id: b.id, lot_number: b.lotNumber, expiry_date: b.expiryDate },
+              created_at_utc: nowUtcIso,
+            };
+            notifsMap.set(notifId, notif);
+            generatedAlerts.push(notif);
+          }
         }
       }
 
@@ -644,9 +700,16 @@ export function createInMemoryWave2bPersistencePort(coreRepo: BackendCoreReposit
         alerts_generated_count: generatedAlerts.length,
         alerts: generatedAlerts,
         channel_results: {
-          in_app: { attempted: true, status: "DELIVERED" },
-          email: { attempted: false, status: "PROVIDER_NOT_CONFIGURED", reason: "Email gateway unconfigured" },
-          push: { attempted: false, status: "PROVIDER_NOT_CONFIGURED", reason: "FCM push unconfigured" },
+          in_app: prefs.global_enabled
+            ? { attempted: true, status: "DELIVERED" }
+            : { attempted: false, status: "DISABLED", reason: "Global notifications disabled" },
+          email: { attempted: false, status: "PROVIDER_NOT_CONFIGURED", reason: "Email gateway unconfigured (Fail-Closed)" },
+          sms: { attempted: false, status: "PROVIDER_NOT_CONFIGURED", reason: "SMS gateway unconfigured (Fail-Closed)" },
+          browser_push: {
+            attempted: false,
+            status: "PROVIDER_NOT_CONFIGURED",
+            reason: "Browser Push gateway unconfigured (Fail-Closed)",
+          },
         },
       };
     },

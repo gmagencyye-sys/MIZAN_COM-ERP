@@ -3,6 +3,7 @@ import type {
   MizanWebApiClient,
   BarcodeLookupResult,
   WebItemBatch,
+  BatchStatus,
   FefoAllocatePreviewResult,
 } from "../../api/mizanApiClient";
 import type { LocaleCode, Dictionary } from "../../domain/i18n";
@@ -15,6 +16,8 @@ export interface BarcodeBatchesViewProps {
   readonly accountingEntityId: string;
   readonly items?: readonly { id: string; sku: string; name: string }[];
   readonly warehouses?: readonly { id: string; code: string; name: string }[];
+  readonly suppliers?: readonly { id: string; code?: string | null; name: string }[];
+  readonly initialSubTab?: "scanner" | "register" | "batches" | "fefo";
 }
 
 export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
@@ -25,9 +28,11 @@ export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
   accountingEntityId,
   items = [],
   warehouses = [],
+  suppliers = [],
+  initialSubTab = "scanner",
 }) => {
   const isAr = locale === "ar";
-  const [subTab, setSubTab] = useState<"scanner" | "register" | "batches" | "fefo">("scanner");
+  const [subTab, setSubTab] = useState<"scanner" | "register" | "batches" | "fefo">(initialSubTab);
 
   // Scanner state
   const [scanBarcode, setScanBarcode] = useState("6281001234567");
@@ -54,8 +59,12 @@ export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
   const [batchWarehouseId, setBatchWarehouseId] = useState("");
   const [batchLotNumber, setBatchLotNumber] = useState("");
   const [batchQtyScaled, setBatchQtyScaled] = useState("10000"); // 100.00
+  const [batchProductionDate, setBatchProductionDate] = useState("");
   const [batchReceivedDate, setBatchReceivedDate] = useState("2026-03-01");
   const [batchExpiryDate, setBatchExpiryDate] = useState("2026-12-31");
+  const [batchSupplierPartyId, setBatchSupplierPartyId] = useState("");
+  const [batchSourceDocType, setBatchSourceDocType] = useState("");
+  const [batchSourceDocId, setBatchSourceDocId] = useState("");
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchMessage, setBatchMessage] = useState<string | null>(null);
   const [batchError, setBatchError] = useState<string | null>(null);
@@ -149,6 +158,16 @@ export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
       setBatchError(isAr ? "يرجى ملء جميع الحقول المطلوبة." : "Item, warehouse, and lot number required.");
       return;
     }
+    const prodDate = batchProductionDate.trim() || null;
+    const expDate = batchExpiryDate.trim() || null;
+    if (prodDate && expDate && expDate < prodDate) {
+      setBatchError(
+        isAr
+          ? "تاريخ الصلاحية/الانتهاء يجب أن يكون أكبر من أو يساوي تاريخ الإنتاج."
+          : "Expiry date must be greater than or equal to production date."
+      );
+      return;
+    }
     setBatchBusy(true);
     setBatchError(null);
     setBatchMessage(null);
@@ -158,8 +177,12 @@ export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
         warehouse_id: batchWarehouseId,
         lot_number: batchLotNumber.trim(),
         quantity_on_hand_scaled: batchQtyScaled,
+        production_date: prodDate,
         received_date: batchReceivedDate,
-        expiry_date: batchExpiryDate.trim() || null,
+        expiry_date: expDate,
+        supplier_party_id: batchSupplierPartyId.trim() || null,
+        source_document_type: batchSourceDocType.trim() || null,
+        source_document_id: batchSourceDocId.trim() || null,
       });
       if (res.ok && res.data) {
         setBatchMessage(
@@ -168,6 +191,7 @@ export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
             : `Batch ${res.data.lot_number} created successfully.`
         );
         setBatchLotNumber("");
+        setBatchSourceDocId("");
         await loadBatches();
       } else {
         setBatchError(res.errorMessage || "Failed to create batch");
@@ -179,7 +203,7 @@ export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
     }
   };
 
-  const handleUpdateBatchStatus = async (batchId: string, status: "active" | "quarantined" | "expired") => {
+  const handleUpdateBatchStatus = async (batchId: string, status: BatchStatus) => {
     try {
       const res = await apiClient.updateBatch(accountingEntityId, batchId, { status });
       if (res.ok) {
@@ -584,7 +608,7 @@ export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
                     {isAr ? "الكمية المتاحة (بالوحدات المصغّرة scale=2)" : "Quantity (Scale 2)"}
@@ -600,10 +624,23 @@ export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
 
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                    {isAr ? "تاريخ الاستلام" : "Received Date"}
+                    {isAr ? "تاريخ الإنتاج" : "Production Date"}
                   </label>
                   <input
                     type="date"
+                    value={batchProductionDate}
+                    onChange={(e) => setBatchProductionDate(e.target.value)}
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    {isAr ? "تاريخ الاستلام *" : "Received Date *"}
+                  </label>
+                  <input
+                    type="date"
+                    required
                     value={batchReceivedDate}
                     onChange={(e) => setBatchReceivedDate(e.target.value)}
                     className="w-full px-2.5 py-1.5 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800"
@@ -619,6 +656,68 @@ export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
                     value={batchExpiryDate}
                     onChange={(e) => setBatchExpiryDate(e.target.value)}
                     className="w-full px-2.5 py-1.5 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    {isAr ? "المورّد (اختياري)" : "Supplier (Optional)"}
+                  </label>
+                  {suppliers.length > 0 ? (
+                    <select
+                      value={batchSupplierPartyId}
+                      onChange={(e) => setBatchSupplierPartyId(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800"
+                    >
+                      <option value="">{isAr ? "— بدون مورد —" : "— None —"}</option>
+                      {suppliers.map((sup) => (
+                        <option key={sup.id} value={sup.id}>
+                          {sup.code ? `${sup.code} — ` : ""}
+                          {sup.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      value={batchSupplierPartyId}
+                      onChange={(e) => setBatchSupplierPartyId(e.target.value)}
+                      placeholder="Supplier Party UUID"
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 font-mono"
+                    />
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    {isAr ? "نوع المستند المصدري (اختياري)" : "Source Document Type"}
+                  </label>
+                  <select
+                    value={batchSourceDocType}
+                    onChange={(e) => setBatchSourceDocType(e.target.value)}
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800"
+                  >
+                    <option value="">{isAr ? "— غير محدد —" : "— None —"}</option>
+                    <option value="GOODS_RECEIPT">GOODS_RECEIPT</option>
+                    <option value="PURCHASE_INVOICE">PURCHASE_INVOICE</option>
+                    <option value="OPENING_BALANCE">OPENING_BALANCE</option>
+                    <option value="STOCK_ADJUSTMENT">STOCK_ADJUSTMENT</option>
+                    <option value="MANUAL_ENTRY">MANUAL_ENTRY</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    {isAr ? "معرّف المستند المصدري (UUID)" : "Source Document UUID"}
+                  </label>
+                  <input
+                    type="text"
+                    value={batchSourceDocId}
+                    onChange={(e) => setBatchSourceDocId(e.target.value)}
+                    placeholder="Optional Document UUID"
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 font-mono"
                   />
                 </div>
               </div>
@@ -640,14 +739,16 @@ export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
                     <th className="py-2 px-3 text-start">{isAr ? "رقم التشغيلة" : "Lot Number"}</th>
                     <th className="py-2 px-3 text-start">{isAr ? "الحالة" : "Status"}</th>
                     <th className="py-2 px-3 text-start">{isAr ? "الكمية المتاحة" : "On Hand"}</th>
+                    <th className="py-2 px-3 text-start">{isAr ? "تاريخ الإنتاج" : "Production Date"}</th>
                     <th className="py-2 px-3 text-start">{isAr ? "تاريخ الصلاحية" : "Expiry Date"}</th>
+                    <th className="py-2 px-3 text-start">{isAr ? "المصدر" : "Source"}</th>
                     <th className="py-2 px-3 text-end">{isAr ? "إدارة الحالة" : "Actions"}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                   {batches.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="py-4 text-center text-slate-500">
+                      <td colSpan={7} className="py-4 text-center text-slate-500">
                         {batchesLoading ? (isAr ? "جارٍ التحميل..." : "Loading...") : (isAr ? "لا توجد دفعات مسجلة" : "No batches found")}
                       </td>
                     </tr>
@@ -657,10 +758,12 @@ export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
                         <td className="py-2 px-3 font-mono font-medium text-slate-900 dark:text-slate-100">{b.lot_number}</td>
                         <td className="py-2 px-3">
                           <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                            b.status === "active"
+                            b.status === "ACTIVE"
                               ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
-                              : b.status === "quarantined"
+                              : b.status === "QUARANTINED"
                               ? "bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+                              : b.status === "DEPLETED"
+                              ? "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
                               : "bg-rose-100 text-rose-800 dark:bg-rose-950/40 dark:text-rose-300"
                           }`}>
                             {b.status}
@@ -669,24 +772,28 @@ export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
                         <td className="py-2 px-3 font-mono">
                           {(BigInt(b.quantity_on_hand_scaled) / 100n).toString()}
                         </td>
+                        <td className="py-2 px-3 text-slate-600 dark:text-slate-400">{b.production_date || "—"}</td>
                         <td className="py-2 px-3 text-slate-600 dark:text-slate-400">{b.expiry_date || "—"}</td>
+                        <td className="py-2 px-3 font-mono text-[11px] text-slate-600 dark:text-slate-400">
+                          {b.source_document_type || "—"}
+                        </td>
                         <td className="py-2 px-3 text-end space-x-2 rtl:space-x-reverse">
-                          {b.status !== "active" && (
+                          {b.status !== "ACTIVE" && (
                             <button
                               type="button"
-                              onClick={() => handleUpdateBatchStatus(b.id, "active")}
+                              onClick={() => handleUpdateBatchStatus(b.id, "ACTIVE")}
                               className="text-xs text-emerald-600 hover:text-emerald-800 font-semibold"
                             >
-                              {isAr ? "تفعيل" : "Activate"}
+                              {isAr ? "تفعيل (ACTIVE)" : "Activate (ACTIVE)"}
                             </button>
                           )}
-                          {b.status !== "quarantined" && (
+                          {b.status !== "QUARANTINED" && (
                             <button
                               type="button"
-                              onClick={() => handleUpdateBatchStatus(b.id, "quarantined")}
+                              onClick={() => handleUpdateBatchStatus(b.id, "QUARANTINED")}
                               className="text-xs text-amber-600 hover:text-amber-800 font-semibold"
                             >
-                              {isAr ? "حجر" : "Quarantine"}
+                              {isAr ? "حجر (QUARANTINED)" : "Quarantine (QUARANTINED)"}
                             </button>
                           )}
                         </td>

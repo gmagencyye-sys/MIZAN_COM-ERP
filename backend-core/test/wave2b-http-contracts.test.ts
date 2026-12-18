@@ -203,7 +203,30 @@ describe("Wave 2B — Barcodes, Batches, FEFO Preview & M51 Notifications Center
     assert.equal(floatJson.error.code, "VALIDATION_FAILED");
   });
 
-  it("3. creates batch/lot, lists batches, and updates batch status", async () => {
+  it("3. creates batch/lot with production_date & traceability fields, rejects expiry < production, lists, and updates status", async () => {
+    const supplierLinkId = randomUUID();
+    const sourceDocId = randomUUID();
+
+    // Reject expiry_date < production_date
+    const invalidDateRes = await app.request(`/api/v1/entities/${aeAlphaId}/batches`, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer tok-owner-alpha-long",
+        "Content-Type": "application/json",
+        "Idempotency-Key": "idem-batch-bad-date-01",
+      },
+      body: JSON.stringify({
+        item_id: testItemId,
+        warehouse_id: testWarehouseId,
+        lot_number: "LOT-BAD-DATE",
+        quantity_on_hand_scaled: "100",
+        production_date: "2026-08-01",
+        received_date: "2026-08-02",
+        expiry_date: "2026-07-01",
+      }),
+    });
+    assert.equal(invalidDateRes.status, 422);
+
     // Create Batch A (expires 2026-07-01)
     const createResA = await app.request(`/api/v1/entities/${aeAlphaId}/batches`, {
       method: "POST",
@@ -218,14 +241,34 @@ describe("Wave 2B — Barcodes, Batches, FEFO Preview & M51 Notifications Center
         lot_number: "LOT-2026-A",
         quantity_on_hand_scaled: "5000",
         unit_scale: 2,
+        production_date: "2026-04-15",
         received_date: "2026-05-01",
         expiry_date: "2026-07-01",
+        supplier_party_id: supplierLinkId,
+        source_document_type: "goods_receipt",
+        source_document_id: sourceDocId,
       }),
     });
     assert.equal(createResA.status, 201);
-    const batchA = ((await createResA.json()) as { data: { id: string; lot_number: string; status: string } }).data;
+    const batchA = (
+      (await createResA.json()) as {
+        data: {
+          id: string;
+          lot_number: string;
+          status: string;
+          production_date: string | null;
+          supplier_party_id: string | null;
+          source_document_type: string | null;
+          source_document_id: string | null;
+        };
+      }
+    ).data;
     assert.equal(batchA.lot_number, "LOT-2026-A");
-    assert.equal(batchA.status, "active");
+    assert.equal(batchA.status, "ACTIVE");
+    assert.equal(batchA.production_date, "2026-04-15");
+    assert.equal(batchA.supplier_party_id, supplierLinkId);
+    assert.equal(batchA.source_document_type, "goods_receipt");
+    assert.equal(batchA.source_document_id, sourceDocId);
 
     // Create Batch B (expires earlier: 2026-06-15)
     const createResB = await app.request(`/api/v1/entities/${aeAlphaId}/batches`, {
@@ -259,7 +302,7 @@ describe("Wave 2B — Barcodes, Batches, FEFO Preview & M51 Notifications Center
     assert.equal(listJson.ok, true);
     assert.equal(listJson.data.length >= 2, true);
 
-    // Update batch status to quarantined
+    // Update batch status to QUARANTINED
     const patchRes = await app.request(`/api/v1/entities/${aeAlphaId}/batches/${batchA.id}`, {
       method: "PATCH",
       headers: {
@@ -267,14 +310,14 @@ describe("Wave 2B — Barcodes, Batches, FEFO Preview & M51 Notifications Center
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        status: "quarantined",
+        status: "QUARANTINED",
       }),
     });
     assert.equal(patchRes.status, 200);
     const patched = ((await patchRes.json()) as { data: { status: string } }).data;
-    assert.equal(patched.status, "quarantined");
+    assert.equal(patched.status, "QUARANTINED");
 
-    // Reset status back to active for FEFO test
+    // Reset status back to ACTIVE for FEFO test
     await app.request(`/api/v1/entities/${aeAlphaId}/batches/${batchA.id}`, {
       method: "PATCH",
       headers: {
@@ -282,7 +325,7 @@ describe("Wave 2B — Barcodes, Batches, FEFO Preview & M51 Notifications Center
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        status: "active",
+        status: "ACTIVE",
       }),
     });
   });
@@ -323,8 +366,8 @@ describe("Wave 2B — Barcodes, Batches, FEFO Preview & M51 Notifications Center
     assert.equal(fefoJson.data.allocations[1]?.allocated_quantity_scaled, "1000");
   });
 
-  it("5. manages user notification preferences and evaluates live alerts", async () => {
-    // Get default preferences
+  it("5. manages user/entity notification preferences (12 categories, 4 channels, SECURITY_ALERT lock) and evaluates live alerts", async () => {
+    // Get default global preferences
     const getPrefsRes = await app.request("/api/v1/me/notification-preferences", {
       method: "GET",
       headers: {
@@ -332,44 +375,78 @@ describe("Wave 2B — Barcodes, Batches, FEFO Preview & M51 Notifications Center
       },
     });
     assert.equal(getPrefsRes.status, 200);
-    const prefs = ((await getPrefsRes.json()) as { data: { global_enabled: boolean; expiry_alerts_enabled: boolean } }).data;
+    const prefs = (
+      (await getPrefsRes.json()) as {
+        data: {
+          accounting_entity_id: string | null;
+          global_enabled: boolean;
+          expiry_alerts_enabled: boolean;
+          expiry_lead_days: number[];
+          categories: Record<string, boolean>;
+          channels: Record<string, boolean>;
+        };
+      }
+    ).data;
+    assert.equal(prefs.accounting_entity_id, null);
     assert.equal(prefs.global_enabled, true);
     assert.equal(prefs.expiry_alerts_enabled, true);
+    assert.deepEqual(prefs.expiry_lead_days, [30, 15, 7, 1]);
+    assert.equal(Object.keys(prefs.categories).length, 12);
+    assert.equal(prefs.channels["in_app"], true);
 
-    // Update preferences (lead_days: [60, 30, 14, 7, 1])
-    const putPrefsRes = await app.request("/api/v1/me/notification-preferences", {
+    // Update per-entity preferences and attempt to disable SECURITY_ALERT & in_app (both must stay locked to true)
+    const putPrefsRes = await app.request(`/api/v1/me/notification-preferences?accounting_entity_id=${aeAlphaId}`, {
       method: "PUT",
       headers: {
         Authorization: "Bearer tok-owner-alpha-long",
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
+        accounting_entity_id: aeAlphaId,
         global_enabled: true,
         expiry_alerts_enabled: true,
-        lead_days: [60, 30, 14, 7, 1],
+        expiry_lead_days: [60, 30, 14, 7, 1],
         reminder_time_local: "08:30",
         timezone: "Asia/Riyadh",
         categories: {
-          EXPIRY_SOON: true,
-          EXPIRED_STOCK: true,
-          LOW_STOCK: true,
+          BATCH_EXPIRING: true,
+          BATCH_EXPIRED: true,
+          STOCK_LOW: true,
+          INSTALLMENT_DUE: true,
+          AR_INVOICE_OVERDUE: true,
+          AP_BILL_DUE: true,
           APPROVAL_PENDING: true,
-          INVITATION: true,
-          SECURITY_ALERT: true,
-          PERIOD_CLOSE: true,
-          RECONCILIATION_ALERT: true,
-          SYSTEM: true,
+          TEAM_INVITATION: true,
+          TEAM_ROLE_CHANGED: true,
+          FISCAL_PERIOD_CLOSING: true,
+          SECURITY_ALERT: false,
+          SYSTEM_BACKUP: true,
         },
         channels: {
-          in_app: true,
-          email: false,
-          push: false,
+          in_app: false,
+          email: true,
+          sms: true,
+          browser_push: true,
         },
       }),
     });
     assert.equal(putPrefsRes.status, 200);
-    const updatedPrefs = ((await putPrefsRes.json()) as { data: { lead_days: number[] } }).data;
-    assert.deepEqual(updatedPrefs.lead_days, [60, 30, 14, 7, 1]);
+    const updatedPrefs = (
+      (await putPrefsRes.json()) as {
+        data: {
+          accounting_entity_id: string | null;
+          expiry_lead_days: number[];
+          categories: Record<string, boolean>;
+          channels: Record<string, boolean>;
+        };
+      }
+    ).data;
+    assert.equal(updatedPrefs.accounting_entity_id, aeAlphaId);
+    assert.deepEqual(updatedPrefs.expiry_lead_days, [60, 30, 14, 7, 1]);
+    assert.equal(updatedPrefs.categories["SECURITY_ALERT"], true, "SECURITY_ALERT must remain locked to true");
+    assert.equal(updatedPrefs.channels["in_app"], true, "in_app channel must remain locked to true");
+    assert.equal(updatedPrefs.channels["sms"], true);
+    assert.equal(updatedPrefs.channels["browser_push"], true);
 
     // Evaluate live alerts
     const evalRes = await app.request(`/api/v1/entities/${aeAlphaId}/notifications/evaluate-alerts`, {
@@ -378,23 +455,36 @@ describe("Wave 2B — Barcodes, Batches, FEFO Preview & M51 Notifications Center
         Authorization: "Bearer tok-owner-alpha-long",
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({}),
+      body: JSON.stringify({ as_of_date: "2026-06-01", channel_dispatch: "all_configured" }),
     });
     assert.equal(evalRes.status, 200);
-    const evalJson = (await evalRes.json()) as { ok: boolean; data: { alerts_generated_count: number } };
+    const evalJson = (await evalRes.json()) as {
+      ok: boolean;
+      data: {
+        alerts_generated_count: number;
+        alerts: { category: string }[];
+        channel_results: Record<string, { status: string }>;
+      };
+    };
     assert.equal(evalJson.ok, true);
-    assert.equal(typeof evalJson.data.alerts_generated_count, "number");
+    assert.equal(evalJson.data.alerts_generated_count, 2);
+    assert.equal(evalJson.data.alerts[0]?.category, "BATCH_EXPIRING");
+    assert.equal(evalJson.data.channel_results["in_app"]?.status, "DELIVERED");
+    assert.equal(evalJson.data.channel_results["email"]?.status, "PROVIDER_NOT_CONFIGURED");
+    assert.equal(evalJson.data.channel_results["sms"]?.status, "PROVIDER_NOT_CONFIGURED");
+    assert.equal(evalJson.data.channel_results["browser_push"]?.status, "PROVIDER_NOT_CONFIGURED");
 
-    // List notifications
-    const notifsRes = await app.request("/api/v1/me/notifications?status=unread", {
+    // List notifications with category filter
+    const notifsRes = await app.request("/api/v1/me/notifications?status=unread&category=BATCH_EXPIRING", {
       method: "GET",
       headers: {
         Authorization: "Bearer tok-owner-alpha-long",
       },
     });
     assert.equal(notifsRes.status, 200);
-    const notifs = ((await notifsRes.json()) as { data: unknown[] }).data;
-    assert.ok(Array.isArray(notifs));
+    const notifs = ((await notifsRes.json()) as { data: { category: string }[] }).data;
+    assert.equal(notifs.length, 2);
+    assert.equal(notifs[0]?.category, "BATCH_EXPIRING");
 
     // Mark all read
     const markAllRes = await app.request("/api/v1/me/notifications/read-all", {

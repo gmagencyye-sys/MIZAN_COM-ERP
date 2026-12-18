@@ -1,5 +1,6 @@
 import { SUPPORTED_ISO_4217_CODES } from "../accounting/iso-currencies.js";
 import { ERROR_CATALOG } from "./error-catalog.js";
+import { APPROVED_NOTIFICATION_CATEGORIES } from "./wave2b-schemas.js";
 
 /**
  * MIZAN ERP — Deterministic OpenAPI 3.1.0 Specification Generator
@@ -1964,7 +1965,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
             aeIdParam,
             { name: "item_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
             { name: "warehouse_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
-            { name: "status", in: "query", required: false, schema: { type: "string", enum: ["active", "quarantined", "expired", "exhausted"] } },
+            { name: "status", in: "query", required: false, schema: { type: "string", enum: ["ACTIVE", "EXPIRED", "DEPLETED", "QUARANTINED"] } },
           ],
           responses: {
             "200": {
@@ -2058,7 +2059,10 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       "/me/notification-preferences": {
         get: {
           operationId: "getMyNotificationPreferences",
-          summary: "Get current caller M51 notification preferences",
+          summary: "Get current caller M51 notification preferences (global or per accounting_entity_id)",
+          parameters: [
+            { name: "accounting_entity_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+          ],
           responses: {
             "200": {
               description: "Notification preferences",
@@ -2073,7 +2077,10 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
         },
         put: {
           operationId: "updateMyNotificationPreferences",
-          summary: "Update current caller M51 notification preferences",
+          summary: "Update current caller M51 notification preferences (global or per accounting_entity_id)",
+          parameters: [
+            { name: "accounting_entity_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+          ],
           requestBody: {
             required: true,
             content: {
@@ -2100,6 +2107,8 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           operationId: "listMyNotifications",
           summary: "List notifications feed for current user principal",
           parameters: [
+            { name: "accounting_entity_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+            { name: "category", in: "query", required: false, schema: { type: "string", enum: [...APPROVED_NOTIFICATION_CATEGORIES] } },
             { name: "status", in: "query", required: false, schema: { type: "string", enum: ["unread", "read", "dismissed"] } },
             { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 200 } },
           ],
@@ -2868,22 +2877,30 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
             item_id: { type: "string", format: "uuid" },
             warehouse_id: { type: "string", format: "uuid" },
             lot_number: { type: "string", minLength: 1, maxLength: 128 },
-            status: { type: "string", enum: ["active", "quarantined", "expired", "exhausted"], default: "active" },
+            status: { type: "string", enum: ["ACTIVE", "EXPIRED", "DEPLETED", "QUARANTINED"], default: "ACTIVE" },
             quantity_on_hand_scaled: { type: "string", pattern: "^[0-9]{1,18}$" },
             reserved_quantity_scaled: { type: "string", pattern: "^[0-9]{1,18}$", default: "0" },
             unit_scale: { type: "integer", minimum: 0, maximum: 6, default: 2 },
+            production_date: { type: ["string", "null"], format: "date" },
             received_date: { type: "string", format: "date" },
             expiry_date: { type: ["string", "null"], format: "date" },
+            supplier_party_id: { type: ["string", "null"], format: "uuid" },
+            source_document_type: { type: ["string", "null"], minLength: 1, maxLength: 64 },
+            source_document_id: { type: ["string", "null"], format: "uuid" },
           },
         },
         UpdateBatchRequest: {
           type: "object",
           additionalProperties: false,
           properties: {
-            status: { type: "string", enum: ["active", "quarantined", "expired", "exhausted"] },
+            status: { type: "string", enum: ["ACTIVE", "EXPIRED", "DEPLETED", "QUARANTINED"] },
+            production_date: { type: ["string", "null"], format: "date" },
             expiry_date: { type: ["string", "null"], format: "date" },
             quantity_on_hand_scaled: { type: "string", pattern: "^[0-9]{1,18}$" },
             reserved_quantity_scaled: { type: "string", pattern: "^[0-9]{1,18}$" },
+            supplier_party_id: { type: ["string", "null"], format: "uuid" },
+            source_document_type: { type: ["string", "null"], minLength: 1, maxLength: 64 },
+            source_document_id: { type: ["string", "null"], format: "uuid" },
           },
         },
         ItemBatchOutput: {
@@ -2892,7 +2909,9 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           required: [
             "id", "accounting_entity_id", "item_id", "warehouse_id", "lot_number",
             "status", "quantity_on_hand_scaled", "reserved_quantity_scaled",
-            "unit_scale", "received_date", "expiry_date", "created_at_utc", "updated_at_utc"
+            "unit_scale", "production_date", "received_date", "expiry_date",
+            "supplier_party_id", "source_document_type", "source_document_id",
+            "created_at_utc", "updated_at_utc"
           ],
           properties: {
             id: { type: "string", format: "uuid" },
@@ -2900,12 +2919,16 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
             item_id: { type: "string", format: "uuid" },
             warehouse_id: { type: "string", format: "uuid" },
             lot_number: { type: "string" },
-            status: { type: "string", enum: ["active", "quarantined", "expired", "exhausted"] },
+            status: { type: "string", enum: ["ACTIVE", "EXPIRED", "DEPLETED", "QUARANTINED"] },
             quantity_on_hand_scaled: { type: "string" },
             reserved_quantity_scaled: { type: "string" },
             unit_scale: { type: "integer" },
+            production_date: { type: ["string", "null"], format: "date" },
             received_date: { type: "string", format: "date" },
             expiry_date: { type: ["string", "null"], format: "date" },
+            supplier_party_id: { type: ["string", "null"], format: "uuid" },
+            source_document_type: { type: ["string", "null"] },
+            source_document_id: { type: ["string", "null"], format: "uuid" },
             created_at_utc: { type: "string", format: "date-time" },
             updated_at_utc: { type: "string", format: "date-time" },
           },
@@ -2999,9 +3022,10 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           type: "object",
           additionalProperties: false,
           properties: {
+            accounting_entity_id: { type: ["string", "null"], format: "uuid" },
             global_enabled: { type: "boolean" },
             expiry_alerts_enabled: { type: "boolean" },
-            lead_days: { type: "array", items: { type: "integer", minimum: 1 } },
+            expiry_lead_days: { type: "array", minItems: 1, maxItems: 12, items: { type: "integer", minimum: 0, maximum: 365 } },
             reminder_time_local: { type: "string", pattern: "^[0-2][0-9]:[0-5][0-9]$" },
             timezone: { type: "string" },
             quiet_hours_start: { type: ["string", "null"] },
@@ -3020,15 +3044,16 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
               type: "object",
               additionalProperties: false,
               required: [
-                "principal_id", "global_enabled", "expiry_alerts_enabled",
-                "lead_days", "reminder_time_local", "timezone", "quiet_hours_start",
+                "principal_id", "accounting_entity_id", "global_enabled", "expiry_alerts_enabled",
+                "expiry_lead_days", "reminder_time_local", "timezone", "quiet_hours_start",
                 "quiet_hours_end", "categories", "channels", "updated_at_utc"
               ],
               properties: {
                 principal_id: { type: "string", format: "uuid" },
+                accounting_entity_id: { type: ["string", "null"], format: "uuid" },
                 global_enabled: { type: "boolean" },
                 expiry_alerts_enabled: { type: "boolean" },
-                lead_days: { type: "array", items: { type: "integer" } },
+                expiry_lead_days: { type: "array", items: { type: "integer" } },
                 reminder_time_local: { type: "string" },
                 timezone: { type: "string" },
                 quiet_hours_start: { type: ["string", "null"] },
@@ -3053,7 +3078,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
             id: { type: "string", format: "uuid" },
             principal_id: { type: "string", format: "uuid" },
             accounting_entity_id: { type: ["string", "null"], format: "uuid" },
-            category: { type: "string" },
+            category: { type: "string", enum: [...APPROVED_NOTIFICATION_CATEGORIES] },
             severity: { type: "string", enum: ["INFO", "WARNING", "CRITICAL"] },
             title: { type: "string" },
             body: { type: "string" },

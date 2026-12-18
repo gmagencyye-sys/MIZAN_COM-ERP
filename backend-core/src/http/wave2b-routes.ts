@@ -7,12 +7,16 @@ import {
 } from "../contracts/canonical-hash.js";
 import { MizanApiError, type ResponseMeta } from "../contracts/error-catalog.js";
 import {
+  BatchStatusSchema,
   CreateBatchPayloadSchema,
   CreateItemBarcodePayloadSchema,
   EvaluateAlertsPayloadSchema,
   FefoAllocatePreviewPayloadSchema,
+  NotificationCategorySchema,
   NotificationPreferencesPayloadSchema,
+  NotificationStatusSchema,
   UpdateBatchPayloadSchema,
+  type BatchStatus,
 } from "../contracts/wave2b-schemas.js";
 import type { MizanPersistencePort } from "../db/persistence-port.js";
 import type { MizanWave2bPersistencePort } from "../db/wave2b-port.js";
@@ -156,14 +160,26 @@ export function registerWave2bRoutes(deps: {
     if (itemId) assertUuidParam(itemId, "item_id");
     const warehouseId = c.req.query("warehouse_id");
     if (warehouseId) assertUuidParam(warehouseId, "warehouse_id");
-    const status = c.req.query("status");
+    const statusRaw = c.req.query("status");
+    let status: BatchStatus | undefined;
+    if (statusRaw !== undefined) {
+      const parsedStatus = BatchStatusSchema.safeParse(statusRaw);
+      if (!parsedStatus.success) {
+        throw new MizanApiError("VALIDATION_FAILED", "Invalid 'status' query parameter.", {
+          field_errors: [
+            { path: "query.status", code: "INVALID_ENUM", message: "Must be ACTIVE, EXPIRED, DEPLETED, or QUARANTINED." },
+          ],
+        });
+      }
+      status = parsedStatus.data;
+    }
 
     const port = requireWave2bPort(persistence);
     const listParams: {
       readonly ctx: typeof ctx;
       readonly itemId?: string;
       readonly warehouseId?: string;
-      readonly status?: string;
+      readonly status?: BatchStatus;
     } = {
       ctx,
       ...(itemId ? { itemId } : {}),
@@ -272,8 +288,14 @@ export function registerWave2bRoutes(deps: {
       tokenVerifier,
       membershipStore,
     });
+    const aeQuery = c.req.query("accounting_entity_id");
+    if (aeQuery) assertUuidParam(aeQuery, "accounting_entity_id");
+
     const port = requireWave2bPort(persistence);
-    const data = await port.getNotificationPreferences(principal.principalId);
+    const data = await port.getNotificationPreferences({
+      principalId: principal.principalId,
+      accountingEntityId: aeQuery ?? null,
+    });
     return c.json({ ok: true, data, meta }, 200);
   });
 
@@ -285,12 +307,23 @@ export function registerWave2bRoutes(deps: {
       tokenVerifier,
       membershipStore,
     });
+    const aeQuery = c.req.query("accounting_entity_id");
+    if (aeQuery) assertUuidParam(aeQuery, "accounting_entity_id");
+
     const rawBody = await c.req.json().catch(() => ({}));
     const payload = parseStrictBody(rawBody, NotificationPreferencesPayloadSchema, "notification preferences");
+
+    if (aeQuery && payload.accounting_entity_id && aeQuery !== payload.accounting_entity_id) {
+      throw new MizanApiError(
+        "VALIDATION_FAILED",
+        "Query 'accounting_entity_id' must match payload 'accounting_entity_id'."
+      );
+    }
 
     const port = requireWave2bPort(persistence);
     const data = await port.updateNotificationPreferences({
       principalId: principal.principalId,
+      accountingEntityId: aeQuery ?? payload.accounting_entity_id ?? null,
       payload,
       nowUtcIso: clock.nowUtcIso(),
       meta,
@@ -306,19 +339,41 @@ export function registerWave2bRoutes(deps: {
       tokenVerifier,
       membershipStore,
     });
-    const status = c.req.query("status");
+    const aeQuery = c.req.query("accounting_entity_id");
+    if (aeQuery) assertUuidParam(aeQuery, "accounting_entity_id");
+
+    const categoryRaw = c.req.query("category");
+    if (categoryRaw !== undefined) {
+      const parsedCat = NotificationCategorySchema.safeParse(categoryRaw);
+      if (!parsedCat.success) {
+        throw new MizanApiError("VALIDATION_FAILED", "Invalid 'category' query parameter.");
+      }
+    }
+
+    const statusRaw = c.req.query("status");
+    if (statusRaw !== undefined) {
+      const parsedStatus = NotificationStatusSchema.safeParse(statusRaw);
+      if (!parsedStatus.success) {
+        throw new MizanApiError("VALIDATION_FAILED", "Invalid 'status' query parameter.");
+      }
+    }
+
     const limitRaw = c.req.query("limit");
     const limit = limitRaw ? Math.min(Math.max(1, parseInt(limitRaw, 10) || 50), 200) : 50;
 
     const port = requireWave2bPort(persistence);
     const listParams: {
       readonly principalId: string;
+      readonly accountingEntityId?: string;
+      readonly category?: string;
       readonly status?: string;
       readonly limit?: number;
     } = {
       principalId: principal.principalId,
       limit,
-      ...(status ? { status } : {}),
+      ...(aeQuery ? { accountingEntityId: aeQuery } : {}),
+      ...(categoryRaw ? { category: categoryRaw } : {}),
+      ...(statusRaw ? { status: statusRaw } : {}),
     };
     const data = await port.listNotifications(listParams);
     return c.json({ ok: true, data, meta }, 200);

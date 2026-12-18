@@ -2,29 +2,38 @@ import { z } from "zod";
 import { IsoDateSchema } from "./domain-schemas.js";
 
 /**
- * MIZAN ERP — Wave 2B-1 Zod Schemas
+ * MIZAN ERP — Wave 2B-1.1 Zod Schemas (Aligned with Migration 0020)
  *
  * Covers:
  *  - Multi-Barcode & Packaging Unit Conversions (M18/M22)
- *  - Batch / Lot Tracking, Expiry Policies & FEFO Allocation Preview (M18/M23)
- *  - M51 Notification Preferences & Notification Feed
+ *  - Batch / Lot Tracking (with production_date, supplier_party_id, source_document_*), Expiry Policies & FEFO Allocation Preview (M18/M23)
+ *  - M51 Notification Preferences (global + per-entity, 12 canonical categories, 4 channels, SECURITY_ALERT in_app immutable) & Notification Feed
  *
  * Strict Objects (z.strictObject -> additionalProperties: false).
  * Zero Floating-Point SQL / Wire Values.
  */
 
-export const NotificationCategorySchema = z.enum([
-  "EXPIRY_SOON",
-  "EXPIRED_STOCK",
-  "LOW_STOCK",
+export const APPROVED_NOTIFICATION_CATEGORIES = [
+  "BATCH_EXPIRING",
+  "BATCH_EXPIRED",
+  "STOCK_LOW",
+  "INSTALLMENT_DUE",
+  "AR_INVOICE_OVERDUE",
+  "AP_BILL_DUE",
   "APPROVAL_PENDING",
-  "INVITATION",
+  "TEAM_INVITATION",
+  "TEAM_ROLE_CHANGED",
+  "FISCAL_PERIOD_CLOSING",
   "SECURITY_ALERT",
-  "PERIOD_CLOSE",
-  "RECONCILIATION_ALERT",
-  "SYSTEM",
-]);
+  "SYSTEM_BACKUP",
+] as const;
+
+export const NotificationCategorySchema = z.enum(APPROVED_NOTIFICATION_CATEGORIES);
 export type NotificationCategory = z.infer<typeof NotificationCategorySchema>;
+
+export const NOTIFICATION_CHANNEL_KEYS = ["in_app", "email", "sms", "browser_push"] as const;
+export const NotificationChannelSchema = z.enum(NOTIFICATION_CHANNEL_KEYS);
+export type NotificationChannel = z.infer<typeof NotificationChannelSchema>;
 
 export const NotificationSeveritySchema = z.enum(["INFO", "WARNING", "CRITICAL"]);
 export type NotificationSeverity = z.infer<typeof NotificationSeveritySchema>;
@@ -32,7 +41,7 @@ export type NotificationSeverity = z.infer<typeof NotificationSeveritySchema>;
 export const NotificationStatusSchema = z.enum(["unread", "read", "dismissed"]);
 export type NotificationStatus = z.infer<typeof NotificationStatusSchema>;
 
-export const BatchStatusSchema = z.enum(["active", "quarantined", "expired", "exhausted"]);
+export const BatchStatusSchema = z.enum(["ACTIVE", "EXPIRED", "DEPLETED", "QUARANTINED"]);
 export type BatchStatus = z.infer<typeof BatchStatusSchema>;
 
 export const ExpiryPolicySchema = z.enum(["ALLOW", "WARN", "BLOCK"]);
@@ -104,35 +113,62 @@ export type BarcodeLookupOutput = z.infer<typeof BarcodeLookupOutputSchema>;
 
 // --- Batches ---
 
-export const CreateBatchPayloadSchema = z.strictObject({
-  item_id: z.string().uuid(),
-  warehouse_id: z.string().uuid(),
-  lot_number: z.string().trim().min(1).max(128),
-  status: BatchStatusSchema.default("active"),
-  quantity_on_hand_scaled: z.string().regex(/^[0-9]{1,18}$/),
-  reserved_quantity_scaled: z
-    .string()
-    .regex(/^[0-9]{1,18}$/)
-    .default("0"),
-  unit_scale: z.number().int().min(0).max(6).default(2),
-  received_date: IsoDateSchema,
-  expiry_date: IsoDateSchema.optional().nullable(),
-});
+export const CreateBatchPayloadSchema = z
+  .strictObject({
+    item_id: z.string().uuid(),
+    warehouse_id: z.string().uuid(),
+    lot_number: z.string().trim().min(1).max(128),
+    status: BatchStatusSchema.default("ACTIVE"),
+    quantity_on_hand_scaled: z.string().regex(/^[0-9]{1,18}$/),
+    reserved_quantity_scaled: z
+      .string()
+      .regex(/^[0-9]{1,18}$/)
+      .default("0"),
+    unit_scale: z.number().int().min(0).max(6).default(2),
+    production_date: IsoDateSchema.optional().nullable(),
+    received_date: IsoDateSchema,
+    expiry_date: IsoDateSchema.optional().nullable(),
+    supplier_party_id: z.string().uuid().optional().nullable(),
+    source_document_type: z.string().trim().min(1).max(64).optional().nullable(),
+    source_document_id: z.string().uuid().optional().nullable(),
+  })
+  .refine(
+    (v) => !v.production_date || !v.expiry_date || v.expiry_date >= v.production_date,
+    {
+      message: "expiry_date must be greater than or equal to production_date.",
+      path: ["expiry_date"],
+    }
+  );
 export type CreateBatchPayload = z.infer<typeof CreateBatchPayloadSchema>;
 
 export const UpdateBatchPayloadSchema = z
   .strictObject({
     status: BatchStatusSchema.optional(),
+    production_date: IsoDateSchema.optional().nullable(),
     expiry_date: IsoDateSchema.optional().nullable(),
     quantity_on_hand_scaled: z.string().regex(/^[0-9]{1,18}$/).optional(),
     reserved_quantity_scaled: z.string().regex(/^[0-9]{1,18}$/).optional(),
+    supplier_party_id: z.string().uuid().optional().nullable(),
+    source_document_type: z.string().trim().min(1).max(64).optional().nullable(),
+    source_document_id: z.string().uuid().optional().nullable(),
   })
+  .refine(
+    (v) => !v.production_date || !v.expiry_date || v.expiry_date >= v.production_date,
+    {
+      message: "expiry_date must be greater than or equal to production_date.",
+      path: ["expiry_date"],
+    }
+  )
   .refine(
     (v) =>
       v.status !== undefined ||
+      v.production_date !== undefined ||
       v.expiry_date !== undefined ||
       v.quantity_on_hand_scaled !== undefined ||
-      v.reserved_quantity_scaled !== undefined,
+      v.reserved_quantity_scaled !== undefined ||
+      v.supplier_party_id !== undefined ||
+      v.source_document_type !== undefined ||
+      v.source_document_id !== undefined,
     { message: "At least one batch field must be provided for update." }
   );
 export type UpdateBatchPayload = z.infer<typeof UpdateBatchPayloadSchema>;
@@ -147,8 +183,12 @@ export const ItemBatchOutputSchema = z.strictObject({
   quantity_on_hand_scaled: z.string(),
   reserved_quantity_scaled: z.string(),
   unit_scale: z.number().int(),
+  production_date: z.string().nullable(),
   received_date: z.string(),
   expiry_date: z.string().nullable(),
+  supplier_party_id: z.string().uuid().nullable(),
+  source_document_type: z.string().nullable(),
+  source_document_id: z.string().uuid().nullable(),
   created_at_utc: z.string(),
   updated_at_utc: z.string(),
 });
@@ -191,9 +231,10 @@ export type FefoAllocatePreviewOutput = z.infer<typeof FefoAllocatePreviewOutput
 // --- Notifications ---
 
 export const NotificationPreferencesPayloadSchema = z.strictObject({
+  accounting_entity_id: z.string().uuid().optional().nullable(),
   global_enabled: z.boolean().optional(),
   expiry_alerts_enabled: z.boolean().optional(),
-  lead_days: z.array(z.number().int().positive()).optional(),
+  expiry_lead_days: z.array(z.number().int().min(0).max(365)).min(1).max(12).optional(),
   reminder_time_local: z
     .string()
     .regex(/^[0-2][0-9]:[0-5][0-9]$/, "Must be HH:MM 24h format")
@@ -209,16 +250,17 @@ export const NotificationPreferencesPayloadSchema = z.strictObject({
     .regex(/^[0-2][0-9]:[0-5][0-9]$/)
     .optional()
     .nullable(),
-  categories: z.record(NotificationCategorySchema, z.boolean()).optional(),
-  channels: z.record(z.enum(["in_app", "email", "push"]), z.boolean()).optional(),
+  categories: z.partialRecord(NotificationCategorySchema, z.boolean()).optional(),
+  channels: z.partialRecord(NotificationChannelSchema, z.boolean()).optional(),
 });
 export type NotificationPreferencesPayload = z.infer<typeof NotificationPreferencesPayloadSchema>;
 
 export const NotificationPreferencesOutputSchema = z.strictObject({
   principal_id: z.string().uuid(),
+  accounting_entity_id: z.string().uuid().nullable(),
   global_enabled: z.boolean(),
   expiry_alerts_enabled: z.boolean(),
-  lead_days: z.array(z.number().int()),
+  expiry_lead_days: z.array(z.number().int()),
   reminder_time_local: z.string(),
   timezone: z.string(),
   quiet_hours_start: z.string().nullable(),
