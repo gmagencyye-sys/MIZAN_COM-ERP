@@ -1,6 +1,14 @@
 # MIZAN ERP — Unified Backend Core Production/Staging Container (ADR-023)
 # NOTE: Database migrations are NEVER executed automatically on container startup.
-# Run `npm run db:migrate` separately with DATABASE_MIGRATOR_URL before deploying schema changes.
+# In this image (no `tsx` / devDependencies), run migrations separately BEFORE deploying schema changes:
+#   DATABASE_MIGRATOR_URL="postgresql://..." node dist/migrate.js
+#   (equivalent to `npm run db:migrate:dist`; dev checkout also supports `npm run db:migrate`).
+# RAILWAY VOLUME PERMISSIONS:
+# This container runs as non-root `USER node` with `/var/lib/mizan/media` created as `node:node` (`0700`).
+# Railway mounts persistent Volumes owned by `root`; when attaching a Railway Volume at
+# PRIVATE_MEDIA_STORAGE_DIR, set `RAILWAY_RUN_UID=0` in Railway service variables so the mount
+# is writable without assuming `node` owns the root-mounted volume (or adjust ownership in an
+# external mount/init setup before running as non-root on other platforms).
 
 FROM node:22-slim AS builder
 WORKDIR /app

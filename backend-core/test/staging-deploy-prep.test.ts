@@ -3,18 +3,39 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, it } from "node:test";
+import { deleteApp, getApps } from "firebase-admin/app";
 import { createFirebaseAdminTokenRevocationChecker } from "../src/security/firebase-jwt-verifier.js";
 
 /**
  * MIZAN ERP — Zero-Billing Staging Deployment Prep Verification Suite
  *
  * Verifies:
- * 1. Standalone scripts/migrate.ts fails closed when DATABASE_MIGRATOR_URL is missing
- *    and NEVER falls back silently to runtime DATABASE_URL.
+ * 1. Compiled dist/migrate.js (no tsx) and dev wrapper scripts/migrate.ts both fail closed
+ *    when DATABASE_MIGRATOR_URL is missing and NEVER fall back silently to runtime DATABASE_URL.
  * 2. Build copies all 20 forward-only SQL migrations into dist/db/migrations/.
  * 3. createFirebaseAdminTokenRevocationChecker fails closed on partial cert credentials.
+ * 4. Real default firebase-admin initializeApp ADC path initializes cleanly without cert creds or network.
  */
 describe("Zero-Billing Staging Deployment Prep", () => {
+  it("fails closed in compiled dist/migrate.js (without tsx) when DATABASE_MIGRATOR_URL is absent (even if DATABASE_URL is set)", () => {
+    const distMigratePath = resolve(process.cwd(), "dist/migrate.js");
+    assert.ok(existsSync(distMigratePath), "dist/migrate.js must exist after npm run build");
+
+    const res = spawnSync(process.execPath, ["dist/migrate.js"], {
+      cwd: resolve(process.cwd()),
+      env: {
+        ...process.env,
+        DATABASE_MIGRATOR_URL: "",
+        DATABASE_URL: "postgresql://mizan_app:dist_should_not_be_used@127.0.0.1:5432/mizan_staging",
+      },
+      encoding: "utf8",
+      timeout: 15_000,
+    });
+    assert.notEqual(res.status, 0, "dist/migrate.js must exit non-zero when DATABASE_MIGRATOR_URL is empty");
+    assert.match(res.stderr, /DATABASE_MIGRATOR_URL is required/);
+    assert.doesNotMatch(res.stderr, /dist_should_not_be_used/, "Must never leak DB credentials in stderr");
+  });
+
   it("fails closed in scripts/migrate.ts when DATABASE_MIGRATOR_URL is absent (even if DATABASE_URL is set)", () => {
     const res = spawnSync(process.execPath, ["--import", "tsx", "scripts/migrate.ts"], {
       cwd: resolve(process.cwd()),
@@ -85,7 +106,24 @@ describe("Zero-Billing Staging Deployment Prep", () => {
     );
   });
 
-  it("keeps default ADC path intact (mock auth injection succeeds without cert credentials)", async () => {
+  it("exercises real default firebase-admin initializeApp ADC path without mock auth or cert credentials", async () => {
+    assert.equal(getApps().length, 0, "Expected clean firebase-admin app registry before ADC default-init test");
+    try {
+      const checker = createFirebaseAdminTokenRevocationChecker({
+        projectId: "mizan-adc-default-test",
+      });
+      assert.equal(typeof checker.isTokenRevoked, "function");
+      const apps = getApps();
+      assert.ok(
+        apps.some((app) => app.options.projectId === "mizan-adc-default-test"),
+        "Default initializeApp path must create a firebase-admin App with the provided projectId"
+      );
+    } finally {
+      await Promise.all(getApps().map((app) => deleteApp(app)));
+    }
+  });
+
+  it("keeps injected auth path working cleanly without cert credentials", async () => {
     const checker = createFirebaseAdminTokenRevocationChecker({
       projectId: "mizan-staging-test",
       auth: {

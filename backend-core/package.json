@@ -10,6 +10,7 @@
     "start": "node dist/server.js",
     "start:dev": "node --import tsx src/server.ts",
     "db:migrate": "node --import tsx scripts/migrate.ts",
+    "db:migrate:dist": "node dist/migrate.js",
     "test": "node --import tsx --test \"test/**/*.test.ts\"",
     "test:pg": "node --import tsx --test \"test-pg/**/*.test.ts\"",
     "openapi:generate": "node --import tsx scripts/generate-openapi.ts",

@@ -1354,3 +1354,34 @@
   - **Local `PGlite` Verified:** Unit/HTTP `100/100`, Web `31/31`, PG integration `44/45` (sequential competing matrix only in M45 Test 4).
   - **Pending Real TCP PostgreSQL 16/17 (`Run 60` — NOT YET RUN):** Multi-round parallel 2-connection `Promise.all` proof eliminating `SQLSTATE 40P01` on PG 16 & 17, plus `FOR UPDATE` period-close concurrency test.
 - **Frozen Room v8 Schema Checksum:** `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**EXACT MATCH**).
+
+
+### **Run 60 Closure + P1 Staging Migrator Packaging Correction (Preparing Run 61)**
+- **Date:** 2026-12-18 (local `/app/applet`, repository `gmagencyye-sys/MIZAN_COM-ERP` `main`)
+- **Run 60 Baseline (Closed):** Commit `12ee0090418f796fdc1a67b67048fa12388481e0` — **Run 60 (`50385040669` — `8/8 PASS`)**; `M45` deadlock (`40P01`) fix verified on real CI PostgreSQL 16/17 and closed. **Neither `M45` nor `M02` was reopened or modified.**
+- **Red Lines Preserved:** `backend-core/tsconfig.json` `"rootDir": "src"` UNCHANGED; zero edits to migrations `0001..0020` (`20` files, `0` float types), zero `0021`; zero edits to `app/`, `8.json`, `web-app/src/`, `e2e/*.mjs`, `firestore.rules`, `.github/workflows/*`, `posting-map-policy.ts` (`23302490c4ee4354150621f67a28be76edcb84e9fff5adc641483c8e1e6a1f0f`), `CANONICAL_PERMISSIONS_187` (`187`), or `WEB_V1_0_THIRTY_THREE_MODULES` (`33`). Zero `git` or cloud actions (`CON-06`).
+- **Changes Delivered (Local Only):**
+  - Created `backend-core/src/migrate.ts` (moved canonical standalone forward-only migrator CLI into `src/` so `tsc` compiles `dist/migrate.js` alongside `dist/server.js` and copied `dist/db/migrations/*.sql`; reads `DATABASE_MIGRATOR_URL` exclusively with URI redaction and zero runtime fallback).
+  - Updated `backend-core/scripts/migrate.ts` to a thin dev wrapper importing `../src/migrate.js` for `npm run db:migrate`.
+  - Updated `backend-core/package.json` adding `"db:migrate:dist": "node dist/migrate.js"`.
+  - Updated `backend-core/Dockerfile` (kept `USER node` and `/var/lib/mizan/media` mode `0700`; updated header to reference `node dist/migrate.js` / `npm run db:migrate:dist` since final image omits `tsx`; documented `RAILWAY_RUN_UID=0` when attaching a root-owned Railway Volume).
+  - Updated `.env.example` documenting `db:migrate:dist` / `node dist/migrate.js` and `RAILWAY_RUN_UID=0` for Railway Volume mount ownership.
+  - Strengthened `backend-core/test/staging-deploy-prep.test.ts` (`7` tests): added compiled `dist/migrate.js` fail-closed test (without `tsx`, even when `DATABASE_URL` is set, zero credential leak) and real default `firebase-admin` `initializeApp` ADC test (no mock `auth`, asserts `projectId === "mizan-adc-default-test"`, cleans up via `deleteApp` in `finally`).
+- **Local Verification Results (Exact Exit Codes & Counts):**
+  - `npm --prefix backend-core run sql:audit`: **EXIT 0** (`20` migrations verified, `0` float types).
+  - `npm --prefix backend-core run typecheck`: **EXIT 0**.
+  - `npm --prefix backend-core run build`: **EXIT 0** (`dist/server.js` OK, `dist/migrate.js` OK, `dist/db/migrations/*.sql` = `20`).
+  - `npm --prefix backend-core test`: **EXIT 0** (`21` suites, `102/102` pass, `0` fail, `0` skipped).
+  - `env -C backend-core node --import tsx --test test/staging-deploy-prep.test.ts`: **EXIT 0** (`7/7` pass, `0` fail).
+  - `npm --prefix backend-core run test:pg -- --test-concurrency=1`: **EXIT 0 (embedded `PGlite`; `DATABASE_URL` unset)** (`13` suites, `45` tests: `44` pass, `0` fail, `1` TCP-only skipped).
+- **Docker Build & Evidence Separation:**
+  - **Docker Build:** **`DOCKER BUILD: NOT VERIFIED LOCALLY`** (`docker` binary unavailable in container).
+  - **Not Verified Locally / Pending:** GitHub Actions **Run 61** (not yet run), real Docker image build + `node dist/migrate.js` execution inside `node:22-slim` runner without `tsx`, real TCP PostgreSQL 16/17 execution on this patch, physical device, and live cloud resources (`CON-06`).
+- **SHA-256 Checksums:**
+  - `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**EXACT MATCH**)
+  - `backend-core/src/migrate.ts`: `83ecde4ac23d7df6c995210a2acca8e49d215b44b66be6dc6e256bdd183bc82e`
+  - `backend-core/scripts/migrate.ts`: `81c3aaf5aee5332abe7a406ee2c78533ea570c05104f722b1f9ed5c47831ea79`
+  - `backend-core/package.json`: `a94d3c41e0ecee6baebce64fadf77e0c85e8b23b6ed0053aecc2ab2f82209142`
+  - `backend-core/Dockerfile`: `8a6d491e7905de4d1bd8bb5fafd0ee83ef530a7d8d5fdfdf9d560603a784bc59`
+  - `.env.example`: `ad4677b8a857b1dc2ba27d0d05944c812c250e7b7732afbe3ce279a7da57f1ae`
+  - `backend-core/test/staging-deploy-prep.test.ts`: `ae0212cd9f41d8020a648406b469eb9853860e1a6db5ffd9790bed80e505c545`
