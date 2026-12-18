@@ -456,6 +456,8 @@ describe("Wave 2B — Multi-Barcodes, Batches/FEFO & M51 Notifications (PostgreS
         body: { invite_token: rawInviteToken },
       });
       assert.equal(acceptRes.status, 200);
+      const opMembershipId = String((acceptRes.json["data"] as Record<string, unknown>)["membership_id"]);
+      const opPrincipalId = String((acceptRes.json["data"] as Record<string, unknown>)["principal_id"]);
 
       // Lookup principal IDs for direct RLS adversarial tests
       const pRows = await db.adminExec.query<{ id: string; firebase_uid: string }>(
@@ -941,7 +943,7 @@ describe("Wave 2B — Multi-Barcodes, Batches/FEFO & M51 Notifications (PostgreS
         app,
         "PUT",
         `/api/v1/me/notification-preferences?accounting_entity_id=${aeA}`,
-        tokOwnerA,
+        tokOperatorA,
         {
           body: {
             accounting_entity_id: aeA,
@@ -965,7 +967,7 @@ describe("Wave 2B — Multi-Barcodes, Batches/FEFO & M51 Notifications (PostgreS
         app,
         "POST",
         `/api/v1/entities/${aeA}/notifications/evaluate-alerts`,
-        tokOwnerA,
+        tokOperatorA,
         { body: { as_of_date: "2026-03-16" } }
       );
       assert.equal(evalDisabled.status, 200);
@@ -974,54 +976,80 @@ describe("Wave 2B — Multi-Barcodes, Batches/FEFO & M51 Notifications (PostgreS
         channel_results: Record<string, { attempted: boolean; status: string; reason?: string }>;
       };
       assert.equal(evDisData.alerts_generated_count, 0, "Operational alerts must be suppressed when global_enabled=false");
-      assert.equal(evDisData.channel_results["in_app"]?.attempted, true);
-      assert.equal(evDisData.channel_results["in_app"]?.status, "DELIVERED");
+      assert.equal(evDisData.channel_results["in_app"]?.attempted, false);
+      assert.equal(evDisData.channel_results["in_app"]?.status, "DISABLED");
       assert.match(evDisData.channel_results["in_app"]?.reason ?? "", /SECURITY_ALERT/i);
 
-      const wave2bPgPort = createPgWave2bPersistencePort(db.runner);
-      const secAlert = await wave2bPgPort.emitSecurityAlert({
-        accountingEntityId: aeA,
-        principalId: principalA,
-        title: "Security Alert: Role Policy Change",
-        body: "Mandatory security alert delivered despite global_enabled=false.",
-        dedupeKey: "sec-pg-p1a-001",
-        metadata: { event: "policy_check" },
-        nowUtcIso: "2026-03-16T09:00:00.000Z",
-      });
-      assert.ok(secAlert, "emitSecurityAlert must insert SECURITY_ALERT even when global_enabled=false");
-      assert.equal(secAlert.category, "SECURITY_ALERT");
-      assert.equal(secAlert.severity, "CRITICAL");
-      assert.equal(secAlert.status, "unread");
+      // Real production HTTP route: Owner A updates Operator A's role/status in Entity A
+      const patchMemberRes = await reqJson(
+        app,
+        "PATCH",
+        `/api/v1/entities/${aeA}/members/${opMembershipId}`,
+        tokOwnerA,
+        {
+          body: {
+            role_code: "viewer",
+            status: "active",
+          },
+        }
+      );
+      assert.equal(patchMemberRes.status, 200);
+      const patchData = patchMemberRes.json["data"] as Record<string, unknown>;
+      assert.equal(patchData["membership_id"], opMembershipId);
+      assert.equal(patchData["principal_id"], opPrincipalId);
+      assert.equal(patchData["role_code"], "viewer");
 
-      // Dedupe isolation check
-      const secDup = await wave2bPgPort.emitSecurityAlert({
-        accountingEntityId: aeA,
-        principalId: principalA,
-        title: "Security Alert: Role Policy Change",
-        body: "Duplicate",
-        dedupeKey: "sec-pg-p1a-001",
-        nowUtcIso: "2026-03-16T09:05:00.000Z",
-      });
-      assert.equal(secDup, null);
+      // Operator A sees SECURITY_ALERT in their in_app notifications inbox
+      const feedSecOp = await reqJson(
+        app,
+        "GET",
+        `/api/v1/me/notifications?accounting_entity_id=${aeA}&category=SECURITY_ALERT&status=unread`,
+        tokOperatorA
+      );
+      assert.equal(feedSecOp.status, 200);
+      const opAlerts = feedSecOp.json["data"] as Array<{
+        category: string;
+        severity: string;
+        dedupe_key: string;
+        accounting_entity_id: string;
+      }>;
+      assert.equal(opAlerts.length, 1);
+      assert.equal(opAlerts[0]?.category, "SECURITY_ALERT");
+      assert.equal(opAlerts[0]?.severity, "CRITICAL");
+      assert.equal(opAlerts[0]?.accounting_entity_id, aeA);
+      const alertDedupeKey = opAlerts[0]!.dedupe_key;
 
-      // Owner A sees SECURITY_ALERT via API; Owner B does not (strict RLS isolation)
-      const feedSecA = await reqJson(
+      // Strict RLS isolation: Owner A does not see Operator A's security alert
+      const feedSecOwnerA = await reqJson(
         app,
         "GET",
         `/api/v1/me/notifications?accounting_entity_id=${aeA}&category=SECURITY_ALERT&status=unread`,
         tokOwnerA
       );
-      assert.equal(feedSecA.status, 200);
-      assert.equal((feedSecA.json["data"] as Array<{ dedupe_key: string }>).length, 1);
+      assert.equal(feedSecOwnerA.status, 200);
+      assert.equal((feedSecOwnerA.json["data"] as Array<unknown>).length, 0);
 
-      const feedSecB = await reqJson(
+      // Strict tenant/principal RLS isolation: Owner B in Entity B does not see it
+      const feedSecOwnerB = await reqJson(
         app,
         "GET",
         `/api/v1/me/notifications?category=SECURITY_ALERT&status=unread`,
         tokOwnerB
       );
-      assert.equal(feedSecB.status, 200);
-      assert.equal((feedSecB.json["data"] as Array<{ dedupe_key: string }>).length, 0);
+      assert.equal(feedSecOwnerB.status, 200);
+      assert.equal((feedSecOwnerB.json["data"] as Array<unknown>).length, 0);
+
+      // Dedupe isolation check: duplicate emission with same dedupe_key returns null
+      const wave2bPgPort = createPgWave2bPersistencePort(db.runner);
+      const secDup = await wave2bPgPort.emitSecurityAlert({
+        accountingEntityId: aeA,
+        principalId: opPrincipalId,
+        title: "Security Alert: Role Policy Change",
+        body: "Duplicate attempt",
+        dedupeKey: alertDedupeKey,
+        nowUtcIso: "2026-03-16T09:05:00.000Z",
+      });
+      assert.equal(secDup, null);
 
       // -----------------------------------------------------------------------
       // 6. Zero Financial Posting Side Effects (journal_entries & postings untouched)

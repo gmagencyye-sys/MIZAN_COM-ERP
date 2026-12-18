@@ -317,6 +317,38 @@ export function registerOnboardingRoutes(deps: {
       nowUtcIso: clock.nowUtcIso(),
       meta,
     });
+    if (result.statusCode === 200 && persistence.wave2b) {
+      const data = (
+        result.body as {
+          data?: {
+            membership_id?: string;
+            accounting_entity_id?: string;
+            principal_id?: string;
+            role_code?: string;
+            status?: string;
+            updated_at_utc?: string;
+          };
+        }
+      )?.data;
+      if (data?.principal_id) {
+        const dedupeKey = `member_sec_${membershipId}_${data.role_code ?? "unknown"}_${data.status ?? "unknown"}_${data.updated_at_utc ?? clock.nowUtcIso()}`;
+        await persistence.wave2b.emitSecurityAlert({
+          accountingEntityId: aeId,
+          principalId: data.principal_id,
+          title: "Security Alert: Membership Role or Status Changed",
+          body: `Your membership role or status was modified (role: ${data.role_code}, status: ${data.status}).`,
+          dedupeKey,
+          metadata: {
+            event: "member.role_or_status_updated",
+            membership_id: membershipId,
+            role_code: data.role_code,
+            status: data.status,
+            actor_principal_id: ctx.actor.user_id,
+          },
+          nowUtcIso: clock.nowUtcIso(),
+        });
+      }
+    }
     return c.json(result.body, result.statusCode);
   });
 }

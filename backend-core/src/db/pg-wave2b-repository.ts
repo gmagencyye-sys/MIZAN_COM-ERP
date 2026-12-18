@@ -1311,9 +1311,9 @@ export function createPgWave2bPersistencePort(runner: PgSessionRunner): MizanWav
               alerts: [],
               channel_results: {
                 in_app: {
-                  attempted: true,
-                  status: "DELIVERED",
-                  reason: "Operational alerts disabled; mandatory SECURITY_ALERT remains active on in_app",
+                  attempted: false,
+                  status: "DISABLED",
+                  reason: "Operational alert evaluation suppressed (global_enabled=false); mandatory SECURITY_ALERT notifications are delivered independently on security events",
                 },
                 email: { attempted: false, status: "PROVIDER_NOT_CONFIGURED", reason: "Email gateway unconfigured (Fail-Closed)" },
                 sms: { attempted: false, status: "PROVIDER_NOT_CONFIGURED", reason: "SMS gateway unconfigured (Fail-Closed)" },

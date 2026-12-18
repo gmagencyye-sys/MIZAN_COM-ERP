@@ -127,6 +127,15 @@ describe("Wave 2B — Barcodes, Batches, FEFO Preview & M51 Notifications Center
     clock: { nowUtcIso: () => "2026-06-01T10:00:00.000Z" },
   });
 
+  const operatorMembershipId = randomUUID();
+  (persistence.onboarding as { seedMember?: (m: unknown) => void } | undefined)?.seedMember?.({
+    id: operatorMembershipId,
+    accounting_entity_id: aeAlphaId,
+    principal_id: operatorPrincipalId,
+    role_code: "operator",
+    status: "active",
+  });
+
   const testItemId = randomUUID();
   const testWarehouseId = randomUUID();
 
@@ -547,10 +556,11 @@ describe("Wave 2B — Barcodes, Batches, FEFO Preview & M51 Notifications Center
   });
 
   it("7. P1-A: keeps mandatory SECURITY_ALERT active on in_app even when global_enabled = false", async () => {
+    // 1. Disable global_enabled for Operator Alpha
     const disableGlobalRes = await app.request(`/api/v1/me/notification-preferences?accounting_entity_id=${aeAlphaId}`, {
       method: "PUT",
       headers: {
-        Authorization: "Bearer tok-owner-alpha-long",
+        Authorization: "Bearer tok-operator-alpha-long",
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
@@ -568,10 +578,11 @@ describe("Wave 2B — Barcodes, Batches, FEFO Preview & M51 Notifications Center
     assert.equal(prefsData.categories["SECURITY_ALERT"], true);
     assert.equal(prefsData.channels["in_app"], true);
 
+    // 2. evaluateAlerts when global_enabled = false returns 0 alerts, attempted = false, status = "DISABLED"
     const evalRes = await app.request(`/api/v1/entities/${aeAlphaId}/notifications/evaluate-alerts`, {
       method: "POST",
       headers: {
-        Authorization: "Bearer tok-owner-alpha-long",
+        Authorization: "Bearer tok-operator-alpha-long",
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ as_of_date: "2026-06-05" }),
@@ -584,42 +595,58 @@ describe("Wave 2B — Barcodes, Batches, FEFO Preview & M51 Notifications Center
       };
     };
     assert.equal(evalJson.data.alerts_generated_count, 0);
-    assert.equal(evalJson.data.channel_results["in_app"]?.attempted, true);
-    assert.equal(evalJson.data.channel_results["in_app"]?.status, "DELIVERED");
+    assert.equal(evalJson.data.channel_results["in_app"]?.attempted, false);
+    assert.equal(evalJson.data.channel_results["in_app"]?.status, "DISABLED");
     assert.match(evalJson.data.channel_results["in_app"]?.reason ?? "", /SECURITY_ALERT/i);
 
-    assert.ok(persistence.wave2b, "wave2b port must be attached");
-    const emitted = await persistence.wave2b.emitSecurityAlert({
-      accountingEntityId: aeAlphaId,
-      principalId: ownerPrincipalId,
-      title: "Suspicious Login Attempt",
-      body: "New device sign-in detected.",
-      dedupeKey: "sec-unit-test-001",
-      metadata: { source: "unit-test" },
-      nowUtcIso: "2026-06-05T12:00:00.000Z",
+    // 3. Real HTTP route: Owner Alpha modifies Operator Alpha's role while Operator has global_enabled = false
+    const patchMemberRes = await app.request(`/api/v1/entities/${aeAlphaId}/members/${operatorMembershipId}`, {
+      method: "PATCH",
+      headers: {
+        Authorization: "Bearer tok-owner-alpha-long",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        role_code: "viewer",
+        status: "active",
+      }),
     });
-    assert.ok(emitted);
-    assert.equal(emitted.category, "SECURITY_ALERT");
-    assert.equal(emitted.severity, "CRITICAL");
-    assert.equal(emitted.status, "unread");
+    assert.equal(patchMemberRes.status, 200);
+    const patchJson = (await patchMemberRes.json()) as { data: { principal_id: string; role_code: string } };
+    assert.equal(patchJson.data.principal_id, operatorPrincipalId);
+    assert.equal(patchJson.data.role_code, "viewer");
 
-    const dup = await persistence.wave2b.emitSecurityAlert({
-      accountingEntityId: aeAlphaId,
-      principalId: ownerPrincipalId,
-      title: "Suspicious Login Attempt",
-      body: "Duplicate event.",
-      dedupeKey: "sec-unit-test-001",
-      nowUtcIso: "2026-06-05T12:01:00.000Z",
+    // 4. Operator Alpha sees the SECURITY_ALERT in their in_app notifications feed
+    const opFeedRes = await app.request("/api/v1/me/notifications?category=SECURITY_ALERT&status=unread", {
+      method: "GET",
+      headers: { Authorization: "Bearer tok-operator-alpha-long" },
     });
-    assert.equal(dup, null);
+    assert.equal(opFeedRes.status, 200);
+    const opSecRows = ((await opFeedRes.json()) as { data: { dedupe_key: string; category: string; severity: string }[] }).data;
+    assert.equal(opSecRows.length, 1);
+    assert.equal(opSecRows[0]?.category, "SECURITY_ALERT");
+    assert.equal(opSecRows[0]?.severity, "CRITICAL");
+    assert.match(opSecRows[0]?.dedupe_key ?? "", new RegExp(`member_sec_${operatorMembershipId}`));
 
-    const secFeedRes = await app.request("/api/v1/me/notifications?category=SECURITY_ALERT&status=unread", {
+    // 5. Strict isolation: Owner Alpha does NOT see Operator Alpha's SECURITY_ALERT
+    const ownerFeedRes = await app.request("/api/v1/me/notifications?category=SECURITY_ALERT&status=unread", {
       method: "GET",
       headers: { Authorization: "Bearer tok-owner-alpha-long" },
     });
-    assert.equal(secFeedRes.status, 200);
-    const secRows = ((await secFeedRes.json()) as { data: { dedupe_key: string; category: string }[] }).data;
-    assert.equal(secRows.length, 1);
-    assert.equal(secRows[0]?.dedupe_key, "sec-unit-test-001");
+    assert.equal(ownerFeedRes.status, 200);
+    const ownerSecRows = ((await ownerFeedRes.json()) as { data: unknown[] }).data;
+    assert.equal(ownerSecRows.length, 0);
+
+    // 6. Dedupe isolation: duplicate emission returns null
+    assert.ok(persistence.wave2b, "wave2b port must be attached");
+    const dup = await persistence.wave2b.emitSecurityAlert({
+      accountingEntityId: aeAlphaId,
+      principalId: operatorPrincipalId,
+      title: "Security Alert: Membership Role or Status Changed",
+      body: "Duplicate event.",
+      dedupeKey: opSecRows[0]!.dedupe_key,
+      nowUtcIso: "2026-06-05T12:01:00.000Z",
+    });
+    assert.equal(dup, null);
   });
 });

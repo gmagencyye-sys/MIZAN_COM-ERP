@@ -1149,3 +1149,56 @@
 - `app/src/main/java/com/example/ui/MizanAppRoot.kt`: `57d377c936f446192221758b0a1b5f530eebd6cbcfe8351a8f109d7fc6ac134d`
 - `app/src/test/java/com/example/Wave2b2AndroidCloudUxTest.kt`: `6d70f4619357588361d2df24aea5d6c55d20757087c05eceb7f5690bed5cbe75`
 
+
+
+---
+
+### **Execution Progress Update — P1-A Final Production Event Wiring & Honest evaluateAlerts Status**
+- **Date & Environment:** 2026-12-18 | Commit Baseline: `80d66d936d089c29aac180d285de4a21d4785261` (Run 53 `8/8 PASS`, `127/127` Android pass)
+- **Scope:** Backend Only (`backend-core/`). Zero new migrations (`0001..0020` frozen, zero float types, no migration `0021`).
+
+#### **1. P1-A Production Event Wiring & Honest evaluateAlerts Status**
+- **Real Production Event Wiring (`onboarding-routes.ts`):**
+  - Connected `PATCH /api/v1/entities/:aeId/members/:membershipId` to `persistence.wave2b.emitSecurityAlert(...)` on successful member role/status update (`200 OK`).
+  - Emits mandatory `SECURITY_ALERT` notification with `severity = "CRITICAL"` to target member's `in_app` inbox (`principal_id`) within entity `aeId`.
+  - Uses deterministic event dedupe key `member_sec_${membershipId}_${role_code}_${status}_${updated_at_utc}` with safe metadata (`event`, `membership_id`, `role_code`, `status`, `actor_principal_id`).
+  - Successfully delivers even when target member has `global_enabled = false`, with zero side effects on `journal_entries` or `postings`.
+- **Honest evaluateAlerts Suppression (`pg-wave2b-repository.ts` & `wave2b-port.ts`):**
+  - When `global_enabled = false` and `alerts_generated_count = 0`:
+    `channel_results.in_app` returns `{ attempted: false, status: "DISABLED", reason: "Operational alert evaluation suppressed (global_enabled=false); mandatory SECURITY_ALERT notifications are delivered independently on security events" }`.
+- **In-Memory Onboarding Port (`onboarding-port.ts` & `persistence-port.ts`):**
+  - Implemented `createInMemoryOnboardingPersistencePort()` and wired it into `createInMemoryPersistencePort()` for unified unit-test ergonomics with `seedMember()`.
+
+#### **2. Test Suites Verification**
+- **HTTP Contract Test Suite (`backend-core/test/wave2b-http-contracts.test.ts`):**
+  - Updated Test 7 to seed `operatorMembershipId`, assert `evaluateAlerts` returns `in_app.attempted === false` and `in_app.status === "DISABLED"`, call real HTTP route `PATCH /api/v1/entities/:aeId/members/:membershipId`, assert `SECURITY_ALERT` appears in Operator's `GET /api/v1/me/notifications`, verify cross-principal isolation (Owner does not see Operator's alert), and verify dedupe isolation.
+- **PostgreSQL Suite (`backend-core/test-pg/wave2b-barcodes-batches-notifications.test.ts`):**
+  - Updated Section 5b with real PostgreSQL + HTTP routes: Operator A disables global alerts -> `evaluateAlerts` returns `alerts_generated_count = 0`, `in_app.attempted === false`, `in_app.status === "DISABLED"`.
+  - Owner A executes `PATCH /api/v1/entities/:aeId/members/:membershipId` -> `SECURITY_ALERT` inserted in `public.notifications` for Operator A only.
+  - Strict RLS isolation: Owner A and Owner B feeds do not receive it.
+  - Dedupe isolation: duplicate `emitSecurityAlert` returns `null`.
+  - Financial posting check: zero rows in `journal_entries` or `postings`.
+
+#### **3. Verification Matrix (Honest Separation)**
+- **LOCAL VERIFIED (Exit Code 0):**
+  - `npm --prefix backend-core run sql:audit`: **PASS (Exit 0 — 20 migrations, 0 float types)**
+  - `npm --prefix backend-core run typecheck && npm --prefix backend-core run build`: **PASS (Exit 0)**
+  - `npm --prefix backend-core test`: **PASS (Exit 0 — `91/91` PASS, `19` suites, `0` fail)**
+  - `npm --prefix backend-core run test:pg -- --test-concurrency=1`: **PASS (Exit 0 — `38/38` PASS, `1` skipped without DATABASE_URL, `11` suites, `0` fail)**
+- **CI INDEPENDENT BASELINE:**
+  - Run 53 (`50340957728`): **`8/8 PASS`** (`127/127` Android unit tests passed).
+- **BLOCKED LOCALLY — PENDING GITHUB CI RUN 54:**
+  - External TCP PostgreSQL 16 & 17 (`DATABASE_URL`) and Playwright Browser E2E.
+- **NOT VERIFIED:**
+  - Production Firebase Auth / Cloud SQL / external email/SMS/push delivery providers.
+- **Room v8 Schema Checksum:**
+  - `app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**FROZEN / UNCHANGED**)
+
+#### **4. P1-A Modified File SHA-256 Manifest**
+- `backend-core/src/db/onboarding-port.ts`: `5ce151c563a614857d6637665bdad5646fee64726cfa19e24d670127629e9649`
+- `backend-core/src/db/persistence-port.ts`: `a3056d2fc5ff3da6e44380b3e65d2f74602a53d7b701da31c634f3a7c8d4c9e4`
+- `backend-core/src/http/onboarding-routes.ts`: `9bdf7b72d49f2f801eb1e559628bf97ea54d9fc56876e9347771433cabe95a8f`
+- `backend-core/src/db/pg-wave2b-repository.ts`: `cf1a44c052c2ce244c8cb82f9ff3e8e28ff00d8c2ca325b244d369426a172845`
+- `backend-core/src/db/wave2b-port.ts`: `66cdc7f0be14d58ccf81c94969a1b83a04d34014a0ca691765943412f75ac738`
+- `backend-core/test/wave2b-http-contracts.test.ts`: `3741f62728b226c9cfb73673b77fd2bb4675d78e3c0e1f462465500cb37798cd`
+- `backend-core/test-pg/wave2b-barcodes-batches-notifications.test.ts`: `b67a47258966e14b724f8d14ab0ac90292fe3262fbcbc17fb30c20b73c8ccbca`

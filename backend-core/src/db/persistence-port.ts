@@ -45,7 +45,7 @@ import type { AllowedImageMimeType } from "../security/media-validator.js";
 import { projectSensitiveFields } from "../security/permissions.js";
 import type { AuthenticatedPrincipalContext, TrustedRequestContext } from "../security/trusted-context.js";
 import type { MizanO2cPersistencePort } from "./o2c-port.js";
-import type { MizanOnboardingPersistencePort } from "./onboarding-port.js";
+import { createInMemoryOnboardingPersistencePort, type MizanOnboardingPersistencePort } from "./onboarding-port.js";
 import type { MizanP2pPersistencePort } from "./p2p-port.js";
 import type { MizanBatch3PersistencePort } from "./batch3-port.js";
 import { createInMemoryWave2bPersistencePort, type MizanWave2bPersistencePort } from "./wave2b-port.js";
@@ -1076,5 +1076,6 @@ export function createInMemoryPersistencePort(repo: BackendCoreRepository): Miza
     },
 
     wave2b: createInMemoryWave2bPersistencePort(repo),
+    onboarding: createInMemoryOnboardingPersistencePort(),
   };
 }
