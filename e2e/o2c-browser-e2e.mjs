@@ -522,6 +522,27 @@ async function main() {
       return res;
     };
 
+    const clickNavTestId = async (testId) => {
+      const selector = `[data-testid="${testId}"]`;
+      if ((await page.locator(selector).count()) === 0) {
+        const collapsedGroups = page.locator('nav button[aria-expanded="false"]');
+        const count = await collapsedGroups.count();
+        for (let i = 0; i < count; i += 1) {
+          await collapsedGroups.first().click();
+          if ((await page.locator(selector).count()) > 0) break;
+        }
+      }
+      await page.waitForSelector(selector);
+      await page.click(selector);
+    };
+
+    const openDeveloperDiagnostics = async () => {
+      await clickNavTestId("nav-settings");
+      await page.waitForSelector('[data-testid="settings-tab-diagnostics"]');
+      await page.click('[data-testid="settings-tab-diagnostics"]');
+      await page.waitForSelector('[data-testid="config-api-url"]');
+    };
+
     const signInAndSync = async () => {
       try {
         await page.waitForSelector('[data-testid="auth-email-input"]');
@@ -539,6 +560,7 @@ async function main() {
         throw err;
       }
 
+      await openDeveloperDiagnostics();
       await page.fill('[data-testid="config-api-url"]', apiBaseUrl);
       await page.fill('[data-testid="config-entity-id"]', aeId);
       await page.fill('[data-testid="config-period-id"]', openPeriodId);
@@ -569,17 +591,23 @@ async function main() {
       throw err;
     }
     await signInAndSync();
-    const topbarText = await page.textContent('[data-testid="topbar-context"]');
+    const topbarEl = page.locator('[data-testid="topbar-context"]');
+    const topbarText = await topbarEl.textContent();
+    const topbarEntityId = await topbarEl.getAttribute("data-entity-id");
+    const topbarPeriodId = await topbarEl.getAttribute("data-period-id");
     const syncMsgText = await page.textContent('[data-testid="sync-status-msg"]');
     const currencySummaryText = await page.textContent('[data-testid="loaded-currency-summary"]');
     assert.ok(syncMsgText?.includes("Al-Mizan Trading SA"), "Sync banner must show authoritative entity name");
-    assert.ok(topbarText?.includes(aeId.slice(0, 8)), "Topbar must show active accounting entity ID prefix");
-    assert.ok(topbarText?.includes(openPeriodId.slice(0, 8)), "Topbar must show active fiscal period ID prefix");
-    assert.ok(topbarText?.includes("SAR (10^2)"), "Topbar must show authoritative currency and scale");
+    assert.equal(topbarEntityId, aeId, "Topbar data-entity-id must match active accounting entity ID");
+    assert.equal(topbarPeriodId, openPeriodId, "Topbar data-period-id must match active fiscal period ID");
+    assert.ok(topbarText?.includes("Al-Mizan Trading SA"), "Topbar must show readable active accounting entity name");
+    assert.ok(topbarText?.includes("SAR"), "Topbar must show authoritative currency code");
+    assert.ok(currencySummaryText?.includes("SAR (10^2)"), "Context summary must show authoritative currency and scale");
     assert.ok(currencySummaryText?.includes("SA"), "Context summary must show authoritative country code");
 
     // 2) Create Customer
-    await page.click('[data-testid="nav-commercial"]');
+    await clickNavTestId("nav-commercial");
+    await page.click('[data-testid="o2c-tab-customers"]');
     await page.waitForSelector('[data-testid="cust-code-input"]');
     await page.fill('[data-testid="cust-code-input"]', "CUST-E2E-01");
     await page.fill('[data-testid="cust-name-input"]', "Al-Noor E2E Customer");
@@ -690,7 +718,7 @@ async function main() {
     // Real Browser Page Reload proving draft persisted in PostgreSQL (zero localStorage/IndexedDB)
     await page.reload({ waitUntil: "networkidle" });
     await signInAndSync();
-    await page.click('[data-testid="nav-commercial"]');
+    await clickNavTestId("nav-commercial");
     await page.click('[data-testid="o2c-tab-invoices"]');
     await page.waitForSelector(`[data-testid="inv-row-${inv1Doc}"]`);
     const inv1DraftText = await page.textContent(`[data-testid="inv-row-${inv1Doc}"]`);
@@ -847,7 +875,7 @@ async function main() {
 
     // 9) Reconciliation View + Reload Verification + PG Zero-Variance Verification
     const assertReconciliationInBrowser = async () => {
-      await page.click('[data-testid="nav-reconciliation"]');
+      await clickNavTestId("nav-reconciliation");
       await page.click('[data-testid="recon-refresh-btn"]');
       await page.waitForSelector('[data-testid="recon-overall-status"]');
       const overall = await page.textContent('[data-testid="recon-overall-status"]');

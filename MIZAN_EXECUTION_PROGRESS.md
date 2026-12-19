@@ -1603,3 +1603,26 @@
   - `0e96080104712ae58b887bad143641387856b6b142ea2d759dde39238c5a01e2`  `web-app/test/web-app-invariants.test.ts`
   - `b4d78af71df1f7aedad29a56ee8657f48dc50f86a1022ba2d373f4b2c2d9f4df`  `web-app/test/firebase-vite-env-build.test.ts`
   - `9a83e58285b4bc6d2aa04f45d9abe091096677ae030da6bdd0651de1897422c9`  `web-app/test/commercial-ui-batch1.test.ts`
+
+
+---
+
+## Commercial UI/UX Overhaul V1.0 — E2E Selector Alignment (`e2e/*.mjs` Only, UX-06 Compatibility)
+
+- **Scope Executed:** Strictly `e2e/o2c-browser-e2e.mjs`, `e2e/p2p-browser-e2e.mjs`, and `e2e/batch3-browser-e2e.mjs` (plus Append-Only update to `MIZAN_EXECUTION_PROGRESS.md`). Zero edits to `backend-core/`, `migrations/`, `android-app/`, `Room v8` (`8.json`), or `web-app/`. Zero financial/security/RBAC assertions removed or weakened.
+- **Changes Applied:**
+  - Added `clickNavTestId` helper (expands collapsed `nav button[aria-expanded="false"]` groups before clicking `data-testid="nav-..."`; zero direct `.click('[data-testid="nav-...')` remain in any script).
+  - Added `openDeveloperDiagnostics` helper (`nav-settings` → `settings-tab-diagnostics` → waits for `config-api-url`) and called it inside `signInAndSync` in all 3 scripts and inside `syncPageToTab` in `batch3-browser-e2e.mjs` (replacing `nav-overview`).
+  - Updated `topbar-context` checks in all 3 scripts to assert exact full UUIDs via `data-entity-id` and `data-period-id` attributes plus readable entity name and currency code (`SAR`), while keeping `loaded-currency-summary` (`SAR (10^2)`) and `sync-status-msg` assertions intact.
+  - Added explicit sub-tab clicks aligned with Batch 1 default business-group routing: `o2c-tab-customers` after `nav-commercial` in `o2c-browser-e2e.mjs` step 2, and `p2p-tab-suppliers` after `nav-inventory` on both sessions in `p2p-browser-e2e.mjs`.
+- **Verification Evidence (`LOCAL VERIFIED`):**
+  - `node --check e2e/o2c-browser-e2e.mjs && node --check e2e/p2p-browser-e2e.mjs && node --check e2e/batch3-browser-e2e.mjs` — **EXIT 0**.
+  - `npm --prefix web-app run typecheck && npm --prefix web-app test && npm --prefix web-app run build` — **EXIT 0** (`41/41` passed, `0` failed, Vite + PWA precache 16 entries).
+  - Direct `nav-*` click audit — `CLEAN: all nav-* clicks go through clickNavTestId`.
+  - **Room v8 Fingerprint (`8.json`):** `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (unchanged).
+- **Honest Verification Boundaries (`NOT VERIFIED`):**
+  - Full Playwright browser E2E runs (`Browser O2C E2E`, `Browser P2P E2E`, `Browser Batch 3 E2E`) require GitHub Actions CI PostgreSQL + Firebase Auth Emulator + Chromium and remain **PENDING GITHUB CI**.
+- **Modified File SHA-256 Checksums:**
+  - `6f144a9149dfa340023da0b64ab90ce5d69a61c321ba690a8fb1ef6ce77c9a17`  `e2e/o2c-browser-e2e.mjs`
+  - `ae54b48ef6b56ae08efb645be8079ec359435187c06d56ba94e1a172b87f4217`  `e2e/p2p-browser-e2e.mjs`
+  - `e5e10f082b7e2880430b916cc52ea68f6fadf05dd6b2c7d319f5a23ab936c923`  `e2e/batch3-browser-e2e.mjs`

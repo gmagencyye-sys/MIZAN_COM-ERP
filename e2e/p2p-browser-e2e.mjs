@@ -643,6 +643,27 @@ async function main() {
       return res;
     };
 
+    const clickNavTestId = async (targetPage, testId) => {
+      const selector = `[data-testid="${testId}"]`;
+      if ((await targetPage.locator(selector).count()) === 0) {
+        const collapsedGroups = targetPage.locator('nav button[aria-expanded="false"]');
+        const count = await collapsedGroups.count();
+        for (let i = 0; i < count; i += 1) {
+          await collapsedGroups.first().click();
+          if ((await targetPage.locator(selector).count()) > 0) break;
+        }
+      }
+      await targetPage.waitForSelector(selector);
+      await targetPage.click(selector);
+    };
+
+    const openDeveloperDiagnostics = async (targetPage) => {
+      await clickNavTestId(targetPage, "nav-settings");
+      await targetPage.waitForSelector('[data-testid="settings-tab-diagnostics"]');
+      await targetPage.click('[data-testid="settings-tab-diagnostics"]');
+      await targetPage.waitForSelector('[data-testid="config-api-url"]');
+    };
+
     const signInAndSync = async (targetPage, email) => {
       try {
         await targetPage.waitForSelector('[data-testid="auth-email-input"]');
@@ -660,6 +681,7 @@ async function main() {
         throw err;
       }
 
+      await openDeveloperDiagnostics(targetPage);
       await targetPage.fill('[data-testid="config-api-url"]', apiBaseUrl);
       await targetPage.fill('[data-testid="config-entity-id"]', aeId);
       await targetPage.fill('[data-testid="config-period-id"]', openPeriodId);
@@ -699,15 +721,22 @@ async function main() {
     await checkerPage.goto(viteOrigin, { waitUntil: "networkidle" });
     await signInAndSync(checkerPage, checkerEmail);
 
-    const topbarText = await makerPage.textContent('[data-testid="topbar-context"]');
-    assert.ok(topbarText?.includes(aeId.slice(0, 8)), "Topbar must show accounting entity ID prefix");
-    assert.ok(topbarText?.includes("SAR (10^2)"), "Topbar must show SAR (10^2)");
+    const topbarEl = makerPage.locator('[data-testid="topbar-context"]');
+    const topbarText = await topbarEl.textContent();
+    const topbarEntityId = await topbarEl.getAttribute("data-entity-id");
+    const topbarPeriodId = await topbarEl.getAttribute("data-period-id");
+    assert.equal(topbarEntityId, aeId, "Topbar data-entity-id must match accounting entity ID");
+    assert.equal(topbarPeriodId, openPeriodId, "Topbar data-period-id must match fiscal period ID");
+    assert.ok(topbarText?.includes("Al-Mizan P2P Trading SA"), "Topbar must show readable entity name");
+    assert.ok(topbarText?.includes("SAR"), "Topbar must show SAR");
 
     // Open P2P & Inventory Workspace on both sessions
-    await makerPage.click('[data-testid="nav-inventory"]');
+    await clickNavTestId(makerPage, "nav-inventory");
     await makerPage.waitForSelector('[data-testid="p2p-workspace"]');
-    await checkerPage.click('[data-testid="nav-inventory"]');
+    await makerPage.click('[data-testid="p2p-tab-suppliers"]');
+    await clickNavTestId(checkerPage, "nav-inventory");
     await checkerPage.waitForSelector('[data-testid="p2p-workspace"]');
+    await checkerPage.click('[data-testid="p2p-tab-suppliers"]');
 
     // 2) Configure Entity Matching Tolerances (PUT /matching-tolerances)
     await makerPage.fill('[data-testid="p2p-tol-qty"]', "200");
@@ -831,7 +860,7 @@ async function main() {
     // Real Browser Reload proving GR persisted in PostgreSQL
     await makerPage.reload({ waitUntil: "networkidle" });
     await signInAndSync(makerPage, makerEmail);
-    await makerPage.click('[data-testid="nav-inventory"]');
+    await clickNavTestId(makerPage, "nav-inventory");
     await makerPage.click('[data-testid="p2p-tab-goods-receipts"]');
     const gr1StatusAfterReload = (await makerPage.textContent(`[data-testid="p2p-gr-status-${gr1Doc}"]`))?.trim() ?? "";
     assert.match(gr1StatusAfterReload, /^inspected$/i);
@@ -1223,7 +1252,7 @@ async function main() {
     );
 
     const assertReconciliationInBrowser = async (targetPage) => {
-      await targetPage.click('[data-testid="nav-reconciliation"]');
+      await clickNavTestId(targetPage, "nav-reconciliation");
       await Promise.all([
         targetPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${aeId}/reconciliation`) && r.status() === 200),
         targetPage.click('[data-testid="recon-refresh-btn"]'),

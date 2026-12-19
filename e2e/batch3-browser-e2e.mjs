@@ -674,6 +674,27 @@ async function main() {
       }
     };
 
+    const clickNavTestId = async (targetPage, testId) => {
+      const selector = `[data-testid="${testId}"]`;
+      if ((await targetPage.locator(selector).count()) === 0) {
+        const collapsedGroups = targetPage.locator('nav button[aria-expanded="false"]');
+        const count = await collapsedGroups.count();
+        for (let i = 0; i < count; i += 1) {
+          await collapsedGroups.first().click();
+          if ((await targetPage.locator(selector).count()) > 0) break;
+        }
+      }
+      await targetPage.waitForSelector(selector);
+      await targetPage.click(selector);
+    };
+
+    const openDeveloperDiagnostics = async (targetPage) => {
+      await clickNavTestId(targetPage, "nav-settings");
+      await targetPage.waitForSelector('[data-testid="settings-tab-diagnostics"]');
+      await targetPage.click('[data-testid="settings-tab-diagnostics"]');
+      await targetPage.waitForSelector('[data-testid="config-api-url"]');
+    };
+
     const signInAndSync = async (targetPage, email) => {
       try {
         await targetPage.waitForSelector('[data-testid="auth-email-input"]');
@@ -686,6 +707,7 @@ async function main() {
       await targetPage.click('[data-testid="auth-submit-btn"]');
       await targetPage.waitForSelector('[data-testid="auth-signed-in"]');
 
+      await openDeveloperDiagnostics(targetPage);
       await targetPage.fill('[data-testid="config-api-url"]', apiBaseUrl);
       await targetPage.fill('[data-testid="config-entity-id"]', aeId);
       await targetPage.fill('[data-testid="config-period-id"]', aprilPeriodId);
@@ -704,14 +726,14 @@ async function main() {
     };
 
     const syncPageToTab = async (targetPage, navTabTestId) => {
-      await targetPage.click('[data-testid="nav-overview"]');
+      await openDeveloperDiagnostics(targetPage);
       await targetPage.waitForSelector('[data-testid="connect-refresh-btn"]:not([disabled])');
       await Promise.all([
         targetPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${aeId}/fiscal-periods`) && r.status() === 200),
         targetPage.click('[data-testid="connect-refresh-btn"]'),
       ]);
       await targetPage.waitForSelector('[data-testid="connect-refresh-btn"]:not([disabled])');
-      await targetPage.click(`[data-testid="${navTabTestId}"]`);
+      await clickNavTestId(targetPage, navTabTestId);
     };
 
     // 1) Sign in Maker (accountant) & Checker (owner)
@@ -720,16 +742,21 @@ async function main() {
     await checkerPage.goto(viteOrigin, { waitUntil: "networkidle" });
     await signInAndSync(checkerPage, checkerEmail);
 
-    const topbarText = await makerPage.textContent('[data-testid="topbar-context"]');
-    assert.ok(topbarText?.includes(aeId.slice(0, 8)), "Topbar must show entity prefix");
-    assert.ok(topbarText?.includes("SAR (10^2)"), "Topbar must show SAR (10^2)");
+    const topbarEl = makerPage.locator('[data-testid="topbar-context"]');
+    const topbarText = await topbarEl.textContent();
+    const topbarEntityId = await topbarEl.getAttribute("data-entity-id");
+    const topbarPeriodId = await topbarEl.getAttribute("data-period-id");
+    assert.equal(topbarEntityId, aeId, "Topbar data-entity-id must match accounting entity ID");
+    assert.equal(topbarPeriodId, aprilPeriodId, "Topbar data-period-id must match fiscal period ID");
+    assert.ok(topbarText?.includes("Al-Mizan Batch 3 Holding SA"), "Topbar must show readable entity name");
+    assert.ok(topbarText?.includes("SAR"), "Topbar must show SAR");
 
     // 2) Checker creates Cash & Bank accounts (CSH-SAR, BNK-SAR, BNK-EUR) in Treasury UI
     // Verify accountant Maker does NOT render cash/bank create forms (RBAC least-privilege)
-    await makerPage.click('[data-testid="nav-treasury"]');
+    await clickNavTestId(makerPage, "nav-treasury");
     assert.equal(await makerPage.locator('[data-testid="create-cash-btn"]').count(), 0, "Accountant must not see create-cash-btn");
 
-    await checkerPage.click('[data-testid="nav-treasury"]');
+    await clickNavTestId(checkerPage, "nav-treasury");
     await checkerPage.fill('[data-testid="cash-code-input"]', "CSH-SAR");
     await checkerPage.fill('[data-testid="cash-name-input"]', "Main Safe Cash SAR");
     await checkerPage.selectOption('[data-testid="cash-ledger-select"]', cashGlId);
@@ -924,7 +951,7 @@ async function main() {
     );
 
     // 5) Operating Expenses BEFORE Bank Recon Close (Recoverable vs Non-Recoverable Tax, Duplicate Warning, 403 Maker-Checker, Bank Reimbursement)
-    await makerPage.click('[data-testid="nav-expenses"]');
+    await clickNavTestId(makerPage, "nav-expenses");
     await makerPage.selectOption('[data-testid="expense-period-select"]', aprilPeriodId);
     await makerPage.fill('[data-testid="expense-date-input"]', "2026-04-08");
     await makerPage.fill('[data-testid="expense-payee-input"]', "City Courier");
@@ -1008,7 +1035,7 @@ async function main() {
     );
 
     // 6) Bank Statement Import (SHA-256 dup 409) + Session + Fee Adj (-2500 -> GL = 1,273,000, variance = 0) + Match/Unmatch/Rematch + Maker-Checker Close/Reopen
-    await makerPage.click('[data-testid="nav-treasury"]');
+    await clickNavTestId(makerPage, "nav-treasury");
     await makerPage.click('[data-testid="treasury-tab-recon"]');
 
     const csvText = [
@@ -1177,7 +1204,7 @@ async function main() {
     );
 
     // 7) Fixed Assets, Deduplicated Capitalization (409 dup), April Depreciation (403 self-approve & 409 dup) & FA Recon
-    await makerPage.click('[data-testid="nav-assets"]');
+    await clickNavTestId(makerPage, "nav-assets");
     await makerPage.fill('[data-testid="fa-cat-code-input"]', "IT-EQ");
     await makerPage.fill('[data-testid="fa-cat-name-input"]', "IT & Servers");
     await makerPage.fill('[data-testid="fa-cat-life-input"]', "12");
@@ -1274,7 +1301,7 @@ async function main() {
     );
 
     // 8) April FX Rate Proposal (Maker-Checker) & Monetary-Only Revaluation (50,000 EUR @ 4.20 = 210,000 vs carrying 195,000 -> +15,000)
-    await makerPage.click('[data-testid="nav-fx"]');
+    await clickNavTestId(makerPage, "nav-fx");
     await makerPage.selectOption('[data-testid="fx-from-currency-select"]', "EUR");
     await makerPage.fill('[data-testid="fx-effective-date-input"]', "2026-04-30");
     await makerPage.fill('[data-testid="fx-rate-input"]', "4.200000");
@@ -1416,7 +1443,7 @@ async function main() {
     assert.equal(dupDispose.status, 409, "Double disposal of FA-SRV-01 must fail 409");
 
     // May FX rate proposal + revaluation batch (required by period close checklist for non-zero BNK-EUR!)
-    await makerPage.click('[data-testid="nav-fx"]');
+    await clickNavTestId(makerPage, "nav-fx");
     await makerPage.selectOption('[data-testid="fx-from-currency-select"]', "EUR");
     await makerPage.fill('[data-testid="fx-effective-date-input"]', "2026-05-31");
     await makerPage.fill('[data-testid="fx-rate-input"]', "4.250000");
@@ -1467,7 +1494,7 @@ async function main() {
     );
 
     // Annual Close on 2026-05
-    await checkerPage.click('[data-testid="nav-period_close"]');
+    await clickNavTestId(checkerPage, "nav-period_close");
     await Promise.all([
       checkerPage.waitForResponse((r) => r.url().includes(`/fiscal-periods/${mayPeriodId}/close-preview`) && r.status() === 200),
       checkerPage.click('[data-testid="preview-close-2026-05"]'),
@@ -1481,7 +1508,7 @@ async function main() {
     assert.match((await checkerPage.textContent('[data-testid="period-status-2026-05"]'))?.trim() ?? "", /^closed$/i);
 
     // 11) Core Financial Reports + Audited CSV Export + Browser Reload + Subledger Reconciliation + Direct PG Integrity Checks
-    await checkerPage.click('[data-testid="nav-reports"]');
+    await clickNavTestId(checkerPage, "nav-reports");
     await checkerPage.fill('[data-testid="report-start-date"]', "2026-04-01");
     await checkerPage.fill('[data-testid="report-end-date"]', "2026-05-31");
 
@@ -1540,7 +1567,7 @@ async function main() {
     // Browser reload persistence check + Subledger-to-GL Reconciliation screen
     await checkerPage.reload({ waitUntil: "networkidle" });
     await signInAndSync(checkerPage, checkerEmail);
-    await checkerPage.click('[data-testid="nav-reconciliation"]');
+    await clickNavTestId(checkerPage, "nav-reconciliation");
     await Promise.all([
       checkerPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${aeId}/reconciliation`) && r.status() === 200),
       checkerPage.click('[data-testid="recon-refresh-btn"]'),
