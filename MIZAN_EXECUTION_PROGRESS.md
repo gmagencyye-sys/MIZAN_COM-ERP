@@ -1492,3 +1492,79 @@
      - `android-room-v8-guard`: Room v8 checksum verified (`c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`), assembleDebug passed, Robolectric debug unit tests passed.
   6. **Evidence Separation & Boundaries (What Remains NOT VERIFIED):**
      - **Cloud Deployment** (production deployment on Railway / Neon / Firebase Hosting), **Physical Device** testing on actual Android hardware, **Production Firebase Auth** / live Google Cloud production credentials, and **Production Database Migrator Execution** against a live production database remain **`NOT VERIFIED`** (fully isolated to local and GitHub Actions CI runner environments).
+
+
+### **Wave 2A Onboarding Bootstrap Contract Realignment & Pre-Auth Hardening**
+- **Date:** 2026-12-18 (local `/app/applet`, repository `gmagencyye-sys/MIZAN_COM-ERP` `main`)
+- **Staging Incident Baseline:**
+  - Evidence from live Staging UI at `https://mizan-erp-staging.web.app/`: repeated submissions of `POST /api/v1/onboarding/bootstrap` returned `HTTP 422: Invalid onboarding bootstrap request payload`.
+  - Railway deployment healthy (`GET /api/v1/health` 200, `GET /api/v1/me/workspaces` 200), Neon PostgreSQL 17.12 initialized with 0 rows in `principals`, `workspaces`, `accounting_entities`.
+  - Secondary issue: Pre-auth console noise from `GET /api/v1/me/notifications` and `GET /api/v1/me/notification-preferences` returning HTTP 401 before user sign-in.
+- **Root-Cause Analysis (Live Code & Schema Audit):**
+  1. **Payload Mismatch:** `OnboardingWizardView.tsx` sent a legacy schema `{ mode: "DISTRIBUTED_RETAIL_ENTERPRISE", entity_legal_name, trade_name, base_currency, initial_fiscal_year_start, operating_branches }`.
+  2. **Canonical Contract (`OnboardingBootstrapPayloadSchema` in `backend-core/src/api/routes/onboarding.ts`):** Defined as `z.strictObject` requiring:
+     - `entity_name: z.string().trim().min(2)`
+     - `entity_profile_mode: z.enum(["PERSONAL", "SMALL_BUSINESS", "ENTERPRISE"])`
+     - `base_currency_code: z.string().trim().min(3).max(10).toUpperCase()`
+     - Optional metadata: `legal_name`, `country_code`, `tax_number`, `registration_number`.
+  3. Extra legacy keys caused `unrecognized_keys` and missing required keys caused `invalid_type`, causing immediate 422 `VALIDATION_FAILED` rejection before executing any SQL transaction.
+  4. **Pre-Auth Noise:** `listMyNotifications` and `getMyNotificationPreferences` fired on app mount prior to Firebase bearer token resolution.
+- **Changes Delivered (Strictly Aligned with ADR-023 & CON-13):**
+  - **`web-app/src/api/mizanApiClient.ts`:**
+    - Exported canonical type `EntityProfileMode = "PERSONAL" | "SMALL_BUSINESS" | "ENTERPRISE"`.
+    - Aligned `OnboardBootstrapRequest` with canonical backend schema: `entity_name`, `entity_profile_mode`, `base_currency_code`, optional `legal_name`, `country_code`, `tax_number`, `registration_number`.
+    - Preserved backward-compatible result accessors (`workspace_id`, `accounting_entity_id`, etc.) on `OnboardBootstrapResult`.
+    - Added `hasBearerToken(): Promise<boolean>`.
+    - Added pre-auth token guards to `getMyNotificationPreferences`, `listMyNotifications`, and `getMeWorkspaces` returning `{ ok: false, status: 401 }` early without issuing network `fetch`.
+    - Added `updateEntityProfileMode(aeId, payload)` calling `PATCH /api/v1/entities/:aeId/profile-mode`.
+    - Normalized `getMeWorkspaces()` to populate both `accounting_entities` and `entities` dual-arrays with `id`, `workspace_id`, `legal_name`, `profile_mode`, `currency_code`.
+  - **`web-app/src/components/onboarding/OnboardingWizardView.tsx`:**
+    - Aligned UI state to canonical `PERSONAL | SMALL_BUSINESS | ENTERPRISE` profile modes.
+    - Preserved CON-13: initial currency is empty string `""` (zero implicit defaults), placeholder updated to multi-currency examples without hardcoded "USD" string literals, and explicit validation enforcing user input.
+    - Updated profile mode switcher to use canonical modes and call `apiClient.updateEntityProfileMode`.
+  - **`web-app/src/components/notifications/NotificationsCenterView.tsx`:**
+    - Guarded `loadNotifications()` and `loadPreferences()` with `await apiClient.hasBearerToken()` to prevent pre-auth 401 network requests.
+  - **`web-app/src/App.tsx`:**
+    - Guarded initial notification check in `useEffect` with `await apiClient.hasBearerToken()`.
+    - Passed `currentAccountingEntityId={tenantContext.accountingEntityId}` to `OnboardingWizardView`.
+  - **`backend-core/test/onboarding-bootstrap-contract.test.ts` (New):**
+    - Validated canonical schema acceptance, rejection of legacy payloads with 422, non-canonical profile mode rejection, and unauthenticated/idempotency behavior.
+  - **`backend-core/test-pg/wave2a-onboarding-and-invitations.test.ts`:**
+    - Added test for atomic rollback and rejection of legacy bootstrap payloads, verifying 422 response and 0 rows across `principals`, `workspaces`, `accounting_entities`, and `accounting_entity_memberships`.
+  - **`web-app/test/wave2a-onboarding-bootstrap-client.test.ts` (New):**
+    - 5 frontend contract tests verifying `hasBearerToken`, pre-auth 401 suppression, payload formatting, dual-array workspace normalization, and CON-13 zero-default SSR rendering.
+  - **`web-app/test/wave2b-public-ux-batches-notifications.test.ts`:**
+    - Updated mock profile mode to canonical `"SMALL_BUSINESS"`.
+- **Local Verification Results (Exact Exit Codes & Counts):**
+  - `npm --prefix backend-core run typecheck`: **EXIT 0**
+  - `npm --prefix backend-core run sql:audit`: **EXIT 0** (`20` migrations verified, `0` float types)
+  - `npm --prefix backend-core run build`: **EXIT 0**
+  - `npm --prefix backend-core test`: **EXIT 0** (`21` suites, `107/107` pass, `0` fail, `0` skipped)
+  - `npm --prefix backend-core run test:pg -- --test-concurrency=1`: **EXIT 0 (embedded PGlite; `DATABASE_URL` unset)** (`13` suites, `45` tests: `44` pass, `0` fail, `1` TCP-only skipped)
+  - `npm --prefix web-app run typecheck`: **EXIT 0**
+  - `npm --prefix web-app test`: **EXIT 0** (`36/36` pass)
+  - `npm --prefix web-app run build`: **EXIT 0** (production Vite build with PWA assets generated cleanly)
+  - `Room v8` checksum verified: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**PASS**)
+  - `posting-map-policy.ts` SHA-256 verified: `23302490c4ee4354150621f67a28be76edcb84e9fff5adc641483c8e1e6a1f0f` (**PASS**)
+  - Web invariant tests (zero "USD" string literals in `web-app/src`): **PASS**
+- **Red Lines Preserved:**
+  - Zero edits to migrations `0001..0020`, zero new migrations (NO `0021`).
+  - Zero edits to `Room v8 / 8.json`.
+  - Zero edits to `posting-map-policy.ts`.
+  - 187 canonical permissions catalog untouched.
+  - Strict CON-13 compliance: no default currency, no default country, no default tax rate.
+  - Zero git actions, zero cloud provisioning/billing, zero `AGENTS.md` / `GEMINI.md`.
+- **Evidence Separation & Boundaries (What Remains NOT VERIFIED):**
+  - Local PGlite / unit / Vitest verified.
+  - GitHub Actions CI (Run 64): **`NOT VERIFIED LOCALLY`** (pending push).
+  - Live Staging verification on Railway + Neon PostgreSQL 17.12 at `https://mizan-erp-staging.web.app/`: **`NOT VERIFIED LOCALLY`** (pending deployment).
+  - Android physical device & production Cloud SQL: **`NOT VERIFIED`**.
+- **File Integrity & SHA-256 Checksums:**
+  - `0a2e62a5fe0b60a724dc40a6a9746589b653519ce238729218bdcc1d59efdf46` : `backend-core/test/onboarding-bootstrap-contract.test.ts`
+  - `26d45ffcedd2fee603831e9269b875c5532a6a18e4e01bafd7b45afddcd0d2c0` : `backend-core/test-pg/wave2a-onboarding-and-invitations.test.ts`
+  - `3c3a401df713a9b154d7ce5969a164bf81f41f6a610ab13de3160bcbf697327c` : `web-app/src/api/mizanApiClient.ts`
+  - `0e1112ce0745aa89bfefcb0ee98fabaa62a2884025d55a36602f3a37acf0f12c` : `web-app/src/components/onboarding/OnboardingWizardView.tsx`
+  - `b2eda3dd1338d60b4819507d40b9a76207898d479e490f53b4303f0d3c7d5e47` : `web-app/src/components/notifications/NotificationsCenterView.tsx`
+  - `3b5421f683aa37785bf34e437815d22eece6881d0d13bc75ea4b3420417f1c6b` : `web-app/src/App.tsx`
+  - `c1524f32ec697410a00631575053dd87b6e1ac09e12fe5ca82cc8d7895458f0a` : `web-app/test/wave2b-public-ux-batches-notifications.test.ts`
+  - `006532e4c9da625b8b762181a40a00f7cbb4673435e3397a396ff8be635dd876` : `web-app/test/wave2a-onboarding-bootstrap-client.test.ts`

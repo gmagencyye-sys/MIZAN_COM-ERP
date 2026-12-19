@@ -301,14 +301,18 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (authSession.signedIn && isOnline) {
       void loadWorkspaces();
-      void apiClient
-        .listMyNotifications({ status: "unread" })
-        .then((res) => {
+      void (async () => {
+        const hasToken = await apiClient.hasBearerToken();
+        if (!hasToken) return;
+        try {
+          const res = await apiClient.listMyNotifications({ status: "unread" });
           if (res.ok && res.data) {
             setUnreadNotificationsCount(res.data.length);
           }
-        })
-        .catch(() => {});
+        } catch {
+          // ignore
+        }
+      })();
     }
   }, [authSession.signedIn, isOnline, loadWorkspaces, apiClient]);
 
@@ -979,6 +983,7 @@ export const App: React.FC = () => {
                 });
               }}
               onRefreshWorkspaces={loadWorkspaces}
+              currentAccountingEntityId={tenantContext.accountingEntityId}
             />
           ) : (
             <TeamInvitationsView

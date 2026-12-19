@@ -1169,6 +1169,11 @@ export class MizanWebApiClient {
     return this.staticBearerToken;
   }
 
+  public async hasBearerToken(): Promise<boolean> {
+    const token = await this.resolveBearerToken(false);
+    return Boolean(token && token.length > 0);
+  }
+
   private async buildHeaders(
     extra?: Record<string, string>,
     forceRefreshToken = false
@@ -2834,26 +2839,107 @@ export class MizanWebApiClient {
   }
 
   // --- Wave 2A: Onboarding, Workspaces & Invitations ---
-  getMeWorkspaces() {
-    return this.requestJson<MeWorkspacesResult>("GET", "/api/v1/me/workspaces");
+  async getMeWorkspaces() {
+    const token = await this.resolveBearerToken();
+    if (!token) {
+      return {
+        ok: false,
+        status: 401,
+        errorMessage: "Unauthenticated: No Firebase ID Token available",
+      };
+    }
+    const res = await this.requestJson<MeWorkspacesResult>("GET", "/api/v1/me/workspaces");
+    if (res.ok && res.data) {
+      const raw = res.data as any;
+      const rawWorkspaces = Array.isArray(raw.workspaces) ? raw.workspaces : [];
+      const normalizedWorkspaces: WorkspaceItemSummary[] = rawWorkspaces.map((ws: any) => {
+        const wsId = ws.id ?? ws.workspace_id ?? "";
+        const wsName = ws.display_name ?? ws.workspace_name ?? "";
+        const rawEntities = Array.isArray(ws.accounting_entities)
+          ? ws.accounting_entities
+          : Array.isArray(ws.entities)
+          ? ws.entities
+          : [];
+        const entities = rawEntities.map((ent: any) => ({
+          id: ent.id ?? ent.accounting_entity_id ?? "",
+          accounting_entity_id: ent.id ?? ent.accounting_entity_id ?? "",
+          entity_code: ent.entity_code ?? (ent.id ? String(ent.id).substring(0, 8) : ""),
+          legal_name: ent.legal_name ?? ent.display_name ?? ent.entity_name ?? "",
+          display_name: ent.display_name ?? ent.entity_name ?? ent.legal_name ?? "",
+          entity_role: ent.role_code ?? ent.entity_role ?? "viewer",
+          role_code: ent.role_code ?? ent.entity_role ?? "viewer",
+          base_currency_code: ent.base_currency_code ?? "",
+          profile_mode: ent.entity_profile_mode ?? ent.profile_mode ?? "PERSONAL",
+          entity_profile_mode: ent.entity_profile_mode ?? ent.profile_mode ?? "PERSONAL",
+        }));
+        return {
+          id: wsId,
+          workspace_id: wsId,
+          display_name: wsName,
+          workspace_name: wsName,
+          workspace_type: ws.workspace_type ?? "personal",
+          workspace_role: ws.role_code ?? ws.workspace_role ?? "owner",
+          role_code: ws.role_code ?? ws.workspace_role ?? "owner",
+          accounting_entities: entities,
+          entities,
+        };
+      });
+
+      return {
+        ...res,
+        data: {
+          ...raw,
+          workspaces: normalizedWorkspaces,
+        },
+      };
+    }
+    return res;
   }
 
-  onboardBootstrap(payload: {
-    readonly mode: "FREELANCER_MICRO" | "DISTRIBUTED_RETAIL_ENTERPRISE" | "HOLDING_CONGLOMERATE";
-    readonly entity_legal_name: string;
-    readonly trade_name?: string;
-    readonly base_currency: string;
-    readonly initial_fiscal_year_start?: string;
-    readonly operating_branches?: readonly { code: string; name: string }[];
-  }) {
-    return this.requestJson<OnboardBootstrapResult>("POST", "/api/v1/onboarding/bootstrap", {
+  async onboardBootstrap(payload: OnboardBootstrapRequest) {
+    const res = await this.requestJson<OnboardBootstrapResult>("POST", "/api/v1/onboarding/bootstrap", {
       payload,
       wrapCommandEnvelope: false,
     });
+    if (res.ok && res.data) {
+      const d = res.data as any;
+      const wsId = d.workspace?.id ?? d.workspace_id ?? "";
+      const wsName = d.workspace?.display_name ?? d.workspace_name ?? "";
+      const aeId = d.accounting_entity?.id ?? d.accounting_entity_id ?? "";
+      const lName = d.accounting_entity?.display_name ?? d.accounting_entity?.entity_name ?? d.legal_name ?? wsName;
+      const pMode = d.accounting_entity?.entity_profile_mode ?? d.profile_mode ?? "PERSONAL";
+      const bCurr = d.accounting_entity?.base_currency_code ?? d.base_currency ?? "";
+      return {
+        ...res,
+        data: {
+          ...d,
+          workspace_id: wsId,
+          workspace_name: wsName,
+          accounting_entity_id: aeId,
+          legal_name: lName,
+          profile_mode: pMode,
+          base_currency: bCurr,
+        },
+      };
+    }
+    return res;
+  }
+
+  updateEntityProfileMode(
+    aeId: string,
+    payload: {
+      readonly entity_profile_mode: EntityProfileMode;
+    }
+  ) {
+    return this.requestJson<{ readonly ok: boolean; readonly data?: Record<string, unknown> }>(
+      "PATCH",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/profile-mode`,
+      { accountingEntityId: aeId, payload, wrapCommandEnvelope: false }
+    );
   }
 
   switchProfileMode(payload: {
-    readonly target_profile_mode: "FREELANCER_MICRO" | "DISTRIBUTED_RETAIL_ENTERPRISE" | "HOLDING_CONGLOMERATE";
+    readonly target_profile_mode: EntityProfileMode | "FREELANCER_MICRO" | "DISTRIBUTED_RETAIL_ENTERPRISE" | "HOLDING_CONGLOMERATE";
     readonly reason?: string;
   }) {
     return this.requestJson<{ readonly updated: boolean; readonly active_profile_mode: string }>(
@@ -3035,7 +3121,15 @@ export class MizanWebApiClient {
     );
   }
 
-  getMyNotificationPreferences(accountingEntityId?: string | null) {
+  async getMyNotificationPreferences(accountingEntityId?: string | null) {
+    const token = await this.resolveBearerToken();
+    if (!token) {
+      return {
+        ok: false,
+        status: 401,
+        errorMessage: "Unauthenticated: No Firebase ID Token available",
+      };
+    }
     const qs = accountingEntityId
       ? `?accounting_entity_id=${encodeURIComponent(accountingEntityId)}`
       : "";
@@ -3059,12 +3153,20 @@ export class MizanWebApiClient {
     );
   }
 
-  listMyNotifications(params?: {
+  async listMyNotifications(params?: {
     readonly accountingEntityId?: string;
     readonly category?: string;
     readonly status?: string;
     readonly limit?: number;
   }) {
+    const token = await this.resolveBearerToken();
+    if (!token) {
+      return {
+        ok: false,
+        status: 401,
+        errorMessage: "Unauthenticated: No Firebase ID Token available",
+      };
+    }
     const q = new URLSearchParams();
     if (params?.accountingEntityId) q.set("accounting_entity_id", params.accountingEntityId);
     if (params?.category) q.set("category", params.category);
@@ -3376,31 +3478,71 @@ export class MizanWebApiClient {
   }
 }
 
+export type EntityProfileMode = "PERSONAL" | "SMALL_BUSINESS" | "ENTERPRISE";
+
+export interface OnboardBootstrapRequest {
+  readonly entity_name: string;
+  readonly entity_profile_mode: EntityProfileMode;
+  readonly base_currency_code: string;
+  readonly workspace_id?: string;
+  readonly workspace_name?: string;
+  readonly entity_timezone?: string;
+  readonly legal_name?: string;
+  readonly tax_number?: string;
+  readonly country_code?: string;
+  readonly fiscal_year_code?: string;
+  readonly fiscal_period_start_date?: string;
+  readonly fiscal_period_end_date?: string;
+  readonly display_name?: string;
+}
+
 export interface WorkspaceItemSummary {
+  readonly id?: string;
   readonly workspace_id: string;
+  readonly display_name?: string;
   readonly workspace_name: string;
+  readonly workspace_type?: string;
   readonly workspace_role: string;
-  readonly entities: readonly {
+  readonly role_code?: string;
+  readonly accounting_entities?: readonly {
+    readonly id: string;
     readonly accounting_entity_id: string;
     readonly entity_code: string;
     readonly legal_name: string;
+    readonly display_name: string;
     readonly entity_role: string;
+    readonly role_code: string;
     readonly base_currency_code: string;
     readonly profile_mode: string;
+    readonly entity_profile_mode: string;
+  }[];
+  readonly entities: readonly {
+    readonly id?: string;
+    readonly accounting_entity_id: string;
+    readonly entity_code: string;
+    readonly legal_name: string;
+    readonly display_name?: string;
+    readonly entity_role: string;
+    readonly role_code?: string;
+    readonly base_currency_code: string;
+    readonly profile_mode: string;
+    readonly entity_profile_mode?: string;
   }[];
 }
 
 export interface MeWorkspacesResult {
+  readonly requires_onboarding?: boolean;
   readonly principal: {
-    readonly principal_id: string;
-    readonly username: string;
-    readonly display_name: string;
+    readonly principal_id?: string;
+    readonly username?: string;
+    readonly display_name?: string;
     readonly email: string | null;
-    readonly email_verified: boolean;
-    readonly active_role: string;
-    readonly profile_mode: string;
-    readonly is_active: boolean;
-  };
+    readonly email_verified?: boolean;
+    readonly active_role?: string;
+    readonly profile_mode?: string;
+    readonly is_active?: boolean;
+    readonly status?: string;
+  } | null;
   readonly workspaces: readonly WorkspaceItemSummary[];
   readonly pending_invitations: readonly {
     readonly id: string;
@@ -3413,13 +3555,43 @@ export interface MeWorkspacesResult {
 }
 
 export interface OnboardBootstrapResult {
-  readonly workspace_id: string;
-  readonly workspace_name: string;
-  readonly accounting_entity_id: string;
-  readonly legal_name: string;
-  readonly profile_mode: string;
-  readonly base_currency: string;
-  readonly fiscal_period_id: string;
+  readonly principal_id: string;
+  readonly workspace: {
+    readonly id: string;
+    readonly display_name: string;
+    readonly workspace_type: string;
+    readonly created_new: boolean;
+  };
+  readonly accounting_entity: {
+    readonly id: string;
+    readonly workspace_id: string;
+    readonly entity_name: string;
+    readonly display_name: string;
+    readonly entity_type: string;
+    readonly entity_profile_mode: EntityProfileMode;
+    readonly feature_flags: Record<string, boolean>;
+    readonly setup_state: string;
+    readonly base_currency_code: string;
+    readonly base_currency_minor_unit_scale: number;
+    readonly entity_timezone: string;
+  };
+  readonly legal_entity_id: string | null;
+  readonly tax_number: string | null;
+  readonly main_site_id: string | null;
+  readonly coa_accounts_created: number;
+  readonly posting_maps_created: number;
+  readonly fiscal_periods_created: number;
+  readonly role_code: string;
+  readonly replayed: boolean;
+
+  // Flattened convenience fields for backward compatibility
+  readonly workspace_id?: string;
+  readonly workspace_name?: string;
+  readonly accounting_entity_id?: string;
+  readonly legal_name?: string;
+  readonly profile_mode?: string;
+  readonly base_currency?: string;
+  readonly fiscal_period_id?: string;
 }
 
 export interface EntityInvitationItem {

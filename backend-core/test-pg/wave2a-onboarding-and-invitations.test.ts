@@ -1186,4 +1186,87 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
       await db.close();
     }
   });
+
+  it("rejects legacy UI bootstrap payload and asserts atomic rollback with zero rows created", async () => {
+    const db = await createIsolatedDb("w2a_legacy_rollback");
+    try {
+      await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
+
+      const tokUser = "tok-legacy-user";
+      const tokenVerifier = createMapTokenVerifier({
+        [tokUser]: {
+          firebaseUid: "fb-legacy-01",
+          email: "legacy@mizan.test",
+          emailVerified: true,
+          signInProvider: "password",
+        },
+      });
+
+      const app = createMizanBackendApp({
+        tokenVerifier,
+        membershipStore: createPgMembershipStore(db.runner),
+        persistence: createPgPersistencePort(db.runner),
+        allowedOrigins: ["https://mizan.example.com"],
+      });
+
+      // 1. Submit exact legacy staging payload that caused HTTP 422
+      const legacyRes = await reqJson(app, "POST", "/api/v1/onboarding/bootstrap", tokUser, {
+        idempotencyKey: "idemp-legacy-01",
+        body: {
+          mode: "DISTRIBUTED_RETAIL_ENTERPRISE",
+          entity_legal_name: "Mizan Trading Co. LLC",
+          trade_name: "Mizan Retail",
+          base_currency: "SAR",
+          initial_fiscal_year_start: "2026-01-01",
+          operating_branches: [{ code: "HQ", name: "Main Branch" }],
+        },
+      });
+      assert.equal(legacyRes.status, 422);
+      assert.equal(legacyRes.json["ok"], false);
+
+      // 2. Assert complete atomic rollback: zero rows in all related tenant tables
+      const principalsCount = await db.adminExec.query<{ c: string }>(
+        "SELECT count(*)::text AS c FROM public.principals WHERE firebase_uid = $1",
+        ["fb-legacy-01"]
+      );
+      assert.equal(principalsCount.rows[0]?.c, "0", "Atomic rollback: principals must have 0 rows");
+
+      const workspacesCount = await db.adminExec.query<{ c: string }>(
+        "SELECT count(*)::text AS c FROM public.workspaces"
+      );
+      assert.equal(workspacesCount.rows[0]?.c, "0", "Atomic rollback: workspaces must have 0 rows");
+
+      const aeCount = await db.adminExec.query<{ c: string }>(
+        "SELECT count(*)::text AS c FROM public.accounting_entities"
+      );
+      assert.equal(aeCount.rows[0]?.c, "0", "Atomic rollback: accounting_entities must have 0 rows");
+
+      const memCount = await db.adminExec.query<{ c: string }>(
+        "SELECT count(*)::text AS c FROM public.accounting_entity_memberships"
+      );
+      assert.equal(memCount.rows[0]?.c, "0", "Atomic rollback: accounting_entity_memberships must have 0 rows");
+
+      // 3. Now submit canonical ADR-023 payload -> succeeds with 201
+      const canonicalRes = await reqJson(app, "POST", "/api/v1/onboarding/bootstrap", tokUser, {
+        idempotencyKey: "idemp-canonical-01",
+        body: {
+          entity_name: "Mizan Retail Co.",
+          entity_profile_mode: "SMALL_BUSINESS",
+          base_currency_code: "SAR",
+          workspace_name: "Mizan Retail Workspace",
+        },
+      });
+      assert.equal(canonicalRes.status, 201);
+      assert.equal(canonicalRes.json["ok"], true);
+
+      // 4. Verify entities now provisioned cleanly
+      const aeAfter = await db.adminExec.query<{ c: string; mode: string }>(
+        "SELECT count(*)::text AS c, max(entity_profile_mode) AS mode FROM public.accounting_entities"
+      );
+      assert.equal(aeAfter.rows[0]?.c, "1");
+      assert.equal(aeAfter.rows[0]?.mode, "SMALL_BUSINESS");
+    } finally {
+      await db.close();
+    }
+  });
 });

@@ -60,6 +60,8 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
 
   const loadNotifications = useCallback(async () => {
     if (!isOnline) return;
+    const hasToken = await apiClient.hasBearerToken();
+    if (!hasToken) return;
     setLoading(true);
     setError(null);
     try {
@@ -81,6 +83,8 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
 
   const loadPreferences = useCallback(async () => {
     if (!isOnline) return;
+    const hasToken = await apiClient.hasBearerToken();
+    if (!hasToken) return;
     setPrefsBusy(true);
     try {
       const res = await apiClient.getMyNotificationPreferences(scopeAeId);
