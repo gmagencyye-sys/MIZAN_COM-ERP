@@ -134,6 +134,7 @@ export const App: React.FC = () => {
   const [meWorkspaces, setMeWorkspaces] = useState<MeWorkspacesResult | null>(null);
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState<number>(0);
   const [pendingApprovalsCount, setPendingApprovalsCount] = useState<number>(0);
+  const [resourceErrors, setResourceErrors] = useState<Record<string, string | null>>({});
 
   const volatileCacheRef = useRef(new EntityScopedVolatileCache());
   const syncContextRef = useRef<{
@@ -176,6 +177,7 @@ export const App: React.FC = () => {
     setMeWorkspaces(null);
     setUnreadNotificationsCount(0);
     setPendingApprovalsCount(0);
+    setResourceErrors({});
     setLastSyncMessage(null);
   }, []);
 
@@ -474,6 +476,7 @@ export const App: React.FC = () => {
     };
 
     setIsSyncing(true);
+    setResourceErrors({});
     try {
       const ctxRes = await apiClient.getEntityContext(aeId);
       if (!isStillValid()) return;
@@ -652,6 +655,26 @@ export const App: React.FC = () => {
       setFxProposals(fxpRes.ok && fxpRes.data ? fxpRes.data : []);
       setFxRevaluations(fxrRes.ok && fxrRes.data ? fxrRes.data : []);
       setFiscalPeriodsDetail(fpRes.ok && fpRes.data ? fpRes.data : []);
+      const fmtResErr = (r: { ok: boolean; status: number; errorCode?: string; errorMessage?: string }) =>
+        r.ok
+          ? null
+          : `HTTP ${r.status} (${r.errorCode ?? "ERROR"}): ${r.errorMessage ?? ""}`.trim();
+
+      const firstErr = (...list: Array<{ ok: boolean; status: number; errorCode?: string; errorMessage?: string }>) => {
+        const failed = list.find((item) => !item.ok);
+        return failed ? fmtResErr(failed) : null;
+      };
+
+      setResourceErrors({
+        reconciliation: fmtResErr(recRes),
+        audit: fmtResErr(auditRes),
+        treasury: firstErr(caRes, baRes, ttrRes, bsiRes, brRes),
+        expenses: fmtResErr(expRes),
+        assets: firstErr(facRes, faRes, deprRes, faRecRes),
+        fx: firstErr(fxRes, fxpRes, fxrRes),
+        period_close: fmtResErr(fpRes),
+      });
+
       setPendingApprovalsCount(
         approvalsRes.ok && approvalsRes.data
           ? (approvalsRes.data.total_count ?? approvalsRes.data.items.length)
@@ -902,17 +925,27 @@ export const App: React.FC = () => {
           isOnline={isOnline}
           tenantContext={tenantContext}
           report={reconciliationReport}
+          isLoading={isSyncing}
+          loadError={resourceErrors.reconciliation ?? null}
           onRunReconciliation={async (strict) => {
             try {
               const res = await apiClient.getSubledgerReconciliation(
                 tenantContext.accountingEntityId.trim(),
                 strict
               );
-              if (res.data) {
+              if (res.ok && res.data) {
+                setResourceErrors((prev) => ({ ...prev, reconciliation: null }));
                 setReconciliationReport(res.data);
+              } else {
+                setResourceErrors((prev) => ({
+                  ...prev,
+                  reconciliation: `HTTP ${res.status} (${res.errorCode ?? "ERROR"}): ${res.errorMessage ?? ""}`.trim(),
+                }));
               }
             } catch (err) {
-              setLastSyncMessage(err instanceof Error ? err.message : "Reconciliation error");
+              const msg = err instanceof Error ? err.message : "Reconciliation error";
+              setResourceErrors((prev) => ({ ...prev, reconciliation: msg }));
+              setLastSyncMessage(msg);
             }
           }}
         />
@@ -956,6 +989,12 @@ export const App: React.FC = () => {
               auditTotalCount={auditTotalCount}
               auditLimit={auditPageLimit}
               auditOffset={auditOffset}
+              isLoading={isSyncing}
+              loadError={resourceErrors.audit ?? null}
+              hasContext={Boolean(tenantContext.accountingEntityId.trim())}
+              onRetryAudit={() => {
+                void handleSyncFromBackend();
+              }}
               onAuditPageChange={(nextOffset) => {
                 void handleAuditPageChange(nextOffset);
               }}
@@ -997,6 +1036,8 @@ export const App: React.FC = () => {
           entityContext={entityContext}
           apiClient={apiClient}
           data={treasuryData}
+          isLoading={isSyncing}
+          loadError={resourceErrors.treasury ?? null}
           onRefreshAll={handleSyncFromBackend}
         />
       )}
@@ -1011,6 +1052,8 @@ export const App: React.FC = () => {
           expenses={expenses}
           cashAccounts={treasuryData.cashAccounts}
           bankAccounts={treasuryData.bankAccounts}
+          isLoading={isSyncing}
+          loadError={resourceErrors.expenses ?? null}
           onRefreshAll={handleSyncFromBackend}
         />
       )}
@@ -1028,6 +1071,8 @@ export const App: React.FC = () => {
           reconReport={faReconReport}
           cashAccounts={treasuryData.cashAccounts}
           bankAccounts={treasuryData.bankAccounts}
+          isLoading={isSyncing}
+          loadError={resourceErrors.assets ?? null}
           onRefreshAll={handleSyncFromBackend}
         />
       )}
@@ -1042,6 +1087,8 @@ export const App: React.FC = () => {
           exchangeRates={exchangeRates}
           proposals={fxProposals}
           revaluations={fxRevaluations}
+          isLoading={isSyncing}
+          loadError={resourceErrors.fx ?? null}
           onRefreshAll={handleSyncFromBackend}
         />
       )}
@@ -1053,6 +1100,8 @@ export const App: React.FC = () => {
           tenantContext={tenantContext}
           apiClient={apiClient}
           periods={fiscalPeriodsDetail}
+          isLoading={isSyncing}
+          loadError={resourceErrors.period_close ?? null}
           onRefreshAll={handleSyncFromBackend}
         />
       )}

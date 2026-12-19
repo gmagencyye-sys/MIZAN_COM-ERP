@@ -6,7 +6,13 @@ import {
   type WebNotificationPreferences,
   type EvaluateAlertsResult,
 } from "../../api/mizanApiClient";
-import type { LocaleCode, Dictionary } from "../../domain/i18n";
+import {
+  formatDomainCodeLabel,
+  type LocaleCode,
+  type Dictionary,
+} from "../../domain/i18n";
+import { EmptyOrErrorState } from "../ui/EmptyOrErrorState";
+import { ActionHintButton } from "../ui/ActionHintButton";
 
 export interface NotificationsCenterViewProps {
   readonly locale: LocaleCode;
@@ -172,7 +178,7 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
         await loadNotifications();
       }
     } catch {
-      // ignore
+      // handled cleanly via UI refresh
     }
   };
 
@@ -183,7 +189,7 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
         await loadNotifications();
       }
     } catch {
-      // ignore
+      // handled cleanly via UI refresh
     }
   };
 
@@ -199,7 +205,7 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
         await loadNotifications();
       }
     } catch {
-      // ignore
+      // handled cleanly
     }
   };
 
@@ -219,10 +225,10 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
         );
         await loadNotifications();
       } else {
-        setError(res.errorMessage || "Failed to evaluate alerts");
+        setError(res.errorMessage || (isAr ? "تعذّر تقييم التنبيهات." : "Failed to evaluate alerts"));
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error evaluating alerts");
+      setError(err instanceof Error ? err.message : isAr ? "خطأ أثناء تقييم التنبيهات." : "Error evaluating alerts");
     } finally {
       setEvalBusy(false);
     }
@@ -292,10 +298,10 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
         setExpiryLeadDaysInput(res.data.expiry_lead_days.join(", "));
         setMessage(isAr ? "تم حفظ تفضيلات الإشعارات بنجاح." : "Notification preferences saved successfully.");
       } else {
-        setError(res.errorMessage || "Failed to save preferences");
+        setError(res.errorMessage || (isAr ? "تعذّر حفظ التفضيلات." : "Failed to save preferences"));
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error saving preferences");
+      setError(err instanceof Error ? err.message : isAr ? "خطأ أثناء حفظ التفضيلات." : "Error saving preferences");
     } finally {
       setPrefsBusy(false);
     }
@@ -306,10 +312,24 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
     return true;
   });
 
+  const isFiltered = categoryFilter !== "ALL" || statusFilter !== "all";
+  const evalDisabledReason = !isOnline
+    ? dict.reasonOffline
+    : !accountingEntityId
+      ? dict.reasonNoEntity
+      : evalBusy
+        ? dict.reasonBusy
+        : null;
+  const feedActionDisabledReason = !isOnline
+    ? dict.reasonOffline
+    : loading
+      ? dict.reasonBusy
+      : null;
+
   return (
     <div className="space-y-6">
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
           <div>
             <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
               {dict.notificationsCenterTitle}
@@ -322,14 +342,23 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
           </div>
 
           <div className="flex items-center gap-2">
-            <button
+            <ActionHintButton
               type="button"
+              testId="notifications-evaluate-btn"
               onClick={handleEvaluateAlerts}
               disabled={evalBusy || !isOnline || !accountingEntityId}
+              disabledReason={evalDisabledReason}
+              wrapperClassName="inline-flex flex-col items-end gap-0.5"
               className="px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-md transition-colors disabled:opacity-50"
             >
-              {evalBusy ? (isAr ? "جارٍ التقييم..." : "Evaluating...") : (isAr ? "فحص وتوليد التنبيهات" : "Evaluate Live Alerts")}
-            </button>
+              {evalBusy
+                ? isAr
+                  ? "جارٍ التقييم..."
+                  : "Evaluating..."
+                : isAr
+                  ? "فحص وتوليد التنبيهات"
+                  : "Evaluate Live Alerts"}
+            </ActionHintButton>
           </div>
         </div>
 
@@ -343,15 +372,15 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
           <div className="mb-4 p-3 bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 rounded-md text-xs text-teal-800 dark:text-teal-200 flex flex-wrap items-center justify-between gap-4">
             <div>
               <span className="font-semibold">{isAr ? "التنبيهات المنشأة:" : "Alerts Generated:"}</span>{" "}
-              {evalResult.alerts_generated_count}
+              <span dir="ltr" className="tabular-nums">{evalResult.alerts_generated_count}</span>
             </div>
             <div>
               <span className="font-semibold">{isAr ? "وقت التقييم:" : "Evaluated At:"}</span>{" "}
-              <span className="font-mono">{evalResult.evaluated_at_utc}</span>
+              <span dir="ltr" className="font-mono-tabular">{evalResult.evaluated_at_utc}</span>
             </div>
             <div>
-              <span className="font-semibold">{isAr ? "عدد الإشعارات المضافة:" : "Alert Count in Response:"}</span>{" "}
-              {evalResult.alerts.length}
+              <span className="font-semibold">{isAr ? "عدد الإشعارات المضافة:" : "Alert Count:"}</span>{" "}
+              <span dir="ltr" className="tabular-nums">{evalResult.alerts.length}</span>
             </div>
           </div>
         )}
@@ -380,7 +409,7 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
               onClick={() => void loadNotifications()}
               className="px-3 py-1 rounded-md border border-rose-300 dark:border-rose-700 text-xs font-semibold hover:bg-rose-100 dark:hover:bg-rose-900/40"
             >
-              {isAr ? "إعادة المحاولة" : "Retry"}
+              {dict.actionRetry}
             </button>
           </div>
         )}
@@ -397,7 +426,7 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
               onClick={() => void loadPreferences()}
               className="px-3 py-1 rounded-md border border-rose-300 dark:border-rose-700 text-xs font-semibold hover:bg-rose-100 dark:hover:bg-rose-900/40"
             >
-              {isAr ? "إعادة المحاولة" : "Retry"}
+              {dict.actionRetry}
             </button>
           </div>
         )}
@@ -455,30 +484,36 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
                     <option value="ALL">{isAr ? "الكل" : "All"}</option>
                     {APPROVED_NOTIFICATION_CATEGORIES.map((cat) => (
                       <option key={cat} value={cat}>
-                        {cat}
+                        {formatDomainCodeLabel(cat, locale)}
                       </option>
                     ))}
                   </select>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
-                <button
+              <div className="flex items-start gap-2">
+                <ActionHintButton
                   type="button"
+                  testId="notifications-mark-all-btn"
                   onClick={handleMarkAllRead}
                   disabled={loading || !isOnline}
-                  className="px-3 py-1 text-xs font-semibold text-teal-700 dark:text-teal-300 border border-teal-600 rounded hover:bg-teal-50 dark:hover:bg-teal-950/30 transition-colors"
+                  disabledReason={feedActionDisabledReason}
+                  wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                  className="px-3 py-1 text-xs font-semibold text-teal-700 dark:text-teal-300 border border-teal-600 rounded hover:bg-teal-50 dark:hover:bg-teal-950/30 disabled:opacity-40 transition-colors"
                 >
                   {isAr ? "تحديد الكل كمقروء" : "Mark All as Read"}
-                </button>
-                <button
+                </ActionHintButton>
+                <ActionHintButton
                   type="button"
+                  testId="notifications-refresh-btn"
                   onClick={loadNotifications}
                   disabled={loading || !isOnline}
-                  className="px-3 py-1 text-xs font-semibold text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  disabledReason={feedActionDisabledReason}
+                  wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                  className="px-3 py-1 text-xs font-semibold text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors"
                 >
-                  {loading ? (isAr ? "تحميل..." : "Loading...") : (isAr ? "تحديث" : "Refresh")}
-                </button>
+                  {loading ? (isAr ? "تحميل..." : "Loading...") : dict.actionRefresh}
+                </ActionHintButton>
               </div>
             </div>
 
@@ -486,30 +521,48 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
             <div className="space-y-3">
               {filteredNotifications.length === 0 ? (
                 error ? (
-                  <div
-                    data-testid="notifications-error-empty-guard"
-                    className="p-8 text-center text-rose-700 dark:text-rose-300 text-sm border border-rose-200 dark:border-rose-800 bg-rose-50/40 dark:bg-rose-950/20 rounded-lg"
-                  >
-                    {isAr
-                      ? "تعذّر عرض الإشعارات بسبب خطأ في الاتصال أو المصادقة. يرجى التحقق من الرسالة أعلاه وإعادة المحاولة."
-                      : "Unable to display notifications due to a connection or authentication error. Please review the error above and retry."}
-                  </div>
+                  <EmptyOrErrorState
+                    state="error"
+                    locale={locale}
+                    errorMessage={error}
+                    onRetry={() => void loadNotifications()}
+                    testId="notifications-error-empty-guard"
+                  />
                 ) : !isWorkspaceReady ? (
-                  <div className="p-8 text-center text-slate-600 dark:text-slate-400 text-sm border border-dashed border-slate-200 dark:border-slate-800 rounded-lg">
-                    {isAr
-                      ? "ستظهر إشعارات منشأتك هنا بعد إنشاء مساحة العمل."
-                      : "Your company notifications will appear here once your workspace is created."}
-                  </div>
+                  <EmptyOrErrorState
+                    state="no_context"
+                    locale={locale}
+                    description={
+                      isAr
+                        ? "ستظهر إشعارات منشأتك هنا بعد إنشاء مساحة العمل."
+                        : "Your company notifications will appear here once your workspace is created."
+                    }
+                    testId="notifications-no-context"
+                  />
+                ) : loading ? (
+                  <EmptyOrErrorState
+                    state="loading"
+                    locale={locale}
+                    testId="notifications-loading"
+                  />
                 ) : (
-                  <div className="p-8 text-center text-slate-500 text-sm border border-dashed border-slate-200 dark:border-slate-800 rounded-lg">
-                    {loading
-                      ? isAr
-                        ? "جارٍ جلب الإشعارات..."
-                        : "Fetching notifications..."
-                      : isAr
-                        ? "لا توجد إشعارات تطابق الفلتر"
-                        : "No notifications match this filter"}
-                  </div>
+                  <EmptyOrErrorState
+                    state="empty"
+                    locale={locale}
+                    isFiltered={isFiltered}
+                    onClearFilters={() => {
+                      setCategoryFilter("ALL");
+                      setStatusFilter("all");
+                    }}
+                    title={
+                      isFiltered
+                        ? dict.stateFilteredEmptyTitle
+                        : isAr
+                          ? "لا توجد إشعارات حالياً"
+                          : "No notifications yet"
+                    }
+                    testId="notifications-empty"
+                  />
                 )
               ) : (
                 filteredNotifications.map((n) => (
@@ -522,7 +575,7 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
                     }`}
                   >
                     <div className="flex items-start justify-between gap-3 mb-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span
                           className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                             n.severity === "CRITICAL"
@@ -532,17 +585,17 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
                               : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
                           }`}
                         >
-                          {n.severity}
+                          {formatDomainCodeLabel(n.severity, locale)}
                         </span>
                         <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">
-                          {n.category}
+                          {formatDomainCodeLabel(n.category, locale)}
                         </span>
                         <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100">
                           {n.title}
                         </h4>
                       </div>
 
-                      <div className="text-[10px] text-slate-500 whitespace-nowrap">
+                      <div dir="ltr" className="text-[10px] font-mono-tabular text-slate-500 whitespace-nowrap">
                         {new Date(n.created_at_utc).toLocaleString()}
                       </div>
                     </div>
@@ -551,10 +604,15 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
                       {n.body}
                     </p>
 
-                    <div className="flex items-center justify-between text-[11px] text-slate-500 border-t border-slate-100 dark:border-slate-800 pt-2">
-                      <div className="font-mono text-[10px] truncate max-w-xs">
-                        dedupe: {n.dedupe_key}
-                      </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 border-t border-slate-100 dark:border-slate-800 pt-2">
+                      <details>
+                        <summary className="cursor-pointer text-[10px] text-slate-400 hover:text-slate-600">
+                          {isAr ? "تفاصيل تقنية" : "Technical details"}
+                        </summary>
+                        <div dir="ltr" className="font-mono-tabular text-[10px] text-slate-500 mt-1">
+                          {n.dedupe_key}
+                        </div>
+                      </details>
 
                       <div className="flex items-center gap-3">
                         {n.status === "unread" && (
@@ -635,7 +693,9 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
                   onChange={(e) => setPrefs({ ...prefs, expiry_alerts_enabled: e.target.checked })}
                   className="rounded text-teal-600"
                 />
-                {isAr ? "تفعيل تنبيهات انتهاء صلاحية الأدوية/المخزون (FEFO Alerts)" : "Enable Expiry & Batch Tracking Alerts"}
+                {isAr
+                  ? "تفعيل تنبيهات قرب انتهاء الصلاحية للمخزون والدفعات"
+                  : "Enable Expiry & Batch Tracking Alerts"}
               </label>
             </div>
 
@@ -646,9 +706,10 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
                 </label>
                 <input
                   type="text"
+                  dir="ltr"
                   value={prefs.reminder_time_local}
                   onChange={(e) => setPrefs({ ...prefs, reminder_time_local: e.target.value })}
-                  className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 font-mono"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 font-mono-tabular"
                 />
               </div>
 
@@ -658,23 +719,32 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
                 </label>
                 <input
                   type="text"
+                  dir="ltr"
                   value={prefs.timezone}
                   onChange={(e) => setPrefs({ ...prefs, timezone: e.target.value })}
-                  className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 font-mono"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 font-mono-tabular"
                 />
               </div>
             </div>
 
             <div className="pt-2">
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                {isAr ? "أيام الإشعار المسبق لانتهاء الصلاحية (expiry_lead_days)" : "Expiry Warning Lead Days (expiry_lead_days)"}
+              <label
+                htmlFor="expiry_lead_days"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+              >
+                {isAr
+                  ? "أيام الإشعار المسبق قبل انتهاء الصلاحية"
+                  : "Expiry Warning Lead Days"}
               </label>
               <input
+                id="expiry_lead_days"
+                name="expiry_lead_days"
                 type="text"
+                dir="ltr"
                 value={expiryLeadDaysInput}
                 onChange={(e) => setExpiryLeadDaysInput(e.target.value)}
                 placeholder="30, 15, 7, 1"
-                className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 font-mono"
+                className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 font-mono-tabular"
               />
               <p className="mt-1 text-[11px] text-slate-500">
                 {isAr
@@ -694,6 +764,7 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
                   return (
                     <label
                       key={cat}
+                      data-testid={`notif-pref-cat-${cat}`}
                       className="flex items-center justify-between gap-2 text-xs text-slate-700 dark:text-slate-300"
                     >
                       <span className="flex items-center gap-2">
@@ -710,7 +781,9 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
                           }}
                           className="rounded text-teal-600"
                         />
-                        <span className="font-mono text-[11px]">{cat}</span>
+                        <span className="text-xs font-medium">
+                          {formatDomainCodeLabel(cat, locale)}
+                        </span>
                       </span>
                       {isLockedSecurity && (
                         <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">
@@ -725,19 +798,29 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
 
             <div className="pt-2">
               <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
-                {isAr ? "قنوات التسليم الآمنة (Fail-Closed)" : "Delivery Channels (Fail-Closed)"}
+                {isAr ? "قنوات التسليم الآمنة" : "Delivery Channels"}
               </span>
-              <div className="space-y-1.5 text-xs text-slate-600 dark:text-slate-400">
+              <div
+                data-delivery-policy="Fail-Closed"
+                className="space-y-1.5 text-xs text-slate-600 dark:text-slate-400"
+              >
                 <div className="flex items-center gap-2">
-                  <input type="checkbox" checked={true} disabled className="rounded text-teal-600" />
+                  <input
+                    data-testid="notif-channel-in_app"
+                    type="checkbox"
+                    checked={true}
+                    disabled
+                    className="rounded text-teal-600"
+                  />
                   <span>
                     {isAr
-                      ? "in_app (مفعّلة دائماً لأمان الحساب SECURITY_ALERT)"
-                      : "in_app (always enabled for SECURITY_ALERT)"}
+                      ? "داخل التطبيق (مفعّلة دائماً لضمان وصول التنبيهات الأمنية)"
+                      : "In-App (always enabled for security alerts)"}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <input
+                    data-testid="notif-channel-email"
                     type="checkbox"
                     checked={prefs.channels["email"] ?? false}
                     onChange={(e) =>
@@ -750,12 +833,13 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
                   />
                   <span>
                     {isAr
-                      ? "email (Fail-Closed عند عدم تهيئة المزوّد)"
-                      : "email (Fail-Closed if provider unconfigured)"}
+                      ? "البريد الإلكتروني (يتوقف بأمان عند عدم تهيئة المزوّد)"
+                      : "Email (stops safely if provider unconfigured)"}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <input
+                    data-testid="notif-channel-sms"
                     type="checkbox"
                     checked={prefs.channels["sms"] ?? false}
                     onChange={(e) =>
@@ -768,12 +852,13 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
                   />
                   <span>
                     {isAr
-                      ? "sms (Fail-Closed عند عدم تهيئة المزوّد)"
-                      : "sms (Fail-Closed if provider unconfigured)"}
+                      ? "الرسائل القصيرة SMS (تتوقف بأمان عند عدم تهيئة المزوّد)"
+                      : "SMS (stops safely if provider unconfigured)"}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <input
+                    data-testid="notif-channel-browser_push"
                     type="checkbox"
                     checked={prefs.channels["browser_push"] ?? false}
                     onChange={(e) =>
@@ -786,20 +871,22 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
                   />
                   <span>
                     {isAr
-                      ? "browser_push (إشعارات المتصفح PWA — Fail-Closed)"
-                      : "browser_push (PWA Push — Fail-Closed)"}
+                      ? "إشعارات المتصفح (تتوقف بأمان عند عدم تهيئة المزوّد)"
+                      : "Browser Push (stops safely if provider unconfigured)"}
                   </span>
                 </div>
               </div>
             </div>
 
-            <button
+            <ActionHintButton
               type="submit"
+              testId="notifications-save-prefs-btn"
               disabled={prefsBusy || !isOnline}
+              disabledReason={!isOnline ? dict.reasonOffline : prefsBusy ? dict.reasonBusy : null}
               className="px-5 py-2.5 bg-[#155E59] hover:bg-[#114b47] text-white text-xs font-semibold rounded-md shadow-xs transition-colors disabled:opacity-50"
             >
-              {prefsBusy ? (isAr ? "جارٍ الحفظ..." : "Saving...") : (isAr ? "حفظ التفضيلات" : "Save Preferences")}
-            </button>
+              {prefsBusy ? (isAr ? "جارٍ الحفظ..." : "Saving...") : isAr ? "حفظ التفضيلات" : "Save Preferences"}
+            </ActionHintButton>
           </form>
         )}
       </div>

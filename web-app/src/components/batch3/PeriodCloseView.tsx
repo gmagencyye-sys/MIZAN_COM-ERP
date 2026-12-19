@@ -1,12 +1,21 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { AlertTriangle, CalendarCheck2, CheckCircle2, Lock, Plus, Unlock } from "lucide-react";
-import type { LocaleCode } from "../../domain/i18n";
+import {
+  formatDomainCodeLabel,
+  getDictionary,
+  type LocaleCode,
+} from "../../domain/i18n";
 import type { ActiveTenantContext } from "../../domain/onlineOnlyGuard";
 import type {
   Batch3FiscalPeriodDetail,
   Batch3PeriodClosePreview,
   MizanWebApiClient,
 } from "../../api/mizanApiClient";
+import { DocumentStatusBadge } from "../ui/DocumentStatusBadge";
+import { EmptyOrErrorState } from "../ui/EmptyOrErrorState";
+import { TableSummaryBar } from "../ui/TableSummaryBar";
+import { DataTableToolbar, LocalPaginationBar } from "../ui/DataTableToolbar";
+import { ActionHintButton, InlineImpactNote } from "../ui/ActionHintButton";
 import {
   Batch3FeedbackBanner,
   formatApiError,
@@ -21,8 +30,12 @@ interface PeriodCloseViewProps {
   readonly tenantContext: ActiveTenantContext;
   readonly apiClient: MizanWebApiClient;
   readonly periods: readonly Batch3FiscalPeriodDetail[];
+  readonly isLoading?: boolean;
+  readonly loadError?: string | null;
   readonly onRefreshAll: () => Promise<void>;
 }
+
+const PAGE_SIZE = 20;
 
 export const PeriodCloseView: React.FC<PeriodCloseViewProps> = ({
   locale,
@@ -30,20 +43,66 @@ export const PeriodCloseView: React.FC<PeriodCloseViewProps> = ({
   tenantContext,
   apiClient,
   periods,
+  isLoading = false,
+  loadError = null,
   onRefreshAll,
 }) => {
+  const dict = getDictionary(locale);
+  const isAr = locale === "ar";
   const [feedback, setFeedback] = useState<Batch3Feedback | null>(null);
   const { busy, runAction } = useBusyAction(setFeedback, onRefreshAll, locale);
 
   const aeId = tenantContext.accountingEntityId.trim();
+  const hasContext = Boolean(aeId);
   const [preview, setPreview] = useState<Batch3PeriodClosePreview | null>(null);
   const [overrideReason, setOverrideReason] = useState("");
   const [reopenReason, setReopenReason] = useState("");
-  const [annualDesc, setAnnualDesc] = useState("Year-End Retained Earnings Closing");
+  const [annualDesc, setAnnualDesc] = useState("");
   const [newCode, setNewCode] = useState("");
   const [newName, setNewName] = useState("");
   const [newStart, setNewStart] = useState("");
   const [newEnd, setNewEnd] = useState("");
+
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [sortOrder, setSortOrder] = useState("start_desc");
+  const [page, setPage] = useState(1);
+
+  const statusOptions = useMemo(
+    () => Array.from(new Set(periods.map((p) => p.status).filter(Boolean))).sort(),
+    [periods]
+  );
+
+  const filteredPeriods = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = periods.filter((p) => {
+      if (statusFilter && p.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        p.code.toLowerCase().includes(q) ||
+        p.start_date.toLowerCase().includes(q) ||
+        p.end_date.toLowerCase().includes(q)
+      );
+    });
+    return [...list].sort((a, b) =>
+      sortOrder === "start_asc"
+        ? a.start_date.localeCompare(b.start_date)
+        : b.start_date.localeCompare(a.start_date)
+    );
+  }, [periods, search, statusFilter, sortOrder]);
+
+  const pagedPeriods = useMemo(
+    () => filteredPeriods.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [filteredPeriods, page]
+  );
+
+  const disabledReasonCommon = !isOnline
+    ? dict.reasonOffline
+    : !hasContext
+      ? dict.reasonNoEntity
+      : busy
+        ? dict.reasonBusy
+        : null;
 
   const loadPreview = async (periodId: string) => {
     if (!aeId) return;
@@ -60,12 +119,16 @@ export const PeriodCloseView: React.FC<PeriodCloseViewProps> = ({
       <div className="pb-4 border-b border-slate-200 dark:border-slate-800">
         <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
           <CalendarCheck2 className="w-5 h-5 text-[#155E59]" />
-          <span>{locale === "ar" ? "إغلاق الفترات المالية والإقفال السنوي (M03)" : "Fiscal Period Close, Annual Close & Lock (M03)"}</span>
+          <span>
+            {isAr
+              ? "إغلاق الفترات المالية والإقفال السنوي"
+              : "Fiscal Period Close, Annual Close & Lock"}
+          </span>
         </h1>
         <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-          {locale === "ar"
+          {isAr
             ? "قائمة التحقق الإلزامية قبل الإغلاق، الإقفال السنوي للأرباح المبقاة، طلب وإعادة الفتح الموثّق، والقفل النهائي للمالك."
-            : "Pre-close audit checklist, retained-earnings annual close, Maker-Checker audited reopen, and owner-only irreversible period lock."}
+            : "Pre-close audit checklist, retained-earnings annual close, dual-approval audited reopen, and owner-only irreversible period lock."}
         </p>
       </div>
 
@@ -77,7 +140,7 @@ export const PeriodCloseView: React.FC<PeriodCloseViewProps> = ({
           onSubmit={async (e) => {
             e.preventDefault();
             if (!aeId || !newCode.trim() || !newName.trim() || !newStart || !newEnd) return;
-            await runAction(
+            const ok = await runAction(
               () =>
                 apiClient.createFiscalPeriod(aeId, {
                   code: newCode.trim(),
@@ -85,21 +148,26 @@ export const PeriodCloseView: React.FC<PeriodCloseViewProps> = ({
                   start_date: newStart,
                   end_date: newEnd,
                 }),
-              locale === "ar" ? `تم إنشاء الفترة المالية ${newCode.trim()}` : `Created fiscal period ${newCode.trim()}`
+              isAr
+                ? `تم إنشاء الفترة المالية ${newCode.trim()}`
+                : `Created fiscal period ${newCode.trim()}`
             );
-            setNewCode("");
-            setNewName("");
-            setNewStart("");
-            setNewEnd("");
+            if (ok) {
+              setNewCode("");
+              setNewName("");
+              setNewStart("");
+              setNewEnd("");
+            }
           }}
           className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 grid grid-cols-1 md:grid-cols-5 gap-3 text-xs"
         >
           <input
             data-testid="fp-code-input"
             required
+            dir="ltr"
             value={newCode}
             onChange={(e) => setNewCode(e.target.value)}
-            placeholder={locale === "ar" ? "رمز الفترة (مثال 2027-01)" : "Code (e.g. 2027-01)"}
+            placeholder={isAr ? "رمز الفترة (مثال 2027-01)" : "Code (e.g. 2027-01)"}
             className="px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono-tabular"
           />
           <input
@@ -107,11 +175,12 @@ export const PeriodCloseView: React.FC<PeriodCloseViewProps> = ({
             required
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
-            placeholder={locale === "ar" ? "اسم الفترة المالية" : "Period Name"}
+            placeholder={isAr ? "اسم الفترة المالية" : "Period Name"}
             className="px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
           />
           <input
             type="date"
+            dir="ltr"
             data-testid="fp-start-input"
             required
             value={newStart}
@@ -120,192 +189,335 @@ export const PeriodCloseView: React.FC<PeriodCloseViewProps> = ({
           />
           <input
             type="date"
+            dir="ltr"
             data-testid="fp-end-input"
             required
             value={newEnd}
             onChange={(e) => setNewEnd(e.target.value)}
             className="px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono-tabular"
           />
-          <button
+          <ActionHintButton
             type="submit"
-            data-testid="fp-create-btn"
-            disabled={!isOnline || busy}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-[#155E59] text-white font-semibold disabled:opacity-40"
+            testId="fp-create-btn"
+            disabled={!isOnline || busy || !hasContext}
+            disabledReason={disabledReasonCommon}
+            wrapperClassName="flex flex-col gap-0.5"
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-[#155E59] hover:bg-[#0F4C48] text-white font-semibold disabled:opacity-40"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>{locale === "ar" ? "إنشاء فترة" : "Create Period"}</span>
-          </button>
+            <span>{isAr ? "إنشاء فترة" : "Create Period"}</span>
+          </ActionHintButton>
         </form>
       )}
 
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold">{locale === "ar" ? "الفترات المالية" : "Fiscal Periods"}</h2>
+          <h2 className="text-sm font-semibold">
+            {isAr ? "الفترات المالية" : "Fiscal Periods"}
+          </h2>
           <div className="flex flex-wrap items-center gap-2">
             <input
               data-testid="period-reopen-reason-input"
               value={reopenReason}
               onChange={(e) => setReopenReason(e.target.value)}
-              placeholder={locale === "ar" ? "سبب إعادة الفتح (5+ أحرف)" : "Reopen reason (min 5 chars)..."}
+              placeholder={isAr ? "سبب إعادة الفتح (5+ أحرف)" : "Reopen reason (min 5 chars)..."}
               className="px-2.5 py-1 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
             />
             <input
               value={annualDesc}
               onChange={(e) => setAnnualDesc(e.target.value)}
-              placeholder="Annual close description"
+              placeholder={isAr ? "وصف الإقفال السنوي..." : "Annual close description"}
               className="px-2.5 py-1 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
             />
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs border-collapse">
-            <thead>
-              <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
-                <th className="py-2 px-3 text-start">Code</th>
-                <th className="py-2 px-3 text-start">Range</th>
-                <th className="py-2 px-3 text-start">Status</th>
-                <th className="py-2 px-3 text-end">Close Ver.</th>
-                <th className="py-2 px-3 text-end">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {periods.map((p) => {
-                const pendingReq = p.pending_reopen_requests?.[0];
-                return (
-                  <tr key={p.id}>
-                    <td className="py-2 px-3 font-mono-tabular font-semibold">{p.code}</td>
-                    <td className="py-2 px-3 font-mono-tabular">{p.start_date} .. {p.end_date}</td>
-                    <td className="py-2 px-3 uppercase font-semibold" data-testid={`period-status-${p.code}`}>{p.status}</td>
-                    <td className="py-2 px-3 text-end font-mono-tabular">{p.close_version}</td>
-                    <td className="py-2 px-3 text-end space-x-1.5">
-                      <button
-                        type="button"
-                        data-testid={`preview-close-${p.code}`}
-                        onClick={() => void loadPreview(p.id)}
-                        className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 text-[11px]"
-                      >
-                        Checklist
-                      </button>
+        <InlineImpactNote
+          tone="warning"
+          text={
+            isAr
+              ? "إغلاق الفترة يمنع ترحيل قيود جديدة عليها. القفل النهائي للمالك غير قابل للعكس لحماية سلامة التدقيق."
+              : "Closing a period blocks new postings. Owner-only period locking is permanent and irreversible."
+          }
+        />
 
-                      {p.status === "open" && hasPerm(tenantContext, "fiscal_period.close") && (
-                        <>
+        <DataTableToolbar
+          locale={locale}
+          searchValue={search}
+          onSearchChange={(val) => {
+            setSearch(val);
+            setPage(1);
+          }}
+          statusOptions={statusOptions}
+          statusValue={statusFilter}
+          onStatusChange={(val) => {
+            setStatusFilter(val);
+            setPage(1);
+          }}
+          sortOptions={[
+            { value: "start_desc", label: isAr ? "الأحدث أولاً" : "Newest first" },
+            { value: "start_asc", label: isAr ? "الأقدم أولاً" : "Oldest first" },
+          ]}
+          sortValue={sortOrder}
+          onSortChange={setSortOrder}
+          hasActiveFilters={Boolean(search.trim() || statusFilter)}
+          onClearFilters={() => {
+            setSearch("");
+            setStatusFilter("");
+            setPage(1);
+          }}
+        />
+
+        {periods.length > 0 && (
+          <TableSummaryBar
+            locale={locale}
+            loadedCount={periods.length}
+            filteredCount={filteredPeriods.length}
+            pageStart={(page - 1) * PAGE_SIZE + 1}
+            pageEnd={Math.min(page * PAGE_SIZE, filteredPeriods.length)}
+          />
+        )}
+
+        {isLoading ? (
+          <EmptyOrErrorState state="loading" locale={locale} testId="periods-loading" />
+        ) : loadError ? (
+          <EmptyOrErrorState
+            state="error"
+            locale={locale}
+            errorMessage={loadError}
+            onRetry={() => void onRefreshAll()}
+            testId="periods-error"
+          />
+        ) : !hasContext ? (
+          <EmptyOrErrorState state="no_context" locale={locale} testId="periods-no-context" />
+        ) : filteredPeriods.length === 0 ? (
+          <EmptyOrErrorState
+            state="empty"
+            locale={locale}
+            isFiltered={Boolean(search.trim() || statusFilter)}
+            onClearFilters={() => {
+              setSearch("");
+              setStatusFilter("");
+              setPage(1);
+            }}
+            title={
+              search.trim() || statusFilter
+                ? dict.stateFilteredEmptyTitle
+                : isAr
+                  ? "لا توجد فترات مالية بعد"
+                  : "No fiscal periods yet"
+            }
+            description={
+              search.trim() || statusFilter
+                ? dict.stateFilteredEmptyBody
+                : isAr
+                  ? "أنشئ أول فترة مالية أعلاه لبدء الترحيل والإغلاق الدوري."
+                  : "Create your first fiscal period above to start posting and closing."
+            }
+            testId="periods-empty"
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs border-collapse">
+              <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+                <tr>
+                  <th className="py-2 px-3 text-start">{dict.colCode}</th>
+                  <th className="py-2 px-3 text-start">{dict.colRange}</th>
+                  <th className="py-2 px-3 text-start">{dict.colStatus}</th>
+                  <th className="py-2 px-3 text-end">{dict.colCloseVersion}</th>
+                  <th className="py-2 px-3 text-end">{dict.colActions}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {pagedPeriods.map((p) => {
+                  const pendingReq = p.pending_reopen_requests?.[0];
+                  return (
+                    <tr key={p.id}>
+                      <td dir="ltr" className="py-2 px-3 font-mono-tabular font-semibold text-start">
+                        {p.code}
+                      </td>
+                      <td dir="ltr" className="py-2 px-3 font-mono-tabular text-start">
+                        {p.start_date} .. {p.end_date}
+                      </td>
+                      <td className="py-2 px-3">
+                        <div className="inline-flex items-center gap-1.5">
+                          <DocumentStatusBadge status={p.status} locale={locale} />
+                          {/* Hidden canonical status token retained for automated E2E assertions */}
+                          <span
+                            className="hidden"
+                            aria-hidden="true"
+                            data-testid={`period-status-${p.code}`}
+                          >
+                            {p.status}
+                          </span>
+                        </div>
+                      </td>
+                      <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                        {p.close_version}
+                      </td>
+                      <td className="py-2 px-3 text-end">
+                        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                           <button
                             type="button"
-                            data-testid={`close-period-${p.code}`}
-                            disabled={!isOnline || busy}
-                            onClick={async () => {
-                              const payload = overrideReason.trim()
-                                ? {
-                                    exception_override: {
-                                      reason: overrideReason.trim(),
-                                      expires_at_utc: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
-                                    },
+                            data-testid={`preview-close-${p.code}`}
+                            onClick={() => void loadPreview(p.id)}
+                            className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 text-[11px] font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
+                          >
+                            {dict.actionChecklist}
+                          </button>
+
+                          {p.status === "open" && hasPerm(tenantContext, "fiscal_period.close") && (
+                            <>
+                              <ActionHintButton
+                                type="button"
+                                testId={`close-period-${p.code}`}
+                                disabled={!isOnline || busy}
+                                disabledReason={disabledReasonCommon}
+                                wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                onClick={async () => {
+                                  const payload = overrideReason.trim()
+                                    ? {
+                                        exception_override: {
+                                          reason: overrideReason.trim(),
+                                          expires_at_utc: new Date(
+                                            Date.now() + 24 * 60 * 60 * 1000
+                                          ).toISOString(),
+                                        },
+                                      }
+                                    : {};
+                                  await runAction(
+                                    () => apiClient.closeFiscalPeriod(aeId, p.id, payload),
+                                    isAr ? `تم إغلاق الفترة ${p.code}` : `${p.code} closed`
+                                  );
+                                  await loadPreview(p.id);
+                                }}
+                                className="px-2 py-1 rounded bg-[#155E59] text-white disabled:opacity-40 text-[11px] font-semibold"
+                              >
+                                {dict.actionClosePeriod}
+                              </ActionHintButton>
+                              <ActionHintButton
+                                type="button"
+                                testId={`annual-close-${p.code}`}
+                                disabled={!isOnline || busy}
+                                disabledReason={disabledReasonCommon}
+                                wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                onClick={async () => {
+                                  await runAction(
+                                    () =>
+                                      apiClient.annualCloseFiscalPeriod(aeId, p.id, {
+                                        closing_date: p.end_date,
+                                        description:
+                                          annualDesc.trim() ||
+                                          "Year-End Retained Earnings Closing",
+                                      }),
+                                    isAr
+                                      ? `تم ترحيل الإقفال السنوي للفترة ${p.code}`
+                                      : `${p.code} annual close posted`
+                                  );
+                                }}
+                                className="px-2 py-1 rounded bg-indigo-700 text-white disabled:opacity-40 text-[11px] font-semibold"
+                              >
+                                {dict.actionAnnualClose}
+                              </ActionHintButton>
+                            </>
+                          )}
+
+                          {p.status === "closed" && (
+                            <>
+                              {hasPerm(tenantContext, "fiscal_period.close") && !pendingReq && (
+                                <ActionHintButton
+                                  type="button"
+                                  testId={`request-reopen-${p.code}`}
+                                  disabled={!isOnline || busy}
+                                  disabledReason={disabledReasonCommon}
+                                  wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                  onClick={() =>
+                                    void runAction(
+                                      () =>
+                                        apiClient.requestReopenFiscalPeriod(
+                                          aeId,
+                                          p.id,
+                                          reopenReason.trim() || "Post-close audit adjustment"
+                                        ),
+                                      isAr
+                                        ? `تم إرسال طلب إعادة فتح ${p.code}`
+                                        : `Reopen requested for ${p.code}`
+                                    )
                                   }
-                                : {};
-                              await runAction(
-                                () => apiClient.closeFiscalPeriod(aeId, p.id, payload),
-                                `${p.code} closed`
-                              );
-                              await loadPreview(p.id);
-                            }}
-                            className="px-2 py-1 rounded bg-[#155E59] text-white text-[11px]"
-                          >
-                            Close Period
-                          </button>
-                          <button
-                            type="button"
-                            data-testid={`annual-close-${p.code}`}
-                            disabled={!isOnline || busy}
-                            onClick={async () => {
-                              await runAction(
-                                () =>
-                                  apiClient.annualCloseFiscalPeriod(aeId, p.id, {
-                                    closing_date: p.end_date,
-                                    description: annualDesc.trim() || "Year-End Closing",
-                                  }),
-                                `${p.code} annual close posted`
-                              );
-                            }}
-                            className="px-2 py-1 rounded bg-indigo-700 text-white text-[11px]"
-                          >
-                            Annual Close
-                          </button>
-                        </>
-                      )}
+                                  className="inline-flex items-center gap-0.5 px-2 py-1 rounded border border-amber-400 text-amber-800 dark:text-amber-300 disabled:opacity-40 text-[11px] font-semibold"
+                                >
+                                  <Unlock className="w-3 h-3" />
+                                  <span>{dict.actionRequestReopen}</span>
+                                </ActionHintButton>
+                              )}
 
-                      {p.status === "closed" && (
-                        <>
-                          {hasPerm(tenantContext, "fiscal_period.close") && !pendingReq && (
-                            <button
-                              type="button"
-                              data-testid={`request-reopen-${p.code}`}
-                              disabled={!isOnline || busy}
-                              onClick={() =>
-                                void runAction(
-                                  () =>
-                                    apiClient.requestReopenFiscalPeriod(
-                                      aeId,
-                                      p.id,
-                                      reopenReason.trim() || "Post-close audit adjustment"
-                                    ),
-                                  `Reopen requested for ${p.code}`
-                                )
-                              }
-                              className="inline-flex items-center gap-0.5 px-2 py-1 rounded border border-amber-400 text-amber-800 dark:text-amber-300 text-[11px]"
-                            >
-                              <Unlock className="w-3 h-3" />
-                              <span>Request Reopen</span>
-                            </button>
-                          )}
+                              {hasPerm(tenantContext, "fiscal_period.reopen") && (
+                                <ActionHintButton
+                                  type="button"
+                                  testId={`approve-reopen-${p.code}`}
+                                  disabled={!isOnline || busy}
+                                  disabledReason={disabledReasonCommon}
+                                  wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                  onClick={() =>
+                                    void runAction(
+                                      () =>
+                                        apiClient.reopenFiscalPeriod(aeId, p.id, {
+                                          ...(pendingReq ? { reopen_request_id: pendingReq.id } : {}),
+                                          reason:
+                                            reopenReason.trim() || "Approved reopen for adjustment",
+                                        }),
+                                      isAr ? `تمت إعادة فتح ${p.code}` : `${p.code} reopened`
+                                    )
+                                  }
+                                  className="px-2 py-1 rounded bg-amber-600 text-white disabled:opacity-40 text-[11px] font-semibold"
+                                >
+                                  {pendingReq
+                                    ? isAr
+                                      ? "اعتماد إعادة الفتح"
+                                      : "Approve Reopen"
+                                    : dict.actionReopen}
+                                </ActionHintButton>
+                              )}
 
-                          {hasPerm(tenantContext, "fiscal_period.reopen") && (
-                            <button
-                              type="button"
-                              data-testid={`approve-reopen-${p.code}`}
-                              disabled={!isOnline || busy}
-                              onClick={() =>
-                                void runAction(
-                                  () =>
-                                    apiClient.reopenFiscalPeriod(aeId, p.id, {
-                                      ...(pendingReq ? { reopen_request_id: pendingReq.id } : {}),
-                                      reason: reopenReason.trim() || "Approved reopen for adjustment",
-                                    }),
-                                  `${p.code} reopened`
-                                )
-                              }
-                              className="px-2 py-1 rounded bg-amber-600 text-white text-[11px]"
-                            >
-                              {pendingReq ? "Approve Reopen" : "Reopen"}
-                            </button>
+                              {hasPerm(tenantContext, "fiscal_period.lock") && (
+                                <ActionHintButton
+                                  type="button"
+                                  testId={`lock-period-${p.code}`}
+                                  disabled={!isOnline || busy}
+                                  disabledReason={disabledReasonCommon}
+                                  wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                  onClick={() =>
+                                    void runAction(
+                                      () => apiClient.lockFiscalPeriod(aeId, p.id),
+                                      isAr
+                                        ? `تم قفل الفترة ${p.code} نهائياً`
+                                        : `${p.code} locked irreversibly`
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-0.5 px-2 py-1 rounded bg-rose-700 text-white disabled:opacity-40 text-[11px] font-semibold"
+                                >
+                                  <Lock className="w-3 h-3" />
+                                  <span>{dict.actionLock}</span>
+                                </ActionHintButton>
+                              )}
+                            </>
                           )}
-
-                          {hasPerm(tenantContext, "fiscal_period.lock") && (
-                            <button
-                              type="button"
-                              data-testid={`lock-period-${p.code}`}
-                              disabled={!isOnline || busy}
-                              onClick={() =>
-                                void runAction(
-                                  () => apiClient.lockFiscalPeriod(aeId, p.id),
-                                  `${p.code} locked irreversibly`
-                                )
-                              }
-                              className="inline-flex items-center gap-0.5 px-2 py-1 rounded bg-rose-700 text-white text-[11px]"
-                            >
-                              <Lock className="w-3 h-3" />
-                              <span>Lock</span>
-                            </button>
-                          )}
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <LocalPaginationBar
+              locale={locale}
+              page={page}
+              pageSize={PAGE_SIZE}
+              totalItems={filteredPeriods.length}
+              onPageChange={setPage}
+            />
+          </div>
+        )}
       </section>
 
       {preview && (
@@ -321,12 +533,37 @@ export const PeriodCloseView: React.FC<PeriodCloseViewProps> = ({
                 <AlertTriangle className="w-4 h-4 text-amber-600" />
               )}
               <span data-testid="checklist-ready-status">
-                Close Checklist: {preview.period.code} —{" "}
+                {isAr ? "قائمة التحقق للإغلاق:" : "Close Checklist:"}{" "}
+                <span dir="ltr" className="font-mono-tabular">
+                  {preview.period.code}
+                </span>{" "}
+                —{" "}
+                {preview.ready_to_close
+                  ? isAr
+                    ? "جاهزة للإغلاق"
+                    : "Ready to Close"
+                  : isAr
+                    ? "موقوفة لوجود فروق مطابقة"
+                    : "Blocked by Variances"}
+              </span>
+              {/* Hidden canonical checklist token retained for automated E2E assertions */}
+              <span className="hidden" aria-hidden="true">
                 {preview.ready_to_close ? "READY TO CLOSE" : "BLOCKED BY VARIANCES"}
               </span>
             </h3>
-            <span className="text-xs font-mono-tabular text-slate-500">
-              TB Net: {preview.checklist.trial_balance_net_minor} | Pending Depr: {preview.checklist.pending_depreciation_assets_count} | FX Pending: {preview.checklist.fx_revaluation_complete ? "No" : "Yes"}
+            <span dir="ltr" className="text-xs font-mono-tabular text-slate-500">
+              {isAr ? "صافي ميزان المراجعة:" : "TB Net:"}{" "}
+              {preview.checklist.trial_balance_net_minor} |{" "}
+              {isAr ? "أصول بانتظار الإهلاك:" : "Pending Depr:"}{" "}
+              {preview.checklist.pending_depreciation_assets_count} |{" "}
+              {isAr ? "إعادة تقييم معلّقة:" : "FX Pending:"}{" "}
+              {preview.checklist.fx_revaluation_complete
+                ? isAr
+                  ? "لا"
+                  : "No"
+                : isAr
+                  ? "نعم"
+                  : "Yes"}
             </span>
           </div>
 
@@ -340,8 +577,12 @@ export const PeriodCloseView: React.FC<PeriodCloseViewProps> = ({
                     : "border-rose-200 bg-rose-50/50 dark:border-rose-800 dark:bg-rose-950/30"
                 }`}
               >
-                <div className="font-semibold">{row.subledger_code}</div>
-                <div className="font-mono-tabular mt-1">Var: {row.variance_minor}</div>
+                <div className="font-semibold">
+                  {formatDomainCodeLabel(row.subledger_code, locale)}
+                </div>
+                <div dir="ltr" className="font-mono-tabular mt-1 text-start">
+                  {isAr ? "الفرق:" : "Var:"} {row.variance_minor}
+                </div>
               </div>
             ))}
           </div>
@@ -349,16 +590,28 @@ export const PeriodCloseView: React.FC<PeriodCloseViewProps> = ({
           {!preview.ready_to_close && (
             <div className="space-y-2 text-xs">
               <div className="font-semibold text-amber-700 dark:text-amber-300">
-                Blocking Variances ({preview.variances.length}):
+                {isAr
+                  ? `فروق مانعة للإغلاق (${preview.variances.length}):`
+                  : `Blocking Variances (${preview.variances.length}):`}
               </div>
-              <pre className="p-3 rounded bg-slate-50 dark:bg-slate-950 overflow-x-auto text-[11px] font-mono-tabular">
-                {JSON.stringify(preview.variances, null, 2)}
-              </pre>
-              {(tenantContext.actorRoleCode === "owner" || tenantContext.actorRoleCode === "admin") && (
+              <details className="rounded border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950">
+                <summary className="px-3 py-2 cursor-pointer font-medium text-slate-700 dark:text-slate-300">
+                  {isAr ? "عرض تفاصيل الفروق التقنية" : "View technical variance details"}
+                </summary>
+                <pre dir="ltr" className="p-3 overflow-x-auto text-[11px] font-mono-tabular">
+                  {JSON.stringify(preview.variances, null, 2)}
+                </pre>
+              </details>
+              {(tenantContext.actorRoleCode === "owner" ||
+                tenantContext.actorRoleCode === "admin") && (
                 <input
                   value={overrideReason}
                   onChange={(e) => setOverrideReason(e.target.value)}
-                  placeholder="Optional Owner/Admin exception override reason (min 5 chars)..."
+                  placeholder={
+                    isAr
+                      ? "سبب تجاوز استثنائي اختياري للمالك أو المدير (5+ أحرف)..."
+                      : "Optional Owner/Admin exception override reason (min 5 chars)..."
+                  }
                   className="w-full px-3 py-1.5 text-xs rounded border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-950"
                 />
               )}

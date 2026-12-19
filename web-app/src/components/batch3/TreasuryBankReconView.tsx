@@ -1,6 +1,18 @@
 import React, { useMemo, useState } from "react";
-import { ArrowLeftRight, Building2, CheckCircle2, FileSpreadsheet, Landmark, RefreshCw, RotateCcw } from "lucide-react";
-import type { LocaleCode } from "../../domain/i18n";
+import {
+  ArrowLeftRight,
+  Building2,
+  CheckCircle2,
+  FileSpreadsheet,
+  Landmark,
+  RefreshCw,
+  RotateCcw,
+} from "lucide-react";
+import {
+  formatDomainCodeLabel,
+  getDictionary,
+  type LocaleCode,
+} from "../../domain/i18n";
 import type { ActiveTenantContext } from "../../domain/onlineOnlyGuard";
 import type {
   Batch3BankAccount,
@@ -12,6 +24,11 @@ import type {
   EntityContextData,
   MizanWebApiClient,
 } from "../../api/mizanApiClient";
+import { DocumentStatusBadge } from "../ui/DocumentStatusBadge";
+import { EmptyOrErrorState } from "../ui/EmptyOrErrorState";
+import { TableSummaryBar } from "../ui/TableSummaryBar";
+import { DataTableToolbar, LocalPaginationBar } from "../ui/DataTableToolbar";
+import { ActionHintButton, InlineImpactNote } from "../ui/ActionHintButton";
 import {
   Batch3FeedbackBanner,
   formatApiError,
@@ -46,8 +63,12 @@ interface TreasuryBankReconViewProps {
   readonly entityContext: EntityContextData | null;
   readonly apiClient: MizanWebApiClient;
   readonly data: TreasuryBundle;
+  readonly isLoading?: boolean;
+  readonly loadError?: string | null;
   readonly onRefreshAll: () => Promise<void>;
 }
+
+const PAGE_SIZE = 20;
 
 export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
   locale,
@@ -56,13 +77,18 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
   entityContext,
   apiClient,
   data,
+  isLoading = false,
+  loadError = null,
   onRefreshAll,
 }) => {
+  const dict = getDictionary(locale);
+  const isAr = locale === "ar";
   const [subTab, setSubTab] = useState<"accounts" | "transfers" | "recon">("accounts");
   const [feedback, setFeedback] = useState<Batch3Feedback | null>(null);
   const { busy, runAction } = useBusyAction(setFeedback, onRefreshAll, locale);
 
   const aeId = tenantContext.accountingEntityId.trim();
+  const hasContext = Boolean(aeId);
   const baseCurrency = entityContext?.base_currency?.code ?? tenantContext.currencyCode ?? "";
   const baseScale = entityContext?.base_currency?.minor_unit_scale ?? tenantContext.currencyScale ?? 2;
   const openPeriods = useMemo(
@@ -102,7 +128,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
   // Transfer Form
   const [trPeriodId, setTrPeriodId] = useState("");
   const [trDate, setTrDate] = useState("");
-  const [trFromKey, setTrFromKey] = useState(""); // "cash:<id>" | "bank:<id>"
+  const [trFromKey, setTrFromKey] = useState("");
   const [trToKey, setTrToKey] = useState("");
   const [trFromAmt, setTrFromAmt] = useState("");
   const [trFromRate, setTrFromRate] = useState("1.000000");
@@ -115,9 +141,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
   // Bank Statement Import & Recon Session
   const [impBankId, setImpBankId] = useState("");
   const [impFileName, setImpFileName] = useState("statement.csv");
-  const [impCsvText, setImpCsvText] = useState(
-    "txn_date,description,amount_minor,reference\n"
-  );
+  const [impCsvText, setImpCsvText] = useState("txn_date,description,amount_minor,reference\n");
   const [sessBankId, setSessBankId] = useState("");
   const [sessPeriodId, setSessPeriodId] = useState("");
   const [sessStart, setSessStart] = useState("");
@@ -137,30 +161,127 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
   const [adjDesc, setAdjDesc] = useState("");
   const [reopenReason, setReopenReason] = useState("");
 
+  // Filters & Pagination
+  const [cashSearch, setCashSearch] = useState("");
+  const [bankSearch, setBankSearch] = useState("");
+  const [trSearch, setTrSearch] = useState("");
+  const [trStatus, setTrStatus] = useState("");
+  const [trPage, setTrPage] = useState(1);
+  const [reconSearch, setReconSearch] = useState("");
+  const [reconStatus, setReconStatus] = useState("");
+  const [reconPage, setReconPage] = useState(1);
+
   const allTreasurySources = useMemo(
     () => [
       ...data.cashAccounts.map((c) => ({
         key: `cash:${c.id}`,
         type: "cash" as const,
         id: c.id,
-        label: `[CASH] ${c.code} - ${c.name} (${c.currency_code})`,
+        label: `[${formatDomainCodeLabel("cash", locale)}] ${c.code} - ${c.name} (${c.currency_code})`,
         currency: c.currency_code,
       })),
       ...data.bankAccounts.map((b) => ({
         key: `bank:${b.id}`,
         type: "bank" as const,
         id: b.id,
-        label: `[BANK] ${b.code} - ${b.name} (${b.currency_code})`,
+        label: `[${formatDomainCodeLabel("bank", locale)}] ${b.code} - ${b.name} (${b.currency_code})`,
         currency: b.currency_code,
       })),
     ],
-    [data.cashAccounts, data.bankAccounts]
+    [data.cashAccounts, data.bankAccounts, locale]
+  );
+
+  const filteredCash = useMemo(() => {
+    const q = cashSearch.trim().toLowerCase();
+    if (!q) return data.cashAccounts;
+    return data.cashAccounts.filter(
+      (c) =>
+        c.code.toLowerCase().includes(q) ||
+        c.name.toLowerCase().includes(q) ||
+        c.currency_code.toLowerCase().includes(q)
+    );
+  }, [data.cashAccounts, cashSearch]);
+
+  const filteredBanks = useMemo(() => {
+    const q = bankSearch.trim().toLowerCase();
+    if (!q) return data.bankAccounts;
+    return data.bankAccounts.filter(
+      (b) =>
+        b.code.toLowerCase().includes(q) ||
+        b.name.toLowerCase().includes(q) ||
+        b.bank_name.toLowerCase().includes(q) ||
+        b.currency_code.toLowerCase().includes(q)
+    );
+  }, [data.bankAccounts, bankSearch]);
+
+  const trStatusOptions = useMemo(
+    () => Array.from(new Set(data.transfers.map((t) => t.status).filter(Boolean))).sort(),
+    [data.transfers]
+  );
+  const filteredTransfers = useMemo(() => {
+    const q = trSearch.trim().toLowerCase();
+    return data.transfers.filter((tr) => {
+      if (trStatus && tr.status !== trStatus) return false;
+      if (!q) return true;
+      return (
+        tr.document_number.toLowerCase().includes(q) ||
+        tr.transfer_date.toLowerCase().includes(q) ||
+        tr.from_currency_code.toLowerCase().includes(q) ||
+        tr.to_currency_code.toLowerCase().includes(q)
+      );
+    });
+  }, [data.transfers, trSearch, trStatus]);
+  const pagedTransfers = useMemo(
+    () => filteredTransfers.slice((trPage - 1) * PAGE_SIZE, trPage * PAGE_SIZE),
+    [filteredTransfers, trPage]
+  );
+
+  const reconStatusOptions = useMemo(
+    () => Array.from(new Set(data.reconSessions.map((s) => s.status).filter(Boolean))).sort(),
+    [data.reconSessions]
+  );
+  const filteredRecon = useMemo(() => {
+    const q = reconSearch.trim().toLowerCase();
+    return data.reconSessions.filter((s) => {
+      if (reconStatus && s.status !== reconStatus) return false;
+      if (!q) return true;
+      return s.document_number.toLowerCase().includes(q);
+    });
+  }, [data.reconSessions, reconSearch, reconStatus]);
+  const pagedRecon = useMemo(
+    () => filteredRecon.slice((reconPage - 1) * PAGE_SIZE, reconPage * PAGE_SIZE),
+    [filteredRecon, reconPage]
   );
 
   const selectedFromSrc = allTreasurySources.find((s) => s.key === trFromKey);
   const selectedToSrc = allTreasurySources.find((s) => s.key === trToKey);
-  const isCrossCurrencyTransfer =
-    Boolean(selectedFromSrc && selectedToSrc && selectedFromSrc.currency !== selectedToSrc.currency);
+  const isCrossCurrencyTransfer = Boolean(
+    selectedFromSrc && selectedToSrc && selectedFromSrc.currency !== selectedToSrc.currency
+  );
+
+  const disabledReasonCommon = !isOnline
+    ? dict.reasonOffline
+    : !hasContext
+      ? dict.reasonNoEntity
+      : busy
+        ? dict.reasonBusy
+        : null;
+
+  const matchDisabledReason =
+    disabledReasonCommon ??
+    (!selectedStmtLineId || !selectedPostingId
+      ? isAr
+        ? "اختر سطراً من الكشف البنكي وقيداً مقابلاً من الأستاذ العام لتفعيل المطابقة."
+        : "Select both a statement line and a ledger posting to enable matching."
+      : null);
+
+  const adjDisabledReason =
+    disabledReasonCommon ??
+    (!adjOffsetAcctId || !adjAmtMinor.trim()
+      ? isAr
+        ? "اختر الحساب المقابل وأدخل المبلغ بالوحدة الصغرى."
+        : "Select an offset account and enter an amount in minor units."
+      : null);
 
   const loadReconDetail = async (id: string) => {
     if (!aeId || !id) return;
@@ -173,18 +294,63 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
     }
   };
 
+  const renderDataState = (
+    count: number,
+    isFiltered: boolean,
+    onClear: () => void,
+    emptyTitle: string,
+    emptyDesc: string,
+    testIdPrefix: string
+  ) => {
+    if (isLoading) {
+      return <EmptyOrErrorState state="loading" locale={locale} testId={`${testIdPrefix}-loading`} />;
+    }
+    if (loadError) {
+      return (
+        <EmptyOrErrorState
+          state="error"
+          locale={locale}
+          errorMessage={loadError}
+          onRetry={() => void onRefreshAll()}
+          testId={`${testIdPrefix}-error`}
+        />
+      );
+    }
+    if (!hasContext) {
+      return <EmptyOrErrorState state="no_context" locale={locale} testId={`${testIdPrefix}-no-context`} />;
+    }
+    if (count === 0) {
+      return (
+        <EmptyOrErrorState
+          state="empty"
+          locale={locale}
+          isFiltered={isFiltered}
+          onClearFilters={onClear}
+          title={isFiltered ? dict.stateFilteredEmptyTitle : emptyTitle}
+          description={isFiltered ? dict.stateFilteredEmptyBody : emptyDesc}
+          testId={`${testIdPrefix}-empty`}
+        />
+      );
+    }
+    return null;
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
         <div>
           <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
             <Landmark className="w-5 h-5 text-[#155E59]" />
-            <span>{locale === "ar" ? "الخزينة والتحويلات والتسوية البنكية" : "Treasury, Transfers & Bank Reconciliation"}</span>
+            <span>
+              {isAr
+                ? "الخزينة والتحويلات والتسوية البنكية"
+                : "Treasury, Transfers & Bank Reconciliation"}
+            </span>
           </h1>
           <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-            {locale === "ar"
+            {isAr
               ? "حسابات الصندوق والبنك، التحويلات متعددة العملات، استيراد الكشوف البنكية، والمطابقة ثنائية الاعتماد."
-              : "Cash & bank accounts, dual-leg & FX transfers, SHA-256 bank statement imports, and Maker-Checker reconciliation."}
+              : "Cash & bank accounts, dual-leg & FX transfers, SHA-256 bank statement imports, and dual-approval reconciliation."}
           </p>
         </div>
 
@@ -196,10 +362,10 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
             className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
               subTab === "accounts"
                 ? "bg-[#155E59] text-white"
-                : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
             }`}
           >
-            {locale === "ar" ? "الصناديق والبنوك" : "Cash & Bank Accounts"}
+            {isAr ? "الصناديق والبنوك" : "Cash & Bank Accounts"}
           </button>
           <button
             type="button"
@@ -208,10 +374,10 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
             className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
               subTab === "transfers"
                 ? "bg-[#155E59] text-white"
-                : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
             }`}
           >
-            {locale === "ar" ? "التحويلات المالية" : "Treasury Transfers"}
+            {isAr ? "التحويلات المالية" : "Treasury Transfers"}
           </button>
           <button
             type="button"
@@ -220,10 +386,10 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
             className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
               subTab === "recon"
                 ? "bg-[#155E59] text-white"
-                : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
             }`}
           >
-            {locale === "ar" ? "التسوية البنكية" : "Bank Reconciliation"}
+            {dict.termBankRecon}
           </button>
         </div>
       </div>
@@ -237,9 +403,11 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold flex items-center gap-2">
                 <Building2 className="w-4 h-4 text-[#155E59]" />
-                <span>{locale === "ar" ? "حسابات الصندوق (M25)" : "Cash Accounts (M25)"}</span>
+                <span>{isAr ? "حسابات الصندوق" : "Cash Accounts"}</span>
               </h2>
-              <span className="text-xs font-mono-tabular text-slate-500">{data.cashAccounts.length}</span>
+              <span dir="ltr" className="text-xs font-mono-tabular text-slate-500">
+                {data.cashAccounts.length}
+              </span>
             </div>
 
             {hasPerm(tenantContext, "cash_account.create") && (
@@ -247,7 +415,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   const curr = caCurrency || baseCurrency;
-                  await runAction(
+                  const ok = await runAction(
                     () =>
                       apiClient.createCashAccount(aeId, {
                         code: caCode.trim(),
@@ -256,19 +424,22 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                         currency_code: curr,
                         opening_balance_minor: "0",
                       }),
-                    locale === "ar" ? "تم إنشاء حساب الصندوق بنجاح" : "Cash account created"
+                    isAr ? "تم إنشاء حساب الصندوق بنجاح" : "Cash account created"
                   );
-                  setCaCode("");
-                  setCaName("");
+                  if (ok) {
+                    setCaCode("");
+                    setCaName("");
+                  }
                 }}
                 className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 border-b border-slate-100 dark:border-slate-800 pb-4"
               >
                 <input
                   data-testid="cash-code-input"
                   required
+                  dir="ltr"
                   value={caCode}
                   onChange={(e) => setCaCode(e.target.value)}
-                  placeholder={locale === "ar" ? "رمز الصندوق" : "Cash Code"}
+                  placeholder={isAr ? "رمز الصندوق" : "Cash Code"}
                   className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
                 <input
@@ -276,7 +447,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                   required
                   value={caName}
                   onChange={(e) => setCaName(e.target.value)}
-                  placeholder={locale === "ar" ? "اسم الصندوق" : "Cash Name"}
+                  placeholder={isAr ? "اسم الصندوق" : "Cash Name"}
                   className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
                 <select
@@ -286,7 +457,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                   onChange={(e) => setCaLedgerId(e.target.value)}
                   className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 >
-                  <option value="">{locale === "ar" ? "اختر حساب الأستاذ..." : "Select GL Account..."}</option>
+                  <option value="">{isAr ? "اختر حساب الأستاذ..." : "Select GL Account..."}</option>
                   {assetAccounts.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.code} - {a.name} ({a.currency_code})
@@ -306,46 +477,85 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                       </option>
                     ))}
                   </select>
-                  <button
+                  <ActionHintButton
                     type="submit"
-                    data-testid="create-cash-btn"
-                    disabled={!isOnline || busy}
+                    testId="create-cash-btn"
+                    disabled={!isOnline || busy || !hasContext}
+                    disabledReason={disabledReasonCommon}
+                    wrapperClassName="inline-flex flex-col items-end gap-0.5"
                     className="px-3 py-1.5 rounded bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-medium whitespace-nowrap"
                   >
-                    {locale === "ar" ? "إضافة" : "Create"}
-                  </button>
+                    {isAr ? "إضافة" : "Create"}
+                  </ActionHintButton>
                 </div>
               </form>
             )}
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
-                    <th className="py-2 px-3 text-start">{locale === "ar" ? "الرمز" : "Code"}</th>
-                    <th className="py-2 px-3 text-start">{locale === "ar" ? "الاسم" : "Name"}</th>
-                    <th className="py-2 px-3 text-start">{locale === "ar" ? "العملة" : "Currency"}</th>
-                    <th className="py-2 px-3 text-end">{locale === "ar" ? "الرصيد" : "Balance"}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {data.cashAccounts.map((ca) => (
-                    <tr key={ca.id}>
-                      <td className="py-2 px-3 font-mono-tabular font-semibold">{ca.code}</td>
-                      <td className="py-2 px-3">{ca.name}</td>
-                      <td className="py-2 px-3 font-mono-tabular">{ca.currency_code}</td>
-                      <td className="py-2 px-3 text-end font-mono-tabular">
-                        {formatMoneySafe(
-                          ca.current_balance_minor ?? ca.opening_balance_minor,
-                          resolveCurrencyScale(entityContext, tenantContext, ca.currency_code),
-                          ca.currency_code
-                        )}
-                      </td>
+            <DataTableToolbar
+              locale={locale}
+              searchValue={cashSearch}
+              onSearchChange={setCashSearch}
+              hasActiveFilters={Boolean(cashSearch.trim())}
+              onClearFilters={() => setCashSearch("")}
+            />
+
+            {data.cashAccounts.length > 0 && (
+              <TableSummaryBar
+                locale={locale}
+                loadedCount={data.cashAccounts.length}
+                filteredCount={filteredCash.length}
+                amountLabel={isAr ? "إجمالي الأرصدة" : "Total Balance"}
+                currencyAmounts={filteredCash.map((ca) => ({
+                  currencyCode: ca.currency_code,
+                  minor: ca.current_balance_minor ?? ca.opening_balance_minor,
+                  scale: resolveCurrencyScale(entityContext, tenantContext, ca.currency_code),
+                }))}
+              />
+            )}
+
+            {renderDataState(
+              filteredCash.length,
+              Boolean(cashSearch.trim()),
+              () => setCashSearch(""),
+              isAr ? "لا توجد حسابات صندوق بعد" : "No cash accounts yet",
+              isAr
+                ? "أضف أول صندوق نقدي واربطه بحساب أصول في دليل الحسابات."
+                : "Add your first cash account linked to a postable asset account.",
+              "treasury-cash"
+            ) ?? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs border-collapse">
+                  <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="py-2 px-3 text-start">{dict.colCode}</th>
+                      <th className="py-2 px-3 text-start">{dict.colName}</th>
+                      <th className="py-2 px-3 text-start">{dict.colCurrency}</th>
+                      <th className="py-2 px-3 text-end">{isAr ? "الرصيد" : "Balance"}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {filteredCash.map((ca) => (
+                      <tr key={ca.id}>
+                        <td dir="ltr" className="py-2 px-3 font-mono-tabular font-semibold text-start">
+                          {ca.code}
+                        </td>
+                        <td className="py-2 px-3">{ca.name}</td>
+                        <td dir="ltr" className="py-2 px-3 font-mono-tabular text-start">
+                          {ca.currency_code}
+                        </td>
+                        <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                          {formatMoneySafe(
+                            ca.current_balance_minor ?? ca.opening_balance_minor,
+                            resolveCurrencyScale(entityContext, tenantContext, ca.currency_code),
+                            ca.currency_code
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
 
           {/* Bank Accounts */}
@@ -353,9 +563,11 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold flex items-center gap-2">
                 <Landmark className="w-4 h-4 text-[#155E59]" />
-                <span>{locale === "ar" ? "الحسابات البنكية (M27)" : "Bank Accounts (M27)"}</span>
+                <span>{isAr ? "الحسابات البنكية" : "Bank Accounts"}</span>
               </h2>
-              <span className="text-xs font-mono-tabular text-slate-500">{data.bankAccounts.length}</span>
+              <span dir="ltr" className="text-xs font-mono-tabular text-slate-500">
+                {data.bankAccounts.length}
+              </span>
             </div>
 
             {hasPerm(tenantContext, "bank_account.create") && (
@@ -363,7 +575,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   const curr = baCurrency || baseCurrency;
-                  await runAction(
+                  const ok = await runAction(
                     () =>
                       apiClient.createBankAccount(aeId, {
                         code: baCode.trim(),
@@ -374,21 +586,24 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                         currency_code: curr,
                         opening_balance_minor: "0",
                       }),
-                    locale === "ar" ? "تم إنشاء الحساب البنكي بنجاح" : "Bank account created"
+                    isAr ? "تم إنشاء الحساب البنكي بنجاح" : "Bank account created"
                   );
-                  setBaCode("");
-                  setBaName("");
-                  setBaBankName("");
-                  setBaIban("");
+                  if (ok) {
+                    setBaCode("");
+                    setBaName("");
+                    setBaBankName("");
+                    setBaIban("");
+                  }
                 }}
                 className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 border-b border-slate-100 dark:border-slate-800 pb-4"
               >
                 <input
                   data-testid="bank-code-input"
                   required
+                  dir="ltr"
                   value={baCode}
                   onChange={(e) => setBaCode(e.target.value)}
-                  placeholder={locale === "ar" ? "رمز الحساب" : "Bank Code"}
+                  placeholder={isAr ? "رمز الحساب" : "Bank Code"}
                   className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
                 <input
@@ -396,7 +611,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                   required
                   value={baName}
                   onChange={(e) => setBaName(e.target.value)}
-                  placeholder={locale === "ar" ? "اسم الحساب البنكي" : "Account Name"}
+                  placeholder={isAr ? "اسم الحساب البنكي" : "Account Name"}
                   className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
                 <input
@@ -404,14 +619,15 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                   required
                   value={baBankName}
                   onChange={(e) => setBaBankName(e.target.value)}
-                  placeholder={locale === "ar" ? "اسم البنك" : "Bank Institution"}
+                  placeholder={isAr ? "اسم البنك" : "Bank Institution"}
                   className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
                 <input
                   data-testid="bank-iban-input"
+                  dir="ltr"
                   value={baIban}
                   onChange={(e) => setBaIban(e.target.value)}
-                  placeholder="IBAN (****4401)"
+                  placeholder={isAr ? "رقم الآيبان المقنّع (****4401)" : "IBAN (****4401)"}
                   className="px-3 py-1.5 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
                 <select
@@ -421,7 +637,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                   onChange={(e) => setBaLedgerId(e.target.value)}
                   className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 >
-                  <option value="">{locale === "ar" ? "اختر حساب الأستاذ..." : "Select GL Account..."}</option>
+                  <option value="">{isAr ? "اختر حساب الأستاذ..." : "Select GL Account..."}</option>
                   {assetAccounts.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.code} - {a.name} ({a.currency_code})
@@ -441,48 +657,87 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                       </option>
                     ))}
                   </select>
-                  <button
+                  <ActionHintButton
                     type="submit"
-                    data-testid="create-bank-btn"
-                    disabled={!isOnline || busy}
+                    testId="create-bank-btn"
+                    disabled={!isOnline || busy || !hasContext}
+                    disabledReason={disabledReasonCommon}
+                    wrapperClassName="inline-flex flex-col items-end gap-0.5"
                     className="px-3 py-1.5 rounded bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-medium whitespace-nowrap"
                   >
-                    {locale === "ar" ? "إضافة" : "Create"}
-                  </button>
+                    {isAr ? "إضافة" : "Create"}
+                  </ActionHintButton>
                 </div>
               </form>
             )}
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
-                    <th className="py-2 px-3 text-start">{locale === "ar" ? "الرمز" : "Code"}</th>
-                    <th className="py-2 px-3 text-start">{locale === "ar" ? "الحساب" : "Account"}</th>
-                    <th className="py-2 px-3 text-start">IBAN</th>
-                    <th className="py-2 px-3 text-end">{locale === "ar" ? "الرصيد" : "Balance"}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {data.bankAccounts.map((ba) => (
-                    <tr key={ba.id}>
-                      <td className="py-2 px-3 font-mono-tabular font-semibold">{ba.code}</td>
-                      <td className="py-2 px-3">
-                        {ba.name} <span className="text-slate-500">({ba.bank_name})</span>
-                      </td>
-                      <td className="py-2 px-3 font-mono-tabular text-slate-500">{ba.iban_masked ?? "—"}</td>
-                      <td className="py-2 px-3 text-end font-mono-tabular">
-                        {formatMoneySafe(
-                          ba.current_balance_minor ?? ba.opening_balance_minor,
-                          resolveCurrencyScale(entityContext, tenantContext, ba.currency_code),
-                          ba.currency_code
-                        )}
-                      </td>
+            <DataTableToolbar
+              locale={locale}
+              searchValue={bankSearch}
+              onSearchChange={setBankSearch}
+              hasActiveFilters={Boolean(bankSearch.trim())}
+              onClearFilters={() => setBankSearch("")}
+            />
+
+            {data.bankAccounts.length > 0 && (
+              <TableSummaryBar
+                locale={locale}
+                loadedCount={data.bankAccounts.length}
+                filteredCount={filteredBanks.length}
+                amountLabel={isAr ? "إجمالي الأرصدة" : "Total Balance"}
+                currencyAmounts={filteredBanks.map((ba) => ({
+                  currencyCode: ba.currency_code,
+                  minor: ba.current_balance_minor ?? ba.opening_balance_minor,
+                  scale: resolveCurrencyScale(entityContext, tenantContext, ba.currency_code),
+                }))}
+              />
+            )}
+
+            {renderDataState(
+              filteredBanks.length,
+              Boolean(bankSearch.trim()),
+              () => setBankSearch(""),
+              isAr ? "لا توجد حسابات بنكية بعد" : "No bank accounts yet",
+              isAr
+                ? "أضف أول حساب بنكي لتفعيل التحويلات والتسوية البنكية."
+                : "Add your first bank account to enable transfers and reconciliation.",
+              "treasury-banks"
+            ) ?? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs border-collapse">
+                  <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="py-2 px-3 text-start">{dict.colCode}</th>
+                      <th className="py-2 px-3 text-start">{dict.colAccount}</th>
+                      <th className="py-2 px-3 text-start">{isAr ? "الآيبان" : "IBAN"}</th>
+                      <th className="py-2 px-3 text-end">{isAr ? "الرصيد" : "Balance"}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {filteredBanks.map((ba) => (
+                      <tr key={ba.id}>
+                        <td dir="ltr" className="py-2 px-3 font-mono-tabular font-semibold text-start">
+                          {ba.code}
+                        </td>
+                        <td className="py-2 px-3">
+                          {ba.name} <span className="text-slate-500">({ba.bank_name})</span>
+                        </td>
+                        <td dir="ltr" className="py-2 px-3 font-mono-tabular text-slate-500 text-start">
+                          {ba.iban_masked ?? "—"}
+                        </td>
+                        <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                          {formatMoneySafe(
+                            ba.current_balance_minor ?? ba.opening_balance_minor,
+                            resolveCurrencyScale(entityContext, tenantContext, ba.currency_code),
+                            ba.currency_code
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
         </div>
       )}
@@ -512,19 +767,23 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                 } else if (selectedFromSrc.currency !== baseCurrency) {
                   payload.from_exchange_rate = trFromRate.trim();
                 }
-                await runAction(
+                const ok = await runAction(
                   () => apiClient.createTreasuryTransfer(aeId, payload),
-                  locale === "ar" ? "تم تسجيل التحويل المالي بنجاح" : "Treasury transfer recorded"
+                  isAr ? "تم تسجيل التحويل المالي بنجاح" : "Treasury transfer recorded"
                 );
-                setTrFromAmt("");
-                setTrToAmt("");
-                setTrRef("");
+                if (ok) {
+                  setTrFromAmt("");
+                  setTrToAmt("");
+                  setTrRef("");
+                }
               }}
               className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4"
             >
               <h2 className="text-sm font-semibold flex items-center gap-2">
                 <ArrowLeftRight className="w-4 h-4 text-[#155E59]" />
-                <span>{locale === "ar" ? "تحويل خزينة ثنائي الطرف (M26)" : "Dual-Leg Treasury Transfer (M26)"}</span>
+                <span>
+                  {isAr ? "تحويل خزينة ثنائي الطرف" : "Dual-Leg Treasury Transfer"}
+                </span>
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <select
@@ -541,10 +800,11 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                 </select>
                 <input
                   type="date"
+                  dir="ltr"
                   data-testid="transfer-date-input"
                   value={trDate || defaultDate}
                   onChange={(e) => setTrDate(e.target.value)}
-                  className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="px-3 py-2 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
                 <select
                   data-testid="transfer-from-select"
@@ -553,7 +813,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                   onChange={(e) => setTrFromKey(e.target.value)}
                   className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 >
-                  <option value="">{locale === "ar" ? "من حساب..." : "From Account..."}</option>
+                  <option value="">{isAr ? "من حساب..." : "From Account..."}</option>
                   {allTreasurySources.map((s) => (
                     <option key={s.key} value={s.key}>
                       {s.label}
@@ -567,7 +827,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                   onChange={(e) => setTrToKey(e.target.value)}
                   className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 >
-                  <option value="">{locale === "ar" ? "إلى حساب..." : "To Account..."}</option>
+                  <option value="">{isAr ? "إلى حساب..." : "To Account..."}</option>
                   {allTreasurySources.map((s) => (
                     <option key={s.key} value={s.key}>
                       {s.label}
@@ -578,9 +838,10 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                   data-testid="transfer-from-amount-input"
                   required
                   dir="ltr"
+                  inputMode="numeric"
                   value={trFromAmt}
                   onChange={(e) => setTrFromAmt(e.target.value)}
-                  placeholder={locale === "ar" ? "المبلغ الصادر (وحدات صغرى)" : "From Amount (minor units)"}
+                  placeholder={isAr ? "المبلغ الصادر (وحدة صغرى)" : "From Amount (minor units)"}
                   className="px-3 py-2 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
                 <input
@@ -588,7 +849,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                   dir="ltr"
                   value={trFromRate}
                   onChange={(e) => setTrFromRate(e.target.value)}
-                  placeholder="From FX Rate (1.000000)"
+                  placeholder={isAr ? "سعر صرف الصادر (1.000000)" : "From FX Rate (1.000000)"}
                   className="px-3 py-2 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
                 {isCrossCurrencyTransfer && (
@@ -597,9 +858,10 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                       data-testid="transfer-to-amount-input"
                       required
                       dir="ltr"
+                      inputMode="numeric"
                       value={trToAmt}
                       onChange={(e) => setTrToAmt(e.target.value)}
-                      placeholder={locale === "ar" ? "المبلغ المستلم (وحدات صغرى)" : "To Amount (minor units)"}
+                      placeholder={isAr ? "المبلغ المستلم (وحدة صغرى)" : "To Amount (minor units)"}
                       className="px-3 py-2 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                     />
                     <input
@@ -608,16 +870,17 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                       dir="ltr"
                       value={trToRate}
                       onChange={(e) => setTrToRate(e.target.value)}
-                      placeholder="To FX Rate"
+                      placeholder={isAr ? "سعر صرف المستلم" : "To FX Rate"}
                       className="px-3 py-2 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                     />
                   </>
                 )}
                 <input
                   data-testid="transfer-ref-input"
+                  dir="ltr"
                   value={trRef}
                   onChange={(e) => setTrRef(e.target.value)}
-                  placeholder={locale === "ar" ? "المرجع البنكي" : "Transfer Reference"}
+                  placeholder={isAr ? "المرجع البنكي" : "Transfer Reference"}
                   className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
                 <label className="flex items-center gap-2 text-xs">
@@ -627,16 +890,18 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                     checked={trPostNow}
                     onChange={(e) => setTrPostNow(e.target.checked)}
                   />
-                  <span>{locale === "ar" ? "ترحيل فوري للأستاذ العام" : "Post Immediately"}</span>
+                  <span>{isAr ? "ترحيل فوري للأستاذ العام" : "Post Immediately"}</span>
                 </label>
-                <button
+                <ActionHintButton
                   type="submit"
-                  data-testid="submit-transfer-btn"
-                  disabled={!isOnline || busy}
+                  testId="submit-transfer-btn"
+                  disabled={!isOnline || busy || !hasContext}
+                  disabledReason={disabledReasonCommon}
+                  wrapperClassName="inline-flex flex-col items-start gap-0.5"
                   className="px-4 py-2 rounded bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-semibold"
                 >
-                  {locale === "ar" ? "تنفيذ التحويل" : "Execute Transfer"}
-                </button>
+                  {isAr ? "تنفيذ التحويل" : "Execute Transfer"}
+                </ActionHintButton>
               </div>
             </form>
           )}
@@ -644,95 +909,169 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
           {/* Transfers Table */}
           <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold">{locale === "ar" ? "سجل التحويلات" : "Treasury Transfers Ledger"}</h3>
+              <h3 className="text-sm font-semibold">
+                {isAr ? "سجل التحويلات" : "Treasury Transfers Ledger"}
+              </h3>
               <input
                 value={revReason}
                 onChange={(e) => setRevReason(e.target.value)}
-                placeholder={locale === "ar" ? "سبب العكس عند الحاجة..." : "Reversal reason (min 3 chars)..."}
+                placeholder={isAr ? "سبب العكس عند الحاجة..." : "Reversal reason (min 3 chars)..."}
                 className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 w-64"
               />
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
-                    <th className="py-2 px-3 text-start">{locale === "ar" ? "المستند" : "Doc #"}</th>
-                    <th className="py-2 px-3 text-start">{locale === "ar" ? "التاريخ" : "Date"}</th>
-                    <th className="py-2 px-3 text-start">{locale === "ar" ? "الحالة" : "Status"}</th>
-                    <th className="py-2 px-3 text-end">{locale === "ar" ? "الصادر" : "From"}</th>
-                    <th className="py-2 px-3 text-end">{locale === "ar" ? "الوارد" : "To"}</th>
-                    <th className="py-2 px-3 text-end">{locale === "ar" ? "ربح/خسارة صرف" : "Realized FX"}</th>
-                    <th className="py-2 px-3 text-end">{locale === "ar" ? "الإجراء" : "Actions"}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {data.transfers.map((tr) => (
-                    <tr key={tr.id}>
-                      <td className="py-2 px-3 font-mono-tabular font-semibold">{tr.document_number}</td>
-                      <td className="py-2 px-3 font-mono-tabular">{tr.transfer_date}</td>
-                      <td className="py-2 px-3 uppercase font-semibold">{tr.status}</td>
-                      <td className="py-2 px-3 text-end font-mono-tabular">
-                        {formatMoneySafe(
-                          tr.from_amount_minor,
-                          resolveCurrencyScale(entityContext, tenantContext, tr.from_currency_code),
-                          tr.from_currency_code
-                        )}
-                      </td>
-                      <td className="py-2 px-3 text-end font-mono-tabular">
-                        {formatMoneySafe(
-                          tr.to_amount_minor,
-                          resolveCurrencyScale(entityContext, tenantContext, tr.to_currency_code),
-                          tr.to_currency_code
-                        )}
-                      </td>
-                      <td className="py-2 px-3 text-end font-mono-tabular">
-                        {formatMoneySafe(tr.fx_gain_loss_base_minor, baseScale, baseCurrency)}
-                      </td>
-                      <td className="py-2 px-3 text-end space-x-2">
-                        {tr.status === "draft" && hasPerm(tenantContext, "treasury_transfer.post") && (
-                          <button
-                            type="button"
-                            disabled={!isOnline || busy}
-                            onClick={() =>
-                              void runAction(
-                                () => apiClient.postTreasuryTransfer(aeId, tr.id),
-                                `${tr.document_number} posted`
-                              )
-                            }
-                            className="px-2 py-1 rounded bg-[#155E59] text-white text-[11px]"
-                          >
-                            {locale === "ar" ? "ترحيل" : "Post"}
-                          </button>
-                        )}
-                        {tr.status === "posted" &&
-                          !tr.reversal_of_id &&
-                          hasPerm(tenantContext, "treasury_transfer.reverse") && (
-                            <button
-                              type="button"
-                              data-testid={`reverse-transfer-${tr.document_number}`}
-                              disabled={!isOnline || busy}
-                              onClick={() =>
-                                void runAction(
-                                  () =>
-                                    apiClient.reverseTreasuryTransfer(aeId, tr.id, {
-                                      reversal_date: trDate || defaultDate,
-                                      reason: revReason.trim() || "Reversal requested",
-                                    }),
-                                  `${tr.document_number} reversed`
-                                )
-                              }
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-300 text-rose-700 text-[11px]"
-                            >
-                              <RotateCcw className="w-3 h-3" />
-                              <span>{locale === "ar" ? "عكس" : "Reverse"}</span>
-                            </button>
-                          )}
-                      </td>
+
+            <DataTableToolbar
+              locale={locale}
+              searchValue={trSearch}
+              onSearchChange={(val) => {
+                setTrSearch(val);
+                setTrPage(1);
+              }}
+              statusOptions={trStatusOptions}
+              statusValue={trStatus}
+              onStatusChange={(val) => {
+                setTrStatus(val);
+                setTrPage(1);
+              }}
+              hasActiveFilters={Boolean(trSearch.trim() || trStatus)}
+              onClearFilters={() => {
+                setTrSearch("");
+                setTrStatus("");
+                setTrPage(1);
+              }}
+            />
+
+            {data.transfers.length > 0 && (
+              <TableSummaryBar
+                locale={locale}
+                loadedCount={data.transfers.length}
+                filteredCount={filteredTransfers.length}
+                pageStart={(trPage - 1) * PAGE_SIZE + 1}
+                pageEnd={Math.min(trPage * PAGE_SIZE, filteredTransfers.length)}
+                amountLabel={isAr ? "إجمالي الصادر" : "Total Outgoing"}
+                currencyAmounts={filteredTransfers.map((tr) => ({
+                  currencyCode: tr.from_currency_code,
+                  minor: tr.from_amount_minor,
+                  scale: resolveCurrencyScale(entityContext, tenantContext, tr.from_currency_code),
+                }))}
+              />
+            )}
+
+            {renderDataState(
+              filteredTransfers.length,
+              Boolean(trSearch.trim() || trStatus),
+              () => {
+                setTrSearch("");
+                setTrStatus("");
+                setTrPage(1);
+              },
+              isAr ? "لا توجد تحويلات خزينة بعد" : "No treasury transfers yet",
+              isAr
+                ? "نفّذ أول تحويل بين الصناديق والبنوك ليظهر في هذا السجل."
+                : "Execute your first transfer between cash and bank accounts to see it here.",
+              "treasury-transfers"
+            ) ?? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs border-collapse">
+                  <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="py-2 px-3 text-start">{dict.colDocNumber}</th>
+                      <th className="py-2 px-3 text-start">{dict.colDate}</th>
+                      <th className="py-2 px-3 text-start">{dict.colStatus}</th>
+                      <th className="py-2 px-3 text-end">{isAr ? "الصادر" : "From"}</th>
+                      <th className="py-2 px-3 text-end">{isAr ? "الوارد" : "To"}</th>
+                      <th className="py-2 px-3 text-end">{isAr ? "ربح/خسارة صرف" : "Realized FX"}</th>
+                      <th className="py-2 px-3 text-end">{dict.colActions}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {pagedTransfers.map((tr) => (
+                      <tr key={tr.id}>
+                        <td dir="ltr" className="py-2 px-3 font-mono-tabular font-semibold text-start">
+                          {tr.document_number}
+                        </td>
+                        <td dir="ltr" className="py-2 px-3 font-mono-tabular text-start">
+                          {tr.transfer_date}
+                        </td>
+                        <td className="py-2 px-3">
+                          <DocumentStatusBadge status={tr.status} locale={locale} />
+                        </td>
+                        <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                          {formatMoneySafe(
+                            tr.from_amount_minor,
+                            resolveCurrencyScale(entityContext, tenantContext, tr.from_currency_code),
+                            tr.from_currency_code
+                          )}
+                        </td>
+                        <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                          {formatMoneySafe(
+                            tr.to_amount_minor,
+                            resolveCurrencyScale(entityContext, tenantContext, tr.to_currency_code),
+                            tr.to_currency_code
+                          )}
+                        </td>
+                        <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                          {formatMoneySafe(tr.fx_gain_loss_base_minor, baseScale, baseCurrency)}
+                        </td>
+                        <td className="py-2 px-3 text-end">
+                          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                            {tr.status === "draft" && hasPerm(tenantContext, "treasury_transfer.post") && (
+                              <ActionHintButton
+                                type="button"
+                                disabled={!isOnline || busy}
+                                disabledReason={disabledReasonCommon}
+                                wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                onClick={() =>
+                                  void runAction(
+                                    () => apiClient.postTreasuryTransfer(aeId, tr.id),
+                                    isAr ? `تم ترحيل ${tr.document_number}` : `${tr.document_number} posted`
+                                  )
+                                }
+                                className="px-2 py-1 rounded bg-[#155E59] text-white disabled:opacity-40 text-[11px] font-semibold"
+                              >
+                                {dict.actionPost}
+                              </ActionHintButton>
+                            )}
+                            {tr.status === "posted" &&
+                              !tr.reversal_of_id &&
+                              hasPerm(tenantContext, "treasury_transfer.reverse") && (
+                                <ActionHintButton
+                                  type="button"
+                                  testId={`reverse-transfer-${tr.document_number}`}
+                                  disabled={!isOnline || busy}
+                                  disabledReason={disabledReasonCommon}
+                                  wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                  onClick={() =>
+                                    void runAction(
+                                      () =>
+                                        apiClient.reverseTreasuryTransfer(aeId, tr.id, {
+                                          reversal_date: trDate || defaultDate,
+                                          reason: revReason.trim() || "Reversal requested",
+                                        }),
+                                      isAr ? `تم عكس ${tr.document_number}` : `${tr.document_number} reversed`
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-300 text-rose-700 dark:text-rose-300 disabled:opacity-40 text-[11px] font-semibold"
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                  <span>{dict.actionReverse}</span>
+                                </ActionHintButton>
+                              )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <LocalPaginationBar
+                  locale={locale}
+                  page={trPage}
+                  pageSize={PAGE_SIZE}
+                  totalItems={filteredTransfers.length}
+                  onPageChange={setTrPage}
+                />
+              </div>
+            )}
           </section>
         </div>
       )}
@@ -752,14 +1091,16 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                         file_name: impFileName.trim(),
                         raw_csv_text: impCsvText,
                       }),
-                    locale === "ar" ? "تم استيراد كشف البنك ببصمة SHA-256" : "Bank statement imported"
+                    isAr ? "تم استيراد كشف البنك بنجاح" : "Bank statement imported"
                   );
                 }}
                 className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-3"
               >
                 <h2 className="text-sm font-semibold flex items-center gap-2">
                   <FileSpreadsheet className="w-4 h-4 text-[#155E59]" />
-                  <span>{locale === "ar" ? "استيراد كشف بنكي (CSV + SHA-256)" : "Import Bank Statement (CSV + SHA-256)"}</span>
+                  <span>
+                    {isAr ? "استيراد كشف بنكي (CSV)" : "Import Bank Statement (CSV)"}
+                  </span>
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <select
@@ -777,6 +1118,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                   <input
                     data-testid="import-filename-input"
                     required
+                    dir="ltr"
                     value={impFileName}
                     onChange={(e) => setImpFileName(e.target.value)}
                     className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
@@ -790,14 +1132,15 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                   onChange={(e) => setImpCsvText(e.target.value)}
                   className="w-full px-3 py-2 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
-                <button
+                <ActionHintButton
                   type="submit"
-                  data-testid="import-statement-btn"
-                  disabled={!isOnline || busy}
+                  testId="import-statement-btn"
+                  disabled={!isOnline || busy || !hasContext}
+                  disabledReason={disabledReasonCommon}
                   className="px-4 py-2 rounded bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-semibold"
                 >
-                  {locale === "ar" ? "استيراد الكشف" : "Import Statement"}
-                </button>
+                  {isAr ? "استيراد الكشف" : "Import Statement"}
+                </ActionHintButton>
               </form>
             )}
 
@@ -819,12 +1162,14 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                         opening_statement_balance_minor: sessOpenBal.trim(),
                         closing_statement_balance_minor: sessCloseBal.trim(),
                       }),
-                    locale === "ar" ? "تم فتح جلسة التسوية البنكية" : "Bank reconciliation session opened"
+                    isAr ? "تم فتح جلسة التسوية البنكية" : "Bank reconciliation session opened"
                   );
                 }}
                 className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-3"
               >
-                <h2 className="text-sm font-semibold">{locale === "ar" ? "فتح جلسة تسوية بنكية (M29)" : "Open Bank Reconciliation Session (M29)"}</h2>
+                <h2 className="text-sm font-semibold">
+                  {isAr ? "فتح جلسة تسوية بنكية" : "Open Bank Reconciliation Session"}
+                </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <select
                     data-testid="recon-bank-select"
@@ -852,85 +1197,156 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                   </select>
                   <input
                     type="date"
+                    dir="ltr"
                     data-testid="recon-start-input"
                     value={sessStart || openPeriods[0]?.start_date || defaultDate}
                     onChange={(e) => setSessStart(e.target.value)}
-                    className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                    className="px-3 py-1.5 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   />
                   <input
                     type="date"
+                    dir="ltr"
                     data-testid="recon-end-input"
                     value={sessEnd || openPeriods[0]?.end_date || defaultDate}
                     onChange={(e) => setSessEnd(e.target.value)}
-                    className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                    className="px-3 py-1.5 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   />
                   <input
                     data-testid="recon-open-bal-input"
                     dir="ltr"
+                    inputMode="numeric"
                     value={sessOpenBal}
                     onChange={(e) => setSessOpenBal(e.target.value)}
-                    placeholder="Opening Statement Minor"
+                    placeholder={isAr ? "رصيد افتتاح الكشف (وحدة صغرى)" : "Opening Statement Minor"}
                     className="px-3 py-1.5 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   />
                   <input
                     data-testid="recon-close-bal-input"
                     dir="ltr"
+                    inputMode="numeric"
                     value={sessCloseBal}
                     onChange={(e) => setSessCloseBal(e.target.value)}
-                    placeholder="Closing Statement Minor"
+                    placeholder={isAr ? "رصيد إغلاق الكشف (وحدة صغرى)" : "Closing Statement Minor"}
                     className="px-3 py-1.5 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   />
                 </div>
-                <button
+                <ActionHintButton
                   type="submit"
-                  data-testid="create-recon-session-btn"
-                  disabled={!isOnline || busy}
+                  testId="create-recon-session-btn"
+                  disabled={!isOnline || busy || !hasContext}
+                  disabledReason={disabledReasonCommon}
                   className="px-4 py-2 rounded bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-semibold"
                 >
-                  {locale === "ar" ? "فتح جلسة التسوية" : "Open Session"}
-                </button>
+                  {isAr ? "فتح جلسة التسوية" : "Open Session"}
+                </ActionHintButton>
               </form>
             )}
           </div>
 
           {/* Sessions List */}
           <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-3">
-            <h3 className="text-sm font-semibold">{locale === "ar" ? "جلسات التسوية البنكية" : "Bank Reconciliation Sessions"}</h3>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
-                    <th className="py-2 px-3 text-start">{locale === "ar" ? "المستند" : "Session #"}</th>
-                    <th className="py-2 px-3 text-start">{locale === "ar" ? "الحالة" : "Status"}</th>
-                    <th className="py-2 px-3 text-end">{locale === "ar" ? "الكشف" : "Statement"}</th>
-                    <th className="py-2 px-3 text-end">{locale === "ar" ? "الدفتر" : "Ledger"}</th>
-                    <th className="py-2 px-3 text-end">{locale === "ar" ? "الفرق" : "Variance"}</th>
-                    <th className="py-2 px-3 text-end">{locale === "ar" ? "إدارة" : "Inspect"}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {data.reconSessions.map((s) => (
-                    <tr key={s.id}>
-                      <td className="py-2 px-3 font-mono-tabular font-semibold">{s.document_number}</td>
-                      <td className="py-2 px-3 uppercase font-semibold">{s.status}</td>
-                      <td className="py-2 px-3 text-end font-mono-tabular">{s.closing_statement_balance_minor}</td>
-                      <td className="py-2 px-3 text-end font-mono-tabular">{s.ledger_balance_minor}</td>
-                      <td className="py-2 px-3 text-end font-mono-tabular">{s.variance_minor}</td>
-                      <td className="py-2 px-3 text-end">
-                        <button
-                          type="button"
-                          data-testid={`open-recon-detail-${s.document_number}`}
-                          onClick={() => void loadReconDetail(s.id)}
-                          className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 text-[11px] font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
-                        >
-                          {locale === "ar" ? "فتح المطابقة" : "Open Match Workbench"}
-                        </button>
-                      </td>
+            <h3 className="text-sm font-semibold">
+              {isAr ? "جلسات التسوية البنكية" : "Bank Reconciliation Sessions"}
+            </h3>
+
+            <DataTableToolbar
+              locale={locale}
+              searchValue={reconSearch}
+              onSearchChange={(val) => {
+                setReconSearch(val);
+                setReconPage(1);
+              }}
+              statusOptions={reconStatusOptions}
+              statusValue={reconStatus}
+              onStatusChange={(val) => {
+                setReconStatus(val);
+                setReconPage(1);
+              }}
+              hasActiveFilters={Boolean(reconSearch.trim() || reconStatus)}
+              onClearFilters={() => {
+                setReconSearch("");
+                setReconStatus("");
+                setReconPage(1);
+              }}
+            />
+
+            {data.reconSessions.length > 0 && (
+              <TableSummaryBar
+                locale={locale}
+                loadedCount={data.reconSessions.length}
+                filteredCount={filteredRecon.length}
+                pageStart={(reconPage - 1) * PAGE_SIZE + 1}
+                pageEnd={Math.min(reconPage * PAGE_SIZE, filteredRecon.length)}
+              />
+            )}
+
+            {renderDataState(
+              filteredRecon.length,
+              Boolean(reconSearch.trim() || reconStatus),
+              () => {
+                setReconSearch("");
+                setReconStatus("");
+                setReconPage(1);
+              },
+              isAr ? "لا توجد جلسات تسوية بنكية بعد" : "No bank reconciliation sessions yet",
+              isAr
+                ? "استورد كشفاً بنكياً وافتح جلسة تسوية جديدة لبدء المطابقة."
+                : "Import a bank statement and open a session to begin matching.",
+              "treasury-recon"
+            ) ?? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs border-collapse">
+                  <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="py-2 px-3 text-start">{dict.colDocNumber}</th>
+                      <th className="py-2 px-3 text-start">{dict.colStatus}</th>
+                      <th className="py-2 px-3 text-end">{isAr ? "الكشف" : "Statement"}</th>
+                      <th className="py-2 px-3 text-end">{isAr ? "الدفتر" : "Ledger"}</th>
+                      <th className="py-2 px-3 text-end">{isAr ? "الفرق" : "Variance"}</th>
+                      <th className="py-2 px-3 text-end">{dict.colActions}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {pagedRecon.map((s) => (
+                      <tr key={s.id}>
+                        <td dir="ltr" className="py-2 px-3 font-mono-tabular font-semibold text-start">
+                          {s.document_number}
+                        </td>
+                        <td className="py-2 px-3">
+                          <DocumentStatusBadge status={s.status} locale={locale} />
+                        </td>
+                        <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                          {s.closing_statement_balance_minor}
+                        </td>
+                        <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                          {s.ledger_balance_minor}
+                        </td>
+                        <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                          {s.variance_minor}
+                        </td>
+                        <td className="py-2 px-3 text-end">
+                          <button
+                            type="button"
+                            data-testid={`open-recon-detail-${s.document_number}`}
+                            onClick={() => void loadReconDetail(s.id)}
+                            className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 text-[11px] font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+                          >
+                            {isAr ? "فتح المطابقة" : "Open Match Workbench"}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <LocalPaginationBar
+                  locale={locale}
+                  page={reconPage}
+                  pageSize={PAGE_SIZE}
+                  totalItems={filteredRecon.length}
+                  onPageChange={setReconPage}
+                />
+              </div>
+            )}
           </section>
 
           {/* Recon Detail Workbench */}
@@ -940,13 +1356,25 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                 <div>
                   <h3 className="text-sm font-bold flex items-center gap-2">
                     <CheckCircle2 className="w-4 h-4 text-[#155E59]" />
-                    <span>{reconDetail.session.document_number}</span>
-                    <span data-testid="recon-detail-status" className="uppercase text-xs px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800">
+                    <span dir="ltr" className="font-mono-tabular">
+                      {reconDetail.session.document_number}
+                    </span>
+                    <DocumentStatusBadge status={reconDetail.session.status} locale={locale} />
+                    {/* Hidden canonical token retained for automated E2E assertions */}
+                    <span
+                      className="hidden"
+                      aria-hidden="true"
+                      data-testid="recon-detail-status"
+                    >
                       {reconDetail.session.status}
                     </span>
                   </h3>
-                  <p className="text-xs font-mono-tabular text-slate-500 mt-1">
-                    Variance: {reconDetail.session.variance_minor} | Unmatched Stmt: {reconDetail.session.unmatched_statement_minor} | Unmatched GL: {reconDetail.session.unmatched_ledger_minor}
+                  <p dir="ltr" className="text-xs font-mono-tabular text-slate-500 mt-1 text-start">
+                    {isAr ? "الفرق:" : "Variance:"} {reconDetail.session.variance_minor} |{" "}
+                    {isAr ? "غير مطابق بالكشف:" : "Unmatched Stmt:"}{" "}
+                    {reconDetail.session.unmatched_statement_minor} |{" "}
+                    {isAr ? "غير مطابق بالدفتر:" : "Unmatched GL:"}{" "}
+                    {reconDetail.session.unmatched_ledger_minor}
                   </p>
                 </div>
 
@@ -957,75 +1385,106 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 text-xs"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    <span>{locale === "ar" ? "تحديث" : "Reload"}</span>
+                    <span>{dict.actionRefresh}</span>
                   </button>
                   {hasPerm(tenantContext, "bank_reconciliation.finalize") && (
                     <>
-                      <button
+                      <ActionHintButton
                         type="button"
-                        data-testid="recon-review-btn"
+                        testId="recon-review-btn"
                         disabled={!isOnline || busy}
+                        disabledReason={disabledReasonCommon}
+                        wrapperClassName="inline-flex flex-col items-end gap-0.5"
                         onClick={async () => {
                           await runAction(
-                            () => apiClient.transitionBankReconciliation(aeId, reconDetail.session.id, { action: "review" }),
-                            "Session reviewed"
+                            () =>
+                              apiClient.transitionBankReconciliation(
+                                aeId,
+                                reconDetail.session.id,
+                                { action: "review" }
+                              ),
+                            isAr ? "تمت مراجعة الجلسة" : "Session reviewed"
                           );
                           await loadReconDetail(reconDetail.session.id);
                         }}
-                        className="px-3 py-1.5 rounded bg-slate-700 text-white text-xs font-medium"
+                        className="px-3 py-1.5 rounded bg-slate-700 text-white disabled:opacity-40 text-xs font-medium"
                       >
-                        {locale === "ar" ? "مراجعة" : "Review"}
-                      </button>
-                      <button
+                        {dict.actionReview}
+                      </ActionHintButton>
+                      <ActionHintButton
                         type="button"
-                        data-testid="recon-close-btn"
+                        testId="recon-close-btn"
                         disabled={!isOnline || busy}
+                        disabledReason={disabledReasonCommon}
+                        wrapperClassName="inline-flex flex-col items-end gap-0.5"
                         onClick={async () => {
                           await runAction(
-                            () => apiClient.transitionBankReconciliation(aeId, reconDetail.session.id, { action: "close" }),
-                            "Session closed"
+                            () =>
+                              apiClient.transitionBankReconciliation(
+                                aeId,
+                                reconDetail.session.id,
+                                { action: "close" }
+                              ),
+                            isAr ? "تم إغلاق جلسة التسوية" : "Session closed"
                           );
                           await loadReconDetail(reconDetail.session.id);
                         }}
-                        className="px-3 py-1.5 rounded bg-[#155E59] text-white text-xs font-medium"
+                        className="px-3 py-1.5 rounded bg-[#155E59] text-white disabled:opacity-40 text-xs font-medium"
                       >
-                        {locale === "ar" ? "إغلاق الجلسة" : "Close Session"}
-                      </button>
+                        {isAr ? "إغلاق الجلسة" : "Close Session"}
+                      </ActionHintButton>
                       <input
                         data-testid="recon-reopen-reason-input"
                         value={reopenReason}
                         onChange={(e) => setReopenReason(e.target.value)}
-                        placeholder={locale === "ar" ? "سبب إعادة الفتح..." : "Reopen reason..."}
+                        placeholder={isAr ? "سبب إعادة الفتح..." : "Reopen reason..."}
                         className="px-2.5 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                       />
-                      <button
+                      <ActionHintButton
                         type="button"
-                        data-testid="recon-reopen-btn"
+                        testId="recon-reopen-btn"
                         disabled={!isOnline || busy}
+                        disabledReason={disabledReasonCommon}
+                        wrapperClassName="inline-flex flex-col items-end gap-0.5"
                         onClick={async () => {
                           await runAction(
                             () =>
-                              apiClient.transitionBankReconciliation(aeId, reconDetail.session.id, {
-                                action: "reopen",
-                                reason: reopenReason.trim() || "Audit adjustment required",
-                              }),
-                            "Session reopened"
+                              apiClient.transitionBankReconciliation(
+                                aeId,
+                                reconDetail.session.id,
+                                {
+                                  action: "reopen",
+                                  reason: reopenReason.trim() || "Audit adjustment required",
+                                }
+                              ),
+                            isAr ? "تمت إعادة فتح الجلسة" : "Session reopened"
                           );
                           await loadReconDetail(reconDetail.session.id);
                         }}
-                        className="px-3 py-1.5 rounded border border-amber-400 text-amber-800 dark:text-amber-300 text-xs font-medium"
+                        className="px-3 py-1.5 rounded border border-amber-400 text-amber-800 dark:text-amber-300 disabled:opacity-40 text-xs font-medium"
                       >
-                        {locale === "ar" ? "إعادة فتح" : "Reopen"}
-                      </button>
+                        {dict.actionReopen}
+                      </ActionHintButton>
                     </>
                   )}
                 </div>
               </div>
 
+              <InlineImpactNote
+                tone="info"
+                text={
+                  isAr
+                    ? "إغلاق جلسة التسوية يثبّت مطابقة الكشف مع دفتر الأستاذ. لإعادة المطابقة يلزم سبب تدقيق موثّق."
+                    : "Closing a session locks statement-to-GL matches; reopening requires a documented audit reason."
+                }
+              />
+
               {/* Match Workbench */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <div>
-                  <h4 className="text-xs font-semibold mb-2">{locale === "ar" ? "بنود الكشف البنكي" : "Statement Lines"}</h4>
+                  <h4 className="text-xs font-semibold mb-2">
+                    {isAr ? "بنود الكشف البنكي" : "Statement Lines"}
+                  </h4>
                   <div className="max-h-56 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded">
                     <table className="w-full text-xs">
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -1034,13 +1493,22 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                             key={l.id}
                             onClick={() => setSelectedStmtLineId(l.id)}
                             className={`cursor-pointer ${
-                              selectedStmtLineId === l.id ? "bg-teal-50 dark:bg-teal-950/50" : ""
+                              selectedStmtLineId === l.id
+                                ? "bg-teal-50 dark:bg-teal-950/50"
+                                : ""
                             }`}
                           >
-                            <td className="p-2 font-mono-tabular">{l.txn_date}</td>
+                            <td dir="ltr" className="p-2 font-mono-tabular text-start">
+                              {l.txn_date}
+                            </td>
                             <td className="p-2">{l.description}</td>
-                            <td className="p-2 text-end font-mono-tabular">{l.amount_minor}</td>
-                            <td className="p-2 text-end font-mono-tabular text-slate-500">M:{l.matched_minor}</td>
+                            <td dir="ltr" className="p-2 text-end font-mono-tabular">
+                              {l.amount_minor}
+                            </td>
+                            <td dir="ltr" className="p-2 text-end font-mono-tabular text-slate-500">
+                              {isAr ? "مطابق:" : "M:"}
+                              {l.matched_minor}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -1049,7 +1517,9 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                 </div>
 
                 <div>
-                  <h4 className="text-xs font-semibold mb-2">{locale === "ar" ? "قيود الأستاذ العام للبنك" : "Ledger Bank Postings"}</h4>
+                  <h4 className="text-xs font-semibold mb-2">
+                    {isAr ? "قيود الأستاذ العام للبنك" : "Ledger Bank Postings"}
+                  </h4>
                   <div className="max-h-56 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded">
                     <table className="w-full text-xs">
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -1058,13 +1528,27 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                             key={p.posting_id}
                             onClick={() => setSelectedPostingId(p.posting_id)}
                             className={`cursor-pointer ${
-                              selectedPostingId === p.posting_id ? "bg-teal-50 dark:bg-teal-950/50" : ""
+                              selectedPostingId === p.posting_id
+                                ? "bg-teal-50 dark:bg-teal-950/50"
+                                : ""
                             }`}
                           >
-                            <td className="p-2 font-mono-tabular">{p.entry_date}</td>
-                            <td className="p-2">{p.je_document_number} · {p.memo}</td>
-                            <td className="p-2 text-end font-mono-tabular">{p.amount_minor}</td>
-                            <td className="p-2 text-end font-mono-tabular text-slate-500">M:{p.matched_minor}</td>
+                            <td dir="ltr" className="p-2 font-mono-tabular text-start">
+                              {p.entry_date}
+                            </td>
+                            <td className="p-2">
+                              <span dir="ltr" className="font-mono-tabular">
+                                {p.je_document_number}
+                              </span>{" "}
+                              · {p.memo}
+                            </td>
+                            <td dir="ltr" className="p-2 text-end font-mono-tabular">
+                              {p.amount_minor}
+                            </td>
+                            <td dir="ltr" className="p-2 text-end font-mono-tabular text-slate-500">
+                              {isAr ? "مطابق:" : "M:"}
+                              {p.matched_minor}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -1074,21 +1558,25 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
               </div>
 
               {hasPerm(tenantContext, "bank_reconciliation.match") && (
-                <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <div className="flex flex-wrap items-start gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
                   <input
                     data-testid="recon-match-amount-input"
                     dir="ltr"
+                    inputMode="numeric"
                     value={matchAmtMinor}
                     onChange={(e) => setMatchAmtMinor(e.target.value)}
-                    placeholder="Matched Amount Minor"
+                    placeholder={isAr ? "مبلغ المطابقة (وحدة صغرى)" : "Matched Amount Minor"}
                     className="px-3 py-1.5 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 w-48"
                   />
-                  <button
+                  <ActionHintButton
                     type="button"
-                    data-testid="recon-match-btn"
+                    testId="recon-match-btn"
                     disabled={!isOnline || busy || !selectedStmtLineId || !selectedPostingId}
+                    disabledReason={matchDisabledReason}
                     onClick={async () => {
-                      const post = reconDetail.ledger_postings.find((p) => p.posting_id === selectedPostingId);
+                      const post = reconDetail.ledger_postings.find(
+                        (p) => p.posting_id === selectedPostingId
+                      );
                       if (!post) return;
                       await runAction(
                         () =>
@@ -1102,23 +1590,24 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                               },
                             ],
                           }),
-                        "Statement line matched"
+                        isAr ? "تمت مطابقة البند بنجاح" : "Statement line matched"
                       );
                       await loadReconDetail(reconDetail.session.id);
                     }}
                     className="px-3 py-1.5 rounded bg-[#155E59] text-white text-xs font-medium disabled:opacity-40"
                   >
-                    {locale === "ar" ? "مطابقة السطر المحدد" : "Match Selected"}
-                  </button>
+                    {isAr ? "مطابقة السطر المحدد" : "Match Selected"}
+                  </ActionHintButton>
 
                   {reconDetail.matches
                     .filter((m) => m.is_active)
                     .map((m) => (
-                      <button
+                      <ActionHintButton
                         key={m.id}
                         type="button"
-                        data-testid={`recon-unmatch-${m.id}`}
+                        testId={`recon-unmatch-${m.id}`}
                         disabled={!isOnline || busy}
+                        disabledReason={disabledReasonCommon}
                         onClick={async () => {
                           await runAction(
                             () =>
@@ -1126,14 +1615,17 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                                 match_id: m.id,
                                 reason: "Manual unmatch in workbench",
                               }),
-                            "Match removed"
+                            isAr ? "تم إلغاء المطابقة" : "Match removed"
                           );
                           await loadReconDetail(reconDetail.session.id);
                         }}
-                        className="px-2.5 py-1 rounded border border-rose-300 text-rose-700 text-[11px]"
+                        className="px-2.5 py-1 rounded border border-rose-300 text-rose-700 dark:text-rose-300 disabled:opacity-40 text-[11px]"
                       >
-                        Unmatch {m.matched_amount_minor}
-                      </button>
+                        {isAr ? "إلغاء مطابقة" : "Unmatch"}{" "}
+                        <span dir="ltr" className="font-mono-tabular">
+                          {m.matched_amount_minor}
+                        </span>
+                      </ActionHintButton>
                     ))}
                 </div>
               )}
@@ -1141,24 +1633,33 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
               {/* Bank Fee / Interest Adjustment */}
               {hasPerm(tenantContext, "bank_reconciliation.match") && (
                 <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                  <h4 className="text-xs font-semibold">{locale === "ar" ? "تسجيل رسوم بنكية أو فوائد دائنة" : "Bank Fee / Interest Adjustment"}</h4>
-                  <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
+                  <h4 className="text-xs font-semibold">
+                    {isAr
+                      ? "تسجيل رسوم بنكية أو فوائد دائنة"
+                      : "Bank Fee / Interest Adjustment"}
+                  </h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 items-start">
                     <select
                       data-testid="recon-adj-type-select"
                       value={adjType}
                       onChange={(e) => setAdjType(e.target.value as typeof adjType)}
                       className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                     >
-                      <option value="bank_fee">bank_fee</option>
-                      <option value="interest_income">interest_income</option>
-                      <option value="other_bank_charge">other_bank_charge</option>
+                      <option value="bank_fee">{formatDomainCodeLabel("bank_fee", locale)}</option>
+                      <option value="interest_income">
+                        {formatDomainCodeLabel("interest_income", locale)}
+                      </option>
+                      <option value="other_bank_charge">
+                        {formatDomainCodeLabel("other_bank_charge", locale)}
+                      </option>
                     </select>
                     <input
                       data-testid="recon-adj-amount-input"
                       dir="ltr"
+                      inputMode="numeric"
                       value={adjAmtMinor}
                       onChange={(e) => setAdjAmtMinor(e.target.value)}
-                      placeholder="Amount Minor"
+                      placeholder={isAr ? "المبلغ (وحدة صغرى)" : "Amount Minor"}
                       className="px-3 py-1.5 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                     />
                     <select
@@ -1167,7 +1668,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                       onChange={(e) => setAdjOffsetAcctId(e.target.value)}
                       className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                     >
-                      <option value="">{locale === "ar" ? "الحساب المقابل..." : "Offset Account..."}</option>
+                      <option value="">{isAr ? "الحساب المقابل..." : "Offset Account..."}</option>
                       {offsetAccounts.map((a) => (
                         <option key={a.id} value={a.id}>
                           {a.code} - {a.name}
@@ -1178,13 +1679,15 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                       data-testid="recon-adj-desc-input"
                       value={adjDesc}
                       onChange={(e) => setAdjDesc(e.target.value)}
-                      placeholder="Description"
+                      placeholder={isAr ? "وصف التسوية" : "Description"}
                       className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                     />
-                    <button
+                    <ActionHintButton
                       type="button"
-                      data-testid="recon-adj-submit-btn"
+                      testId="recon-adj-submit-btn"
                       disabled={!isOnline || busy || !adjOffsetAcctId || !adjAmtMinor.trim()}
+                      disabledReason={adjDisabledReason}
+                      wrapperClassName="flex flex-col gap-0.5"
                       onClick={async () => {
                         await runAction(
                           () =>
@@ -1196,7 +1699,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                               offset_account_id: adjOffsetAcctId,
                               description: adjDesc.trim() || adjType,
                             }),
-                          "Bank adjustment posted"
+                          isAr ? "تم ترحيل التسوية البنكية" : "Bank adjustment posted"
                         );
                         setAdjAmtMinor("");
                         setAdjDesc("");
@@ -1204,8 +1707,8 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                       }}
                       className="px-3 py-1.5 rounded bg-slate-800 text-white text-xs font-medium disabled:opacity-40"
                     >
-                      {locale === "ar" ? "ترحيل التسوية" : "Post Adjustment"}
-                    </button>
+                      {isAr ? "ترحيل التسوية" : "Post Adjustment"}
+                    </ActionHintButton>
                   </div>
                 </div>
               )}

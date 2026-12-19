@@ -1,6 +1,10 @@
 import React, { useMemo, useState } from "react";
 import { AlertTriangle, Plus, Receipt, RotateCcw, Trash2 } from "lucide-react";
-import type { LocaleCode } from "../../domain/i18n";
+import {
+  formatDomainCodeLabel,
+  getDictionary,
+  type LocaleCode,
+} from "../../domain/i18n";
 import type { ActiveTenantContext } from "../../domain/onlineOnlyGuard";
 import type {
   Batch3BankAccount,
@@ -9,6 +13,11 @@ import type {
   EntityContextData,
   MizanWebApiClient,
 } from "../../api/mizanApiClient";
+import { DocumentStatusBadge } from "../ui/DocumentStatusBadge";
+import { EmptyOrErrorState } from "../ui/EmptyOrErrorState";
+import { TableSummaryBar } from "../ui/TableSummaryBar";
+import { DataTableToolbar, LocalPaginationBar } from "../ui/DataTableToolbar";
+import { ActionHintButton, InlineImpactNote } from "../ui/ActionHintButton";
 import {
   Batch3FeedbackBanner,
   formatMoneySafe,
@@ -28,6 +37,8 @@ interface ExpenseClaimsViewProps {
   readonly expenses: readonly Batch3ExpenseClaim[];
   readonly cashAccounts: readonly Batch3CashAccount[];
   readonly bankAccounts: readonly Batch3BankAccount[];
+  readonly isLoading?: boolean;
+  readonly loadError?: string | null;
   readonly onRefreshAll: () => Promise<void>;
 }
 
@@ -40,6 +51,8 @@ interface DraftExpenseLine {
   tax_minor: string;
 }
 
+const PAGE_SIZE = 20;
+
 export const ExpenseClaimsView: React.FC<ExpenseClaimsViewProps> = ({
   locale,
   isOnline,
@@ -49,12 +62,17 @@ export const ExpenseClaimsView: React.FC<ExpenseClaimsViewProps> = ({
   expenses,
   cashAccounts,
   bankAccounts,
+  isLoading = false,
+  loadError = null,
   onRefreshAll,
 }) => {
+  const dict = getDictionary(locale);
+  const isAr = locale === "ar";
   const [feedback, setFeedback] = useState<Batch3Feedback | null>(null);
   const { busy, runAction } = useBusyAction(setFeedback, onRefreshAll, locale);
 
   const aeId = tenantContext.accountingEntityId.trim();
+  const hasContext = Boolean(aeId);
   const baseCurrency = entityContext?.base_currency?.code ?? tenantContext.currencyCode ?? "";
   const openPeriods = useMemo(
     () => (entityContext?.fiscal_periods ?? []).filter((p) => p.status === "open"),
@@ -94,17 +112,63 @@ export const ExpenseClaimsView: React.FC<ExpenseClaimsViewProps> = ({
   const [reimburseBankId, setReimburseBankId] = useState("");
   const [actionReason, setActionReason] = useState("");
 
+  // Filters & pagination
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [sortOrder, setSortOrder] = useState("date_desc");
+  const [page, setPage] = useState(1);
+
+  const statusOptions = useMemo(
+    () => Array.from(new Set(expenses.map((ex) => ex.status).filter(Boolean))).sort(),
+    [expenses]
+  );
+
+  const filteredExpenses = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = expenses.filter((ex) => {
+      if (statusFilter && ex.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        ex.document_number.toLowerCase().includes(q) ||
+        ex.payee_name.toLowerCase().includes(q) ||
+        ex.expense_date.toLowerCase().includes(q)
+      );
+    });
+    return [...list].sort((a, b) =>
+      sortOrder === "date_asc"
+        ? a.expense_date.localeCompare(b.expense_date)
+        : b.expense_date.localeCompare(a.expense_date)
+    );
+  }, [expenses, search, statusFilter, sortOrder]);
+
+  const pagedExpenses = useMemo(
+    () => filteredExpenses.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [filteredExpenses, page]
+  );
+
+  const disabledReasonCommon = !isOnline
+    ? dict.reasonOffline
+    : !hasContext
+      ? dict.reasonNoEntity
+      : busy
+        ? dict.reasonBusy
+        : null;
+
   return (
     <div className="space-y-6">
       <div className="pb-4 border-b border-slate-200 dark:border-slate-800">
         <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
           <Receipt className="w-5 h-5 text-[#155E59]" />
-          <span>{locale === "ar" ? "المصروفات التشغيلية والمطالبات (M34)" : "Operating Expenses & Reimbursements (M34)"}</span>
+          <span>
+            {isAr
+              ? "المصروفات التشغيلية والمطالبات"
+              : "Operating Expenses & Reimbursements"}
+          </span>
         </h1>
         <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-          {locale === "ar"
+          {isAr
             ? "دورة الاعتماد الثنائية، الضريبة المستردة وغير المستردة، كشف التكرار، السداد والاسترداد أو العكس المستقل."
-            : "Multi-line claims, Maker-Checker approval, recoverable vs non-recoverable tax, duplicate warnings, reimbursement & reversal."}
+            : "Multi-line claims, dual approval, recoverable vs non-recoverable tax, duplicate warnings, reimbursement & reversal."}
         </p>
       </div>
 
@@ -137,7 +201,7 @@ export const ExpenseClaimsView: React.FC<ExpenseClaimsViewProps> = ({
 
             const ok = await runAction(
               () => apiClient.createExpense(aeId, payload),
-              locale === "ar" ? "تم حفظ مطالبة المصروف بنجاح" : "Expense claim created"
+              isAr ? "تم حفظ مطالبة المصروف بنجاح" : "Expense claim created"
             );
             if (ok) {
               setPayeeName("");
@@ -156,7 +220,9 @@ export const ExpenseClaimsView: React.FC<ExpenseClaimsViewProps> = ({
           }}
           className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4"
         >
-          <h2 className="text-sm font-semibold">{locale === "ar" ? "إنشاء مطالبة مصروف جديدة" : "New Expense Claim"}</h2>
+          <h2 className="text-sm font-semibold">
+            {isAr ? "إنشاء مطالبة مصروف جديدة" : "New Expense Claim"}
+          </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <select
               data-testid="expense-period-select"
@@ -172,17 +238,18 @@ export const ExpenseClaimsView: React.FC<ExpenseClaimsViewProps> = ({
             </select>
             <input
               type="date"
+              dir="ltr"
               data-testid="expense-date-input"
               value={expenseDate || defaultDate}
               onChange={(e) => setExpenseDate(e.target.value)}
-              className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+              className="px-3 py-2 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
             />
             <input
               data-testid="expense-payee-input"
               required
               value={payeeName}
               onChange={(e) => setPayeeName(e.target.value)}
-              placeholder={locale === "ar" ? "اسم المستفيد" : "Payee Name"}
+              placeholder={isAr ? "اسم المستفيد" : "Payee Name"}
               className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
             />
             <select
@@ -191,9 +258,9 @@ export const ExpenseClaimsView: React.FC<ExpenseClaimsViewProps> = ({
               onChange={(e) => setPaySource(e.target.value as typeof paySource)}
               className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
             >
-              <option value="payable">payable (Reimburse later)</option>
-              <option value="cash">cash</option>
-              <option value="bank">bank</option>
+              <option value="payable">{formatDomainCodeLabel("payable", locale)}</option>
+              <option value="cash">{formatDomainCodeLabel("cash", locale)}</option>
+              <option value="bank">{formatDomainCodeLabel("bank", locale)}</option>
             </select>
 
             {paySource === "cash" && (
@@ -247,7 +314,7 @@ export const ExpenseClaimsView: React.FC<ExpenseClaimsViewProps> = ({
               required
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder={locale === "ar" ? "البيان العام للمصروف" : "Claim Description"}
+              placeholder={isAr ? "البيان العام للمصروف" : "Claim Description"}
               className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 sm:col-span-2"
             />
           </div>
@@ -255,7 +322,9 @@ export const ExpenseClaimsView: React.FC<ExpenseClaimsViewProps> = ({
           {/* Lines */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold">{locale === "ar" ? "بنود المصروف" : "Expense Lines"}</span>
+              <span className="text-xs font-semibold">
+                {isAr ? "بنود المصروف" : "Expense Lines"}
+              </span>
               <button
                 type="button"
                 data-testid="expense-add-line-btn"
@@ -275,7 +344,7 @@ export const ExpenseClaimsView: React.FC<ExpenseClaimsViewProps> = ({
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 text-xs"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>{locale === "ar" ? "إضافة بند" : "Add Line"}</span>
+                <span>{isAr ? "إضافة بند" : "Add Line"}</span>
               </button>
             </div>
 
@@ -287,12 +356,14 @@ export const ExpenseClaimsView: React.FC<ExpenseClaimsViewProps> = ({
                   value={line.expense_account_id}
                   onChange={(e) =>
                     setLines((prev) =>
-                      prev.map((item, i) => (i === idx ? { ...item, expense_account_id: e.target.value } : item))
+                      prev.map((item, i) =>
+                        i === idx ? { ...item, expense_account_id: e.target.value } : item
+                      )
                     )
                   }
                   className="px-2.5 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 >
-                  <option value="">{locale === "ar" ? "حساب المصروف..." : "Expense Account..."}</option>
+                  <option value="">{isAr ? "حساب المصروف..." : "Expense Account..."}</option>
                   {expenseAccounts.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.code} - {a.name}
@@ -305,34 +376,42 @@ export const ExpenseClaimsView: React.FC<ExpenseClaimsViewProps> = ({
                   value={line.description}
                   onChange={(e) =>
                     setLines((prev) =>
-                      prev.map((item, i) => (i === idx ? { ...item, description: e.target.value } : item))
+                      prev.map((item, i) =>
+                        i === idx ? { ...item, description: e.target.value } : item
+                      )
                     )
                   }
-                  placeholder={locale === "ar" ? "وصف البند" : "Line description"}
+                  placeholder={isAr ? "وصف البند" : "Line description"}
                   className="px-2.5 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
                 <input
                   data-testid={`expense-line-ref-${idx}`}
+                  dir="ltr"
                   value={line.receipt_reference}
                   onChange={(e) =>
                     setLines((prev) =>
-                      prev.map((item, i) => (i === idx ? { ...item, receipt_reference: e.target.value } : item))
+                      prev.map((item, i) =>
+                        i === idx ? { ...item, receipt_reference: e.target.value } : item
+                      )
                     )
                   }
-                  placeholder="Receipt Ref"
+                  placeholder={isAr ? "مرجع الإيصال" : "Receipt Ref"}
                   className="px-2.5 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
                 <input
                   required
                   dir="ltr"
+                  inputMode="numeric"
                   data-testid={`expense-line-amount-${idx}`}
                   value={line.amount_minor}
                   onChange={(e) =>
                     setLines((prev) =>
-                      prev.map((item, i) => (i === idx ? { ...item, amount_minor: e.target.value } : item))
+                      prev.map((item, i) =>
+                        i === idx ? { ...item, amount_minor: e.target.value } : item
+                      )
                     )
                   }
-                  placeholder="Amount minor"
+                  placeholder={isAr ? "المبلغ (وحدة صغرى)" : "Amount minor"}
                   className="px-2.5 py-1.5 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
                 <select
@@ -340,35 +419,49 @@ export const ExpenseClaimsView: React.FC<ExpenseClaimsViewProps> = ({
                   value={line.tax_rate_id}
                   onChange={(e) =>
                     setLines((prev) =>
-                      prev.map((item, i) => (i === idx ? { ...item, tax_rate_id: e.target.value } : item))
+                      prev.map((item, i) =>
+                        i === idx ? { ...item, tax_rate_id: e.target.value } : item
+                      )
                     )
                   }
                   className="px-2.5 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 >
-                  <option value="">{locale === "ar" ? "بدون ضريبة" : "No Tax Rate"}</option>
+                  <option value="">{isAr ? "بدون ضريبة" : "No Tax Rate"}</option>
                   {taxRates.map((tr) => (
                     <option key={tr.id} value={tr.id}>
-                      {tr.code} ({tr.is_input_recoverable ? "REC" : "NON-REC"})
+                      {tr.code} (
+                      {tr.is_input_recoverable
+                        ? isAr
+                          ? "مستردة"
+                          : "Recoverable"
+                        : isAr
+                          ? "غير مستردة"
+                          : "Non-Recoverable"}
+                      )
                     </option>
                   ))}
                 </select>
                 <div className="flex gap-1.5">
                   <input
                     dir="ltr"
+                    inputMode="numeric"
                     data-testid={`expense-line-tax-${idx}`}
                     value={line.tax_minor}
                     onChange={(e) =>
                       setLines((prev) =>
-                        prev.map((item, i) => (i === idx ? { ...item, tax_minor: e.target.value } : item))
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, tax_minor: e.target.value } : item
+                        )
                       )
                     }
-                    placeholder="Tax minor"
+                    placeholder={isAr ? "الضريبة (وحدة صغرى)" : "Tax minor"}
                     className="flex-1 px-2.5 py-1.5 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   />
                   {lines.length > 1 && (
                     <button
                       type="button"
                       onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
+                      aria-label={isAr ? "حذف البند" : "Remove line"}
                       className="p-1.5 rounded text-rose-600 hover:bg-rose-50"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -387,16 +480,18 @@ export const ExpenseClaimsView: React.FC<ExpenseClaimsViewProps> = ({
                 checked={submitNow}
                 onChange={(e) => setSubmitNow(e.target.checked)}
               />
-              <span>{locale === "ar" ? "إرسال للاعتماد مباشرة" : "Submit Immediately"}</span>
+              <span>{isAr ? "إرسال للاعتماد مباشرة" : "Submit Immediately"}</span>
             </label>
-            <button
+            <ActionHintButton
               type="submit"
-              data-testid="create-expense-btn"
-              disabled={!isOnline || busy}
+              testId="create-expense-btn"
+              disabled={!isOnline || busy || !hasContext}
+              disabledReason={disabledReasonCommon}
+              wrapperClassName="inline-flex flex-col items-end gap-0.5"
               className="px-4 py-2 rounded bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-semibold"
             >
-              {locale === "ar" ? "حفظ المطالبة" : "Save Expense Claim"}
-            </button>
+              {isAr ? "حفظ المطالبة" : "Save Expense Claim"}
+            </ActionHintButton>
           </div>
         </form>
       )}
@@ -404,8 +499,10 @@ export const ExpenseClaimsView: React.FC<ExpenseClaimsViewProps> = ({
       {/* Claims Table */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold">{locale === "ar" ? "قائمة مطالبات المصروفات" : "Expense Claims Register"}</h3>
-          <div className="flex items-center gap-2">
+          <h3 className="text-sm font-semibold">
+            {isAr ? "قائمة مطالبات المصروفات" : "Expense Claims Register"}
+          </h3>
+          <div className="flex flex-wrap items-center gap-2">
             <select
               data-testid="reimburse-bank-select"
               value={reimburseBankId || bankAccounts[0]?.id || ""}
@@ -414,182 +511,312 @@ export const ExpenseClaimsView: React.FC<ExpenseClaimsViewProps> = ({
             >
               {bankAccounts.map((b) => (
                 <option key={b.id} value={b.id}>
-                  Reimburse Bank: {b.code}
+                  {isAr ? `بنك التعويض: ${b.code}` : `Reimburse Bank: ${b.code}`}
                 </option>
               ))}
             </select>
             <input
               value={actionReason}
               onChange={(e) => setActionReason(e.target.value)}
-              placeholder={locale === "ar" ? "سبب الرفض أو العكس..." : "Reject / Reversal reason..."}
+              placeholder={isAr ? "سبب الرفض أو العكس..." : "Reject / Reversal reason..."}
               className="px-2.5 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
             />
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs border-collapse">
-            <thead>
-              <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
-                <th className="py-2 px-3 text-start">{locale === "ar" ? "الرقم" : "Doc #"}</th>
-                <th className="py-2 px-3 text-start">{locale === "ar" ? "التاريخ" : "Date"}</th>
-                <th className="py-2 px-3 text-start">{locale === "ar" ? "المستفيد" : "Payee"}</th>
-                <th className="py-2 px-3 text-start">{locale === "ar" ? "الحالة" : "Status"}</th>
-                <th className="py-2 px-3 text-end">{locale === "ar" ? "الإجمالي" : "Total"}</th>
-                <th className="py-2 px-3 text-end">{locale === "ar" ? "ضريبة مستردة" : "Rec. Tax"}</th>
-                <th className="py-2 px-3 text-end">{locale === "ar" ? "إجراءات" : "Actions"}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {expenses.map((ex) => (
-                <tr key={ex.id}>
-                  <td className="py-2 px-3 font-mono-tabular font-semibold">
-                    {ex.document_number}
-                    {ex.duplicate_warning && (
-                      <span className="ms-1.5 inline-flex items-center gap-0.5 text-amber-600" title="Potential Duplicate">
-                        <AlertTriangle className="w-3.5 h-3.5" />
-                      </span>
-                    )}
-                  </td>
-                  <td className="py-2 px-3 font-mono-tabular">{ex.expense_date}</td>
-                  <td className="py-2 px-3">{ex.payee_name}</td>
-                  <td className="py-2 px-3 uppercase font-semibold">{ex.status}</td>
-                  <td className="py-2 px-3 text-end font-mono-tabular">
-                    {formatMoneySafe(
-                      ex.total_minor,
-                      resolveCurrencyScale(entityContext, tenantContext, ex.currency_code),
-                      ex.currency_code
-                    )}
-                  </td>
-                  <td className="py-2 px-3 text-end font-mono-tabular">
-                    {formatMoneySafe(
-                      ex.recoverable_tax_minor,
-                      resolveCurrencyScale(entityContext, tenantContext, ex.currency_code),
-                      ex.currency_code
-                    )}
-                  </td>
-                  <td className="py-2 px-3 text-end space-x-1.5">
-                    {ex.status === "draft" && hasPerm(tenantContext, "expense_claim.submit") && (
-                      <button
-                        type="button"
-                        disabled={!isOnline || busy}
-                        onClick={() =>
-                          void runAction(
-                            () => apiClient.transitionExpense(aeId, ex.id, { action: "submit" }),
-                            `${ex.document_number} submitted`
-                          )
-                        }
-                        className="px-2 py-1 rounded bg-slate-700 text-white text-[11px]"
-                      >
-                        Submit
-                      </button>
-                    )}
-                    {ex.status === "submitted" && hasPerm(tenantContext, "expense_claim.approve") && (
-                      <>
-                        <button
-                          type="button"
-                          data-testid={`approve-expense-${ex.document_number}`}
-                          disabled={!isOnline || busy}
-                          onClick={() =>
-                            void runAction(
-                              () => apiClient.transitionExpense(aeId, ex.id, { action: "approve" }),
-                              `${ex.document_number} approved`
-                            )
-                          }
-                          className="px-2 py-1 rounded bg-[#155E59] text-white text-[11px]"
-                        >
-                          Approve
-                        </button>
-                        <button
-                          type="button"
-                          data-testid={`reject-expense-${ex.document_number}`}
-                          disabled={!isOnline || busy}
-                          onClick={() =>
-                            void runAction(
-                              () =>
-                                apiClient.transitionExpense(aeId, ex.id, {
-                                  action: "reject",
-                                  reason: actionReason.trim() || "Rejected",
-                                }),
-                              `${ex.document_number} rejected`
-                            )
-                          }
-                          className="px-2 py-1 rounded border border-rose-300 text-rose-700 text-[11px]"
-                        >
-                          Reject
-                        </button>
-                      </>
-                    )}
-                    {ex.status === "approved" && hasPerm(tenantContext, "journal_entry.post") && (
-                      <button
-                        type="button"
-                        data-testid={`post-expense-${ex.document_number}`}
-                        disabled={!isOnline || busy}
-                        onClick={() =>
-                          void runAction(
-                            () => apiClient.transitionExpense(aeId, ex.id, { action: "post", confirm_post: true }),
-                            `${ex.document_number} posted`
-                          )
-                        }
-                        className="px-2 py-1 rounded bg-indigo-700 text-white text-[11px]"
-                      >
-                        Post
-                      </button>
-                    )}
-                    {ex.status === "posted" &&
-                      ex.payment_source_type === "payable" &&
-                      hasPerm(tenantContext, "expense_claim.reimburse") && (
-                        <button
-                          type="button"
-                          data-testid={`reimburse-expense-${ex.document_number}`}
-                          disabled={!isOnline || busy}
-                          onClick={() =>
-                            void runAction(
-                              () =>
-                                apiClient.reimburseExpense(aeId, ex.id, {
-                                  fiscal_period_id: ex.fiscal_period_id,
-                                  reimbursement_date: defaultDate,
-                                  payment_source_type: "bank",
-                                  bank_account_id: reimburseBankId || bankAccounts[0]?.id,
-                                  exchange_rate: ex.exchange_rate,
-                                }),
-                              `${ex.document_number} reimbursed`
-                            )
-                          }
-                          className="px-2 py-1 rounded bg-emerald-700 text-white text-[11px]"
-                        >
-                          Reimburse
-                        </button>
-                      )}
-                    {(ex.status === "posted" || ex.status === "reimbursed") &&
-                      !ex.reversal_of_id &&
-                      hasPerm(tenantContext, "journal_entry.reverse") && (
-                        <button
-                          type="button"
-                          data-testid={`reverse-expense-${ex.document_number}`}
-                          disabled={!isOnline || busy}
-                          onClick={() =>
-                            void runAction(
-                              () =>
-                                apiClient.reverseExpense(aeId, ex.id, {
-                                  reversal_date: defaultDate,
-                                  reason: actionReason.trim() || "Expense reversal",
-                                }),
-                              `${ex.document_number} reversed`
-                            )
-                          }
-                          className="inline-flex items-center gap-0.5 px-2 py-1 rounded border border-rose-300 text-rose-700 text-[11px]"
-                        >
-                          <RotateCcw className="w-3 h-3" />
-                          <span>Reverse</span>
-                        </button>
-                      )}
-                  </td>
+        <InlineImpactNote
+          tone="info"
+          text={
+            isAr
+              ? "الترحيل والتعويض يثبّتان المصروف في الأستاذ العام؛ يُرجى مراجعة حساب البنك والضريبة المستردة قبل التنفيذ."
+              : "Posting and reimbursement record permanent ledger entries; verify bank account and recoverable tax first."
+          }
+        />
+
+        <DataTableToolbar
+          locale={locale}
+          searchValue={search}
+          onSearchChange={(val) => {
+            setSearch(val);
+            setPage(1);
+          }}
+          statusOptions={statusOptions}
+          statusValue={statusFilter}
+          onStatusChange={(val) => {
+            setStatusFilter(val);
+            setPage(1);
+          }}
+          sortOptions={[
+            { value: "date_desc", label: isAr ? "الأحدث أولاً" : "Newest first" },
+            { value: "date_asc", label: isAr ? "الأقدم أولاً" : "Oldest first" },
+          ]}
+          sortValue={sortOrder}
+          onSortChange={setSortOrder}
+          hasActiveFilters={Boolean(search.trim() || statusFilter)}
+          onClearFilters={() => {
+            setSearch("");
+            setStatusFilter("");
+            setPage(1);
+          }}
+        />
+
+        {expenses.length > 0 && (
+          <TableSummaryBar
+            locale={locale}
+            loadedCount={expenses.length}
+            filteredCount={filteredExpenses.length}
+            pageStart={(page - 1) * PAGE_SIZE + 1}
+            pageEnd={Math.min(page * PAGE_SIZE, filteredExpenses.length)}
+            amountLabel={isAr ? "إجمالي المطالبات" : "Claims Total"}
+            currencyAmounts={filteredExpenses.map((ex) => ({
+              currencyCode: ex.currency_code,
+              minor: ex.total_minor,
+              scale: resolveCurrencyScale(entityContext, tenantContext, ex.currency_code),
+            }))}
+          />
+        )}
+
+        {isLoading ? (
+          <EmptyOrErrorState state="loading" locale={locale} testId="expenses-loading" />
+        ) : loadError ? (
+          <EmptyOrErrorState
+            state="error"
+            locale={locale}
+            errorMessage={loadError}
+            onRetry={() => void onRefreshAll()}
+            testId="expenses-error"
+          />
+        ) : !hasContext ? (
+          <EmptyOrErrorState state="no_context" locale={locale} testId="expenses-no-context" />
+        ) : filteredExpenses.length === 0 ? (
+          <EmptyOrErrorState
+            state="empty"
+            locale={locale}
+            isFiltered={Boolean(search.trim() || statusFilter)}
+            onClearFilters={() => {
+              setSearch("");
+              setStatusFilter("");
+              setPage(1);
+            }}
+            title={
+              search.trim() || statusFilter
+                ? dict.stateFilteredEmptyTitle
+                : isAr
+                  ? "لا توجد مطالبات مصروفات بعد"
+                  : "No expense claims yet"
+            }
+            description={
+              search.trim() || statusFilter
+                ? dict.stateFilteredEmptyBody
+                : isAr
+                  ? "أضف أول مطالبة مصروف أعلاه لتظهر في السجل ودورة الاعتماد."
+                  : "Submit your first expense claim above to start the approval workflow."
+            }
+            testId="expenses-empty"
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs border-collapse">
+              <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+                <tr>
+                  <th className="py-2 px-3 text-start">{dict.colDocNumber}</th>
+                  <th className="py-2 px-3 text-start">{dict.colDate}</th>
+                  <th className="py-2 px-3 text-start">{isAr ? "المستفيد" : "Payee"}</th>
+                  <th className="py-2 px-3 text-start">{dict.colStatus}</th>
+                  <th className="py-2 px-3 text-end">{dict.colTotal}</th>
+                  <th className="py-2 px-3 text-end">{isAr ? "ضريبة مستردة" : "Rec. Tax"}</th>
+                  <th className="py-2 px-3 text-end">{dict.colActions}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {pagedExpenses.map((ex) => (
+                  <tr key={ex.id}>
+                    <td className="py-2 px-3 font-mono-tabular font-semibold">
+                      <span dir="ltr">{ex.document_number}</span>
+                      {ex.duplicate_warning && (
+                        <span
+                          className="ms-1.5 inline-flex items-center gap-0.5 text-amber-600"
+                          title={isAr ? "تحذير: احتمال تكرار مطالبة" : "Potential Duplicate"}
+                        >
+                          <AlertTriangle className="w-3.5 h-3.5" />
+                        </span>
+                      )}
+                    </td>
+                    <td dir="ltr" className="py-2 px-3 font-mono-tabular text-start">
+                      {ex.expense_date}
+                    </td>
+                    <td className="py-2 px-3">{ex.payee_name}</td>
+                    <td className="py-2 px-3">
+                      <DocumentStatusBadge status={ex.status} locale={locale} />
+                    </td>
+                    <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                      {formatMoneySafe(
+                        ex.total_minor,
+                        resolveCurrencyScale(entityContext, tenantContext, ex.currency_code),
+                        ex.currency_code
+                      )}
+                    </td>
+                    <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                      {formatMoneySafe(
+                        ex.recoverable_tax_minor,
+                        resolveCurrencyScale(entityContext, tenantContext, ex.currency_code),
+                        ex.currency_code
+                      )}
+                    </td>
+                    <td className="py-2 px-3 text-end">
+                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                        {ex.status === "draft" && hasPerm(tenantContext, "expense_claim.submit") && (
+                          <ActionHintButton
+                            type="button"
+                            disabled={!isOnline || busy}
+                            disabledReason={disabledReasonCommon}
+                            wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                            onClick={() =>
+                              void runAction(
+                                () => apiClient.transitionExpense(aeId, ex.id, { action: "submit" }),
+                                isAr ? `تم إرسال ${ex.document_number}` : `${ex.document_number} submitted`
+                              )
+                            }
+                            className="px-2 py-1 rounded bg-slate-700 text-white disabled:opacity-40 text-[11px] font-semibold"
+                          >
+                            {dict.actionSubmit}
+                          </ActionHintButton>
+                        )}
+                        {ex.status === "submitted" &&
+                          hasPerm(tenantContext, "expense_claim.approve") && (
+                            <>
+                              <ActionHintButton
+                                type="button"
+                                testId={`approve-expense-${ex.document_number}`}
+                                disabled={!isOnline || busy}
+                                disabledReason={disabledReasonCommon}
+                                wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                onClick={() =>
+                                  void runAction(
+                                    () =>
+                                      apiClient.transitionExpense(aeId, ex.id, {
+                                        action: "approve",
+                                      }),
+                                    isAr ? `تم اعتماد ${ex.document_number}` : `${ex.document_number} approved`
+                                  )
+                                }
+                                className="px-2 py-1 rounded bg-[#155E59] text-white disabled:opacity-40 text-[11px] font-semibold"
+                              >
+                                {dict.actionApprove}
+                              </ActionHintButton>
+                              <ActionHintButton
+                                type="button"
+                                testId={`reject-expense-${ex.document_number}`}
+                                disabled={!isOnline || busy}
+                                disabledReason={disabledReasonCommon}
+                                wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                onClick={() =>
+                                  void runAction(
+                                    () =>
+                                      apiClient.transitionExpense(aeId, ex.id, {
+                                        action: "reject",
+                                        reason: actionReason.trim() || "Rejected",
+                                      }),
+                                    isAr ? `تم رفض ${ex.document_number}` : `${ex.document_number} rejected`
+                                  )
+                                }
+                                className="px-2 py-1 rounded border border-rose-300 text-rose-700 dark:text-rose-300 disabled:opacity-40 text-[11px] font-semibold"
+                              >
+                                {dict.actionReject}
+                              </ActionHintButton>
+                            </>
+                          )}
+                        {ex.status === "approved" && hasPerm(tenantContext, "journal_entry.post") && (
+                          <ActionHintButton
+                            type="button"
+                            testId={`post-expense-${ex.document_number}`}
+                            disabled={!isOnline || busy}
+                            disabledReason={disabledReasonCommon}
+                            wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                            onClick={() =>
+                              void runAction(
+                                () =>
+                                  apiClient.transitionExpense(aeId, ex.id, {
+                                    action: "post",
+                                    confirm_post: true,
+                                  }),
+                                isAr ? `تم ترحيل ${ex.document_number}` : `${ex.document_number} posted`
+                              )
+                            }
+                            className="px-2 py-1 rounded bg-indigo-700 text-white disabled:opacity-40 text-[11px] font-semibold"
+                          >
+                            {dict.actionPost}
+                          </ActionHintButton>
+                        )}
+                        {ex.status === "posted" &&
+                          ex.payment_source_type === "payable" &&
+                          hasPerm(tenantContext, "expense_claim.reimburse") && (
+                            <ActionHintButton
+                              type="button"
+                              testId={`reimburse-expense-${ex.document_number}`}
+                              disabled={!isOnline || busy}
+                              disabledReason={disabledReasonCommon}
+                              wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                              onClick={() =>
+                                void runAction(
+                                  () =>
+                                    apiClient.reimburseExpense(aeId, ex.id, {
+                                      fiscal_period_id: ex.fiscal_period_id,
+                                      reimbursement_date: defaultDate,
+                                      payment_source_type: "bank",
+                                      bank_account_id: reimburseBankId || bankAccounts[0]?.id,
+                                      exchange_rate: ex.exchange_rate,
+                                    }),
+                                  isAr
+                                    ? `تم تعويض وسداد ${ex.document_number}`
+                                    : `${ex.document_number} reimbursed`
+                                )
+                              }
+                              className="px-2 py-1 rounded bg-emerald-700 text-white disabled:opacity-40 text-[11px] font-semibold"
+                            >
+                              {dict.actionReimburse}
+                            </ActionHintButton>
+                          )}
+                        {(ex.status === "posted" || ex.status === "reimbursed") &&
+                          !ex.reversal_of_id &&
+                          hasPerm(tenantContext, "journal_entry.reverse") && (
+                            <ActionHintButton
+                              type="button"
+                              testId={`reverse-expense-${ex.document_number}`}
+                              disabled={!isOnline || busy}
+                              disabledReason={disabledReasonCommon}
+                              wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                              onClick={() =>
+                                void runAction(
+                                  () =>
+                                    apiClient.reverseExpense(aeId, ex.id, {
+                                      reversal_date: defaultDate,
+                                      reason: actionReason.trim() || "Expense reversal",
+                                    }),
+                                  isAr ? `تم عكس ${ex.document_number}` : `${ex.document_number} reversed`
+                                )
+                              }
+                              className="inline-flex items-center gap-0.5 px-2 py-1 rounded border border-rose-300 text-rose-700 dark:text-rose-300 disabled:opacity-40 text-[11px] font-semibold"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              <span>{dict.actionReverse}</span>
+                            </ActionHintButton>
+                          )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <LocalPaginationBar
+              locale={locale}
+              page={page}
+              pageSize={PAGE_SIZE}
+              totalItems={filteredExpenses.length}
+              onPageChange={setPage}
+            />
+          </div>
+        )}
       </section>
     </div>
   );

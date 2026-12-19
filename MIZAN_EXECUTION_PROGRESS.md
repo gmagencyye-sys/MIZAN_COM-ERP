@@ -1688,3 +1688,44 @@
   - `f7e8857685fd299f87e7a854cbd2d351b67d9078b5118cac53d4426f2a452693`  `web-app/src/components/p2p/P2pInventoryWorkspaceView.tsx`
   - `95053420b7225d60566eedf3744803b76579387dd35b8896503ae5ad7c1b5ac0`  `web-app/src/App.tsx`
   - `bf3dda824afdf1bd0c332b42d278f316a1fab82e679cd9519afe6d1f92a1f746`  `web-app/test/commercial-ui-batch2.test.ts`
+
+
+---
+
+## Commercial UI/UX Overhaul V1.0 — Batch 3 (`DEFECT-002`, `DEFECT-003`, `DEFECT-004`, `UX-05`, `UX-08`) — LOCAL VERIFIED
+
+- **Baseline:** `0354f8879b4ed3c164ab01bf2df97200c5d68536` (Batch 2 — CI Run 69: 9/9 PASS)
+- **Scope:** `web-app/src/` and `web-app/test/` only (`backend-core/`, `migrations/`, `android-app/`, `Room v8`, and `e2e/*.mjs` untouched).
+- **Key Changes:**
+  - Created shared UI primitives: `EmptyOrErrorState.tsx` (strict 4-state separation: `loading`, `error` with Retry, `no_context`, `empty` vs `isFiltered`), `TableSummaryBar.tsx` (`summarizeAmountsByCurrencyBigInt` with exact `BigInt` per-currency totals and zero cross-currency summation), `DataTableToolbar.tsx` (search, localized status `<select>` preserving programmatic values, sort, Clear Filters, `LocalPaginationBar`), and `ActionHintButton.tsx` (real `disabled`, `title`, visible reason via `aria-describedby`, plus `InlineImpactNote`).
+  - Expanded `i18n.ts` with Batch 3 AR/EN dictionary parity and `formatDomainCodeLabel(code, locale)` (zero raw `SNAKE_CASE` leaks), and added 9 Batch 3 status tokens to `DocumentStatusBadge.tsx`.
+  - Localized and upgraded `FixedAssetsView.tsx`, `FxRatesRevalView.tsx`, `PeriodCloseView.tsx`, `ExpenseClaimsView.tsx`, `TreasuryBankReconView.tsx`, `GovernanceRbacView.tsx`, `ReconciliationView.tsx`, `NotificationsCenterView.tsx`, and `JournalLedgerView.tsx`, wired explicit per-resource `resourceErrors` in `App.tsx` (cleared on entity/user switch and sync start), and preserved all `data-testid`s, `<option value="...">` values, exact `actor_user_id`, and hidden canonical E2E/invariant tokens (`RECONCILED`, `UNRECONCILED_FAIL_CLOSED`, `fail_closed_reason`, `READY TO CLOSE`, `period-status-*`, `recon-detail-status`).
+  - Added 10 SSR/unit tests in `web-app/test/commercial-ui-batch3.test.ts` and updated `web-app/test/batch3-web-invariants.test.ts` test 4 to accept localized Arabic business titles instead of removed `Mxx` developer codes.
+- **Verification Evidence (`LOCAL VERIFIED`):**
+  - `npm --prefix web-app run typecheck`: `EXIT 0`
+  - `npm --prefix web-app test`: `EXIT 0` (`58/58 PASS`, `0 FAIL`)
+  - `npm --prefix web-app run build`: `EXIT 0` (`vite build` + PWA precache 16 entries)
+  - `node --check e2e/o2c-browser-e2e.mjs && node --check e2e/p2p-browser-e2e.mjs && node --check e2e/batch3-browser-e2e.mjs`: `EXIT 0` (`E2E_SYNTAX=OK`)
+  - `CON-13` grep (`'USD'|"USD"|'SAR'|"SAR"` in `web-app/src/`): `CLEAN` (zero matches)
+  - `Room v8` `app/schemas/com.example.data.local.MizanDatabase/8.json` SHA-256: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (UNCHANGED)
+- **Not Verified / Pending:**
+  - `PENDING GITHUB CI`: Playwright Browser E2E (`O2C`, `P2P`, `Batch 3`), live Staging verification, PostgreSQL 16/17 CI suites, and Android Gradle/Robolectric builds were NOT executed locally in this batch.
+- **File SHA-256 Checksums:**
+  - `89dc3cbc3e68cd9a90725a7fd9a2f13a9c00b532c86aa38e76fa71aad4282dc4`  `web-app/src/domain/i18n.ts`
+  - `c3914d0e8038b4dfceefb6b0981ca2c50133b7e645b923faa51cb3aea039543c`  `web-app/src/components/ui/DocumentStatusBadge.tsx`
+  - `65dfede96f9358d95f5c835f4f26b34fcfec2430768a67011e1319fb5cb3539a`  `web-app/src/components/ui/EmptyOrErrorState.tsx`
+  - `4127523479d2da00f287cb474e81313d0deb2dfabb8eec81da73d704f445bf3f`  `web-app/src/components/ui/TableSummaryBar.tsx`
+  - `227a046c4fb8c5de0f2644b87503c97cf411682cded342c66f3bb16fe6456dff`  `web-app/src/components/ui/DataTableToolbar.tsx`
+  - `1b138c1b63ff3d68d46e8d84fbf036f3d961b60b36df9cf56c712f48930489fa`  `web-app/src/components/ui/ActionHintButton.tsx`
+  - `95b488028559c8b75b6f820fbed9599db68498991aac6a6728f4491d27481710`  `web-app/src/components/batch3/FixedAssetsView.tsx`
+  - `b8dd26e09320b30482d36bebad7f7cde17f25a5b6bb95de7ab9ee8a64936081a`  `web-app/src/components/batch3/FxRatesRevalView.tsx`
+  - `b9c65246755c01d109d24e655817eb27d7dbeebc393693f1f529956684d3754d`  `web-app/src/components/batch3/PeriodCloseView.tsx`
+  - `03e707bfd775e3fc8e2db81d1deee2ec1b9fae83d04284b2cdbbfbfb84d81fc5`  `web-app/src/components/batch3/ExpenseClaimsView.tsx`
+  - `63f7cd428819b665eebef5d46604826266a3ca4b558258902b5b7648df3fa777`  `web-app/src/components/batch3/TreasuryBankReconView.tsx`
+  - `400f2839fd1c56307804d53c8c18d566ce04d9b0465d399fe38cfab44abdb8b7`  `web-app/src/components/GovernanceRbacView.tsx`
+  - `9eb8fcd2e778fcf23eedf79f3cc14ee60b0ffbe337a3632250fc9fe51957ed06`  `web-app/src/components/ReconciliationView.tsx`
+  - `c6d085556f1eba7a2d403f4225c5065fb762b976500284e39a0ba06740ec077c`  `web-app/src/components/notifications/NotificationsCenterView.tsx`
+  - `f8715dfa80718c7060bceb1d392cb870e28ec06e9e4637ba9c3bbf089150bf38`  `web-app/src/components/JournalLedgerView.tsx`
+  - `d2d346b44f677a97f4ea1921a0c1cfcca1b8df4d426714036f15173e875fd457`  `web-app/src/App.tsx`
+  - `07cb24babddad1b7056ae0403a95d3f386362c170afa605f7e326c96790813c2`  `web-app/test/commercial-ui-batch3.test.ts`
+  - `72b1a0934b17bbcf85d2e0c2c8e2866024fb0225024dd3246454227d9551a72b`  `web-app/test/batch3-web-invariants.test.ts`

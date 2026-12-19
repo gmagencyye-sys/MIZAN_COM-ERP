@@ -22,6 +22,9 @@ import {
   PrePostingReviewCard,
   PrerequisiteGuidance,
 } from "./ui/FormSectionCard";
+import { EmptyOrErrorState } from "./ui/EmptyOrErrorState";
+import { TableSummaryBar } from "./ui/TableSummaryBar";
+import { ActionHintButton, InlineImpactNote } from "./ui/ActionHintButton";
 
 interface JournalLedgerViewProps {
   readonly locale: LocaleCode;
@@ -563,15 +566,28 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
             }
           />
 
-          <div className="flex flex-wrap items-center justify-end gap-3">
-            <button
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <InlineImpactNote
+              tone="warning"
+              text={
+                isAr
+                  ? "ترحيل القيد يثبّته نهائياً في الأستاذ العام؛ أي تصحيح لاحق يتم بقيد عكسي مرتبط فقط."
+                  : "Posting permanently commits this entry to the general ledger; later corrections require a linked reversal."
+              }
+            />
+            <ActionHintButton
               type="submit"
+              testId="journal-post-submit-btn"
               disabled={!isOnline || submitting}
+              disabledReason={
+                !isOnline ? dict.reasonOffline : submitting ? dict.reasonBusy : null
+              }
+              wrapperClassName="inline-flex flex-col items-end gap-0.5"
               className="inline-flex items-center gap-2 px-6 py-2.5 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-sm font-semibold whitespace-nowrap transition-colors"
             >
               <Send className="w-4 h-4" aria-hidden="true" />
               <span>{submitting ? (isAr ? "جارٍ الترحيل..." : "Posting...") : dict.postJournalBtn}</span>
-            </button>
+            </ActionHintButton>
           </div>
 
           {submitMessage && (
@@ -646,15 +662,67 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
           </div>
         </div>
 
-        {regError && (
-          <div className="m-4 p-3 rounded-md bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 font-mono-tabular">
-            {regError}
+        {regItems.length > 0 && (
+          <div className="px-4 pt-3">
+            <TableSummaryBar
+              locale={locale}
+              loadedCount={regItems.length}
+              filteredCount={regItems.length}
+              pageStart={regOffset + 1}
+              pageEnd={Math.min(regOffset + regItems.length, regTotal || regItems.length)}
+              isPartialServerSet={regTotal > regItems.length}
+              amountLabel={isAr ? "إجمالي المدين (أساس)" : "Total Debit (Base)"}
+              currencyAmounts={
+                tenantContext.currencyCode
+                  ? regItems.map((je) => ({
+                      currencyCode: tenantContext.currencyCode,
+                      minor: je.total_debit_base_minor,
+                      scale: tenantContext.currencyScale,
+                    }))
+                  : undefined
+              }
+            />
           </div>
         )}
 
-        {regItems.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-500">
-            {isAr ? "لا توجد قيود مرحّلة مطابقة." : "No posted journal entries found."}
+        {regLoading ? (
+          <div className="p-4">
+            <EmptyOrErrorState state="loading" locale={locale} testId="journal-register-loading" />
+          </div>
+        ) : regError ? (
+          <div className="p-4">
+            <EmptyOrErrorState
+              state="error"
+              locale={locale}
+              errorMessage={regError}
+              onRetry={() => void loadRegister()}
+              testId="journal-register-error"
+            />
+          </div>
+        ) : !aeId ? (
+          <div className="p-4">
+            <EmptyOrErrorState state="no_context" locale={locale} testId="journal-register-no-context" />
+          </div>
+        ) : regItems.length === 0 ? (
+          <div className="p-4">
+            <EmptyOrErrorState
+              state="empty"
+              locale={locale}
+              isFiltered={Boolean(regSearch.trim() || regStatus)}
+              onClearFilters={() => {
+                setRegSearch("");
+                setRegStatus("");
+                setRegOffset(0);
+              }}
+              title={
+                regSearch.trim() || regStatus
+                  ? dict.stateFilteredEmptyTitle
+                  : isAr
+                    ? "لا توجد قيود مرحّلة بعد"
+                    : "No posted journal entries yet"
+              }
+              testId="journal-register-empty"
+            />
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -801,16 +869,19 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
           <h2 className="text-base font-bold text-slate-900 dark:text-white">
             {dict.trialBalanceHeading}
           </h2>
-          <div className="no-print flex items-center gap-2">
-            <button
+          <div className="no-print flex items-start gap-2">
+            <ActionHintButton
               type="button"
+              testId="trial-balance-export-btn"
               onClick={handleExportTrialBalanceCsv}
               disabled={trialBalanceRows.length === 0}
+              disabledReason={trialBalanceRows.length === 0 ? dict.reasonNoDataToExport : null}
+              wrapperClassName="inline-flex flex-col items-end gap-0.5"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-40 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{dict.exportCsvBtn}</span>
-            </button>
+            </ActionHintButton>
             <button
               type="button"
               onClick={() => window.print()}
@@ -822,14 +893,19 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
           </div>
         </div>
 
-        {trialBalanceRows.length === 0 ? (
-          <div className="p-8 text-center">
-            <div className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-              {dict.noDataEmptyTitle}
-            </div>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-              {dict.noDataEmptyBody}
-            </p>
+        {!aeId ? (
+          <div className="p-4">
+            <EmptyOrErrorState state="no_context" locale={locale} testId="trial-balance-no-context" />
+          </div>
+        ) : trialBalanceRows.length === 0 ? (
+          <div className="p-4">
+            <EmptyOrErrorState
+              state="empty"
+              locale={locale}
+              title={dict.noDataEmptyTitle}
+              description={dict.noDataEmptyBody}
+              testId="trial-balance-empty"
+            />
           </div>
         ) : (
           <div className="overflow-x-auto">

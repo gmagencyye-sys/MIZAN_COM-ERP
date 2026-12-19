@@ -50,7 +50,16 @@ export type DocumentStatusKind =
   | "active"
   | "on_hold"
   | "inactive"
-  | "cancelled";
+  | "cancelled"
+  | "proposed"
+  | "capitalized"
+  | "disposed"
+  | "calculated"
+  | "preview"
+  | "reimbursed"
+  | "reopened"
+  | "reconciled"
+  | "unreconciled_fail_closed";
 
 type StatusTone = "slate" | "emerald" | "teal" | "amber" | "rose" | "sky" | "indigo";
 
@@ -259,6 +268,60 @@ const STATUS_META_MAP: Record<string, StatusMeta> = {
     labelEn: "Cancelled",
     tone: "rose",
     Icon: XCircle,
+  },
+  proposed: {
+    labelAr: "مقترح",
+    labelEn: "Proposed",
+    tone: "sky",
+    Icon: FileEdit,
+  },
+  capitalized: {
+    labelAr: "مرسمل",
+    labelEn: "Capitalized",
+    tone: "emerald",
+    Icon: CheckCircle2,
+  },
+  disposed: {
+    labelAr: "مستبعد",
+    labelEn: "Disposed",
+    tone: "slate",
+    Icon: Ban,
+  },
+  calculated: {
+    labelAr: "تم الاحتساب",
+    labelEn: "Calculated",
+    tone: "sky",
+    Icon: Clock,
+  },
+  preview: {
+    labelAr: "معاينة",
+    labelEn: "Preview",
+    tone: "sky",
+    Icon: Eye,
+  },
+  reimbursed: {
+    labelAr: "تم سداده وتعويضه",
+    labelEn: "Reimbursed",
+    tone: "emerald",
+    Icon: CheckCircle2,
+  },
+  reopened: {
+    labelAr: "أعيد فتحها",
+    labelEn: "Reopened",
+    tone: "amber",
+    Icon: AlertTriangle,
+  },
+  reconciled: {
+    labelAr: "مطابق",
+    labelEn: "Reconciled",
+    tone: "emerald",
+    Icon: CheckCircle2,
+  },
+  unreconciled_fail_closed: {
+    labelAr: "غير مطابق — إيقاف آمن",
+    labelEn: "Unreconciled (Fail-Closed)",
+    tone: "rose",
+    Icon: AlertTriangle,
   },
 };
 

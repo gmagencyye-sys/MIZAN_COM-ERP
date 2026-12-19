@@ -1,6 +1,10 @@
 import React, { useMemo, useState } from "react";
 import { Boxes, Calculator, CheckCircle2, RotateCcw } from "lucide-react";
-import type { LocaleCode } from "../../domain/i18n";
+import {
+  formatDomainCodeLabel,
+  getDictionary,
+  type LocaleCode,
+} from "../../domain/i18n";
 import type { ActiveTenantContext } from "../../domain/onlineOnlyGuard";
 import type {
   Batch3BankAccount,
@@ -12,6 +16,11 @@ import type {
   EntityContextData,
   MizanWebApiClient,
 } from "../../api/mizanApiClient";
+import { DocumentStatusBadge } from "../ui/DocumentStatusBadge";
+import { EmptyOrErrorState } from "../ui/EmptyOrErrorState";
+import { TableSummaryBar } from "../ui/TableSummaryBar";
+import { DataTableToolbar, LocalPaginationBar } from "../ui/DataTableToolbar";
+import { ActionHintButton, InlineImpactNote } from "../ui/ActionHintButton";
 import {
   Batch3FeedbackBanner,
   formatMoneySafe,
@@ -33,8 +42,12 @@ interface FixedAssetsViewProps {
   readonly reconReport: Batch3FixedAssetsReconReport | null;
   readonly cashAccounts: readonly Batch3CashAccount[];
   readonly bankAccounts: readonly Batch3BankAccount[];
+  readonly isLoading?: boolean;
+  readonly loadError?: string | null;
   readonly onRefreshAll: () => Promise<void>;
 }
+
+const PAGE_SIZE = 20;
 
 export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
   locale,
@@ -48,13 +61,18 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
   reconReport,
   cashAccounts,
   bankAccounts,
+  isLoading = false,
+  loadError = null,
   onRefreshAll,
 }) => {
+  const dict = getDictionary(locale);
+  const isAr = locale === "ar";
   const [subTab, setSubTab] = useState<"register" | "depreciation">("register");
   const [feedback, setFeedback] = useState<Batch3Feedback | null>(null);
   const { busy, runAction } = useBusyAction(setFeedback, onRefreshAll, locale);
 
   const aeId = tenantContext.accountingEntityId.trim();
+  const hasContext = Boolean(aeId);
   const baseCurrency = entityContext?.base_currency?.code ?? tenantContext.currencyCode ?? "";
   const baseScale = entityContext?.base_currency?.minor_unit_scale ?? tenantContext.currencyScale ?? 2;
   const openPeriods = useMemo(
@@ -86,7 +104,9 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
   const [assetCostMinor, setAssetCostMinor] = useState("");
   const [assetSalvageMinor, setAssetSalvageMinor] = useState("0");
   const [assetLifeMonths, setAssetLifeMonths] = useState("12");
-  const [assetSourceType, setAssetSourceType] = useState<"manual_cash" | "manual_bank" | "supplier_invoice_line" | "cip" | "opening">("manual_cash");
+  const [assetSourceType, setAssetSourceType] = useState<
+    "manual_cash" | "manual_bank" | "supplier_invoice_line" | "cip" | "opening"
+  >("manual_cash");
   const [assetSourceId, setAssetSourceId] = useState("");
 
   // Capitalize & Dispose Controls
@@ -101,18 +121,145 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
   const [depDate, setDepDate] = useState("");
   const [depRevReason, setDepRevReason] = useState("");
 
+  // Table Filters & Pagination — Assets
+  const [assetSearch, setAssetSearch] = useState("");
+  const [assetStatusFilter, setAssetStatusFilter] = useState("");
+  const [assetSort, setAssetSort] = useState("code_asc");
+  const [assetPage, setAssetPage] = useState(1);
+
+  // Table Filters & Pagination — Depreciation
+  const [deprSearch, setDeprSearch] = useState("");
+  const [deprStatusFilter, setDeprStatusFilter] = useState("");
+  const [deprSort, setDeprSort] = useState("date_desc");
+  const [deprPage, setDeprPage] = useState(1);
+
+  const assetStatusOptions = useMemo(
+    () => Array.from(new Set(assets.map((a) => a.status).filter(Boolean))).sort(),
+    [assets]
+  );
+
+  const filteredAssets = useMemo(() => {
+    const q = assetSearch.trim().toLowerCase();
+    const list = assets.filter((fa) => {
+      if (assetStatusFilter && fa.status !== assetStatusFilter) return false;
+      if (!q) return true;
+      return (
+        fa.asset_code.toLowerCase().includes(q) ||
+        fa.name.toLowerCase().includes(q) ||
+        fa.status.toLowerCase().includes(q)
+      );
+    });
+    return [...list].sort((a, b) => {
+      if (assetSort === "code_desc") return b.asset_code.localeCompare(a.asset_code);
+      if (assetSort === "name_asc") return a.name.localeCompare(b.name);
+      return a.asset_code.localeCompare(b.asset_code);
+    });
+  }, [assets, assetSearch, assetStatusFilter, assetSort]);
+
+  const pagedAssets = useMemo(
+    () => filteredAssets.slice((assetPage - 1) * PAGE_SIZE, assetPage * PAGE_SIZE),
+    [filteredAssets, assetPage]
+  );
+
+  const deprStatusOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(depreciationRuns.map((d) => d.workflow_status ?? d.status).filter(Boolean))
+      ).sort(),
+    [depreciationRuns]
+  );
+
+  const filteredDepr = useMemo(() => {
+    const q = deprSearch.trim().toLowerCase();
+    const list = depreciationRuns.filter((dr) => {
+      const st = dr.workflow_status ?? dr.status;
+      if (deprStatusFilter && st !== deprStatusFilter) return false;
+      if (!q) return true;
+      return (
+        dr.document_number.toLowerCase().includes(q) ||
+        dr.run_date.toLowerCase().includes(q) ||
+        st.toLowerCase().includes(q)
+      );
+    });
+    return [...list].sort((a, b) => {
+      if (deprSort === "date_asc") return a.run_date.localeCompare(b.run_date);
+      return b.run_date.localeCompare(a.run_date);
+    });
+  }, [depreciationRuns, deprSearch, deprStatusFilter, deprSort]);
+
+  const pagedDepr = useMemo(
+    () => filteredDepr.slice((deprPage - 1) * PAGE_SIZE, deprPage * PAGE_SIZE),
+    [filteredDepr, deprPage]
+  );
+
+  const disabledReasonCommon = !isOnline
+    ? dict.reasonOffline
+    : !hasContext
+      ? dict.reasonNoEntity
+      : busy
+        ? dict.reasonBusy
+        : null;
+
+  const assetHasFilters = Boolean(assetSearch.trim() || assetStatusFilter);
+  const deprHasFilters = Boolean(deprSearch.trim() || deprStatusFilter);
+
+  const renderDataState = (
+    itemsCount: number,
+    isFiltered: boolean,
+    onClearFilters: () => void,
+    emptyTitle: string,
+    emptyDesc: string,
+    testIdPrefix: string
+  ) => {
+    if (isLoading) {
+      return <EmptyOrErrorState state="loading" locale={locale} testId={`${testIdPrefix}-loading`} />;
+    }
+    if (loadError) {
+      return (
+        <EmptyOrErrorState
+          state="error"
+          locale={locale}
+          errorMessage={loadError}
+          onRetry={() => void onRefreshAll()}
+          testId={`${testIdPrefix}-error`}
+        />
+      );
+    }
+    if (!hasContext) {
+      return <EmptyOrErrorState state="no_context" locale={locale} testId={`${testIdPrefix}-no-context`} />;
+    }
+    if (itemsCount === 0) {
+      return (
+        <EmptyOrErrorState
+          state="empty"
+          locale={locale}
+          isFiltered={isFiltered}
+          onClearFilters={onClearFilters}
+          title={isFiltered ? dict.stateFilteredEmptyTitle : emptyTitle}
+          description={isFiltered ? dict.stateFilteredEmptyBody : emptyDesc}
+          testId={`${testIdPrefix}-empty`}
+        />
+      );
+    }
+    return null;
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
         <div>
           <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
             <Boxes className="w-5 h-5 text-[#155E59]" />
-            <span>{locale === "ar" ? "الأصول الثابتة والإهلاك والاستبعاد (M32 / M33)" : "Fixed Assets, Depreciation & Disposal (M32 / M33)"}</span>
+            <span>
+              {isAr
+                ? "الأصول الثابتة والإهلاك والاستبعاد"
+                : "Fixed Assets, Depreciation & Disposal"}
+            </span>
           </h1>
           <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-            {locale === "ar"
-              ? "فئات الأصول، الرسملة الموثّقة دون تكرار، الإهلاك بالقسط الثابت مع Maker-Checker، والاستبعاد والمطابقة."
-              : "Asset categories, deduplicated capitalization, Maker-Checker straight-line depreciation, disposal NBV/gain-loss, and GL reconciliation."}
+            {isAr
+              ? "فئات الأصول، الرسملة الموثّقة دون تكرار، الإهلاك بالقسط الثابت مع اعتماد ثنائي، والاستبعاد والمطابقة مع الأستاذ العام."
+              : "Asset categories, deduplicated capitalization, dual-approval straight-line depreciation, disposal NBV/gain-loss, and GL reconciliation."}
           </p>
         </div>
 
@@ -124,10 +271,10 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
             className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
               subTab === "register"
                 ? "bg-[#155E59] text-white"
-                : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
             }`}
           >
-            {locale === "ar" ? "سجل الأصول والرسملة" : "Asset Register"}
+            {isAr ? "سجل الأصول والرسملة" : "Asset Register"}
           </button>
           <button
             type="button"
@@ -136,10 +283,10 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
             className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
               subTab === "depreciation"
                 ? "bg-[#155E59] text-white"
-                : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
             }`}
           >
-            {locale === "ar" ? "تشغيل الإهلاك" : "Depreciation Runs"}
+            {isAr ? "تشغيل الإهلاك" : "Depreciation Runs"}
           </button>
         </div>
       </div>
@@ -151,25 +298,35 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
           className="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 text-xs"
         >
           <div>
-            <div className="text-slate-500">{locale === "ar" ? "إجمالي التكلفة" : "Gross Cost"}</div>
-            <div className="font-mono-tabular font-bold">{formatMoneySafe(reconReport.gross_cost_minor, baseScale, baseCurrency)}</div>
+            <div className="text-slate-500">{isAr ? "إجمالي التكلفة" : "Gross Cost"}</div>
+            <div dir="ltr" className="font-mono-tabular font-bold text-start">
+              {formatMoneySafe(reconReport.gross_cost_minor, baseScale, baseCurrency)}
+            </div>
           </div>
           <div>
-            <div className="text-slate-500">{locale === "ar" ? "مجمع الإهلاك" : "Accum. Depr"}</div>
-            <div className="font-mono-tabular font-bold">{formatMoneySafe(reconReport.accum_depr_minor, baseScale, baseCurrency)}</div>
+            <div className="text-slate-500">{dict.colAccumDepr}</div>
+            <div dir="ltr" className="font-mono-tabular font-bold text-start">
+              {formatMoneySafe(reconReport.accum_depr_minor, baseScale, baseCurrency)}
+            </div>
           </div>
           <div>
-            <div className="text-slate-500">{locale === "ar" ? "صافي الدفتر المساعد" : "Subledger NBV"}</div>
-            <div className="font-mono-tabular font-bold">{formatMoneySafe(reconReport.subledger_minor, baseScale, baseCurrency)}</div>
+            <div className="text-slate-500">{isAr ? "صافي الدفتر المساعد" : "Subledger NBV"}</div>
+            <div dir="ltr" className="font-mono-tabular font-bold text-start">
+              {formatMoneySafe(reconReport.subledger_minor, baseScale, baseCurrency)}
+            </div>
           </div>
           <div>
-            <div className="text-slate-500">{locale === "ar" ? "رصيد الأستاذ العام" : "GL Balance"}</div>
-            <div className="font-mono-tabular font-bold">{formatMoneySafe(reconReport.gl_minor, baseScale, baseCurrency)}</div>
+            <div className="text-slate-500">{isAr ? "رصيد الأستاذ العام" : "GL Balance"}</div>
+            <div dir="ltr" className="font-mono-tabular font-bold text-start">
+              {formatMoneySafe(reconReport.gl_minor, baseScale, baseCurrency)}
+            </div>
           </div>
           <div>
-            <div className="text-slate-500">{locale === "ar" ? "الفرق والمطابقة" : "Variance"}</div>
+            <div className="text-slate-500">{isAr ? "الفرق والمطابقة" : "Variance"}</div>
             <div className="font-mono-tabular font-bold flex items-center gap-1">
-              <span data-testid="fa-reconciliation-variance">{reconReport.variance_minor}</span>
+              <span dir="ltr" data-testid="fa-reconciliation-variance">
+                {reconReport.variance_minor}
+              </span>
               {reconReport.reconciled && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
             </div>
           </div>
@@ -186,7 +343,7 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  await runAction(
+                  const ok = await runAction(
                     () =>
                       apiClient.createFixedAssetCategory(aeId, {
                         code: catCode.trim(),
@@ -197,21 +354,26 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                         depr_expense_account_id: catDeprAcc,
                         disposal_gain_loss_account_id: catDispAcc,
                       }),
-                    "Fixed asset category created"
+                    isAr ? "تم إنشاء فئة الأصول الثابتة بنجاح" : "Fixed asset category created"
                   );
-                  setCatCode("");
-                  setCatName("");
+                  if (ok) {
+                    setCatCode("");
+                    setCatName("");
+                  }
                 }}
                 className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-3"
               >
-                <h2 className="text-sm font-semibold">{locale === "ar" ? "فئة أصول جديدة" : "Create Asset Category"}</h2>
+                <h2 className="text-sm font-semibold">
+                  {isAr ? "فئة أصول جديدة" : "Create Asset Category"}
+                </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <input
                     data-testid="fa-cat-code-input"
                     required
+                    dir="ltr"
                     value={catCode}
                     onChange={(e) => setCatCode(e.target.value)}
-                    placeholder="Code (IT-EQ)"
+                    placeholder={isAr ? "رمز الفئة (IT-EQ)" : "Code (IT-EQ)"}
                     className="px-2.5 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   />
                   <input
@@ -219,16 +381,17 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                     required
                     value={catName}
                     onChange={(e) => setCatName(e.target.value)}
-                    placeholder="Category Name"
+                    placeholder={isAr ? "اسم الفئة" : "Category Name"}
                     className="px-2.5 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   />
                   <input
                     data-testid="fa-cat-life-input"
                     type="number"
                     min={1}
+                    dir="ltr"
                     value={catLife}
                     onChange={(e) => setCatLife(e.target.value)}
-                    placeholder="Months"
+                    placeholder={isAr ? "العمر (أشهر)" : "Months"}
                     className="px-2.5 py-1.5 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   />
                 </div>
@@ -240,9 +403,11 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                     onChange={(e) => setCatAssetAcc(e.target.value)}
                     className="px-2.5 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   >
-                    <option value="">Asset Cost GL...</option>
+                    <option value="">{isAr ? "حساب تكلفة الأصل..." : "Asset Cost GL..."}</option>
                     {postableAccounts.map((a) => (
-                      <option key={a.id} value={a.id}>{a.code} - {a.name}</option>
+                      <option key={a.id} value={a.id}>
+                        {a.code} - {a.name}
+                      </option>
                     ))}
                   </select>
                   <select
@@ -252,9 +417,11 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                     onChange={(e) => setCatAccumAcc(e.target.value)}
                     className="px-2.5 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   >
-                    <option value="">Accum. Depr GL...</option>
+                    <option value="">{isAr ? "حساب مجمع الإهلاك..." : "Accum. Depr GL..."}</option>
                     {postableAccounts.map((a) => (
-                      <option key={a.id} value={a.id}>{a.code} - {a.name}</option>
+                      <option key={a.id} value={a.id}>
+                        {a.code} - {a.name}
+                      </option>
                     ))}
                   </select>
                   <select
@@ -264,9 +431,11 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                     onChange={(e) => setCatDeprAcc(e.target.value)}
                     className="px-2.5 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   >
-                    <option value="">Depr Expense GL...</option>
+                    <option value="">{isAr ? "حساب مصروف الإهلاك..." : "Depr Expense GL..."}</option>
                     {postableAccounts.map((a) => (
-                      <option key={a.id} value={a.id}>{a.code} - {a.name}</option>
+                      <option key={a.id} value={a.id}>
+                        {a.code} - {a.name}
+                      </option>
                     ))}
                   </select>
                   <select
@@ -276,20 +445,25 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                     onChange={(e) => setCatDispAcc(e.target.value)}
                     className="px-2.5 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   >
-                    <option value="">Disposal Gain/Loss GL...</option>
+                    <option value="">
+                      {isAr ? "حساب أرباح/خسائر الاستبعاد..." : "Disposal Gain/Loss GL..."}
+                    </option>
                     {postableAccounts.map((a) => (
-                      <option key={a.id} value={a.id}>{a.code} - {a.name}</option>
+                      <option key={a.id} value={a.id}>
+                        {a.code} - {a.name}
+                      </option>
                     ))}
                   </select>
                 </div>
-                <button
+                <ActionHintButton
                   type="submit"
-                  data-testid="create-fa-cat-btn"
-                  disabled={!isOnline || busy}
-                  className="px-3.5 py-1.5 rounded bg-[#155E59] text-white text-xs font-semibold"
+                  testId="create-fa-cat-btn"
+                  disabled={!isOnline || busy || !hasContext}
+                  disabledReason={disabledReasonCommon}
+                  className="px-3.5 py-1.5 rounded bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-semibold"
                 >
-                  {locale === "ar" ? "إضافة الفئة" : "Create Category"}
-                </button>
+                  {isAr ? "إضافة الفئة" : "Create Category"}
+                </ActionHintButton>
               </form>
             )}
 
@@ -298,7 +472,7 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  await runAction(
+                  const ok = await runAction(
                     () =>
                       apiClient.createFixedAsset(aeId, {
                         asset_code: assetCode.trim(),
@@ -315,22 +489,27 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                         source_type: assetSourceType,
                         source_id: assetSourceId.trim() || undefined,
                       }),
-                    "Fixed asset registered"
+                    isAr ? "تم تسجيل الأصل الثابت بنجاح" : "Fixed asset registered"
                   );
-                  setAssetCode("");
-                  setAssetName("");
-                  setAssetCostMinor("");
+                  if (ok) {
+                    setAssetCode("");
+                    setAssetName("");
+                    setAssetCostMinor("");
+                  }
                 }}
                 className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-3"
               >
-                <h2 className="text-sm font-semibold">{locale === "ar" ? "تسجيل أصل ثابت" : "Register Fixed Asset"}</h2>
+                <h2 className="text-sm font-semibold">
+                  {isAr ? "تسجيل أصل ثابت" : "Register Fixed Asset"}
+                </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input
                     data-testid="fa-code-input"
                     required
+                    dir="ltr"
                     value={assetCode}
                     onChange={(e) => setAssetCode(e.target.value)}
-                    placeholder="Asset Code (FA-01)"
+                    placeholder={isAr ? "رمز الأصل (FA-01)" : "Asset Code (FA-01)"}
                     className="px-2.5 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   />
                   <input
@@ -338,7 +517,7 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                     required
                     value={assetName}
                     onChange={(e) => setAssetName(e.target.value)}
-                    placeholder="Asset Name"
+                    placeholder={isAr ? "اسم الأصل" : "Asset Name"}
                     className="px-2.5 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   />
                   <select
@@ -347,42 +526,48 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                     onChange={(e) => setAssetCatId(e.target.value)}
                     className="px-2.5 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   >
-                    <option value="">Category...</option>
+                    <option value="">{isAr ? "اختر الفئة..." : "Category..."}</option>
                     {categories.map((c) => (
-                      <option key={c.id} value={c.id}>{c.code} - {c.name}</option>
+                      <option key={c.id} value={c.id}>
+                        {c.code} - {c.name}
+                      </option>
                     ))}
                   </select>
                   <input
                     type="date"
+                    dir="ltr"
                     data-testid="fa-acq-date-input"
                     value={assetAcqDate || defaultDate}
                     onChange={(e) => setAssetAcqDate(e.target.value)}
-                    className="px-2.5 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                    className="px-2.5 py-1.5 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   />
                   <input
                     data-testid="fa-cost-input"
                     required
                     dir="ltr"
+                    inputMode="numeric"
                     value={assetCostMinor}
                     onChange={(e) => setAssetCostMinor(e.target.value)}
-                    placeholder="Acquisition Cost Minor"
+                    placeholder={isAr ? "تكلفة الشراء (وحدة صغرى)" : "Acquisition Cost Minor"}
                     className="px-2.5 py-1.5 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   />
                   <input
                     data-testid="fa-salvage-input"
                     dir="ltr"
+                    inputMode="numeric"
                     value={assetSalvageMinor}
                     onChange={(e) => setAssetSalvageMinor(e.target.value)}
-                    placeholder="Salvage Minor"
+                    placeholder={isAr ? "قيمة الخردة (وحدة صغرى)" : "Salvage Minor"}
                     className="px-2.5 py-1.5 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   />
                   <input
                     data-testid="fa-life-input"
                     type="number"
                     min={1}
+                    dir="ltr"
                     value={assetLifeMonths}
                     onChange={(e) => setAssetLifeMonths(e.target.value)}
-                    placeholder="Useful Life Months"
+                    placeholder={isAr ? "العمر الإنتاجي (أشهر)" : "Useful Life Months"}
                     className="px-2.5 py-1.5 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   />
                   <div className="flex gap-1.5">
@@ -392,29 +577,31 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                       onChange={(e) => setAssetSourceType(e.target.value as typeof assetSourceType)}
                       className="px-2 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                     >
-                      <option value="manual_cash">manual_cash</option>
-                      <option value="manual_bank">manual_bank</option>
-                      <option value="supplier_invoice_line">supplier_invoice_line</option>
-                      <option value="cip">cip</option>
-                      <option value="opening">opening</option>
+                      <option value="manual_cash">{formatDomainCodeLabel("manual_cash", locale)}</option>
+                      <option value="manual_bank">{formatDomainCodeLabel("manual_bank", locale)}</option>
+                      <option value="supplier_invoice_line">{formatDomainCodeLabel("supplier_invoice_line", locale)}</option>
+                      <option value="cip">{formatDomainCodeLabel("cip", locale)}</option>
+                      <option value="opening">{formatDomainCodeLabel("opening", locale)}</option>
                     </select>
                     <input
                       data-testid="fa-source-id-input"
+                      dir="ltr"
                       value={assetSourceId}
                       onChange={(e) => setAssetSourceId(e.target.value)}
-                      placeholder="Source Ref (Dedup)"
+                      placeholder={isAr ? "مرجع المصدر (منع التكرار)" : "Source Ref (Dedup)"}
                       className="flex-1 px-2 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                     />
                   </div>
                 </div>
-                <button
+                <ActionHintButton
                   type="submit"
-                  data-testid="create-fa-btn"
-                  disabled={!isOnline || busy}
-                  className="px-3.5 py-1.5 rounded bg-[#155E59] text-white text-xs font-semibold"
+                  testId="create-fa-btn"
+                  disabled={!isOnline || busy || !hasContext}
+                  disabledReason={disabledReasonCommon}
+                  className="px-3.5 py-1.5 rounded bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-semibold"
                 >
-                  {locale === "ar" ? "تسجيل الأصل" : "Register Asset"}
-                </button>
+                  {isAr ? "تسجيل الأصل" : "Register Asset"}
+                </ActionHintButton>
               </form>
             )}
           </div>
@@ -422,7 +609,9 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
           {/* Assets Table */}
           <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold">{locale === "ar" ? "سجل الأصول الثابتة" : "Fixed Assets Register"}</h3>
+              <h3 className="text-sm font-semibold">
+                {isAr ? "سجل الأصول الثابتة" : "Fixed Assets Register"}
+              </h3>
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <select
                   data-testid="fa-cap-period-select"
@@ -431,7 +620,9 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                   className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 >
                   {openPeriods.map((p) => (
-                    <option key={p.id} value={p.id}>Period: {p.period_code}</option>
+                    <option key={p.id} value={p.id}>
+                      {isAr ? `الفترة: ${p.period_code}` : `Period: ${p.period_code}`}
+                    </option>
                   ))}
                 </select>
                 <select
@@ -441,7 +632,9 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                   className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 >
                   {cashAccounts.map((c) => (
-                    <option key={c.id} value={c.id}>Cap Cash: {c.code}</option>
+                    <option key={c.id} value={c.id}>
+                      {isAr ? `صندوق الرسملة: ${c.code}` : `Cap Cash: ${c.code}`}
+                    </option>
                   ))}
                 </select>
                 <select
@@ -451,113 +644,208 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                   className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 >
                   {bankAccounts.map((b) => (
-                    <option key={b.id} value={b.id}>Proceeds Bank: {b.code}</option>
+                    <option key={b.id} value={b.id}>
+                      {isAr ? `بنك المتحصلات: ${b.code}` : `Proceeds Bank: ${b.code}`}
+                    </option>
                   ))}
                 </select>
                 <input
                   data-testid="fa-disp-proceeds-input"
                   dir="ltr"
+                  inputMode="numeric"
                   value={dispProceedsMinor}
                   onChange={(e) => setDispProceedsMinor(e.target.value)}
-                  placeholder="Disposal Proceeds Minor"
+                  placeholder={isAr ? "متحصلات الاستبعاد" : "Disposal Proceeds Minor"}
                   className="w-32 px-2 py-1 font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
                 <input
                   value={dispReason}
                   onChange={(e) => setDispReason(e.target.value)}
-                  placeholder="Disposal reason"
+                  placeholder={isAr ? "سبب الاستبعاد" : "Disposal reason"}
                   className="w-36 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
               </div>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
-                    <th className="py-2 px-3 text-start">Code</th>
-                    <th className="py-2 px-3 text-start">Name</th>
-                    <th className="py-2 px-3 text-start">Status</th>
-                    <th className="py-2 px-3 text-end">Cost</th>
-                    <th className="py-2 px-3 text-end">Accum. Depr</th>
-                    <th className="py-2 px-3 text-end">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {assets.map((fa) => (
-                    <tr key={fa.id}>
-                      <td className="py-2 px-3 font-mono-tabular font-semibold">{fa.asset_code}</td>
-                      <td className="py-2 px-3">{fa.name}</td>
-                      <td className="py-2 px-3 uppercase font-semibold">{fa.status}</td>
-                      <td className="py-2 px-3 text-end font-mono-tabular">
-                        {formatMoneySafe(fa.acquisition_cost_base_minor, baseScale, baseCurrency)}
-                      </td>
-                      <td className="py-2 px-3 text-end font-mono-tabular">
-                        {formatMoneySafe(fa.accumulated_depreciation_base_minor, baseScale, baseCurrency)}
-                      </td>
-                      <td className="py-2 px-3 text-end space-x-1.5">
-                        {fa.status === "proposed" && hasPerm(tenantContext, "fixed_asset.capitalize") && (
-                          <button
-                            type="button"
-                            data-testid={`capitalize-fa-${fa.asset_code}`}
-                            disabled={!isOnline || busy}
-                            onClick={() =>
-                              void runAction(
-                                () =>
-                                  apiClient.capitalizeFixedAsset(aeId, fa.id, {
-                                    fiscal_period_id: capPeriodId || defaultPeriodId,
-                                    capitalization_date: resolveDefaultPeriodDate(entityContext, capPeriodId || defaultPeriodId),
-                                    in_service_date: fa.in_service_date || fa.acquisition_date,
-                                    payment_source: "cash",
-                                    cash_account_id: capCashId || cashAccounts[0]?.id,
-                                  }),
-                                `${fa.asset_code} capitalized`
-                              )
-                            }
-                            className="px-2 py-1 rounded bg-[#155E59] text-white text-[11px]"
-                          >
-                            Capitalize
-                          </button>
-                        )}
-                        {fa.status !== "proposed" &&
-                          fa.status !== "disposed" &&
-                          hasPerm(tenantContext, "fixed_asset.dispose") && (
-                            <button
-                              type="button"
-                              data-testid={`dispose-fa-${fa.asset_code}`}
-                              disabled={!isOnline || busy}
-                              onClick={() => {
-                                const proceeds = dispProceedsMinor.trim() || "0";
-                                const pId = capPeriodId || defaultPeriodId;
-                                const payload: Record<string, unknown> = {
-                                  fiscal_period_id: pId,
-                                  disposal_date: resolveDefaultPeriodDate(entityContext, pId),
-                                  disposal_type: proceeds === "0" ? "scrap" : "sale",
-                                  currency_code: baseCurrency,
-                                  exchange_rate: "1.000000",
-                                  proceeds_minor: proceeds,
-                                  reason: dispReason.trim() || "Asset retirement",
-                                };
-                                if (proceeds !== "0") {
-                                  payload.proceeds_account_type = "bank";
-                                  payload.bank_account_id = dispBankId || bankAccounts[0]?.id;
-                                }
-                                void runAction(
-                                  () => apiClient.disposeFixedAsset(aeId, fa.id, payload),
-                                  `${fa.asset_code} disposed`
-                                );
-                              }}
-                              className="px-2 py-1 rounded border border-rose-300 text-rose-700 text-[11px]"
-                            >
-                              Dispose
-                            </button>
-                          )}
-                      </td>
+            <InlineImpactNote
+              tone="info"
+              text={
+                isAr
+                  ? "الرسملة والاستبعاد ينشئان قيوداً مرحّلة دائمة في الأستاذ العام؛ يُرجى التحقق من الفترة والحساب قبل التنفيذ."
+                  : "Capitalization and disposal post permanent entries to the general ledger; verify period and settlement account first."
+              }
+            />
+
+            <DataTableToolbar
+              locale={locale}
+              searchValue={assetSearch}
+              onSearchChange={(val) => {
+                setAssetSearch(val);
+                setAssetPage(1);
+              }}
+              statusOptions={assetStatusOptions}
+              statusValue={assetStatusFilter}
+              onStatusChange={(val) => {
+                setAssetStatusFilter(val);
+                setAssetPage(1);
+              }}
+              sortOptions={[
+                { value: "code_asc", label: isAr ? "الرمز (تصاعدي)" : "Code (A–Z)" },
+                { value: "code_desc", label: isAr ? "الرمز (تنازلي)" : "Code (Z–A)" },
+                { value: "name_asc", label: isAr ? "الاسم (أ–ي)" : "Name (A–Z)" },
+              ]}
+              sortValue={assetSort}
+              onSortChange={setAssetSort}
+              hasActiveFilters={assetHasFilters}
+              onClearFilters={() => {
+                setAssetSearch("");
+                setAssetStatusFilter("");
+                setAssetPage(1);
+              }}
+            />
+
+            {assets.length > 0 && (
+              <TableSummaryBar
+                locale={locale}
+                loadedCount={assets.length}
+                filteredCount={filteredAssets.length}
+                pageStart={(assetPage - 1) * PAGE_SIZE + 1}
+                pageEnd={Math.min(assetPage * PAGE_SIZE, filteredAssets.length)}
+                amountLabel={isAr ? "إجمالي التكلفة" : "Total Cost"}
+                currencyAmounts={
+                  baseCurrency
+                    ? filteredAssets.map((fa) => ({
+                        currencyCode: baseCurrency,
+                        minor: fa.acquisition_cost_base_minor,
+                        scale: baseScale,
+                      }))
+                    : undefined
+                }
+              />
+            )}
+
+            {renderDataState(
+              filteredAssets.length,
+              assetHasFilters,
+              () => {
+                setAssetSearch("");
+                setAssetStatusFilter("");
+                setAssetPage(1);
+              },
+              isAr ? "لا توجد أصول ثابتة مسجّلة بعد" : "No fixed assets registered yet",
+              isAr
+                ? "أنشئ فئة أصول ثم سجّل أول أصل ثابت ليظهر في هذا السجل."
+                : "Create an asset category and register your first fixed asset to populate this register.",
+              "fa-assets"
+            ) ?? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs border-collapse">
+                  <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="py-2 px-3 text-start">{dict.colCode}</th>
+                      <th className="py-2 px-3 text-start">{dict.colName}</th>
+                      <th className="py-2 px-3 text-start">{dict.colStatus}</th>
+                      <th className="py-2 px-3 text-end">{dict.colCost}</th>
+                      <th className="py-2 px-3 text-end">{dict.colAccumDepr}</th>
+                      <th className="py-2 px-3 text-end">{dict.colActions}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {pagedAssets.map((fa) => (
+                      <tr key={fa.id}>
+                        <td dir="ltr" className="py-2 px-3 font-mono-tabular font-semibold text-start">
+                          {fa.asset_code}
+                        </td>
+                        <td className="py-2 px-3">{fa.name}</td>
+                        <td className="py-2 px-3">
+                          <DocumentStatusBadge status={fa.status} locale={locale} />
+                        </td>
+                        <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                          {formatMoneySafe(fa.acquisition_cost_base_minor, baseScale, baseCurrency)}
+                        </td>
+                        <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                          {formatMoneySafe(fa.accumulated_depreciation_base_minor, baseScale, baseCurrency)}
+                        </td>
+                        <td className="py-2 px-3 text-end">
+                          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                            {fa.status === "proposed" && hasPerm(tenantContext, "fixed_asset.capitalize") && (
+                              <ActionHintButton
+                                type="button"
+                                testId={`capitalize-fa-${fa.asset_code}`}
+                                disabled={!isOnline || busy}
+                                disabledReason={disabledReasonCommon}
+                                wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                onClick={() =>
+                                  void runAction(
+                                    () =>
+                                      apiClient.capitalizeFixedAsset(aeId, fa.id, {
+                                        fiscal_period_id: capPeriodId || defaultPeriodId,
+                                        capitalization_date: resolveDefaultPeriodDate(
+                                          entityContext,
+                                          capPeriodId || defaultPeriodId
+                                        ),
+                                        in_service_date: fa.in_service_date || fa.acquisition_date,
+                                        payment_source: "cash",
+                                        cash_account_id: capCashId || cashAccounts[0]?.id,
+                                      }),
+                                    isAr ? `تمت رسملة ${fa.asset_code}` : `${fa.asset_code} capitalized`
+                                  )
+                                }
+                                className="px-2 py-1 rounded bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-[11px] font-semibold"
+                              >
+                                {dict.actionCapitalize}
+                              </ActionHintButton>
+                            )}
+                            {fa.status !== "proposed" &&
+                              fa.status !== "disposed" &&
+                              hasPerm(tenantContext, "fixed_asset.dispose") && (
+                                <ActionHintButton
+                                  type="button"
+                                  testId={`dispose-fa-${fa.asset_code}`}
+                                  disabled={!isOnline || busy}
+                                  disabledReason={disabledReasonCommon}
+                                  wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                  onClick={() => {
+                                    const proceeds = dispProceedsMinor.trim() || "0";
+                                    const pId = capPeriodId || defaultPeriodId;
+                                    const payload: Record<string, unknown> = {
+                                      fiscal_period_id: pId,
+                                      disposal_date: resolveDefaultPeriodDate(entityContext, pId),
+                                      disposal_type: proceeds === "0" ? "scrap" : "sale",
+                                      currency_code: baseCurrency,
+                                      exchange_rate: "1.000000",
+                                      proceeds_minor: proceeds,
+                                      reason: dispReason.trim() || "Asset retirement",
+                                    };
+                                    if (proceeds !== "0") {
+                                      payload.proceeds_account_type = "bank";
+                                      payload.bank_account_id = dispBankId || bankAccounts[0]?.id;
+                                    }
+                                    void runAction(
+                                      () => apiClient.disposeFixedAsset(aeId, fa.id, payload),
+                                      isAr ? `تم استبعاد ${fa.asset_code}` : `${fa.asset_code} disposed`
+                                    );
+                                  }}
+                                  className="px-2 py-1 rounded border border-rose-300 text-rose-700 dark:text-rose-300 hover:bg-rose-50 disabled:opacity-40 text-[11px] font-semibold"
+                                >
+                                  {dict.actionDispose}
+                                </ActionHintButton>
+                              )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <LocalPaginationBar
+                  locale={locale}
+                  page={assetPage}
+                  pageSize={PAGE_SIZE}
+                  totalItems={filteredAssets.length}
+                  onPageChange={setAssetPage}
+                />
+              </div>
+            )}
           </section>
         </div>
       )}
@@ -576,7 +864,7 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                       fiscal_period_id: pId,
                       run_date: depDate || p?.end_date || defaultDate,
                     }),
-                  "Depreciation run calculated"
+                  isAr ? "تم احتساب دفعة الإهلاك بنجاح" : "Depreciation run calculated"
                 );
               }}
               className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 flex flex-wrap items-center gap-3"
@@ -589,135 +877,252 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                 className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
               >
                 {openPeriods.map((p) => (
-                  <option key={p.id} value={p.id}>{p.period_code} ({p.end_date})</option>
+                  <option key={p.id} value={p.id}>
+                    {p.period_code} ({p.end_date})
+                  </option>
                 ))}
               </select>
               <input
                 type="date"
+                dir="ltr"
                 data-testid="depr-run-date-input"
-                value={depDate || entityContext?.fiscal_periods.find((p) => p.id === (depPeriodId || defaultPeriodId))?.end_date || defaultDate}
+                value={
+                  depDate ||
+                  entityContext?.fiscal_periods.find((p) => p.id === (depPeriodId || defaultPeriodId))
+                    ?.end_date ||
+                  defaultDate
+                }
                 onChange={(e) => setDepDate(e.target.value)}
-                className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                className="px-3 py-1.5 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
               />
-              <button
+              <ActionHintButton
                 type="submit"
-                data-testid="create-depr-run-btn"
-                disabled={!isOnline || busy}
-                className="px-4 py-1.5 rounded bg-[#155E59] text-white text-xs font-semibold"
+                testId="create-depr-run-btn"
+                disabled={!isOnline || busy || !hasContext}
+                disabledReason={disabledReasonCommon}
+                className="px-4 py-1.5 rounded bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-semibold"
               >
-                {locale === "ar" ? "احتساب الإهلاك الدوري" : "Calculate Depreciation Run"}
-              </button>
+                {isAr ? "احتساب الإهلاك الدوري" : "Calculate Depreciation Run"}
+              </ActionHintButton>
             </form>
           )}
 
           <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold">{locale === "ar" ? "دفعات الإهلاك" : "Depreciation Runs"}</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold">
+                {isAr ? "دفعات الإهلاك" : "Depreciation Runs"}
+              </h3>
               <input
                 value={depRevReason}
                 onChange={(e) => setDepRevReason(e.target.value)}
-                placeholder="Reversal reason..."
+                placeholder={isAr ? "سبب العكس..." : "Reversal reason..."}
                 className="px-2.5 py-1 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
               />
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
-                    <th className="py-2 px-3 text-start">Doc #</th>
-                    <th className="py-2 px-3 text-start">Run Date</th>
-                    <th className="py-2 px-3 text-start">Status</th>
-                    <th className="py-2 px-3 text-end">Total</th>
-                    <th className="py-2 px-3 text-end">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {depreciationRuns.map((dr) => {
-                    const drStatus = dr.workflow_status ?? dr.status;
-                    return (
-                    <tr key={dr.id}>
-                      <td className="py-2 px-3 font-mono-tabular font-semibold">{dr.document_number}</td>
-                      <td className="py-2 px-3 font-mono-tabular">{dr.run_date}</td>
-                      <td className="py-2 px-3 uppercase font-semibold">{drStatus}</td>
-                      <td className="py-2 px-3 text-end font-mono-tabular">
-                        {formatMoneySafe(dr.total_depreciation_minor, baseScale, baseCurrency)}
-                      </td>
-                      <td className="py-2 px-3 text-end space-x-1.5">
-                        {drStatus === "calculated" && hasPerm(tenantContext, "depreciation.post") && (
-                          <button
-                            type="button"
-                            data-testid={`review-depr-${dr.document_number}`}
-                            disabled={!isOnline || busy}
-                            onClick={() =>
-                              void runAction(
-                                () => apiClient.transitionDepreciationRun(aeId, dr.id, { action: "review" }),
-                                `${dr.document_number} reviewed`
-                              )
-                            }
-                            className="px-2 py-1 rounded bg-slate-700 text-white text-[11px]"
-                          >
-                            Review
-                          </button>
-                        )}
-                        {drStatus === "reviewed" && hasPerm(tenantContext, "approval.approve") && (
-                          <button
-                            type="button"
-                            data-testid={`approve-depr-${dr.document_number}`}
-                            disabled={!isOnline || busy}
-                            onClick={() =>
-                              void runAction(
-                                () => apiClient.transitionDepreciationRun(aeId, dr.id, { action: "approve" }),
-                                `${dr.document_number} approved`
-                              )
-                            }
-                            className="px-2 py-1 rounded bg-[#155E59] text-white text-[11px]"
-                          >
-                            Approve
-                          </button>
-                        )}
-                        {drStatus === "approved" && hasPerm(tenantContext, "depreciation.post") && (
-                          <button
-                            type="button"
-                            data-testid={`post-depr-${dr.document_number}`}
-                            disabled={!isOnline || busy}
-                            onClick={() =>
-                              void runAction(
-                                () => apiClient.transitionDepreciationRun(aeId, dr.id, { action: "post", confirm_post: true }),
-                                `${dr.document_number} posted`
-                              )
-                            }
-                            className="px-2 py-1 rounded bg-indigo-700 text-white text-[11px]"
-                          >
-                            Post
-                          </button>
-                        )}
-                        {drStatus === "posted" && !dr.reversal_of_id && hasPerm(tenantContext, "depreciation.reverse") && (
-                          <button
-                            type="button"
-                            disabled={!isOnline || busy}
-                            onClick={() =>
-                              void runAction(
-                                () =>
-                                  apiClient.reverseDepreciationRun(aeId, dr.id, {
-                                    reversal_date: dr.run_date,
-                                    reason: depRevReason.trim() || "Depreciation reversal",
-                                  }),
-                                `${dr.document_number} reversed`
-                              )
-                            }
-                            className="inline-flex items-center gap-0.5 px-2 py-1 rounded border border-rose-300 text-rose-700 text-[11px]"
-                          >
-                            <RotateCcw className="w-3 h-3" />
-                            <span>Reverse</span>
-                          </button>
-                        )}
-                      </td>
+
+            <DataTableToolbar
+              locale={locale}
+              searchValue={deprSearch}
+              onSearchChange={(val) => {
+                setDeprSearch(val);
+                setDeprPage(1);
+              }}
+              statusOptions={deprStatusOptions}
+              statusValue={deprStatusFilter}
+              onStatusChange={(val) => {
+                setDeprStatusFilter(val);
+                setDeprPage(1);
+              }}
+              sortOptions={[
+                { value: "date_desc", label: isAr ? "الأحدث أولاً" : "Newest first" },
+                { value: "date_asc", label: isAr ? "الأقدم أولاً" : "Oldest first" },
+              ]}
+              sortValue={deprSort}
+              onSortChange={setDeprSort}
+              hasActiveFilters={deprHasFilters}
+              onClearFilters={() => {
+                setDeprSearch("");
+                setDeprStatusFilter("");
+                setDeprPage(1);
+              }}
+            />
+
+            {depreciationRuns.length > 0 && (
+              <TableSummaryBar
+                locale={locale}
+                loadedCount={depreciationRuns.length}
+                filteredCount={filteredDepr.length}
+                pageStart={(deprPage - 1) * PAGE_SIZE + 1}
+                pageEnd={Math.min(deprPage * PAGE_SIZE, filteredDepr.length)}
+                amountLabel={isAr ? "إجمالي الإهلاك" : "Total Depreciation"}
+                currencyAmounts={
+                  baseCurrency
+                    ? filteredDepr.map((dr) => ({
+                        currencyCode: baseCurrency,
+                        minor: dr.total_depreciation_minor,
+                        scale: baseScale,
+                      }))
+                    : undefined
+                }
+              />
+            )}
+
+            {renderDataState(
+              filteredDepr.length,
+              deprHasFilters,
+              () => {
+                setDeprSearch("");
+                setDeprStatusFilter("");
+                setDeprPage(1);
+              },
+              isAr ? "لا توجد دفعات إهلاك مسجّلة بعد" : "No depreciation runs yet",
+              isAr
+                ? "اختر الفترة المالية واضغط «احتساب الإهلاك الدوري» لإنشاء أول دفعة."
+                : "Select a fiscal period and calculate depreciation to create your first run.",
+              "fa-depr"
+            ) ?? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs border-collapse">
+                  <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="py-2 px-3 text-start">{dict.colDocNumber}</th>
+                      <th className="py-2 px-3 text-start">{dict.colRunDate}</th>
+                      <th className="py-2 px-3 text-start">{dict.colStatus}</th>
+                      <th className="py-2 px-3 text-end">{dict.colTotal}</th>
+                      <th className="py-2 px-3 text-end">{dict.colActions}</th>
                     </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {pagedDepr.map((dr) => {
+                      const drStatus = dr.workflow_status ?? dr.status;
+                      return (
+                        <tr key={dr.id}>
+                          <td dir="ltr" className="py-2 px-3 font-mono-tabular font-semibold text-start">
+                            {dr.document_number}
+                          </td>
+                          <td dir="ltr" className="py-2 px-3 font-mono-tabular text-start">
+                            {dr.run_date}
+                          </td>
+                          <td className="py-2 px-3">
+                            <DocumentStatusBadge status={drStatus} locale={locale} />
+                          </td>
+                          <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                            {formatMoneySafe(dr.total_depreciation_minor, baseScale, baseCurrency)}
+                          </td>
+                          <td className="py-2 px-3 text-end">
+                            <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                              {drStatus === "calculated" && hasPerm(tenantContext, "depreciation.post") && (
+                                <ActionHintButton
+                                  type="button"
+                                  testId={`review-depr-${dr.document_number}`}
+                                  disabled={!isOnline || busy}
+                                  disabledReason={disabledReasonCommon}
+                                  wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                  onClick={() =>
+                                    void runAction(
+                                      () =>
+                                        apiClient.transitionDepreciationRun(aeId, dr.id, {
+                                          action: "review",
+                                        }),
+                                      isAr
+                                        ? `تمت مراجعة ${dr.document_number}`
+                                        : `${dr.document_number} reviewed`
+                                    )
+                                  }
+                                  className="px-2 py-1 rounded bg-slate-700 text-white disabled:opacity-40 text-[11px] font-semibold"
+                                >
+                                  {dict.actionReview}
+                                </ActionHintButton>
+                              )}
+                              {drStatus === "reviewed" && hasPerm(tenantContext, "approval.approve") && (
+                                <ActionHintButton
+                                  type="button"
+                                  testId={`approve-depr-${dr.document_number}`}
+                                  disabled={!isOnline || busy}
+                                  disabledReason={disabledReasonCommon}
+                                  wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                  onClick={() =>
+                                    void runAction(
+                                      () =>
+                                        apiClient.transitionDepreciationRun(aeId, dr.id, {
+                                          action: "approve",
+                                        }),
+                                      isAr
+                                        ? `تم اعتماد ${dr.document_number}`
+                                        : `${dr.document_number} approved`
+                                    )
+                                  }
+                                  className="px-2 py-1 rounded bg-[#155E59] text-white disabled:opacity-40 text-[11px] font-semibold"
+                                >
+                                  {dict.actionApprove}
+                                </ActionHintButton>
+                              )}
+                              {drStatus === "approved" && hasPerm(tenantContext, "depreciation.post") && (
+                                <ActionHintButton
+                                  type="button"
+                                  testId={`post-depr-${dr.document_number}`}
+                                  disabled={!isOnline || busy}
+                                  disabledReason={disabledReasonCommon}
+                                  wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                  onClick={() =>
+                                    void runAction(
+                                      () =>
+                                        apiClient.transitionDepreciationRun(aeId, dr.id, {
+                                          action: "post",
+                                          confirm_post: true,
+                                        }),
+                                      isAr
+                                        ? `تم ترحيل ${dr.document_number}`
+                                        : `${dr.document_number} posted`
+                                    )
+                                  }
+                                  className="px-2 py-1 rounded bg-indigo-700 text-white disabled:opacity-40 text-[11px] font-semibold"
+                                >
+                                  {dict.actionPost}
+                                </ActionHintButton>
+                              )}
+                              {drStatus === "posted" &&
+                                !dr.reversal_of_id &&
+                                hasPerm(tenantContext, "depreciation.reverse") && (
+                                  <ActionHintButton
+                                    type="button"
+                                    disabled={!isOnline || busy}
+                                    disabledReason={disabledReasonCommon}
+                                    wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                    onClick={() =>
+                                      void runAction(
+                                        () =>
+                                          apiClient.reverseDepreciationRun(aeId, dr.id, {
+                                            reversal_date: dr.run_date,
+                                            reason: depRevReason.trim() || "Depreciation reversal",
+                                          }),
+                                        isAr
+                                          ? `تم عكس ${dr.document_number}`
+                                          : `${dr.document_number} reversed`
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-0.5 px-2 py-1 rounded border border-rose-300 text-rose-700 dark:text-rose-300 disabled:opacity-40 text-[11px] font-semibold"
+                                  >
+                                    <RotateCcw className="w-3 h-3" />
+                                    <span>{dict.actionReverse}</span>
+                                  </ActionHintButton>
+                                )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                <LocalPaginationBar
+                  locale={locale}
+                  page={deprPage}
+                  pageSize={PAGE_SIZE}
+                  totalItems={filteredDepr.length}
+                  onPageChange={setDeprPage}
+                />
+              </div>
+            )}
           </section>
         </div>
       )}

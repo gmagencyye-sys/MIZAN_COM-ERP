@@ -1,10 +1,17 @@
 import React, { useState } from "react";
 import { AlertTriangle, CheckCircle2, Download, Printer, RefreshCw } from "lucide-react";
-import type { Dictionary, LocaleCode } from "../domain/i18n";
+import {
+  formatDomainCodeLabel,
+  type Dictionary,
+  type LocaleCode,
+} from "../domain/i18n";
 import { formatMinorBigInt } from "../domain/monetary";
 import { buildSafeCsv, triggerCsvDownload } from "../domain/csvSanitizer";
 import type { SubledgerReconciliationReport } from "../api/mizanApiClient";
 import type { ActiveTenantContext } from "../domain/onlineOnlyGuard";
+import { DocumentStatusBadge } from "./ui/DocumentStatusBadge";
+import { EmptyOrErrorState } from "./ui/EmptyOrErrorState";
+import { ActionHintButton } from "./ui/ActionHintButton";
 
 interface ReconciliationViewProps {
   readonly locale: LocaleCode;
@@ -12,6 +19,8 @@ interface ReconciliationViewProps {
   readonly isOnline: boolean;
   readonly tenantContext: ActiveTenantContext;
   readonly report: SubledgerReconciliationReport | null;
+  readonly isLoading?: boolean;
+  readonly loadError?: string | null;
   readonly onRunReconciliation: (strict: boolean) => Promise<void>;
 }
 
@@ -21,17 +30,21 @@ export const ReconciliationView: React.FC<ReconciliationViewProps> = ({
   isOnline,
   tenantContext,
   report,
+  isLoading = false,
+  loadError = null,
   onRunReconciliation,
 }) => {
+  const isAr = locale === "ar";
+  const hasContext = Boolean(tenantContext.accountingEntityId.trim());
   const [strictMode, setStrictMode] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [running, setRunning] = useState(false);
 
   const handleRun = async () => {
-    setLoading(true);
+    setRunning(true);
     try {
       await onRunReconciliation(strictMode);
     } finally {
-      setLoading(false);
+      setRunning(false);
     }
   };
 
@@ -58,6 +71,13 @@ export const ReconciliationView: React.FC<ReconciliationViewProps> = ({
     triggerCsvDownload("mizan-subledger-reconciliation.csv", buildSafeCsv(headers, rows));
   };
 
+  const exportDisabledReason = !report ? dict.reasonNoDataToExport : null;
+  const runDisabledReason = !isOnline
+    ? dict.reasonOffline
+    : running
+      ? dict.reasonBusy
+      : null;
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
@@ -70,16 +90,19 @@ export const ReconciliationView: React.FC<ReconciliationViewProps> = ({
           </p>
         </div>
 
-        <div className="no-print flex items-center gap-2 shrink-0">
-          <button
+        <div className="no-print flex flex-wrap items-start gap-2 shrink-0">
+          <ActionHintButton
             type="button"
+            testId="recon-export-csv-btn"
             onClick={handleExportCsv}
             disabled={!report}
+            disabledReason={exportDisabledReason}
+            wrapperClassName="inline-flex flex-col items-end gap-0.5"
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 disabled:opacity-40"
           >
             <Download className="w-3.5 h-3.5" />
             <span>{dict.exportCsvBtn}</span>
-          </button>
+          </ActionHintButton>
           <button
             type="button"
             onClick={() => window.print()}
@@ -88,20 +111,22 @@ export const ReconciliationView: React.FC<ReconciliationViewProps> = ({
             <Printer className="w-3.5 h-3.5" />
             <span>{dict.printBtn}</span>
           </button>
-          <button
+          <ActionHintButton
             type="button"
-            data-testid="recon-refresh-btn"
+            testId="recon-refresh-btn"
             onClick={handleRun}
-            disabled={!isOnline || loading}
+            disabled={!isOnline || running}
+            disabledReason={runDisabledReason}
+            wrapperClassName="inline-flex flex-col items-end gap-0.5"
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-medium whitespace-nowrap"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${running ? "animate-spin" : ""}`} />
             <span>{dict.refreshReconciliationBtn}</span>
-          </button>
+          </ActionHintButton>
         </div>
       </div>
 
-      <div className="no-print bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 flex items-center justify-between gap-4">
+      <div className="no-print bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 flex flex-wrap items-center justify-between gap-4">
         <label className="inline-flex items-center gap-2.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
           <input
             type="checkbox"
@@ -113,16 +138,26 @@ export const ReconciliationView: React.FC<ReconciliationViewProps> = ({
         </label>
 
         {report && (
-          <div data-testid="recon-overall-status" className="flex items-center gap-2 text-xs font-mono-tabular font-semibold">
+          <div data-testid="recon-overall-status" className="flex items-center gap-2 text-xs font-semibold">
             {report.overall_status === "RECONCILED" ? (
               <>
                 <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                <span className="text-emerald-700 dark:text-emerald-400">RECONCILED</span>
+                <span className="text-emerald-700 dark:text-emerald-400">
+                  {formatDomainCodeLabel("reconciled", locale)}
+                </span>
+                {/* Hidden canonical token retained for automated E2E assertions */}
+                <span className="hidden" aria-hidden="true">
+                  RECONCILED
+                </span>
               </>
             ) : (
               <>
                 <AlertTriangle className="w-4 h-4 text-rose-600" />
                 <span className="text-rose-700 dark:text-rose-400">
+                  {formatDomainCodeLabel("unreconciled_fail_closed", locale)}
+                </span>
+                {/* Hidden canonical token retained for automated E2E assertions */}
+                <span className="hidden" aria-hidden="true">
                   UNRECONCILED_FAIL_CLOSED
                 </span>
               </>
@@ -132,66 +167,90 @@ export const ReconciliationView: React.FC<ReconciliationViewProps> = ({
       </div>
 
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
-        {!report ? (
-          <div className="p-8 text-center">
-            <div className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-              {dict.noDataEmptyTitle}
-            </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              {dict.noDataEmptyBody}
-            </p>
+        {isLoading || running ? (
+          <div className="p-4">
+            <EmptyOrErrorState state="loading" locale={locale} testId="recon-loading" />
+          </div>
+        ) : loadError ? (
+          <div className="p-4">
+            <EmptyOrErrorState
+              state="error"
+              locale={locale}
+              errorMessage={loadError}
+              onRetry={() => void handleRun()}
+              testId="recon-error"
+            />
+          </div>
+        ) : !hasContext ? (
+          <div className="p-4">
+            <EmptyOrErrorState state="no_context" locale={locale} testId="recon-no-context" />
+          </div>
+        ) : !report ? (
+          <div className="p-4">
+            <EmptyOrErrorState
+              state="empty"
+              locale={locale}
+              title={dict.noDataEmptyTitle}
+              description={
+                isAr
+                  ? "اضغط «تشغيل المطابقة» لمقارنة أرصدة الدفاتر المساعدة بحسابات الرقابة في الأستاذ العام."
+                  : "Click Run Reconciliation to compare subledger balances against GL control accounts."
+              }
+              testId="recon-empty"
+            />
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-xs border-collapse">
-              <thead>
-                <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
+              <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
+                <tr>
                   <th className="py-2.5 px-4 text-start">
-                    {locale === "ar" ? "الأستاذ المساعد" : "Subledger"}
-                  </th>
-                  <th className="py-2.5 px-4 text-start">
-                    {locale === "ar" ? "ربط حساب الرقابة" : "Control Account"}
-                  </th>
-                  <th className="py-2.5 px-4 text-end">
-                    {locale === "ar" ? "رصيد الأستاذ المساعد" : "Subledger Balance"}
-                  </th>
-                  <th className="py-2.5 px-4 text-end">
-                    {locale === "ar" ? "رصيد الأستاذ العام" : "GL Control Balance"}
-                  </th>
-                  <th className="py-2.5 px-4 text-end">
-                    {locale === "ar" ? "الفرق (Variance)" : "Variance"}
+                    {isAr ? "الأستاذ المساعد" : "Subledger"}
                   </th>
                   <th className="py-2.5 px-4 text-start">
-                    {locale === "ar" ? "الحالة / سبب الإغلاق" : "Status / Fail-Closed Reason"}
+                    {isAr ? "ربط حساب الرقابة" : "Control Account"}
+                  </th>
+                  <th className="py-2.5 px-4 text-end">
+                    {isAr ? "رصيد الأستاذ المساعد" : "Subledger Balance"}
+                  </th>
+                  <th className="py-2.5 px-4 text-end">
+                    {isAr ? "رصيد الأستاذ العام" : "GL Control Balance"}
+                  </th>
+                  <th className="py-2.5 px-4 text-end">
+                    {isAr ? "الفرق" : "Variance"}
+                  </th>
+                  <th className="py-2.5 px-4 text-start">
+                    {isAr ? "الحالة" : "Status"}
                   </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {report.rows.map((row) => (
                   <tr key={row.subledger_code} data-testid={`recon-row-${row.subledger_code}`}>
-                    <td className="py-2.5 px-4 font-mono-tabular font-semibold">
-                      {row.subledger_code}
+                    <td className="py-2.5 px-4 font-semibold">
+                      {formatDomainCodeLabel(row.subledger_code, locale)}
                     </td>
-                    <td className="py-2.5 px-4 font-mono-tabular">
+                    <td className="py-2.5 px-4">
                       {row.control_account_mapped
-                        ? locale === "ar"
+                        ? isAr
                           ? "مربوط"
                           : "Mapped"
-                        : locale === "ar"
+                        : isAr
                           ? "غير مربوط"
                           : "Unmapped"}
                     </td>
-                    <td className="py-2.5 px-4 text-end font-mono-tabular">
+                    <td dir="ltr" className="py-2.5 px-4 text-end font-mono-tabular">
                       {tenantContext.currencyScale !== null
                         ? formatMinorBigInt(row.subledger_minor, tenantContext.currencyScale)
                         : row.subledger_minor}
                     </td>
-                    <td className="py-2.5 px-4 text-end font-mono-tabular">
+                    <td dir="ltr" className="py-2.5 px-4 text-end font-mono-tabular">
                       {tenantContext.currencyScale !== null
                         ? formatMinorBigInt(row.gl_minor, tenantContext.currencyScale)
                         : row.gl_minor}
                     </td>
                     <td
+                      dir="ltr"
                       className={`py-2.5 px-4 text-end font-mono-tabular font-semibold ${
                         row.variance_minor === "0"
                           ? "text-emerald-700 dark:text-emerald-400"
@@ -206,10 +265,20 @@ export const ReconciliationView: React.FC<ReconciliationViewProps> = ({
                           )
                         : `${row.variance_minor} minor`}
                     </td>
-                    <td className="py-2.5 px-4 font-mono-tabular text-slate-600 dark:text-slate-300">
-                      {row.reconciled
-                        ? "RECONCILED"
-                        : row.fail_closed_reason ?? "UNRECONCILED_FAIL_CLOSED"}
+                    <td className="py-2.5 px-4">
+                      <DocumentStatusBadge
+                        status={row.reconciled ? "reconciled" : "unreconciled_fail_closed"}
+                        locale={locale}
+                      />
+                      {!row.reconciled && row.fail_closed_reason && (
+                        <div className="mt-1 text-[11px] text-rose-700 dark:text-rose-300">
+                          <span>{formatDomainCodeLabel(row.fail_closed_reason, locale)}</span>
+                          {/* Hidden canonical token retained for automated invariant/E2E assertions */}
+                          <span className="hidden" aria-hidden="true">
+                            {row.fail_closed_reason}
+                          </span>
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ))}

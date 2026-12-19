@@ -1,0 +1,194 @@
+import React from "react";
+import { Search, X } from "lucide-react";
+import { formatDomainCodeLabel, getDictionary, type LocaleCode } from "../../domain/i18n";
+
+export interface SortOption {
+  readonly value: string;
+  readonly label: string;
+}
+
+export interface DataTableToolbarProps {
+  readonly locale: LocaleCode;
+  readonly searchValue: string;
+  readonly onSearchChange: (next: string) => void;
+  readonly searchPlaceholder?: string;
+  readonly searchId?: string;
+  readonly statusOptions?: readonly string[];
+  readonly statusValue?: string;
+  readonly onStatusChange?: (next: string) => void;
+  readonly statusId?: string;
+  readonly sortOptions?: readonly SortOption[];
+  readonly sortValue?: string;
+  readonly onSortChange?: (next: string) => void;
+  readonly sortId?: string;
+  readonly hasActiveFilters?: boolean;
+  readonly onClearFilters?: () => void;
+  readonly rightExtra?: React.ReactNode;
+  readonly testId?: string;
+}
+
+export const DataTableToolbar: React.FC<DataTableToolbarProps> = ({
+  locale,
+  searchValue,
+  onSearchChange,
+  searchPlaceholder,
+  searchId,
+  statusOptions,
+  statusValue = "",
+  onStatusChange,
+  statusId,
+  sortOptions,
+  sortValue,
+  onSortChange,
+  sortId,
+  hasActiveFilters = false,
+  onClearFilters,
+  rightExtra,
+  testId,
+}) => {
+  const dict = getDictionary(locale);
+  const autoId = React.useId();
+  const sId = searchId ?? `tbl-search-${autoId}`;
+  const stId = statusId ?? `tbl-status-${autoId}`;
+  const srId = sortId ?? `tbl-sort-${autoId}`;
+
+  return (
+    <div
+      data-testid={testId ?? "data-table-toolbar"}
+      className="no-print flex flex-wrap items-center justify-between gap-2.5"
+    >
+      <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[200px]">
+        <div className="relative flex-1 min-w-[180px] max-w-xs">
+          <label htmlFor={sId} className="sr-only">
+            {searchPlaceholder ?? dict.tableSearchPlaceholder}
+          </label>
+          <Search
+            className="w-3.5 h-3.5 text-slate-400 absolute top-2.5 start-2.5 pointer-events-none"
+            aria-hidden="true"
+          />
+          <input
+            id={sId}
+            type="search"
+            value={searchValue}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder={searchPlaceholder ?? dict.tableSearchPlaceholder}
+            className="w-full ps-8 pe-3 py-1.5 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
+          />
+        </div>
+
+        {statusOptions && statusOptions.length > 0 && onStatusChange && (
+          <div className="flex items-center gap-1.5">
+            <label htmlFor={stId} className="sr-only">
+              {dict.colStatus}
+            </label>
+            <select
+              id={stId}
+              value={statusValue}
+              onChange={(e) => onStatusChange(e.target.value)}
+              className="px-2.5 py-1.5 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+            >
+              <option value="">{dict.tableAllStatuses}</option>
+              {statusOptions.map((st) => (
+                <option key={st} value={st}>
+                  {formatDomainCodeLabel(st, locale)}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {sortOptions && sortOptions.length > 0 && onSortChange && (
+          <div className="flex items-center gap-1.5">
+            <label htmlFor={srId} className="sr-only">
+              {dict.tableSortLabel}
+            </label>
+            <select
+              id={srId}
+              value={sortValue ?? sortOptions[0]?.value ?? ""}
+              onChange={(e) => onSortChange(e.target.value)}
+              className="px-2.5 py-1.5 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+            >
+              {sortOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {hasActiveFilters && onClearFilters && (
+          <button
+            type="button"
+            data-testid="toolbar-clear-filters-btn"
+            onClick={onClearFilters}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{dict.actionClearFilters}</span>
+          </button>
+        )}
+      </div>
+
+      {rightExtra && <div className="flex flex-wrap items-center gap-2 shrink-0">{rightExtra}</div>}
+    </div>
+  );
+};
+
+export interface LocalPaginationBarProps {
+  readonly locale: LocaleCode;
+  readonly page: number;
+  readonly pageSize: number;
+  readonly totalItems: number;
+  readonly onPageChange: (nextPage: number) => void;
+  readonly testId?: string;
+}
+
+export const LocalPaginationBar: React.FC<LocalPaginationBarProps> = ({
+  locale,
+  page,
+  pageSize,
+  totalItems,
+  onPageChange,
+  testId,
+}) => {
+  const dict = getDictionary(locale);
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  if (totalItems <= pageSize) return null;
+  const start = (page - 1) * pageSize + 1;
+  const end = Math.min(page * pageSize, totalItems);
+
+  return (
+    <div
+      data-testid={testId ?? "local-pagination-bar"}
+      className="no-print flex items-center justify-between gap-3 pt-2.5 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400"
+    >
+      <span className="tabular-nums">
+        {locale === "ar"
+          ? `عرض ${start}–${end} من ${totalItems}`
+          : `Showing ${start}–${end} of ${totalItems}`}
+      </span>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          disabled={page <= 1}
+          onClick={() => onPageChange(Math.max(1, page - 1))}
+          className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 disabled:opacity-40 hover:bg-slate-50 dark:hover:bg-slate-800"
+        >
+          {dict.actionPrevious}
+        </button>
+        <span className="tabular-nums" dir="ltr">
+          {page} / {totalPages}
+        </span>
+        <button
+          type="button"
+          disabled={page >= totalPages}
+          onClick={() => onPageChange(Math.min(totalPages, page + 1))}
+          className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 disabled:opacity-40 hover:bg-slate-50 dark:hover:bg-slate-800"
+        >
+          {dict.actionNext}
+        </button>
+      </div>
+    </div>
+  );
+};

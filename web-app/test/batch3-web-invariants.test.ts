@@ -299,7 +299,7 @@ test("4. SSR render of LayoutShell and all 6 Batch 3 views works cleanly in Arab
         onRefreshAll: async () => {},
       })
     );
-    assert.ok(tHtml.includes("M25") || tHtml.includes("Treasury"));
+    assert.ok(tHtml.includes("الخزينة") || tHtml.includes("Treasury"));
 
     const eHtml = renderToStaticMarkup(
       React.createElement(ExpenseClaimsView, {
@@ -314,7 +314,7 @@ test("4. SSR render of LayoutShell and all 6 Batch 3 views works cleanly in Arab
         onRefreshAll: async () => {},
       })
     );
-    assert.ok(eHtml.includes("M34") || eHtml.includes("Expenses"));
+    assert.ok(eHtml.includes("المصروفات") || eHtml.includes("Expenses"));
 
     const aHtml = renderToStaticMarkup(
       React.createElement(FixedAssetsView, {
@@ -332,7 +332,7 @@ test("4. SSR render of LayoutShell and all 6 Batch 3 views works cleanly in Arab
         onRefreshAll: async () => {},
       })
     );
-    assert.ok(aHtml.includes("M32") || aHtml.includes("Fixed Assets"));
+    assert.ok(aHtml.includes("الأصول الثابتة") || aHtml.includes("Fixed Assets"));
 
     const fHtml = renderToStaticMarkup(
       React.createElement(FxRatesRevalView, {
@@ -347,7 +347,7 @@ test("4. SSR render of LayoutShell and all 6 Batch 3 views works cleanly in Arab
         onRefreshAll: async () => {},
       })
     );
-    assert.ok(fHtml.includes("FX"));
+    assert.ok(fHtml.includes("أسعار الصرف") || fHtml.includes("FX"));
 
     const pHtml = renderToStaticMarkup(
       React.createElement(PeriodCloseView, {
@@ -359,7 +359,7 @@ test("4. SSR render of LayoutShell and all 6 Batch 3 views works cleanly in Arab
         onRefreshAll: async () => {},
       })
     );
-    assert.ok(pHtml.includes("M03"));
+    assert.ok(pHtml.includes("إغلاق الفترات") || pHtml.includes("Period Close"));
 
     const rHtml = renderToStaticMarkup(
       React.createElement(FinancialReportsView, {
