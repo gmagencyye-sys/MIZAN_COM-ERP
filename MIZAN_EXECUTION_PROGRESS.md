@@ -1729,3 +1729,24 @@
   - `d2d346b44f677a97f4ea1921a0c1cfcca1b8df4d426714036f15173e875fd457`  `web-app/src/App.tsx`
   - `07cb24babddad1b7056ae0403a95d3f386362c170afa605f7e326c96790813c2`  `web-app/test/commercial-ui-batch3.test.ts`
   - `72b1a0934b17bbcf85d2e0c2c8e2866024fb0225024dd3246454227d9551a72b`  `web-app/test/batch3-web-invariants.test.ts`
+
+
+---
+
+## Batch 3 E2E Regression Repair — `recon-detail-status` Visibility (Run 50542063915) — LOCAL VERIFIED
+
+- **Baseline Commit:** `9858b795a5cebb2d162c30e43514851930cc503c` (GitHub Actions Run `50542063915`)
+- **Scope:** `web-app/src/components/batch3/TreasuryBankReconView.tsx` only (plus Append-Only `MIZAN_EXECUTION_PROGRESS.md`). Zero edits to `e2e/*.mjs`, `backend-core/`, `migrations/`, `android-app/`, or `Room v8`.
+- **Root Cause:** During Batch 3 localization, `data-testid="recon-detail-status"` was placed on a separate `<span className="hidden" aria-hidden="true">` element, causing Playwright's `waitForSelector('[data-testid="recon-detail-status"]')` (`e2e/batch3-browser-e2e.mjs:1225`, defaults to visible) to time out. Meanwhile `e2e/batch3-browser-e2e.mjs:1317` also asserts `textContent` matches `/^closed$/i` under the default Arabic locale.
+- **Fix:** Kept the localized `<DocumentStatusBadge status={reconDetail.session.status} locale={locale} />` untouched and replaced the hidden `aria-hidden` span with a genuinely visible compact monospace status code badge (`dir="ltr"`, no `hidden`, no `aria-hidden`, no `sr-only`) carrying `data-testid="recon-detail-status"` and rendering exact `{reconDetail.session.status}`.
+- **Verification Evidence (`LOCAL VERIFIED`):**
+  - `npm --prefix web-app run typecheck`: `EXIT 0`
+  - `npm --prefix web-app test`: `EXIT 0` (`58/58 PASS`, `0 FAIL`)
+  - `npm --prefix web-app run build`: `EXIT 0` (`vite build` + PWA precache 16 entries)
+  - `node --check e2e/batch3-browser-e2e.mjs`: `EXIT 0`
+  - `CON-13` grep (`'USD'|"USD"|'SAR'|"SAR"` in `web-app/src/`): `CLEAN` (zero matches)
+  - `Room v8` `app/schemas/com.example.data.local.MizanDatabase/8.json` SHA-256: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (UNCHANGED)
+- **Not Verified / Pending:**
+  - `PENDING GITHUB CI`: Full Playwright Browser E2E (`batch3-browser-e2e.mjs`) was NOT executed locally in this environment (requires PostgreSQL, Firebase Auth Emulator, and Chromium).
+- **Modified File SHA-256:**
+  - `d8a17924ca9558e0fa379fe7030d0f548824fe3051dd43acb64539eadffd4e33`  `web-app/src/components/batch3/TreasuryBankReconView.tsx`

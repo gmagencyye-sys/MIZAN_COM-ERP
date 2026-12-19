@@ -1360,11 +1360,10 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                       {reconDetail.session.document_number}
                     </span>
                     <DocumentStatusBadge status={reconDetail.session.status} locale={locale} />
-                    {/* Hidden canonical token retained for automated E2E assertions */}
                     <span
-                      className="hidden"
-                      aria-hidden="true"
+                      dir="ltr"
                       data-testid="recon-detail-status"
+                      className="inline-flex items-center px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px] font-mono-tabular font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300"
                     >
                       {reconDetail.session.status}
                     </span>
