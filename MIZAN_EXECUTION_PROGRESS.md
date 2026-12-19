@@ -1568,3 +1568,38 @@
   - `3b5421f683aa37785bf34e437815d22eece6881d0d13bc75ea4b3420417f1c6b` : `web-app/src/App.tsx`
   - `c1524f32ec697410a00631575053dd87b6e1ac09e12fe5ca82cc8d7895458f0a` : `web-app/test/wave2b-public-ux-batches-notifications.test.ts`
   - `006532e4c9da625b8b762181a40a00f7cbb4673435e3397a396ff8be635dd876` : `web-app/test/wave2a-onboarding-bootstrap-client.test.ts`
+
+
+---
+
+## Commercial UI/UX Overhaul V1.0 — Batch 1 (Web Only: Executive Dashboard, Business Navigation & Technical Isolation)
+
+- **Scope Executed:** Strictly `web-app/src/` and `web-app/test/` only. Zero edits to `backend-core/`, `migrations/`, `android-app/`, `Room v8` (`8.json`), `e2e/`, or `web-app/index.html`.
+- **Key Deliverables:**
+  - **UX-01 Executive Dashboard (`OverviewView.tsx` + `executiveMetrics.ts`):** Commercial welcome/context bar (readable entity name, fiscal period, currency, connection status — no raw UUIDs), 4-step Guided Setup Card for empty/unconfigured entities, 4 exact `BigInt` KPI cards (`0` + calm note when empty, zero IEEE-754 floats, zero fabricated numbers), 6 Quick Actions wired to exact sections/sub-tabs, Urgent Tasks & Alerts panel, and commercial Sign-In/Sign-Up form with permanent `<label htmlFor>` tags (`mizan-auth-email`, `mizan-auth-password`).
+  - **UX-03 Business Navigation (`LayoutShell.tsx` + `modulesCatalog.ts`):** Reorganized sidebar into **7 collapsible business groups** (Dashboard, Sales & Customers, Purchasing & Suppliers, Inventory & Warehouses, Accounting & Finance, Treasury & Banking, Reports & Admin) with Arabic/English **Quick Jump** search (`data-testid="sidebar-quick-jump"`), readable fiscal period switcher, and unique `nav-*` testIds preserved. Added `requestedTab` routing in `O2cWorkspaceView.tsx` and `P2pInventoryWorkspaceView.tsx`.
+  - **UX-06 Technical Isolation (`DeveloperDiagnosticsView.tsx` + `App.tsx`):** Removed `VITE_MIZAN_API_BASE_URL`, `VITE_FIREBASE_*`, `/api/v1`, `Authorization: Bearer`, `ID Token`, `ADR-023`, `BigInt`, `M01`/`M55`/`M58`, and raw UUID inputs from daily operational screens, overview, sidebar/header, and login screen; isolated them (plus the full 33-module directory) inside **Settings → Developer Diagnostics**.
+  - **P1 Fix (Pre-bootstrap Notifications + Explicit Error State):** Split `App.tsx` `useEffect` so `GET /api/v1/me/notifications` is never called before workspace & principal are bootstrapped (`hasBootstrappedWorkspace`). Updated `NotificationsCenterView.tsx` to render explicit error banners (`notifications-error-banner`, `notification-prefs-error-banner`, `notifications-error-empty-guard`) on `ok: false` responses rather than showing empty-state copy, and guarded pre-bootstrap state with `notifications-bootstrap-required`.
+  - **CON-13 Compliance:** Verified zero hardcoded `'USD'` or `'SAR'` literals inside `web-app/src/`.
+- **Verification Evidence (`LOCAL VERIFIED`):**
+  - `npm --prefix web-app run typecheck` — **EXIT 0**.
+  - `npm --prefix web-app test` — **EXIT 0** (`41/41` passed, `0` failed, including `web-app-invariants.test.ts`, `firebase-vite-env-build.test.ts`, and new `commercial-ui-batch1.test.ts`).
+  - `npm --prefix web-app run build` — **EXIT 0** (`vite build` + PWA `generateSW`, 16 entries precached).
+  - **Room v8 Fingerprint (`8.json`):** `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (unchanged).
+- **Honest Verification Boundaries (`NOT VERIFIED`):**
+  - No Git commit/push, no cloud deploy, no Staging browser run, and no Playwright E2E execution in this local-only batch.
+  - **E2E Selector Note:** Per UX-06, `config-api-url`, `config-entity-id`, `config-period-id`, `connect-refresh-btn`, `loaded-currency-summary`, and `sync-status-msg` were moved into **Settings → Developer Diagnostics** (`settings-tab-diagnostics`), and `topbar-context` displays readable names rather than raw UUID prefixes (`data-entity-id` / `data-period-id` attributes remain). Existing `e2e/o2c-browser-e2e.mjs` and `e2e/batch3-browser-e2e.mjs` were intentionally left untouched (outside allowed scope) and should be updated in a future authorized E2E batch.
+- **Created/Modified File SHA-256 Checksums:**
+  - `a57e4e1a2e33c38d50263dcdfdbf3564a71a9d032ca7c288eae1ad9e38af3a87`  `web-app/src/domain/modulesCatalog.ts`
+  - `30bc9ee01d00a4e4c1283db4c6047fd5427cf6514e8ec450270ae70fcc62c019`  `web-app/src/domain/i18n.ts`
+  - `e6ee62d6b41e7d9bf919b41d940b5471eea386816308573e99f77d5927caff21`  `web-app/src/domain/executiveMetrics.ts`
+  - `050d0465d9c4c2fabbcfcf34ba52be584a7d4bce430df7e9865e2a1056cecd2b`  `web-app/src/components/settings/DeveloperDiagnosticsView.tsx`
+  - `15a1e3f561ac0863e328be0dc08f679309565c1abf7a1ac0d32fbe3df2fd85e5`  `web-app/src/components/OverviewView.tsx`
+  - `5e81035ad7e726d82ead644fc91aaa770b2c70dc0693ad92050ffa788fb9b6da`  `web-app/src/components/LayoutShell.tsx`
+  - `db9a62b26406693ffb40614377aa4a22ebfa74bde7fea899f4bbef4e44a97233`  `web-app/src/components/notifications/NotificationsCenterView.tsx`
+  - `5f7b4a2c8d7653b278c62441af7cdbf75552cacc8d792d78555411743aaaba2e`  `web-app/src/components/o2c/O2cWorkspaceView.tsx`
+  - `f845c4a2d120fa7dfebf691fd9f67fbe13fd0221eb98022f80b59c721bcd9d4f`  `web-app/src/components/p2p/P2pInventoryWorkspaceView.tsx`
+  - `d03e8e38dcdbd788cc4096c1c15ceb18fa07bb879b34760c3be4a1840cb7c1ce`  `web-app/src/App.tsx`
+  - `0e96080104712ae58b887bad143641387856b6b142ea2d759dde39238c5a01e2`  `web-app/test/web-app-invariants.test.ts`
+  - `b4d78af71df1f7aedad29a56ee8657f48dc50f86a1022ba2d373f4b2c2d9f4df`  `web-app/test/firebase-vite-env-build.test.ts`
+  - `9a83e58285b4bc6d2aa04f45d9abe091096677ae030da6bdd0651de1897422c9`  `web-app/test/commercial-ui-batch1.test.ts`

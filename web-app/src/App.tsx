@@ -38,7 +38,8 @@ import {
 import { useOnlineStatus } from "./hooks/useOnlineStatus";
 import { usePWAInstall } from "./hooks/usePWAInstall";
 import { LayoutShell } from "./components/LayoutShell";
-import { OverviewView } from "./components/OverviewView";
+import { OverviewView, type QuickActionId } from "./components/OverviewView";
+import { DeveloperDiagnosticsView } from "./components/settings/DeveloperDiagnosticsView";
 import { JournalLedgerView } from "./components/JournalLedgerView";
 import { DebitNoteView } from "./components/DebitNoteView";
 import { ReconciliationView } from "./components/ReconciliationView";
@@ -54,11 +55,13 @@ import {
   EMPTY_O2C_BUNDLE,
   O2cWorkspaceView,
   type O2cDataBundle,
+  type O2cTabId,
 } from "./components/o2c/O2cWorkspaceView";
 import {
   EMPTY_P2P_BUNDLE,
   P2pInventoryWorkspaceView,
   type P2pDataBundle,
+  type P2pTabId,
 } from "./components/p2p/P2pInventoryWorkspaceView";
 import {
   EMPTY_TREASURY_BUNDLE,
@@ -78,6 +81,10 @@ export const App: React.FC = () => {
   const [ledgerSubTab, setLedgerSubTab] = useState<"journal" | "coa">("journal");
   const [governanceSubTab, setGovernanceSubTab] = useState<"rbac" | "approvals">("rbac");
   const [commercialSubTab, setCommercialSubTab] = useState<"o2c" | "debit_note">("o2c");
+  const [settingsSubTab, setSettingsSubTab] = useState<"general" | "diagnostics">("general");
+  const [o2cTabReq, setO2cTabReq] = useState<{ readonly tab: O2cTabId; readonly nonce: number } | null>(null);
+  const [p2pTabReq, setP2pTabReq] = useState<{ readonly tab: P2pTabId; readonly nonce: number } | null>(null);
+  const tabNonceRef = useRef(0);
 
   // Strict Online-Only: configuration & Firebase Auth session remain strictly in volatile memory
   const [apiBaseUrl, setApiBaseUrl] = useState<string>(() =>
@@ -126,6 +133,7 @@ export const App: React.FC = () => {
   const [onboardingTab, setOnboardingTab] = useState<"wizard" | "invitations">("wizard");
   const [meWorkspaces, setMeWorkspaces] = useState<MeWorkspacesResult | null>(null);
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState<number>(0);
+  const [pendingApprovalsCount, setPendingApprovalsCount] = useState<number>(0);
 
   const volatileCacheRef = useRef(new EntityScopedVolatileCache());
   const syncContextRef = useRef<{
@@ -167,6 +175,7 @@ export const App: React.FC = () => {
     setFiscalPeriodsDetail([]);
     setMeWorkspaces(null);
     setUnreadNotificationsCount(0);
+    setPendingApprovalsCount(0);
     setLastSyncMessage(null);
   }, []);
 
@@ -298,23 +307,118 @@ export const App: React.FC = () => {
     }
   };
 
-  useEffect(() => {
-    if (authSession.signedIn && isOnline) {
-      void loadWorkspaces();
-      void (async () => {
-        const hasToken = await apiClient.hasBearerToken();
-        if (!hasToken) return;
-        try {
-          const res = await apiClient.listMyNotifications({ status: "unread" });
-          if (res.ok && res.data) {
-            setUnreadNotificationsCount(res.data.length);
-          }
-        } catch {
-          // ignore
-        }
-      })();
+  const hasBootstrappedWorkspace = Boolean(
+    meWorkspaces && meWorkspaces.principal && meWorkspaces.workspaces.length > 0
+  );
+
+  const handleSwitchPeriod = useCallback((periodId: string) => {
+    setTenantContext((prev) => ({ ...prev, fiscalPeriodId: periodId }));
+  }, []);
+
+  const handleSelectSection = useCallback((section: WorkspaceSectionId, subTab?: string) => {
+    setActiveSection(section);
+    if (!subTab) return;
+    if (subTab.startsWith("o2c:")) {
+      const targetTab = subTab.slice(4) as O2cTabId;
+      setCommercialSubTab("o2c");
+      tabNonceRef.current += 1;
+      setO2cTabReq({ tab: targetTab, nonce: tabNonceRef.current });
+      return;
     }
-  }, [authSession.signedIn, isOnline, loadWorkspaces, apiClient]);
+    if (subTab.startsWith("p2p:")) {
+      const targetTab = subTab.slice(4) as P2pTabId;
+      tabNonceRef.current += 1;
+      setP2pTabReq({ tab: targetTab, nonce: tabNonceRef.current });
+      return;
+    }
+    if (subTab === "ledger:journal" || subTab === "ledger:coa") {
+      setLedgerSubTab(subTab === "ledger:coa" ? "coa" : "journal");
+      return;
+    }
+    if (subTab === "governance:rbac" || subTab === "governance:approvals") {
+      setGovernanceSubTab(subTab === "governance:approvals" ? "approvals" : "rbac");
+      return;
+    }
+    if (subTab === "settings:general" || subTab === "settings:diagnostics") {
+      setSettingsSubTab(subTab === "settings:diagnostics" ? "diagnostics" : "general");
+      return;
+    }
+    if (subTab === "onboarding:wizard" || subTab === "onboarding:invitations") {
+      setOnboardingTab(subTab === "onboarding:invitations" ? "invitations" : "wizard");
+    }
+  }, []);
+
+  const handleQuickAction = useCallback(
+    (action: QuickActionId) => {
+      switch (action) {
+        case "new-sales-invoice":
+          handleSelectSection("commercial", "o2c:invoices");
+          break;
+        case "new-journal-entry":
+          handleSelectSection("ledger", "ledger:journal");
+          break;
+        case "new-cash-receipt":
+          handleSelectSection("commercial", "o2c:receipts");
+          break;
+        case "add-customer":
+          handleSelectSection("commercial", "o2c:customers");
+          break;
+        case "add-item":
+          handleSelectSection("commercial", "o2c:catalog");
+          break;
+        case "stock-movement":
+          handleSelectSection("inventory", "p2p:transfers");
+          break;
+        case "review-coa":
+          handleSelectSection("ledger", "ledger:coa");
+          break;
+        case "setup-entity":
+          handleSelectSection("onboarding", "onboarding:wizard");
+          break;
+        case "open-approvals":
+          handleSelectSection("governance", "governance:approvals");
+          break;
+        case "open-notifications":
+          handleSelectSection("notifications");
+          break;
+        case "open-reconciliation":
+          handleSelectSection("reconciliation");
+          break;
+      }
+    },
+    [handleSelectSection]
+  );
+
+  // Effect 1: Fetch workspaces once authenticated, online, and API URL configured
+  useEffect(() => {
+    if (authSession.signedIn && isOnline && apiBaseUrl.trim()) {
+      void loadWorkspaces();
+    }
+  }, [authSession.signedIn, isOnline, apiBaseUrl, loadWorkspaces]);
+
+  // Effect 2 (P1 Fix): Do NOT fetch notifications before workspace & principal are bootstrapped
+  useEffect(() => {
+    if (!authSession.signedIn || !isOnline || !apiBaseUrl.trim() || !hasBootstrappedWorkspace) {
+      setUnreadNotificationsCount(0);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const hasToken = await apiClient.hasBearerToken();
+      if (!hasToken || cancelled) return;
+      try {
+        const res = await apiClient.listMyNotifications({ status: "unread" });
+        if (!cancelled && res.ok && res.data) {
+          setUnreadNotificationsCount(res.data.length);
+        }
+      } catch {
+        // Keep current unread count unchanged on transient network failure
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [authSession.signedIn, isOnline, apiBaseUrl, hasBootstrappedWorkspace, apiClient]);
 
   const handleWipeSession = async () => {
     syncContextRef.current.abortController?.abort();
@@ -442,6 +546,7 @@ export const App: React.FC = () => {
         fxpRes,
         fxrRes,
         fpRes,
+        approvalsRes,
       ] = await Promise.all([
         apiClient.getTrialBalance(aeId),
         apiClient.getSubledgerReconciliation(aeId, false),
@@ -481,6 +586,7 @@ export const App: React.FC = () => {
         apiClient.listExchangeRateProposals(aeId),
         apiClient.listFxRevaluations(aeId),
         apiClient.listFiscalPeriodsDetail(aeId),
+        apiClient.listApprovals(aeId, { status: "pending", limit: 1 }),
       ]);
 
       if (!isStillValid()) return;
@@ -546,6 +652,11 @@ export const App: React.FC = () => {
       setFxProposals(fxpRes.ok && fxpRes.data ? fxpRes.data : []);
       setFxRevaluations(fxrRes.ok && fxrRes.data ? fxrRes.data : []);
       setFiscalPeriodsDetail(fpRes.ok && fpRes.data ? fpRes.data : []);
+      setPendingApprovalsCount(
+        approvalsRes.ok && approvalsRes.data
+          ? (approvalsRes.data.total_count ?? approvalsRes.data.items.length)
+          : 0
+      );
 
       setLastSyncMessage(
         locale === "ar"
@@ -605,10 +716,12 @@ export const App: React.FC = () => {
       canInstall={canInstall}
       activeSection={activeSection}
       tenantContext={tenantContext}
+      entityContext={entityContext}
       unreadNotificationsCount={unreadNotificationsCount}
       meWorkspaces={meWorkspaces}
       onSwitchWorkspace={handleSwitchWorkspace}
-      onSelectSection={setActiveSection}
+      onSwitchPeriod={handleSwitchPeriod}
+      onSelectSection={handleSelectSection}
       onToggleLocale={() => setLocale((prev) => (prev === "ar" ? "en" : "ar"))}
       onToggleDarkMode={() => setDarkMode((prev) => !prev)}
       onInstallPwa={() => {
@@ -623,10 +736,22 @@ export const App: React.FC = () => {
           locale={locale}
           dict={dict}
           apiBaseUrl={apiBaseUrl}
+          isOnline={isOnline}
           authSession={authSession}
           authError={authError}
           authBusy={authBusy}
           tenantContext={tenantContext}
+          entityContext={entityContext}
+          meWorkspaces={meWorkspaces}
+          salesInvoices={o2cData.salesInvoices}
+          supplierInvoices={p2pData.supplierInvoices}
+          expenses={expenses}
+          reconciliationReport={reconciliationReport}
+          customersCount={o2cData.customers.length}
+          suppliersCount={p2pData.suppliers.length}
+          itemsCount={o2cData.items.length}
+          unreadNotificationsCount={unreadNotificationsCount}
+          pendingApprovalsCount={pendingApprovalsCount}
           isSyncing={isSyncing}
           lastSyncMessage={lastSyncMessage}
           onUpdateConfig={handleUpdateConfig}
@@ -636,7 +761,8 @@ export const App: React.FC = () => {
           onTriggerSync={() => {
             void handleSyncFromBackend();
           }}
-          onNavigateSection={setActiveSection}
+          onNavigateSection={(sec) => handleSelectSection(sec)}
+          onQuickAction={handleQuickAction}
         />
       )}
 
@@ -653,7 +779,7 @@ export const App: React.FC = () => {
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
               }`}
             >
-              {locale === "ar" ? "سجل القيود واليومية (M01)" : "Journal & Ledger (M01)"}
+              {locale === "ar" ? "سجل القيود واليومية" : "Journal & Ledger"}
             </button>
             <button
               type="button"
@@ -665,7 +791,7 @@ export const App: React.FC = () => {
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
               }`}
             >
-              {locale === "ar" ? "دليل الحسابات والربط (M02)" : "Chart of Accounts & Maps (M02)"}
+              {locale === "ar" ? "دليل الحسابات والربط" : "Chart of Accounts & Maps"}
             </button>
           </div>
 
@@ -728,7 +854,7 @@ export const App: React.FC = () => {
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
               }`}
             >
-              {locale === "ar" ? "إشعارات المدين المالية (M17)" : "Pure Financial Debit Notes (M17)"}
+              {locale === "ar" ? "إشعارات المدين المالية" : "Pure Financial Debit Notes"}
             </button>
           </div>
 
@@ -742,6 +868,7 @@ export const App: React.FC = () => {
               data={o2cData}
               isLoading={isSyncing}
               onRefreshAll={handleSyncFromBackend}
+              requestedTab={o2cTabReq}
             />
           ) : (
             <DebitNoteView
@@ -803,7 +930,7 @@ export const App: React.FC = () => {
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
               }`}
             >
-              {locale === "ar" ? "الصلاحيات وسجل التدقيق (M55)" : "RBAC & Audit Log (M55)"}
+              {locale === "ar" ? "الصلاحيات وسجل التدقيق" : "Permissions & Audit Log"}
             </button>
             <button
               type="button"
@@ -815,7 +942,7 @@ export const App: React.FC = () => {
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
               }`}
             >
-              {locale === "ar" ? "صندوق الاعتمادات الموحد (M45)" : "Approvals Inbox (M45)"}
+              {locale === "ar" ? "صندوق الاعتمادات الموحد" : "Approvals Inbox"}
             </button>
           </div>
 
@@ -857,6 +984,7 @@ export const App: React.FC = () => {
           data={p2pData}
           isLoading={isSyncing}
           onRefreshAll={handleSyncFromBackend}
+          requestedTab={p2pTabReq}
         />
       )}
 
@@ -1016,6 +1144,7 @@ export const App: React.FC = () => {
           isOnline={isOnline}
           apiClient={apiClient}
           accountingEntityId={tenantContext.accountingEntityId}
+          hasBootstrappedWorkspace={hasBootstrappedWorkspace}
           onUnreadCountChanged={(count) => setUnreadNotificationsCount(count)}
         />
       )}
@@ -1040,6 +1169,169 @@ export const App: React.FC = () => {
             }
           }}
         />
+      )}
+
+      {activeSection === "settings" && (
+        <div className="space-y-6">
+          <div className="no-print flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+            <button
+              type="button"
+              data-testid="settings-tab-general"
+              onClick={() => setSettingsSubTab("general")}
+              className={`px-4 py-2 rounded-md text-sm font-semibold transition-colors ${
+                settingsSubTab === "general"
+                  ? "bg-[#155E59] text-white"
+                  : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+              }`}
+            >
+              {locale === "ar" ? "الإعدادات العامة" : "General Settings"}
+            </button>
+            <button
+              type="button"
+              data-testid="settings-tab-diagnostics"
+              onClick={() => setSettingsSubTab("diagnostics")}
+              className={`px-4 py-2 rounded-md text-sm font-semibold transition-colors ${
+                settingsSubTab === "diagnostics"
+                  ? "bg-[#155E59] text-white"
+                  : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+              }`}
+            >
+              {locale === "ar"
+                ? "التشخيص التقني (للمسؤولين)"
+                : "Developer Diagnostics (Admins)"}
+            </button>
+          </div>
+
+          {settingsSubTab === "general" ? (
+            <div data-testid="settings-general-panel" className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6 space-y-4">
+                <div>
+                  <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
+                    {locale === "ar" ? "بيانات المنشأة النشطة" : "Active Entity Profile"}
+                  </h2>
+                  <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                    {locale === "ar"
+                      ? "ملخص السياق المالي الحالي دون عرض معرّفات تقنية."
+                      : "Summary of your current financial workspace context."}
+                  </p>
+                </div>
+                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div>
+                    <dt className="text-slate-500 dark:text-slate-400">
+                      {locale === "ar" ? "المنشأة" : "Entity"}
+                    </dt>
+                    <dd className="font-semibold text-slate-900 dark:text-white mt-0.5">
+                      {tenantContext.accountingEntityName ||
+                        (locale === "ar" ? "لم تُحدد بعد" : "Not selected yet")}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500 dark:text-slate-400">
+                      {locale === "ar" ? "العملة الأساسية" : "Base Currency"}
+                    </dt>
+                    <dd className="font-semibold text-slate-900 dark:text-white mt-0.5 tabular-nums">
+                      {tenantContext.currencyCode || "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500 dark:text-slate-400">
+                      {locale === "ar" ? "الفترة المالية" : "Fiscal Period"}
+                    </dt>
+                    <dd className="font-semibold text-slate-900 dark:text-white mt-0.5">
+                      {entityContext?.fiscal_periods.find(
+                        (p) => p.id === tenantContext.fiscalPeriodId
+                      )?.period_code ?? (locale === "ar" ? "غير محددة" : "Not selected")}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500 dark:text-slate-400">
+                      {locale === "ar" ? "الدور الحالي" : "Your Role"}
+                    </dt>
+                    <dd className="font-semibold text-slate-900 dark:text-white mt-0.5">
+                      {tenantContext.actorRoleCode || "—"}
+                    </dd>
+                  </div>
+                </dl>
+                <div className="flex flex-wrap gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectSection("onboarding", "onboarding:wizard")}
+                    className="px-4 py-2 rounded-md text-sm font-semibold bg-[#155E59] hover:bg-[#114d49] text-white transition-colors"
+                  >
+                    {locale === "ar" ? "إعداد المنشأة" : "Company Setup"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectSection("onboarding", "onboarding:invitations")}
+                    className="px-4 py-2 rounded-md text-sm font-semibold bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+                  >
+                    {locale === "ar" ? "إدارة الفريق والدعوات" : "Team & Invitations"}
+                  </button>
+                </div>
+              </section>
+
+              <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6 space-y-4">
+                <div>
+                  <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
+                    {locale === "ar" ? "تفضيلات العرض" : "Display Preferences"}
+                  </h2>
+                  <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                    {locale === "ar"
+                      ? "تخصيص لغة الواجهة والمظهر بما يناسب فريق العمل."
+                      : "Customize interface language and appearance for your workspace."}
+                  </p>
+                </div>
+                <div className="flex flex-col gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                      {locale === "ar" ? "اللغة والاتجاه" : "Language & Direction"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setLocale((prev) => (prev === "ar" ? "en" : "ar"))}
+                      className="px-3.5 py-2 rounded-md text-sm font-semibold border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                    >
+                      {locale === "ar" ? "English (LTR)" : "العربية (RTL)"}
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                      {locale === "ar" ? "المظهر" : "Theme"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setDarkMode((prev) => !prev)}
+                      className="px-3.5 py-2 rounded-md text-sm font-semibold border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                    >
+                      {darkMode
+                        ? locale === "ar"
+                          ? "التبديل إلى الوضع النهاري"
+                          : "Switch to Light Mode"
+                        : locale === "ar"
+                          ? "التبديل إلى الوضع الداكن"
+                          : "Switch to Dark Mode"}
+                    </button>
+                  </div>
+                </div>
+              </section>
+            </div>
+          ) : (
+            <DeveloperDiagnosticsView
+              locale={locale}
+              dict={dict}
+              apiBaseUrl={apiBaseUrl}
+              authSession={authSession}
+              tenantContext={tenantContext}
+              isSyncing={isSyncing}
+              lastSyncMessage={lastSyncMessage}
+              onUpdateConfig={handleUpdateConfig}
+              onTriggerSync={() => {
+                void handleSyncFromBackend();
+              }}
+              onNavigateSection={(sec) => handleSelectSection(sec)}
+            />
+          )}
+        </div>
       )}
     </LayoutShell>
   );

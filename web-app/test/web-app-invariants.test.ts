@@ -358,11 +358,62 @@ test("10. React runtime render verification (SSR) of App, O2cWorkspaceView (RTL 
     "../src/components/o2c/O2cWorkspaceView"
   );
 
+  const { DeveloperDiagnosticsView } = await import(
+    "../src/components/settings/DeveloperDiagnosticsView"
+  );
+
   const appHtml = renderToStaticMarkup(React.createElement(App));
-  assert.ok(appHtml.includes("M01"));
-  assert.ok(appHtml.includes("M58"));
-  assert.ok(appHtml.includes("ADR-023"));
-  assert.ok(appHtml.includes("Fail-Closed") || appHtml.includes("إغلاق آمن"));
+  assert.ok(appHtml.includes('data-testid="executive-dashboard"'));
+  assert.ok(appHtml.includes('data-testid="sidebar-quick-jump"'));
+  assert.equal(appHtml.includes("M01"), false);
+  assert.equal(appHtml.includes("M58"), false);
+  assert.equal(appHtml.includes("ADR-023"), false);
+  assert.equal(appHtml.includes("VITE_MIZAN_API_BASE_URL"), false);
+  assert.equal(appHtml.includes("/api/v1"), false);
+  assert.equal(appHtml.includes("BigInt"), false);
+  assert.equal(appHtml.includes("Authorization: Bearer"), false);
+  assert.equal(appHtml.includes("ID Token"), false);
+
+  const diagnosticsHtml = renderToStaticMarkup(
+    React.createElement(DeveloperDiagnosticsView, {
+      locale: "en",
+      dict: getDictionary("en"),
+      apiBaseUrl: "",
+      authSession: {
+        configured: false,
+        signedIn: false,
+        uid: null,
+        email: null,
+        displayName: null,
+        emailVerified: false,
+      },
+      tenantContext: {
+        workspaceId: "",
+        accountingEntityId: "",
+        accountingEntityName: "",
+        fiscalPeriodId: "",
+        branchSiteId: "",
+        countryCode: null,
+        currencyCode: null,
+        currencyScale: null,
+        actorRoleCode: null,
+        actorPermissions: [],
+      },
+      isSyncing: false,
+      lastSyncMessage: null,
+      onUpdateConfig: () => {},
+      onTriggerSync: () => {},
+      onNavigateSection: () => {},
+    })
+  );
+  assert.ok(diagnosticsHtml.includes("M01"));
+  assert.ok(diagnosticsHtml.includes("M58"));
+  assert.ok(diagnosticsHtml.includes("ADR-023"));
+  assert.ok(diagnosticsHtml.includes("Fail-Closed"));
+  assert.ok(diagnosticsHtml.includes("VITE_MIZAN_API_BASE_URL"));
+  assert.ok(diagnosticsHtml.includes('data-testid="config-api-url"'));
+  assert.ok(diagnosticsHtml.includes('data-testid="config-entity-id"'));
+  assert.ok(diagnosticsHtml.includes('data-testid="config-period-id"'));
 
   const sarContext = {
     workspaceId: "ws-1",

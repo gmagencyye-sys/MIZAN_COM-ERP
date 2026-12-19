@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -69,6 +69,7 @@ interface O2cWorkspaceViewProps {
   readonly data: O2cDataBundle;
   readonly isLoading: boolean;
   readonly onRefreshAll: () => Promise<void>;
+  readonly requestedTab?: { readonly tab: O2cTabId; readonly nonce: number } | null;
 }
 
 interface FeedbackBanner {
@@ -131,8 +132,14 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
   data,
   isLoading,
   onRefreshAll,
+  requestedTab,
 }) => {
-  const [activeTab, setActiveTab] = useState<O2cTabId>("customers");
+  const [activeTab, setActiveTab] = useState<O2cTabId>(requestedTab?.tab ?? "customers");
+  useEffect(() => {
+    if (requestedTab) {
+      setActiveTab(requestedTab.tab);
+    }
+  }, [requestedTab]);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
 

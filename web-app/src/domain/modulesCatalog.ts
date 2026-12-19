@@ -1,5 +1,6 @@
 /**
  * MIZAN ERP — Authoritative V1.0 33-Module Catalog (Parity with backend-core/src/contracts/v1-module-schemas.ts)
+ * Also defines the Commercial Business Navigation Groups (7 groups) and Quick-Jump command catalog.
  */
 
 export type ModulePriority = "P0" | "P1" | "P2A" | "P2B" | "P2C";
@@ -20,7 +21,8 @@ export type WorkspaceSectionId =
   | "operations"
   | "onboarding"
   | "batches"
-  | "notifications";
+  | "notifications"
+  | "settings";
 
 export interface WebV1ModuleDescriptor {
   readonly code: string;
@@ -72,6 +74,334 @@ export const WEB_V1_0_THIRTY_THREE_MODULES: readonly WebV1ModuleDescriptor[] = O
   { code: "M33", priority: "P2C", nameEn: "Depreciation Runs", nameAr: "الإهلاك الدوري", canonicalPath: "/depreciation-runs", requiredReadPermission: "depreciation.read", section: "operations" },
   { code: "M34", priority: "P2C", nameEn: "Operational Expenses", nameAr: "المصروفات التشغيلية", canonicalPath: "/expenses", requiredReadPermission: "expense_claim.read", section: "operations" },
 ]);
+
+export type BusinessNavGroupId =
+  | "dashboard"
+  | "sales"
+  | "purchasing"
+  | "inventory"
+  | "accounting"
+  | "treasury"
+  | "reports_admin";
+
+export interface NavigationTarget {
+  readonly section: WorkspaceSectionId;
+  readonly subTab?: string;
+}
+
+export interface BusinessNavItem {
+  readonly key: string;
+  readonly section: WorkspaceSectionId;
+  readonly subTab?: string;
+  /** Only set on the canonical primary button for each section to preserve unique testids. */
+  readonly testId?: string;
+  readonly labelAr: string;
+  readonly labelEn: string;
+  readonly keywords?: readonly string[];
+  readonly showUnreadBadge?: boolean;
+}
+
+export interface BusinessNavGroup {
+  readonly id: BusinessNavGroupId;
+  readonly labelAr: string;
+  readonly labelEn: string;
+  readonly items: readonly BusinessNavItem[];
+}
+
+export const BUSINESS_NAV_GROUPS: readonly BusinessNavGroup[] = Object.freeze([
+  {
+    id: "dashboard",
+    labelAr: "لوحة القيادة",
+    labelEn: "Dashboard",
+    items: [
+      {
+        key: "overview",
+        section: "overview",
+        testId: "nav-overview",
+        labelAr: "الرئيسية",
+        labelEn: "Overview",
+        keywords: ["dashboard", "home", "kpi", "ملخص", "مؤشرات", "لوحة"],
+      },
+      {
+        key: "notifications",
+        section: "notifications",
+        testId: "nav-notifications",
+        labelAr: "المهام والتنبيهات",
+        labelEn: "Tasks & Alerts",
+        keywords: ["alerts", "tasks", "bell", "إشعارات", "تنبيهات", "مهام"],
+        showUnreadBadge: true,
+      },
+    ],
+  },
+  {
+    id: "sales",
+    labelAr: "المبيعات والعملاء",
+    labelEn: "Sales & Customers",
+    items: [
+      {
+        key: "commercial",
+        section: "commercial",
+        subTab: "o2c:invoices",
+        testId: "nav-commercial",
+        labelAr: "فواتير المبيعات والتحصيل",
+        labelEn: "Sales & Collections",
+        keywords: ["sales", "invoices", "customers", "o2c", "مبيعات", "فواتير", "عملاء", "تحصيل"],
+      },
+      {
+        key: "sales-customers",
+        section: "commercial",
+        subTab: "o2c:customers",
+        labelAr: "العملاء",
+        labelEn: "Customers",
+        keywords: ["customer", "client", "عميل", "عملاء", "ذمم مدينة"],
+      },
+      {
+        key: "sales-returns",
+        section: "commercial",
+        subTab: "o2c:returns",
+        labelAr: "المرتجعات",
+        labelEn: "Sales Returns",
+        keywords: ["return", "credit", "مرتجع", "مرتجعات"],
+      },
+      {
+        key: "sales-receipts",
+        section: "commercial",
+        subTab: "o2c:receipts",
+        labelAr: "التحصيل والتخصيص",
+        labelEn: "Receipts & Allocations",
+        keywords: ["receipt", "payment", "allocation", "قبض", "سند قبض", "تخصيص"],
+      },
+    ],
+  },
+  {
+    id: "purchasing",
+    labelAr: "المشتريات والموردون",
+    labelEn: "Purchasing & Suppliers",
+    items: [
+      {
+        key: "purchasing-suppliers",
+        section: "inventory",
+        subTab: "p2p:suppliers",
+        labelAr: "الموردون",
+        labelEn: "Suppliers",
+        keywords: ["supplier", "vendor", "مورد", "موردين", "ذمم دائنة"],
+      },
+      {
+        key: "purchasing-invoices",
+        section: "inventory",
+        subTab: "p2p:supplier-invoices",
+        labelAr: "فواتير الشراء",
+        labelEn: "Supplier Invoices",
+        keywords: ["purchase", "bill", "po", "أمر شراء", "فواتير شراء", "مشتريات"],
+      },
+      {
+        key: "purchasing-receipts",
+        section: "inventory",
+        subTab: "p2p:goods-receipts",
+        labelAr: "استلام البضائع",
+        labelEn: "Goods Receiving",
+        keywords: ["receiving", "goods receipt", "استلام", "بضاعة"],
+      },
+      {
+        key: "purchasing-payments",
+        section: "inventory",
+        subTab: "p2p:payments",
+        labelAr: "مدفوعات الموردين",
+        labelEn: "Supplier Payments",
+        keywords: ["pay", "disbursement", "مدفوعات", "سداد", "صرف"],
+      },
+    ],
+  },
+  {
+    id: "inventory",
+    labelAr: "المخزون والمستودعات",
+    labelEn: "Inventory & Warehouses",
+    items: [
+      {
+        key: "inventory",
+        section: "inventory",
+        subTab: "p2p:stock-valuation",
+        testId: "nav-inventory",
+        labelAr: "الأصناف والمستودعات",
+        labelEn: "Items & Warehouses",
+        keywords: ["inventory", "items", "warehouse", "stock", "أصناف", "مخزون", "مستودع"],
+      },
+      {
+        key: "inventory-transfers",
+        section: "inventory",
+        subTab: "p2p:transfers",
+        labelAr: "التحويلات المخزنية",
+        labelEn: "Stock Transfers",
+        keywords: ["transfer", "movement", "تحويل", "نقل", "حركة مخزون"],
+      },
+      {
+        key: "inventory-counts",
+        section: "inventory",
+        subTab: "p2p:counts",
+        labelAr: "الجرد والتسويات",
+        labelEn: "Stock Counts",
+        keywords: ["count", "adjustment", "جرد", "تسوية"],
+      },
+      {
+        key: "batches",
+        section: "batches",
+        testId: "nav-batches",
+        labelAr: "الباركود والدفعات",
+        labelEn: "Barcodes & Batches",
+        keywords: ["barcode", "batch", "expiry", "fefo", "باركود", "دفعات", "صلاحية"],
+      },
+    ],
+  },
+  {
+    id: "accounting",
+    labelAr: "المحاسبة والمالية",
+    labelEn: "Accounting & Finance",
+    items: [
+      {
+        key: "ledger-coa",
+        section: "ledger",
+        subTab: "ledger:coa",
+        labelAr: "دليل الحسابات",
+        labelEn: "Chart of Accounts",
+        keywords: ["coa", "accounts", "شجرة", "دليل الحسابات", "حسابات"],
+      },
+      {
+        key: "ledger",
+        section: "ledger",
+        subTab: "ledger:journal",
+        testId: "nav-ledger",
+        labelAr: "القيود والأستاذ العام",
+        labelEn: "Journals & Ledger",
+        keywords: ["journal", "ledger", "entry", "قيد", "قيود", "يومية", "أستاذ عام"],
+      },
+      {
+        key: "reconciliation",
+        section: "reconciliation",
+        testId: "nav-reconciliation",
+        labelAr: "المطابقة المالية",
+        labelEn: "Subledger Reconciliation",
+        keywords: ["reconcile", "control", "مطابقة", "ذمم"],
+      },
+      {
+        key: "assets",
+        section: "assets",
+        testId: "nav-assets",
+        labelAr: "الأصول الثابتة",
+        labelEn: "Fixed Assets",
+        keywords: ["asset", "depreciation", "أصول", "إهلاك"],
+      },
+      {
+        key: "fx",
+        section: "fx",
+        testId: "nav-fx",
+        labelAr: "العملات وإعادة التقييم",
+        labelEn: "FX & Revaluation",
+        keywords: ["fx", "currency", "exchange", "عملات", "صرف", "إعادة تقييم"],
+      },
+      {
+        key: "expenses",
+        section: "expenses",
+        testId: "nav-expenses",
+        labelAr: "المصروفات التشغيلية",
+        labelEn: "Operating Expenses",
+        keywords: ["expense", "claim", "مصروف", "مصروفات", "عهد"],
+      },
+      {
+        key: "period_close",
+        section: "period_close",
+        testId: "nav-period_close",
+        labelAr: "إغلاق الفترات",
+        labelEn: "Period Close",
+        keywords: ["period", "close", "fiscal", "فترة", "إغلاق", "سنة مالية"],
+      },
+    ],
+  },
+  {
+    id: "treasury",
+    labelAr: "الخزينة والبنوك",
+    labelEn: "Treasury & Banking",
+    items: [
+      {
+        key: "treasury",
+        section: "treasury",
+        testId: "nav-treasury",
+        labelAr: "الخزينة والتسوية البنكية",
+        labelEn: "Treasury & Bank Recon",
+        keywords: ["cash", "bank", "treasury", "خزينة", "بنك", "نقدية", "تسوية بنكية"],
+      },
+    ],
+  },
+  {
+    id: "reports_admin",
+    labelAr: "التقارير والإدارة",
+    labelEn: "Reports & Admin",
+    items: [
+      {
+        key: "reports",
+        section: "reports",
+        testId: "nav-reports",
+        labelAr: "التقارير المالية",
+        labelEn: "Financial Reports",
+        keywords: ["report", "trial balance", "income", "balance sheet", "تقارير", "ميزان مراجعة", "قائمة دخل"],
+      },
+      {
+        key: "governance",
+        section: "governance",
+        subTab: "governance:rbac",
+        testId: "nav-governance",
+        labelAr: "الصلاحيات وسجل التدقيق",
+        labelEn: "Permissions & Audit",
+        keywords: ["rbac", "roles", "permissions", "audit", "approvals", "صلاحيات", "تدقيق", "موافقات"],
+      },
+      {
+        key: "onboarding",
+        section: "onboarding",
+        testId: "nav-onboarding",
+        labelAr: "تهيئة المنشأة والفريق",
+        labelEn: "Company Setup & Team",
+        keywords: ["onboarding", "setup", "team", "invite", "تهيئة", "فريق", "دعوة"],
+      },
+      {
+        key: "operations",
+        section: "operations",
+        testId: "nav-operations",
+        labelAr: "متابعة العمليات",
+        labelEn: "Operations Tracking",
+        keywords: ["operations", "tracking", "recovery", "عمليات", "متابعة"],
+      },
+      {
+        key: "settings",
+        section: "settings",
+        testId: "nav-settings",
+        labelAr: "الإعدادات",
+        labelEn: "Settings",
+        keywords: ["settings", "diagnostics", "admin", "إعدادات", "تشخيص", "تفضيلات"],
+      },
+    ],
+  },
+]);
+
+export function searchQuickJumpItems(
+  query: string,
+  groups: readonly BusinessNavGroup[] = BUSINESS_NAV_GROUPS
+): readonly (BusinessNavItem & { readonly groupLabelAr: string; readonly groupLabelEn: string })[] {
+  const q = query.trim().toLowerCase();
+  const flattened = groups.flatMap((g) =>
+    g.items.map((item) => ({
+      ...item,
+      groupLabelAr: g.labelAr,
+      groupLabelEn: g.labelEn,
+    }))
+  );
+  if (!q) return flattened;
+  return flattened.filter((item) => {
+    if (item.labelAr.toLowerCase().includes(q)) return true;
+    if (item.labelEn.toLowerCase().includes(q)) return true;
+    if (item.groupLabelAr.toLowerCase().includes(q)) return true;
+    if (item.groupLabelEn.toLowerCase().includes(q)) return true;
+    return (item.keywords ?? []).some((kw) => kw.toLowerCase().includes(q));
+  });
+}
 
 /**
  * UI Presentation Filter ONLY.

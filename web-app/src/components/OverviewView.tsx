@@ -1,23 +1,74 @@
 import React, { useMemo, useState } from "react";
-import { Lock, LogIn, LogOut, RefreshCw, Search, Server, ShieldCheck } from "lucide-react";
-import type { Dictionary, LocaleCode } from "../domain/i18n";
 import {
-  WEB_V1_0_THIRTY_THREE_MODULES,
-  type ModulePriority,
-  type WorkspaceSectionId,
-} from "../domain/modulesCatalog";
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Bell,
+  BookOpen,
+  Building2,
+  CheckCircle2,
+  ClipboardCheck,
+  FilePlus2,
+  Lock,
+  LogIn,
+  LogOut,
+  PackagePlus,
+  ReceiptText,
+  RefreshCw,
+  Scale,
+  Settings,
+  UserPlus,
+  Wallet,
+  Warehouse,
+} from "lucide-react";
+import type { Dictionary, LocaleCode } from "../domain/i18n";
+import type { WorkspaceSectionId } from "../domain/modulesCatalog";
 import type { ActiveTenantContext } from "../domain/onlineOnlyGuard";
 import type { AuthSessionSnapshot } from "../auth/firebaseAuth";
-import { validateApiOrigin } from "../security/originGuard";
+import { formatMinorBigInt } from "../domain/monetary";
+import { computeExecutiveKpis } from "../domain/executiveMetrics";
+import type {
+  Batch3ExpenseClaim,
+  EntityContextData,
+  MeWorkspacesResult,
+  O2cSalesInvoice,
+  P2pSupplierInvoice,
+  SubledgerReconciliationReport,
+} from "../api/mizanApiClient";
+
+export type QuickActionId =
+  | "new-sales-invoice"
+  | "new-journal-entry"
+  | "new-cash-receipt"
+  | "add-customer"
+  | "add-item"
+  | "stock-movement"
+  | "review-coa"
+  | "setup-entity"
+  | "open-approvals"
+  | "open-notifications"
+  | "open-reconciliation";
 
 interface OverviewViewProps {
   readonly locale: LocaleCode;
   readonly dict: Dictionary;
   readonly apiBaseUrl: string;
+  readonly isOnline?: boolean;
   readonly authSession: AuthSessionSnapshot;
   readonly authError: string | null;
   readonly authBusy: boolean;
   readonly tenantContext: ActiveTenantContext;
+  readonly entityContext?: EntityContextData | null;
+  readonly meWorkspaces?: MeWorkspacesResult | null;
+  readonly salesInvoices?: readonly O2cSalesInvoice[];
+  readonly supplierInvoices?: readonly P2pSupplierInvoice[];
+  readonly expenses?: readonly Batch3ExpenseClaim[];
+  readonly reconciliationReport?: SubledgerReconciliationReport | null;
+  readonly customersCount?: number;
+  readonly suppliersCount?: number;
+  readonly itemsCount?: number;
+  readonly unreadNotificationsCount?: number;
+  readonly pendingApprovalsCount?: number;
   readonly isSyncing: boolean;
   readonly lastSyncMessage: string | null;
   readonly onUpdateConfig: (next: {
@@ -29,428 +80,772 @@ interface OverviewViewProps {
   readonly onSignOut: () => Promise<void>;
   readonly onTriggerSync: () => void;
   readonly onNavigateSection: (section: WorkspaceSectionId) => void;
+  readonly onQuickAction?: (action: QuickActionId) => void;
 }
-
-const PRIORITY_OPTIONS: readonly ("ALL" | ModulePriority)[] = [
-  "ALL",
-  "P0",
-  "P1",
-  "P2A",
-  "P2B",
-  "P2C",
-];
 
 export const OverviewView: React.FC<OverviewViewProps> = ({
   locale,
   dict,
   apiBaseUrl,
+  isOnline = true,
   authSession,
   authError,
   authBusy,
   tenantContext,
+  entityContext = null,
+  meWorkspaces = null,
+  salesInvoices = [],
+  supplierInvoices = [],
+  expenses = [],
+  reconciliationReport = null,
+  customersCount = 0,
+  suppliersCount = 0,
+  itemsCount = 0,
+  unreadNotificationsCount = 0,
+  pendingApprovalsCount = 0,
   isSyncing,
   lastSyncMessage,
-  onUpdateConfig,
   onSignInEmail,
   onSignUpEmail,
   onSignOut,
   onTriggerSync,
   onNavigateSection,
+  onQuickAction,
 }) => {
-  const [searchQuery, setSearchQuery] = useState("");
-  const [priorityFilter, setPriorityFilter] = useState<"ALL" | ModulePriority>("ALL");
+  const isAr = locale === "ar";
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
-  const filteredModules = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return WEB_V1_0_THIRTY_THREE_MODULES.filter((mod) => {
-      if (priorityFilter !== "ALL" && mod.priority !== priorityFilter) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        mod.code.toLowerCase().includes(q) ||
-        mod.nameEn.toLowerCase().includes(q) ||
-        mod.nameAr.toLowerCase().includes(q) ||
-        mod.canonicalPath.toLowerCase().includes(q) ||
-        mod.requiredReadPermission.toLowerCase().includes(q)
-      );
-    });
-  }, [searchQuery, priorityFilter]);
+  const ArrowIcon = isAr ? ArrowLeft : ArrowRight;
+
+  const hasEntity = Boolean(
+    tenantContext.accountingEntityId.trim() ||
+      (meWorkspaces && meWorkspaces.workspaces.some((w) => w.entities.length > 0))
+  );
+
+  const activePeriodLabel = useMemo(() => {
+    if (!tenantContext.fiscalPeriodId) return isAr ? "غير محددة" : "Not selected";
+    const found = entityContext?.fiscal_periods.find(
+      (p) => p.id === tenantContext.fiscalPeriodId
+    );
+    if (found) return found.period_code;
+    return isAr ? "الفترة الحالية" : "Active period";
+  }, [entityContext?.fiscal_periods, tenantContext.fiscalPeriodId, isAr]);
+
+  const entityDisplayName =
+    tenantContext.accountingEntityName ||
+    entityContext?.accounting_entity_name ||
+    (isAr ? "لم يتم اختيار منشأة بعد" : "No company selected yet");
+
+  const currencyLabel = tenantContext.currencyCode
+    ? tenantContext.currencyCode
+    : isAr
+      ? "غير محددة"
+      : "Not set";
+
+  const connectionStatusLabel = !isOnline
+    ? isAr
+      ? "غير متصل"
+      : "Offline"
+    : !authSession.signedIn
+      ? isAr
+        ? "يلزم تسجيل الدخول"
+        : "Sign-in required"
+      : !apiBaseUrl.trim()
+        ? isAr
+          ? "بانتظار ربط الخادم"
+          : "Pending setup"
+        : isAr
+          ? "متصل"
+          : "Connected";
+
+  const kpis = useMemo(
+    () =>
+      computeExecutiveKpis({
+        currencyCode: tenantContext.currencyCode,
+        currencyScale: tenantContext.currencyScale,
+        salesInvoices,
+        supplierInvoices,
+        expenses,
+        reconciliationReport,
+        customersCount,
+        suppliersCount,
+        itemsCount,
+      }),
+    [
+      tenantContext.currencyCode,
+      tenantContext.currencyScale,
+      salesInvoices,
+      supplierInvoices,
+      expenses,
+      reconciliationReport,
+      customersCount,
+      suppliersCount,
+      itemsCount,
+    ]
+  );
+
+  const formatKpiMoney = (minor: bigint | null): string => {
+    if (minor === null) return "0";
+    if (!kpis.currencyCode) {
+      return minor === 0n ? "0" : minor.toString();
+    }
+    return formatMinorBigInt(minor, kpis.currencyScale, kpis.currencyCode);
+  };
+
+  const triggerQuickAction = (action: QuickActionId, fallbackSection: WorkspaceSectionId) => {
+    if (onQuickAction) {
+      onQuickAction(action);
+      return;
+    }
+    onNavigateSection(fallbackSection);
+  };
+
+  const setupSteps = [
+    {
+      num: "1",
+      title: isAr ? "إنشاء المنشأة وتحديد العملة" : "Create your company & currency",
+      desc: isAr
+        ? "اختر اسم المنشأة ونمط العمل وعملتك الأساسية لتهيئة الدفاتر تلقائياً."
+        : "Set your company name, business mode, and base currency to initialize ledgers.",
+      actionLabel: isAr ? "تهيئة المنشأة" : "Set up company",
+      done: hasEntity,
+      onClick: () => triggerQuickAction("setup-entity", "onboarding"),
+    },
+    {
+      num: "2",
+      title: isAr ? "مراجعة دليل الحسابات" : "Review chart of accounts",
+      desc: isAr
+        ? "تأكد من توافق حسابات الأصول والإيرادات والمصروفات مع نشاطك."
+        : "Confirm asset, revenue, and expense accounts fit your business.",
+      actionLabel: isAr ? "دليل الحسابات" : "Open accounts",
+      done: Boolean(entityContext && entityContext.ledger_accounts.length > 0),
+      onClick: () => triggerQuickAction("review-coa", "ledger"),
+    },
+    {
+      num: "3",
+      title: isAr ? "إضافة عميل أو صنف" : "Add a customer or item",
+      desc: isAr
+        ? "أضف أول عميل أو صنف مخزني لتصبح جاهزاً للفوترة والمبيعات."
+        : "Add your first customer or inventory item to start selling.",
+      actionLabel: isAr ? "إضافة عميل" : "Add customer",
+      done: customersCount > 0 || itemsCount > 0,
+      onClick: () => triggerQuickAction("add-customer", "commercial"),
+    },
+    {
+      num: "4",
+      title: isAr ? "إصدار أول فاتورة أو قيد" : "Issue first invoice or journal",
+      desc: isAr
+        ? "ابدأ تسجيل عملياتك اليومية ومتابعة الأرصدة والتقارير فوراً."
+        : "Start recording daily operations and track balances live.",
+      actionLabel: isAr ? "فاتورة جديدة" : "New invoice",
+      done: salesInvoices.length > 0 || supplierInvoices.length > 0,
+      onClick: () => triggerQuickAction("new-sales-invoice", "commercial"),
+    },
+  ];
+
+  const showGuidedSetup = !hasEntity || !kpis.hasAnyOperationalData;
+
+  const urgentItems = [
+    {
+      id: "unread-notifications",
+      label: isAr ? "إشعارات غير مقروءة" : "Unread notifications",
+      count: unreadNotificationsCount,
+      hint: isAr
+        ? "تنبيهات المخزون والصلاحية والأمان"
+        : "Inventory, expiry, and security alerts",
+      onClick: () => triggerQuickAction("open-notifications", "notifications"),
+      icon: Bell,
+    },
+    {
+      id: "pending-approvals",
+      label: isAr ? "اعتمادات بانتظار المراجعة" : "Approvals pending review",
+      count: pendingApprovalsCount,
+      hint: isAr
+        ? "مستندات تتطلب موافقة المسؤول"
+        : "Documents waiting for manager sign-off",
+      onClick: () => triggerQuickAction("open-approvals", "governance"),
+      icon: ClipboardCheck,
+    },
+    {
+      id: "draft-sales",
+      label: isAr ? "فواتير مبيعات مسودة" : "Draft sales invoices",
+      count: kpis.draftSalesCount,
+      hint: isAr
+        ? "فواتير جاهزة للمراجعة والترحيل"
+        : "Invoices ready to review and post",
+      onClick: () => triggerQuickAction("new-sales-invoice", "commercial"),
+      icon: ReceiptText,
+    },
+    {
+      id: "draft-bills",
+      label: isAr ? "فواتير شراء مسودة" : "Draft supplier bills",
+      count: kpis.draftSupplierInvoiceCount,
+      hint: isAr
+        ? "مشتريات لم تُعتمد بعد"
+        : "Supplier invoices awaiting posting",
+      onClick: () => onNavigateSection("inventory"),
+      icon: Warehouse,
+    },
+    {
+      id: "submitted-expenses",
+      label: isAr ? "مطالبات مصروفات مرسلة" : "Submitted expense claims",
+      count: kpis.submittedExpensesCount,
+      hint: isAr
+        ? "مصروفات بانتظار الاعتماد والصرف"
+        : "Expenses waiting for approval",
+      onClick: () => onNavigateSection("expenses"),
+      icon: Wallet,
+    },
+    {
+      id: "reconciliation-issues",
+      label: isAr ? "دفاتر تحتاج مطابقة" : "Subledgers needing reconciliation",
+      count: kpis.unreconciledSubledgersCount,
+      hint: isAr
+        ? "مراجعة الفروق مع الأستاذ العام"
+        : "Review variances against general ledger",
+      onClick: () => triggerQuickAction("open-reconciliation", "reconciliation"),
+      icon: Scale,
+    },
+  ];
+
+  const totalUrgentCount = urgentItems.reduce((acc, item) => acc + item.count, 0);
 
   return (
-    <div className="space-y-6">
-      {/* Page Title */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-slate-200 dark:border-slate-800">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-            {dict.appTitle} — {dict.navOverview}
-          </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-            {dict.appSubtitle}
-          </p>
-        </div>
-        <button
-          type="button"
-          data-testid="connect-refresh-btn"
-          onClick={onTriggerSync}
-          disabled={isSyncing}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-50 text-white text-sm font-medium whitespace-nowrap shrink-0"
-        >
-          <RefreshCw className={`w-4 h-4 ${isSyncing ? "animate-spin" : ""}`} />
-          <span>{dict.connectAndRefresh}</span>
-        </button>
-      </div>
-
-      {/* Real Firebase Authentication Panel (Identity Only — In-Memory Persistence) */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <Lock className="w-5 h-5 text-[#155E59] shrink-0 mt-0.5" />
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-                {locale === "ar"
-                  ? "مصادقة Firebase (الهوية فقط — في الذاكرة المؤقتة دون تخزين بالمتصفح)"
-                  : "Firebase Authentication (Identity Only — Strict In-Memory Session)"}
-              </h2>
-              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                {locale === "ar"
-                  ? "يتم جلب رمز ID Token مباشرة من Firebase Auth وإرساله عبر Authorization: Bearer إلى الخادم الموحّد في الذاكرة المتطايرة للجلسة فقط دون تخزين دائم في المتصفح."
-                  : "ID Tokens are fetched live from Firebase Auth in volatile session memory and sent via Authorization: Bearer to the unified backend with zero persistent browser storage."}
-              </p>
-            </div>
+    <div data-testid="executive-dashboard" className="space-y-8">
+      {/* Executive Welcome & Context Header */}
+      <section className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
+        <div className="space-y-2 min-w-0">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-600 dark:text-slate-400">
+            <span className="inline-flex items-center gap-1.5 font-medium text-slate-800 dark:text-slate-200">
+              <Building2 className="w-4 h-4 text-[#155E59] shrink-0" />
+              <span className="truncate max-w-xs sm:max-w-md">{entityDisplayName}</span>
+            </span>
+            <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+            <span>
+              {dict.contextPeriod}: <strong className="font-semibold text-slate-800 dark:text-slate-200">{activePeriodLabel}</strong>
+            </span>
+            <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+            <span>
+              {isAr ? "العملة" : "Currency"}: <strong className="font-semibold text-slate-800 dark:text-slate-200">{currencyLabel}</strong>
+            </span>
+            <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+            <span
+              className={`font-medium ${
+                !isOnline
+                  ? "text-rose-700 dark:text-rose-400"
+                  : !authSession.signedIn
+                    ? "text-amber-700 dark:text-amber-400"
+                    : "text-emerald-700 dark:text-emerald-400"
+              }`}
+            >
+              {connectionStatusLabel}
+            </span>
           </div>
 
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white text-balance">
+            {isAr ? "لوحة القيادة التنفيذية" : "Executive Dashboard"}
+          </h1>
+          <p className="text-sm text-slate-600 dark:text-slate-400 max-w-2xl">
+            {isAr
+              ? "تابع مبيعاتك ومشترياتك وسيولتك النقدية والمهام العاجلة في مكان واحد واضح ومنظم."
+              : "Track sales, payables, cash liquidity, and urgent tasks in one clear workspace."}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {authSession.signedIn && (
             <button
               type="button"
-              disabled={authBusy}
               onClick={() => {
                 void onSignOut();
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-rose-300 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 whitespace-nowrap"
+              disabled={authBusy}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-sm font-medium whitespace-nowrap"
             >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>{locale === "ar" ? "تسجيل الخروج" : "Sign Out"}</span>
+              <LogOut className="w-4 h-4" />
+              <span>{isAr ? "تسجيل الخروج" : "Sign Out"}</span>
             </button>
+          )}
+          <button
+            type="button"
+            data-testid="dashboard-refresh-btn"
+            onClick={onTriggerSync}
+            disabled={isSyncing || !isOnline || !authSession.signedIn}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-50 text-white text-sm font-semibold whitespace-nowrap transition-colors"
+          >
+            <RefreshCw className={`w-4 h-4 ${isSyncing ? "animate-spin" : ""}`} />
+            <span>{dict.connectAndRefresh}</span>
+          </button>
+        </div>
+      </section>
+
+      {lastSyncMessage && (
+        <div
+          role="status"
+          className="px-4 py-3 rounded-lg bg-slate-100/80 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm text-slate-700 dark:text-slate-300"
+        >
+          {lastSyncMessage}
+        </div>
+      )}
+
+      {/* Commercial Authentication Panel (Shown prominently when signed out) */}
+      {!authSession.signedIn && (
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6 lg:p-8">
+          <div className="max-w-xl space-y-6">
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 rounded-lg bg-teal-50 dark:bg-teal-950/50 text-[#155E59] dark:text-teal-300 shrink-0">
+                <Lock className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                  {isSignUp ? dict.signUpTitle : dict.signInTitle}
+                </h2>
+                <p className="text-sm text-slate-600 dark:text-slate-400">
+                  {isAr
+                    ? "سجّل الدخول بحساب العمل الخاص بك للوصول الآمن إلى بيانات منشأتك ودفاترك المحاسبية."
+                    : "Sign in with your business account to securely access your company books and records."}
+                </p>
+              </div>
+            </div>
+
+            {!authSession.configured ? (
+              <div
+                role="alert"
+                data-testid="auth-unconfigured-notice"
+                className="p-4 rounded-md bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-sm text-amber-900 dark:text-amber-200 space-y-2"
+              >
+                <p className="font-semibold">
+                  {isAr
+                    ? "خدمة تسجيل الدخول غير مفعّلة في هذه البيئة حالياً."
+                    : "Sign-in is not enabled in this environment yet."}
+                </p>
+                <p className="text-sm text-amber-800 dark:text-amber-300">
+                  {isAr
+                    ? "يرجى التواصل مع مسؤول النظام لاستكمال إعداد الحسابات أو مراجعة الإعدادات."
+                    : "Please contact your system administrator to complete setup or check Settings."}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onNavigateSection("settings")}
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-amber-950 dark:text-amber-100 underline underline-offset-4"
+                >
+                  <Settings className="w-4 h-4" />
+                  <span>{isAr ? "فتح الإعدادات" : "Open Settings"}</span>
+                </button>
+              </div>
+            ) : (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (isSignUp && onSignUpEmail) {
+                    void onSignUpEmail(email, password).then(() => setPassword(""));
+                  } else {
+                    void onSignInEmail(email, password).then(() => setPassword(""));
+                  }
+                }}
+                className="space-y-4"
+              >
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="mizan-auth-email"
+                    className="block text-sm font-semibold text-slate-800 dark:text-slate-200"
+                  >
+                    {isAr ? "البريد الإلكتروني" : "Email address"}
+                  </label>
+                  <input
+                    id="mizan-auth-email"
+                    type="email"
+                    data-testid="auth-email-input"
+                    dir="ltr"
+                    required
+                    autoComplete="username"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="name@company.com"
+                    className="w-full px-3.5 py-2.5 text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="mizan-auth-password"
+                    className="block text-sm font-semibold text-slate-800 dark:text-slate-200"
+                  >
+                    {isAr ? "كلمة المرور" : "Password"}
+                  </label>
+                  <input
+                    id="mizan-auth-password"
+                    type="password"
+                    data-testid="auth-password-input"
+                    dir="ltr"
+                    required
+                    autoComplete={isSignUp ? "new-password" : "current-password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={isAr ? "أدخل كلمة المرور" : "Enter your password"}
+                    className="w-full px-3.5 py-2.5 text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
+                  />
+                </div>
+
+                {authError && (
+                  <div
+                    role="alert"
+                    className="p-3 rounded-md bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-sm text-rose-800 dark:text-rose-200"
+                  >
+                    {authError}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                  <button
+                    type="submit"
+                    data-testid="auth-submit-btn"
+                    disabled={authBusy}
+                    className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-50 text-white text-sm font-semibold transition-colors"
+                  >
+                    <LogIn className="w-4 h-4" />
+                    <span>
+                      {authBusy
+                        ? isAr
+                          ? "جارٍ التحقق..."
+                          : "Please wait..."
+                        : isSignUp
+                          ? dict.signUpTitle
+                          : dict.signInTitle}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsSignUp((prev) => !prev)}
+                    className="text-sm text-[#155E59] hover:underline dark:text-teal-400 font-medium"
+                  >
+                    {isSignUp ? dict.toggleSignIn : dict.toggleSignUp}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Signed-in subtle confirmation for session verification & user clarity */}
+      {authSession.signedIn && (
+        <div
+          data-testid="auth-signed-in"
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-700 dark:text-slate-300"
+        >
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          <span>
+            {isAr ? "مرحباً" : "Signed in as"}{" "}
+            <strong dir="ltr" className="font-semibold text-slate-900 dark:text-white">
+              {authSession.displayName || authSession.email}
+            </strong>
+          </span>
+          <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+          <span
+            className={
+              authSession.emailVerified
+                ? "text-emerald-700 dark:text-emerald-400 font-medium"
+                : "text-amber-700 dark:text-amber-400 font-medium"
+            }
+          >
+            {authSession.emailVerified ? dict.emailVerifiedBadge : dict.emailUnverifiedBadge}
+          </span>
+        </div>
+      )}
+
+      {/* Quick Daily Actions */}
+      <section aria-labelledby="quick-actions-heading" className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2
+            id="quick-actions-heading"
+            className="text-base font-bold text-slate-900 dark:text-white"
+          >
+            {isAr ? "اختصارات المهام اليومية" : "Quick Actions"}
+          </h2>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
+          <button
+            type="button"
+            data-testid="quick-action-sales-invoice"
+            onClick={() => triggerQuickAction("new-sales-invoice", "commercial")}
+            className="flex flex-col items-start gap-2 p-4 rounded-lg bg-[#155E59] hover:bg-[#0F4C48] text-white text-start transition-colors"
+          >
+            <FilePlus2 className="w-5 h-5 shrink-0" />
+            <span className="text-sm font-semibold">
+              {isAr ? "فاتورة مبيعات جديدة" : "New Sales Invoice"}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="quick-action-journal"
+            onClick={() => triggerQuickAction("new-journal-entry", "ledger")}
+            className="flex flex-col items-start gap-2 p-4 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#155E59] dark:hover:border-teal-500 text-slate-900 dark:text-slate-100 text-start transition-colors"
+          >
+            <BookOpen className="w-5 h-5 text-[#155E59] dark:text-teal-400 shrink-0" />
+            <span className="text-sm font-semibold">
+              {isAr ? "قيد يومية" : "Journal Entry"}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="quick-action-receipt"
+            onClick={() => triggerQuickAction("new-cash-receipt", "commercial")}
+            className="flex flex-col items-start gap-2 p-4 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#155E59] dark:hover:border-teal-500 text-slate-900 dark:text-slate-100 text-start transition-colors"
+          >
+            <Wallet className="w-5 h-5 text-[#155E59] dark:text-teal-400 shrink-0" />
+            <span className="text-sm font-semibold">
+              {isAr ? "سند قبض" : "Cash Receipt"}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="quick-action-customer"
+            onClick={() => triggerQuickAction("add-customer", "commercial")}
+            className="flex flex-col items-start gap-2 p-4 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#155E59] dark:hover:border-teal-500 text-slate-900 dark:text-slate-100 text-start transition-colors"
+          >
+            <UserPlus className="w-5 h-5 text-[#155E59] dark:text-teal-400 shrink-0" />
+            <span className="text-sm font-semibold">
+              {isAr ? "إضافة عميل" : "Add Customer"}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="quick-action-item"
+            onClick={() => triggerQuickAction("add-item", "commercial")}
+            className="flex flex-col items-start gap-2 p-4 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#155E59] dark:hover:border-teal-500 text-slate-900 dark:text-slate-100 text-start transition-colors"
+          >
+            <PackagePlus className="w-5 h-5 text-[#155E59] dark:text-teal-400 shrink-0" />
+            <span className="text-sm font-semibold">
+              {isAr ? "إضافة صنف" : "Add Item"}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="quick-action-stock-movement"
+            onClick={() => triggerQuickAction("stock-movement", "inventory")}
+            className="flex flex-col items-start gap-2 p-4 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#155E59] dark:hover:border-teal-500 text-slate-900 dark:text-slate-100 text-start transition-colors"
+          >
+            <Warehouse className="w-5 h-5 text-[#155E59] dark:text-teal-400 shrink-0" />
+            <span className="text-sm font-semibold">
+              {isAr ? "حركة مخزون" : "Stock Movement"}
+            </span>
+          </button>
+        </div>
+      </section>
+
+      {/* Executive KPI Summary Strip */}
+      <section aria-labelledby="kpi-heading" className="space-y-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="kpi-heading" className="text-base font-bold text-slate-900 dark:text-white">
+            {isAr ? "مؤشرات الأداء الرئيسية" : "Key Performance Indicators"}
+          </h2>
+          {!kpis.hasAnyOperationalData && (
+            <span className="text-sm text-slate-500 dark:text-slate-400">
+              {isAr
+                ? "لا توجد حركات مالية بعد — ستظهر الأرقام الحقيقية تلقائياً عند تسجيل العمليات."
+                : "No transactions yet — real figures will appear automatically as you record entries."}
+            </span>
           )}
         </div>
 
-        {!authSession.configured ? (
-          <div className="p-3 rounded-md bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200">
-            {locale === "ar"
-              ? "إغلاق آمن (Fail-Closed): متغيرات VITE_FIREBASE_* غير مهيأة في البيئة الحالية. لا توجد مفاتيح مدمجة في الكود."
-              : "Fail-Closed: VITE_FIREBASE_* environment variables are not configured. Zero hardcoded credentials exist in source."}
-          </div>
-        ) : authSession.signedIn ? (
-          <div data-testid="auth-signed-in" className="flex flex-wrap items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400 font-mono-tabular">
-            <ShieldCheck className="w-4 h-4 shrink-0" />
-            <span>
-              {locale === "ar" ? "مسجل الدخول:" : "Signed in:"} {authSession.email ?? authSession.uid}
-            </span>
-            <span
-              className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                authSession.emailVerified
-                  ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
-                  : "bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
-              }`}
-            >
-              {authSession.emailVerified ? dict.emailVerifiedBadge : dict.emailUnverifiedBadge}
-            </span>
-          </div>
-        ) : (
-          <div className="space-y-2">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (isSignUp && onSignUpEmail) {
-                  void onSignUpEmail(email, password).then(() => setPassword(""));
-                } else {
-                  void onSignInEmail(email, password).then(() => setPassword(""));
-                }
-              }}
-              className="grid grid-cols-1 sm:grid-cols-3 gap-3"
-            >
-              <input
-                type="email"
-                data-testid="auth-email-input"
-                dir="ltr"
-                required
-                autoComplete="username"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder={locale === "ar" ? "البريد الإلكتروني" : "Email address"}
-                className="px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              />
-              <input
-                type="password"
-                data-testid="auth-password-input"
-                dir="ltr"
-                required
-                autoComplete={isSignUp ? "new-password" : "current-password"}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={locale === "ar" ? "كلمة المرور" : "Password"}
-                className="px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              />
-              <button
-                type="submit"
-                data-testid="auth-submit-btn"
-                disabled={authBusy}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-50 text-white text-xs font-medium"
-              >
-                <LogIn className="w-3.5 h-3.5" />
-                <span>{isSignUp ? dict.signUpTitle : (locale === "ar" ? "تسجيل الدخول" : "Sign In")}</span>
-              </button>
-            </form>
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => setIsSignUp((prev) => !prev)}
-                className="text-[11px] text-[#155E59] hover:underline dark:text-teal-400 font-medium"
-              >
-                {isSignUp ? dict.toggleSignIn : dict.toggleSignUp}
-              </button>
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-2">
+            <div className="text-sm font-medium text-slate-600 dark:text-slate-400">
+              {isAr ? "المبيعات المرحلة" : "Posted Sales"}
+            </div>
+            <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums" dir="ltr">
+              {formatKpiMoney(kpis.postedSalesTotalMinor)}
+            </div>
+            <div className="text-sm text-slate-500 dark:text-slate-400 tabular-nums">
+              {kpis.postedSalesCount} {isAr ? "فاتورة مرحلة" : "posted"}
+              {" · "}
+              {isAr ? "المستحق:" : "Open:"} {formatKpiMoney(kpis.openReceivablesMinor)}
             </div>
           </div>
-        )}
 
-        {authError && (
-          <div role="alert" className="text-xs font-mono-tabular text-rose-700 dark:text-rose-400">
-            {authError}
-          </div>
-        )}
-      </section>
-
-      {/* Unified Backend Connection & Authoritative Entity Context Panel */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5">
-        <div className="flex items-start gap-3 mb-4">
-          <Server className="w-5 h-5 text-[#155E59] shrink-0 mt-0.5" />
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-              {dict.backendConnectionTitle}
-            </h2>
-            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-              {dict.backendConnectionDesc}
-            </p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-              {dict.apiBaseUrlLabel}
-            </label>
-            <input
-              type="url"
-              data-testid="config-api-url"
-              dir="ltr"
-              value={apiBaseUrl}
-              onChange={(e) =>
-                onUpdateConfig({
-                  apiBaseUrl: e.target.value,
-                  tenantContext,
-                })
-              }
-              placeholder="https://api.example.com"
-              className="w-full px-3 py-2 text-xs font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
-            />
-            {Boolean(apiBaseUrl.trim() && !validateApiOrigin(apiBaseUrl).ok) && (
-              <p data-testid="origin-guard-warning" className="text-[11px] text-amber-600 dark:text-amber-400 mt-1 font-mono-tabular">
-                {validateApiOrigin(apiBaseUrl).reason}
-              </p>
-            )}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-2">
+            <div className="text-sm font-medium text-slate-600 dark:text-slate-400">
+              {isAr ? "مستحقات الموردين" : "Open Payables"}
+            </div>
+            <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums" dir="ltr">
+              {formatKpiMoney(kpis.openPayablesMinor)}
+            </div>
+            <div className="text-sm text-slate-500 dark:text-slate-400 tabular-nums">
+              {kpis.postedSupplierInvoiceCount} {isAr ? "فاتورة شراء" : "bills posted"}
+              {" · "}
+              {suppliersCount} {isAr ? "مورد" : "suppliers"}
+            </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-              {dict.entityIdLabel}
-            </label>
-            <input
-              type="text"
-              data-testid="config-entity-id"
-              dir="ltr"
-              value={tenantContext.accountingEntityId}
-              onChange={(e) =>
-                onUpdateConfig({
-                  apiBaseUrl,
-                  tenantContext: {
-                    ...tenantContext,
-                    accountingEntityId: e.target.value,
-                  },
-                })
-              }
-              placeholder="00000000-0000-4000-8000-000000000001"
-              className="w-full px-3 py-2 text-xs font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
-            />
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-2">
+            <div className="text-sm font-medium text-slate-600 dark:text-slate-400">
+              {isAr ? "السيولة النقدية والبنكية" : "Cash & Bank Liquidity"}
+            </div>
+            <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums" dir="ltr">
+              {formatKpiMoney(kpis.cashAndBankMinor)}
+            </div>
+            <div className="text-sm text-slate-500 dark:text-slate-400">
+              {kpis.cashAndBankMinor === null
+                ? isAr
+                  ? "اضغط تحديث البيانات لقراءة الرصيد الفعلي"
+                  : "Refresh data to read current balance"
+                : isAr
+                  ? "وفق آخر مطابقة من الخادم"
+                  : "Based on latest server reconciliation"}
+            </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-              {dict.periodIdLabel}
-            </label>
-            <input
-              type="text"
-              data-testid="config-period-id"
-              dir="ltr"
-              value={tenantContext.fiscalPeriodId}
-              onChange={(e) =>
-                onUpdateConfig({
-                  apiBaseUrl,
-                  tenantContext: {
-                    ...tenantContext,
-                    fiscalPeriodId: e.target.value,
-                  },
-                })
-              }
-              placeholder="00000000-0000-4000-8000-000000000002"
-              className="w-full px-3 py-2 text-xs font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
-            />
-          </div>
-        </div>
-
-        <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div data-testid="sync-status-msg" className="text-slate-600 dark:text-slate-400">
-            {!apiBaseUrl.trim() ? (
-              <span>
-                <strong className="text-slate-800 dark:text-slate-200">
-                  {dict.unconfiguredTitle}:
-                </strong>{" "}
-                {dict.unconfiguredBody}
-              </span>
-            ) : (
-              <span>{lastSyncMessage ?? dict.onlineOnlyNotice}</span>
-            )}
-          </div>
-          <div data-testid="loaded-currency-summary" className="flex items-center gap-3 font-mono-tabular text-slate-700 dark:text-slate-300">
-            <span>
-              {dict.currencyLabel}:{" "}
-              <strong>
-                {tenantContext.currencyCode && tenantContext.currencyScale !== null
-                  ? `${tenantContext.currencyCode} (10^${tenantContext.currencyScale})`
-                  : locale === "ar"
-                    ? "يُحمّل من الخادم (لا افتراضي)"
-                    : "Loaded from /context (no default)"}
-              </strong>
-            </span>
-            {tenantContext.countryCode && (
-              <span>
-                {locale === "ar" ? "الدولة:" : "Country:"} {tenantContext.countryCode}
-              </span>
-            )}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-2">
+            <div className="text-sm font-medium text-slate-600 dark:text-slate-400">
+              {isAr ? "قيمة المخزون والأصناف" : "Inventory Valuation"}
+            </div>
+            <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums" dir="ltr">
+              {formatKpiMoney(kpis.inventoryValueMinor)}
+            </div>
+            <div className="text-sm text-slate-500 dark:text-slate-400 tabular-nums">
+              {itemsCount} {isAr ? "صنف مسجّل" : "items"}
+              {" · "}
+              {customersCount} {isAr ? "عميل" : "customers"}
+            </div>
           </div>
         </div>
       </section>
 
-      {/* Authoritative 33-Module V1.0 Directory */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
-        <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-              {dict.v1ModulesHeading}
+      {/* Guided Setup Card (Shown when new company or empty dataset) */}
+      {showGuidedSetup && (
+        <section
+          data-testid="guided-setup-card"
+          aria-labelledby="guided-setup-heading"
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6 space-y-5"
+        >
+          <div className="space-y-1">
+            <h2
+              id="guided-setup-heading"
+              className="text-base font-bold text-slate-900 dark:text-white"
+            >
+              {isAr ? "دليل البدء السريع للمنشأة" : "Guided Setup Checklist"}
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-mono-tabular mt-0.5">
-              {filteredModules.length} / {WEB_V1_0_THIRTY_THREE_MODULES.length}
+            <p className="text-sm text-slate-600 dark:text-slate-400">
+              {isAr
+                ? "اتبع هذه الخطوات الأربع لتجهيز منشأتك والبدء في إصدار الفواتير ومتابعة الحسابات."
+                : "Follow these four steps to prepare your company and start issuing invoices."}
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute top-2.5 start-3 pointer-events-none" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={dict.searchModulesPlaceholder}
-                className="ps-8 pe-3 py-1.5 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 w-64 max-w-full"
-              />
-            </div>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {setupSteps.map((step) => (
+              <div
+                key={step.num}
+                className="py-4 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="flex items-start gap-3 min-w-0">
+                  <span
+                    className={`w-7 h-7 rounded-full inline-flex items-center justify-center text-sm font-bold shrink-0 ${
+                      step.done
+                        ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                        : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                    }`}
+                  >
+                    {step.done ? <CheckCircle2 className="w-4 h-4" /> : step.num}
+                  </span>
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                      {step.title}
+                    </div>
+                    <div className="text-sm text-slate-600 dark:text-slate-400">
+                      {step.desc}
+                    </div>
+                  </div>
+                </div>
 
-            <div className="inline-flex rounded-md border border-slate-200 dark:border-slate-700 overflow-hidden">
-              {PRIORITY_OPTIONS.map((p) => (
                 <button
-                  key={p}
                   type="button"
-                  onClick={() => setPriorityFilter(p)}
-                  className={`px-2.5 py-1.5 text-xs font-medium whitespace-nowrap ${
-                    priorityFilter === p
-                      ? "bg-[#155E59] text-white"
-                      : "bg-white dark:bg-slate-950 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  onClick={step.onClick}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap shrink-0 self-start sm:self-center"
+                >
+                  <span>{step.actionLabel}</span>
+                  <ArrowIcon className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Urgent Tasks & Alerts Panel */}
+      <section
+        aria-labelledby="urgent-tasks-heading"
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden"
+      >
+        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
+            <h2
+              id="urgent-tasks-heading"
+              className="text-base font-bold text-slate-900 dark:text-white"
+            >
+              {isAr ? "المهام العاجلة والتنبيهات" : "Urgent Tasks & Alerts"}
+            </h2>
+          </div>
+          <span className="text-sm text-slate-600 dark:text-slate-400 tabular-nums">
+            {totalUrgentCount > 0
+              ? isAr
+                ? `${totalUrgentCount} عنصر يتطلب متابعة`
+                : `${totalUrgentCount} items need attention`
+              : isAr
+                ? "لا توجد مهام معلقة حالياً"
+                : "All caught up"}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 divide-y md:divide-y-0 md:gap-px bg-slate-100 dark:bg-slate-800">
+          {urgentItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={item.onClick}
+                className="bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/70 p-5 text-start flex items-start justify-between gap-3 transition-colors"
+              >
+                <div className="flex items-start gap-3 min-w-0">
+                  <Icon
+                    className={`w-5 h-5 shrink-0 mt-0.5 ${
+                      item.count > 0
+                        ? "text-[#155E59] dark:text-teal-400"
+                        : "text-slate-400 dark:text-slate-500"
+                    }`}
+                  />
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                      {item.label}
+                    </div>
+                    <div className="text-sm text-slate-500 dark:text-slate-400">
+                      {item.hint}
+                    </div>
+                  </div>
+                </div>
+                <span
+                  className={`text-lg font-bold tabular-nums shrink-0 ${
+                    item.count > 0
+                      ? "text-amber-700 dark:text-amber-400"
+                      : "text-slate-400 dark:text-slate-500"
                   }`}
                 >
-                  {p === "ALL" ? dict.allPriorities : p}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm text-start border-collapse">
-            <thead>
-              <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-400">
-                <th className="py-2.5 px-4 text-start w-20">
-                  {locale === "ar" ? "الرمز" : "Code"}
-                </th>
-                <th className="py-2.5 px-4 text-start w-20">
-                  {locale === "ar" ? "الأولوية" : "Tier"}
-                </th>
-                <th className="py-2.5 px-4 text-start">
-                  {locale === "ar" ? "الوحدة التشغيلية" : "Operational Module"}
-                </th>
-                <th className="py-2.5 px-4 text-start">
-                  {locale === "ar" ? "مسار REST الموحّد" : "Canonical API Path"}
-                </th>
-                <th className="py-2.5 px-4 text-start">
-                  {locale === "ar" ? "صلاحية القراءة" : "Read Permission"}
-                </th>
-                <th className="py-2.5 px-4 text-end w-28">
-                  {locale === "ar" ? "الفتح" : "Open"}
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {filteredModules.map((mod) => (
-                <tr
-                  key={mod.code}
-                  className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
-                >
-                  <td className="py-2.5 px-4 font-mono-tabular text-xs font-semibold text-slate-900 dark:text-white">
-                    {mod.code}
-                  </td>
-                  <td className="py-2.5 px-4 font-mono-tabular text-xs text-slate-600 dark:text-slate-400">
-                    {mod.priority}
-                  </td>
-                  <td className="py-2.5 px-4 text-xs font-medium text-slate-900 dark:text-slate-100">
-                    {locale === "ar" ? mod.nameAr : mod.nameEn}
-                  </td>
-                  <td
-                    dir="ltr"
-                    className="py-2.5 px-4 font-mono-tabular text-xs text-slate-600 dark:text-slate-400"
-                  >
-                    /api/v1/entities/:aeId{mod.canonicalPath}
-                  </td>
-                  <td
-                    dir="ltr"
-                    className="py-2.5 px-4 font-mono-tabular text-xs text-slate-600 dark:text-slate-400"
-                  >
-                    {mod.requiredReadPermission}
-                  </td>
-                  <td className="py-2.5 px-4 text-end">
-                    <button
-                      type="button"
-                      onClick={() => onNavigateSection(mod.section)}
-                      className="text-xs font-medium text-[#155E59] hover:underline dark:text-teal-400 whitespace-nowrap"
-                    >
-                      {locale === "ar" ? "انتقال" : "Open"}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  {item.count}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </section>
     </div>

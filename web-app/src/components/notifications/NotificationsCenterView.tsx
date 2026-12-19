@@ -14,6 +14,7 @@ export interface NotificationsCenterViewProps {
   readonly isOnline: boolean;
   readonly apiClient: MizanWebApiClient;
   readonly accountingEntityId: string;
+  readonly hasBootstrappedWorkspace?: boolean;
   readonly onUnreadCountChanged?: (count: number) => void;
   readonly initialTab?: "feed" | "preferences";
   readonly initialPrefs?: WebNotificationPreferences | null;
@@ -25,16 +26,19 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
   isOnline,
   apiClient,
   accountingEntityId,
+  hasBootstrappedWorkspace,
   onUnreadCountChanged,
   initialTab = "feed",
   initialPrefs = null,
 }) => {
   const isAr = locale === "ar";
+  const isWorkspaceReady = hasBootstrappedWorkspace ?? Boolean(accountingEntityId);
   const [tab, setTab] = useState<"feed" | "preferences">(initialTab);
   const [notifications, setNotifications] = useState<readonly WebNotification[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [prefsError, setPrefsError] = useState<string | null>(null);
 
   // Filters
   const [statusFilter, setStatusFilter] = useState<string>("unread");
@@ -59,9 +63,16 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
   const scopeAeId = prefScope === "entity" && accountingEntityId ? accountingEntityId : null;
 
   const loadNotifications = useCallback(async () => {
-    if (!isOnline) return;
+    if (!isOnline || !isWorkspaceReady) return;
     const hasToken = await apiClient.hasBearerToken();
-    if (!hasToken) return;
+    if (!hasToken) {
+      setError(
+        isAr
+          ? "يلزم تسجيل الدخول لتحميل الإشعارات."
+          : "Sign in is required to load notifications."
+      );
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -73,39 +84,86 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
         setNotifications(res.data);
         const unread = res.data.filter((n) => n.status === "unread").length;
         onUnreadCountChanged?.(unread);
+      } else {
+        setNotifications([]);
+        setError(
+          res.errorMessage
+            ? res.errorMessage
+            : res.status === 401
+              ? isAr
+                ? "انتهت الجلسة أو يلزم تسجيل الدخول لقراءة الإشعارات."
+                : "Session expired or authentication required to load notifications."
+              : isAr
+                ? `تعذّر تحميل الإشعارات من الخادم (رمز ${res.status}).`
+                : `Failed to load notifications from server (HTTP ${res.status}).`
+        );
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load notifications");
+      setNotifications([]);
+      setError(
+        err instanceof Error
+          ? err.message
+          : isAr
+            ? "تعذّر الاتصال بالخادم لتحميل الإشعارات."
+            : "Failed to load notifications"
+      );
     } finally {
       setLoading(false);
     }
-  }, [apiClient, isOnline, statusFilter, categoryFilter, onUnreadCountChanged]);
+  }, [apiClient, isOnline, isWorkspaceReady, isAr, statusFilter, categoryFilter, onUnreadCountChanged]);
 
   const loadPreferences = useCallback(async () => {
-    if (!isOnline) return;
+    if (!isOnline || !isWorkspaceReady) return;
     const hasToken = await apiClient.hasBearerToken();
-    if (!hasToken) return;
+    if (!hasToken) {
+      setPrefsError(
+        isAr
+          ? "يلزم تسجيل الدخول لتحميل تفضيلات الإشعارات."
+          : "Sign in is required to load notification preferences."
+      );
+      return;
+    }
     setPrefsBusy(true);
+    setPrefsError(null);
     try {
       const res = await apiClient.getMyNotificationPreferences(scopeAeId);
       if (res.ok && res.data) {
         setPrefs(res.data);
         setExpiryLeadDaysInput(res.data.expiry_lead_days.join(", "));
+      } else {
+        setPrefsError(
+          res.errorMessage
+            ? res.errorMessage
+            : res.status === 401
+              ? isAr
+                ? "انتهت الجلسة أو يلزم تسجيل الدخول لقراءة التفضيلات."
+                : "Session expired or authentication required to load preferences."
+              : isAr
+                ? `تعذّر تحميل تفضيلات الإشعارات من الخادم (رمز ${res.status}).`
+                : `Failed to load notification preferences (HTTP ${res.status}).`
+        );
       }
-    } catch {
-      // ignore
+    } catch (err) {
+      setPrefsError(
+        err instanceof Error
+          ? err.message
+          : isAr
+            ? "تعذّر الاتصال بالخادم لتحميل التفضيلات."
+            : "Failed to load preferences"
+      );
     } finally {
       setPrefsBusy(false);
     }
-  }, [apiClient, isOnline, scopeAeId]);
+  }, [apiClient, isOnline, isWorkspaceReady, isAr, scopeAeId]);
 
   useEffect(() => {
+    if (!isWorkspaceReady) return;
     if (tab === "feed") {
       void loadNotifications();
     } else {
       void loadPreferences();
     }
-  }, [tab, loadNotifications, loadPreferences]);
+  }, [tab, isWorkspaceReady, loadNotifications, loadPreferences]);
 
   const handleMarkRead = async (id: string) => {
     try {
@@ -256,10 +314,10 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
             <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
               {dict.notificationsCenterTitle}
             </h2>
-            <p className="text-xs text-slate-600 dark:text-slate-400">
+            <p className="text-sm text-slate-600 dark:text-slate-400">
               {isAr
-                ? "تنبيهات قرب انتهاء الصلاحية ونقص المخزون والاعتمادات وأمان الحساب مع عزل المعاملات وقنوات التسليم الآمنة (M51)."
-                : "Expiry alerts, low-stock notifications, approvals, and security alerts isolated by principal ID (M51)."}
+                ? "تنبيهات قرب انتهاء الصلاحية ونقص المخزون والاعتمادات وأمان الحساب حسب تفضيلاتك الشخصية."
+                : "Expiry alerts, low-stock notices, approvals, and security alerts tailored to your account."}
             </p>
           </div>
 
@@ -298,9 +356,49 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
           </div>
         )}
 
+        {!isWorkspaceReady && (
+          <div
+            role="status"
+            data-testid="notifications-bootstrap-required"
+            className="mb-4 p-4 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-md text-sm text-amber-900 dark:text-amber-200"
+          >
+            {isAr
+              ? "أكمل إعداد المنشأة ومساحة العمل أولاً لتفعيل صندوق الإشعارات وتفضيلات التنبيه."
+              : "Complete your company and workspace setup first to enable notifications and alert preferences."}
+          </div>
+        )}
+
         {error && (
-          <div className="mb-4 p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-md text-xs text-rose-700 dark:text-rose-300">
-            {error}
+          <div
+            role="alert"
+            data-testid="notifications-error-banner"
+            className="mb-4 p-4 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-md text-sm text-rose-800 dark:text-rose-200 flex flex-wrap items-center justify-between gap-3"
+          >
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => void loadNotifications()}
+              className="px-3 py-1 rounded-md border border-rose-300 dark:border-rose-700 text-xs font-semibold hover:bg-rose-100 dark:hover:bg-rose-900/40"
+            >
+              {isAr ? "إعادة المحاولة" : "Retry"}
+            </button>
+          </div>
+        )}
+
+        {prefsError && tab === "preferences" && (
+          <div
+            role="alert"
+            data-testid="notification-prefs-error-banner"
+            className="mb-4 p-4 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-md text-sm text-rose-800 dark:text-rose-200 flex flex-wrap items-center justify-between gap-3"
+          >
+            <span>{prefsError}</span>
+            <button
+              type="button"
+              onClick={() => void loadPreferences()}
+              className="px-3 py-1 rounded-md border border-rose-300 dark:border-rose-700 text-xs font-semibold hover:bg-rose-100 dark:hover:bg-rose-900/40"
+            >
+              {isAr ? "إعادة المحاولة" : "Retry"}
+            </button>
           </div>
         )}
 
@@ -387,9 +485,32 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
             {/* Notifications Feed List */}
             <div className="space-y-3">
               {filteredNotifications.length === 0 ? (
-                <div className="p-8 text-center text-slate-500 text-xs border border-dashed border-slate-200 dark:border-slate-800 rounded-lg">
-                  {loading ? (isAr ? "جارٍ جلب الإشعارات..." : "Fetching notifications...") : (isAr ? "لا توجد إشعارات تطابق الفلتر" : "No notifications match this filter")}
-                </div>
+                error ? (
+                  <div
+                    data-testid="notifications-error-empty-guard"
+                    className="p-8 text-center text-rose-700 dark:text-rose-300 text-sm border border-rose-200 dark:border-rose-800 bg-rose-50/40 dark:bg-rose-950/20 rounded-lg"
+                  >
+                    {isAr
+                      ? "تعذّر عرض الإشعارات بسبب خطأ في الاتصال أو المصادقة. يرجى التحقق من الرسالة أعلاه وإعادة المحاولة."
+                      : "Unable to display notifications due to a connection or authentication error. Please review the error above and retry."}
+                  </div>
+                ) : !isWorkspaceReady ? (
+                  <div className="p-8 text-center text-slate-600 dark:text-slate-400 text-sm border border-dashed border-slate-200 dark:border-slate-800 rounded-lg">
+                    {isAr
+                      ? "ستظهر إشعارات منشأتك هنا بعد إنشاء مساحة العمل."
+                      : "Your company notifications will appear here once your workspace is created."}
+                  </div>
+                ) : (
+                  <div className="p-8 text-center text-slate-500 text-sm border border-dashed border-slate-200 dark:border-slate-800 rounded-lg">
+                    {loading
+                      ? isAr
+                        ? "جارٍ جلب الإشعارات..."
+                        : "Fetching notifications..."
+                      : isAr
+                        ? "لا توجد إشعارات تطابق الفلتر"
+                        : "No notifications match this filter"}
+                  </div>
+                )
               ) : (
                 filteredNotifications.map((n) => (
                   <div

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   ArrowLeftRight,
@@ -94,6 +94,7 @@ interface P2pInventoryWorkspaceViewProps {
   readonly data: P2pDataBundle;
   readonly isLoading: boolean;
   readonly onRefreshAll: () => Promise<void>;
+  readonly requestedTab?: { readonly tab: P2pTabId; readonly nonce: number } | null;
 }
 
 interface FeedbackBanner {
@@ -150,8 +151,14 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
   data,
   isLoading,
   onRefreshAll,
+  requestedTab,
 }) => {
-  const [activeTab, setActiveTab] = useState<P2pTabId>("suppliers");
+  const [activeTab, setActiveTab] = useState<P2pTabId>(requestedTab?.tab ?? "suppliers");
+  useEffect(() => {
+    if (requestedTab) {
+      setActiveTab(requestedTab.tab);
+    }
+  }, [requestedTab]);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
 

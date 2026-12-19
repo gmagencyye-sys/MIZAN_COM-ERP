@@ -173,7 +173,9 @@ test("Vite 6 build inlines static VITE_FIREBASE_* env vars (configured=true, aut
       })
     );
     assert.equal(failClosedHtml.includes('data-testid="auth-email-input"'), false);
-    assert.equal(failClosedHtml.includes("Fail-Closed"), true);
+    assert.equal(failClosedHtml.includes('data-testid="auth-unconfigured-notice"'), true);
+    assert.equal(failClosedHtml.includes("Fail-Closed"), false);
+    assert.equal(failClosedHtml.includes("VITE_FIREBASE_"), false);
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
