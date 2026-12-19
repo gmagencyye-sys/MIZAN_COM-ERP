@@ -22,6 +22,11 @@ import { TableSummaryBar } from "../ui/TableSummaryBar";
 import { DataTableToolbar, LocalPaginationBar } from "../ui/DataTableToolbar";
 import { ActionHintButton, InlineImpactNote } from "../ui/ActionHintButton";
 import {
+  MobileRecordCard,
+  MobileRecordField,
+  ResponsiveDataList,
+} from "../ui/ResponsiveDataList";
+import {
   Batch3FeedbackBanner,
   formatMoneySafe,
   hasPerm,
@@ -263,12 +268,12 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 overflow-x-auto max-w-full pb-1">
           <button
             type="button"
             data-testid="assets-tab-register"
             onClick={() => setSubTab("register")}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
+            className={`min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 ${
               subTab === "register"
                 ? "bg-[#155E59] text-white"
                 : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
@@ -280,7 +285,7 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
             type="button"
             data-testid="assets-tab-depreciation"
             onClick={() => setSubTab("depreciation")}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
+            className={`min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 ${
               subTab === "depreciation"
                 ? "bg-[#155E59] text-white"
                 : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
@@ -738,105 +743,197 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                 : "Create an asset category and register your first fixed asset to populate this register.",
               "fa-assets"
             ) ?? (
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs border-collapse">
-                  <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
-                    <tr>
-                      <th className="py-2 px-3 text-start">{dict.colCode}</th>
-                      <th className="py-2 px-3 text-start">{dict.colName}</th>
-                      <th className="py-2 px-3 text-start">{dict.colStatus}</th>
-                      <th className="py-2 px-3 text-end">{dict.colCost}</th>
-                      <th className="py-2 px-3 text-end">{dict.colAccumDepr}</th>
-                      <th className="py-2 px-3 text-end">{dict.colActions}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {pagedAssets.map((fa) => (
-                      <tr key={fa.id}>
-                        <td dir="ltr" className="py-2 px-3 font-mono-tabular font-semibold text-start">
-                          {fa.asset_code}
-                        </td>
-                        <td className="py-2 px-3">{fa.name}</td>
-                        <td className="py-2 px-3">
-                          <DocumentStatusBadge status={fa.status} locale={locale} />
-                        </td>
-                        <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
-                          {formatMoneySafe(fa.acquisition_cost_base_minor, baseScale, baseCurrency)}
-                        </td>
-                        <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
-                          {formatMoneySafe(fa.accumulated_depreciation_base_minor, baseScale, baseCurrency)}
-                        </td>
-                        <td className="py-2 px-3 text-end">
-                          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                            {fa.status === "proposed" && hasPerm(tenantContext, "fixed_asset.capitalize") && (
-                              <ActionHintButton
-                                type="button"
-                                testId={`capitalize-fa-${fa.asset_code}`}
-                                disabled={!isOnline || busy}
-                                disabledReason={disabledReasonCommon}
-                                wrapperClassName="inline-flex flex-col items-end gap-0.5"
-                                onClick={() =>
-                                  void runAction(
-                                    () =>
-                                      apiClient.capitalizeFixedAsset(aeId, fa.id, {
-                                        fiscal_period_id: capPeriodId || defaultPeriodId,
-                                        capitalization_date: resolveDefaultPeriodDate(
-                                          entityContext,
-                                          capPeriodId || defaultPeriodId
-                                        ),
-                                        in_service_date: fa.in_service_date || fa.acquisition_date,
-                                        payment_source: "cash",
-                                        cash_account_id: capCashId || cashAccounts[0]?.id,
-                                      }),
-                                    isAr ? `تمت رسملة ${fa.asset_code}` : `${fa.asset_code} capitalized`
-                                  )
-                                }
-                                className="px-2 py-1 rounded bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-[11px] font-semibold"
-                              >
-                                {dict.actionCapitalize}
-                              </ActionHintButton>
-                            )}
-                            {fa.status !== "proposed" &&
-                              fa.status !== "disposed" &&
-                              hasPerm(tenantContext, "fixed_asset.dispose") && (
-                                <ActionHintButton
-                                  type="button"
-                                  testId={`dispose-fa-${fa.asset_code}`}
-                                  disabled={!isOnline || busy}
-                                  disabledReason={disabledReasonCommon}
-                                  wrapperClassName="inline-flex flex-col items-end gap-0.5"
-                                  onClick={() => {
-                                    const proceeds = dispProceedsMinor.trim() || "0";
-                                    const pId = capPeriodId || defaultPeriodId;
-                                    const payload: Record<string, unknown> = {
-                                      fiscal_period_id: pId,
-                                      disposal_date: resolveDefaultPeriodDate(entityContext, pId),
-                                      disposal_type: proceeds === "0" ? "scrap" : "sale",
-                                      currency_code: baseCurrency,
-                                      exchange_rate: "1.000000",
-                                      proceeds_minor: proceeds,
-                                      reason: dispReason.trim() || "Asset retirement",
-                                    };
-                                    if (proceeds !== "0") {
-                                      payload.proceeds_account_type = "bank";
-                                      payload.bank_account_id = dispBankId || bankAccounts[0]?.id;
+              <div>
+                <ResponsiveDataList
+                  items={pagedAssets}
+                  getKey={(fa) => fa.id}
+                  tableContent={
+                    <table className="w-full text-xs border-collapse">
+                      <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+                        <tr>
+                          <th className="py-2 px-3 text-start">{dict.colCode}</th>
+                          <th className="py-2 px-3 text-start">{dict.colName}</th>
+                          <th className="py-2 px-3 text-start">{dict.colStatus}</th>
+                          <th className="py-2 px-3 text-end">{dict.colCost}</th>
+                          <th className="py-2 px-3 text-end">{dict.colAccumDepr}</th>
+                          <th className="py-2 px-3 text-end">{dict.colActions}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {pagedAssets.map((fa) => (
+                          <tr key={fa.id}>
+                            <td dir="ltr" className="py-2 px-3 font-mono-tabular font-semibold text-start">
+                              {fa.asset_code}
+                            </td>
+                            <td className="py-2 px-3">{fa.name}</td>
+                            <td className="py-2 px-3">
+                              <DocumentStatusBadge status={fa.status} locale={locale} />
+                            </td>
+                            <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                              {formatMoneySafe(fa.acquisition_cost_base_minor, baseScale, baseCurrency)}
+                            </td>
+                            <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                              {formatMoneySafe(fa.accumulated_depreciation_base_minor, baseScale, baseCurrency)}
+                            </td>
+                            <td className="py-2 px-3 text-end">
+                              <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                                {fa.status === "proposed" && hasPerm(tenantContext, "fixed_asset.capitalize") && (
+                                  <ActionHintButton
+                                    type="button"
+                                    testId={`capitalize-fa-${fa.asset_code}`}
+                                    disabled={!isOnline || busy}
+                                    disabledReason={disabledReasonCommon}
+                                    wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                    onClick={() =>
+                                      void runAction(
+                                        () =>
+                                          apiClient.capitalizeFixedAsset(aeId, fa.id, {
+                                            fiscal_period_id: capPeriodId || defaultPeriodId,
+                                            capitalization_date: resolveDefaultPeriodDate(
+                                              entityContext,
+                                              capPeriodId || defaultPeriodId
+                                            ),
+                                            in_service_date: fa.in_service_date || fa.acquisition_date,
+                                            payment_source: "cash",
+                                            cash_account_id: capCashId || cashAccounts[0]?.id,
+                                          }),
+                                        isAr ? `تمت رسملة ${fa.asset_code}` : `${fa.asset_code} capitalized`
+                                      )
                                     }
-                                    void runAction(
-                                      () => apiClient.disposeFixedAsset(aeId, fa.id, payload),
-                                      isAr ? `تم استبعاد ${fa.asset_code}` : `${fa.asset_code} disposed`
-                                    );
-                                  }}
-                                  className="px-2 py-1 rounded border border-rose-300 text-rose-700 dark:text-rose-300 hover:bg-rose-50 disabled:opacity-40 text-[11px] font-semibold"
-                                >
-                                  {dict.actionDispose}
-                                </ActionHintButton>
-                              )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                                    className="px-2 py-1 rounded bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-[11px] font-semibold"
+                                  >
+                                    {dict.actionCapitalize}
+                                  </ActionHintButton>
+                                )}
+                                {fa.status !== "proposed" &&
+                                  fa.status !== "disposed" &&
+                                  hasPerm(tenantContext, "fixed_asset.dispose") && (
+                                    <ActionHintButton
+                                      type="button"
+                                      testId={`dispose-fa-${fa.asset_code}`}
+                                      disabled={!isOnline || busy}
+                                      disabledReason={disabledReasonCommon}
+                                      wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                      onClick={() => {
+                                        const proceeds = dispProceedsMinor.trim() || "0";
+                                        const pId = capPeriodId || defaultPeriodId;
+                                        const payload: Record<string, unknown> = {
+                                          fiscal_period_id: pId,
+                                          disposal_date: resolveDefaultPeriodDate(entityContext, pId),
+                                          disposal_type: proceeds === "0" ? "scrap" : "sale",
+                                          currency_code: baseCurrency,
+                                          exchange_rate: "1.000000",
+                                          proceeds_minor: proceeds,
+                                          reason: dispReason.trim() || "Asset retirement",
+                                        };
+                                        if (proceeds !== "0") {
+                                          payload.proceeds_account_type = "bank";
+                                          payload.bank_account_id = dispBankId || bankAccounts[0]?.id;
+                                        }
+                                        void runAction(
+                                          () => apiClient.disposeFixedAsset(aeId, fa.id, payload),
+                                          isAr ? `تم استبعاد ${fa.asset_code}` : `${fa.asset_code} disposed`
+                                        );
+                                      }}
+                                      className="px-2 py-1 rounded border border-rose-300 text-rose-700 dark:text-rose-300 hover:bg-rose-50 disabled:opacity-40 text-[11px] font-semibold"
+                                    >
+                                      {dict.actionDispose}
+                                    </ActionHintButton>
+                                  )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  }
+                  renderMobileCard={(fa) => (
+                    <MobileRecordCard
+                      testId={`mobile-card-fa-${fa.asset_code}`}
+                      title={fa.name}
+                      subtitle={
+                        <span dir="ltr" className="font-mono-tabular inline-block">
+                          {fa.asset_code}
+                        </span>
+                      }
+                      badge={<DocumentStatusBadge status={fa.status} locale={locale} />}
+                      footer={
+                        <>
+                          {fa.status === "proposed" && hasPerm(tenantContext, "fixed_asset.capitalize") && (
+                            <button
+                              type="button"
+                              disabled={!isOnline || busy}
+                              onClick={() =>
+                                void runAction(
+                                  () =>
+                                    apiClient.capitalizeFixedAsset(aeId, fa.id, {
+                                      fiscal_period_id: capPeriodId || defaultPeriodId,
+                                      capitalization_date: resolveDefaultPeriodDate(
+                                        entityContext,
+                                        capPeriodId || defaultPeriodId
+                                      ),
+                                      in_service_date: fa.in_service_date || fa.acquisition_date,
+                                      payment_source: "cash",
+                                      cash_account_id: capCashId || cashAccounts[0]?.id,
+                                    }),
+                                  isAr ? `تمت رسملة ${fa.asset_code}` : `${fa.asset_code} capitalized`
+                                )
+                              }
+                              className="min-h-[44px] px-3 rounded bg-[#155E59] text-white text-xs font-semibold disabled:opacity-40"
+                            >
+                              {dict.actionCapitalize}
+                            </button>
+                          )}
+                          {fa.status !== "proposed" &&
+                            fa.status !== "disposed" &&
+                            hasPerm(tenantContext, "fixed_asset.dispose") && (
+                              <button
+                                type="button"
+                                disabled={!isOnline || busy}
+                                onClick={() => {
+                                  const proceeds = dispProceedsMinor.trim() || "0";
+                                  const pId = capPeriodId || defaultPeriodId;
+                                  const payload: Record<string, unknown> = {
+                                    fiscal_period_id: pId,
+                                    disposal_date: resolveDefaultPeriodDate(entityContext, pId),
+                                    disposal_type: proceeds === "0" ? "scrap" : "sale",
+                                    currency_code: baseCurrency,
+                                    exchange_rate: "1.000000",
+                                    proceeds_minor: proceeds,
+                                    reason: dispReason.trim() || "Asset retirement",
+                                  };
+                                  if (proceeds !== "0") {
+                                    payload.proceeds_account_type = "bank";
+                                    payload.bank_account_id = dispBankId || bankAccounts[0]?.id;
+                                  }
+                                  void runAction(
+                                    () => apiClient.disposeFixedAsset(aeId, fa.id, payload),
+                                    isAr ? `تم استبعاد ${fa.asset_code}` : `${fa.asset_code} disposed`
+                                  );
+                                }}
+                                className="min-h-[44px] px-3 rounded border border-rose-300 text-rose-700 dark:text-rose-300 text-xs font-semibold disabled:opacity-40"
+                              >
+                                {dict.actionDispose}
+                              </button>
+                            )}
+                        </>
+                      }
+                    >
+                      <MobileRecordField
+                        label={dict.colCost}
+                        ltr
+                        mono
+                        value={formatMoneySafe(fa.acquisition_cost_base_minor, baseScale, baseCurrency)}
+                      />
+                      <MobileRecordField
+                        label={dict.colAccumDepr}
+                        ltr
+                        mono
+                        value={formatMoneySafe(fa.accumulated_depreciation_base_minor, baseScale, baseCurrency)}
+                      />
+                    </MobileRecordCard>
+                  )}
+                />
                 <LocalPaginationBar
                   locale={locale}
                   page={assetPage}
@@ -981,139 +1078,167 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                 : "Select a fiscal period and calculate depreciation to create your first run.",
               "fa-depr"
             ) ?? (
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs border-collapse">
-                  <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
-                    <tr>
-                      <th className="py-2 px-3 text-start">{dict.colDocNumber}</th>
-                      <th className="py-2 px-3 text-start">{dict.colRunDate}</th>
-                      <th className="py-2 px-3 text-start">{dict.colStatus}</th>
-                      <th className="py-2 px-3 text-end">{dict.colTotal}</th>
-                      <th className="py-2 px-3 text-end">{dict.colActions}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {pagedDepr.map((dr) => {
-                      const drStatus = dr.workflow_status ?? dr.status;
-                      return (
-                        <tr key={dr.id}>
-                          <td dir="ltr" className="py-2 px-3 font-mono-tabular font-semibold text-start">
-                            {dr.document_number}
-                          </td>
-                          <td dir="ltr" className="py-2 px-3 font-mono-tabular text-start">
-                            {dr.run_date}
-                          </td>
-                          <td className="py-2 px-3">
-                            <DocumentStatusBadge status={drStatus} locale={locale} />
-                          </td>
-                          <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
-                            {formatMoneySafe(dr.total_depreciation_minor, baseScale, baseCurrency)}
-                          </td>
-                          <td className="py-2 px-3 text-end">
-                            <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                              {drStatus === "calculated" && hasPerm(tenantContext, "depreciation.post") && (
-                                <ActionHintButton
-                                  type="button"
-                                  testId={`review-depr-${dr.document_number}`}
-                                  disabled={!isOnline || busy}
-                                  disabledReason={disabledReasonCommon}
-                                  wrapperClassName="inline-flex flex-col items-end gap-0.5"
-                                  onClick={() =>
-                                    void runAction(
-                                      () =>
-                                        apiClient.transitionDepreciationRun(aeId, dr.id, {
-                                          action: "review",
-                                        }),
-                                      isAr
-                                        ? `تمت مراجعة ${dr.document_number}`
-                                        : `${dr.document_number} reviewed`
-                                    )
-                                  }
-                                  className="px-2 py-1 rounded bg-slate-700 text-white disabled:opacity-40 text-[11px] font-semibold"
-                                >
-                                  {dict.actionReview}
-                                </ActionHintButton>
-                              )}
-                              {drStatus === "reviewed" && hasPerm(tenantContext, "approval.approve") && (
-                                <ActionHintButton
-                                  type="button"
-                                  testId={`approve-depr-${dr.document_number}`}
-                                  disabled={!isOnline || busy}
-                                  disabledReason={disabledReasonCommon}
-                                  wrapperClassName="inline-flex flex-col items-end gap-0.5"
-                                  onClick={() =>
-                                    void runAction(
-                                      () =>
-                                        apiClient.transitionDepreciationRun(aeId, dr.id, {
-                                          action: "approve",
-                                        }),
-                                      isAr
-                                        ? `تم اعتماد ${dr.document_number}`
-                                        : `${dr.document_number} approved`
-                                    )
-                                  }
-                                  className="px-2 py-1 rounded bg-[#155E59] text-white disabled:opacity-40 text-[11px] font-semibold"
-                                >
-                                  {dict.actionApprove}
-                                </ActionHintButton>
-                              )}
-                              {drStatus === "approved" && hasPerm(tenantContext, "depreciation.post") && (
-                                <ActionHintButton
-                                  type="button"
-                                  testId={`post-depr-${dr.document_number}`}
-                                  disabled={!isOnline || busy}
-                                  disabledReason={disabledReasonCommon}
-                                  wrapperClassName="inline-flex flex-col items-end gap-0.5"
-                                  onClick={() =>
-                                    void runAction(
-                                      () =>
-                                        apiClient.transitionDepreciationRun(aeId, dr.id, {
-                                          action: "post",
-                                          confirm_post: true,
-                                        }),
-                                      isAr
-                                        ? `تم ترحيل ${dr.document_number}`
-                                        : `${dr.document_number} posted`
-                                    )
-                                  }
-                                  className="px-2 py-1 rounded bg-indigo-700 text-white disabled:opacity-40 text-[11px] font-semibold"
-                                >
-                                  {dict.actionPost}
-                                </ActionHintButton>
-                              )}
-                              {drStatus === "posted" &&
-                                !dr.reversal_of_id &&
-                                hasPerm(tenantContext, "depreciation.reverse") && (
-                                  <ActionHintButton
-                                    type="button"
-                                    disabled={!isOnline || busy}
-                                    disabledReason={disabledReasonCommon}
-                                    wrapperClassName="inline-flex flex-col items-end gap-0.5"
-                                    onClick={() =>
-                                      void runAction(
-                                        () =>
-                                          apiClient.reverseDepreciationRun(aeId, dr.id, {
-                                            reversal_date: dr.run_date,
-                                            reason: depRevReason.trim() || "Depreciation reversal",
-                                          }),
-                                        isAr
-                                          ? `تم عكس ${dr.document_number}`
-                                          : `${dr.document_number} reversed`
-                                      )
-                                    }
-                                    className="inline-flex items-center gap-0.5 px-2 py-1 rounded border border-rose-300 text-rose-700 dark:text-rose-300 disabled:opacity-40 text-[11px] font-semibold"
-                                  >
-                                    <RotateCcw className="w-3 h-3" />
-                                    <span>{dict.actionReverse}</span>
-                                  </ActionHintButton>
-                                )}
-                            </div>
-                          </td>
+              <div>
+                <ResponsiveDataList
+                  items={pagedDepr}
+                  getKey={(dr) => dr.id}
+                  tableContent={
+                    <table className="w-full text-xs border-collapse">
+                      <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+                        <tr>
+                          <th className="py-2 px-3 text-start">{dict.colDocNumber}</th>
+                          <th className="py-2 px-3 text-start">{dict.colRunDate}</th>
+                          <th className="py-2 px-3 text-start">{dict.colStatus}</th>
+                          <th className="py-2 px-3 text-end">{dict.colTotal}</th>
+                          <th className="py-2 px-3 text-end">{dict.colActions}</th>
                         </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {pagedDepr.map((dr) => {
+                          const drStatus = dr.workflow_status ?? dr.status;
+                          return (
+                            <tr key={dr.id}>
+                              <td dir="ltr" className="py-2 px-3 font-mono-tabular font-semibold text-start">
+                                {dr.document_number}
+                              </td>
+                              <td dir="ltr" className="py-2 px-3 font-mono-tabular text-start">
+                                {dr.run_date}
+                              </td>
+                              <td className="py-2 px-3">
+                                <DocumentStatusBadge status={drStatus} locale={locale} />
+                              </td>
+                              <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                                {formatMoneySafe(dr.total_depreciation_minor, baseScale, baseCurrency)}
+                              </td>
+                              <td className="py-2 px-3 text-end">
+                                <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                                  {drStatus === "calculated" && hasPerm(tenantContext, "depreciation.post") && (
+                                    <ActionHintButton
+                                      type="button"
+                                      testId={`review-depr-${dr.document_number}`}
+                                      disabled={!isOnline || busy}
+                                      disabledReason={disabledReasonCommon}
+                                      wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                      onClick={() =>
+                                        void runAction(
+                                          () =>
+                                            apiClient.transitionDepreciationRun(aeId, dr.id, {
+                                              action: "review",
+                                            }),
+                                          isAr
+                                            ? `تمت مراجعة ${dr.document_number}`
+                                            : `${dr.document_number} reviewed`
+                                        )
+                                      }
+                                      className="px-2 py-1 rounded bg-slate-700 text-white disabled:opacity-40 text-[11px] font-semibold"
+                                    >
+                                      {dict.actionReview}
+                                    </ActionHintButton>
+                                  )}
+                                  {drStatus === "reviewed" && hasPerm(tenantContext, "approval.approve") && (
+                                    <ActionHintButton
+                                      type="button"
+                                      testId={`approve-depr-${dr.document_number}`}
+                                      disabled={!isOnline || busy}
+                                      disabledReason={disabledReasonCommon}
+                                      wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                      onClick={() =>
+                                        void runAction(
+                                          () =>
+                                            apiClient.transitionDepreciationRun(aeId, dr.id, {
+                                              action: "approve",
+                                            }),
+                                          isAr
+                                            ? `تم اعتماد ${dr.document_number}`
+                                            : `${dr.document_number} approved`
+                                        )
+                                      }
+                                      className="px-2 py-1 rounded bg-[#155E59] text-white disabled:opacity-40 text-[11px] font-semibold"
+                                    >
+                                      {dict.actionApprove}
+                                    </ActionHintButton>
+                                  )}
+                                  {drStatus === "approved" && hasPerm(tenantContext, "depreciation.post") && (
+                                    <ActionHintButton
+                                      type="button"
+                                      testId={`post-depr-${dr.document_number}`}
+                                      disabled={!isOnline || busy}
+                                      disabledReason={disabledReasonCommon}
+                                      wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                      onClick={() =>
+                                        void runAction(
+                                          () =>
+                                            apiClient.transitionDepreciationRun(aeId, dr.id, {
+                                              action: "post",
+                                              confirm_post: true,
+                                            }),
+                                          isAr
+                                            ? `تم ترحيل ${dr.document_number}`
+                                            : `${dr.document_number} posted`
+                                        )
+                                      }
+                                      className="px-2 py-1 rounded bg-indigo-700 text-white disabled:opacity-40 text-[11px] font-semibold"
+                                    >
+                                      {dict.actionPost}
+                                    </ActionHintButton>
+                                  )}
+                                  {drStatus === "posted" &&
+                                    !dr.reversal_of_id &&
+                                    hasPerm(tenantContext, "depreciation.reverse") && (
+                                      <ActionHintButton
+                                        type="button"
+                                        disabled={!isOnline || busy}
+                                        disabledReason={disabledReasonCommon}
+                                        wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                        onClick={() =>
+                                          void runAction(
+                                            () =>
+                                              apiClient.reverseDepreciationRun(aeId, dr.id, {
+                                                reversal_date: dr.run_date,
+                                                reason: depRevReason.trim() || "Depreciation reversal",
+                                              }),
+                                            isAr
+                                              ? `تم عكس ${dr.document_number}`
+                                              : `${dr.document_number} reversed`
+                                          )
+                                        }
+                                        className="inline-flex items-center gap-0.5 px-2 py-1 rounded border border-rose-300 text-rose-700 dark:text-rose-300 disabled:opacity-40 text-[11px] font-semibold"
+                                      >
+                                        <RotateCcw className="w-3 h-3" />
+                                        <span>{dict.actionReverse}</span>
+                                      </ActionHintButton>
+                                    )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  }
+                  renderMobileCard={(dr) => {
+                    const drStatus = dr.workflow_status ?? dr.status;
+                    return (
+                      <MobileRecordCard
+                        testId={`mobile-card-depr-${dr.document_number}`}
+                        title={
+                          <span dir="ltr" className="font-mono-tabular inline-block">
+                            {dr.document_number}
+                          </span>
+                        }
+                        badge={<DocumentStatusBadge status={drStatus} locale={locale} />}
+                      >
+                        <MobileRecordField label={dict.colRunDate} value={dr.run_date} ltr mono />
+                        <MobileRecordField
+                          label={dict.colTotal}
+                          ltr
+                          mono
+                          value={formatMoneySafe(dr.total_depreciation_minor, baseScale, baseCurrency)}
+                        />
+                      </MobileRecordCard>
+                    );
+                  }}
+                />
                 <LocalPaginationBar
                   locale={locale}
                   page={deprPage}

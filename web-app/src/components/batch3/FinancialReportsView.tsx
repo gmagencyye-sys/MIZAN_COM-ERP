@@ -205,7 +205,7 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
           </div>
         </div>
 
-        <div className="no-print flex flex-wrap items-center gap-1.5">
+        <div className="no-print flex items-center gap-1.5 overflow-x-auto max-w-full pb-1">
           {(
             [
               ["trial_balance", locale === "ar" ? "ميزان المراجعة" : "Extended TB"],
@@ -223,7 +223,7 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
               type="button"
               data-testid={`report-tab-${id}`}
               onClick={() => setReportTab(id)}
-              className={`px-2.5 py-1.5 rounded text-xs font-semibold ${
+              className={`min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded text-xs font-semibold whitespace-nowrap shrink-0 ${
                 reportTab === id
                   ? "bg-[#155E59] text-white"
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
@@ -300,7 +300,7 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
           data-testid="run-report-btn"
           disabled={!isOnline || loading}
           onClick={() => void loadReport(reportTab)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded bg-[#155E59] text-white text-xs font-semibold disabled:opacity-40"
+          className="w-full sm:w-auto min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded bg-[#155E59] text-white text-xs font-semibold disabled:opacity-40"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
           <span>{locale === "ar" ? "تشغيل التقرير" : "Generate Report"}</span>
@@ -315,7 +315,7 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
               data-testid="export-report-csv-btn"
               disabled={!isOnline || loading}
               onClick={() => void handleExportCsv()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 text-xs font-semibold disabled:opacity-40"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 text-xs font-semibold disabled:opacity-40"
             >
               <Download className="w-3.5 h-3.5" />
               <span>{locale === "ar" ? "تصدير CSV آمن" : "Audited Safe CSV"}</span>
@@ -327,7 +327,7 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
             type="button"
             data-testid="print-report-pdf-btn"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 text-xs font-semibold"
+            className="w-full sm:w-auto min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 text-xs font-semibold"
           >
             <Printer className="w-3.5 h-3.5" />
             <span>{locale === "ar" ? "طباعة A4 / PDF" : "Print A4 / PDF"}</span>
@@ -398,18 +398,18 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
               <span>Unclassified accounts detected: {isRep.unclassified_accounts.length}</span>
             </div>
           )}
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="p-3 rounded bg-slate-50 dark:bg-slate-950">
               <div className="text-slate-500">Total Revenue</div>
-              <div className="font-mono-tabular font-bold text-sm">{formatMoneySafe(isRep.total_revenue_minor, baseScale, baseCurrency)}</div>
+              <div dir="ltr" className="font-mono-tabular tabular-nums inline-block font-bold text-sm">{formatMoneySafe(isRep.total_revenue_minor, baseScale, baseCurrency)}</div>
             </div>
             <div className="p-3 rounded bg-slate-50 dark:bg-slate-950">
               <div className="text-slate-500">Total Expense</div>
-              <div className="font-mono-tabular font-bold text-sm">{formatMoneySafe(isRep.total_expense_minor, baseScale, baseCurrency)}</div>
+              <div dir="ltr" className="font-mono-tabular tabular-nums inline-block font-bold text-sm">{formatMoneySafe(isRep.total_expense_minor, baseScale, baseCurrency)}</div>
             </div>
             <div className="p-3 rounded bg-slate-50 dark:bg-slate-950">
               <div className="text-slate-500">Net Income</div>
-              <div className="font-mono-tabular font-bold text-sm">{formatMoneySafe(isRep.net_income_minor, baseScale, baseCurrency)}</div>
+              <div dir="ltr" className="font-mono-tabular tabular-nums inline-block font-bold text-sm">{formatMoneySafe(isRep.net_income_minor, baseScale, baseCurrency)}</div>
             </div>
           </div>
         </section>
@@ -564,12 +564,12 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
                     Subledger: {c.subledger_balance_minor} | GL: {c.gl_control_balance_minor ?? "UNMAPPED"} | Var: {c.variance_minor ?? "—"} ({c.status})
                   </span>
                 </div>
-                <div className="grid grid-cols-5 gap-2 text-center font-mono-tabular">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center font-mono-tabular tabular-nums" dir="ltr">
                   <div className="p-1.5 rounded bg-slate-50 dark:bg-slate-950">Current<br />{c.buckets.current}</div>
                   <div className="p-1.5 rounded bg-slate-50 dark:bg-slate-950">1-30<br />{c.buckets.days_1_30}</div>
                   <div className="p-1.5 rounded bg-slate-50 dark:bg-slate-950">31-60<br />{c.buckets.days_31_60}</div>
                   <div className="p-1.5 rounded bg-slate-50 dark:bg-slate-950">61-90<br />{c.buckets.days_61_90}</div>
-                  <div className="p-1.5 rounded bg-slate-50 dark:bg-slate-950">91+<br />{c.buckets.days_91_plus}</div>
+                  <div className="p-1.5 rounded bg-slate-50 dark:bg-slate-950 col-span-2 sm:col-span-1">91+<br />{c.buckets.days_91_plus}</div>
                 </div>
               </div>
             ))}

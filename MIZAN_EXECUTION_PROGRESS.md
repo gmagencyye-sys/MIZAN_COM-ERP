@@ -1750,3 +1750,41 @@
   - `PENDING GITHUB CI`: Full Playwright Browser E2E (`batch3-browser-e2e.mjs`) was NOT executed locally in this environment (requires PostgreSQL, Firebase Auth Emulator, and Chromium).
 - **Modified File SHA-256:**
   - `d8a17924ca9558e0fa379fe7030d0f548824fe3051dd43acb64539eadffd4e33`  `web-app/src/components/batch3/TreasuryBankReconView.tsx`
+
+---
+
+## Commercial UI/UX Overhaul V1.0 — Batch 4 (`UX-07`: Mobile & Tablet Responsive Experience & `390×844` Verification)
+
+- **Reference Baseline on `main`:** `965e97fd4d47ed70ee42f41ef23fe2ab49eef8ce` (Batch 3 `recon-detail-status` repair).
+- **Scope:** `web-app/src/`, `web-app/test/commercial-ui-batch4.test.ts`, new standalone `e2e/mobile-viewport-e2e.mjs` only. Zero edits to `backend-core/`, `migrations/`, `android-app/`, `Room v8`, `.github/workflows/`, or existing E2E scripts (`o2c`, `p2p`, `batch3`).
+
+### Key Deliverables
+1. **Mobile Shell, RTL/LTR Drawer & Quick Bar (`LayoutShell.tsx`, `index.css`):**
+   - `overflow-x: clip` horizontal overflow protection, mobile `< 768px` rule enforcing `font-size: 16px` and `min-height: 44px` on `input`/`select`/`textarea` (preventing iOS auto-zoom), and `.pb-safe-nav`.
+   - Slide-in navigation drawer anchoring right in `RTL` / left in `LTR` (`flex justify-start` + `border-e`), body scroll lock + `Escape`/backdrop close, compact mobile topbar (`mobile-menu-btn`), and bottom quick bar (`mobile-quick-bar`, `mobile-quick-*`, `pb-24 md:pb-6`).
+   - All mobile drawer links use distinct `mobile-drawer-*` `data-testid`s (zero duplication with desktop `<aside>`).
+2. **Unified `ResponsiveDataList.tsx` & Card Layouts:**
+   - Desktop table (`hidden md:block`) preserves original E2E `data-testid`s; mobile (`md:hidden`) renders stacked `MobileRecordCard` / `MobileRecordField` with distinct `mobile-card-*` `data-testid`s and `dir="ltr" tabular-nums`.
+   - Supports both `renderTable`/`renderCard` and `tableContent`/`renderMobileCard` prop conventions plus optional `mono` and `mobileCardsClassName`.
+   - Applied across: `JournalLedgerView` (incl. stacked mobile journal line editor), `ChartOfAccountsView`, `ReconciliationView`, `GovernanceRbacView`, `ExpenseClaimsView`, `PeriodCloseView`, `FixedAssetsView`, `FxRatesRevalView`, `TreasuryBankReconView`, `O2cWorkspaceView` (Customers & Sales Invoices), and `P2pInventoryWorkspaceView` (Suppliers).
+   - Scrollable sub-tabs (`overflow-x-auto max-w-full whitespace-nowrap shrink-0 min-h-[44px] sm:min-h-[36px]`) and touch-friendly full-width mobile actions across `OverviewView`, `OnboardingWizardView`, `NotificationsCenterView`, `FinancialReportsView`, `O2cWorkspaceView`, `P2pInventoryWorkspaceView`, `ChartOfAccountsView`, `FixedAssetsView`, and `TreasuryBankReconView`.
+3. **Duplicate `data-testid` Fixes Discovered by Batch 4 SSR Test:**
+   - Scoped `TableSummaryBar.tsx` currency totals and multi-currency notice testIds when `testId` is passed (preserving default testIds when omitted).
+   - Assigned unique `testId` props to all `DataTableToolbar` / `TableSummaryBar` instances in `FxRatesRevalView.tsx` (`fx-proposals-*`, `fx-revals-*`, `fx-rates-*`) and `TreasuryBankReconView.tsx` (`treasury-cash-*`, `treasury-bank-*`, `treasury-transfers-*`, `treasury-recon-*`).
+   - Kept `recon-detail-status` visible and unique in `TreasuryBankReconView.tsx`.
+4. **Tests & Standalone Mobile/Tablet E2E Script:**
+   - Added `web-app/test/commercial-ui-batch4.test.ts` (AR & EN SSR, zero duplicate `data-testid` assertion across 13 primary views + `LayoutShell` + `ResponsiveDataList`, `recon-detail-status` visibility guard, O2C/P2P static guards, `index.css` rules, and `CON-13`).
+   - Added standalone `e2e/mobile-viewport-e2e.mjs` for `390×844` and `768×1024` (`ar`/`RTL` and `en`/`LTR`), reading `document.documentElement.getAttribute("dir")` directly and failing cleanly with `STATUS: BLOCKED` if Chromium/Playwright is unavailable.
+
+### Verification Results (`LOCAL VERIFIED`)
+- `node --check e2e/mobile-viewport-e2e.mjs e2e/o2c-browser-e2e.mjs e2e/p2p-browser-e2e.mjs e2e/batch3-browser-e2e.mjs` → **EXIT 0 (`E2E_SYNTAX=OK`)**
+- `npm --prefix web-app run typecheck` → **EXIT 0 (`TYPECHECK=OK`)**
+- `npm --prefix web-app test` → **EXIT 0 (`62/62 pass, 0 fail`)**
+- `npm --prefix web-app run build` → **EXIT 0 (`dist/index.html`, `dist/sw.js`, `dist/manifest.webmanifest`, built in 7.23s)**
+- `CON-13` grep (`'USD'|"USD"|'SAR'|"SAR"` in `web-app/src/`) → **EXIT 0 (`CON13_CURRENCY_CHECK=CLEAN`)**
+- `Room v8` `8.json` SHA-256 → `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (unchanged)
+
+### `NOT VERIFIED / PENDING`
+- Local Playwright/Chromium execution of `e2e/mobile-viewport-e2e.mjs` (`NO_LOCAL_CHROME`, `NO_PW_CACHE`) → **NOT VERIFIED / PENDING GITHUB CI**
+- Desktop Browser E2E (`o2c`, `p2p`, `batch3`) & real Staging/physical mobile device checks → **NOT VERIFIED / PENDING GITHUB CI**
+- No `git commit` or `git push` executed.

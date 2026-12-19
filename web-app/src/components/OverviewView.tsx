@@ -354,7 +354,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 shrink-0 w-full sm:w-auto">
           {authSession.signedIn && (
             <button
               type="button"
@@ -362,7 +362,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 void onSignOut();
               }}
               disabled={authBusy}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-sm font-medium whitespace-nowrap"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-sm font-medium whitespace-nowrap"
             >
               <LogOut className="w-4 h-4" />
               <span>{isAr ? "تسجيل الخروج" : "Sign Out"}</span>
@@ -373,7 +373,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             data-testid="dashboard-refresh-btn"
             onClick={onTriggerSync}
             disabled={isSyncing || !isOnline || !authSession.signedIn}
-            className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-50 text-white text-sm font-semibold whitespace-nowrap transition-colors"
+            className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-2 px-5 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-50 text-white text-sm font-semibold whitespace-nowrap transition-colors"
           >
             <RefreshCw className={`w-4 h-4 ${isSyncing ? "animate-spin" : ""}`} />
             <span>{dict.connectAndRefresh}</span>
@@ -464,7 +464,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="name@company.com"
-                    className="w-full px-3.5 py-2.5 text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
                   />
                 </div>
 
@@ -485,25 +485,25 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder={isAr ? "أدخل كلمة المرور" : "Enter your password"}
-                    className="w-full px-3.5 py-2.5 text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
                   />
                 </div>
 
                 {authError && (
                   <div
                     role="alert"
-                    className="p-3 rounded-md bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-sm text-rose-800 dark:text-rose-200"
+                    className="p-3 rounded-md bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-sm text-rose-800 dark:text-rose-200 break-words"
                   >
                     {authError}
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
                   <button
                     type="submit"
                     data-testid="auth-submit-btn"
                     disabled={authBusy}
-                    className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-50 text-white text-sm font-semibold transition-colors"
+                    className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-50 text-white text-sm font-semibold transition-colors"
                   >
                     <LogIn className="w-4 h-4" />
                     <span>
@@ -520,7 +520,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsSignUp((prev) => !prev)}
-                    className="text-sm text-[#155E59] hover:underline dark:text-teal-400 font-medium"
+                    className="min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center text-sm text-[#155E59] hover:underline dark:text-teal-400 font-medium"
                   >
                     {isSignUp ? dict.toggleSignIn : dict.toggleSignUp}
                   </button>
@@ -657,7 +657,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-2">
             <div className="text-sm font-medium text-slate-600 dark:text-slate-400">
               {isAr ? "المبيعات المرحلة" : "Posted Sales"}

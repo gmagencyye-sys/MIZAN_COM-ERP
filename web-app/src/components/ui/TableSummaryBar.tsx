@@ -143,7 +143,11 @@ export const TableSummaryBar: React.FC<TableSummaryBarProps> = ({
               <span
                 key={ct.currencyCode}
                 dir="ltr"
-                data-testid={`table-summary-total-${ct.currencyCode}`}
+                data-testid={
+                  testId
+                    ? `${testId}-total-${ct.currencyCode}`
+                    : `table-summary-total-${ct.currencyCode}`
+                }
                 className="font-mono-tabular font-bold px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
               >
                 {formatted}
@@ -152,7 +156,11 @@ export const TableSummaryBar: React.FC<TableSummaryBarProps> = ({
           })}
           {isMultiCurrency && (
             <span
-              data-testid="table-summary-multicurrency-notice"
+              data-testid={
+                testId
+                  ? `${testId}-multicurrency-notice`
+                  : "table-summary-multicurrency-notice"
+              }
               className="text-[11px] font-medium text-amber-800 dark:text-amber-300"
             >
               {dict.tableMultiCurrencyNotice}

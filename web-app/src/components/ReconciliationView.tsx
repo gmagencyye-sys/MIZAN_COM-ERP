@@ -12,6 +12,11 @@ import type { ActiveTenantContext } from "../domain/onlineOnlyGuard";
 import { DocumentStatusBadge } from "./ui/DocumentStatusBadge";
 import { EmptyOrErrorState } from "./ui/EmptyOrErrorState";
 import { ActionHintButton } from "./ui/ActionHintButton";
+import {
+  MobileRecordCard,
+  MobileRecordField,
+  ResponsiveDataList,
+} from "./ui/ResponsiveDataList";
 
 interface ReconciliationViewProps {
   readonly locale: LocaleCode;
@@ -90,15 +95,15 @@ export const ReconciliationView: React.FC<ReconciliationViewProps> = ({
           </p>
         </div>
 
-        <div className="no-print flex flex-wrap items-start gap-2 shrink-0">
+        <div className="no-print flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-start gap-2 shrink-0 w-full sm:w-auto">
           <ActionHintButton
             type="button"
             testId="recon-export-csv-btn"
             onClick={handleExportCsv}
             disabled={!report}
             disabledReason={exportDisabledReason}
-            wrapperClassName="inline-flex flex-col items-end gap-0.5"
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 disabled:opacity-40"
+            wrapperClassName="inline-flex flex-col items-stretch sm:items-end gap-0.5"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 disabled:opacity-40"
           >
             <Download className="w-3.5 h-3.5" />
             <span>{dict.exportCsvBtn}</span>
@@ -106,7 +111,7 @@ export const ReconciliationView: React.FC<ReconciliationViewProps> = ({
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200"
           >
             <Printer className="w-3.5 h-3.5" />
             <span>{dict.printBtn}</span>
@@ -117,8 +122,8 @@ export const ReconciliationView: React.FC<ReconciliationViewProps> = ({
             onClick={handleRun}
             disabled={!isOnline || running}
             disabledReason={runDisabledReason}
-            wrapperClassName="inline-flex flex-col items-end gap-0.5"
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-medium whitespace-nowrap"
+            wrapperClassName="inline-flex flex-col items-stretch sm:items-end gap-0.5"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-medium whitespace-nowrap"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${running ? "animate-spin" : ""}`} />
             <span>{dict.refreshReconciliationBtn}</span>
@@ -200,62 +205,149 @@ export const ReconciliationView: React.FC<ReconciliationViewProps> = ({
             />
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs border-collapse">
-              <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
-                <tr>
-                  <th className="py-2.5 px-4 text-start">
-                    {isAr ? "الأستاذ المساعد" : "Subledger"}
-                  </th>
-                  <th className="py-2.5 px-4 text-start">
-                    {isAr ? "ربط حساب الرقابة" : "Control Account"}
-                  </th>
-                  <th className="py-2.5 px-4 text-end">
-                    {isAr ? "رصيد الأستاذ المساعد" : "Subledger Balance"}
-                  </th>
-                  <th className="py-2.5 px-4 text-end">
-                    {isAr ? "رصيد الأستاذ العام" : "GL Control Balance"}
-                  </th>
-                  <th className="py-2.5 px-4 text-end">
-                    {isAr ? "الفرق" : "Variance"}
-                  </th>
-                  <th className="py-2.5 px-4 text-start">
-                    {isAr ? "الحالة" : "Status"}
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {report.rows.map((row) => (
-                  <tr key={row.subledger_code} data-testid={`recon-row-${row.subledger_code}`}>
-                    <td className="py-2.5 px-4 font-semibold">
-                      {formatDomainCodeLabel(row.subledger_code, locale)}
-                    </td>
-                    <td className="py-2.5 px-4">
-                      {row.control_account_mapped
-                        ? isAr
-                          ? "مربوط"
-                          : "Mapped"
-                        : isAr
-                          ? "غير مربوط"
-                          : "Unmapped"}
-                    </td>
-                    <td dir="ltr" className="py-2.5 px-4 text-end font-mono-tabular">
-                      {tenantContext.currencyScale !== null
-                        ? formatMinorBigInt(row.subledger_minor, tenantContext.currencyScale)
-                        : row.subledger_minor}
-                    </td>
-                    <td dir="ltr" className="py-2.5 px-4 text-end font-mono-tabular">
-                      {tenantContext.currencyScale !== null
-                        ? formatMinorBigInt(row.gl_minor, tenantContext.currencyScale)
-                        : row.gl_minor}
-                    </td>
-                    <td
-                      dir="ltr"
-                      className={`py-2.5 px-4 text-end font-mono-tabular font-semibold ${
+          <ResponsiveDataList
+            items={report.rows}
+            getKey={(row) => row.subledger_code}
+            tableContent={
+              <table className="w-full text-xs border-collapse">
+                <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
+                  <tr>
+                    <th className="py-2.5 px-4 text-start">
+                      {isAr ? "الأستاذ المساعد" : "Subledger"}
+                    </th>
+                    <th className="py-2.5 px-4 text-start">
+                      {isAr ? "ربط حساب الرقابة" : "Control Account"}
+                    </th>
+                    <th className="py-2.5 px-4 text-end">
+                      {isAr ? "رصيد الأستاذ المساعد" : "Subledger Balance"}
+                    </th>
+                    <th className="py-2.5 px-4 text-end">
+                      {isAr ? "رصيد الأستاذ العام" : "GL Control Balance"}
+                    </th>
+                    <th className="py-2.5 px-4 text-end">
+                      {isAr ? "الفرق" : "Variance"}
+                    </th>
+                    <th className="py-2.5 px-4 text-start">
+                      {isAr ? "الحالة" : "Status"}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {report.rows.map((row) => (
+                    <tr key={row.subledger_code} data-testid={`recon-row-${row.subledger_code}`}>
+                      <td className="py-2.5 px-4 font-semibold">
+                        {formatDomainCodeLabel(row.subledger_code, locale)}
+                      </td>
+                      <td className="py-2.5 px-4">
+                        {row.control_account_mapped
+                          ? isAr
+                            ? "مربوط"
+                            : "Mapped"
+                          : isAr
+                            ? "غير مربوط"
+                            : "Unmapped"}
+                      </td>
+                      <td dir="ltr" className="py-2.5 px-4 text-end font-mono-tabular">
+                        {tenantContext.currencyScale !== null
+                          ? formatMinorBigInt(row.subledger_minor, tenantContext.currencyScale)
+                          : row.subledger_minor}
+                      </td>
+                      <td dir="ltr" className="py-2.5 px-4 text-end font-mono-tabular">
+                        {tenantContext.currencyScale !== null
+                          ? formatMinorBigInt(row.gl_minor, tenantContext.currencyScale)
+                          : row.gl_minor}
+                      </td>
+                      <td
+                        dir="ltr"
+                        className={`py-2.5 px-4 text-end font-mono-tabular font-semibold ${
+                          row.variance_minor === "0"
+                            ? "text-emerald-700 dark:text-emerald-400"
+                            : "text-rose-700 dark:text-rose-400"
+                        }`}
+                      >
+                        {tenantContext.currencyScale !== null && tenantContext.currencyCode
+                          ? formatMinorBigInt(
+                              row.variance_minor,
+                              tenantContext.currencyScale,
+                              tenantContext.currencyCode
+                            )
+                          : `${row.variance_minor} minor`}
+                      </td>
+                      <td className="py-2.5 px-4">
+                        <DocumentStatusBadge
+                          status={row.reconciled ? "reconciled" : "unreconciled_fail_closed"}
+                          locale={locale}
+                        />
+                        {!row.reconciled && row.fail_closed_reason && (
+                          <div className="mt-1 text-[11px] text-rose-700 dark:text-rose-300">
+                            <span>{formatDomainCodeLabel(row.fail_closed_reason, locale)}</span>
+                            {/* Hidden canonical token retained for automated invariant/E2E assertions */}
+                            <span className="hidden" aria-hidden="true">
+                              {row.fail_closed_reason}
+                            </span>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            }
+            mobileCardsClassName="md:hidden p-3 space-y-3"
+            renderMobileCard={(row) => (
+              <MobileRecordCard
+                testId={`mobile-card-recon-${row.subledger_code}`}
+                title={formatDomainCodeLabel(row.subledger_code, locale)}
+                badge={
+                  <DocumentStatusBadge
+                    status={row.reconciled ? "reconciled" : "unreconciled_fail_closed"}
+                    locale={locale}
+                  />
+                }
+              >
+                <MobileRecordField
+                  label={isAr ? "ربط حساب الرقابة" : "Control Account"}
+                  value={
+                    row.control_account_mapped
+                      ? isAr
+                        ? "مربوط"
+                        : "Mapped"
+                      : isAr
+                        ? "غير مربوط"
+                        : "Unmapped"
+                  }
+                />
+                <MobileRecordField
+                  label={isAr ? "رصيد الأستاذ المساعد" : "Subledger Balance"}
+                  ltr
+                  mono
+                  value={
+                    tenantContext.currencyScale !== null
+                      ? formatMinorBigInt(row.subledger_minor, tenantContext.currencyScale)
+                      : row.subledger_minor
+                  }
+                />
+                <MobileRecordField
+                  label={isAr ? "رصيد الأستاذ العام" : "GL Control Balance"}
+                  ltr
+                  mono
+                  value={
+                    tenantContext.currencyScale !== null
+                      ? formatMinorBigInt(row.gl_minor, tenantContext.currencyScale)
+                      : row.gl_minor
+                  }
+                />
+                <MobileRecordField
+                  label={isAr ? "الفرق" : "Variance"}
+                  ltr
+                  mono
+                  value={
+                    <span
+                      className={
                         row.variance_minor === "0"
-                          ? "text-emerald-700 dark:text-emerald-400"
-                          : "text-rose-700 dark:text-rose-400"
-                      }`}
+                          ? "text-emerald-700 dark:text-emerald-400 font-semibold"
+                          : "text-rose-700 dark:text-rose-400 font-semibold"
+                      }
                     >
                       {tenantContext.currencyScale !== null && tenantContext.currencyCode
                         ? formatMinorBigInt(
@@ -264,27 +356,17 @@ export const ReconciliationView: React.FC<ReconciliationViewProps> = ({
                             tenantContext.currencyCode
                           )
                         : `${row.variance_minor} minor`}
-                    </td>
-                    <td className="py-2.5 px-4">
-                      <DocumentStatusBadge
-                        status={row.reconciled ? "reconciled" : "unreconciled_fail_closed"}
-                        locale={locale}
-                      />
-                      {!row.reconciled && row.fail_closed_reason && (
-                        <div className="mt-1 text-[11px] text-rose-700 dark:text-rose-300">
-                          <span>{formatDomainCodeLabel(row.fail_closed_reason, locale)}</span>
-                          {/* Hidden canonical token retained for automated invariant/E2E assertions */}
-                          <span className="hidden" aria-hidden="true">
-                            {row.fail_closed_reason}
-                          </span>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    </span>
+                  }
+                />
+                {!row.reconciled && row.fail_closed_reason && (
+                  <div className="col-span-2 text-xs text-rose-700 dark:text-rose-300 pt-1">
+                    {formatDomainCodeLabel(row.fail_closed_reason, locale)}
+                  </div>
+                )}
+              </MobileRecordCard>
+            )}
+          />
         )}
       </section>
     </div>

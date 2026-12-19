@@ -11,6 +11,11 @@ import { EmptyOrErrorState } from "./ui/EmptyOrErrorState";
 import { TableSummaryBar } from "./ui/TableSummaryBar";
 import { DataTableToolbar } from "./ui/DataTableToolbar";
 import { ActionHintButton } from "./ui/ActionHintButton";
+import {
+  MobileRecordCard,
+  MobileRecordField,
+  ResponsiveDataList,
+} from "./ui/ResponsiveDataList";
 
 interface GovernanceRbacViewProps {
   readonly locale: LocaleCode;
@@ -156,14 +161,14 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
                 : "187 canonical keys (connect backend to load live catalog)"}
           </div>
 
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute top-2.5 start-3 pointer-events-none" />
+          <div className="relative w-full sm:w-auto">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute top-3.5 sm:top-2.5 start-3 pointer-events-none" />
             <input
               type="search"
               value={permQuery}
               onChange={(e) => setPermQuery(e.target.value)}
               placeholder={isAr ? "تصفية الصلاحيات..." : "Filter permission keys..."}
-              className="ps-8 pe-3 py-1.5 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 w-60 max-w-full"
+              className="ps-8 pe-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-[36px] text-base sm:text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 w-full sm:w-60 max-w-full"
             />
           </div>
         </div>
@@ -183,34 +188,62 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
             />
           </div>
         ) : (
-          <div className="overflow-x-auto max-h-80">
-            <table className="w-full text-xs border-collapse">
-              <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
-                <tr className="text-slate-600 dark:text-slate-400">
-                  <th className="py-2 px-4 text-start">
-                    {isAr ? "مفتاح الصلاحية" : "Permission Key"}
-                  </th>
-                  <th className="py-2 px-4 text-start">{isAr ? "الوحدة" : "Module"}</th>
-                  <th className="py-2 px-4 text-start">{isAr ? "الفئة" : "Category"}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filteredPermissions.map((perm) => (
-                  <tr key={perm.key}>
-                    <td dir="ltr" className="py-2 px-4 font-mono-tabular font-medium text-start">
-                      {perm.key}
-                    </td>
-                    <td dir="ltr" className="py-2 px-4 font-mono-tabular text-start">
-                      {perm.moduleCode}
-                    </td>
-                    <td className="py-2 px-4 text-slate-600 dark:text-slate-300">
-                      {formatDomainCodeLabel(perm.category, locale)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ResponsiveDataList
+            items={filteredPermissions}
+            getKey={(perm) => perm.key}
+            tableContent={
+              <div className="max-h-80 overflow-y-auto">
+                <table className="w-full text-xs border-collapse">
+                  <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+                    <tr className="text-slate-600 dark:text-slate-400">
+                      <th className="py-2 px-4 text-start">
+                        {isAr ? "مفتاح الصلاحية" : "Permission Key"}
+                      </th>
+                      <th className="py-2 px-4 text-start">{isAr ? "الوحدة" : "Module"}</th>
+                      <th className="py-2 px-4 text-start">{isAr ? "الفئة" : "Category"}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {filteredPermissions.map((perm) => (
+                      <tr key={perm.key}>
+                        <td dir="ltr" className="py-2 px-4 font-mono-tabular font-medium text-start">
+                          {perm.key}
+                        </td>
+                        <td dir="ltr" className="py-2 px-4 font-mono-tabular text-start">
+                          {perm.moduleCode}
+                        </td>
+                        <td className="py-2 px-4 text-slate-600 dark:text-slate-300">
+                          {formatDomainCodeLabel(perm.category, locale)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            }
+            mobileCardsClassName="md:hidden p-3 space-y-2.5 max-h-96 overflow-y-auto"
+            renderMobileCard={(perm) => (
+              <MobileRecordCard
+                testId={`mobile-card-perm-${perm.key}`}
+                title={
+                  <span dir="ltr" className="font-mono-tabular inline-block break-all">
+                    {perm.key}
+                  </span>
+                }
+              >
+                <MobileRecordField
+                  label={isAr ? "الوحدة" : "Module"}
+                  value={perm.moduleCode}
+                  ltr
+                  mono
+                />
+                <MobileRecordField
+                  label={isAr ? "الفئة" : "Category"}
+                  value={formatDomainCodeLabel(perm.category, locale)}
+                />
+              </MobileRecordCard>
+            )}
+          />
         )}
       </section>
 
@@ -234,8 +267,8 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
               onClick={handleExportAuditCsv}
               disabled={filteredAuditEvents.length === 0}
               disabledReason={filteredAuditEvents.length === 0 ? dict.reasonNoDataToExport : null}
-              wrapperClassName="inline-flex flex-col items-end gap-0.5"
-              className="no-print inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-medium disabled:opacity-40"
+              wrapperClassName="inline-flex flex-col items-stretch sm:items-end gap-0.5 w-full sm:w-auto"
+              className="no-print inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-medium disabled:opacity-40"
             >
               <Download className="w-3.5 h-3.5" />
               <span>{dict.exportCsvBtn}</span>
@@ -319,64 +352,95 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
             />
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs border-collapse">
-              <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
-                <tr>
-                  <th className="py-2 px-4 text-start">{dict.colAction}</th>
-                  <th className="py-2 px-4 text-start">{dict.colTarget}</th>
-                  <th className="py-2 px-4 text-start">{dict.colActor}</th>
-                  <th className="py-2 px-4 text-end">{dict.colTimestamp}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filteredAuditEvents.map((ev) => (
-                  <tr key={ev.id} className="align-top">
-                    <td className="py-2.5 px-4">
-                      <div className="font-semibold text-slate-900 dark:text-slate-100">
-                        {formatDomainCodeLabel(ev.action_type, locale)}
-                      </div>
-                      <details className="mt-1">
-                        <summary className="cursor-pointer text-[11px] text-slate-500 hover:text-slate-700 dark:hover:text-slate-300">
-                          {isAr ? "تفاصيل تقنية" : "Technical details"}
-                        </summary>
-                        <div
-                          dir="ltr"
-                          className="mt-1 p-2 rounded bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 font-mono-tabular text-[10px] text-slate-600 dark:text-slate-300 space-y-0.5 text-start"
-                        >
-                          <div>action: {ev.action_type}</div>
-                          <div>table: {ev.target_table}</div>
-                          <div>target_id: {ev.target_id}</div>
-                          <div>event_id: {ev.id}</div>
-                        </div>
-                      </details>
-                    </td>
-                    <td className="py-2.5 px-4">
-                      <div className="font-medium text-slate-800 dark:text-slate-200">
-                        {formatTargetTableLabel(ev.target_table, locale)}
-                      </div>
-                      <div dir="ltr" className="font-mono-tabular text-[11px] text-slate-500 text-start">
-                        #{ev.target_id.slice(0, 8)}
-                      </div>
-                    </td>
-                    {/* Never invent or fabricate actor names — always show the exact server actor identifier */}
-                    <td dir="ltr" className="py-2.5 px-4 font-mono-tabular text-start break-all">
-                      {ev.actor_user_id}
-                    </td>
-                    <td dir="ltr" className="py-2.5 px-4 text-end font-mono-tabular whitespace-nowrap">
-                      {formatAuditTimestamp(ev.created_at)}
-                    </td>
+          <ResponsiveDataList
+            items={filteredAuditEvents}
+            getKey={(ev) => ev.id}
+            tableContent={
+              <table className="w-full text-xs border-collapse">
+                <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
+                  <tr>
+                    <th className="py-2 px-4 text-start">{dict.colAction}</th>
+                    <th className="py-2 px-4 text-start">{dict.colTarget}</th>
+                    <th className="py-2 px-4 text-start">{dict.colActor}</th>
+                    <th className="py-2 px-4 text-end">{dict.colTimestamp}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {filteredAuditEvents.map((ev) => (
+                    <tr key={ev.id} className="align-top">
+                      <td className="py-2.5 px-4">
+                        <div className="font-semibold text-slate-900 dark:text-slate-100">
+                          {formatDomainCodeLabel(ev.action_type, locale)}
+                        </div>
+                        <details className="mt-1">
+                          <summary className="cursor-pointer text-[11px] text-slate-500 hover:text-slate-700 dark:hover:text-slate-300">
+                            {isAr ? "تفاصيل تقنية" : "Technical details"}
+                          </summary>
+                          <div
+                            dir="ltr"
+                            className="mt-1 p-2 rounded bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 font-mono-tabular text-[10px] text-slate-600 dark:text-slate-300 space-y-0.5 text-start"
+                          >
+                            <div>action: {ev.action_type}</div>
+                            <div>table: {ev.target_table}</div>
+                            <div>target_id: {ev.target_id}</div>
+                            <div>event_id: {ev.id}</div>
+                          </div>
+                        </details>
+                      </td>
+                      <td className="py-2.5 px-4">
+                        <div className="font-medium text-slate-800 dark:text-slate-200">
+                          {formatTargetTableLabel(ev.target_table, locale)}
+                        </div>
+                        <div dir="ltr" className="font-mono-tabular text-[11px] text-slate-500 text-start">
+                          #{ev.target_id.slice(0, 8)}
+                        </div>
+                      </td>
+                      {/* Never invent or fabricate actor names — always show the exact server actor identifier */}
+                      <td dir="ltr" className="py-2.5 px-4 font-mono-tabular text-start break-all">
+                        {ev.actor_user_id}
+                      </td>
+                      <td dir="ltr" className="py-2.5 px-4 text-end font-mono-tabular whitespace-nowrap">
+                        {formatAuditTimestamp(ev.created_at)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            }
+            mobileCardsClassName="md:hidden p-3 space-y-3"
+            renderMobileCard={(ev) => (
+              <MobileRecordCard
+                testId={`mobile-card-audit-${ev.id}`}
+                title={formatDomainCodeLabel(ev.action_type, locale)}
+                subtitle={formatTargetTableLabel(ev.target_table, locale)}
+              >
+                <MobileRecordField
+                  label={dict.colTarget}
+                  value={`#${ev.target_id.slice(0, 8)}`}
+                  ltr
+                  mono
+                />
+                <MobileRecordField
+                  label={dict.colTimestamp}
+                  value={formatAuditTimestamp(ev.created_at)}
+                  ltr
+                  mono
+                />
+                <MobileRecordField
+                  label={dict.colActor}
+                  value={<span className="break-all">{ev.actor_user_id}</span>}
+                  ltr
+                  mono
+                />
+              </MobileRecordCard>
+            )}
+          />
         )}
 
         {hasPagination && (
           <div
             data-testid="audit-pagination-bar"
-            className="no-print px-4 py-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 text-xs text-slate-600 dark:text-slate-400"
+            className="no-print px-4 py-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600 dark:text-slate-400"
           >
             <span className="tabular-nums">
               {isAr
@@ -389,7 +453,7 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
                 data-testid="audit-pagination-prev"
                 disabled={!canPrev}
                 onClick={() => onAuditPageChange?.(Math.max(0, auditOffset - auditLimit))}
-                className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 disabled:opacity-40"
+                className="min-h-[44px] sm:min-h-[32px] px-3 py-1 rounded border border-slate-300 dark:border-slate-700 disabled:opacity-40"
               >
                 {dict.actionPrevious}
               </button>
@@ -398,7 +462,7 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
                 data-testid="audit-pagination-next"
                 disabled={!canNext}
                 onClick={() => onAuditPageChange?.(auditOffset + auditLimit)}
-                className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 disabled:opacity-40"
+                className="min-h-[44px] sm:min-h-[32px] px-3 py-1 rounded border border-slate-300 dark:border-slate-700 disabled:opacity-40"
               >
                 {dict.actionNext}
               </button>

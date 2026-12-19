@@ -22,6 +22,11 @@ import {
   PrePostingReviewCard,
   PrerequisiteGuidance,
 } from "../ui/FormSectionCard";
+import {
+  MobileRecordCard,
+  MobileRecordField,
+  ResponsiveDataList,
+} from "../ui/ResponsiveDataList";
 import type {
   ApiHttpResult,
   EntityContextData,
@@ -510,7 +515,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
       )}
 
       {/* Sub-Navigation Tabs */}
-      <div className="flex flex-wrap gap-1.5 border-b border-slate-200 dark:border-slate-800 pb-3">
+      <div className="flex items-center gap-1.5 overflow-x-auto max-w-full border-b border-slate-200 dark:border-slate-800 pb-3">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -520,15 +525,15 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               type="button"
               data-testid={`o2c-tab-${tab.id}`}
               onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex items-center gap-2 px-3 py-2 rounded-md text-xs font-medium transition-colors ${
+              className={`inline-flex items-center gap-2 px-3 py-2 min-h-[44px] sm:min-h-[36px] whitespace-nowrap shrink-0 rounded-md text-xs font-medium transition-colors ${
                 active
                   ? "bg-[#155E59] text-white"
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
               }`}
             >
-              <Icon className="w-3.5 h-3.5" />
+              <Icon className="w-3.5 h-3.5 shrink-0" />
               <span>{locale === "ar" ? tab.labelAr : tab.labelEn}</span>
-              <span className="font-mono-tabular text-[11px] opacity-80">({tab.count})</span>
+              <span dir="ltr" className="font-mono-tabular text-[11px] opacity-80 inline-block">({tab.count})</span>
             </button>
           );
         })}
@@ -710,94 +715,183 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
             </button>
           </form>
 
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
-            {data.customers.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-500">
+          <ResponsiveDataList
+            locale={locale}
+            items={data.customers}
+            getKey={(c) => c.id}
+            mobileListTestId="mobile-list-o2c-customers"
+            emptyState={
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6 text-center text-xs text-slate-500">
                 {locale === "ar" ? "لا يوجد عملاء محمّلون حالياً." : "No customers loaded."}
               </div>
-            ) : (
-              <table className="w-full text-xs border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
-                    <th className="py-2.5 px-3 text-start">{locale === "ar" ? "الرمز" : "Code"}</th>
-                    <th className="py-2.5 px-3 text-start">{locale === "ar" ? "الاسم" : "Name"}</th>
-                    <th className="py-2.5 px-3 text-end">{locale === "ar" ? "حد الائتمان" : "Credit Limit"}</th>
-                    <th className="py-2.5 px-3 text-start">{locale === "ar" ? "الحالة" : "Status"}</th>
-                    <th className="py-2.5 px-3 text-end">{locale === "ar" ? "إجراءات" : "Actions"}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {data.customers.map((c) => (
-                    <tr key={c.id}>
-                      <td className="py-2.5 px-3 font-mono-tabular font-semibold">{c.code ?? "—"}</td>
-                      <td className="py-2.5 px-3">{c.display_name}</td>
-                      <td className="py-2.5 px-3 text-end font-mono-tabular">
-                        {formatMoneySafe(c.credit_limit_minor, baseCurrencyScale, baseCurrencyCode)}
-                      </td>
-                      <td className="py-2.5 px-3 font-mono-tabular">
-                        {c.is_active
-                          ? locale === "ar"
-                            ? "نشط"
-                            : "ACTIVE"
-                          : locale === "ar"
-                            ? "مؤرشف"
-                            : "ARCHIVED"}
-                      </td>
-                      <td className="py-2.5 px-3 text-end space-x-2 rtl:space-x-reverse">
-                        <button
-                          type="button"
-                          disabled={!hasPerm("party_link.update")}
-                          onClick={() => {
-                            setEditingCustomerId(c.id);
-                            setEditingCustomerVersion(c.version);
-                            setCustCode(c.code ?? "");
-                            setCustName(c.display_name);
-                            setCustTaxNo(c.tax_number ?? "");
-                            setCustPhone(c.phone ?? "");
-                            setCustCreditLimit(c.credit_limit_minor);
-                          }}
-                          className="text-[#155E59] hover:underline disabled:opacity-40"
-                        >
-                          {locale === "ar" ? "تعديل" : "Edit"}
-                        </button>
-                        {c.is_active ? (
-                          <button
-                            type="button"
-                            disabled={!hasPerm("party_link.update") || busy}
-                            onClick={() => {
-                              void runMutation(
-                                () => apiClient.archiveCustomer(aeId, c.id, "Archived from Web ERP"),
-                                "تم أرشفة العميل.",
-                                "Customer archived."
-                              );
-                            }}
-                            className="text-amber-700 hover:underline disabled:opacity-40"
-                          >
-                            {locale === "ar" ? "أرشفة" : "Archive"}
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={!hasPerm("party_link.update") || busy}
-                            onClick={() => {
-                              void runMutation(
-                                () => apiClient.activateCustomer(aeId, c.id, "Reactivated from Web ERP"),
-                                "تم تنشيط العميل.",
-                                "Customer reactivated."
-                              );
-                            }}
-                            className="text-emerald-700 hover:underline disabled:opacity-40"
-                          >
-                            {locale === "ar" ? "تنشيط" : "Activate"}
-                          </button>
-                        )}
-                      </td>
+            }
+            renderTable={() => (
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
+                <table className="w-full text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
+                      <th className="py-2.5 px-3 text-start">{locale === "ar" ? "الرمز" : "Code"}</th>
+                      <th className="py-2.5 px-3 text-start">{locale === "ar" ? "الاسم" : "Name"}</th>
+                      <th className="py-2.5 px-3 text-end">{locale === "ar" ? "حد الائتمان" : "Credit Limit"}</th>
+                      <th className="py-2.5 px-3 text-start">{locale === "ar" ? "الحالة" : "Status"}</th>
+                      <th className="py-2.5 px-3 text-end">{locale === "ar" ? "إجراءات" : "Actions"}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {data.customers.map((c) => (
+                      <tr key={c.id}>
+                        <td className="py-2.5 px-3 font-mono-tabular font-semibold">{c.code ?? "—"}</td>
+                        <td className="py-2.5 px-3">{c.display_name}</td>
+                        <td className="py-2.5 px-3 text-end font-mono-tabular">
+                          {formatMoneySafe(c.credit_limit_minor, baseCurrencyScale, baseCurrencyCode)}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono-tabular">
+                          {c.is_active
+                            ? locale === "ar"
+                              ? "نشط"
+                              : "ACTIVE"
+                            : locale === "ar"
+                              ? "مؤرشف"
+                              : "ARCHIVED"}
+                        </td>
+                        <td className="py-2.5 px-3 text-end space-x-2 rtl:space-x-reverse">
+                          <button
+                            type="button"
+                            disabled={!hasPerm("party_link.update")}
+                            onClick={() => {
+                              setEditingCustomerId(c.id);
+                              setEditingCustomerVersion(c.version);
+                              setCustCode(c.code ?? "");
+                              setCustName(c.display_name);
+                              setCustTaxNo(c.tax_number ?? "");
+                              setCustPhone(c.phone ?? "");
+                              setCustCreditLimit(c.credit_limit_minor);
+                            }}
+                            className="text-[#155E59] hover:underline disabled:opacity-40"
+                          >
+                            {locale === "ar" ? "تعديل" : "Edit"}
+                          </button>
+                          {c.is_active ? (
+                            <button
+                              type="button"
+                              disabled={!hasPerm("party_link.update") || busy}
+                              onClick={() => {
+                                void runMutation(
+                                  () => apiClient.archiveCustomer(aeId, c.id, "Archived from Web ERP"),
+                                  "تم أرشفة العميل.",
+                                  "Customer archived."
+                                );
+                              }}
+                              className="text-amber-700 hover:underline disabled:opacity-40"
+                            >
+                              {locale === "ar" ? "أرشفة" : "Archive"}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={!hasPerm("party_link.update") || busy}
+                              onClick={() => {
+                                void runMutation(
+                                  () => apiClient.activateCustomer(aeId, c.id, "Reactivated from Web ERP"),
+                                  "تم تنشيط العميل.",
+                                  "Customer reactivated."
+                                );
+                              }}
+                              className="text-emerald-700 hover:underline disabled:opacity-40"
+                            >
+                              {locale === "ar" ? "تنشيط" : "Activate"}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
-          </div>
+            renderCard={(c) => (
+              <MobileRecordCard
+                testId={`mobile-card-o2c-cust-${c.code ?? c.id}`}
+                title={c.display_name}
+                subtitle={c.code ?? "—"}
+                subtitleLtr
+                badge={
+                  <DocumentStatusBadge
+                    status={c.is_active ? "active" : "archived"}
+                    locale={locale}
+                  />
+                }
+                highlightLabel={locale === "ar" ? "حد الائتمان" : "Credit Limit"}
+                highlightAmount={formatMoneySafe(c.credit_limit_minor, baseCurrencyScale, baseCurrencyCode)}
+                footer={
+                  <>
+                    <button
+                      type="button"
+                      disabled={!hasPerm("party_link.update")}
+                      onClick={() => {
+                        setEditingCustomerId(c.id);
+                        setEditingCustomerVersion(c.version);
+                        setCustCode(c.code ?? "");
+                        setCustName(c.display_name);
+                        setCustTaxNo(c.tax_number ?? "");
+                        setCustPhone(c.phone ?? "");
+                        setCustCreditLimit(c.credit_limit_minor);
+                      }}
+                      className="flex-1 px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-medium text-[#155E59] dark:text-teal-400 disabled:opacity-40"
+                    >
+                      {locale === "ar" ? "تعديل" : "Edit"}
+                    </button>
+                    {c.is_active ? (
+                      <button
+                        type="button"
+                        disabled={!hasPerm("party_link.update") || busy}
+                        onClick={() => {
+                          void runMutation(
+                            () => apiClient.archiveCustomer(aeId, c.id, "Archived from Web ERP"),
+                            "تم أرشفة العميل.",
+                            "Customer archived."
+                          );
+                        }}
+                        className="flex-1 px-3 py-2 rounded-md border border-amber-300 dark:border-amber-800 text-xs font-medium text-amber-700 dark:text-amber-400 disabled:opacity-40"
+                      >
+                        {locale === "ar" ? "أرشفة" : "Archive"}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!hasPerm("party_link.update") || busy}
+                        onClick={() => {
+                          void runMutation(
+                            () => apiClient.activateCustomer(aeId, c.id, "Reactivated from Web ERP"),
+                            "تم تنشيط العميل.",
+                            "Customer reactivated."
+                          );
+                        }}
+                        className="flex-1 px-3 py-2 rounded-md border border-emerald-300 dark:border-emerald-800 text-xs font-medium text-emerald-700 dark:text-emerald-400 disabled:opacity-40"
+                      >
+                        {locale === "ar" ? "تنشيط" : "Activate"}
+                      </button>
+                    )}
+                  </>
+                }
+              >
+                {c.tax_number && (
+                  <MobileRecordField
+                    label={locale === "ar" ? "الرقم الضريبي" : "Tax ID"}
+                    value={c.tax_number}
+                    ltr
+                  />
+                )}
+                {c.phone && (
+                  <MobileRecordField
+                    label={locale === "ar" ? "الهاتف" : "Phone"}
+                    value={c.phone}
+                    ltr
+                  />
+                )}
+              </MobileRecordCard>
+            )}
+          />
         </div>
       )}
 
@@ -1626,135 +1720,254 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
             </div>
           </form>
 
-          {/* Invoices Table */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
-            {data.salesInvoices.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-500">
+          {/* Invoices Responsive List */}
+          <ResponsiveDataList
+            locale={locale}
+            items={data.salesInvoices}
+            getKey={(inv) => inv.id}
+            mobileListTestId="mobile-list-o2c-invoices"
+            emptyState={
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6 text-center text-xs text-slate-500">
                 {locale === "ar" ? "لا توجد فواتير مبيعات محمّلة." : "No sales invoices loaded."}
               </div>
-            ) : (
-              <table className="w-full text-xs border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
-                    <th className="py-2.5 px-3 text-start">{locale === "ar" ? "الرقم" : "Doc #"}</th>
-                    <th className="py-2.5 px-3 text-start">{locale === "ar" ? "الحالة" : "Status"}</th>
-                    <th className="py-2.5 px-3 text-start">{locale === "ar" ? "التاريخ" : "Date"}</th>
-                    <th className="py-2.5 px-3 text-end">{locale === "ar" ? "الإجمالي" : "Grand Total"}</th>
-                    <th className="py-2.5 px-3 text-end">{locale === "ar" ? "المتبقي (AR)" : "Outstanding"}</th>
-                    <th className="py-2.5 px-3 text-end">{locale === "ar" ? "إجراءات" : "Actions"}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {data.salesInvoices.map((inv) => (
-                    <tr key={inv.id} data-testid={`inv-row-${inv.document_number}`}>
-                      <td className="py-2.5 px-3 font-mono-tabular font-semibold">{inv.document_number}</td>
-                      <td className="py-2.5 px-3">
-                        <DocumentStatusBadge
-                          status={inv.status === "draft" && inv.is_validated ? "validated" : inv.status}
-                          locale={locale}
-                        />
-                        <span className="hidden" aria-hidden="true">
-                          {inv.status === "draft" && inv.is_validated ? "draft validated" : inv.status}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 font-mono-tabular">{inv.issue_date}</td>
-                      <td className="py-2.5 px-3 text-end font-mono-tabular">
-                        {formatMoneySafe(inv.grand_total_minor, baseCurrencyScale, inv.currency_code)}
-                      </td>
-                      <td className="py-2.5 px-3 text-end font-mono-tabular font-semibold">
-                        {formatMoneySafe(inv.outstanding_minor, baseCurrencyScale, inv.currency_code)}
-                      </td>
-                      <td className="py-2.5 px-3 text-end space-x-2 rtl:space-x-reverse">
-                        <button
-                          type="button"
-                          data-testid={`inv-inspect-${inv.document_number}`}
-                          onClick={async () => {
-                            const res = await apiClient.getSalesInvoice(aeId, inv.id);
-                            if (res.ok && res.data) {
-                              setSelectedInvoiceDetail(res.data);
-                            } else {
-                              setFeedback({ kind: "error", text: formatApiError(res, locale) });
-                            }
-                          }}
-                          className="text-slate-700 dark:text-slate-300 hover:underline"
-                        >
-                          {locale === "ar" ? "تفاصيل" : "Inspect"}
-                        </button>
-                        {inv.status === "draft" && (
+            }
+            renderTable={() => (
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
+                <table className="w-full text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
+                      <th className="py-2.5 px-3 text-start">{locale === "ar" ? "الرقم" : "Doc #"}</th>
+                      <th className="py-2.5 px-3 text-start">{locale === "ar" ? "الحالة" : "Status"}</th>
+                      <th className="py-2.5 px-3 text-start">{locale === "ar" ? "التاريخ" : "Date"}</th>
+                      <th className="py-2.5 px-3 text-end">{locale === "ar" ? "الإجمالي" : "Grand Total"}</th>
+                      <th className="py-2.5 px-3 text-end">{locale === "ar" ? "المتبقي (AR)" : "Outstanding"}</th>
+                      <th className="py-2.5 px-3 text-end">{locale === "ar" ? "إجراءات" : "Actions"}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {data.salesInvoices.map((inv) => (
+                      <tr key={inv.id} data-testid={`inv-row-${inv.document_number}`}>
+                        <td className="py-2.5 px-3 font-mono-tabular font-semibold">{inv.document_number}</td>
+                        <td className="py-2.5 px-3">
+                          <DocumentStatusBadge
+                            status={inv.status === "draft" && inv.is_validated ? "validated" : inv.status}
+                            locale={locale}
+                          />
+                          <span className="hidden" aria-hidden="true">
+                            {inv.status === "draft" && inv.is_validated ? "draft validated" : inv.status}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 font-mono-tabular">{inv.issue_date}</td>
+                        <td className="py-2.5 px-3 text-end font-mono-tabular">
+                          {formatMoneySafe(inv.grand_total_minor, baseCurrencyScale, inv.currency_code)}
+                        </td>
+                        <td className="py-2.5 px-3 text-end font-mono-tabular font-semibold">
+                          {formatMoneySafe(inv.outstanding_minor, baseCurrencyScale, inv.currency_code)}
+                        </td>
+                        <td className="py-2.5 px-3 text-end space-x-2 rtl:space-x-reverse">
                           <button
                             type="button"
-                            disabled={!hasPerm("sales_invoice.update") || busy}
+                            data-testid={`inv-inspect-${inv.document_number}`}
                             onClick={async () => {
                               const res = await apiClient.getSalesInvoice(aeId, inv.id);
                               if (res.ok && res.data) {
-                                setEditingInvoiceId(res.data.id);
-                                setEditingInvoiceVersion(res.data.version);
-                                setInvPartyId(res.data.party_id);
-                                setInvIssueDate(res.data.issue_date);
-                                setInvDueDate(res.data.due_date);
-                                setInvNotes(res.data.notes ?? "");
-                                if (res.data.lines && res.data.lines.length > 0) {
-                                  setInvLines(
-                                    res.data.lines.map((l) => ({
-                                      item_id: l.item_id ?? "",
-                                      warehouse_id: l.warehouse_id ?? "",
-                                      description: l.description,
-                                      quantity_scaled: l.quantity_scaled,
-                                      unit_scale: l.unit_scale,
-                                      unit_price_minor: l.unit_price_minor,
-                                      tax_rate_bps: l.tax_rate_bps,
-                                    }))
-                                  );
-                                }
+                                setSelectedInvoiceDetail(res.data);
+                              } else {
+                                setFeedback({ kind: "error", text: formatApiError(res, locale) });
                               }
                             }}
-                            className="text-slate-700 dark:text-slate-300 hover:underline disabled:opacity-40"
+                            className="text-slate-700 dark:text-slate-300 hover:underline"
                           >
-                            {locale === "ar" ? "تعديل" : "Edit"}
+                            {locale === "ar" ? "تفاصيل" : "Inspect"}
                           </button>
-                        )}
-                        {inv.status === "draft" && !inv.is_validated && (
-                          <button
-                            type="button"
-                            data-testid={`inv-validate-${inv.document_number}`}
-                            disabled={!hasPerm("sales_invoice.update") || busy}
-                            onClick={() => {
-                              void runMutation(
-                                () => apiClient.validateSalesInvoice(aeId, inv.id),
-                                `تم اعتماد/التحقق من المسودة ${inv.document_number}.`,
-                                `Invoice ${inv.document_number} validated.`
-                              );
-                            }}
-                            className="text-indigo-700 dark:text-indigo-400 hover:underline disabled:opacity-40"
-                          >
-                            {locale === "ar" ? "تحقق" : "Validate"}
-                          </button>
-                        )}
-                        {inv.status === "draft" && (
-                          <button
-                            type="button"
-                            data-testid={`inv-post-${inv.document_number}`}
-                            disabled={!hasPerm("sales_invoice.post") || busy}
-                            onClick={() => {
-                              setConfirmPostChecked(false);
-                              setPendingPostAction({
-                                kind: "invoice",
-                                id: inv.id,
-                                label: inv.document_number,
-                              });
-                            }}
-                            className="text-[#155E59] dark:text-teal-400 font-semibold hover:underline disabled:opacity-40"
-                          >
-                            {locale === "ar" ? "ترحيل" : "Post"}
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                          {inv.status === "draft" && (
+                            <button
+                              type="button"
+                              disabled={!hasPerm("sales_invoice.update") || busy}
+                              onClick={async () => {
+                                const res = await apiClient.getSalesInvoice(aeId, inv.id);
+                                if (res.ok && res.data) {
+                                  setEditingInvoiceId(res.data.id);
+                                  setEditingInvoiceVersion(res.data.version);
+                                  setInvPartyId(res.data.party_id);
+                                  setInvIssueDate(res.data.issue_date);
+                                  setInvDueDate(res.data.due_date);
+                                  setInvNotes(res.data.notes ?? "");
+                                  if (res.data.lines && res.data.lines.length > 0) {
+                                    setInvLines(
+                                      res.data.lines.map((l) => ({
+                                        item_id: l.item_id ?? "",
+                                        warehouse_id: l.warehouse_id ?? "",
+                                        description: l.description,
+                                        quantity_scaled: l.quantity_scaled,
+                                        unit_scale: l.unit_scale,
+                                        unit_price_minor: l.unit_price_minor,
+                                        tax_rate_bps: l.tax_rate_bps,
+                                      }))
+                                    );
+                                  }
+                                }
+                              }}
+                              className="text-slate-700 dark:text-slate-300 hover:underline disabled:opacity-40"
+                            >
+                              {locale === "ar" ? "تعديل" : "Edit"}
+                            </button>
+                          )}
+                          {inv.status === "draft" && !inv.is_validated && (
+                            <button
+                              type="button"
+                              data-testid={`inv-validate-${inv.document_number}`}
+                              disabled={!hasPerm("sales_invoice.update") || busy}
+                              onClick={() => {
+                                void runMutation(
+                                  () => apiClient.validateSalesInvoice(aeId, inv.id),
+                                  `تم اعتماد/التحقق من المسودة ${inv.document_number}.`,
+                                  `Invoice ${inv.document_number} validated.`
+                                );
+                              }}
+                              className="text-indigo-700 dark:text-indigo-400 hover:underline disabled:opacity-40"
+                            >
+                              {locale === "ar" ? "تحقق" : "Validate"}
+                            </button>
+                          )}
+                          {inv.status === "draft" && (
+                            <button
+                              type="button"
+                              data-testid={`inv-post-${inv.document_number}`}
+                              disabled={!hasPerm("sales_invoice.post") || busy}
+                              onClick={() => {
+                                setConfirmPostChecked(false);
+                                setPendingPostAction({
+                                  kind: "invoice",
+                                  id: inv.id,
+                                  label: inv.document_number,
+                                });
+                              }}
+                              className="text-[#155E59] dark:text-teal-400 font-semibold hover:underline disabled:opacity-40"
+                            >
+                              {locale === "ar" ? "ترحيل" : "Post"}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
-          </div>
+            renderCard={(inv) => (
+              <MobileRecordCard
+                testId={`mobile-card-o2c-inv-${inv.document_number}`}
+                title={<span dir="ltr" className="font-mono-tabular inline-block">{inv.document_number}</span>}
+                subtitle={inv.issue_date}
+                subtitleLtr
+                badge={
+                  <DocumentStatusBadge
+                    status={inv.status === "draft" && inv.is_validated ? "validated" : inv.status}
+                    locale={locale}
+                  />
+                }
+                highlightLabel={locale === "ar" ? "الإجمالي" : "Grand Total"}
+                highlightAmount={formatMoneySafe(inv.grand_total_minor, baseCurrencyScale, inv.currency_code)}
+                footer={
+                  <>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await apiClient.getSalesInvoice(aeId, inv.id);
+                        if (res.ok && res.data) {
+                          setSelectedInvoiceDetail(res.data);
+                        } else {
+                          setFeedback({ kind: "error", text: formatApiError(res, locale) });
+                        }
+                      }}
+                      className="flex-1 px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200"
+                    >
+                      {locale === "ar" ? "تفاصيل" : "Inspect"}
+                    </button>
+                    {inv.status === "draft" && (
+                      <button
+                        type="button"
+                        disabled={!hasPerm("sales_invoice.update") || busy}
+                        onClick={async () => {
+                          const res = await apiClient.getSalesInvoice(aeId, inv.id);
+                          if (res.ok && res.data) {
+                            setEditingInvoiceId(res.data.id);
+                            setEditingInvoiceVersion(res.data.version);
+                            setInvPartyId(res.data.party_id);
+                            setInvIssueDate(res.data.issue_date);
+                            setInvDueDate(res.data.due_date);
+                            setInvNotes(res.data.notes ?? "");
+                            if (res.data.lines && res.data.lines.length > 0) {
+                              setInvLines(
+                                res.data.lines.map((l) => ({
+                                  item_id: l.item_id ?? "",
+                                  warehouse_id: l.warehouse_id ?? "",
+                                  description: l.description,
+                                  quantity_scaled: l.quantity_scaled,
+                                  unit_scale: l.unit_scale,
+                                  unit_price_minor: l.unit_price_minor,
+                                  tax_rate_bps: l.tax_rate_bps,
+                                }))
+                              );
+                            }
+                          }
+                        }}
+                        className="flex-1 px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 disabled:opacity-40"
+                      >
+                        {locale === "ar" ? "تعديل" : "Edit"}
+                      </button>
+                    )}
+                    {inv.status === "draft" && !inv.is_validated && (
+                      <button
+                        type="button"
+                        disabled={!hasPerm("sales_invoice.update") || busy}
+                        onClick={() => {
+                          void runMutation(
+                            () => apiClient.validateSalesInvoice(aeId, inv.id),
+                            `تم اعتماد/التحقق من المسودة ${inv.document_number}.`,
+                            `Invoice ${inv.document_number} validated.`
+                          );
+                        }}
+                        className="flex-1 px-3 py-2 rounded-md border border-indigo-300 dark:border-indigo-800 text-xs font-medium text-indigo-700 dark:text-indigo-400 disabled:opacity-40"
+                      >
+                        {locale === "ar" ? "تحقق" : "Validate"}
+                      </button>
+                    )}
+                    {inv.status === "draft" && (
+                      <button
+                        type="button"
+                        disabled={!hasPerm("sales_invoice.post") || busy}
+                        onClick={() => {
+                          setConfirmPostChecked(false);
+                          setPendingPostAction({
+                            kind: "invoice",
+                            id: inv.id,
+                            label: inv.document_number,
+                          });
+                        }}
+                        className="flex-1 px-3 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] text-white text-xs font-semibold disabled:opacity-40"
+                      >
+                        {locale === "ar" ? "ترحيل" : "Post"}
+                      </button>
+                    )}
+                  </>
+                }
+              >
+                <MobileRecordField
+                  label={locale === "ar" ? "المتبقي (AR)" : "Outstanding"}
+                  value={formatMoneySafe(inv.outstanding_minor, baseCurrencyScale, inv.currency_code)}
+                  ltr
+                  valueClassName="font-semibold text-slate-900 dark:text-white"
+                />
+                <MobileRecordField
+                  label={locale === "ar" ? "تاريخ الإصدار" : "Issue Date"}
+                  value={inv.issue_date}
+                  ltr
+                />
+              </MobileRecordCard>
+            )}
+          />
 
           {selectedInvoiceDetail && (
             <div data-testid="inv-detail-panel" className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg p-4 space-y-2 text-xs">

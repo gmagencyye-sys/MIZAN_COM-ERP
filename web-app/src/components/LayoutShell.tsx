@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   BarChart3,
@@ -150,6 +150,22 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
     setMobileNavOpen(false);
   };
 
+  useEffect(() => {
+    if (!mobileNavOpen || typeof document === "undefined") return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setMobileNavOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [mobileNavOpen]);
+
   const activePeriodLabel = useMemo(() => {
     if (!tenantContext.fiscalPeriodId) return isAr ? "غير محددة" : "—";
     const found = entityContext?.fiscal_periods.find(
@@ -164,15 +180,15 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
     entityContext?.accounting_entity_name ||
     (isAr ? "اختر منشأة" : "Select company");
 
-  const renderSidebarNav = () => (
+  const renderSidebarNav = (isMobileDrawer = false) => (
     <div className="flex-1 flex flex-col min-h-0">
       {/* Quick Jump Search */}
       <div className="p-3 border-b border-slate-100 dark:border-slate-800">
         <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute top-2.5 start-3 pointer-events-none" />
+          <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
           <input
             type="search"
-            data-testid="sidebar-quick-jump"
+            data-testid={isMobileDrawer ? "mobile-sidebar-quick-jump" : "sidebar-quick-jump"}
             aria-label={isAr ? "انتقال سريع إلى شاشة أو مهمة" : "Quick jump to a screen or task"}
             value={quickJumpQuery}
             onChange={(e) => setQuickJumpQuery(e.target.value)}
@@ -184,14 +200,22 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
               }
             }}
             placeholder={isAr ? "بحث سريع في القائمة..." : "Quick jump..."}
-            className="w-full ps-9 pe-3 py-2 text-sm rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
+            className="w-full min-h-[44px] lg:min-h-[38px] ps-9 pe-3 py-2 text-base sm:text-sm rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
           />
         </div>
       </div>
 
       <nav
         className="flex-1 p-3 space-y-2 overflow-y-auto"
-        aria-label={isAr ? "القائمة الرئيسية" : "Main navigation"}
+        aria-label={
+          isMobileDrawer
+            ? isAr
+              ? "القائمة الرئيسية للجوال"
+              : "Mobile main navigation"
+            : isAr
+              ? "القائمة الرئيسية"
+              : "Main navigation"
+        }
       >
         {quickJumpQuery.trim() ? (
           quickJumpResults.length === 0 ? (
@@ -207,7 +231,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                     key={item.key}
                     type="button"
                     onClick={() => handleNavClick(item.section, item.subTab)}
-                    className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 text-start"
+                    className="w-full min-h-[44px] lg:min-h-[36px] flex items-center justify-between gap-2 px-3 py-2 rounded-md text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 text-start"
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
                       <Icon className="w-4 h-4 text-[#155E59] dark:text-teal-400 shrink-0" />
@@ -231,7 +255,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                   type="button"
                   aria-expanded={isExpanded}
                   onClick={() => toggleGroup(group.id)}
-                  className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md text-xs font-bold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
+                  className="w-full min-h-[44px] lg:min-h-[34px] flex items-center justify-between gap-2 px-2.5 py-2 rounded-md text-xs font-bold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
                 >
                   <span className="flex items-center gap-2 min-w-0">
                     <GroupIcon className="w-3.5 h-3.5 shrink-0" />
@@ -249,13 +273,18 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                     {group.items.map((item) => {
                       const Icon = ITEM_ICONS[item.key] ?? LayoutGrid;
                       const active = activeSection === item.section && Boolean(item.testId);
+                      const resolvedTestId = isMobileDrawer
+                        ? item.testId
+                          ? `mobile-drawer-${item.testId}`
+                          : undefined
+                        : item.testId;
                       return (
                         <button
                           key={item.key}
                           type="button"
-                          data-testid={item.testId}
+                          data-testid={resolvedTestId}
                           onClick={() => handleNavClick(item.section, item.subTab)}
-                          className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md text-sm font-medium transition-colors text-start ${
+                          className={`w-full min-h-[44px] lg:min-h-[36px] flex items-center justify-between gap-2 px-3 py-2 rounded-md text-sm font-medium transition-colors text-start ${
                             active
                               ? "bg-[#155E59] text-white"
                               : "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
@@ -267,7 +296,8 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                           </span>
                           {item.showUnreadBadge && unreadNotificationsCount > 0 && (
                             <span
-                              className={`text-xs font-bold tabular-nums shrink-0 ${
+                              dir="ltr"
+                              className={`text-xs font-bold tabular-nums inline-block shrink-0 ${
                                 active ? "text-teal-100" : "text-[#155E59] dark:text-teal-400"
                               }`}
                             >
@@ -288,7 +318,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
   );
 
   return (
-    <div className="min-h-screen flex bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip flex bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       {/* Desktop Persistent Sidebar (272px) */}
       <aside className="no-print hidden lg:flex lg:flex-col lg:w-[272px] lg:shrink-0 border-e border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
         <div className="h-16 px-5 flex items-center gap-3 border-b border-slate-200 dark:border-slate-800">
@@ -307,58 +337,163 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
           </div>
         </div>
 
-        {renderSidebarNav()}
+        {renderSidebarNav(false)}
       </aside>
 
-      {/* Mobile Navigation Drawer */}
+      {/* Mobile & Tablet Navigation Drawer (anchors right in RTL, left in LTR) */}
       {mobileNavOpen && (
-        <div className="no-print fixed inset-0 z-50 lg:hidden flex">
+        <div
+          className="no-print fixed inset-0 z-50 lg:hidden flex justify-start"
+          role="dialog"
+          aria-modal="true"
+          aria-label={isAr ? "قائمة التنقل" : "Navigation menu"}
+          data-testid="mobile-nav-drawer"
+        >
           <div
-            className="fixed inset-0 bg-slate-900/50"
+            data-testid="mobile-nav-backdrop"
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px]"
             onClick={() => setMobileNavOpen(false)}
           />
-          <div className="relative z-10 w-80 max-w-[85vw] bg-white dark:bg-slate-900 h-full flex flex-col border-e border-slate-200 dark:border-slate-800">
-            <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
-              <div className="flex items-center gap-2.5">
-                <img src="/favicon.svg" alt={dict.appTitle} className="w-7 h-7 rounded" />
-                <span className="font-bold text-base">{dict.appTitle}</span>
+          <div
+            data-testid="mobile-nav-panel"
+            className="relative z-10 w-80 max-w-[85vw] max-h-[100dvh] bg-white dark:bg-slate-900 h-full flex flex-col border-e border-slate-200 dark:border-slate-800 shadow-xl"
+          >
+            <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img src="/favicon.svg" alt={dict.appTitle} className="w-7 h-7 rounded shrink-0" />
+                <span className="font-bold text-base truncate">{dict.appTitle}</span>
               </div>
               <button
                 type="button"
+                data-testid="mobile-nav-close-btn"
                 onClick={() => setMobileNavOpen(false)}
-                className="p-2 rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
                 aria-label={isAr ? "إغلاق القائمة" : "Close navigation"}
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            {renderSidebarNav()}
+
+            {/* Mobile Context Switchers inside Drawer (< sm) */}
+            {((meWorkspaces && meWorkspaces.workspaces.length > 0 && onSwitchWorkspace) ||
+              (entityContext && entityContext.fiscal_periods.length > 0 && onSwitchPeriod)) && (
+              <div className="sm:hidden p-3 space-y-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 shrink-0">
+                {meWorkspaces && meWorkspaces.workspaces.length > 0 && onSwitchWorkspace && (
+                  <div>
+                    <label
+                      htmlFor="mobile-drawer-workspace"
+                      className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"
+                    >
+                      {isAr ? "المنشأة النشطة" : "Active Company"}
+                    </label>
+                    <select
+                      id="mobile-drawer-workspace"
+                      className="w-full min-h-[44px] text-base bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100"
+                      value={tenantContext.accountingEntityId || ""}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        for (const ws of meWorkspaces.workspaces) {
+                          const found = ws.entities.find((ent) => ent.accounting_entity_id === val);
+                          if (found) {
+                            onSwitchWorkspace(ws.workspace_id, found.accounting_entity_id);
+                            setMobileNavOpen(false);
+                            break;
+                          }
+                        }
+                      }}
+                    >
+                      {meWorkspaces.workspaces.map((ws) => (
+                        <optgroup key={ws.workspace_id} label={ws.workspace_name}>
+                          {ws.entities.map((ent) => (
+                            <option key={ent.accounting_entity_id} value={ent.accounting_entity_id}>
+                              {ent.legal_name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {entityContext && entityContext.fiscal_periods.length > 0 && onSwitchPeriod && (
+                  <div>
+                    <label
+                      htmlFor="mobile-drawer-period"
+                      className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"
+                    >
+                      {dict.contextPeriod}
+                    </label>
+                    <select
+                      id="mobile-drawer-period"
+                      className="w-full min-h-[44px] text-base bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100"
+                      value={tenantContext.fiscalPeriodId || ""}
+                      onChange={(e) => {
+                        onSwitchPeriod(e.target.value);
+                        setMobileNavOpen(false);
+                      }}
+                    >
+                      {entityContext.fiscal_periods.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.period_code}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {renderSidebarNav(true)}
+
+            {/* Mobile Drawer Utility Footer */}
+            <div className="sm:hidden p-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 pb-safe-nav flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={onToggleDarkMode}
+                className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 px-3 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200"
+              >
+                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                <span>{dict.switchTheme}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  onWipeSession();
+                }}
+                className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 px-3 rounded-md border border-rose-200 dark:border-rose-800 bg-white dark:bg-slate-900 text-xs font-semibold text-rose-700 dark:text-rose-300"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>{dict.wipeSession}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
 
       {/* Main Column */}
-      <div className="flex-1 min-w-0 flex flex-col">
+      <div className="flex-1 min-w-0 max-w-full flex flex-col">
         {/* Top Persistent Context Bar */}
-        <header className="no-print sticky top-0 z-30 h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 lg:px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="no-print sticky top-0 z-30 h-14 sm:h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-2.5 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4 max-w-full">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <button
               type="button"
+              data-testid="mobile-menu-btn"
               onClick={() => setMobileNavOpen(true)}
-              className="lg:hidden p-2 rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+              className="lg:hidden min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 shrink-0"
               aria-label={isAr ? "فتح القائمة" : "Open navigation"}
             >
-              <Menu className="w-4 h-4" />
+              <Menu className="w-5 h-5" />
             </button>
 
             <div
               data-testid="topbar-context"
               data-entity-id={tenantContext.accountingEntityId || undefined}
               data-period-id={tenantContext.fiscalPeriodId || undefined}
-              className="flex items-center gap-2.5 text-sm text-slate-600 dark:text-slate-300 min-w-0 overflow-hidden"
+              className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300 min-w-0 overflow-hidden"
             >
-              <Building2 className="w-4 h-4 text-[#155E59] shrink-0" />
-              <span className="font-semibold text-slate-900 dark:text-white truncate max-w-[180px] sm:max-w-[260px]">
+              <Building2 className="w-4 h-4 text-[#155E59] shrink-0 hidden sm:block" />
+              <span className="font-semibold text-slate-900 dark:text-white truncate min-w-0">
                 {entityDisplayName}
               </span>
               <span className="hidden md:inline text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
@@ -368,7 +503,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
               {tenantContext.currencyCode && (
                 <>
                   <span className="hidden xl:inline text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
-                  <span className="hidden xl:inline font-medium text-slate-700 dark:text-slate-300">
+                  <span className="hidden xl:inline font-medium text-slate-700 dark:text-slate-300" dir="ltr">
                     {tenantContext.currencyCode}
                   </span>
                 </>
@@ -376,11 +511,20 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <span
+              data-testid="topbar-connection-indicator"
+              title={isOnline ? (isAr ? "متصل" : "Online") : (isAr ? "غير متصل" : "Offline")}
+              aria-label={isOnline ? (isAr ? "متصل" : "Online") : (isAr ? "غير متصل" : "Offline")}
+              className={`sm:hidden w-2.5 h-2.5 rounded-full shrink-0 ${
+                isOnline ? "bg-emerald-500" : "bg-amber-500"
+              }`}
+            />
+
             {meWorkspaces && meWorkspaces.workspaces.length > 0 && onSwitchWorkspace && (
               <select
                 aria-label={isAr ? "تبديل المنشأة" : "Switch company"}
-                className="text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md px-2.5 py-1.5 text-slate-700 dark:text-slate-200 max-w-[160px] truncate"
+                className="hidden sm:block text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md px-2.5 py-1.5 text-slate-700 dark:text-slate-200 max-w-[160px] truncate"
                 value={tenantContext.accountingEntityId || ""}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -423,13 +567,16 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             <button
               type="button"
               onClick={() => onSelectSection("notifications")}
-              className="relative p-2 rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
+              className="relative min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] inline-flex items-center justify-center rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
               aria-label={dict.navNotifications}
               title={dict.navNotifications}
             >
               <Bell className="w-4 h-4" />
               {unreadNotificationsCount > 0 && (
-                <span className="absolute -top-1 -end-1 px-1.5 min-w-[18px] text-center bg-[#155E59] text-white rounded-full text-xs font-bold leading-tight tabular-nums">
+                <span
+                  dir="ltr"
+                  className="absolute -top-1 -end-1 px-1.5 min-w-[18px] text-center bg-[#155E59] text-white rounded-full text-xs font-bold leading-tight tabular-nums"
+                >
                   {unreadNotificationsCount > 99 ? "99+" : unreadNotificationsCount}
                 </span>
               )}
@@ -448,17 +595,18 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
 
             <button
               type="button"
+              data-testid="locale-toggle-btn"
               onClick={onToggleLocale}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
             >
-              <Globe className="w-4 h-4" />
+              <Globe className="w-4 h-4 shrink-0" />
               <span>{dict.switchLang}</span>
             </button>
 
             <button
               type="button"
               onClick={onToggleDarkMode}
-              className="p-2 rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
+              className="hidden sm:inline-flex items-center justify-center min-h-[36px] min-w-[36px] rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
               aria-label={dict.switchTheme}
               title={dict.switchTheme}
             >
@@ -468,7 +616,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             <button
               type="button"
               onClick={onWipeSession}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/40 dark:hover:text-rose-300 whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/40 dark:hover:text-rose-300 whitespace-nowrap shrink-0"
               title={dict.wipeSession}
               aria-label={dict.wipeSession}
             >
@@ -485,11 +633,11 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             className="no-print bg-amber-50 dark:bg-amber-950/60 border-b border-amber-300 dark:border-amber-800 px-4 lg:px-6 py-3 flex items-start gap-3"
           >
             <WifiOff className="w-5 h-5 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
-            <div className="text-sm">
+            <div className="text-sm min-w-0">
               <div className="font-semibold text-amber-900 dark:text-amber-200">
                 {dict.offlineLockTitle}
               </div>
-              <div className="text-amber-800 dark:text-amber-300 text-sm mt-0.5">
+              <div className="text-amber-800 dark:text-amber-300 text-sm mt-0.5 break-words">
                 {dict.offlineLockBody}
               </div>
             </div>
@@ -497,10 +645,84 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
         )}
 
         {/* Main Viewport */}
-        <main className="flex-1 p-4 lg:p-6 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-3.5 sm:p-4 lg:p-6 pb-24 md:pb-6 max-w-[1440px] w-full min-w-0 mx-auto">
           {children}
         </main>
       </div>
+
+      {/* Mobile Bottom Quick Bar (md:hidden, strictly distinct mobile-quick-* testIds) */}
+      <nav
+        aria-label={isAr ? "شريط الوصول السريع للجوال" : "Mobile quick navigation"}
+        data-testid="mobile-quick-bar"
+        className="no-print md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border-t border-slate-200 dark:border-slate-800 pb-safe-nav px-1 pt-1 grid grid-cols-5 gap-0.5"
+      >
+        {[
+          {
+            testId: "mobile-quick-overview",
+            label: isAr ? "الرئيسية" : "Home",
+            active: activeSection === "overview",
+            Icon: LayoutGrid,
+            onClick: () => handleNavClick("overview"),
+          },
+          {
+            testId: "mobile-quick-sales",
+            label: isAr ? "المبيعات" : "Sales",
+            active: activeSection === "commercial",
+            Icon: FileSpreadsheet,
+            onClick: () => handleNavClick("commercial"),
+          },
+          {
+            testId: "mobile-quick-ledger",
+            label: isAr ? "القيود" : "Ledger",
+            active: activeSection === "ledger",
+            Icon: BookOpen,
+            onClick: () => handleNavClick("ledger"),
+          },
+          {
+            testId: "mobile-quick-notifications",
+            label: isAr ? "التنبيهات" : "Alerts",
+            active: activeSection === "notifications",
+            Icon: Bell,
+            badge: unreadNotificationsCount,
+            onClick: () => handleNavClick("notifications"),
+          },
+          {
+            testId: "mobile-quick-menu",
+            label: isAr ? "القائمة" : "Menu",
+            active: mobileNavOpen,
+            Icon: Menu,
+            onClick: () => setMobileNavOpen(true),
+          },
+        ].map((btn) => {
+          const QuickIcon = btn.Icon;
+          return (
+            <button
+              key={btn.testId}
+              type="button"
+              data-testid={btn.testId}
+              onClick={btn.onClick}
+              className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-md px-1 text-[11px] font-medium transition-colors ${
+                btn.active
+                  ? "text-[#155E59] dark:text-teal-300 bg-teal-50/80 dark:bg-teal-950/50 font-semibold"
+                  : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              }`}
+            >
+              <span className="relative inline-flex">
+                <QuickIcon className="w-5 h-5" />
+                {btn.badge !== undefined && btn.badge > 0 && (
+                  <span
+                    dir="ltr"
+                    className="absolute -top-1.5 -end-2.5 min-w-[16px] px-1 rounded-full bg-[#155E59] text-white text-[10px] font-bold leading-tight tabular-nums text-center"
+                  >
+                    {btn.badge > 99 ? "99+" : btn.badge}
+                  </span>
+                )}
+              </span>
+              <span className="truncate max-w-full">{btn.label}</span>
+            </button>
+          );
+        })}
+      </nav>
     </div>
   );
 };

@@ -25,6 +25,11 @@ import {
 import { EmptyOrErrorState } from "./ui/EmptyOrErrorState";
 import { TableSummaryBar } from "./ui/TableSummaryBar";
 import { ActionHintButton, InlineImpactNote } from "./ui/ActionHintButton";
+import {
+  MobileRecordCard,
+  MobileRecordField,
+  ResponsiveDataList,
+} from "./ui/ResponsiveDataList";
 
 interface JournalLedgerViewProps {
   readonly locale: LocaleCode;
@@ -321,7 +326,7 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
                 onChange={(e) => setJournalId(e.target.value)}
                 aria-invalid={Boolean(fieldErrors.journalId)}
                 placeholder="00000000-0000-4000-8000-000000000010"
-                className="w-full px-3.5 py-2.5 text-sm font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
               />
               <InlineFieldError message={fieldErrors.journalId} />
             </div>
@@ -342,7 +347,7 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
                 value={entryDate}
                 onChange={(e) => setEntryDate(e.target.value)}
                 aria-invalid={Boolean(fieldErrors.entryDate)}
-                className="w-full px-3.5 py-2.5 text-sm font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
               />
               <InlineFieldError message={fieldErrors.entryDate} />
             </div>
@@ -367,7 +372,7 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
                     ? "تسوية قيد تشغيلي معتمد"
                     : "Authorized operational ledger entry"
                 }
-                className="w-full px-3.5 py-2.5 text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
               />
               <InlineFieldError message={fieldErrors.description} />
             </div>
@@ -392,14 +397,135 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
                   { account_id: "", debit_minor: "0", credit_minor: "0", description: "" },
                 ])
               }
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+              className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{dict.addLineBtn}</span>
             </button>
           }
         >
-          <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-md">
+          {/* Mobile stacked line editor (< md, distinct mobile-journal-line-* testIds) */}
+          <div className="md:hidden space-y-3" data-testid="mobile-journal-lines-list">
+            {lines.map((line, idx) => (
+              <div
+                key={`mobile-${idx}`}
+                data-testid={`mobile-journal-line-card-${idx}`}
+                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3.5 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-700 dark:text-slate-300 tabular-nums">
+                    {isAr ? `سطر القيد #${idx + 1}` : `Journal Line #${idx + 1}`}
+                  </span>
+                  {lines.length > 2 && (
+                    <button
+                      type="button"
+                      data-testid={`mobile-journal-line-remove-${idx}`}
+                      onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
+                      className="min-h-[44px] px-3 inline-flex items-center gap-1.5 rounded-md border border-rose-200 dark:border-rose-900 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      <span>{isAr ? "حذف" : "Remove"}</span>
+                    </button>
+                  )}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor={`mobile-journal-line-account-${idx}`}
+                    className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                  >
+                    {isAr ? "الحساب" : "Account"}
+                  </label>
+                  {postableAccounts.length > 0 ? (
+                    <select
+                      id={`mobile-journal-line-account-${idx}`}
+                      data-testid={`mobile-journal-line-account-${idx}`}
+                      value={line.account_id}
+                      onChange={(e) => updateLine(idx, { account_id: e.target.value })}
+                      className="w-full min-h-[44px] px-3 py-2 text-base rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                    >
+                      <option value="">
+                        {isAr ? "— اختر حساباً قابلاً للترحيل —" : "— Select postable account —"}
+                      </option>
+                      {postableAccounts.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.code} - {a.name} ({a.currency_code})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      id={`mobile-journal-line-account-${idx}`}
+                      type="text"
+                      dir="ltr"
+                      data-testid={`mobile-journal-line-account-${idx}`}
+                      value={line.account_id}
+                      onChange={(e) => updateLine(idx, { account_id: e.target.value })}
+                      placeholder={isAr ? "معرّف الحساب" : "Account ID"}
+                      className="w-full min-h-[44px] px-3 py-2 text-base font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                    />
+                  )}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor={`mobile-journal-line-memo-${idx}`}
+                    className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                  >
+                    {isAr ? "البيان" : "Memo"}
+                  </label>
+                  <input
+                    id={`mobile-journal-line-memo-${idx}`}
+                    type="text"
+                    value={line.description ?? ""}
+                    onChange={(e) => updateLine(idx, { description: e.target.value })}
+                    placeholder={isAr ? "ملاحظة اختيارية" : "Optional memo"}
+                    className="w-full min-h-[44px] px-3 py-2 text-base rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label
+                      htmlFor={`mobile-journal-line-debit-${idx}`}
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                    >
+                      {isAr ? "مدين (وحدة صغرى)" : "Debit (Minor)"}
+                    </label>
+                    <input
+                      id={`mobile-journal-line-debit-${idx}`}
+                      type="text"
+                      dir="ltr"
+                      inputMode="numeric"
+                      value={line.debit_minor}
+                      onChange={(e) => updateLine(idx, { debit_minor: e.target.value })}
+                      className="w-full min-h-[44px] px-3 py-2 text-base text-end font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor={`mobile-journal-line-credit-${idx}`}
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                    >
+                      {isAr ? "دائن (وحدة صغرى)" : "Credit (Minor)"}
+                    </label>
+                    <input
+                      id={`mobile-journal-line-credit-${idx}`}
+                      type="text"
+                      dir="ltr"
+                      inputMode="numeric"
+                      value={line.credit_minor}
+                      onChange={(e) => updateLine(idx, { credit_minor: e.target.value })}
+                      className="w-full min-h-[44px] px-3 py-2 text-base text-end font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop table line editor (>= md, preserves exact original testIds) */}
+          <div className="hidden md:block overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-md">
             <table className="w-full text-sm border-collapse">
               <thead>
                 <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 text-xs">
@@ -566,7 +692,7 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
             }
           />
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <InlineImpactNote
               tone="warning"
               text={
@@ -582,8 +708,8 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
               disabledReason={
                 !isOnline ? dict.reasonOffline : submitting ? dict.reasonBusy : null
               }
-              wrapperClassName="inline-flex flex-col items-end gap-0.5"
-              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-sm font-semibold whitespace-nowrap transition-colors"
+              wrapperClassName="inline-flex flex-col items-stretch sm:items-end gap-0.5 w-full sm:w-auto"
+              className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-sm font-semibold whitespace-nowrap transition-colors"
             >
               <Send className="w-4 h-4" aria-hidden="true" />
               <span>{submitting ? (isAr ? "جارٍ الترحيل..." : "Posting...") : dict.postJournalBtn}</span>
@@ -614,12 +740,12 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
           <h2 className="text-base font-bold text-slate-900 dark:text-white">
             {isAr ? "سجل القيود اليومية المرحّلة" : "Posted Journal Register"}
           </h2>
-          <div className="no-print flex flex-wrap items-center gap-2 text-sm">
-            <div className="relative">
+          <div className="no-print flex flex-wrap items-center gap-2.5 text-sm w-full sm:w-auto">
+            <div className="relative flex-1 sm:flex-none min-w-0">
               <label htmlFor="journal-reg-search" className="sr-only">
                 {isAr ? "بحث في سجل القيود" : "Search journal register"}
               </label>
-              <Search className="w-4 h-4 text-slate-400 absolute top-2.5 start-2.5 pointer-events-none" />
+              <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
               <input
                 id="journal-reg-search"
                 type="search"
@@ -630,7 +756,7 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
                   setRegOffset(0);
                 }}
                 placeholder={isAr ? "رقم المستند أو البيان..." : "Doc # or description..."}
-                className="ps-9 pe-3 py-2 text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 w-56"
+                className="w-full sm:w-56 min-h-[44px] sm:min-h-[38px] ps-9 pe-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
               />
             </div>
             <label htmlFor="journal-reg-status" className="sr-only">
@@ -643,7 +769,7 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
                 setRegStatus(e.target.value as "" | "posted" | "reversal" | "reversed");
                 setRegOffset(0);
               }}
-              className="px-3 py-2 text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+              className="min-h-[44px] sm:min-h-[38px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
             >
               <option value="">{isAr ? "كل الحالات" : "All Statuses"}</option>
               <option value="posted">{isAr ? "مرحّل" : "Posted"}</option>
@@ -654,7 +780,7 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
               type="button"
               onClick={() => void loadRegister()}
               disabled={!isOnline || regLoading || !apiClient}
-              className="p-2 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] inline-flex items-center justify-center p-2 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
               aria-label={isAr ? "تحديث سجل القيود" : "Refresh journal register"}
             >
               <RefreshCw className={`w-4 h-4 ${regLoading ? "animate-spin" : ""}`} />
@@ -725,43 +851,83 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
             />
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm border-collapse">
-              <thead>
-                <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 text-xs">
-                  <th className="py-2.5 px-3 text-start">{isAr ? "رقم القيد" : "Document #"}</th>
-                  <th className="py-2.5 px-3 text-start">{isAr ? "التاريخ" : "Date"}</th>
-                  <th className="py-2.5 px-3 text-start">{isAr ? "البيان" : "Description"}</th>
-                  <th className="py-2.5 px-3 text-end">{isAr ? "مدين (أساس)" : "Debit (Base)"}</th>
-                  <th className="py-2.5 px-3 text-start">{isAr ? "الحالة" : "Status"}</th>
-                  <th className="py-2.5 px-3 text-end">{isAr ? "عرض" : "View"}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {regItems.map((je) => (
-                  <tr key={je.id}>
-                    <td dir="ltr" className="py-2.5 px-3 font-mono-tabular font-semibold text-start">{je.document_number}</td>
-                    <td dir="ltr" className="py-2.5 px-3 font-mono-tabular text-start">{je.entry_date}</td>
-                    <td className="py-2.5 px-3">{je.description}</td>
-                    <td dir="ltr" className="py-2.5 px-3 text-end font-mono-tabular">{je.total_debit_base_minor}</td>
-                    <td className="py-2.5 px-3">
-                      <DocumentStatusBadge status={je.status} locale={locale} />
-                    </td>
-                    <td className="py-2.5 px-3 text-end">
-                      <button
-                        type="button"
-                        onClick={() => void openDetail(je.id)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium"
-                      >
-                        <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>{isAr ? "التفاصيل" : "Detail"}</span>
-                      </button>
-                    </td>
+          <ResponsiveDataList
+            locale={locale}
+            items={regItems}
+            getKey={(je) => je.id}
+            mobileListTestId="mobile-journal-register-list"
+            className="p-3 md:p-0"
+            renderCard={(je) => (
+              <MobileRecordCard
+                testId={`mobile-card-je-${je.id}`}
+                title={je.description}
+                subtitle={je.document_number}
+                subtitleLtr
+                badge={<DocumentStatusBadge status={je.status} locale={locale} />}
+                highlightLabel={isAr ? "مدين (أساس)" : "Debit (Base)"}
+                highlightAmount={formatAmountSafe(
+                  je.total_debit_base_minor,
+                  tenantContext.currencyScale,
+                  tenantContext.currencyCode
+                )}
+                footer={
+                  <button
+                    type="button"
+                    data-testid={`mobile-card-je-detail-${je.id}`}
+                    onClick={() => void openDetail(je.id)}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold"
+                  >
+                    <Eye className="w-4 h-4" aria-hidden="true" />
+                    <span>{isAr ? "عرض تفاصيل القيد" : "View Entry Detail"}</span>
+                  </button>
+                }
+              >
+                <MobileRecordField label={isAr ? "التاريخ" : "Date"} value={je.entry_date} ltr />
+                <MobileRecordField
+                  label={isAr ? "الإجمالي (وحدة صغرى)" : "Total (Minor)"}
+                  value={je.total_debit_base_minor}
+                  ltr
+                />
+              </MobileRecordCard>
+            )}
+            renderTable={() => (
+              <table className="w-full text-sm border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 text-xs">
+                    <th className="py-2.5 px-3 text-start">{isAr ? "رقم القيد" : "Document #"}</th>
+                    <th className="py-2.5 px-3 text-start">{isAr ? "التاريخ" : "Date"}</th>
+                    <th className="py-2.5 px-3 text-start">{isAr ? "البيان" : "Description"}</th>
+                    <th className="py-2.5 px-3 text-end">{isAr ? "مدين (أساس)" : "Debit (Base)"}</th>
+                    <th className="py-2.5 px-3 text-start">{isAr ? "الحالة" : "Status"}</th>
+                    <th className="py-2.5 px-3 text-end">{isAr ? "عرض" : "View"}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {regItems.map((je) => (
+                    <tr key={je.id}>
+                      <td dir="ltr" className="py-2.5 px-3 font-mono-tabular font-semibold text-start">{je.document_number}</td>
+                      <td dir="ltr" className="py-2.5 px-3 font-mono-tabular text-start">{je.entry_date}</td>
+                      <td className="py-2.5 px-3">{je.description}</td>
+                      <td dir="ltr" className="py-2.5 px-3 text-end font-mono-tabular">{je.total_debit_base_minor}</td>
+                      <td className="py-2.5 px-3">
+                        <DocumentStatusBadge status={je.status} locale={locale} />
+                      </td>
+                      <td className="py-2.5 px-3 text-end">
+                        <button
+                          type="button"
+                          onClick={() => void openDetail(je.id)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium"
+                        >
+                          <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{isAr ? "التفاصيل" : "Detail"}</span>
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          />
         )}
 
         {regTotal > regLimit && (
@@ -908,48 +1074,92 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
             />
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm border-collapse">
-              <thead>
-                <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 text-xs">
-                  <th className="py-2.5 px-4 text-start">{isAr ? "الرمز" : "Code"}</th>
-                  <th className="py-2.5 px-4 text-start">{isAr ? "الحساب" : "Account"}</th>
-                  <th className="py-2.5 px-4 text-end">{isAr ? "إجمالي مدين" : "Total Debit"}</th>
-                  <th className="py-2.5 px-4 text-end">{isAr ? "إجمالي دائن" : "Total Credit"}</th>
-                  <th className="py-2.5 px-4 text-end">{isAr ? "الصافي" : "Net Balance"}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {trialBalanceRows.map((row) => (
-                  <tr key={row.account_id}>
-                    <td dir="ltr" className="py-2.5 px-4 font-mono-tabular font-semibold text-start">
-                      {row.account_code}
-                    </td>
-                    <td className="py-2.5 px-4">{row.account_name}</td>
-                    <td dir="ltr" className="py-2.5 px-4 text-end font-mono-tabular">
-                      {tenantContext.currencyScale !== null
-                        ? formatMinorBigInt(row.total_debit_minor, tenantContext.currencyScale)
-                        : row.total_debit_minor}
-                    </td>
-                    <td dir="ltr" className="py-2.5 px-4 text-end font-mono-tabular">
-                      {tenantContext.currencyScale !== null
-                        ? formatMinorBigInt(row.total_credit_minor, tenantContext.currencyScale)
-                        : row.total_credit_minor}
-                    </td>
-                    <td dir="ltr" className="py-2.5 px-4 text-end font-mono-tabular font-semibold">
-                      {tenantContext.currencyScale !== null && tenantContext.currencyCode
-                        ? formatMinorBigInt(
-                            row.net_minor,
-                            tenantContext.currencyScale,
-                            tenantContext.currencyCode
-                          )
-                        : row.net_minor}
-                    </td>
+          <ResponsiveDataList
+            locale={locale}
+            items={trialBalanceRows}
+            getKey={(row) => row.account_id}
+            mobileListTestId="mobile-trial-balance-list"
+            className="p-3 md:p-0"
+            renderCard={(row) => (
+              <MobileRecordCard
+                testId={`mobile-card-tb-${row.account_id}`}
+                title={row.account_name}
+                subtitle={row.account_code}
+                subtitleLtr
+                highlightLabel={isAr ? "الصافي" : "Net Balance"}
+                highlightAmount={
+                  tenantContext.currencyScale !== null && tenantContext.currencyCode
+                    ? formatMinorBigInt(
+                        row.net_minor,
+                        tenantContext.currencyScale,
+                        tenantContext.currencyCode
+                      )
+                    : row.net_minor
+                }
+              >
+                <MobileRecordField
+                  label={isAr ? "إجمالي مدين" : "Total Debit"}
+                  value={
+                    tenantContext.currencyScale !== null
+                      ? formatMinorBigInt(row.total_debit_minor, tenantContext.currencyScale)
+                      : row.total_debit_minor
+                  }
+                  ltr
+                />
+                <MobileRecordField
+                  label={isAr ? "إجمالي دائن" : "Total Credit"}
+                  value={
+                    tenantContext.currencyScale !== null
+                      ? formatMinorBigInt(row.total_credit_minor, tenantContext.currencyScale)
+                      : row.total_credit_minor
+                  }
+                  ltr
+                />
+              </MobileRecordCard>
+            )}
+            renderTable={() => (
+              <table className="w-full text-sm border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 text-xs">
+                    <th className="py-2.5 px-4 text-start">{isAr ? "الرمز" : "Code"}</th>
+                    <th className="py-2.5 px-4 text-start">{isAr ? "الحساب" : "Account"}</th>
+                    <th className="py-2.5 px-4 text-end">{isAr ? "إجمالي مدين" : "Total Debit"}</th>
+                    <th className="py-2.5 px-4 text-end">{isAr ? "إجمالي دائن" : "Total Credit"}</th>
+                    <th className="py-2.5 px-4 text-end">{isAr ? "الصافي" : "Net Balance"}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {trialBalanceRows.map((row) => (
+                    <tr key={row.account_id}>
+                      <td dir="ltr" className="py-2.5 px-4 font-mono-tabular font-semibold text-start">
+                        {row.account_code}
+                      </td>
+                      <td className="py-2.5 px-4">{row.account_name}</td>
+                      <td dir="ltr" className="py-2.5 px-4 text-end font-mono-tabular">
+                        {tenantContext.currencyScale !== null
+                          ? formatMinorBigInt(row.total_debit_minor, tenantContext.currencyScale)
+                          : row.total_debit_minor}
+                      </td>
+                      <td dir="ltr" className="py-2.5 px-4 text-end font-mono-tabular">
+                        {tenantContext.currencyScale !== null
+                          ? formatMinorBigInt(row.total_credit_minor, tenantContext.currencyScale)
+                          : row.total_credit_minor}
+                      </td>
+                      <td dir="ltr" className="py-2.5 px-4 text-end font-mono-tabular font-semibold">
+                        {tenantContext.currencyScale !== null && tenantContext.currencyCode
+                          ? formatMinorBigInt(
+                              row.net_minor,
+                              tenantContext.currencyScale,
+                              tenantContext.currencyCode
+                            )
+                          : row.net_minor}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          />
         )}
       </section>
     </div>

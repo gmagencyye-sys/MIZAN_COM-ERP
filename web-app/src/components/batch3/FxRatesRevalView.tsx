@@ -19,6 +19,11 @@ import { TableSummaryBar } from "../ui/TableSummaryBar";
 import { DataTableToolbar, LocalPaginationBar } from "../ui/DataTableToolbar";
 import { ActionHintButton, InlineImpactNote } from "../ui/ActionHintButton";
 import {
+  MobileRecordCard,
+  MobileRecordField,
+  ResponsiveDataList,
+} from "../ui/ResponsiveDataList";
+import {
   Batch3FeedbackBanner,
   formatApiError,
   formatMoneySafe,
@@ -312,7 +317,8 @@ export const FxRatesRevalView: React.FC<FxRatesRevalViewProps> = ({
               testId="submit-fx-proposal-btn"
               disabled={!isOnline || busy || !hasContext || foreignCurrencies.length === 0}
               disabledReason={proposeDisabledReason}
-              className="px-4 py-1.5 rounded bg-[#155E59] hover:bg-[#0F4C48] text-white text-xs font-semibold disabled:opacity-40"
+              wrapperClassName="w-full sm:w-auto"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-[36px] px-4 py-1.5 rounded bg-[#155E59] hover:bg-[#0F4C48] text-white text-xs font-semibold disabled:opacity-40"
             >
               {isAr ? "إرسال المقترح" : "Submit FX Proposal"}
             </ActionHintButton>
@@ -387,7 +393,8 @@ export const FxRatesRevalView: React.FC<FxRatesRevalViewProps> = ({
               testId="create-fx-reval-btn"
               disabled={!isOnline || busy || !hasContext}
               disabledReason={disabledReasonCommon}
-              className="px-4 py-1.5 rounded bg-[#155E59] hover:bg-[#0F4C48] text-white text-xs font-semibold disabled:opacity-40"
+              wrapperClassName="w-full sm:w-auto"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-[36px] px-4 py-1.5 rounded bg-[#155E59] hover:bg-[#0F4C48] text-white text-xs font-semibold disabled:opacity-40"
             >
               {isAr ? "معاينة إعادة التقييم النقدي" : "Preview Monetary Revaluation"}
             </ActionHintButton>
@@ -410,6 +417,7 @@ export const FxRatesRevalView: React.FC<FxRatesRevalViewProps> = ({
         </div>
 
         <DataTableToolbar
+          testId="fx-proposals-toolbar"
           locale={locale}
           searchValue={propSearch}
           onSearchChange={(val) => {
@@ -432,6 +440,7 @@ export const FxRatesRevalView: React.FC<FxRatesRevalViewProps> = ({
 
         {proposals.length > 0 && (
           <TableSummaryBar
+            testId="fx-proposals-summary"
             locale={locale}
             loadedCount={proposals.length}
             filteredCount={filteredProposals.length}
@@ -454,88 +463,153 @@ export const FxRatesRevalView: React.FC<FxRatesRevalViewProps> = ({
             : "Submit a new FX rate proposal above for independent approval.",
           "fx-proposals"
         ) ?? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs border-collapse">
-              <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
-                <tr>
-                  <th className="py-2 px-3 text-start">{dict.colDocNumber}</th>
-                  <th className="py-2 px-3 text-start">{dict.colPair}</th>
-                  <th className="py-2 px-3 text-start">{dict.colEffectiveDate}</th>
-                  <th className="py-2 px-3 text-end">{dict.colRate}</th>
-                  <th className="py-2 px-3 text-start">{dict.colStatus}</th>
-                  <th className="py-2 px-3 text-end">{dict.colActions}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {pagedProposals.map((p) => (
-                  <tr key={p.id}>
-                    <td dir="ltr" className="py-2 px-3 font-mono-tabular font-semibold text-start">
+          <div>
+            <ResponsiveDataList
+              items={pagedProposals}
+              getKey={(p) => p.id}
+              tableContent={
+                <table className="w-full text-xs border-collapse">
+                  <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="py-2 px-3 text-start">{dict.colDocNumber}</th>
+                      <th className="py-2 px-3 text-start">{dict.colPair}</th>
+                      <th className="py-2 px-3 text-start">{dict.colEffectiveDate}</th>
+                      <th className="py-2 px-3 text-end">{dict.colRate}</th>
+                      <th className="py-2 px-3 text-start">{dict.colStatus}</th>
+                      <th className="py-2 px-3 text-end">{dict.colActions}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {pagedProposals.map((p) => (
+                      <tr key={p.id}>
+                        <td dir="ltr" className="py-2 px-3 font-mono-tabular font-semibold text-start">
+                          {p.document_number}
+                        </td>
+                        <td dir="ltr" className="py-2 px-3 font-mono-tabular text-start">
+                          {p.from_currency}/{p.to_currency}
+                        </td>
+                        <td dir="ltr" className="py-2 px-3 font-mono-tabular text-start">
+                          {p.effective_date}
+                        </td>
+                        <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                          {p.proposed_rate}
+                        </td>
+                        <td className="py-2 px-3">
+                          <DocumentStatusBadge status={p.status} locale={locale} />
+                        </td>
+                        <td className="py-2 px-3 text-end">
+                          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                            {p.status === "pending" && hasPerm(tenantContext, "approval.approve") && (
+                              <>
+                                <ActionHintButton
+                                  type="button"
+                                  testId={`approve-fx-${p.document_number}`}
+                                  disabled={!isOnline || busy}
+                                  disabledReason={disabledReasonCommon}
+                                  wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                  onClick={() =>
+                                    void runAction(
+                                      () =>
+                                        apiClient.reviewExchangeRateProposal(aeId, p.id, {
+                                          decision: "approved",
+                                          review_note: reviewNote.trim() || "Approved",
+                                        }),
+                                      isAr ? `تم اعتماد ${p.document_number}` : `${p.document_number} approved`
+                                    )
+                                  }
+                                  className="px-2 py-1 rounded bg-[#155E59] text-white disabled:opacity-40 text-[11px] font-semibold"
+                                >
+                                  {dict.actionApprove}
+                                </ActionHintButton>
+                                <ActionHintButton
+                                  type="button"
+                                  testId={`reject-fx-${p.document_number}`}
+                                  disabled={!isOnline || busy}
+                                  disabledReason={disabledReasonCommon}
+                                  wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                  onClick={() =>
+                                    void runAction(
+                                      () =>
+                                        apiClient.reviewExchangeRateProposal(aeId, p.id, {
+                                          decision: "rejected",
+                                          review_note: reviewNote.trim() || "Rejected",
+                                        }),
+                                      isAr ? `تم رفض ${p.document_number}` : `${p.document_number} rejected`
+                                    )
+                                  }
+                                  className="px-2 py-1 rounded border border-rose-300 text-rose-700 dark:text-rose-300 disabled:opacity-40 text-[11px] font-semibold"
+                                >
+                                  {dict.actionReject}
+                                </ActionHintButton>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              }
+              renderMobileCard={(p) => (
+                <MobileRecordCard
+                  testId={`mobile-card-fx-prop-${p.document_number}`}
+                  title={
+                    <span dir="ltr" className="font-mono-tabular inline-block">
                       {p.document_number}
-                    </td>
-                    <td dir="ltr" className="py-2 px-3 font-mono-tabular text-start">
+                    </span>
+                  }
+                  subtitle={
+                    <span dir="ltr" className="font-mono-tabular inline-block">
                       {p.from_currency}/{p.to_currency}
-                    </td>
-                    <td dir="ltr" className="py-2 px-3 font-mono-tabular text-start">
-                      {p.effective_date}
-                    </td>
-                    <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
-                      {p.proposed_rate}
-                    </td>
-                    <td className="py-2 px-3">
-                      <DocumentStatusBadge status={p.status} locale={locale} />
-                    </td>
-                    <td className="py-2 px-3 text-end">
-                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                        {p.status === "pending" && hasPerm(tenantContext, "approval.approve") && (
-                          <>
-                            <ActionHintButton
-                              type="button"
-                              testId={`approve-fx-${p.document_number}`}
-                              disabled={!isOnline || busy}
-                              disabledReason={disabledReasonCommon}
-                              wrapperClassName="inline-flex flex-col items-end gap-0.5"
-                              onClick={() =>
-                                void runAction(
-                                  () =>
-                                    apiClient.reviewExchangeRateProposal(aeId, p.id, {
-                                      decision: "approved",
-                                      review_note: reviewNote.trim() || "Approved",
-                                    }),
-                                  isAr ? `تم اعتماد ${p.document_number}` : `${p.document_number} approved`
-                                )
-                              }
-                              className="px-2 py-1 rounded bg-[#155E59] text-white disabled:opacity-40 text-[11px] font-semibold"
-                            >
-                              {dict.actionApprove}
-                            </ActionHintButton>
-                            <ActionHintButton
-                              type="button"
-                              testId={`reject-fx-${p.document_number}`}
-                              disabled={!isOnline || busy}
-                              disabledReason={disabledReasonCommon}
-                              wrapperClassName="inline-flex flex-col items-end gap-0.5"
-                              onClick={() =>
-                                void runAction(
-                                  () =>
-                                    apiClient.reviewExchangeRateProposal(aeId, p.id, {
-                                      decision: "rejected",
-                                      review_note: reviewNote.trim() || "Rejected",
-                                    }),
-                                  isAr ? `تم رفض ${p.document_number}` : `${p.document_number} rejected`
-                                )
-                              }
-                              className="px-2 py-1 rounded border border-rose-300 text-rose-700 dark:text-rose-300 disabled:opacity-40 text-[11px] font-semibold"
-                            >
-                              {dict.actionReject}
-                            </ActionHintButton>
-                          </>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </span>
+                  }
+                  badge={<DocumentStatusBadge status={p.status} locale={locale} />}
+                  footer={
+                    p.status === "pending" && hasPerm(tenantContext, "approval.approve") ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={!isOnline || busy}
+                          onClick={() =>
+                            void runAction(
+                              () =>
+                                apiClient.reviewExchangeRateProposal(aeId, p.id, {
+                                  decision: "approved",
+                                  review_note: reviewNote.trim() || "Approved",
+                                }),
+                              isAr ? `تم اعتماد ${p.document_number}` : `${p.document_number} approved`
+                            )
+                          }
+                          className="min-h-[44px] px-3 rounded bg-[#155E59] text-white text-xs font-semibold disabled:opacity-40"
+                        >
+                          {dict.actionApprove}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!isOnline || busy}
+                          onClick={() =>
+                            void runAction(
+                              () =>
+                                apiClient.reviewExchangeRateProposal(aeId, p.id, {
+                                  decision: "rejected",
+                                  review_note: reviewNote.trim() || "Rejected",
+                                }),
+                              isAr ? `تم رفض ${p.document_number}` : `${p.document_number} rejected`
+                            )
+                          }
+                          className="min-h-[44px] px-3 rounded border border-rose-300 text-rose-700 dark:text-rose-300 text-xs font-semibold disabled:opacity-40"
+                        >
+                          {dict.actionReject}
+                        </button>
+                      </>
+                    ) : undefined
+                  }
+                >
+                  <MobileRecordField label={dict.colEffectiveDate} value={p.effective_date} ltr mono />
+                  <MobileRecordField label={dict.colRate} value={p.proposed_rate} ltr mono />
+                </MobileRecordCard>
+              )}
+            />
             <LocalPaginationBar
               locale={locale}
               page={propPage}
@@ -571,6 +645,7 @@ export const FxRatesRevalView: React.FC<FxRatesRevalViewProps> = ({
         />
 
         <DataTableToolbar
+          testId="fx-revals-toolbar"
           locale={locale}
           searchValue={revalSearch}
           onSearchChange={(val) => {
@@ -593,6 +668,7 @@ export const FxRatesRevalView: React.FC<FxRatesRevalViewProps> = ({
 
         {revaluations.length > 0 && (
           <TableSummaryBar
+            testId="fx-revals-summary"
             locale={locale}
             loadedCount={revaluations.length}
             filteredCount={filteredRevaluations.length}
@@ -625,142 +701,180 @@ export const FxRatesRevalView: React.FC<FxRatesRevalViewProps> = ({
             : "Generate a revaluation preview for an open period to inspect unrealized deltas.",
           "fx-reval"
         ) ?? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs border-collapse">
-              <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
-                <tr>
-                  <th className="py-2 px-3 text-start">{dict.colDocNumber}</th>
-                  <th className="py-2 px-3 text-start">{dict.colDate}</th>
-                  <th className="py-2 px-3 text-start">{dict.colStatus}</th>
-                  <th className="py-2 px-3 text-end">
-                    {isAr ? "أرباح/خسائر غير محققة" : "Unrealized Gain/Loss"}
-                  </th>
-                  <th className="py-2 px-3 text-end">{dict.colActions}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {pagedRevaluations.map((b) => (
-                  <tr key={b.id}>
-                    <td dir="ltr" className="py-2 px-3 font-mono-tabular font-semibold text-start">
+          <div>
+            <ResponsiveDataList
+              items={pagedRevaluations}
+              getKey={(b) => b.id}
+              tableContent={
+                <table className="w-full text-xs border-collapse">
+                  <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="py-2 px-3 text-start">{dict.colDocNumber}</th>
+                      <th className="py-2 px-3 text-start">{dict.colDate}</th>
+                      <th className="py-2 px-3 text-start">{dict.colStatus}</th>
+                      <th className="py-2 px-3 text-end">
+                        {isAr ? "أرباح/خسائر غير محققة" : "Unrealized Gain/Loss"}
+                      </th>
+                      <th className="py-2 px-3 text-end">{dict.colActions}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {pagedRevaluations.map((b) => (
+                      <tr key={b.id}>
+                        <td dir="ltr" className="py-2 px-3 font-mono-tabular font-semibold text-start">
+                          {b.document_number}
+                        </td>
+                        <td dir="ltr" className="py-2 px-3 font-mono-tabular text-start">
+                          {b.revaluation_date}
+                        </td>
+                        <td className="py-2 px-3">
+                          <DocumentStatusBadge status={b.status} locale={locale} />
+                        </td>
+                        <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                          {formatMoneySafe(b.total_gain_loss_base_minor, baseScale, baseCurrency)}
+                        </td>
+                        <td className="py-2 px-3 text-end">
+                          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const res = await apiClient.getFxRevaluation(aeId, b.id);
+                                if (res.ok && res.data) setSelectedBatch(res.data);
+                                else setFeedback({ kind: "error", text: formatApiError(res, locale) });
+                              }}
+                              className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 text-[11px] font-medium"
+                            >
+                              {isAr ? "السطور" : "Lines"}
+                            </button>
+                            {(b.status === "calculated" || b.status === "preview") &&
+                              hasPerm(tenantContext, "journal_entry.post") && (
+                                <ActionHintButton
+                                  type="button"
+                                  testId={`review-fx-batch-${b.document_number}`}
+                                  disabled={!isOnline || busy}
+                                  disabledReason={disabledReasonCommon}
+                                  wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                  onClick={() =>
+                                    void runAction(
+                                      () =>
+                                        apiClient.transitionFxRevaluation(aeId, b.id, {
+                                          action: "review",
+                                        }),
+                                      isAr ? `تمت مراجعة ${b.document_number}` : `${b.document_number} reviewed`
+                                    )
+                                  }
+                                  className="px-2 py-1 rounded bg-slate-700 text-white disabled:opacity-40 text-[11px] font-semibold"
+                                >
+                                  {dict.actionReview}
+                                </ActionHintButton>
+                              )}
+                            {b.status === "reviewed" && hasPerm(tenantContext, "approval.approve") && (
+                              <ActionHintButton
+                                type="button"
+                                testId={`approve-fx-batch-${b.document_number}`}
+                                disabled={!isOnline || busy}
+                                disabledReason={disabledReasonCommon}
+                                wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                onClick={() =>
+                                  void runAction(
+                                    () =>
+                                      apiClient.transitionFxRevaluation(aeId, b.id, {
+                                        action: "approve",
+                                      }),
+                                    isAr ? `تم اعتماد ${b.document_number}` : `${b.document_number} approved`
+                                  )
+                                }
+                                className="px-2 py-1 rounded bg-[#155E59] text-white disabled:opacity-40 text-[11px] font-semibold"
+                              >
+                                {dict.actionApprove}
+                              </ActionHintButton>
+                            )}
+                            {b.status === "approved" && hasPerm(tenantContext, "journal_entry.post") && (
+                              <ActionHintButton
+                                type="button"
+                                testId={`post-fx-batch-${b.document_number}`}
+                                disabled={!isOnline || busy}
+                                disabledReason={disabledReasonCommon}
+                                wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                onClick={() =>
+                                  void runAction(
+                                    () =>
+                                      apiClient.transitionFxRevaluation(aeId, b.id, {
+                                        action: "post",
+                                        confirm_post: true,
+                                      }),
+                                    isAr ? `تم ترحيل ${b.document_number}` : `${b.document_number} posted`
+                                  )
+                                }
+                                className="px-2 py-1 rounded bg-indigo-700 text-white disabled:opacity-40 text-[11px] font-semibold"
+                              >
+                                {dict.actionPost}
+                              </ActionHintButton>
+                            )}
+                            {b.status === "posted" &&
+                              !b.reversal_of_id &&
+                              hasPerm(tenantContext, "journal_entry.reverse") && (
+                                <ActionHintButton
+                                  type="button"
+                                  disabled={!isOnline || busy}
+                                  disabledReason={disabledReasonCommon}
+                                  wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                  onClick={() =>
+                                    void runAction(
+                                      () =>
+                                        apiClient.reverseFxRevaluation(aeId, b.id, {
+                                          reversal_date: b.revaluation_date,
+                                          reason: revReason.trim() || "FX revaluation reversal",
+                                        }),
+                                      isAr ? `تم عكس ${b.document_number}` : `${b.document_number} reversed`
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-0.5 px-2 py-1 rounded border border-rose-300 text-rose-700 dark:text-rose-300 disabled:opacity-40 text-[11px] font-semibold"
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                  <span>{dict.actionReverse}</span>
+                                </ActionHintButton>
+                              )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              }
+              renderMobileCard={(b) => (
+                <MobileRecordCard
+                  testId={`mobile-card-fx-reval-${b.document_number}`}
+                  title={
+                    <span dir="ltr" className="font-mono-tabular inline-block">
                       {b.document_number}
-                    </td>
-                    <td dir="ltr" className="py-2 px-3 font-mono-tabular text-start">
-                      {b.revaluation_date}
-                    </td>
-                    <td className="py-2 px-3">
-                      <DocumentStatusBadge status={b.status} locale={locale} />
-                    </td>
-                    <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
-                      {formatMoneySafe(b.total_gain_loss_base_minor, baseScale, baseCurrency)}
-                    </td>
-                    <td className="py-2 px-3 text-end">
-                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const res = await apiClient.getFxRevaluation(aeId, b.id);
-                            if (res.ok && res.data) setSelectedBatch(res.data);
-                            else setFeedback({ kind: "error", text: formatApiError(res, locale) });
-                          }}
-                          className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 text-[11px] font-medium"
-                        >
-                          {isAr ? "السطور" : "Lines"}
-                        </button>
-                        {(b.status === "calculated" || b.status === "preview") &&
-                          hasPerm(tenantContext, "journal_entry.post") && (
-                            <ActionHintButton
-                              type="button"
-                              testId={`review-fx-batch-${b.document_number}`}
-                              disabled={!isOnline || busy}
-                              disabledReason={disabledReasonCommon}
-                              wrapperClassName="inline-flex flex-col items-end gap-0.5"
-                              onClick={() =>
-                                void runAction(
-                                  () =>
-                                    apiClient.transitionFxRevaluation(aeId, b.id, {
-                                      action: "review",
-                                    }),
-                                  isAr ? `تمت مراجعة ${b.document_number}` : `${b.document_number} reviewed`
-                                )
-                              }
-                              className="px-2 py-1 rounded bg-slate-700 text-white disabled:opacity-40 text-[11px] font-semibold"
-                            >
-                              {dict.actionReview}
-                            </ActionHintButton>
-                          )}
-                        {b.status === "reviewed" && hasPerm(tenantContext, "approval.approve") && (
-                          <ActionHintButton
-                            type="button"
-                            testId={`approve-fx-batch-${b.document_number}`}
-                            disabled={!isOnline || busy}
-                            disabledReason={disabledReasonCommon}
-                            wrapperClassName="inline-flex flex-col items-end gap-0.5"
-                            onClick={() =>
-                              void runAction(
-                                () =>
-                                  apiClient.transitionFxRevaluation(aeId, b.id, {
-                                    action: "approve",
-                                  }),
-                                isAr ? `تم اعتماد ${b.document_number}` : `${b.document_number} approved`
-                              )
-                            }
-                            className="px-2 py-1 rounded bg-[#155E59] text-white disabled:opacity-40 text-[11px] font-semibold"
-                          >
-                            {dict.actionApprove}
-                          </ActionHintButton>
-                        )}
-                        {b.status === "approved" && hasPerm(tenantContext, "journal_entry.post") && (
-                          <ActionHintButton
-                            type="button"
-                            testId={`post-fx-batch-${b.document_number}`}
-                            disabled={!isOnline || busy}
-                            disabledReason={disabledReasonCommon}
-                            wrapperClassName="inline-flex flex-col items-end gap-0.5"
-                            onClick={() =>
-                              void runAction(
-                                () =>
-                                  apiClient.transitionFxRevaluation(aeId, b.id, {
-                                    action: "post",
-                                    confirm_post: true,
-                                  }),
-                                isAr ? `تم ترحيل ${b.document_number}` : `${b.document_number} posted`
-                              )
-                            }
-                            className="px-2 py-1 rounded bg-indigo-700 text-white disabled:opacity-40 text-[11px] font-semibold"
-                          >
-                            {dict.actionPost}
-                          </ActionHintButton>
-                        )}
-                        {b.status === "posted" &&
-                          !b.reversal_of_id &&
-                          hasPerm(tenantContext, "journal_entry.reverse") && (
-                            <ActionHintButton
-                              type="button"
-                              disabled={!isOnline || busy}
-                              disabledReason={disabledReasonCommon}
-                              wrapperClassName="inline-flex flex-col items-end gap-0.5"
-                              onClick={() =>
-                                void runAction(
-                                  () =>
-                                    apiClient.reverseFxRevaluation(aeId, b.id, {
-                                      reversal_date: b.revaluation_date,
-                                      reason: revReason.trim() || "FX revaluation reversal",
-                                    }),
-                                  isAr ? `تم عكس ${b.document_number}` : `${b.document_number} reversed`
-                                )
-                              }
-                              className="inline-flex items-center gap-0.5 px-2 py-1 rounded border border-rose-300 text-rose-700 dark:text-rose-300 disabled:opacity-40 text-[11px] font-semibold"
-                            >
-                              <RotateCcw className="w-3 h-3" />
-                              <span>{dict.actionReverse}</span>
-                            </ActionHintButton>
-                          )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </span>
+                  }
+                  badge={<DocumentStatusBadge status={b.status} locale={locale} />}
+                  footer={
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await apiClient.getFxRevaluation(aeId, b.id);
+                        if (res.ok && res.data) setSelectedBatch(res.data);
+                        else setFeedback({ kind: "error", text: formatApiError(res, locale) });
+                      }}
+                      className="min-h-[44px] px-3 rounded border border-slate-300 dark:border-slate-700 text-xs font-medium"
+                    >
+                      {isAr ? "السطور" : "Lines"}
+                    </button>
+                  }
+                >
+                  <MobileRecordField label={dict.colDate} value={b.revaluation_date} ltr mono />
+                  <MobileRecordField
+                    label={isAr ? "أرباح/خسائر غير محققة" : "Unrealized Gain/Loss"}
+                    ltr
+                    mono
+                    value={formatMoneySafe(b.total_gain_loss_base_minor, baseScale, baseCurrency)}
+                  />
+                </MobileRecordCard>
+              )}
+            />
             <LocalPaginationBar
               locale={locale}
               page={revalPage}
@@ -849,6 +963,7 @@ export const FxRatesRevalView: React.FC<FxRatesRevalViewProps> = ({
         </div>
 
         <DataTableToolbar
+          testId="fx-rates-toolbar"
           locale={locale}
           searchValue={rateSearch}
           onSearchChange={(val) => {
@@ -864,6 +979,7 @@ export const FxRatesRevalView: React.FC<FxRatesRevalViewProps> = ({
 
         {exchangeRates.length > 0 && (
           <TableSummaryBar
+            testId="fx-rates-summary"
             locale={locale}
             loadedCount={exchangeRates.length}
             filteredCount={filteredRates.length}
@@ -885,41 +1001,67 @@ export const FxRatesRevalView: React.FC<FxRatesRevalViewProps> = ({
             : "Approved FX rate proposals appear here as immutable revisions.",
           "fx-rates"
         ) ?? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs border-collapse">
-              <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
-                <tr>
-                  <th className="py-1.5 px-3 text-start">{dict.colDocNumber}</th>
-                  <th className="py-1.5 px-3 text-start">{dict.colPair}</th>
-                  <th className="py-1.5 px-3 text-start">{dict.colEffectiveDate}</th>
-                  <th className="py-1.5 px-3 text-end">{dict.colRate}</th>
-                  <th className="py-1.5 px-3 text-start">{dict.colSource}</th>
-                  <th className="py-1.5 px-3 text-end">{dict.colRevision}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {pagedRates.map((r) => (
-                  <tr key={r.id}>
-                    <td dir="ltr" className="py-1.5 px-3 font-mono-tabular text-start">
-                      {r.document_number}
-                    </td>
-                    <td dir="ltr" className="py-1.5 px-3 font-mono-tabular text-start">
+          <div>
+            <ResponsiveDataList
+              items={pagedRates}
+              getKey={(r) => r.id}
+              tableContent={
+                <table className="w-full text-xs border-collapse">
+                  <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="py-1.5 px-3 text-start">{dict.colDocNumber}</th>
+                      <th className="py-1.5 px-3 text-start">{dict.colPair}</th>
+                      <th className="py-1.5 px-3 text-start">{dict.colEffectiveDate}</th>
+                      <th className="py-1.5 px-3 text-end">{dict.colRate}</th>
+                      <th className="py-1.5 px-3 text-start">{dict.colSource}</th>
+                      <th className="py-1.5 px-3 text-end">{dict.colRevision}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {pagedRates.map((r) => (
+                      <tr key={r.id}>
+                        <td dir="ltr" className="py-1.5 px-3 font-mono-tabular text-start">
+                          {r.document_number}
+                        </td>
+                        <td dir="ltr" className="py-1.5 px-3 font-mono-tabular text-start">
+                          {r.from_currency}/{r.to_currency}
+                        </td>
+                        <td dir="ltr" className="py-1.5 px-3 font-mono-tabular text-start">
+                          {r.effective_date}
+                        </td>
+                        <td dir="ltr" className="py-1.5 px-3 text-end font-mono-tabular font-semibold">
+                          {r.rate}
+                        </td>
+                        <td className="py-1.5 px-3">{r.source}</td>
+                        <td dir="ltr" className="py-1.5 px-3 text-end font-mono-tabular">
+                          {r.revision}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              }
+              renderMobileCard={(r) => (
+                <MobileRecordCard
+                  testId={`mobile-card-fx-rate-${r.document_number}`}
+                  title={
+                    <span dir="ltr" className="font-mono-tabular inline-block">
                       {r.from_currency}/{r.to_currency}
-                    </td>
-                    <td dir="ltr" className="py-1.5 px-3 font-mono-tabular text-start">
-                      {r.effective_date}
-                    </td>
-                    <td dir="ltr" className="py-1.5 px-3 text-end font-mono-tabular font-semibold">
-                      {r.rate}
-                    </td>
-                    <td className="py-1.5 px-3">{r.source}</td>
-                    <td dir="ltr" className="py-1.5 px-3 text-end font-mono-tabular">
-                      {r.revision}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </span>
+                  }
+                  subtitle={
+                    <span dir="ltr" className="font-mono-tabular inline-block">
+                      {r.document_number}
+                    </span>
+                  }
+                >
+                  <MobileRecordField label={dict.colRate} value={r.rate} ltr mono />
+                  <MobileRecordField label={dict.colEffectiveDate} value={r.effective_date} ltr mono />
+                  <MobileRecordField label={dict.colSource} value={r.source} />
+                  <MobileRecordField label={dict.colRevision} value={String(r.revision)} ltr mono />
+                </MobileRecordCard>
+              )}
+            />
             <LocalPaginationBar
               locale={locale}
               page={ratePage}

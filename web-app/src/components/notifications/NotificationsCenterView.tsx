@@ -328,8 +328,8 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
 
   return (
     <div className="space-y-6">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6 shadow-xs">
-        <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 sm:p-6 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-start justify-between gap-3 mb-4">
           <div>
             <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
               {dict.notificationsCenterTitle}
@@ -341,15 +341,15 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 w-full sm:w-auto">
             <ActionHintButton
               type="button"
               testId="notifications-evaluate-btn"
               onClick={handleEvaluateAlerts}
               disabled={evalBusy || !isOnline || !accountingEntityId}
               disabledReason={evalDisabledReason}
-              wrapperClassName="inline-flex flex-col items-end gap-0.5"
-              className="px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-md transition-colors disabled:opacity-50"
+              wrapperClassName="inline-flex flex-col items-stretch sm:items-end gap-0.5 w-full sm:w-auto"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-[36px] px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-md transition-colors disabled:opacity-50"
             >
               {evalBusy
                 ? isAr
@@ -432,11 +432,11 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
         )}
 
         {/* Tab switcher */}
-        <div className="flex gap-2 border-b border-slate-200 dark:border-slate-800 pb-3 mb-6">
+        <div className="flex gap-2 overflow-x-auto max-w-full border-b border-slate-200 dark:border-slate-800 pb-3 mb-6">
           <button
             type="button"
             onClick={() => setTab("feed")}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+            className={`min-h-[44px] sm:min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap shrink-0 transition-colors ${
               tab === "feed"
                 ? "bg-[#155E59] text-white"
                 : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200"
@@ -447,7 +447,7 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
           <button
             type="button"
             onClick={() => setTab("preferences")}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+            className={`min-h-[44px] sm:min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap shrink-0 transition-colors ${
               tab === "preferences"
                 ? "bg-[#155E59] text-white"
                 : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200"
@@ -460,14 +460,14 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
         {/* Feed Tab */}
         {tab === "feed" && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-slate-50 dark:bg-slate-800/40 rounded-md border border-slate-200 dark:border-slate-800">
-              <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-3 p-3 bg-slate-50 dark:bg-slate-800/40 rounded-md border border-slate-200 dark:border-slate-800">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
                 <div className="flex items-center gap-1.5 text-xs">
-                  <span className="text-slate-500">{isAr ? "الحالة:" : "Status:"}</span>
+                  <span className="text-slate-500 shrink-0">{isAr ? "الحالة:" : "Status:"}</span>
                   <select
                     value={statusFilter}
                     onChange={(e) => setStatusFilter(e.target.value)}
-                    className="px-2 py-1 text-xs border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800"
+                    className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[34px] px-2 py-1 text-base sm:text-xs border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800"
                   >
                     <option value="unread">{isAr ? "غير المقروءة فقط" : "Unread Only"}</option>
                     <option value="all">{isAr ? "جميع الإشعارات" : "All"}</option>
@@ -475,11 +475,11 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
                 </div>
 
                 <div className="flex items-center gap-1.5 text-xs">
-                  <span className="text-slate-500">{isAr ? "التصنيف:" : "Category:"}</span>
+                  <span className="text-slate-500 shrink-0">{isAr ? "التصنيف:" : "Category:"}</span>
                   <select
                     value={categoryFilter}
                     onChange={(e) => setCategoryFilter(e.target.value)}
-                    className="px-2 py-1 text-xs border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800"
+                    className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[34px] px-2 py-1 text-base sm:text-xs border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800"
                   >
                     <option value="ALL">{isAr ? "الكل" : "All"}</option>
                     {APPROVED_NOTIFICATION_CATEGORIES.map((cat) => (
@@ -491,15 +491,15 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
                 </div>
               </div>
 
-              <div className="flex items-start gap-2">
+              <div className="flex flex-wrap items-stretch sm:items-start gap-2">
                 <ActionHintButton
                   type="button"
                   testId="notifications-mark-all-btn"
                   onClick={handleMarkAllRead}
                   disabled={loading || !isOnline}
                   disabledReason={feedActionDisabledReason}
-                  wrapperClassName="inline-flex flex-col items-end gap-0.5"
-                  className="px-3 py-1 text-xs font-semibold text-teal-700 dark:text-teal-300 border border-teal-600 rounded hover:bg-teal-50 dark:hover:bg-teal-950/30 disabled:opacity-40 transition-colors"
+                  wrapperClassName="inline-flex flex-col items-stretch sm:items-end gap-0.5 flex-1 sm:flex-none"
+                  className="min-h-[44px] sm:min-h-[34px] px-3 py-1 text-xs font-semibold text-teal-700 dark:text-teal-300 border border-teal-600 rounded hover:bg-teal-50 dark:hover:bg-teal-950/30 disabled:opacity-40 transition-colors"
                 >
                   {isAr ? "تحديد الكل كمقروء" : "Mark All as Read"}
                 </ActionHintButton>
@@ -509,8 +509,8 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
                   onClick={loadNotifications}
                   disabled={loading || !isOnline}
                   disabledReason={feedActionDisabledReason}
-                  wrapperClassName="inline-flex flex-col items-end gap-0.5"
-                  className="px-3 py-1 text-xs font-semibold text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors"
+                  wrapperClassName="inline-flex flex-col items-stretch sm:items-end gap-0.5 flex-1 sm:flex-none"
+                  className="min-h-[44px] sm:min-h-[34px] px-3 py-1 text-xs font-semibold text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors"
                 >
                   {loading ? (isAr ? "تحميل..." : "Loading...") : dict.actionRefresh}
                 </ActionHintButton>
@@ -619,7 +619,7 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
                           <button
                             type="button"
                             onClick={() => handleMarkRead(n.id)}
-                            className="text-xs font-semibold text-teal-600 hover:text-teal-800"
+                            className="min-h-[44px] sm:min-h-0 px-2 text-xs font-semibold text-teal-600 hover:text-teal-800"
                           >
                             {isAr ? "تحديد كمقروء" : "Mark as read"}
                           </button>
@@ -627,7 +627,7 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
                         <button
                           type="button"
                           onClick={() => handleDismiss(n.id)}
-                          className="text-xs text-slate-400 hover:text-slate-600"
+                          className="min-h-[44px] sm:min-h-0 px-2 text-xs text-slate-400 hover:text-slate-600"
                         >
                           {isAr ? "تجاهل" : "Dismiss"}
                         </button>
@@ -709,7 +709,7 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
                   dir="ltr"
                   value={prefs.reminder_time_local}
                   onChange={(e) => setPrefs({ ...prefs, reminder_time_local: e.target.value })}
-                  className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 font-mono-tabular"
+                  className="w-full min-h-[44px] px-3 py-2 text-base sm:text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 font-mono-tabular"
                 />
               </div>
 
@@ -722,7 +722,7 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
                   dir="ltr"
                   value={prefs.timezone}
                   onChange={(e) => setPrefs({ ...prefs, timezone: e.target.value })}
-                  className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 font-mono-tabular"
+                  className="w-full min-h-[44px] px-3 py-2 text-base sm:text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 font-mono-tabular"
                 />
               </div>
             </div>
@@ -744,7 +744,7 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
                 value={expiryLeadDaysInput}
                 onChange={(e) => setExpiryLeadDaysInput(e.target.value)}
                 placeholder="30, 15, 7, 1"
-                className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 font-mono-tabular"
+                className="w-full min-h-[44px] px-3 py-2 text-base sm:text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 font-mono-tabular"
               />
               <p className="mt-1 text-[11px] text-slate-500">
                 {isAr
@@ -883,7 +883,8 @@ export const NotificationsCenterView: React.FC<NotificationsCenterViewProps> = (
               testId="notifications-save-prefs-btn"
               disabled={prefsBusy || !isOnline}
               disabledReason={!isOnline ? dict.reasonOffline : prefsBusy ? dict.reasonBusy : null}
-              className="px-5 py-2.5 bg-[#155E59] hover:bg-[#114b47] text-white text-xs font-semibold rounded-md shadow-xs transition-colors disabled:opacity-50"
+              wrapperClassName="w-full sm:w-auto"
+              className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 bg-[#155E59] hover:bg-[#114b47] text-white text-xs font-semibold rounded-md shadow-xs transition-colors disabled:opacity-50"
             >
               {prefsBusy ? (isAr ? "جارٍ الحفظ..." : "Saving...") : isAr ? "حفظ التفضيلات" : "Save Preferences"}
             </ActionHintButton>

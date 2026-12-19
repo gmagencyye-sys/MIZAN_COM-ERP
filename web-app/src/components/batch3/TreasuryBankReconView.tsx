@@ -30,6 +30,11 @@ import { TableSummaryBar } from "../ui/TableSummaryBar";
 import { DataTableToolbar, LocalPaginationBar } from "../ui/DataTableToolbar";
 import { ActionHintButton, InlineImpactNote } from "../ui/ActionHintButton";
 import {
+  MobileRecordCard,
+  MobileRecordField,
+  ResponsiveDataList,
+} from "../ui/ResponsiveDataList";
+import {
   Batch3FeedbackBanner,
   formatApiError,
   formatMoneySafe,
@@ -354,12 +359,12 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 overflow-x-auto max-w-full pb-1">
           <button
             type="button"
             data-testid="treasury-tab-accounts"
             onClick={() => setSubTab("accounts")}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
+            className={`min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 ${
               subTab === "accounts"
                 ? "bg-[#155E59] text-white"
                 : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
@@ -371,7 +376,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
             type="button"
             data-testid="treasury-tab-transfers"
             onClick={() => setSubTab("transfers")}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
+            className={`min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 ${
               subTab === "transfers"
                 ? "bg-[#155E59] text-white"
                 : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
@@ -383,7 +388,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
             type="button"
             data-testid="treasury-tab-recon"
             onClick={() => setSubTab("recon")}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
+            className={`min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 ${
               subTab === "recon"
                 ? "bg-[#155E59] text-white"
                 : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
@@ -492,6 +497,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
             )}
 
             <DataTableToolbar
+              testId="treasury-cash-toolbar"
               locale={locale}
               searchValue={cashSearch}
               onSearchChange={setCashSearch}
@@ -501,6 +507,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
 
             {data.cashAccounts.length > 0 && (
               <TableSummaryBar
+                testId="treasury-cash-summary"
                 locale={locale}
                 loadedCount={data.cashAccounts.length}
                 filteredCount={filteredCash.length}
@@ -523,38 +530,65 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                 : "Add your first cash account linked to a postable asset account.",
               "treasury-cash"
             ) ?? (
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs border-collapse">
-                  <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
-                    <tr>
-                      <th className="py-2 px-3 text-start">{dict.colCode}</th>
-                      <th className="py-2 px-3 text-start">{dict.colName}</th>
-                      <th className="py-2 px-3 text-start">{dict.colCurrency}</th>
-                      <th className="py-2 px-3 text-end">{isAr ? "الرصيد" : "Balance"}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {filteredCash.map((ca) => (
-                      <tr key={ca.id}>
-                        <td dir="ltr" className="py-2 px-3 font-mono-tabular font-semibold text-start">
-                          {ca.code}
-                        </td>
-                        <td className="py-2 px-3">{ca.name}</td>
-                        <td dir="ltr" className="py-2 px-3 font-mono-tabular text-start">
-                          {ca.currency_code}
-                        </td>
-                        <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
-                          {formatMoneySafe(
-                            ca.current_balance_minor ?? ca.opening_balance_minor,
-                            resolveCurrencyScale(entityContext, tenantContext, ca.currency_code),
-                            ca.currency_code
-                          )}
-                        </td>
+              <ResponsiveDataList
+                items={filteredCash}
+                getKey={(ca) => ca.id}
+                tableContent={
+                  <table className="w-full text-xs border-collapse">
+                    <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                      <tr>
+                        <th className="py-2 px-3 text-start">{dict.colCode}</th>
+                        <th className="py-2 px-3 text-start">{dict.colName}</th>
+                        <th className="py-2 px-3 text-start">{dict.colCurrency}</th>
+                        <th className="py-2 px-3 text-end">{isAr ? "الرصيد" : "Balance"}</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {filteredCash.map((ca) => (
+                        <tr key={ca.id}>
+                          <td dir="ltr" className="py-2 px-3 font-mono-tabular font-semibold text-start">
+                            {ca.code}
+                          </td>
+                          <td className="py-2 px-3">{ca.name}</td>
+                          <td dir="ltr" className="py-2 px-3 font-mono-tabular text-start">
+                            {ca.currency_code}
+                          </td>
+                          <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                            {formatMoneySafe(
+                              ca.current_balance_minor ?? ca.opening_balance_minor,
+                              resolveCurrencyScale(entityContext, tenantContext, ca.currency_code),
+                              ca.currency_code
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                }
+                renderMobileCard={(ca) => (
+                  <MobileRecordCard
+                    testId={`mobile-card-cash-${ca.code}`}
+                    title={ca.name}
+                    subtitle={
+                      <span dir="ltr" className="font-mono-tabular inline-block">
+                        {ca.code}
+                      </span>
+                    }
+                  >
+                    <MobileRecordField label={dict.colCurrency} value={ca.currency_code} ltr mono />
+                    <MobileRecordField
+                      label={isAr ? "الرصيد" : "Balance"}
+                      ltr
+                      mono
+                      value={formatMoneySafe(
+                        ca.current_balance_minor ?? ca.opening_balance_minor,
+                        resolveCurrencyScale(entityContext, tenantContext, ca.currency_code),
+                        ca.currency_code
+                      )}
+                    />
+                  </MobileRecordCard>
+                )}
+              />
             )}
           </section>
 
@@ -672,6 +706,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
             )}
 
             <DataTableToolbar
+              testId="treasury-bank-toolbar"
               locale={locale}
               searchValue={bankSearch}
               onSearchChange={setBankSearch}
@@ -681,6 +716,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
 
             {data.bankAccounts.length > 0 && (
               <TableSummaryBar
+                testId="treasury-bank-summary"
                 locale={locale}
                 loadedCount={data.bankAccounts.length}
                 filteredCount={filteredBanks.length}
@@ -703,40 +739,75 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                 : "Add your first bank account to enable transfers and reconciliation.",
               "treasury-banks"
             ) ?? (
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs border-collapse">
-                  <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
-                    <tr>
-                      <th className="py-2 px-3 text-start">{dict.colCode}</th>
-                      <th className="py-2 px-3 text-start">{dict.colAccount}</th>
-                      <th className="py-2 px-3 text-start">{isAr ? "الآيبان" : "IBAN"}</th>
-                      <th className="py-2 px-3 text-end">{isAr ? "الرصيد" : "Balance"}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {filteredBanks.map((ba) => (
-                      <tr key={ba.id}>
-                        <td dir="ltr" className="py-2 px-3 font-mono-tabular font-semibold text-start">
-                          {ba.code}
-                        </td>
-                        <td className="py-2 px-3">
-                          {ba.name} <span className="text-slate-500">({ba.bank_name})</span>
-                        </td>
-                        <td dir="ltr" className="py-2 px-3 font-mono-tabular text-slate-500 text-start">
-                          {ba.iban_masked ?? "—"}
-                        </td>
-                        <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
-                          {formatMoneySafe(
-                            ba.current_balance_minor ?? ba.opening_balance_minor,
-                            resolveCurrencyScale(entityContext, tenantContext, ba.currency_code),
-                            ba.currency_code
-                          )}
-                        </td>
+              <ResponsiveDataList
+                items={filteredBanks}
+                getKey={(ba) => ba.id}
+                tableContent={
+                  <table className="w-full text-xs border-collapse">
+                    <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                      <tr>
+                        <th className="py-2 px-3 text-start">{dict.colCode}</th>
+                        <th className="py-2 px-3 text-start">{dict.colAccount}</th>
+                        <th className="py-2 px-3 text-start">{isAr ? "الآيبان" : "IBAN"}</th>
+                        <th className="py-2 px-3 text-end">{isAr ? "الرصيد" : "Balance"}</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {filteredBanks.map((ba) => (
+                        <tr key={ba.id}>
+                          <td dir="ltr" className="py-2 px-3 font-mono-tabular font-semibold text-start">
+                            {ba.code}
+                          </td>
+                          <td className="py-2 px-3">
+                            {ba.name} <span className="text-slate-500">({ba.bank_name})</span>
+                          </td>
+                          <td dir="ltr" className="py-2 px-3 font-mono-tabular text-slate-500 text-start">
+                            {ba.iban_masked ?? "—"}
+                          </td>
+                          <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                            {formatMoneySafe(
+                              ba.current_balance_minor ?? ba.opening_balance_minor,
+                              resolveCurrencyScale(entityContext, tenantContext, ba.currency_code),
+                              ba.currency_code
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                }
+                renderMobileCard={(ba) => (
+                  <MobileRecordCard
+                    testId={`mobile-card-bank-${ba.code}`}
+                    title={ba.name}
+                    subtitle={
+                      <span>
+                        <span dir="ltr" className="font-mono-tabular inline-block">
+                          {ba.code}
+                        </span>{" "}
+                        · {ba.bank_name}
+                      </span>
+                    }
+                  >
+                    <MobileRecordField
+                      label={isAr ? "الآيبان" : "IBAN"}
+                      value={ba.iban_masked ?? "—"}
+                      ltr
+                      mono
+                    />
+                    <MobileRecordField
+                      label={isAr ? "الرصيد" : "Balance"}
+                      ltr
+                      mono
+                      value={formatMoneySafe(
+                        ba.current_balance_minor ?? ba.opening_balance_minor,
+                        resolveCurrencyScale(entityContext, tenantContext, ba.currency_code),
+                        ba.currency_code
+                      )}
+                    />
+                  </MobileRecordCard>
+                )}
+              />
             )}
           </section>
         </div>
@@ -921,6 +992,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
             </div>
 
             <DataTableToolbar
+              testId="treasury-transfers-toolbar"
               locale={locale}
               searchValue={trSearch}
               onSearchChange={(val) => {
@@ -943,6 +1015,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
 
             {data.transfers.length > 0 && (
               <TableSummaryBar
+                testId="treasury-transfers-summary"
                 locale={locale}
                 loadedCount={data.transfers.length}
                 filteredCount={filteredTransfers.length}
@@ -971,98 +1044,160 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                 : "Execute your first transfer between cash and bank accounts to see it here.",
               "treasury-transfers"
             ) ?? (
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs border-collapse">
-                  <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
-                    <tr>
-                      <th className="py-2 px-3 text-start">{dict.colDocNumber}</th>
-                      <th className="py-2 px-3 text-start">{dict.colDate}</th>
-                      <th className="py-2 px-3 text-start">{dict.colStatus}</th>
-                      <th className="py-2 px-3 text-end">{isAr ? "الصادر" : "From"}</th>
-                      <th className="py-2 px-3 text-end">{isAr ? "الوارد" : "To"}</th>
-                      <th className="py-2 px-3 text-end">{isAr ? "ربح/خسارة صرف" : "Realized FX"}</th>
-                      <th className="py-2 px-3 text-end">{dict.colActions}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {pagedTransfers.map((tr) => (
-                      <tr key={tr.id}>
-                        <td dir="ltr" className="py-2 px-3 font-mono-tabular font-semibold text-start">
-                          {tr.document_number}
-                        </td>
-                        <td dir="ltr" className="py-2 px-3 font-mono-tabular text-start">
-                          {tr.transfer_date}
-                        </td>
-                        <td className="py-2 px-3">
-                          <DocumentStatusBadge status={tr.status} locale={locale} />
-                        </td>
-                        <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
-                          {formatMoneySafe(
-                            tr.from_amount_minor,
-                            resolveCurrencyScale(entityContext, tenantContext, tr.from_currency_code),
-                            tr.from_currency_code
-                          )}
-                        </td>
-                        <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
-                          {formatMoneySafe(
-                            tr.to_amount_minor,
-                            resolveCurrencyScale(entityContext, tenantContext, tr.to_currency_code),
-                            tr.to_currency_code
-                          )}
-                        </td>
-                        <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
-                          {formatMoneySafe(tr.fx_gain_loss_base_minor, baseScale, baseCurrency)}
-                        </td>
-                        <td className="py-2 px-3 text-end">
-                          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                            {tr.status === "draft" && hasPerm(tenantContext, "treasury_transfer.post") && (
-                              <ActionHintButton
-                                type="button"
-                                disabled={!isOnline || busy}
-                                disabledReason={disabledReasonCommon}
-                                wrapperClassName="inline-flex flex-col items-end gap-0.5"
-                                onClick={() =>
-                                  void runAction(
-                                    () => apiClient.postTreasuryTransfer(aeId, tr.id),
-                                    isAr ? `تم ترحيل ${tr.document_number}` : `${tr.document_number} posted`
-                                  )
-                                }
-                                className="px-2 py-1 rounded bg-[#155E59] text-white disabled:opacity-40 text-[11px] font-semibold"
-                              >
-                                {dict.actionPost}
-                              </ActionHintButton>
-                            )}
-                            {tr.status === "posted" &&
-                              !tr.reversal_of_id &&
-                              hasPerm(tenantContext, "treasury_transfer.reverse") && (
-                                <ActionHintButton
-                                  type="button"
-                                  testId={`reverse-transfer-${tr.document_number}`}
-                                  disabled={!isOnline || busy}
-                                  disabledReason={disabledReasonCommon}
-                                  wrapperClassName="inline-flex flex-col items-end gap-0.5"
-                                  onClick={() =>
-                                    void runAction(
-                                      () =>
-                                        apiClient.reverseTreasuryTransfer(aeId, tr.id, {
-                                          reversal_date: trDate || defaultDate,
-                                          reason: revReason.trim() || "Reversal requested",
-                                        }),
-                                      isAr ? `تم عكس ${tr.document_number}` : `${tr.document_number} reversed`
-                                    )
-                                  }
-                                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-300 text-rose-700 dark:text-rose-300 disabled:opacity-40 text-[11px] font-semibold"
-                                >
-                                  <RotateCcw className="w-3 h-3" />
-                                  <span>{dict.actionReverse}</span>
-                                </ActionHintButton>
+              <div>
+                <ResponsiveDataList
+                  items={pagedTransfers}
+                  getKey={(tr) => tr.id}
+                  tableContent={
+                    <table className="w-full text-xs border-collapse">
+                      <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+                        <tr>
+                          <th className="py-2 px-3 text-start">{dict.colDocNumber}</th>
+                          <th className="py-2 px-3 text-start">{dict.colDate}</th>
+                          <th className="py-2 px-3 text-start">{dict.colStatus}</th>
+                          <th className="py-2 px-3 text-end">{isAr ? "الصادر" : "From"}</th>
+                          <th className="py-2 px-3 text-end">{isAr ? "الوارد" : "To"}</th>
+                          <th className="py-2 px-3 text-end">{isAr ? "ربح/خسارة صرف" : "Realized FX"}</th>
+                          <th className="py-2 px-3 text-end">{dict.colActions}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {pagedTransfers.map((tr) => (
+                          <tr key={tr.id}>
+                            <td dir="ltr" className="py-2 px-3 font-mono-tabular font-semibold text-start">
+                              {tr.document_number}
+                            </td>
+                            <td dir="ltr" className="py-2 px-3 font-mono-tabular text-start">
+                              {tr.transfer_date}
+                            </td>
+                            <td className="py-2 px-3">
+                              <DocumentStatusBadge status={tr.status} locale={locale} />
+                            </td>
+                            <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                              {formatMoneySafe(
+                                tr.from_amount_minor,
+                                resolveCurrencyScale(entityContext, tenantContext, tr.from_currency_code),
+                                tr.from_currency_code
                               )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                            </td>
+                            <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                              {formatMoneySafe(
+                                tr.to_amount_minor,
+                                resolveCurrencyScale(entityContext, tenantContext, tr.to_currency_code),
+                                tr.to_currency_code
+                              )}
+                            </td>
+                            <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                              {formatMoneySafe(tr.fx_gain_loss_base_minor, baseScale, baseCurrency)}
+                            </td>
+                            <td className="py-2 px-3 text-end">
+                              <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                                {tr.status === "draft" && hasPerm(tenantContext, "treasury_transfer.post") && (
+                                  <ActionHintButton
+                                    type="button"
+                                    disabled={!isOnline || busy}
+                                    disabledReason={disabledReasonCommon}
+                                    wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                    onClick={() =>
+                                      void runAction(
+                                        () => apiClient.postTreasuryTransfer(aeId, tr.id),
+                                        isAr ? `تم ترحيل ${tr.document_number}` : `${tr.document_number} posted`
+                                      )
+                                    }
+                                    className="px-2 py-1 rounded bg-[#155E59] text-white disabled:opacity-40 text-[11px] font-semibold"
+                                  >
+                                    {dict.actionPost}
+                                  </ActionHintButton>
+                                )}
+                                {tr.status === "posted" &&
+                                  !tr.reversal_of_id &&
+                                  hasPerm(tenantContext, "treasury_transfer.reverse") && (
+                                    <ActionHintButton
+                                      type="button"
+                                      testId={`reverse-transfer-${tr.document_number}`}
+                                      disabled={!isOnline || busy}
+                                      disabledReason={disabledReasonCommon}
+                                      wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                      onClick={() =>
+                                        void runAction(
+                                          () =>
+                                            apiClient.reverseTreasuryTransfer(aeId, tr.id, {
+                                              reversal_date: trDate || defaultDate,
+                                              reason: revReason.trim() || "Reversal requested",
+                                            }),
+                                          isAr ? `تم عكس ${tr.document_number}` : `${tr.document_number} reversed`
+                                        )
+                                      }
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-300 text-rose-700 dark:text-rose-300 disabled:opacity-40 text-[11px] font-semibold"
+                                    >
+                                      <RotateCcw className="w-3 h-3" />
+                                      <span>{dict.actionReverse}</span>
+                                    </ActionHintButton>
+                                  )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  }
+                  renderMobileCard={(tr) => (
+                    <MobileRecordCard
+                      testId={`mobile-card-transfer-${tr.document_number}`}
+                      title={
+                        <span dir="ltr" className="font-mono-tabular inline-block">
+                          {tr.document_number}
+                        </span>
+                      }
+                      badge={<DocumentStatusBadge status={tr.status} locale={locale} />}
+                      footer={
+                        tr.status === "draft" && hasPerm(tenantContext, "treasury_transfer.post") ? (
+                          <button
+                            type="button"
+                            disabled={!isOnline || busy}
+                            onClick={() =>
+                              void runAction(
+                                () => apiClient.postTreasuryTransfer(aeId, tr.id),
+                                isAr ? `تم ترحيل ${tr.document_number}` : `${tr.document_number} posted`
+                              )
+                            }
+                            className="min-h-[44px] px-3 rounded bg-[#155E59] text-white text-xs font-semibold disabled:opacity-40"
+                          >
+                            {dict.actionPost}
+                          </button>
+                        ) : undefined
+                      }
+                    >
+                      <MobileRecordField label={dict.colDate} value={tr.transfer_date} ltr mono />
+                      <MobileRecordField
+                        label={isAr ? "ربح/خسارة صرف" : "Realized FX"}
+                        ltr
+                        mono
+                        value={formatMoneySafe(tr.fx_gain_loss_base_minor, baseScale, baseCurrency)}
+                      />
+                      <MobileRecordField
+                        label={isAr ? "الصادر" : "From"}
+                        ltr
+                        mono
+                        value={formatMoneySafe(
+                          tr.from_amount_minor,
+                          resolveCurrencyScale(entityContext, tenantContext, tr.from_currency_code),
+                          tr.from_currency_code
+                        )}
+                      />
+                      <MobileRecordField
+                        label={isAr ? "الوارد" : "To"}
+                        ltr
+                        mono
+                        value={formatMoneySafe(
+                          tr.to_amount_minor,
+                          resolveCurrencyScale(entityContext, tenantContext, tr.to_currency_code),
+                          tr.to_currency_code
+                        )}
+                      />
+                    </MobileRecordCard>
+                  )}
+                />
                 <LocalPaginationBar
                   locale={locale}
                   page={trPage}
@@ -1250,6 +1385,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
             </h3>
 
             <DataTableToolbar
+              testId="treasury-recon-toolbar"
               locale={locale}
               searchValue={reconSearch}
               onSearchChange={(val) => {
@@ -1272,6 +1408,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
 
             {data.reconSessions.length > 0 && (
               <TableSummaryBar
+                testId="treasury-recon-summary"
                 locale={locale}
                 loadedCount={data.reconSessions.length}
                 filteredCount={filteredRecon.length}
@@ -1294,50 +1431,95 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                 : "Import a bank statement and open a session to begin matching.",
               "treasury-recon"
             ) ?? (
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs border-collapse">
-                  <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
-                    <tr>
-                      <th className="py-2 px-3 text-start">{dict.colDocNumber}</th>
-                      <th className="py-2 px-3 text-start">{dict.colStatus}</th>
-                      <th className="py-2 px-3 text-end">{isAr ? "الكشف" : "Statement"}</th>
-                      <th className="py-2 px-3 text-end">{isAr ? "الدفتر" : "Ledger"}</th>
-                      <th className="py-2 px-3 text-end">{isAr ? "الفرق" : "Variance"}</th>
-                      <th className="py-2 px-3 text-end">{dict.colActions}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {pagedRecon.map((s) => (
-                      <tr key={s.id}>
-                        <td dir="ltr" className="py-2 px-3 font-mono-tabular font-semibold text-start">
+              <div>
+                <ResponsiveDataList
+                  items={pagedRecon}
+                  getKey={(s) => s.id}
+                  tableContent={
+                    <table className="w-full text-xs border-collapse">
+                      <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+                        <tr>
+                          <th className="py-2 px-3 text-start">{dict.colDocNumber}</th>
+                          <th className="py-2 px-3 text-start">{dict.colStatus}</th>
+                          <th className="py-2 px-3 text-end">{isAr ? "الكشف" : "Statement"}</th>
+                          <th className="py-2 px-3 text-end">{isAr ? "الدفتر" : "Ledger"}</th>
+                          <th className="py-2 px-3 text-end">{isAr ? "الفرق" : "Variance"}</th>
+                          <th className="py-2 px-3 text-end">{dict.colActions}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {pagedRecon.map((s) => (
+                          <tr key={s.id}>
+                            <td dir="ltr" className="py-2 px-3 font-mono-tabular font-semibold text-start">
+                              {s.document_number}
+                            </td>
+                            <td className="py-2 px-3">
+                              <DocumentStatusBadge status={s.status} locale={locale} />
+                            </td>
+                            <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                              {s.closing_statement_balance_minor}
+                            </td>
+                            <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                              {s.ledger_balance_minor}
+                            </td>
+                            <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                              {s.variance_minor}
+                            </td>
+                            <td className="py-2 px-3 text-end">
+                              <button
+                                type="button"
+                                data-testid={`open-recon-detail-${s.document_number}`}
+                                onClick={() => void loadReconDetail(s.id)}
+                                className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 text-[11px] font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+                              >
+                                {isAr ? "فتح المطابقة" : "Open Match Workbench"}
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  }
+                  renderMobileCard={(s) => (
+                    <MobileRecordCard
+                      testId={`mobile-card-recon-session-${s.document_number}`}
+                      title={
+                        <span dir="ltr" className="font-mono-tabular inline-block">
                           {s.document_number}
-                        </td>
-                        <td className="py-2 px-3">
-                          <DocumentStatusBadge status={s.status} locale={locale} />
-                        </td>
-                        <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
-                          {s.closing_statement_balance_minor}
-                        </td>
-                        <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
-                          {s.ledger_balance_minor}
-                        </td>
-                        <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
-                          {s.variance_minor}
-                        </td>
-                        <td className="py-2 px-3 text-end">
-                          <button
-                            type="button"
-                            data-testid={`open-recon-detail-${s.document_number}`}
-                            onClick={() => void loadReconDetail(s.id)}
-                            className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 text-[11px] font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
-                          >
-                            {isAr ? "فتح المطابقة" : "Open Match Workbench"}
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                        </span>
+                      }
+                      badge={<DocumentStatusBadge status={s.status} locale={locale} />}
+                      footer={
+                        <button
+                          type="button"
+                          onClick={() => void loadReconDetail(s.id)}
+                          className="min-h-[44px] px-3 rounded border border-slate-300 dark:border-slate-700 text-xs font-medium"
+                        >
+                          {isAr ? "فتح المطابقة" : "Open Match Workbench"}
+                        </button>
+                      }
+                    >
+                      <MobileRecordField
+                        label={isAr ? "الكشف" : "Statement"}
+                        value={s.closing_statement_balance_minor}
+                        ltr
+                        mono
+                      />
+                      <MobileRecordField
+                        label={isAr ? "الدفتر" : "Ledger"}
+                        value={s.ledger_balance_minor}
+                        ltr
+                        mono
+                      />
+                      <MobileRecordField
+                        label={isAr ? "الفرق" : "Variance"}
+                        value={s.variance_minor}
+                        ltr
+                        mono
+                      />
+                    </MobileRecordCard>
+                  )}
+                />
                 <LocalPaginationBar
                   locale={locale}
                   page={reconPage}

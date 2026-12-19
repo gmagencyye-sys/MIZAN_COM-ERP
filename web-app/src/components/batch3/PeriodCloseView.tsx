@@ -17,6 +17,11 @@ import { TableSummaryBar } from "../ui/TableSummaryBar";
 import { DataTableToolbar, LocalPaginationBar } from "../ui/DataTableToolbar";
 import { ActionHintButton, InlineImpactNote } from "../ui/ActionHintButton";
 import {
+  MobileRecordCard,
+  MobileRecordField,
+  ResponsiveDataList,
+} from "../ui/ResponsiveDataList";
+import {
   Batch3FeedbackBanner,
   formatApiError,
   hasPerm,
@@ -201,8 +206,8 @@ export const PeriodCloseView: React.FC<PeriodCloseViewProps> = ({
             testId="fp-create-btn"
             disabled={!isOnline || busy || !hasContext}
             disabledReason={disabledReasonCommon}
-            wrapperClassName="flex flex-col gap-0.5"
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-[#155E59] hover:bg-[#0F4C48] text-white font-semibold disabled:opacity-40"
+            wrapperClassName="flex flex-col gap-0.5 w-full md:w-auto"
+            className="w-full min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-[#155E59] hover:bg-[#0F4C48] text-white font-semibold disabled:opacity-40"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>{isAr ? "إنشاء فترة" : "Create Period"}</span>
@@ -317,198 +322,283 @@ export const PeriodCloseView: React.FC<PeriodCloseViewProps> = ({
             testId="periods-empty"
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs border-collapse">
-              <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
-                <tr>
-                  <th className="py-2 px-3 text-start">{dict.colCode}</th>
-                  <th className="py-2 px-3 text-start">{dict.colRange}</th>
-                  <th className="py-2 px-3 text-start">{dict.colStatus}</th>
-                  <th className="py-2 px-3 text-end">{dict.colCloseVersion}</th>
-                  <th className="py-2 px-3 text-end">{dict.colActions}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {pagedPeriods.map((p) => {
-                  const pendingReq = p.pending_reopen_requests?.[0];
-                  return (
-                    <tr key={p.id}>
-                      <td dir="ltr" className="py-2 px-3 font-mono-tabular font-semibold text-start">
-                        {p.code}
-                      </td>
-                      <td dir="ltr" className="py-2 px-3 font-mono-tabular text-start">
-                        {p.start_date} .. {p.end_date}
-                      </td>
-                      <td className="py-2 px-3">
-                        <div className="inline-flex items-center gap-1.5">
-                          <DocumentStatusBadge status={p.status} locale={locale} />
-                          {/* Hidden canonical status token retained for automated E2E assertions */}
-                          <span
-                            className="hidden"
-                            aria-hidden="true"
-                            data-testid={`period-status-${p.code}`}
-                          >
-                            {p.status}
-                          </span>
-                        </div>
-                      </td>
-                      <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
-                        {p.close_version}
-                      </td>
-                      <td className="py-2 px-3 text-end">
-                        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            data-testid={`preview-close-${p.code}`}
-                            onClick={() => void loadPreview(p.id)}
-                            className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 text-[11px] font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
-                          >
-                            {dict.actionChecklist}
-                          </button>
-
-                          {p.status === "open" && hasPerm(tenantContext, "fiscal_period.close") && (
-                            <>
-                              <ActionHintButton
-                                type="button"
-                                testId={`close-period-${p.code}`}
-                                disabled={!isOnline || busy}
-                                disabledReason={disabledReasonCommon}
-                                wrapperClassName="inline-flex flex-col items-end gap-0.5"
-                                onClick={async () => {
-                                  const payload = overrideReason.trim()
-                                    ? {
-                                        exception_override: {
-                                          reason: overrideReason.trim(),
-                                          expires_at_utc: new Date(
-                                            Date.now() + 24 * 60 * 60 * 1000
-                                          ).toISOString(),
-                                        },
-                                      }
-                                    : {};
-                                  await runAction(
-                                    () => apiClient.closeFiscalPeriod(aeId, p.id, payload),
-                                    isAr ? `تم إغلاق الفترة ${p.code}` : `${p.code} closed`
-                                  );
-                                  await loadPreview(p.id);
-                                }}
-                                className="px-2 py-1 rounded bg-[#155E59] text-white disabled:opacity-40 text-[11px] font-semibold"
-                              >
-                                {dict.actionClosePeriod}
-                              </ActionHintButton>
-                              <ActionHintButton
-                                type="button"
-                                testId={`annual-close-${p.code}`}
-                                disabled={!isOnline || busy}
-                                disabledReason={disabledReasonCommon}
-                                wrapperClassName="inline-flex flex-col items-end gap-0.5"
-                                onClick={async () => {
-                                  await runAction(
-                                    () =>
-                                      apiClient.annualCloseFiscalPeriod(aeId, p.id, {
-                                        closing_date: p.end_date,
-                                        description:
-                                          annualDesc.trim() ||
-                                          "Year-End Retained Earnings Closing",
-                                      }),
-                                    isAr
-                                      ? `تم ترحيل الإقفال السنوي للفترة ${p.code}`
-                                      : `${p.code} annual close posted`
-                                  );
-                                }}
-                                className="px-2 py-1 rounded bg-indigo-700 text-white disabled:opacity-40 text-[11px] font-semibold"
-                              >
-                                {dict.actionAnnualClose}
-                              </ActionHintButton>
-                            </>
-                          )}
-
-                          {p.status === "closed" && (
-                            <>
-                              {hasPerm(tenantContext, "fiscal_period.close") && !pendingReq && (
-                                <ActionHintButton
-                                  type="button"
-                                  testId={`request-reopen-${p.code}`}
-                                  disabled={!isOnline || busy}
-                                  disabledReason={disabledReasonCommon}
-                                  wrapperClassName="inline-flex flex-col items-end gap-0.5"
-                                  onClick={() =>
-                                    void runAction(
-                                      () =>
-                                        apiClient.requestReopenFiscalPeriod(
-                                          aeId,
-                                          p.id,
-                                          reopenReason.trim() || "Post-close audit adjustment"
-                                        ),
-                                      isAr
-                                        ? `تم إرسال طلب إعادة فتح ${p.code}`
-                                        : `Reopen requested for ${p.code}`
-                                    )
-                                  }
-                                  className="inline-flex items-center gap-0.5 px-2 py-1 rounded border border-amber-400 text-amber-800 dark:text-amber-300 disabled:opacity-40 text-[11px] font-semibold"
-                                >
-                                  <Unlock className="w-3 h-3" />
-                                  <span>{dict.actionRequestReopen}</span>
-                                </ActionHintButton>
-                              )}
-
-                              {hasPerm(tenantContext, "fiscal_period.reopen") && (
-                                <ActionHintButton
-                                  type="button"
-                                  testId={`approve-reopen-${p.code}`}
-                                  disabled={!isOnline || busy}
-                                  disabledReason={disabledReasonCommon}
-                                  wrapperClassName="inline-flex flex-col items-end gap-0.5"
-                                  onClick={() =>
-                                    void runAction(
-                                      () =>
-                                        apiClient.reopenFiscalPeriod(aeId, p.id, {
-                                          ...(pendingReq ? { reopen_request_id: pendingReq.id } : {}),
-                                          reason:
-                                            reopenReason.trim() || "Approved reopen for adjustment",
-                                        }),
-                                      isAr ? `تمت إعادة فتح ${p.code}` : `${p.code} reopened`
-                                    )
-                                  }
-                                  className="px-2 py-1 rounded bg-amber-600 text-white disabled:opacity-40 text-[11px] font-semibold"
-                                >
-                                  {pendingReq
-                                    ? isAr
-                                      ? "اعتماد إعادة الفتح"
-                                      : "Approve Reopen"
-                                    : dict.actionReopen}
-                                </ActionHintButton>
-                              )}
-
-                              {hasPerm(tenantContext, "fiscal_period.lock") && (
-                                <ActionHintButton
-                                  type="button"
-                                  testId={`lock-period-${p.code}`}
-                                  disabled={!isOnline || busy}
-                                  disabledReason={disabledReasonCommon}
-                                  wrapperClassName="inline-flex flex-col items-end gap-0.5"
-                                  onClick={() =>
-                                    void runAction(
-                                      () => apiClient.lockFiscalPeriod(aeId, p.id),
-                                      isAr
-                                        ? `تم قفل الفترة ${p.code} نهائياً`
-                                        : `${p.code} locked irreversibly`
-                                    )
-                                  }
-                                  className="inline-flex items-center gap-0.5 px-2 py-1 rounded bg-rose-700 text-white disabled:opacity-40 text-[11px] font-semibold"
-                                >
-                                  <Lock className="w-3 h-3" />
-                                  <span>{dict.actionLock}</span>
-                                </ActionHintButton>
-                              )}
-                            </>
-                          )}
-                        </div>
-                      </td>
+          <div>
+            <ResponsiveDataList
+              items={pagedPeriods}
+              getKey={(p) => p.id}
+              tableContent={
+                <table className="w-full text-xs border-collapse">
+                  <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="py-2 px-3 text-start">{dict.colCode}</th>
+                      <th className="py-2 px-3 text-start">{dict.colRange}</th>
+                      <th className="py-2 px-3 text-start">{dict.colStatus}</th>
+                      <th className="py-2 px-3 text-end">{dict.colCloseVersion}</th>
+                      <th className="py-2 px-3 text-end">{dict.colActions}</th>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {pagedPeriods.map((p) => {
+                      const pendingReq = p.pending_reopen_requests?.[0];
+                      return (
+                        <tr key={p.id}>
+                          <td dir="ltr" className="py-2 px-3 font-mono-tabular font-semibold text-start">
+                            {p.code}
+                          </td>
+                          <td dir="ltr" className="py-2 px-3 font-mono-tabular text-start">
+                            {p.start_date} .. {p.end_date}
+                          </td>
+                          <td className="py-2 px-3">
+                            <div className="inline-flex items-center gap-1.5">
+                              <DocumentStatusBadge status={p.status} locale={locale} />
+                              {/* Hidden canonical status token retained for automated E2E assertions */}
+                              <span
+                                className="hidden"
+                                aria-hidden="true"
+                                data-testid={`period-status-${p.code}`}
+                              >
+                                {p.status}
+                              </span>
+                            </div>
+                          </td>
+                          <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                            {p.close_version}
+                          </td>
+                          <td className="py-2 px-3 text-end">
+                            <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                data-testid={`preview-close-${p.code}`}
+                                onClick={() => void loadPreview(p.id)}
+                                className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 text-[11px] font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
+                              >
+                                {dict.actionChecklist}
+                              </button>
+
+                              {p.status === "open" && hasPerm(tenantContext, "fiscal_period.close") && (
+                                <>
+                                  <ActionHintButton
+                                    type="button"
+                                    testId={`close-period-${p.code}`}
+                                    disabled={!isOnline || busy}
+                                    disabledReason={disabledReasonCommon}
+                                    wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                    onClick={async () => {
+                                      const payload = overrideReason.trim()
+                                        ? {
+                                            exception_override: {
+                                              reason: overrideReason.trim(),
+                                              expires_at_utc: new Date(
+                                                Date.now() + 24 * 60 * 60 * 1000
+                                              ).toISOString(),
+                                            },
+                                          }
+                                        : {};
+                                      await runAction(
+                                        () => apiClient.closeFiscalPeriod(aeId, p.id, payload),
+                                        isAr ? `تم إغلاق الفترة ${p.code}` : `${p.code} closed`
+                                      );
+                                      await loadPreview(p.id);
+                                    }}
+                                    className="px-2 py-1 rounded bg-[#155E59] text-white disabled:opacity-40 text-[11px] font-semibold"
+                                  >
+                                    {dict.actionClosePeriod}
+                                  </ActionHintButton>
+                                  <ActionHintButton
+                                    type="button"
+                                    testId={`annual-close-${p.code}`}
+                                    disabled={!isOnline || busy}
+                                    disabledReason={disabledReasonCommon}
+                                    wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                    onClick={async () => {
+                                      await runAction(
+                                        () =>
+                                          apiClient.annualCloseFiscalPeriod(aeId, p.id, {
+                                            closing_date: p.end_date,
+                                            description:
+                                              annualDesc.trim() ||
+                                              "Year-End Retained Earnings Closing",
+                                          }),
+                                        isAr
+                                          ? `تم ترحيل الإقفال السنوي للفترة ${p.code}`
+                                          : `${p.code} annual close posted`
+                                      );
+                                    }}
+                                    className="px-2 py-1 rounded bg-indigo-700 text-white disabled:opacity-40 text-[11px] font-semibold"
+                                  >
+                                    {dict.actionAnnualClose}
+                                  </ActionHintButton>
+                                </>
+                              )}
+
+                              {p.status === "closed" && (
+                                <>
+                                  {hasPerm(tenantContext, "fiscal_period.close") && !pendingReq && (
+                                    <ActionHintButton
+                                      type="button"
+                                      testId={`request-reopen-${p.code}`}
+                                      disabled={!isOnline || busy}
+                                      disabledReason={disabledReasonCommon}
+                                      wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                      onClick={() =>
+                                        void runAction(
+                                          () =>
+                                            apiClient.requestReopenFiscalPeriod(
+                                              aeId,
+                                              p.id,
+                                              reopenReason.trim() || "Post-close audit adjustment"
+                                            ),
+                                          isAr
+                                            ? `تم إرسال طلب إعادة فتح ${p.code}`
+                                            : `Reopen requested for ${p.code}`
+                                        )
+                                      }
+                                      className="inline-flex items-center gap-0.5 px-2 py-1 rounded border border-amber-400 text-amber-800 dark:text-amber-300 disabled:opacity-40 text-[11px] font-semibold"
+                                    >
+                                      <Unlock className="w-3 h-3" />
+                                      <span>{dict.actionRequestReopen}</span>
+                                    </ActionHintButton>
+                                  )}
+
+                                  {hasPerm(tenantContext, "fiscal_period.reopen") && (
+                                    <ActionHintButton
+                                      type="button"
+                                      testId={`approve-reopen-${p.code}`}
+                                      disabled={!isOnline || busy}
+                                      disabledReason={disabledReasonCommon}
+                                      wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                      onClick={() =>
+                                        void runAction(
+                                          () =>
+                                            apiClient.reopenFiscalPeriod(aeId, p.id, {
+                                              ...(pendingReq ? { reopen_request_id: pendingReq.id } : {}),
+                                              reason:
+                                                reopenReason.trim() || "Approved reopen for adjustment",
+                                            }),
+                                          isAr ? `تمت إعادة فتح ${p.code}` : `${p.code} reopened`
+                                        )
+                                      }
+                                      className="px-2 py-1 rounded bg-amber-600 text-white disabled:opacity-40 text-[11px] font-semibold"
+                                    >
+                                      {pendingReq
+                                        ? isAr
+                                          ? "اعتماد إعادة الفتح"
+                                          : "Approve Reopen"
+                                        : dict.actionReopen}
+                                    </ActionHintButton>
+                                  )}
+
+                                  {hasPerm(tenantContext, "fiscal_period.lock") && (
+                                    <ActionHintButton
+                                      type="button"
+                                      testId={`lock-period-${p.code}`}
+                                      disabled={!isOnline || busy}
+                                      disabledReason={disabledReasonCommon}
+                                      wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                                      onClick={() =>
+                                        void runAction(
+                                          () => apiClient.lockFiscalPeriod(aeId, p.id),
+                                          isAr
+                                            ? `تم قفل الفترة ${p.code} نهائياً`
+                                            : `${p.code} locked irreversibly`
+                                        )
+                                      }
+                                      className="inline-flex items-center gap-0.5 px-2 py-1 rounded bg-rose-700 text-white disabled:opacity-40 text-[11px] font-semibold"
+                                    >
+                                      <Lock className="w-3 h-3" />
+                                      <span>{dict.actionLock}</span>
+                                    </ActionHintButton>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              }
+              renderMobileCard={(p) => (
+                <MobileRecordCard
+                  testId={`mobile-card-period-${p.code}`}
+                  title={
+                    <span dir="ltr" className="font-mono-tabular inline-block">
+                      {p.code}
+                    </span>
+                  }
+                  badge={<DocumentStatusBadge status={p.status} locale={locale} />}
+                  footer={
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void loadPreview(p.id)}
+                        className="min-h-[44px] px-3 rounded border border-slate-300 dark:border-slate-700 text-xs font-medium"
+                      >
+                        {dict.actionChecklist}
+                      </button>
+                      {p.status === "open" && hasPerm(tenantContext, "fiscal_period.close") && (
+                        <button
+                          type="button"
+                          disabled={!isOnline || busy}
+                          onClick={async () => {
+                            const payload = overrideReason.trim()
+                              ? {
+                                  exception_override: {
+                                    reason: overrideReason.trim(),
+                                    expires_at_utc: new Date(
+                                      Date.now() + 24 * 60 * 60 * 1000
+                                    ).toISOString(),
+                                  },
+                                }
+                              : {};
+                            await runAction(
+                              () => apiClient.closeFiscalPeriod(aeId, p.id, payload),
+                              isAr ? `تم إغلاق الفترة ${p.code}` : `${p.code} closed`
+                            );
+                            await loadPreview(p.id);
+                          }}
+                          className="min-h-[44px] px-3 rounded bg-[#155E59] text-white text-xs font-semibold disabled:opacity-40"
+                        >
+                          {dict.actionClosePeriod}
+                        </button>
+                      )}
+                      {p.status === "closed" && hasPerm(tenantContext, "fiscal_period.lock") && (
+                        <button
+                          type="button"
+                          disabled={!isOnline || busy}
+                          onClick={() =>
+                            void runAction(
+                              () => apiClient.lockFiscalPeriod(aeId, p.id),
+                              isAr
+                                ? `تم قفل الفترة ${p.code} نهائياً`
+                                : `${p.code} locked irreversibly`
+                            )
+                          }
+                          className="min-h-[44px] inline-flex items-center gap-1 px-3 rounded bg-rose-700 text-white text-xs font-semibold disabled:opacity-40"
+                        >
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>{dict.actionLock}</span>
+                        </button>
+                      )}
+                    </>
+                  }
+                >
+                  <MobileRecordField
+                    label={dict.colRange}
+                    value={`${p.start_date} .. ${p.end_date}`}
+                    ltr
+                    mono
+                  />
+                  <MobileRecordField
+                    label={dict.colCloseVersion}
+                    value={String(p.close_version)}
+                    ltr
+                    mono
+                  />
+                </MobileRecordCard>
+              )}
+            />
             <LocalPaginationBar
               locale={locale}
               page={page}

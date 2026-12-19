@@ -12,6 +12,11 @@ import {
 import { Batch3FeedbackBanner, formatApiError, hasPerm, type Batch3Feedback } from "../batch3/Batch3Shared";
 import { DocumentStatusBadge } from "../ui/DocumentStatusBadge";
 import { FormSectionCard, InlineFieldError } from "../ui/FormSectionCard";
+import {
+  MobileRecordCard,
+  MobileRecordField,
+  ResponsiveDataList,
+} from "../ui/ResponsiveDataList";
 
 interface ChartOfAccountsViewProps {
   readonly locale: LocaleCode;
@@ -329,12 +334,12 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
               : "Hierarchical account structure with historical posting protection and automatic posting maps."}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 overflow-x-auto max-w-full pb-1">
           <button
             type="button"
             data-testid="coa-tab-accounts"
             onClick={() => setTab("accounts")}
-            className={`px-4 py-2 rounded-md text-sm font-semibold whitespace-nowrap transition-colors ${
+            className={`min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-md text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
               tab === "accounts"
                 ? "bg-[#155E59] text-white"
                 : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
@@ -346,7 +351,7 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
             type="button"
             data-testid="coa-tab-posting-maps"
             onClick={() => setTab("posting_maps")}
-            className={`px-4 py-2 rounded-md text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+            className={`min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-md text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
               tab === "posting_maps"
                 ? "bg-[#155E59] text-white"
                 : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
@@ -359,7 +364,7 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
             type="button"
             onClick={() => void loadAll()}
             disabled={!isOnline || loading}
-            className="p-2 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+            className="min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] inline-flex items-center justify-center p-2 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
             aria-label={isAr ? "تحديث" : "Refresh"}
           >
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
@@ -550,7 +555,7 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
                     type="submit"
                     data-testid="coa-create-btn"
                     disabled={!isOnline || busy}
-                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-[#155E59] hover:bg-[#0F4C48] text-white text-sm font-semibold disabled:opacity-40 whitespace-nowrap transition-colors"
+                    className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-[#155E59] hover:bg-[#0F4C48] text-white text-sm font-semibold disabled:opacity-40 whitespace-nowrap transition-colors"
                   >
                     <Plus className="w-4 h-4" aria-hidden="true" />
                     <span>{busy ? (isAr ? "جارٍ الحفظ..." : "Saving...") : isAr ? "إنشاء الحساب" : "Create Account"}</span>
@@ -701,95 +706,171 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
             </div>
           )}
 
-          {/* Table */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
-            {accounts.length === 0 ? (
-              <div className="p-8 text-center text-sm text-slate-500">
-                {isAr ? "لا توجد حسابات مطابقة." : "No matching ledger accounts."}
-              </div>
-            ) : (
-              <table className="w-full text-sm border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 text-xs">
-                    <th className="py-2.5 px-3 text-start">{isAr ? "الرمز" : "Code"}</th>
-                    <th className="py-2.5 px-3 text-start">{isAr ? "اسم الحساب" : "Name"}</th>
-                    <th className="py-2.5 px-3 text-start">{isAr ? "التصنيف" : "Class"}</th>
-                    <th className="py-2.5 px-3 text-start">{isAr ? "الطبيعة" : "Side"}</th>
-                    <th className="py-2.5 px-3 text-start">{isAr ? "العملة" : "Currency"}</th>
-                    <th className="py-2.5 px-3 text-start">{isAr ? "الحالة" : "Status"}</th>
-                    <th className="py-2.5 px-3 text-end">{isAr ? "إجراءات" : "Actions"}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {accounts.map((acc) => {
-                    const depth = getDepth(acc);
-                    return (
-                      <tr key={acc.id} className={!acc.is_active ? "opacity-60" : ""}>
-                        <td dir="ltr" className="py-2.5 px-3 font-mono-tabular font-semibold text-start">
-                          {acc.code}
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <span style={{ paddingInlineStart: `${depth * 14}px` }}>
-                            {depth > 0 ? "↳ " : ""}
-                            {acc.name}
-                          </span>
-                          <span className="block text-xs text-slate-500 dark:text-slate-400" style={{ paddingInlineStart: `${depth * 14}px` }}>
-                            {acc.is_postable
-                              ? isAr ? "قابل للترحيل" : "Postable"
-                              : isAr ? "حساب رئيسي (تجميعي)" : "Header / Group"}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3">{getAccountClassLabel(acc.account_class, isAr)}</td>
-                        <td className="py-2.5 px-3">{getNormalSideLabel(acc.normal_side, isAr)}</td>
-                        <td dir="ltr" className="py-2.5 px-3 font-mono-tabular text-start">{acc.currency_code}</td>
-                        <td className="py-2.5 px-3">
-                          <DocumentStatusBadge
-                            status={acc.is_active ? "active" : "inactive"}
-                            locale={locale}
-                          />
-                        </td>
-                        <td className="py-2.5 px-3 text-end">
-                          <div className="inline-flex items-center gap-2">
-                            {hasPerm(tenantContext, "account.update") && acc.is_active && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditing(acc);
-                                  setEditName(acc.name);
-                                  setEditParentId(acc.parent_id ?? "");
-                                  setEditPostable(acc.is_postable);
-                                }}
-                                className="px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium"
-                              >
-                                {isAr ? "تعديل" : "Edit"}
-                              </button>
-                            )}
-                            {hasPerm(tenantContext, "account.deactivate") && acc.is_active && (
-                              <button
-                                type="button"
-                                disabled={busy || acc.has_postings}
-                                title={
-                                  acc.has_postings
-                                    ? isAr
-                                      ? "الحساب مستخدم في قيود تاريخية"
-                                      : "Account has historical postings"
-                                    : undefined
-                                }
-                                onClick={() => void handleDeactivate(acc)}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-xs font-medium disabled:opacity-40"
-                              >
-                                <Ban className="w-3.5 h-3.5" aria-hidden="true" />
-                                <span>{isAr ? "تعطيل" : "Deactivate"}</span>
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            )}
+          {/* Accounts Responsive List */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden p-3 md:p-0">
+            <ResponsiveDataList
+              locale={locale}
+              items={accounts}
+              getKey={(acc) => acc.id}
+              mobileListTestId="mobile-coa-list"
+              emptyState={
+                <div className="p-8 text-center text-sm text-slate-500">
+                  {isAr ? "لا توجد حسابات مطابقة." : "No matching ledger accounts."}
+                </div>
+              }
+              renderCard={(acc) => (
+                <MobileRecordCard
+                  testId={`mobile-card-coa-${acc.id}`}
+                  title={acc.name}
+                  subtitle={acc.code}
+                  subtitleLtr
+                  badge={
+                    <DocumentStatusBadge
+                      status={acc.is_active ? "active" : "inactive"}
+                      locale={locale}
+                    />
+                  }
+                  footer={
+                    (hasPerm(tenantContext, "account.update") ||
+                      hasPerm(tenantContext, "account.deactivate")) &&
+                    acc.is_active ? (
+                      <>
+                        {hasPerm(tenantContext, "account.update") && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditing(acc);
+                              setEditName(acc.name);
+                              setEditParentId(acc.parent_id ?? "");
+                              setEditPostable(acc.is_postable);
+                            }}
+                            className="flex-1 inline-flex items-center justify-center px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-semibold"
+                          >
+                            {isAr ? "تعديل" : "Edit"}
+                          </button>
+                        )}
+                        {hasPerm(tenantContext, "account.deactivate") && (
+                          <button
+                            type="button"
+                            disabled={busy || acc.has_postings}
+                            onClick={() => void handleDeactivate(acc)}
+                            className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-md border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-semibold disabled:opacity-40"
+                          >
+                            <Ban className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>{isAr ? "تعطيل" : "Deactivate"}</span>
+                          </button>
+                        )}
+                      </>
+                    ) : undefined
+                  }
+                >
+                  <MobileRecordField
+                    label={isAr ? "التصنيف" : "Class"}
+                    value={getAccountClassLabel(acc.account_class, isAr)}
+                  />
+                  <MobileRecordField
+                    label={isAr ? "الطبيعة" : "Side"}
+                    value={getNormalSideLabel(acc.normal_side, isAr)}
+                  />
+                  <MobileRecordField
+                    label={isAr ? "العملة" : "Currency"}
+                    value={acc.currency_code}
+                    ltr
+                  />
+                  <MobileRecordField
+                    label={isAr ? "النوع" : "Type"}
+                    value={
+                      acc.is_postable
+                        ? isAr ? "قابل للترحيل" : "Postable"
+                        : isAr ? "رئيسي" : "Header"
+                    }
+                  />
+                </MobileRecordCard>
+              )}
+              renderTable={() => (
+                <table className="w-full text-sm border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 text-xs">
+                      <th className="py-2.5 px-3 text-start">{isAr ? "الرمز" : "Code"}</th>
+                      <th className="py-2.5 px-3 text-start">{isAr ? "اسم الحساب" : "Name"}</th>
+                      <th className="py-2.5 px-3 text-start">{isAr ? "التصنيف" : "Class"}</th>
+                      <th className="py-2.5 px-3 text-start">{isAr ? "الطبيعة" : "Side"}</th>
+                      <th className="py-2.5 px-3 text-start">{isAr ? "العملة" : "Currency"}</th>
+                      <th className="py-2.5 px-3 text-start">{isAr ? "الحالة" : "Status"}</th>
+                      <th className="py-2.5 px-3 text-end">{isAr ? "إجراءات" : "Actions"}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {accounts.map((acc) => {
+                      const depth = getDepth(acc);
+                      return (
+                        <tr key={acc.id} className={!acc.is_active ? "opacity-60" : ""}>
+                          <td dir="ltr" className="py-2.5 px-3 font-mono-tabular font-semibold text-start">
+                            {acc.code}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <span style={{ paddingInlineStart: `${depth * 14}px` }}>
+                              {depth > 0 ? "↳ " : ""}
+                              {acc.name}
+                            </span>
+                            <span className="block text-xs text-slate-500 dark:text-slate-400" style={{ paddingInlineStart: `${depth * 14}px` }}>
+                              {acc.is_postable
+                                ? isAr ? "قابل للترحيل" : "Postable"
+                                : isAr ? "حساب رئيسي (تجميعي)" : "Header / Group"}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3">{getAccountClassLabel(acc.account_class, isAr)}</td>
+                          <td className="py-2.5 px-3">{getNormalSideLabel(acc.normal_side, isAr)}</td>
+                          <td dir="ltr" className="py-2.5 px-3 font-mono-tabular text-start">{acc.currency_code}</td>
+                          <td className="py-2.5 px-3">
+                            <DocumentStatusBadge
+                              status={acc.is_active ? "active" : "inactive"}
+                              locale={locale}
+                            />
+                          </td>
+                          <td className="py-2.5 px-3 text-end">
+                            <div className="inline-flex items-center gap-2">
+                              {hasPerm(tenantContext, "account.update") && acc.is_active && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditing(acc);
+                                    setEditName(acc.name);
+                                    setEditParentId(acc.parent_id ?? "");
+                                    setEditPostable(acc.is_postable);
+                                  }}
+                                  className="px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium"
+                                >
+                                  {isAr ? "تعديل" : "Edit"}
+                                </button>
+                              )}
+                              {hasPerm(tenantContext, "account.deactivate") && acc.is_active && (
+                                <button
+                                  type="button"
+                                  disabled={busy || acc.has_postings}
+                                  title={
+                                    acc.has_postings
+                                      ? isAr
+                                        ? "الحساب مستخدم في قيود تاريخية"
+                                        : "Account has historical postings"
+                                      : undefined
+                                  }
+                                  onClick={() => void handleDeactivate(acc)}
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-xs font-medium disabled:opacity-40"
+                                >
+                                  <Ban className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>{isAr ? "تعطيل" : "Deactivate"}</span>
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            />
           </div>
 
           {totalCount > 0 && (

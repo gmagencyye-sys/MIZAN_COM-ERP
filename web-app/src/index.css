@@ -23,6 +23,25 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  @media (max-width: 767px) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    select,
+    textarea {
+      font-size: 16px;
+      min-height: 44px;
+    }
+  }
+}
+
+.pb-safe-nav {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
 @page {

@@ -19,6 +19,11 @@ import { formatMinorBigInt } from "../../domain/monetary";
 import type { ActiveTenantContext } from "../../domain/onlineOnlyGuard";
 import { DocumentStatusBadge } from "../ui/DocumentStatusBadge";
 import { PrePostingReviewCard, PrerequisiteGuidance } from "../ui/FormSectionCard";
+import {
+  MobileRecordCard,
+  MobileRecordField,
+  ResponsiveDataList,
+} from "../ui/ResponsiveDataList";
 import type {
   ApiHttpResult,
   EntityContextData,
@@ -549,7 +554,7 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
       )}
 
       {/* Sub-navigation Tabs */}
-      <div className="flex flex-wrap gap-1.5 border-b border-slate-200 dark:border-slate-800 pb-2">
+      <div className="flex items-center gap-1.5 overflow-x-auto max-w-full border-b border-slate-200 dark:border-slate-800 pb-2">
         {tabs.map((t) => {
           const Icon = t.icon;
           const isActive = activeTab === t.id;
@@ -559,13 +564,13 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
               type="button"
               data-testid={`p2p-tab-${t.id}`}
               onClick={() => setActiveTab(t.id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] sm:min-h-[36px] whitespace-nowrap shrink-0 rounded-md text-xs font-medium transition-colors ${
                 isActive
                   ? "bg-[#155E59] text-white"
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
               }`}
             >
-              <Icon className="w-3.5 h-3.5" />
+              <Icon className="w-3.5 h-3.5 shrink-0" />
               <span>{locale === "ar" ? t.labelAr : t.labelEn}</span>
             </button>
           );
@@ -844,136 +849,250 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
             </select>
           </div>
 
-          {/* Suppliers Table (Remittance column strictly masked unless payment.create / bank_account.update) */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
-            <table className="w-full text-xs text-start" data-testid="p2p-suppliers-table">
-              <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
-                <tr>
-                  <th className="p-2.5 text-start">{locale === "ar" ? "الرمز" : "Code"}</th>
-                  <th className="p-2.5 text-start">{locale === "ar" ? "المورد" : "Supplier"}</th>
-                  <th className="p-2.5 text-start">{locale === "ar" ? "الدور" : "Role"}</th>
-                  <th className="p-2.5 text-start">{locale === "ar" ? "الحالة" : "Status"}</th>
-                  {canReadRemittance && (
-                    <th className="p-2.5 text-start">{locale === "ar" ? "IBAN (مقنّع)" : "IBAN (Masked)"}</th>
-                  )}
-                  <th className="p-2.5 text-start">{locale === "ar" ? "الرصيد المستحق" : "Open Payable"}</th>
-                  <th className="p-2.5 text-start">{locale === "ar" ? "إجراءات" : "Actions"}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                {filteredSuppliers.length === 0 ? (
-                  <tr>
-                    <td colSpan={canReadRemittance ? 7 : 6} className="p-4 text-center text-slate-500">
-                      {locale === "ar" ? "لا يوجد موردون مطابقون." : "No matching suppliers found."}
-                    </td>
-                  </tr>
-                ) : (
-                  filteredSuppliers.map((s) => (
-                    <tr key={s.id} data-testid={`p2p-sup-row-${s.code}`}>
-                      <td className="p-2.5 font-mono-tabular font-semibold">{s.code}</td>
-                      <td className="p-2.5">
-                        <div>{s.display_name}</div>
-                        {s.tax_number && (
-                          <div className="text-[11px] text-slate-500 font-mono-tabular">{s.tax_number}</div>
-                        )}
-                        {s.duplicate_tax_review_flag && (
-                          <span className="text-[11px] text-amber-700 dark:text-amber-400">
-                            {locale === "ar" ? "تنبيه: رقم ضريبي مكرر للمراجعة" : "Flagged: Duplicate Tax ID Review"}
-                          </span>
-                        )}
-                      </td>
-                      <td className="p-2.5">{s.party_kind}</td>
-                      <td className="p-2.5">
-                        <DocumentStatusBadge status={s.supplier_status} locale={locale} />
-                        <span className="hidden" aria-hidden="true" data-testid={`p2p-sup-status-${s.code}`}>
-                          {s.supplier_status}
-                        </span>
-                      </td>
+          {/* Suppliers Responsive List (Remittance column strictly masked unless payment.create / bank_account.update) */}
+          <ResponsiveDataList
+            locale={locale}
+            items={filteredSuppliers}
+            getKey={(s) => s.id}
+            mobileListTestId="mobile-list-p2p-suppliers"
+            emptyState={
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6 text-center text-xs text-slate-500">
+                {locale === "ar" ? "لا يوجد موردون مطابقون." : "No matching suppliers found."}
+              </div>
+            }
+            renderTable={() => (
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
+                <table className="w-full text-xs text-start" data-testid="p2p-suppliers-table">
+                  <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "الرمز" : "Code"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "المورد" : "Supplier"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "الدور" : "Role"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "الحالة" : "Status"}</th>
                       {canReadRemittance && (
-                        <td className="p-2.5 font-mono-tabular">{s.remittance_iban_masked ?? "—"}</td>
+                        <th className="p-2.5 text-start">{locale === "ar" ? "IBAN (مقنّع)" : "IBAN (Masked)"}</th>
                       )}
-                      <td className="p-2.5 font-mono-tabular">
-                        {formatMoneySafe(s.open_payable_minor, baseCurrencyScale, s.currency_code)}
-                      </td>
-                      <td className="p-2.5 flex flex-wrap gap-1">
-                        {hasPerm("party_link.update") && (
-                          <button
-                            type="button"
-                            data-testid={`p2p-sup-edit-${s.code}`}
-                            disabled={!canWrite}
-                            onClick={() => {
-                              setEditingSupplier(s);
-                              setEditSupName(s.display_name);
-                              setEditSupTax(s.tax_number ?? "");
-                              setEditSupPhone(s.phone ?? "");
-                              setEditSupEmail(s.email ?? "");
-                              setEditSupAddress(s.address_text ?? "");
-                              setEditSupTermsDays(String(s.payment_terms_days));
-                            }}
-                            className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 text-[11px]"
-                          >
-                            {locale === "ar" ? "تعديل" : "Edit"}
-                          </button>
-                        )}
-                        {canReadRemittance && (hasPerm("party_link.update") || hasPerm("approval.approve")) && (
-                          <button
-                            type="button"
-                            data-testid={`p2p-sup-remit-${s.code}`}
-                            disabled={!isOnline || busy}
-                            onClick={() => void openRemittancePanel(s)}
-                            className="px-2 py-1 rounded border border-sky-400 text-sky-700 text-[11px]"
-                          >
-                            {locale === "ar" ? "التحويل البنكي" : "Remittance"}
-                          </button>
-                        )}
-                        {hasPerm("party_link.statement.read") && (
-                          <button
-                            type="button"
-                            data-testid={`p2p-sup-stmt-${s.code}`}
-                            disabled={!isOnline || statementLoading}
-                            onClick={() => void loadStatementForSupplier(s.id)}
-                            className="px-2 py-1 rounded border border-indigo-400 text-indigo-700 text-[11px]"
-                          >
-                            {locale === "ar" ? "كشف الحساب" : "Statement"}
-                          </button>
-                        )}
-                        {hasPerm("party_link.update") && s.supplier_status === "active" && (
-                          <button
-                            type="button"
-                            data-testid={`p2p-sup-hold-${s.code}`}
-                            disabled={!canWrite}
-                            onClick={() =>
-                              void runAction("Hold Supplier", () =>
-                                apiClient.transitionSupplierLifecycle(aeId, s.id, "on_hold", "Manual hold")
-                              )
-                            }
-                            className="px-2 py-1 rounded border border-amber-400 text-amber-700 text-[11px]"
-                          >
-                            {locale === "ar" ? "تعليق" : "Hold"}
-                          </button>
-                        )}
-                        {hasPerm("party_link.update") && s.supplier_status !== "active" && (
-                          <button
-                            type="button"
-                            data-testid={`p2p-sup-activate-${s.code}`}
-                            disabled={!canWrite}
-                            onClick={() =>
-                              void runAction("Activate Supplier", () =>
-                                apiClient.transitionSupplierLifecycle(aeId, s.id, "active", "Reactivated")
-                              )
-                            }
-                            className="px-2 py-1 rounded border border-emerald-500 text-emerald-700 text-[11px]"
-                          >
-                            {locale === "ar" ? "تفعيل" : "Activate"}
-                          </button>
-                        )}
-                      </td>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "الرصيد المستحق" : "Open Payable"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "إجراءات" : "Actions"}</th>
                     </tr>
-                  ))
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {filteredSuppliers.map((s) => (
+                      <tr key={s.id} data-testid={`p2p-sup-row-${s.code}`}>
+                        <td className="p-2.5 font-mono-tabular font-semibold">{s.code}</td>
+                        <td className="p-2.5">
+                          <div>{s.display_name}</div>
+                          {s.tax_number && (
+                            <div className="text-[11px] text-slate-500 font-mono-tabular">{s.tax_number}</div>
+                          )}
+                          {s.duplicate_tax_review_flag && (
+                            <span className="text-[11px] text-amber-700 dark:text-amber-400">
+                              {locale === "ar" ? "تنبيه: رقم ضريبي مكرر للمراجعة" : "Flagged: Duplicate Tax ID Review"}
+                            </span>
+                          )}
+                        </td>
+                        <td className="p-2.5">{s.party_kind}</td>
+                        <td className="p-2.5">
+                          <DocumentStatusBadge status={s.supplier_status} locale={locale} />
+                          <span className="hidden" aria-hidden="true" data-testid={`p2p-sup-status-${s.code}`}>
+                            {s.supplier_status}
+                          </span>
+                        </td>
+                        {canReadRemittance && (
+                          <td className="p-2.5 font-mono-tabular">{s.remittance_iban_masked ?? "—"}</td>
+                        )}
+                        <td className="p-2.5 font-mono-tabular">
+                          {formatMoneySafe(s.open_payable_minor, baseCurrencyScale, s.currency_code)}
+                        </td>
+                        <td className="p-2.5 flex flex-wrap gap-1">
+                          {hasPerm("party_link.update") && (
+                            <button
+                              type="button"
+                              data-testid={`p2p-sup-edit-${s.code}`}
+                              disabled={!canWrite}
+                              onClick={() => {
+                                setEditingSupplier(s);
+                                setEditSupName(s.display_name);
+                                setEditSupTax(s.tax_number ?? "");
+                                setEditSupPhone(s.phone ?? "");
+                                setEditSupEmail(s.email ?? "");
+                                setEditSupAddress(s.address_text ?? "");
+                                setEditSupTermsDays(String(s.payment_terms_days));
+                              }}
+                              className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 text-[11px]"
+                            >
+                              {locale === "ar" ? "تعديل" : "Edit"}
+                            </button>
+                          )}
+                          {canReadRemittance && (hasPerm("party_link.update") || hasPerm("approval.approve")) && (
+                            <button
+                              type="button"
+                              data-testid={`p2p-sup-remit-${s.code}`}
+                              disabled={!isOnline || busy}
+                              onClick={() => void openRemittancePanel(s)}
+                              className="px-2 py-1 rounded border border-sky-400 text-sky-700 text-[11px]"
+                            >
+                              {locale === "ar" ? "التحويل البنكي" : "Remittance"}
+                            </button>
+                          )}
+                          {hasPerm("party_link.statement.read") && (
+                            <button
+                              type="button"
+                              data-testid={`p2p-sup-stmt-${s.code}`}
+                              disabled={!isOnline || statementLoading}
+                              onClick={() => void loadStatementForSupplier(s.id)}
+                              className="px-2 py-1 rounded border border-indigo-400 text-indigo-700 text-[11px]"
+                            >
+                              {locale === "ar" ? "كشف الحساب" : "Statement"}
+                            </button>
+                          )}
+                          {hasPerm("party_link.update") && s.supplier_status === "active" && (
+                            <button
+                              type="button"
+                              data-testid={`p2p-sup-hold-${s.code}`}
+                              disabled={!canWrite}
+                              onClick={() =>
+                                void runAction("Hold Supplier", () =>
+                                  apiClient.transitionSupplierLifecycle(aeId, s.id, "on_hold", "Manual hold")
+                                )
+                              }
+                              className="px-2 py-1 rounded border border-amber-400 text-amber-700 text-[11px]"
+                            >
+                              {locale === "ar" ? "تعليق" : "Hold"}
+                            </button>
+                          )}
+                          {hasPerm("party_link.update") && s.supplier_status !== "active" && (
+                            <button
+                              type="button"
+                              data-testid={`p2p-sup-activate-${s.code}`}
+                              disabled={!canWrite}
+                              onClick={() =>
+                                void runAction("Activate Supplier", () =>
+                                  apiClient.transitionSupplierLifecycle(aeId, s.id, "active", "Reactivated")
+                                )
+                              }
+                              className="px-2 py-1 rounded border border-emerald-500 text-emerald-700 text-[11px]"
+                            >
+                              {locale === "ar" ? "تفعيل" : "Activate"}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            renderCard={(s) => (
+              <MobileRecordCard
+                testId={`mobile-card-p2p-sup-${s.code}`}
+                title={s.display_name}
+                subtitle={s.code}
+                subtitleLtr
+                badge={<DocumentStatusBadge status={s.supplier_status} locale={locale} />}
+                highlightLabel={locale === "ar" ? "الرصيد المستحق" : "Open Payable"}
+                highlightAmount={formatMoneySafe(s.open_payable_minor, baseCurrencyScale, s.currency_code)}
+                footer={
+                  <>
+                    {hasPerm("party_link.update") && (
+                      <button
+                        type="button"
+                        disabled={!canWrite}
+                        onClick={() => {
+                          setEditingSupplier(s);
+                          setEditSupName(s.display_name);
+                          setEditSupTax(s.tax_number ?? "");
+                          setEditSupPhone(s.phone ?? "");
+                          setEditSupEmail(s.email ?? "");
+                          setEditSupAddress(s.address_text ?? "");
+                          setEditSupTermsDays(String(s.payment_terms_days));
+                        }}
+                        className="flex-1 px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 disabled:opacity-40"
+                      >
+                        {locale === "ar" ? "تعديل" : "Edit"}
+                      </button>
+                    )}
+                    {canReadRemittance && (hasPerm("party_link.update") || hasPerm("approval.approve")) && (
+                      <button
+                        type="button"
+                        disabled={!isOnline || busy}
+                        onClick={() => void openRemittancePanel(s)}
+                        className="flex-1 px-3 py-2 rounded-md border border-sky-400 text-sky-700 dark:text-sky-400 text-xs font-medium disabled:opacity-40"
+                      >
+                        {locale === "ar" ? "التحويل البنكي" : "Remittance"}
+                      </button>
+                    )}
+                    {hasPerm("party_link.statement.read") && (
+                      <button
+                        type="button"
+                        disabled={!isOnline || statementLoading}
+                        onClick={() => void loadStatementForSupplier(s.id)}
+                        className="flex-1 px-3 py-2 rounded-md border border-indigo-400 text-indigo-700 dark:text-indigo-400 text-xs font-medium disabled:opacity-40"
+                      >
+                        {locale === "ar" ? "كشف الحساب" : "Statement"}
+                      </button>
+                    )}
+                    {hasPerm("party_link.update") && s.supplier_status === "active" && (
+                      <button
+                        type="button"
+                        disabled={!canWrite}
+                        onClick={() =>
+                          void runAction("Hold Supplier", () =>
+                            apiClient.transitionSupplierLifecycle(aeId, s.id, "on_hold", "Manual hold")
+                          )
+                        }
+                        className="flex-1 px-3 py-2 rounded-md border border-amber-400 text-amber-700 dark:text-amber-400 text-xs font-medium disabled:opacity-40"
+                      >
+                        {locale === "ar" ? "تعليق" : "Hold"}
+                      </button>
+                    )}
+                    {hasPerm("party_link.update") && s.supplier_status !== "active" && (
+                      <button
+                        type="button"
+                        disabled={!canWrite}
+                        onClick={() =>
+                          void runAction("Activate Supplier", () =>
+                            apiClient.transitionSupplierLifecycle(aeId, s.id, "active", "Reactivated")
+                          )
+                        }
+                        className="flex-1 px-3 py-2 rounded-md border border-emerald-500 text-emerald-700 dark:text-emerald-400 text-xs font-medium disabled:opacity-40"
+                      >
+                        {locale === "ar" ? "تفعيل" : "Activate"}
+                      </button>
+                    )}
+                  </>
+                }
+              >
+                <MobileRecordField
+                  label={locale === "ar" ? "الدور" : "Role"}
+                  value={s.party_kind}
+                />
+                {s.tax_number && (
+                  <MobileRecordField
+                    label={locale === "ar" ? "الرقم الضريبي" : "Tax ID"}
+                    value={s.tax_number}
+                    ltr
+                  />
                 )}
-              </tbody>
-            </table>
-          </div>
+                {canReadRemittance && (
+                  <MobileRecordField
+                    label={locale === "ar" ? "IBAN (مقنّع)" : "IBAN (Masked)"}
+                    value={s.remittance_iban_masked ?? "—"}
+                    ltr
+                    fullWidth
+                  />
+                )}
+                {s.duplicate_tax_review_flag && (
+                  <MobileRecordField
+                    label={locale === "ar" ? "تنبيه مراجعة" : "Review Flag"}
+                    value={locale === "ar" ? "رقم ضريبي مكرر للمراجعة" : "Duplicate Tax ID Review"}
+                    fullWidth
+                    valueClassName="text-amber-700 dark:text-amber-400"
+                  />
+                )}
+              </MobileRecordCard>
+            )}
+          />
 
           {/* Inline Edit Supplier Panel */}
           {editingSupplier && hasPerm("party_link.update") && (

@@ -606,7 +606,7 @@ export const OnboardingWizardView: React.FC<OnboardingWizardViewProps> = ({
                 aria-invalid={Boolean(fieldErrors.entityName)}
                 aria-describedby={fieldErrors.entityName ? "onboard-entity-name-err" : undefined}
                 placeholder={isAr ? "مثال: مؤسسة الأفق للتجارة" : "e.g. Horizon Trading Co."}
-                className="w-full px-3.5 py-2.5 text-sm border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
               />
               <InlineFieldError id="onboard-entity-name-err" message={fieldErrors.entityName} />
             </div>
@@ -628,7 +628,7 @@ export const OnboardingWizardView: React.FC<OnboardingWizardViewProps> = ({
                 value={workspaceName}
                 onChange={(e) => setWorkspaceName(e.target.value)}
                 placeholder={isAr ? "الافتراضي نفس اسم المنشأة" : "Defaults to company name"}
-                className="w-full px-3.5 py-2.5 text-sm border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
               />
             </div>
 
@@ -651,7 +651,7 @@ export const OnboardingWizardView: React.FC<OnboardingWizardViewProps> = ({
                 aria-invalid={Boolean(fieldErrors.currency)}
                 aria-describedby="onboard-currency-help"
                 placeholder="EUR / GBP / JPY / CAD"
-                className="w-full px-3.5 py-2.5 text-sm uppercase font-mono-tabular border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm uppercase font-mono-tabular border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
               />
               <p id="onboard-currency-help" className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                 {isAr
@@ -679,7 +679,7 @@ export const OnboardingWizardView: React.FC<OnboardingWizardViewProps> = ({
                 onChange={(e) => setLegalName(e.target.value)}
                 aria-invalid={Boolean(fieldErrors.legalName)}
                 placeholder={isAr ? "شركة الأفق للتجارة المحدودة" : "Horizon Trading LLC"}
-                className="w-full px-3.5 py-2.5 text-sm border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
               />
               <InlineFieldError message={fieldErrors.legalName} />
             </div>
@@ -714,7 +714,7 @@ export const OnboardingWizardView: React.FC<OnboardingWizardViewProps> = ({
                   value={taxNumber}
                   onChange={(e) => setTaxNumber(e.target.value)}
                   placeholder="300000000000003"
-                  className="w-full px-3.5 py-2.5 text-sm font-mono-tabular border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm font-mono-tabular border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
                 />
               </div>
 
@@ -737,7 +737,7 @@ export const OnboardingWizardView: React.FC<OnboardingWizardViewProps> = ({
                   onChange={(e) => setCountryCode(e.target.value.toUpperCase())}
                   aria-invalid={Boolean(fieldErrors.countryCode)}
                   placeholder="AE / GB / DE / CA"
-                  className="w-full px-3.5 py-2.5 text-sm uppercase font-mono-tabular border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm uppercase font-mono-tabular border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
                 />
                 <InlineFieldError message={fieldErrors.countryCode} />
               </div>
@@ -774,7 +774,7 @@ export const OnboardingWizardView: React.FC<OnboardingWizardViewProps> = ({
                 dir="ltr"
                 value={fiscalPeriodStart}
                 onChange={(e) => setFiscalPeriodStart(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm font-mono-tabular border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm font-mono-tabular border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
               />
             </div>
 
@@ -795,7 +795,7 @@ export const OnboardingWizardView: React.FC<OnboardingWizardViewProps> = ({
                 value={fiscalPeriodEnd}
                 onChange={(e) => setFiscalPeriodEnd(e.target.value)}
                 aria-invalid={Boolean(fieldErrors.fiscalRange)}
-                className="w-full px-3.5 py-2.5 text-sm font-mono-tabular border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm font-mono-tabular border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
               />
             </div>
           </div>
@@ -853,7 +853,7 @@ export const OnboardingWizardView: React.FC<OnboardingWizardViewProps> = ({
               type="submit"
               data-testid="onboarding-submit-btn"
               disabled={busy || !isOnline}
-              className="inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-[#155E59] hover:bg-[#0F4C48] text-white text-sm font-semibold rounded-md transition-colors disabled:opacity-50 whitespace-nowrap"
+              className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-[#155E59] hover:bg-[#0F4C48] text-white text-sm font-semibold rounded-md transition-colors disabled:opacity-50 whitespace-nowrap"
             >
               <Layers className="w-4 h-4" aria-hidden="true" />
               <span>
@@ -980,7 +980,7 @@ export const OnboardingWizardView: React.FC<OnboardingWizardViewProps> = ({
               id="onboard-switch-mode-select"
               value={targetMode}
               onChange={(e) => setTargetMode(e.target.value as EntityProfileMode)}
-              className="w-full px-3.5 py-2.5 text-sm border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
+              className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
             >
               {MODE_OPTIONS.map((opt) => (
                 <option key={opt.id} value={opt.id}>
@@ -994,7 +994,7 @@ export const OnboardingWizardView: React.FC<OnboardingWizardViewProps> = ({
             type="button"
             onClick={() => void handleSwitchMode()}
             disabled={modeBusy || !isOnline || !activeAeId}
-            className="px-5 py-2.5 border border-[#155E59] text-[#155E59] dark:text-teal-300 dark:border-teal-500 text-sm font-semibold rounded-md hover:bg-teal-50 dark:hover:bg-teal-950/30 transition-colors disabled:opacity-50 whitespace-nowrap"
+            className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 border border-[#155E59] text-[#155E59] dark:text-teal-300 dark:border-teal-500 text-sm font-semibold rounded-md hover:bg-teal-50 dark:hover:bg-teal-950/30 transition-colors disabled:opacity-50 whitespace-nowrap"
           >
             {modeBusy
               ? isAr
