@@ -804,6 +804,7 @@ export const App: React.FC = () => {
               entityContext={entityContext}
               apiClient={apiClient}
               trialBalanceRows={trialBalanceRows}
+              onOpenCoa={() => setLedgerSubTab("coa")}
               onPostJournal={async (payload) => {
                 try {
                   const res = await apiClient.postJournalEntry(
@@ -1112,6 +1113,18 @@ export const App: React.FC = () => {
               }}
               onRefreshWorkspaces={loadWorkspaces}
               currentAccountingEntityId={tenantContext.accountingEntityId}
+              onNavigateToSection={handleSelectSection}
+              readinessCounts={{
+                accountsCount: entityContext?.ledger_accounts.length ?? 0,
+                customersCount: o2cData.customers.length,
+                suppliersCount: p2pData.suppliers.length,
+                itemsCount: o2cData.items.length,
+                warehousesCount: o2cData.warehouses.length,
+                transactionsCount:
+                  o2cData.salesInvoices.length +
+                  p2pData.supplierInvoices.length +
+                  trialBalanceRows.length,
+              }}
             />
           ) : (
             <TeamInvitationsView

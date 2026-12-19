@@ -16,6 +16,12 @@ import {
 import type { LocaleCode } from "../../domain/i18n";
 import { formatMinorBigInt } from "../../domain/monetary";
 import type { ActiveTenantContext } from "../../domain/onlineOnlyGuard";
+import { DocumentStatusBadge } from "../ui/DocumentStatusBadge";
+import {
+  InlineFieldError,
+  PrePostingReviewCard,
+  PrerequisiteGuidance,
+} from "../ui/FormSectionCard";
 import type {
   ApiHttpResult,
   EntityContextData,
@@ -100,6 +106,47 @@ function formatMoneySafe(
   } catch {
     return `${String(minor)} ${currencyCode}`;
   }
+}
+
+function safePositiveBigInt(raw: string): bigint | null {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  try {
+    return BigInt(trimmed);
+  } catch {
+    return null;
+  }
+}
+
+function estimateInvoiceTotalsMinor(lines: readonly DraftInvoiceLineForm[]): {
+  subtotalMinor: bigint;
+  taxMinor: bigint;
+  grandTotalMinor: bigint;
+  hasInvalidNumber: boolean;
+} {
+  let subtotalMinor = 0n;
+  let taxMinor = 0n;
+  let hasInvalidNumber = false;
+  for (const line of lines) {
+    const qty = safePositiveBigInt(line.quantity_scaled);
+    const price = line.unit_price_minor.trim() === "" ? 0n : safePositiveBigInt(line.unit_price_minor);
+    if (qty === null || price === null) {
+      hasInvalidNumber = true;
+      continue;
+    }
+    const scaleFactor = 10n ** BigInt(Math.max(0, Math.min(6, line.unit_scale || 0)));
+    const lineSub = (qty * price) / scaleFactor;
+    const rateBps = BigInt(Math.max(0, Math.round(line.tax_rate_bps || 0)));
+    const lineTax = (lineSub * rateBps) / 10000n;
+    subtotalMinor += lineSub;
+    taxMinor += lineTax;
+  }
+  return {
+    subtotalMinor,
+    taxMinor,
+    grandTotalMinor: subtotalMinor + taxMinor,
+    hasInvalidNumber,
+  };
 }
 
 function formatApiError(res: ApiHttpResult<unknown>, locale: LocaleCode): string {
@@ -562,52 +609,82 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               )}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-              <input
-                type="text"
-                data-testid="cust-code-input"
-                required
-                value={custCode}
-                onChange={(e) => setCustCode(e.target.value)}
-                placeholder={locale === "ar" ? "الرمز (مثال CUST-01)" : "Code (e.g. CUST-01)"}
-                className="px-3 py-2 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              />
-              <input
-                type="text"
-                data-testid="cust-name-input"
-                required
-                value={custName}
-                onChange={(e) => setCustName(e.target.value)}
-                placeholder={locale === "ar" ? "اسم العميل" : "Customer Display Name"}
-                className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              />
-              <input
-                type="text"
-                data-testid="cust-tax-input"
-                dir="ltr"
-                value={custTaxNo}
-                onChange={(e) => setCustTaxNo(e.target.value)}
-                placeholder={locale === "ar" ? "الرقم الضريبي (اختياري)" : "Tax ID (Optional)"}
-                className="px-3 py-2 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              />
-              <input
-                type="text"
-                data-testid="cust-phone-input"
-                dir="ltr"
-                value={custPhone}
-                onChange={(e) => setCustPhone(e.target.value)}
-                placeholder={locale === "ar" ? "الهاتف" : "Phone"}
-                className="px-3 py-2 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              />
-              <input
-                type="text"
-                data-testid="cust-credit-input"
-                dir="ltr"
-                inputMode="numeric"
-                value={custCreditLimit}
-                onChange={(e) => setCustCreditLimit(e.target.value)}
-                placeholder={locale === "ar" ? "حد الائتمان (وحدة صغرى)" : "Credit Limit (Minor)"}
-                className="px-3 py-2 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              />
+              <div>
+                <label htmlFor="o2c-cust-code" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {locale === "ar" ? "رمز العميل *" : "Code *"}
+                </label>
+                <input
+                  id="o2c-cust-code"
+                  type="text"
+                  data-testid="cust-code-input"
+                  required
+                  value={custCode}
+                  onChange={(e) => setCustCode(e.target.value)}
+                  placeholder={locale === "ar" ? "مثال: CUST-01" : "e.g. CUST-01"}
+                  className="w-full px-3 py-2 text-sm font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
+              <div>
+                <label htmlFor="o2c-cust-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {locale === "ar" ? "اسم العميل *" : "Customer Name *"}
+                </label>
+                <input
+                  id="o2c-cust-name"
+                  type="text"
+                  data-testid="cust-name-input"
+                  required
+                  value={custName}
+                  onChange={(e) => setCustName(e.target.value)}
+                  placeholder={locale === "ar" ? "الاسم التجاري أو الشخصي" : "Display Name"}
+                  className="w-full px-3 py-2 text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
+              <div>
+                <label htmlFor="o2c-cust-tax" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {locale === "ar" ? "الرقم الضريبي (اختياري)" : "Tax ID (Optional)"}
+                </label>
+                <input
+                  id="o2c-cust-tax"
+                  type="text"
+                  data-testid="cust-tax-input"
+                  dir="ltr"
+                  value={custTaxNo}
+                  onChange={(e) => setCustTaxNo(e.target.value)}
+                  placeholder={locale === "ar" ? "اختياري" : "Optional"}
+                  className="w-full px-3 py-2 text-sm font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
+              <div>
+                <label htmlFor="o2c-cust-phone" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {locale === "ar" ? "رقم الهاتف (اختياري)" : "Phone (Optional)"}
+                </label>
+                <input
+                  id="o2c-cust-phone"
+                  type="text"
+                  data-testid="cust-phone-input"
+                  dir="ltr"
+                  value={custPhone}
+                  onChange={(e) => setCustPhone(e.target.value)}
+                  placeholder={locale === "ar" ? "اختياري" : "Optional"}
+                  className="w-full px-3 py-2 text-sm font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
+              <div>
+                <label htmlFor="o2c-cust-credit" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {locale === "ar" ? "حد الائتمان (وحدة صغرى)" : "Credit Limit (Minor)"}
+                </label>
+                <input
+                  id="o2c-cust-credit"
+                  type="text"
+                  data-testid="cust-credit-input"
+                  dir="ltr"
+                  inputMode="numeric"
+                  value={custCreditLimit}
+                  onChange={(e) => setCustCreditLimit(e.target.value)}
+                  placeholder="0"
+                  className="w-full px-3 py-2 text-sm font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
             </div>
             <button
               type="submit"
@@ -1061,7 +1138,9 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                       <tr key={w.id}>
                         <td className="py-2 px-3 font-mono-tabular font-semibold">{w.code}</td>
                         <td className="py-2 px-3">{w.name}</td>
-                        <td className="py-2 px-3 font-mono-tabular uppercase">{w.status}</td>
+                        <td className="py-2 px-3">
+                          <DocumentStatusBadge status={w.status} locale={locale} />
+                        </td>
                         <td className="py-2 px-3 text-end space-x-2 rtl:space-x-reverse">
                           {w.status !== "active" && w.status !== "closed" && (
                             <button
@@ -1212,51 +1291,119 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               )}
             </div>
 
+            {data.customers.filter((c) => c.is_active).length === 0 && (
+              <PrerequisiteGuidance
+                testId="o2c-inv-customer-prerequisite"
+                locale={locale}
+                title={locale === "ar" ? "لا يوجد عملاء نشطون بعد" : "No active customers yet"}
+                description={
+                  locale === "ar"
+                    ? "أضف عميلاً واحداً على الأقل لتتمكن من إصدار فاتورة مبيعات."
+                    : "Add at least one customer before issuing a sales invoice."
+                }
+                actionLabel={locale === "ar" ? "الانتقال إلى العملاء" : "Go to Customers"}
+                onAction={() => setActiveTab("customers")}
+              />
+            )}
+
+            {data.customers.filter((c) => c.is_active).length > 0 &&
+              (data.items.length === 0 || data.warehouses.length === 0) && (
+                <PrerequisiteGuidance
+                  testId="o2c-inv-catalog-prerequisite"
+                  locale={locale}
+                  title={
+                    locale === "ar"
+                      ? "الأصناف أو المستودعات غير مكتملة"
+                      : "Items or warehouses are missing"
+                  }
+                  description={
+                    locale === "ar"
+                      ? "للفوترة المخزنية التلقائية، أضف صنفاً ومستودعاً نشطاً من تبويب الأصناف والمستودعات."
+                      : "For automatic inventory deduction, add an item and active warehouse under Catalog."
+                  }
+                  actionLabel={locale === "ar" ? "فتح الأصناف والمستودعات" : "Open Catalog"}
+                  onAction={() => setActiveTab("catalog")}
+                />
+              )}
+
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-              <select
-                data-testid="inv-party-select"
-                required
-                value={invPartyId}
-                onChange={(e) => setInvPartyId(e.target.value)}
-                className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              >
-                <option value="">{locale === "ar" ? "اختر العميل *" : "Select Customer *"}</option>
-                {data.customers
-                  .filter((c) => c.is_active)
-                  .map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.code ? `${c.code} — ` : ""}
-                      {c.display_name}
-                    </option>
-                  ))}
-              </select>
-              <input
-                type="date"
-                data-testid="inv-issue-date-input"
-                dir="ltr"
-                required
-                value={invIssueDate}
-                onChange={(e) => setInvIssueDate(e.target.value)}
-                className="px-3 py-2 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              />
-              <input
-                type="date"
-                data-testid="inv-due-date-input"
-                dir="ltr"
-                required
-                value={invDueDate}
-                onChange={(e) => setInvDueDate(e.target.value)}
-                className="px-3 py-2 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              />
-              <input
-                type="text"
-                data-testid="inv-notes-input"
-                value={invNotes}
-                onChange={(e) => setInvNotes(e.target.value)}
-                placeholder={locale === "ar" ? "ملاحظات اختيارية" : "Optional Notes"}
-                className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              />
+              <div>
+                <label htmlFor="o2c-inv-party" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {locale === "ar" ? "العميل *" : "Customer *"}
+                </label>
+                <select
+                  id="o2c-inv-party"
+                  data-testid="inv-party-select"
+                  required
+                  value={invPartyId}
+                  onChange={(e) => setInvPartyId(e.target.value)}
+                  className="w-full px-3 py-2 text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                >
+                  <option value="">{locale === "ar" ? "— اختر العميل —" : "— Select Customer —"}</option>
+                  {data.customers
+                    .filter((c) => c.is_active)
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.code ? `${c.code} — ` : ""}
+                        {c.display_name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="o2c-inv-issue-date" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {locale === "ar" ? "تاريخ الإصدار *" : "Issue Date *"}
+                </label>
+                <input
+                  id="o2c-inv-issue-date"
+                  type="date"
+                  data-testid="inv-issue-date-input"
+                  dir="ltr"
+                  required
+                  value={invIssueDate}
+                  onChange={(e) => setInvIssueDate(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
+              <div>
+                <label htmlFor="o2c-inv-due-date" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {locale === "ar" ? "تاريخ الاستحقاق *" : "Due Date *"}
+                </label>
+                <input
+                  id="o2c-inv-due-date"
+                  type="date"
+                  data-testid="inv-due-date-input"
+                  dir="ltr"
+                  required
+                  value={invDueDate}
+                  onChange={(e) => setInvDueDate(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
+              <div>
+                <label htmlFor="o2c-inv-notes" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {locale === "ar" ? "ملاحظات (اختياري)" : "Notes (Optional)"}
+                </label>
+                <input
+                  id="o2c-inv-notes"
+                  type="text"
+                  data-testid="inv-notes-input"
+                  value={invNotes}
+                  onChange={(e) => setInvNotes(e.target.value)}
+                  placeholder={locale === "ar" ? "ملاحظة اختيارية" : "Optional notes"}
+                  className="w-full px-3 py-2 text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
             </div>
+            {invIssueDate && invDueDate && invDueDate < invIssueDate && (
+              <InlineFieldError
+                message={
+                  locale === "ar"
+                    ? "تاريخ الاستحقاق يجب أن يكون بعد تاريخ الإصدار أو مساوياً له."
+                    : "Due date must be on or after the issue date."
+                }
+              />
+            )}
 
             {/* Invoice Lines */}
             <div className="space-y-2">
@@ -1391,6 +1538,49 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               ))}
             </div>
 
+            {(() => {
+              const est = estimateInvoiceTotalsMinor(invLines);
+              const selectedCustomer = data.customers.find((c) => c.id === invPartyId);
+              return (
+                <PrePostingReviewCard
+                  testId="o2c-invoice-review-summary"
+                  title={locale === "ar" ? "ملخص الفاتورة قبل الحفظ" : "Invoice Summary Before Saving"}
+                  tone={est.hasInvalidNumber ? "warning" : "neutral"}
+                  items={[
+                    {
+                      label: locale === "ar" ? "العميل" : "Customer",
+                      value: selectedCustomer
+                        ? selectedCustomer.display_name
+                        : locale === "ar"
+                          ? "غير محدد"
+                          : "Not selected",
+                      tone: selectedCustomer ? "default" : "warning",
+                    },
+                    {
+                      label: locale === "ar" ? "عدد السطور" : "Line Count",
+                      value: String(invLines.length),
+                    },
+                    {
+                      label: locale === "ar" ? "الضريبة التقديرية" : "Estimated Tax",
+                      value: formatMoneySafe(est.taxMinor, baseCurrencyScale, baseCurrencyCode),
+                      ltr: true,
+                    },
+                    {
+                      label: locale === "ar" ? "الإجمالي التقديري" : "Estimated Total",
+                      value: formatMoneySafe(est.grandTotalMinor, baseCurrencyScale, baseCurrencyCode),
+                      tone: est.grandTotalMinor > 0n ? "success" : "default",
+                      ltr: true,
+                    },
+                  ]}
+                  note={
+                    locale === "ar"
+                      ? "تُحفظ الفاتورة كمسودة أولاً، وعند الترحيل تُثبت المديونية على العميل (مدين: ذمم مدينة / دائن: إيرادات المبيعات والضريبة إن وجدت)."
+                      : "Saved as a draft first. Upon posting, it debits Accounts Receivable and credits Sales Revenue (plus tax if applicable)."
+                  }
+                />
+              );
+            })()}
+
             <div className="flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
@@ -1408,9 +1598,9 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                     },
                   ])
                 }
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 text-xs"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{locale === "ar" ? "إضافة سطر" : "Add Line"}</span>
               </button>
               <button
@@ -1423,7 +1613,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                   busy ||
                   !hasPerm(editingInvoiceId ? "sales_invoice.update" : "sales_invoice.create")
                 }
-                className="px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-medium"
+                className="px-5 py-2.5 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-sm font-semibold transition-colors"
               >
                 {editingInvoiceId
                   ? locale === "ar"
@@ -1458,9 +1648,14 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                   {data.salesInvoices.map((inv) => (
                     <tr key={inv.id} data-testid={`inv-row-${inv.document_number}`}>
                       <td className="py-2.5 px-3 font-mono-tabular font-semibold">{inv.document_number}</td>
-                      <td className="py-2.5 px-3 font-mono-tabular">
-                        {inv.status.toUpperCase()}
-                        {inv.status === "draft" && inv.is_validated ? " (VALIDATED)" : ""}
+                      <td className="py-2.5 px-3">
+                        <DocumentStatusBadge
+                          status={inv.status === "draft" && inv.is_validated ? "validated" : inv.status}
+                          locale={locale}
+                        />
+                        <span className="hidden" aria-hidden="true">
+                          {inv.status === "draft" && inv.is_validated ? "draft validated" : inv.status}
+                        </span>
                       </td>
                       <td className="py-2.5 px-3 font-mono-tabular">{inv.issue_date}</td>
                       <td className="py-2.5 px-3 text-end font-mono-tabular">
@@ -1564,8 +1759,11 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
           {selectedInvoiceDetail && (
             <div data-testid="inv-detail-panel" className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg p-4 space-y-2 text-xs">
               <div className="flex items-center justify-between">
-                <div className="font-semibold font-mono-tabular">
-                  {selectedInvoiceDetail.document_number} — {selectedInvoiceDetail.status.toUpperCase()}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold font-mono-tabular" dir="ltr">
+                    {selectedInvoiceDetail.document_number}
+                  </span>
+                  <DocumentStatusBadge status={selectedInvoiceDetail.status} locale={locale} />
                 </div>
                 <button
                   type="button"
@@ -1743,7 +1941,10 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                   {data.salesReturns.map((sr) => (
                     <tr key={sr.id} data-testid={`ret-row-${sr.document_number}`}>
                       <td className="py-2 px-3 font-mono-tabular font-semibold">{sr.document_number}</td>
-                      <td className="py-2 px-3 font-mono-tabular uppercase">{sr.status}</td>
+                      <td className="py-2 px-3">
+                        <DocumentStatusBadge status={sr.status} locale={locale} />
+                        <span className="hidden" aria-hidden="true">{sr.status}</span>
+                      </td>
                       <td className="py-2 px-3">{sr.reason}</td>
                       <td className="py-2 px-3 text-end font-mono-tabular">
                         {formatMoneySafe(sr.total_minor, baseCurrencyScale, sr.currency_code)}
@@ -1827,91 +2028,177 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
             <h2 className="text-sm font-semibold">
               {locale === "ar" ? "سندات قبض العملاء (M20)" : "Customer Cash Receipts (M20)"}
             </h2>
+            {data.customers.length === 0 && (
+              <PrerequisiteGuidance
+                testId="o2c-rcpt-customer-prerequisite"
+                locale={locale}
+                title={locale === "ar" ? "لا يوجد عملاء بعد" : "No customers yet"}
+                description={
+                  locale === "ar"
+                    ? "أضف عميلاً أولاً لتسجيل سند قبض."
+                    : "Add a customer first to record a cash receipt."
+                }
+                actionLabel={locale === "ar" ? "الانتقال إلى العملاء" : "Go to Customers"}
+                onAction={() => setActiveTab("customers")}
+              />
+            )}
             <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-3">
-              <select
-                data-testid="rcpt-party-select"
-                required
-                value={rcptPartyId}
-                onChange={(e) => setRcptPartyId(e.target.value)}
-                className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              >
-                <option value="">{locale === "ar" ? "اختر العميل *" : "Customer *"}</option>
-                {data.customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.display_name}
-                  </option>
-                ))}
-              </select>
-              <select
-                data-testid="rcpt-channel-select"
-                value={rcptChannel}
-                onChange={(e) => {
-                  setRcptChannel(e.target.value as "cash" | "bank");
-                  setRcptAccountId("");
-                }}
-                className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              >
-                <option value="cash">{locale === "ar" ? "صندوق نقدي" : "Cash Box"}</option>
-                <option value="bank">{locale === "ar" ? "حساب بنكي" : "Bank Account"}</option>
-              </select>
-              <select
-                data-testid="rcpt-account-select"
-                required
-                value={rcptAccountId}
-                onChange={(e) => setRcptAccountId(e.target.value)}
-                className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              >
-                <option value="">{locale === "ar" ? "اختر الحساب *" : "Select Account *"}</option>
-                {rcptChannel === "cash"
-                  ? (entityContext?.cash_accounts ?? [])
-                      .filter((a) => a.is_active)
-                      .map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.code} — {a.name} ({a.currency_code})
-                        </option>
-                      ))
-                  : (entityContext?.bank_accounts ?? [])
-                      .filter((a) => a.is_active)
-                      .map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.code} — {a.name} ({a.currency_code})
-                        </option>
-                      ))}
-              </select>
-              <input
-                type="date"
-                data-testid="rcpt-date-input"
-                dir="ltr"
-                required
-                value={rcptDate}
-                onChange={(e) => setRcptDate(e.target.value)}
-                className="px-3 py-2 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              />
-              <input
-                type="text"
-                data-testid="rcpt-amount-input"
-                dir="ltr"
-                required
-                inputMode="numeric"
-                value={rcptAmountMinor}
-                onChange={(e) => setRcptAmountMinor(e.target.value)}
-                placeholder={locale === "ar" ? "المبلغ (وحدة صغرى)" : "Amount (Minor)"}
-                className="px-3 py-2 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              />
-              <input
-                type="text"
-                data-testid="rcpt-ref-input"
-                value={rcptRef}
-                onChange={(e) => setRcptRef(e.target.value)}
-                placeholder={locale === "ar" ? "المرجع" : "Reference"}
-                className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              />
+              <div>
+                <label htmlFor="o2c-rcpt-party" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {locale === "ar" ? "العميل *" : "Customer *"}
+                </label>
+                <select
+                  id="o2c-rcpt-party"
+                  data-testid="rcpt-party-select"
+                  required
+                  value={rcptPartyId}
+                  onChange={(e) => setRcptPartyId(e.target.value)}
+                  className="w-full px-3 py-2 text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                >
+                  <option value="">{locale === "ar" ? "— العميل —" : "— Customer —"}</option>
+                  {data.customers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.display_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="o2c-rcpt-channel" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {locale === "ar" ? "طريقة القبض" : "Channel"}
+                </label>
+                <select
+                  id="o2c-rcpt-channel"
+                  data-testid="rcpt-channel-select"
+                  value={rcptChannel}
+                  onChange={(e) => {
+                    setRcptChannel(e.target.value as "cash" | "bank");
+                    setRcptAccountId("");
+                  }}
+                  className="w-full px-3 py-2 text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                >
+                  <option value="cash">{locale === "ar" ? "صندوق نقدي" : "Cash Box"}</option>
+                  <option value="bank">{locale === "ar" ? "حساب بنكي" : "Bank Account"}</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="o2c-rcpt-account" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {locale === "ar" ? "الحساب *" : "Account *"}
+                </label>
+                <select
+                  id="o2c-rcpt-account"
+                  data-testid="rcpt-account-select"
+                  required
+                  value={rcptAccountId}
+                  onChange={(e) => setRcptAccountId(e.target.value)}
+                  className="w-full px-3 py-2 text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                >
+                  <option value="">{locale === "ar" ? "— اختر الحساب —" : "— Select Account —"}</option>
+                  {rcptChannel === "cash"
+                    ? (entityContext?.cash_accounts ?? [])
+                        .filter((a) => a.is_active)
+                        .map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.code} — {a.name} ({a.currency_code})
+                          </option>
+                        ))
+                    : (entityContext?.bank_accounts ?? [])
+                        .filter((a) => a.is_active)
+                        .map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.code} — {a.name} ({a.currency_code})
+                          </option>
+                        ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="o2c-rcpt-date" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {locale === "ar" ? "التاريخ *" : "Date *"}
+                </label>
+                <input
+                  id="o2c-rcpt-date"
+                  type="date"
+                  data-testid="rcpt-date-input"
+                  dir="ltr"
+                  required
+                  value={rcptDate}
+                  onChange={(e) => setRcptDate(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
+              <div>
+                <label htmlFor="o2c-rcpt-amount" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {locale === "ar" ? "المبلغ (صغرى) *" : "Amount (Minor) *"}
+                </label>
+                <input
+                  id="o2c-rcpt-amount"
+                  type="text"
+                  data-testid="rcpt-amount-input"
+                  dir="ltr"
+                  required
+                  inputMode="numeric"
+                  value={rcptAmountMinor}
+                  onChange={(e) => setRcptAmountMinor(e.target.value)}
+                  placeholder="0"
+                  className="w-full px-3 py-2 text-sm font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
+              <div>
+                <label htmlFor="o2c-rcpt-ref" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {locale === "ar" ? "المرجع (اختياري)" : "Reference (Optional)"}
+                </label>
+                <input
+                  id="o2c-rcpt-ref"
+                  type="text"
+                  data-testid="rcpt-ref-input"
+                  value={rcptRef}
+                  onChange={(e) => setRcptRef(e.target.value)}
+                  placeholder={locale === "ar" ? "رقم الحوالة / الإيصال" : "Optional ref"}
+                  className="w-full px-3 py-2 text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
             </div>
+            {(() => {
+              const cust = data.customers.find((c) => c.id === rcptPartyId);
+              const amt = safePositiveBigInt(rcptAmountMinor);
+              return (
+                <PrePostingReviewCard
+                  testId="o2c-receipt-review-summary"
+                  title={locale === "ar" ? "ملخص سند القبض قبل الحفظ" : "Receipt Summary Before Saving"}
+                  items={[
+                    {
+                      label: locale === "ar" ? "العميل" : "Customer",
+                      value: cust ? cust.display_name : locale === "ar" ? "غير محدد" : "Not selected",
+                    },
+                    {
+                      label: locale === "ar" ? "القناة" : "Channel",
+                      value: rcptChannel === "cash" ? (locale === "ar" ? "صندوق نقدي" : "Cash Box") : (locale === "ar" ? "حساب بنكي" : "Bank Account"),
+                    },
+                    {
+                      label: locale === "ar" ? "المبلغ" : "Amount",
+                      value: amt !== null ? formatMoneySafe(amt, baseCurrencyScale, baseCurrencyCode) : "—",
+                      tone: amt !== null && amt > 0n ? "success" : "default",
+                      ltr: true,
+                    },
+                    {
+                      label: locale === "ar" ? "التاريخ" : "Date",
+                      value: rcptDate || "—",
+                      ltr: true,
+                    },
+                  ]}
+                  note={
+                    locale === "ar"
+                      ? "عند الترحيل يُثبت التحصيل (مدين: الصندوق أو البنك / دائن: ذمم العملاء)، ويمكن تخصيصه بعدها على فاتورة أو عدة فواتير."
+                      : "Posting debits Cash/Bank and credits Accounts Receivable. You can then allocate it across one or more invoices."
+                  }
+                />
+              );
+            })()}
             <button
               type="submit"
               data-testid="rcpt-submit-btn"
               disabled={!isOnline || !contextReady || !openPeriodId || busy || !hasPerm("cash_receipt.create")}
-              className="px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-medium"
+              className="px-5 py-2.5 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-sm font-semibold transition-colors"
             >
               {editingReceiptId
                 ? locale === "ar"
@@ -1943,7 +2230,10 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                   {data.cashReceipts.map((r) => (
                     <tr key={r.id} data-testid={`rcpt-row-${r.document_number}`}>
                       <td className="py-2 px-3 font-mono-tabular font-semibold">{r.document_number}</td>
-                      <td className="py-2 px-3 font-mono-tabular uppercase">{r.status}</td>
+                      <td className="py-2 px-3">
+                        <DocumentStatusBadge status={r.status} locale={locale} />
+                        <span className="hidden" aria-hidden="true">{r.status}</span>
+                      </td>
                       <td className="py-2 px-3 text-end font-mono-tabular">
                         {formatMoneySafe(r.amount_minor, baseCurrencyScale, r.currency_code)}
                       </td>

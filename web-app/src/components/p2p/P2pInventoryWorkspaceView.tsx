@@ -17,6 +17,8 @@ import {
 import type { LocaleCode } from "../../domain/i18n";
 import { formatMinorBigInt } from "../../domain/monetary";
 import type { ActiveTenantContext } from "../../domain/onlineOnlyGuard";
+import { DocumentStatusBadge } from "../ui/DocumentStatusBadge";
+import { PrePostingReviewCard, PrerequisiteGuidance } from "../ui/FormSectionCard";
 import type {
   ApiHttpResult,
   EntityContextData,
@@ -115,6 +117,16 @@ function formatMoneySafe(
     return formatMinorBigInt(minor, scale, currencyCode);
   } catch {
     return `${String(minor)} ${currencyCode}`;
+  }
+}
+
+function safeNonNegBigInt(raw: string): bigint | null {
+  const t = raw.trim();
+  if (!/^\d+$/.test(t)) return null;
+  try {
+    return BigInt(t);
+  } catch {
+    return null;
   }
 }
 
@@ -597,75 +609,129 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
                 {locale === "ar" ? "إنشاء مورد جديد (الطرف الموحّد)" : "Create Supplier (Unified Party)"}
               </h2>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <input
-                  data-testid="p2p-sup-code"
-                  required
-                  value={supCode}
-                  onChange={(e) => setSupCode(e.target.value)}
-                  placeholder={locale === "ar" ? "رمز المورد (SUP-001)" : "Supplier Code (SUP-001)"}
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
-                />
-                <input
-                  data-testid="p2p-sup-name"
-                  required
-                  value={supName}
-                  onChange={(e) => setSupName(e.target.value)}
-                  placeholder={locale === "ar" ? "الاسم القانوني / التجاري" : "Supplier Display Name"}
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
-                />
-                <select
-                  data-testid="p2p-sup-role"
-                  value={supRole}
-                  onChange={(e) => setSupRole(e.target.value as "supplier" | "both")}
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
-                >
-                  <option value="supplier">{locale === "ar" ? "مورد فقط" : "Supplier Only"}</option>
-                  <option value="both">{locale === "ar" ? "عميل + مورد معاً" : "Dual Customer + Supplier"}</option>
-                </select>
-                <input
-                  data-testid="p2p-sup-tax"
-                  value={supTaxNumber}
-                  onChange={(e) => setSupTaxNumber(e.target.value)}
-                  placeholder={locale === "ar" ? "الرقم الضريبي (اختياري)" : "Tax Number (optional)"}
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
-                />
-                <input
-                  data-testid="p2p-sup-terms"
-                  type="number"
-                  min={0}
-                  value={supTermsDays}
-                  onChange={(e) => setSupTermsDays(e.target.value)}
-                  placeholder={locale === "ar" ? "أيام السداد" : "Payment Terms Days"}
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
-                />
-                <input
-                  data-testid="p2p-sup-bank"
-                  value={supBankName}
-                  onChange={(e) => setSupBankName(e.target.value)}
-                  placeholder={locale === "ar" ? "اسم البنك للتحويل" : "Remittance Bank Name"}
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
-                />
-                <input
-                  data-testid="p2p-sup-iban"
-                  value={supIban}
-                  onChange={(e) => setSupIban(e.target.value)}
-                  placeholder="IBAN"
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
-                />
-                <input
-                  data-testid="p2p-sup-acct"
-                  value={supAccountNo}
-                  onChange={(e) => setSupAccountNo(e.target.value)}
-                  placeholder={locale === "ar" ? "رقم الحساب البنكي" : "Bank Account Number"}
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
-                />
-                <input
-                  data-testid="p2p-sup-beneficiary"
-                  value={supBeneficiary}
-                  onChange={(e) => setSupBeneficiary(e.target.value)}
-                  placeholder={locale === "ar" ? "اسم المستفيد" : "Beneficiary Name"}
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
-                />
+                <div className="space-y-1">
+                  <label htmlFor="p2p-sup-code-input" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "رمز المورد *" : "Supplier Code *"}
+                  </label>
+                  <input
+                    id="p2p-sup-code-input"
+                    data-testid="p2p-sup-code"
+                    required
+                    value={supCode}
+                    onChange={(e) => setSupCode(e.target.value)}
+                    placeholder="SUP-001"
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="p2p-sup-name-input" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "الاسم القانوني / التجاري *" : "Supplier Display Name *"}
+                  </label>
+                  <input
+                    id="p2p-sup-name-input"
+                    data-testid="p2p-sup-name"
+                    required
+                    value={supName}
+                    onChange={(e) => setSupName(e.target.value)}
+                    placeholder={locale === "ar" ? "اسم المورد" : "Display Name"}
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="p2p-sup-role-select" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "دور الطرف" : "Party Role"}
+                  </label>
+                  <select
+                    id="p2p-sup-role-select"
+                    data-testid="p2p-sup-role"
+                    value={supRole}
+                    onChange={(e) => setSupRole(e.target.value as "supplier" | "both")}
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                  >
+                    <option value="supplier">{locale === "ar" ? "مورد فقط" : "Supplier Only"}</option>
+                    <option value="both">{locale === "ar" ? "عميل + مورد معاً" : "Dual Customer + Supplier"}</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="p2p-sup-tax-input" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "الرقم الضريبي (اختياري)" : "Tax Number (optional)"}
+                  </label>
+                  <input
+                    id="p2p-sup-tax-input"
+                    data-testid="p2p-sup-tax"
+                    value={supTaxNumber}
+                    onChange={(e) => setSupTaxNumber(e.target.value)}
+                    placeholder={locale === "ar" ? "الرقم الضريبي" : "Tax ID"}
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="p2p-sup-terms-input" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "أيام السداد" : "Payment Terms (days)"}
+                  </label>
+                  <input
+                    id="p2p-sup-terms-input"
+                    data-testid="p2p-sup-terms"
+                    type="number"
+                    min={0}
+                    value={supTermsDays}
+                    onChange={(e) => setSupTermsDays(e.target.value)}
+                    placeholder="30"
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="p2p-sup-bank-input" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "اسم البنك للتحويل (اختياري)" : "Remittance Bank Name (optional)"}
+                  </label>
+                  <input
+                    id="p2p-sup-bank-input"
+                    data-testid="p2p-sup-bank"
+                    value={supBankName}
+                    onChange={(e) => setSupBankName(e.target.value)}
+                    placeholder={locale === "ar" ? "اسم البنك" : "Bank Name"}
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="p2p-sup-iban-input" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "رقم الآيبان (IBAN)" : "IBAN"}
+                  </label>
+                  <input
+                    id="p2p-sup-iban-input"
+                    data-testid="p2p-sup-iban"
+                    value={supIban}
+                    onChange={(e) => setSupIban(e.target.value)}
+                    placeholder="IBAN"
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-transparent text-xs font-mono-tabular"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="p2p-sup-acct-input" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "رقم الحساب البنكي" : "Bank Account Number"}
+                  </label>
+                  <input
+                    id="p2p-sup-acct-input"
+                    data-testid="p2p-sup-acct"
+                    value={supAccountNo}
+                    onChange={(e) => setSupAccountNo(e.target.value)}
+                    placeholder={locale === "ar" ? "رقم الحساب" : "Account No."}
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-transparent text-xs font-mono-tabular"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="p2p-sup-beneficiary-input" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "اسم المستفيد" : "Beneficiary Name"}
+                  </label>
+                  <input
+                    id="p2p-sup-beneficiary-input"
+                    data-testid="p2p-sup-beneficiary"
+                    value={supBeneficiary}
+                    onChange={(e) => setSupBeneficiary(e.target.value)}
+                    placeholder={locale === "ar" ? "اسم المستفيد" : "Beneficiary"}
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                  />
+                </div>
               </div>
               <button
                 type="submit"
@@ -817,8 +883,11 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
                         )}
                       </td>
                       <td className="p-2.5">{s.party_kind}</td>
-                      <td className="p-2.5 font-mono-tabular uppercase" data-testid={`p2p-sup-status-${s.code}`}>
-                        {s.supplier_status}
+                      <td className="p-2.5">
+                        <DocumentStatusBadge status={s.supplier_status} locale={locale} />
+                        <span className="hidden" aria-hidden="true" data-testid={`p2p-sup-status-${s.code}`}>
+                          {s.supplier_status}
+                        </span>
                       </td>
                       {canReadRemittance && (
                         <td className="p-2.5 font-mono-tabular">{s.remittance_iban_masked ?? "—"}</td>
@@ -1243,90 +1312,195 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
               <h2 className="text-sm font-semibold">
                 {locale === "ar" ? "إنشاء سند استلام بضائع (GRNI)" : "Create Goods Receipt (GRNI)"}
               </h2>
+              {data.suppliers.length === 0 && (
+                <PrerequisiteGuidance
+                  locale={locale}
+                  testId="p2p-gr-supplier-prerequisite"
+                  title={locale === "ar" ? "أضف مورداً قبل إنشاء سند الاستلام" : "Add a supplier before creating a goods receipt"}
+                  description={
+                    locale === "ar"
+                      ? "يلزم وجود مورد واحد على الأقل لتسجيل استلام البضائع."
+                      : "At least one supplier is required to record incoming goods."
+                  }
+                  actionLabel={locale === "ar" ? "الانتقال إلى الموردين" : "Go to Suppliers"}
+                  onAction={() => setActiveTab("suppliers")}
+                />
+              )}
+              {(items.length === 0 || warehouses.length === 0) && (
+                <PrerequisiteGuidance
+                  locale={locale}
+                  testId="p2p-gr-catalog-prerequisite"
+                  title={locale === "ar" ? "تهيئة الأصناف والمستودعات مطلوبة" : "Items and warehouses are required"}
+                  description={
+                    locale === "ar"
+                      ? "أضف صنفاً ومستودعاً من قسم المبيعات والمستودعات قبل إنشاء سند الاستلام."
+                      : "Create an item and warehouse in the Sales & Warehouses section before recording a receipt."
+                  }
+                />
+              )}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <select
-                  data-testid="p2p-gr-supplier"
-                  required
-                  value={grSupplierId}
-                  onChange={(e) => setGrSupplierId(e.target.value)}
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
-                >
-                  <option value="">{locale === "ar" ? "-- اختر المورد --" : "-- Select Supplier --"}</option>
-                  {data.suppliers.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.code} - {s.display_name}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  data-testid="p2p-gr-warehouse"
-                  required
-                  value={grWarehouseId}
-                  onChange={(e) => setGrWarehouseId(e.target.value)}
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
-                >
-                  <option value="">{locale === "ar" ? "-- اختر المستودع --" : "-- Select Warehouse --"}</option>
-                  {warehouses.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.code} - {w.name}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  data-testid="p2p-gr-date"
-                  type="date"
-                  required
-                  value={grDate}
-                  onChange={(e) => setGrDate(e.target.value)}
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
-                />
-                <select
-                  data-testid="p2p-gr-item"
-                  required
-                  value={grItemId}
-                  onChange={(e) => {
-                    setGrItemId(e.target.value);
-                    const it = items.find((x) => x.id === e.target.value);
-                    if (it) setGrUomId(it.uom_id);
-                  }}
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
-                >
-                  <option value="">{locale === "ar" ? "-- اختر الصنف --" : "-- Select Item --"}</option>
-                  {items.map((it) => (
-                    <option key={it.id} value={it.id}>
-                      {it.sku} - {it.name} ({it.valuation_method})
-                    </option>
-                  ))}
-                </select>
-                <input
-                  data-testid="p2p-gr-qty"
-                  required
-                  value={grReceivedQty}
-                  onChange={(e) => setGrReceivedQty(e.target.value)}
-                  placeholder={locale === "ar" ? "الكمية المستلمة (مقاسة)" : "Received Qty (scaled int)"}
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs font-mono-tabular"
-                />
-                <input
-                  data-testid="p2p-gr-cost"
-                  required
-                  value={grUnitCostMinor}
-                  onChange={(e) => setGrUnitCostMinor(e.target.value)}
-                  placeholder={locale === "ar" ? "تكلفة الوحدة (minor)" : "Unit Cost (minor)"}
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs font-mono-tabular"
-                />
-                <input
-                  data-testid="p2p-gr-extpo"
-                  value={grExtPo}
-                  onChange={(e) => setGrExtPo(e.target.value)}
-                  placeholder={locale === "ar" ? "مرجع أمر الشراء الخارجي (اختياري)" : "External PO Ref (optional)"}
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
-                />
+                <div className="space-y-1">
+                  <label htmlFor="p2p-gr-supplier-select" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "المورد *" : "Supplier *"}
+                  </label>
+                  <select
+                    id="p2p-gr-supplier-select"
+                    data-testid="p2p-gr-supplier"
+                    required
+                    value={grSupplierId}
+                    onChange={(e) => setGrSupplierId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                  >
+                    <option value="">{locale === "ar" ? "-- اختر المورد --" : "-- Select Supplier --"}</option>
+                    {data.suppliers.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.code} - {s.display_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="p2p-gr-warehouse-select" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "المستودع المستلم *" : "Receiving Warehouse *"}
+                  </label>
+                  <select
+                    id="p2p-gr-warehouse-select"
+                    data-testid="p2p-gr-warehouse"
+                    required
+                    value={grWarehouseId}
+                    onChange={(e) => setGrWarehouseId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                  >
+                    <option value="">{locale === "ar" ? "-- اختر المستودع --" : "-- Select Warehouse --"}</option>
+                    {warehouses.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.code} - {w.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="p2p-gr-date-input" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "تاريخ الاستلام *" : "Receipt Date *"}
+                  </label>
+                  <input
+                    id="p2p-gr-date-input"
+                    data-testid="p2p-gr-date"
+                    type="date"
+                    required
+                    value={grDate}
+                    onChange={(e) => setGrDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="p2p-gr-item-select" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "الصنف *" : "Item *"}
+                  </label>
+                  <select
+                    id="p2p-gr-item-select"
+                    data-testid="p2p-gr-item"
+                    required
+                    value={grItemId}
+                    onChange={(e) => {
+                      setGrItemId(e.target.value);
+                      const it = items.find((x) => x.id === e.target.value);
+                      if (it) setGrUomId(it.uom_id);
+                    }}
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                  >
+                    <option value="">{locale === "ar" ? "-- اختر الصنف --" : "-- Select Item --"}</option>
+                    {items.map((it) => (
+                      <option key={it.id} value={it.id}>
+                        {it.sku} - {it.name} ({it.valuation_method})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="p2p-gr-qty-input" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "الكمية المستلمة (مقاسة) *" : "Received Qty (scaled int) *"}
+                  </label>
+                  <input
+                    id="p2p-gr-qty-input"
+                    data-testid="p2p-gr-qty"
+                    required
+                    value={grReceivedQty}
+                    onChange={(e) => setGrReceivedQty(e.target.value)}
+                    placeholder="10"
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-transparent text-xs font-mono-tabular"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="p2p-gr-cost-input" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "تكلفة الوحدة (أصغر وحدة) *" : "Unit Cost (minor units) *"}
+                  </label>
+                  <input
+                    id="p2p-gr-cost-input"
+                    data-testid="p2p-gr-cost"
+                    required
+                    value={grUnitCostMinor}
+                    onChange={(e) => setGrUnitCostMinor(e.target.value)}
+                    placeholder="1000"
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-transparent text-xs font-mono-tabular"
+                  />
+                </div>
+                <div className="space-y-1 md:col-span-2">
+                  <label htmlFor="p2p-gr-extpo-input" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "مرجع أمر الشراء الخارجي (اختياري)" : "External PO Ref (optional)"}
+                  </label>
+                  <input
+                    id="p2p-gr-extpo-input"
+                    data-testid="p2p-gr-extpo"
+                    value={grExtPo}
+                    onChange={(e) => setGrExtPo(e.target.value)}
+                    placeholder={locale === "ar" ? "رقم أمر الشراء" : "PO Reference"}
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                  />
+                </div>
               </div>
+              {(() => {
+                const qty = safeNonNegBigInt(grReceivedQty);
+                const cost = safeNonNegBigInt(grUnitCostMinor);
+                const estTotal = qty !== null && cost !== null ? qty * cost : null;
+                const supObj = data.suppliers.find((s) => s.id === grSupplierId);
+                const whObj = warehouses.find((w) => w.id === grWarehouseId);
+                return (
+                  <PrePostingReviewCard
+                    testId="p2p-gr-review-summary"
+                    title={locale === "ar" ? "ملخص سند الاستلام قبل الحفظ" : "Goods Receipt Summary"}
+                    items={[
+                      {
+                        label: locale === "ar" ? "المورد" : "Supplier",
+                        value: supObj ? `${supObj.code} - ${supObj.display_name}` : "—",
+                      },
+                      {
+                        label: locale === "ar" ? "المستودع" : "Warehouse",
+                        value: whObj ? `${whObj.code} - ${whObj.name}` : "—",
+                      },
+                      {
+                        label: locale === "ar" ? "القيمة التقديرية" : "Estimated Total",
+                        value:
+                          estTotal !== null
+                            ? formatMoneySafe(estTotal, baseCurrencyScale, baseCurrencyCode || null)
+                            : "—",
+                        ltr: true,
+                        tone: estTotal !== null && estTotal > 0n ? "success" : "default",
+                      },
+                    ]}
+                    note={
+                      locale === "ar"
+                        ? "الأثر المحاسبي عند الترحيل: مدين المخزون / دائن وسيط بضاعة مستلمة غير مفوترة."
+                        : "Posting impact: Dr Inventory / Cr GRNI (Goods Received Not Invoiced)."
+                    }
+                  />
+                );
+              })()}
               <button
                 type="submit"
                 data-testid="p2p-gr-submit"
                 disabled={!canWrite}
-                className="px-4 py-1.5 rounded-md bg-[#155E59] hover:bg-[#0F4C48] text-white text-xs font-semibold disabled:opacity-50"
+                className="px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] text-white text-xs font-semibold disabled:opacity-50"
               >
                 {locale === "ar" ? "إنشاء مسودة استلام" : "Create Goods Receipt Draft"}
               </button>
@@ -1353,8 +1527,11 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
                     <tr key={gr.id} data-testid={`p2p-gr-row-${gr.document_number}`}>
                       <td className="p-2.5 font-mono-tabular font-semibold">{gr.document_number}</td>
                       <td className="p-2.5">{gr.supplier_name ?? gr.party_link_id.slice(0, 8)}</td>
-                      <td className="p-2.5 font-mono-tabular uppercase" data-testid={`p2p-gr-status-${gr.document_number}`}>
-                        {gr.workflow_status}
+                      <td className="p-2.5">
+                        <DocumentStatusBadge status={gr.workflow_status} locale={locale} />
+                        <span className="hidden" aria-hidden="true" data-testid={`p2p-gr-status-${gr.document_number}`}>
+                          {gr.workflow_status}
+                        </span>
                       </td>
                       <td className="p-2.5">
                         {gr.workflow_status === "draft" && firstLine ? (
@@ -1522,122 +1699,251 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
               <h2 className="text-sm font-semibold">
                 {locale === "ar" ? "إنشاء فاتورة مورد (مسودة)" : "Create Supplier Invoice (Draft)"}
               </h2>
+              {data.suppliers.length === 0 && (
+                <PrerequisiteGuidance
+                  locale={locale}
+                  testId="p2p-inv-supplier-prerequisite"
+                  title={locale === "ar" ? "أضف مورداً قبل إنشاء فاتورة مشتريات" : "Add a supplier before creating a supplier invoice"}
+                  description={
+                    locale === "ar"
+                      ? "يلزم وجود مورد نشط لربط الفاتورة بحساب الذمم الدائنة."
+                      : "An active supplier is required to link this invoice to accounts payable."
+                  }
+                  actionLabel={locale === "ar" ? "الانتقال إلى الموردين" : "Go to Suppliers"}
+                  onAction={() => setActiveTab("suppliers")}
+                />
+              )}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <select
-                  data-testid="p2p-inv-supplier"
-                  required
-                  value={invSupplierId}
-                  onChange={(e) => setInvSupplierId(e.target.value)}
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
-                >
-                  <option value="">{locale === "ar" ? "-- اختر المورد --" : "-- Select Supplier --"}</option>
-                  {data.suppliers.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.code} - {s.display_name}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  data-testid="p2p-inv-ref"
-                  required
-                  value={invRef}
-                  onChange={(e) => setInvRef(e.target.value)}
-                  placeholder={locale === "ar" ? "مرجع فاتورة المورد" : "Supplier Invoice Reference"}
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
-                />
-                <select
-                  data-testid="p2p-inv-kind"
-                  value={invLineKind}
-                  onChange={(e) => setInvLineKind(e.target.value as "stock" | "service" | "expense")}
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
-                >
-                  <option value="stock">{locale === "ar" ? "بضاعة (مربوطة باستلام GR)" : "Stock (GR-linked)"}</option>
-                  <option value="service">{locale === "ar" ? "خدمة" : "Service"}</option>
-                  <option value="expense">{locale === "ar" ? "مصروف" : "Expense"}</option>
-                </select>
-                <select
-                  data-testid="p2p-inv-grline"
-                  value={invGrLineId}
-                  onChange={(e) => {
-                    setInvGrLineId(e.target.value);
-                    const hit = allGrLines.find((x) => x.lineId === e.target.value);
-                    if (hit) {
-                      setInvItemId(hit.itemId);
-                      setInvUnitScale(String(hit.unitScale));
-                      setInvQty(hit.accepted);
-                      setInvUnitCost(hit.unitCost);
-                      setInvDesc(`GR ${hit.grDoc} - ${hit.sku}`);
-                    }
-                  }}
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
-                >
-                  <option value="">{locale === "ar" ? "-- ربط بسطر استلام (اختياري) --" : "-- Link GR Line (optional) --"}</option>
-                  {allGrLines.map((gl) => (
-                    <option key={gl.lineId} value={gl.lineId}>
-                      {gl.grDoc} · {gl.sku} (Acc={gl.accepted}
-                      {canReadInvCost ? `, Cost=${gl.unitCost}` : ""})
-                    </option>
-                  ))}
-                </select>
-                <input
-                  data-testid="p2p-inv-desc"
-                  required
-                  value={invDesc}
-                  onChange={(e) => setInvDesc(e.target.value)}
-                  placeholder={locale === "ar" ? "وصف السطر" : "Line Description"}
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
-                />
-                <input
-                  data-testid="p2p-inv-qty"
-                  required
-                  value={invQty}
-                  onChange={(e) => setInvQty(e.target.value)}
-                  placeholder="Qty (scaled)"
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs font-mono-tabular"
-                />
-                <input
-                  data-testid="p2p-inv-cost"
-                  required
-                  value={invUnitCost}
-                  onChange={(e) => setInvUnitCost(e.target.value)}
-                  placeholder="Unit Cost (minor)"
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs font-mono-tabular"
-                />
-                <select
-                  data-testid="p2p-inv-tax"
-                  value={invTaxRateId}
-                  onChange={(e) => setInvTaxRateId(e.target.value)}
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
-                >
-                  <option value="">{locale === "ar" ? "-- بدون ضريبة --" : "-- No Tax --"}</option>
-                  {taxRates.map((tr) => (
-                    <option key={tr.id} value={tr.id}>
-                      {tr.code} - {tr.name} ({tr.rate_bps / 100}%)
-                    </option>
-                  ))}
-                </select>
-                <div className="flex gap-2">
+                <div className="space-y-1">
+                  <label htmlFor="p2p-inv-supplier-select" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "المورد *" : "Supplier *"}
+                  </label>
+                  <select
+                    id="p2p-inv-supplier-select"
+                    data-testid="p2p-inv-supplier"
+                    required
+                    value={invSupplierId}
+                    onChange={(e) => setInvSupplierId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                  >
+                    <option value="">{locale === "ar" ? "-- اختر المورد --" : "-- Select Supplier --"}</option>
+                    {data.suppliers.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.code} - {s.display_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="p2p-inv-ref-input" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "مرجع فاتورة المورد *" : "Supplier Invoice Reference *"}
+                  </label>
                   <input
+                    id="p2p-inv-ref-input"
+                    data-testid="p2p-inv-ref"
+                    required
+                    value={invRef}
+                    onChange={(e) => setInvRef(e.target.value)}
+                    placeholder="INV-REF-001"
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="p2p-inv-kind-select" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "نوع السطر" : "Line Kind"}
+                  </label>
+                  <select
+                    id="p2p-inv-kind-select"
+                    data-testid="p2p-inv-kind"
+                    value={invLineKind}
+                    onChange={(e) => setInvLineKind(e.target.value as "stock" | "service" | "expense")}
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                  >
+                    <option value="stock">{locale === "ar" ? "بضاعة (مربوطة باستلام)" : "Stock (GR-linked)"}</option>
+                    <option value="service">{locale === "ar" ? "خدمة" : "Service"}</option>
+                    <option value="expense">{locale === "ar" ? "مصروف" : "Expense"}</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="p2p-inv-grline-select" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "ربط بسطر استلام (اختياري)" : "Link GR Line (optional)"}
+                  </label>
+                  <select
+                    id="p2p-inv-grline-select"
+                    data-testid="p2p-inv-grline"
+                    value={invGrLineId}
+                    onChange={(e) => {
+                      setInvGrLineId(e.target.value);
+                      const hit = allGrLines.find((x) => x.lineId === e.target.value);
+                      if (hit) {
+                        setInvItemId(hit.itemId);
+                        setInvUnitScale(String(hit.unitScale));
+                        setInvQty(hit.accepted);
+                        setInvUnitCost(hit.unitCost);
+                        setInvDesc(`GR ${hit.grDoc} - ${hit.sku}`);
+                      }
+                    }}
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                  >
+                    <option value="">{locale === "ar" ? "-- ربط بسطر استلام (اختياري) --" : "-- Link GR Line (optional) --"}</option>
+                    {allGrLines.map((gl) => (
+                      <option key={gl.lineId} value={gl.lineId}>
+                        {gl.grDoc} · {gl.sku} (Acc={gl.accepted}
+                        {canReadInvCost ? `, Cost=${gl.unitCost}` : ""})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1 md:col-span-2">
+                  <label htmlFor="p2p-inv-desc-input" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "وصف السطر *" : "Line Description *"}
+                  </label>
+                  <input
+                    id="p2p-inv-desc-input"
+                    data-testid="p2p-inv-desc"
+                    required
+                    value={invDesc}
+                    onChange={(e) => setInvDesc(e.target.value)}
+                    placeholder={locale === "ar" ? "وصف البند أو الخدمة" : "Item or service description"}
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="p2p-inv-qty-input" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "الكمية (مقاسة) *" : "Qty (scaled) *"}
+                  </label>
+                  <input
+                    id="p2p-inv-qty-input"
+                    data-testid="p2p-inv-qty"
+                    required
+                    value={invQty}
+                    onChange={(e) => setInvQty(e.target.value)}
+                    placeholder="8"
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-transparent text-xs font-mono-tabular"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="p2p-inv-cost-input" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "تكلفة الوحدة (أصغر وحدة) *" : "Unit Cost (minor) *"}
+                  </label>
+                  <input
+                    id="p2p-inv-cost-input"
+                    data-testid="p2p-inv-cost"
+                    required
+                    value={invUnitCost}
+                    onChange={(e) => setInvUnitCost(e.target.value)}
+                    placeholder="1100"
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-transparent text-xs font-mono-tabular"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="p2p-inv-tax-select" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "الضريبة (اختياري)" : "Tax Rate (optional)"}
+                  </label>
+                  <select
+                    id="p2p-inv-tax-select"
+                    data-testid="p2p-inv-tax"
+                    value={invTaxRateId}
+                    onChange={(e) => setInvTaxRateId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                  >
+                    <option value="">{locale === "ar" ? "-- بدون ضريبة --" : "-- No Tax --"}</option>
+                    {taxRates.map((tr) => (
+                      <option key={tr.id} value={tr.id}>
+                        {tr.code} - {tr.name} ({tr.rate_bps / 100}%)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="p2p-inv-date-input" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "تاريخ الفاتورة" : "Invoice Date"}
+                  </label>
+                  <input
+                    id="p2p-inv-date-input"
                     data-testid="p2p-inv-date"
                     type="date"
                     value={invDate}
                     onChange={(e) => setInvDate(e.target.value)}
-                    className="w-1/2 px-2 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
                   />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="p2p-inv-due-input" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "تاريخ الاستحقاق" : "Due Date"}
+                  </label>
                   <input
+                    id="p2p-inv-due-input"
                     data-testid="p2p-inv-due"
                     type="date"
                     value={invDueDate}
                     onChange={(e) => setInvDueDate(e.target.value)}
-                    className="w-1/2 px-2 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
                   />
                 </div>
               </div>
+              {(() => {
+                const qty = safeNonNegBigInt(invQty);
+                const cost = safeNonNegBigInt(invUnitCost);
+                const unitScaleNum = Math.max(0, Number.parseInt(invUnitScale, 10) || 0);
+                const scaleFactor = 10n ** BigInt(Math.min(unitScaleNum, 9));
+                const subtotal =
+                  qty !== null && cost !== null ? (qty * cost + scaleFactor / 2n) / scaleFactor : null;
+                const selectedTax = taxRates.find((tr) => tr.id === invTaxRateId);
+                const taxMinor =
+                  subtotal !== null && selectedTax
+                    ? (subtotal * BigInt(selectedTax.rate_bps) + 5000n) / 10000n
+                    : 0n;
+                const grandTotal = subtotal !== null ? subtotal + taxMinor : null;
+                const supObj = data.suppliers.find((s) => s.id === invSupplierId);
+                return (
+                  <PrePostingReviewCard
+                    testId="p2p-inv-review-summary"
+                    title={locale === "ar" ? "مراجعة الفاتورة قبل الحفظ" : "Supplier Invoice Summary"}
+                    items={[
+                      {
+                        label: locale === "ar" ? "المورد" : "Supplier",
+                        value: supObj ? `${supObj.code} - ${supObj.display_name}` : "—",
+                      },
+                      {
+                        label: locale === "ar" ? "صافي السطر (تقديري)" : "Est. Subtotal",
+                        value:
+                          subtotal !== null
+                            ? formatMoneySafe(subtotal, baseCurrencyScale, baseCurrencyCode || null)
+                            : "—",
+                        ltr: true,
+                      },
+                      {
+                        label: locale === "ar" ? "الضريبة (تقديري)" : "Est. Tax",
+                        value:
+                          subtotal !== null
+                            ? formatMoneySafe(taxMinor, baseCurrencyScale, baseCurrencyCode || null)
+                            : "—",
+                        ltr: true,
+                      },
+                      {
+                        label: locale === "ar" ? "الإجمالي التقديري" : "Est. Grand Total",
+                        value:
+                          grandTotal !== null
+                            ? formatMoneySafe(grandTotal, baseCurrencyScale, baseCurrencyCode || null)
+                            : "—",
+                        ltr: true,
+                        tone: grandTotal !== null && grandTotal > 0n ? "success" : "default",
+                      },
+                    ]}
+                    note={
+                      locale === "ar"
+                        ? "الأثر المحاسبي عند الترحيل: مدين وسيط الاستلام أو المصروف والضريبة / دائن الذمم الدائنة."
+                        : "Posting impact: Dr GRNI / Expense / Tax · Cr Accounts Payable."
+                    }
+                  />
+                );
+              })()}
               <button
                 type="submit"
                 data-testid="p2p-inv-submit"
                 disabled={!canWrite}
-                className="px-4 py-1.5 rounded-md bg-[#155E59] hover:bg-[#0F4C48] text-white text-xs font-semibold disabled:opacity-50"
+                className="px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] text-white text-xs font-semibold disabled:opacity-50"
               >
                 {locale === "ar" ? "حفظ مسودة الفاتورة" : "Create Supplier Invoice Draft"}
               </button>
@@ -1664,7 +1970,8 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
                       <td className="p-2.5 font-mono-tabular font-semibold">{refKey}</td>
                       <td className="p-2.5 font-mono-tabular">{inv.document_number}</td>
                       <td className="p-2.5">
-                        <span className="font-mono-tabular uppercase" data-testid={`p2p-inv-status-${refKey}`}>
+                        <DocumentStatusBadge status={inv.workflow_status} locale={locale} />
+                        <span className="hidden" aria-hidden="true" data-testid={`p2p-inv-status-${refKey}`}>
                           {inv.workflow_status}
                         </span>
                         {inv.match_exceptions.length > 0 && (
@@ -1954,8 +2261,11 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
                 {data.purchaseReturns.map((pr) => (
                   <tr key={pr.id} data-testid={`p2p-pr-row-${pr.document_number}`}>
                     <td className="p-2.5 font-mono-tabular font-semibold">{pr.document_number}</td>
-                    <td className="p-2.5 font-mono-tabular uppercase" data-testid={`p2p-pr-status-${pr.document_number}`}>
-                      {pr.workflow_status}
+                    <td className="p-2.5">
+                      <DocumentStatusBadge status={pr.workflow_status} locale={locale} />
+                      <span className="hidden" aria-hidden="true" data-testid={`p2p-pr-status-${pr.document_number}`}>
+                        {pr.workflow_status}
+                      </span>
                     </td>
                     <td className="p-2.5 font-mono-tabular">
                       {formatMoneySafe(pr.total_minor, baseCurrencyScale, pr.currency_code)}
@@ -2199,75 +2509,166 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
               <h2 className="text-sm font-semibold">
                 {locale === "ar" ? "إنشاء سند صرف لمورد" : "Create Supplier Payment Voucher"}
               </h2>
+              {data.suppliers.length === 0 && (
+                <PrerequisiteGuidance
+                  locale={locale}
+                  testId="p2p-pay-supplier-prerequisite"
+                  title={locale === "ar" ? "أضف مورداً قبل تسجيل سند صرف" : "Add a supplier before recording a payment"}
+                  description={
+                    locale === "ar"
+                      ? "يلزم وجود مورد نشط لربط سند الصرف بحساب المورد."
+                      : "An active supplier is required to post a payment voucher."
+                  }
+                  actionLabel={locale === "ar" ? "الانتقال إلى الموردين" : "Go to Suppliers"}
+                  onAction={() => setActiveTab("suppliers")}
+                />
+              )}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <select
-                  data-testid="p2p-pay-supplier"
-                  required
-                  value={paySupplierId}
-                  onChange={(e) => setPaySupplierId(e.target.value)}
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
-                >
-                  <option value="">-- Supplier --</option>
-                  {data.suppliers.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.code} - {s.display_name} ({s.supplier_status})
-                    </option>
-                  ))}
-                </select>
-                <select
-                  data-testid="p2p-pay-method"
-                  value={payMethod}
-                  onChange={(e) => {
-                    setPayMethod(e.target.value as "cash" | "bank_transfer");
-                    setPayAccountId("");
-                  }}
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
-                >
-                  <option value="bank_transfer">{locale === "ar" ? "حوالة بنكية" : "Bank Transfer"}</option>
-                  <option value="cash">{locale === "ar" ? "نقداً" : "Cash"}</option>
-                </select>
-                <select
-                  data-testid="p2p-pay-account"
-                  required
-                  value={payAccountId}
-                  onChange={(e) => setPayAccountId(e.target.value)}
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
-                >
-                  <option value="">-- Cash / Bank Account --</option>
-                  {(payMethod === "cash" ? cashAccounts : bankAccounts).map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      {acc.code} - {acc.name} ({acc.currency_code})
-                    </option>
-                  ))}
-                </select>
-                <input
-                  data-testid="p2p-pay-amount"
-                  required
-                  value={payAmountMinor}
-                  onChange={(e) => setPayAmountMinor(e.target.value)}
-                  placeholder="Amount (minor)"
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs font-mono-tabular"
-                />
-                <input
-                  data-testid="p2p-pay-date"
-                  type="date"
-                  value={payDate}
-                  onChange={(e) => setPayDate(e.target.value)}
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
-                />
-                <input
-                  data-testid="p2p-pay-ref"
-                  value={payExtRef}
-                  onChange={(e) => setPayExtRef(e.target.value)}
-                  placeholder="Wire / Cheque Ref"
-                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
-                />
+                <div className="space-y-1">
+                  <label htmlFor="p2p-pay-supplier-select" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "المورد *" : "Supplier *"}
+                  </label>
+                  <select
+                    id="p2p-pay-supplier-select"
+                    data-testid="p2p-pay-supplier"
+                    required
+                    value={paySupplierId}
+                    onChange={(e) => setPaySupplierId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                  >
+                    <option value="">{locale === "ar" ? "-- اختر المورد --" : "-- Supplier --"}</option>
+                    {data.suppliers.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.code} - {s.display_name} ({s.supplier_status})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="p2p-pay-method-select" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "طريقة السداد" : "Payment Method"}
+                  </label>
+                  <select
+                    id="p2p-pay-method-select"
+                    data-testid="p2p-pay-method"
+                    value={payMethod}
+                    onChange={(e) => {
+                      setPayMethod(e.target.value as "cash" | "bank_transfer");
+                      setPayAccountId("");
+                    }}
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                  >
+                    <option value="bank_transfer">{locale === "ar" ? "حوالة بنكية" : "Bank Transfer"}</option>
+                    <option value="cash">{locale === "ar" ? "نقداً" : "Cash"}</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="p2p-pay-account-select" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "الحساب النقدي / البنكي *" : "Cash / Bank Account *"}
+                  </label>
+                  <select
+                    id="p2p-pay-account-select"
+                    data-testid="p2p-pay-account"
+                    required
+                    value={payAccountId}
+                    onChange={(e) => setPayAccountId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                  >
+                    <option value="">{locale === "ar" ? "-- اختر الحساب --" : "-- Cash / Bank Account --"}</option>
+                    {(payMethod === "cash" ? cashAccounts : bankAccounts).map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.code} - {acc.name} ({acc.currency_code})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="p2p-pay-amount-input" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "المبلغ (أصغر وحدة) *" : "Amount (minor units) *"}
+                  </label>
+                  <input
+                    id="p2p-pay-amount-input"
+                    data-testid="p2p-pay-amount"
+                    required
+                    value={payAmountMinor}
+                    onChange={(e) => setPayAmountMinor(e.target.value)}
+                    placeholder="5000"
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-transparent text-xs font-mono-tabular"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="p2p-pay-date-input" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "تاريخ السند" : "Payment Date"}
+                  </label>
+                  <input
+                    id="p2p-pay-date-input"
+                    data-testid="p2p-pay-date"
+                    type="date"
+                    value={payDate}
+                    onChange={(e) => setPayDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="p2p-pay-ref-input" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "مرجع الحوالة / الشيك (اختياري)" : "Wire / Cheque Ref (optional)"}
+                  </label>
+                  <input
+                    id="p2p-pay-ref-input"
+                    data-testid="p2p-pay-ref"
+                    value={payExtRef}
+                    onChange={(e) => setPayExtRef(e.target.value)}
+                    placeholder={locale === "ar" ? "رقم الحوالة أو الشيك" : "Wire / Cheque Ref"}
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                  />
+                </div>
               </div>
+              {(() => {
+                const amt = safeNonNegBigInt(payAmountMinor);
+                const supObj = data.suppliers.find((s) => s.id === paySupplierId);
+                return (
+                  <PrePostingReviewCard
+                    testId="p2p-pay-review-summary"
+                    title={locale === "ar" ? "مراجعة سند الصرف قبل الحفظ" : "Payment Voucher Summary"}
+                    items={[
+                      {
+                        label: locale === "ar" ? "المورد" : "Supplier",
+                        value: supObj ? `${supObj.code} - ${supObj.display_name}` : "—",
+                      },
+                      {
+                        label: locale === "ar" ? "طريقة السداد" : "Method",
+                        value:
+                          payMethod === "cash"
+                            ? locale === "ar"
+                              ? "نقداً"
+                              : "Cash"
+                            : locale === "ar"
+                            ? "حوالة بنكية"
+                            : "Bank Transfer",
+                      },
+                      {
+                        label: locale === "ar" ? "المبلغ" : "Amount",
+                        value:
+                          amt !== null
+                            ? formatMoneySafe(amt, baseCurrencyScale, baseCurrencyCode || null)
+                            : "—",
+                        ltr: true,
+                        tone: amt !== null && amt > 0n ? "success" : "default",
+                      },
+                    ]}
+                    note={
+                      locale === "ar"
+                        ? "الأثر المحاسبي عند الترحيل: مدين الذمم الدائنة / دائن النقدية أو البنك."
+                        : "Posting impact: Dr Accounts Payable / Cr Cash or Bank."
+                    }
+                  />
+                );
+              })()}
               <button
                 type="submit"
                 data-testid="p2p-pay-submit"
                 disabled={!canWrite}
-                className="px-4 py-1.5 rounded-md bg-[#155E59] hover:bg-[#0F4C48] text-white text-xs font-semibold disabled:opacity-50"
+                className="px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] text-white text-xs font-semibold disabled:opacity-50"
               >
                 {locale === "ar" ? "إنشاء سند الصرف" : "Create Payment Draft"}
               </button>
@@ -2289,8 +2690,11 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
                 {data.payments.map((p) => (
                   <tr key={p.id} data-testid={`p2p-pay-row-${p.document_number}`}>
                     <td className="p-2.5 font-mono-tabular font-semibold">{p.document_number}</td>
-                    <td className="p-2.5 font-mono-tabular uppercase" data-testid={`p2p-pay-status-${p.document_number}`}>
-                      {p.workflow_status}
+                    <td className="p-2.5">
+                      <DocumentStatusBadge status={p.workflow_status} locale={locale} />
+                      <span className="hidden" aria-hidden="true" data-testid={`p2p-pay-status-${p.document_number}`}>
+                        {p.workflow_status}
+                      </span>
                     </td>
                     <td className="p-2.5 font-mono-tabular">
                       {formatMoneySafe(p.amount_minor, baseCurrencyScale, p.currency_code)}
@@ -2725,8 +3129,11 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
                           </div>
                         )}
                       </td>
-                      <td className="p-2.5 font-mono-tabular uppercase" data-testid={`p2p-trn-status-${tr.document_number}`}>
-                        {tr.workflow_status}
+                      <td className="p-2.5">
+                        <DocumentStatusBadge status={tr.workflow_status} locale={locale} />
+                        <span className="hidden" aria-hidden="true" data-testid={`p2p-trn-status-${tr.document_number}`}>
+                          {tr.workflow_status}
+                        </span>
                       </td>
                       <td className="p-2.5 flex flex-wrap items-center gap-1.5">
                         {tr.workflow_status === "draft" && hasPerm("approval.approve") && (
@@ -2959,7 +3366,8 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
                       <tr data-testid={`p2p-cnt-row-${cnt.document_number}`}>
                         <td className="p-2.5 font-mono-tabular font-semibold">{cnt.document_number}</td>
                         <td className="p-2.5">
-                          <span className="font-mono-tabular uppercase" data-testid={`p2p-cnt-status-${cnt.document_number}`}>
+                          <DocumentStatusBadge status={cnt.workflow_status} locale={locale} />
+                          <span className="hidden" aria-hidden="true" data-testid={`p2p-cnt-status-${cnt.document_number}`}>
                             {cnt.workflow_status}
                           </span>
                           {cnt.snapshot_stale && (

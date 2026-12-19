@@ -1651,3 +1651,40 @@
   - Live Chromium + PostgreSQL + Firebase Auth Emulator replay of `Real Browser Batch 3 Final V1.0 E2E` was **not** runnable locally and remains **PENDING GITHUB CI** (next run will also emit `SAFE_BATCH3_NETWORK_TRACE` if any unexpected failure occurs).
 - **Modified File SHA-256 Checksum:**
   - `788b459db308722bc9a49b2f09534aee629b97673707c6c6e4b577f1f7a2ee4f`  `e2e/batch3-browser-e2e.mjs`
+
+---
+
+## Commercial UI/UX Overhaul V1.0 — Batch 2 (UX-02 Guided Onboarding & UX-04 Daily Accountant Forms)
+
+- **Date:** 2026-12-19
+- **Scope:** `web-app/src/`, `web-app/test/` only. Zero edits to `backend-core/`, `migrations/`, `android-app/`, `Room v8` (`8.json`), or `e2e/*.mjs`. Zero `git` commands executed.
+- **Core Changes:**
+  - Added unified UI primitives:
+    - `web-app/src/components/ui/DocumentStatusBadge.tsx` — bilingual AR/EN localized status badge with Lucide icons across 30+ document/workflow states (zero raw snake_case codes in visible badge text).
+    - `web-app/src/components/ui/FormSectionCard.tsx` — `FormSectionCard`, `InlineFieldError`, `PrerequisiteGuidance`, and `PrePostingReviewCard` (exact `tabular-nums` key/value review cards).
+  - **UX-02 (`OnboardingWizardView.tsx`):** Guided 3-step stepper + numbered cards (`onboarding-step-1..3`), live final summary (`onboarding-final-summary`), permanent `<label htmlFor>` bindings, inline validation, setup readiness progress card (`setup-readiness-card`, `setup-readiness-percent`) wired to `App.tsx`, zero default currency (`CON-13`), zero developer jargon (`ADR-023`, `CON-13`, `Wave 2A`, `M45`, `UUID`, `Payload`, `REST`).
+  - **UX-04 (`JournalLedgerView.tsx`, `ChartOfAccountsView.tsx`, `O2cWorkspaceView.tsx`, `P2pInventoryWorkspaceView.tsx`):**
+    - Permanent `<label htmlFor>` tags on daily creation forms (Journals, Chart of Accounts, Customers, Sales Invoices, Cash Receipts, Suppliers, Goods Receipts, Supplier Invoices, Supplier Payments).
+    - Prerequisite guidance banners with direct tab/section jump buttons (`onOpenCoa`, `setActiveTab`).
+    - Pure `BigInt` live `PrePostingReviewCard` summaries (zero IEEE-754 floats, zero default currencies).
+    - Replaced raw visible status cells with `<DocumentStatusBadge />` while preserving hidden `aria-hidden="true"` E2E status spans for Playwright `textContent` regex checks (`o2c-browser-e2e.mjs` & `p2p-browser-e2e.mjs`).
+  - Added `web-app/test/commercial-ui-batch2.test.ts` (7 test cases covering Batch 2 primitives, SSR, labels, CON-13, zero dev jargon, progressive prerequisites, and E2E marker preservation).
+- **Local Verification Results (`LOCAL VERIFIED`):**
+  - `npm --prefix web-app run typecheck`: `EXIT 0`
+  - `npm --prefix web-app test`: `EXIT 0` (`48/48 PASS`, `0 FAIL`)
+  - `npm --prefix web-app run build`: `EXIT 0` (Vite + PWA bundle built; 16 precache entries, `1707.60 KiB`)
+  - `node --check e2e/*.mjs`: `EXIT 0` (`E2E_SYNTAX=OK`)
+  - `CON-13` grep (`'USD'|"USD"|'SAR'|"SAR"` in `web-app/src/`): `CLEAN` (zero matches)
+  - `Room v8` `app/schemas/com.example.data.local.MizanDatabase/8.json` SHA-256: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (UNCHANGED)
+- **Not Verified / Pending:**
+  - `PENDING GITHUB CI`: Playwright Browser E2E (`O2C`, `P2P`, `Batch 3`), PostgreSQL 16/17 CI suites, and Android Gradle/Robolectric builds were NOT executed locally in this batch.
+- **File SHA-256 Checksums:**
+  - `9c594eefbdf189d99170046cda0815daf8827ef73528879edb4b83768659d263`  `web-app/src/components/ui/DocumentStatusBadge.tsx`
+  - `4f8d7a6235ab74732ec980329c04d3dea34720546c53fb80a1220f44568e373c`  `web-app/src/components/ui/FormSectionCard.tsx`
+  - `24e5a1fa4cbc65c0ca28b871ddc7c22c77843b046f6ba2a94a4a831c88e36019`  `web-app/src/components/onboarding/OnboardingWizardView.tsx`
+  - `1506649f66ad5a066abb3f5957b42f37a7e68faf8f29f664cce8c2c6f7d88b60`  `web-app/src/components/JournalLedgerView.tsx`
+  - `439bd3385d87eb5769c8118cb03cb7e7a7de089948cc359fef7504d9162a029e`  `web-app/src/components/accounting/ChartOfAccountsView.tsx`
+  - `8274e5bbafb80e84dfbc3d61527691f7a33f5c77b88fbb074096d7c70d8ed59f`  `web-app/src/components/o2c/O2cWorkspaceView.tsx`
+  - `f7e8857685fd299f87e7a854cbd2d351b67d9078b5118cac53d4426f2a452693`  `web-app/src/components/p2p/P2pInventoryWorkspaceView.tsx`
+  - `95053420b7225d60566eedf3744803b76579387dd35b8896503ae5ad7c1b5ac0`  `web-app/src/App.tsx`
+  - `bf3dda824afdf1bd0c332b42d278f316a1fab82e679cd9519afe6d1f92a1f746`  `web-app/test/commercial-ui-batch2.test.ts`
