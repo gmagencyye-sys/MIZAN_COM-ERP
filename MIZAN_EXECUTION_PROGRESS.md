@@ -1626,3 +1626,28 @@
   - `6f144a9149dfa340023da0b64ab90ce5d69a61c321ba690a8fb1ef6ce77c9a17`  `e2e/o2c-browser-e2e.mjs`
   - `ae54b48ef6b56ae08efb645be8079ec359435187c06d56ba94e1a172b87f4217`  `e2e/p2p-browser-e2e.mjs`
   - `e5e10f082b7e2880430b916cc52ea68f6fadf05dd6b2c7d319f5a23ab936c923`  `e2e/batch3-browser-e2e.mjs`
+
+
+---
+
+## Batch 3 Browser E2E Post-UX-06 Repair (`e2e/batch3-browser-e2e.mjs` Only — Run 67 `50536258861`)
+
+- **Scope Executed:** Strictly `e2e/batch3-browser-e2e.mjs` (plus Append-Only update to `MIZAN_EXECUTION_PROGRESS.md`). Zero edits to `backend-core/`, `migrations/`, `android-app/`, `Room v8` (`8.json`), or `web-app/`. Zero financial/security/RBAC assertions removed, weakened, or timeout-inflated.
+- **Root Cause (Code-Proven from `Batch3Shared.tsx` + `TreasuryBankReconView.tsx` + `App.tsx` + `e2e/batch3-browser-e2e.mjs`):**
+  - `Batch3Shared.tsx:106–112` renders `"تم إنشاء الحساب البنكي بنجاح"` **only** after `POST /api/v1/entities/${aeId}/bank-accounts` returns `res.ok === true`, then calls `await onSuccessRefresh()` (`handleSyncFromBackend()`), which executes `Promise.all` of 39 parallel GET requests (including newly added #39 `GET /approvals?status=pending&limit=1` after #38 `GET /fiscal-periods`).
+  - `TreasuryBankReconView.tsx:379–382` clears `setBaCode("")`, `setBaName("")`, `setBaBankName("")`, `setBaIban("")` **only after** `await runAction(...)` resolves (after all 39 GETs complete).
+  - `waitBatch3Mutation` previously returned as soon as `GET /fiscal-periods` (`200`) resolved — **before** `listApprovals` and the remaining refresh GETs finished. Consequently, after `BNK-SAR` succeeded (`201`, displaying `"تم إنشاء الحساب البنكي بنجاح"`), Playwright filled `BNK-EUR` inputs while `BNK-SAR`'s `onSuccessRefresh()` was still in-flight; when it finished, `setBaCode("")` / `setBaName("")` / `setBaBankName("")` wiped the `BNK-EUR` required fields and re-enabled `create-bank-btn`. HTML5 `required` validation then blocked form submission silently (no `POST /bank-accounts` emitted for `BNK-EUR`), causing `waitForResponse` at line `619` to time out after 30s while `BNK-SAR`'s success banner stayed visible in the DOM.
+  - Confirmed `config-api-url` matched `apiBaseUrl` (both `/context` and `/fiscal-periods` `200`, `CSH-SAR` `201`, and `BNK-SAR` `201` already succeeded on `checkerPage`), and `waitForResponse` URL predicate matched `/api/v1/entities/${aeId}/bank-accounts` on `checkerPage`.
+- **Minimal Fix Applied (`e2e/batch3-browser-e2e.mjs`):**
+  - Updated `waitBatch3Mutation` (when `expectRefresh === true`) to also wait for `GET /api/v1/entities/${aeId}/approvals` (any HTTP status, so Maker `403` never hangs), drain all pending `/api/v1/entities/${aeId}/` requests on `targetPage`, and flush 2 `requestAnimationFrame`s so React commits `setBusy(false)` and form resets before returning.
+  - Right before filling `BNK-EUR`, added explicit wait for `create-bank-btn:not([disabled])` and `bank-code-input.value === ""`, plus assertion that `bank-code-input` still holds `"BNK-EUR"` before clicking submit.
+  - Added sanitized `SAFE_BATCH3_NETWORK_TRACE` logging on `waitBatch3Mutation` failure across all pages in `browser.contexts()` (`page`, `method`, sanitized `origin + pathname`, `status`, `errorText`, `configuredApiOrigin`, `expectedOrigin`; zero headers, `Authorization`, tokens, passwords, IBANs, or bodies).
+  - Kept all `HTTP 201` assertions, PostgreSQL account checks, RBAC checks, and reconciliation assertions untouched.
+- **Verification Evidence (`LOCAL VERIFIED`):**
+  - `node --check e2e/batch3-browser-e2e.mjs` — **EXIT 0**.
+  - `npm --prefix web-app run typecheck && npm --prefix web-app test && npm --prefix web-app run build` — **EXIT 0** (`41/41` passed, `0` failed, Vite + PWA precache 16 entries).
+  - **Room v8 Fingerprint (`8.json`):** `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (unchanged).
+- **Honest Verification Boundaries (`NOT VERIFIED`):**
+  - Live Chromium + PostgreSQL + Firebase Auth Emulator replay of `Real Browser Batch 3 Final V1.0 E2E` was **not** runnable locally and remains **PENDING GITHUB CI** (next run will also emit `SAFE_BATCH3_NETWORK_TRACE` if any unexpected failure occurs).
+- **Modified File SHA-256 Checksum:**
+  - `788b459db308722bc9a49b2f09534aee629b97673707c6c6e4b577f1f7a2ee4f`  `e2e/batch3-browser-e2e.mjs`

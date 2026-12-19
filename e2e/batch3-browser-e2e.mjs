@@ -613,23 +613,95 @@ async function main() {
       return { status: res.status, json };
     };
 
+    const pageLabels = new WeakMap([
+      [makerPage, "maker"],
+      [checkerPage, "checker"],
+    ]);
+    const configuredApiOriginByPage = new WeakMap();
+
     const waitBatch3Mutation = async (targetPage, urlFragment, expectedStatus, actionFn, options = {}) => {
       const { expectRefresh = expectedStatus < 400, extraGetFragment = null } = options;
-      const waiters = [
-        targetPage.waitForResponse(
-          (r) =>
-            r.url().includes("/api/v1/") &&
-            r.url().includes(urlFragment) &&
-            r.request().method() !== "GET" &&
-            r.request().method() !== "OPTIONS"
-        ),
-      ];
+      const entityApiPrefix = `/api/v1/entities/${aeId}/`;
+      const pendingEntityApi = new Set();
+      const mutationNetworkTrace = [];
+      const cleanups = [];
+      const recordTrace = (kind, pageLabel, req, extra = {}) => {
+        if (mutationNetworkTrace.length >= 120) return;
+        mutationNetworkTrace.push({
+          kind,
+          page: pageLabel,
+          method: req.method(),
+          url: sanitizeDiagnosticUrl(req.url()),
+          ...extra,
+        });
+      };
+
+      const allPages = browser.contexts().flatMap((ctx) => ctx.pages());
+      for (const p of allPages) {
+        const label = pageLabels.get(p) ?? "other";
+        const onReq = (req) => {
+          const url = req.url();
+          if (url.includes("/api/v1/")) {
+            recordTrace("request", label, req);
+            if (p === targetPage && url.includes(entityApiPrefix)) {
+              pendingEntityApi.add(req);
+            }
+          }
+        };
+        const onRes = (res) => {
+          const req = res.request();
+          if (req.url().includes("/api/v1/")) {
+            recordTrace("response", label, req, { status: res.status() });
+          }
+        };
+        const onReqDone = (req) => {
+          if (p === targetPage) {
+            pendingEntityApi.delete(req);
+          }
+        };
+        const onReqFail = (req) => {
+          if (p === targetPage) {
+            pendingEntityApi.delete(req);
+          }
+          if (req.url().includes("/api/v1/")) {
+            recordTrace("requestfailed", label, req, {
+              error: sanitizeDiagnosticText(req.failure()?.errorText ?? "REQUEST_FAILED"),
+            });
+          }
+        };
+        p.on("request", onReq);
+        p.on("response", onRes);
+        p.on("requestfinished", onReqDone);
+        p.on("requestfailed", onReqFail);
+        cleanups.push(() => {
+          p.off("request", onReq);
+          p.off("response", onRes);
+          p.off("requestfinished", onReqDone);
+          p.off("requestfailed", onReqFail);
+        });
+      }
+
+      const mutationWaiter = targetPage.waitForResponse(
+        (r) =>
+          r.url().includes("/api/v1/") &&
+          r.url().includes(urlFragment) &&
+          r.request().method() !== "GET" &&
+          r.request().method() !== "OPTIONS"
+      );
+      const waiters = [mutationWaiter];
+      let approvalsWaiter = null;
       if (expectRefresh) {
         waiters.push(
           targetPage.waitForResponse(
             (r) => r.url().includes(`/api/v1/entities/${aeId}/fiscal-periods`) && r.request().method() === "GET" && r.status() === 200
           )
         );
+        // App.tsx handleSyncFromBackend dispatches /approvals as the final parallel GET in Promise.all
+        // (accept any HTTP status in case accountant Maker receives 403).
+        approvalsWaiter = targetPage.waitForResponse(
+          (r) => r.url().includes(`/api/v1/entities/${aeId}/approvals`) && r.request().method() === "GET"
+        );
+        waiters.push(approvalsWaiter);
       }
       if (extraGetFragment) {
         waiters.push(
@@ -667,10 +739,59 @@ async function main() {
           assert.equal(res.status(), expectedStatus, `Expected HTTP ${expectedStatus} on ${urlFragment}, got ${res.status()}`);
         }
         await targetPage.waitForSelector('[data-testid="batch3-feedback"]');
+        if (expectRefresh) {
+          // Wait until every /api/v1/entities/${aeId}/ request from handleSyncFromBackend settles
+          // so React finishes setBusy(false) and form-reset state updates before the next test step fills inputs.
+          if (pendingEntityApi.size > 0 && !targetPage.isClosed()) {
+            await new Promise((resolveDrain) => {
+              const checkDrain = () => {
+                if (pendingEntityApi.size === 0 || targetPage.isClosed()) {
+                  targetPage.off("requestfinished", checkDrain);
+                  targetPage.off("requestfailed", checkDrain);
+                  clearTimeout(guardTimer);
+                  resolveDrain();
+                }
+              };
+              const guardTimer = setTimeout(() => {
+                targetPage.off("requestfinished", checkDrain);
+                targetPage.off("requestfailed", checkDrain);
+                resolveDrain();
+              }, 10000);
+              targetPage.on("requestfinished", checkDrain);
+              targetPage.on("requestfailed", checkDrain);
+              checkDrain();
+            });
+          }
+          await targetPage.evaluate(
+            () => new Promise((resolveRaf) => requestAnimationFrame(() => requestAnimationFrame(resolveRaf)))
+          );
+        }
         return res;
       } catch (err) {
+        const expectedOrigin = sanitizeDiagnosticUrl(apiBaseUrl);
+        const configuredOrigin = configuredApiOriginByPage.get(targetPage) ?? null;
+        const matchedAnyMutation = mutationNetworkTrace.filter(
+          (e) => e.url.includes(urlFragment) && e.method !== "GET" && e.method !== "OPTIONS"
+        );
+        console.error(
+          "SAFE_BATCH3_NETWORK_TRACE:",
+          JSON.stringify({
+            targetPage: pageLabels.get(targetPage) ?? "other",
+            expectedOrigin,
+            configuredApiOrigin: configuredOrigin,
+            expectedUrlFragment: urlFragment,
+            expectedStatus,
+            matchedMutationEvents: matchedAnyMutation,
+            pendingEntityApiCount: pendingEntityApi.size,
+            recentEvents: mutationNetworkTrace.slice(-40),
+          })
+        );
         await emitSafeDiag(targetPage, `mutation:${urlFragment}`, err);
         throw err;
+      } finally {
+        for (const cleanup of cleanups) {
+          cleanup();
+        }
       }
     };
 
@@ -709,6 +830,10 @@ async function main() {
 
       await openDeveloperDiagnostics(targetPage);
       await targetPage.fill('[data-testid="config-api-url"]', apiBaseUrl);
+      configuredApiOriginByPage.set(
+        targetPage,
+        sanitizeDiagnosticUrl(await targetPage.inputValue('[data-testid="config-api-url"]'))
+      );
       await targetPage.fill('[data-testid="config-entity-id"]', aeId);
       await targetPage.fill('[data-testid="config-period-id"]', aprilPeriodId);
       await Promise.all([
@@ -775,12 +900,23 @@ async function main() {
       checkerPage.click('[data-testid="create-bank-btn"]')
     );
 
+    // Ensure previous submit's refresh + form-reset cycle completed before filling BNK-EUR
+    await checkerPage.waitForSelector('[data-testid="create-bank-btn"]:not([disabled])');
+    await checkerPage.waitForFunction(
+      () => document.querySelector('[data-testid="bank-code-input"]')?.value === ""
+    );
+
     await checkerPage.fill('[data-testid="bank-code-input"]', "BNK-EUR");
     await checkerPage.fill('[data-testid="bank-name-input"]', "Euro Operating Bank");
     await checkerPage.fill('[data-testid="bank-institution-input"]', "Deutsche Treasury");
     await checkerPage.fill('[data-testid="bank-iban-input"]', "****9920");
     await checkerPage.selectOption('[data-testid="bank-ledger-select"]', bankEurGlId);
     await checkerPage.selectOption('[data-testid="bank-currency-select"]', "EUR");
+    assert.equal(
+      await checkerPage.inputValue('[data-testid="bank-code-input"]'),
+      "BNK-EUR",
+      "bank-code-input must retain BNK-EUR before submit"
+    );
     await waitBatch3Mutation(checkerPage, "/bank-accounts", 201, () =>
       checkerPage.click('[data-testid="create-bank-btn"]')
     );
