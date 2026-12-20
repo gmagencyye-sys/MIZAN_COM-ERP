@@ -244,17 +244,10 @@ fun O2cCloudScreen(
         whFormError = null
     }
 
-    // Keep selected open period synced cleanly with authoritative server list
+    // Require explicit user selection; only clear if the previously chosen period is no longer open
     LaunchedEffect(state.openFiscalPeriods) {
-        val currentValid = state.openFiscalPeriods.any { it.id == selectedPeriodId }
-        if (!currentValid) {
-            val firstOpen = state.openFiscalPeriods.firstOrNull()
-            selectedPeriodId = firstOpen?.id.orEmpty()
-            if (firstOpen != null) {
-                val clamped = clampTodayToPeriod(firstOpen.startDate, firstOpen.endDate)
-                if (invIssueDate.isBlank()) invIssueDate = clamped
-                if (invDueDate.isBlank()) invDueDate = clamped
-            }
+        if (selectedPeriodId.isNotBlank() && state.openFiscalPeriods.none { it.id == selectedPeriodId }) {
+            selectedPeriodId = ""
         }
     }
 
@@ -1153,8 +1146,22 @@ fun O2cCloudScreen(
 
                             if (showInvoiceForm) {
                                 val selectedItem = state.items.firstOrNull { it.id == lineItemId }
+                                val isStockItem = selectedItem != null &&
+                                    !selectedItem.itemType.equals("service", ignoreCase = true)
                                 val selectedItemScaleMissing = selectedItem != null &&
                                     (selectedItem.unitScale == null || selectedItem.unitScale !in 0..6)
+                                val activeWarehouses = state.warehouses.filter {
+                                    it.status.equals("active", ignoreCase = true)
+                                }
+                                val activeWarehouseIds = activeWarehouses.map { it.id }.toSet()
+                                val stockWarehouseMissing = isStockItem &&
+                                    (lineWarehouseId.isBlank() || lineWarehouseId !in activeWarehouseIds)
+                                val hasInvalidStockLine = draftLines.any { line ->
+                                    val lineItem = line.itemId?.let { id -> state.items.firstOrNull { it.id == id } }
+                                    lineItem != null &&
+                                        !lineItem.itemType.equals("service", ignoreCase = true) &&
+                                        (line.warehouseId.isNullOrBlank() || line.warehouseId !in activeWarehouseIds)
+                                }
 
                                 val customerOptions = state.customers.map { c ->
                                     c.id to "${c.code?.let { "$it — " } ?: ""}${c.displayName}"
@@ -1167,8 +1174,12 @@ fun O2cCloudScreen(
                                         val s = i.unitScale?.toString() ?: pick("مقياس مفقود", "missing scale")
                                         i.id to "${i.sku} — ${i.name} ($s)"
                                     }
-                                val warehouseOptions = listOf("" to pick("بدون مستودع", "No warehouse")) +
-                                    state.warehouses.map { w -> w.id to "${w.code} — ${w.name}" }
+                                val warehouseOptions = if (isStockItem) {
+                                    activeWarehouses.map { w -> w.id to "${w.code} — ${w.name}" }
+                                } else {
+                                    listOf("" to pick("بدون مستودع", "No warehouse")) +
+                                        activeWarehouses.map { w -> w.id to "${w.code} — ${w.name}" }
+                                }
 
                                 Card(
                                     shape = RoundedCornerShape(14.dp),
@@ -1212,6 +1223,18 @@ fun O2cCloudScreen(
                                             },
                                             modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_inv_period_picker")
                                         )
+
+                                        if (state.openFiscalPeriods.isNotEmpty() && selectedPeriodId.isBlank()) {
+                                            Text(
+                                                text = pick(
+                                                    "اختر فترة مالية مفتوحة صراحةً قبل حفظ مسودة الفاتورة.",
+                                                    "Explicitly select an open fiscal period before saving the invoice draft."
+                                                ),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = semantic.warning,
+                                                modifier = Modifier.testTag("o2c_cloud_select_period_hint")
+                                            )
+                                        }
 
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -1260,6 +1283,11 @@ fun O2cCloudScreen(
                                                 lineError = null
                                                 val chosen = state.items.firstOrNull { it.id == newId }
                                                 if (chosen != null) {
+                                                    if (!chosen.itemType.equals("service", ignoreCase = true) &&
+                                                        lineWarehouseId !in activeWarehouseIds
+                                                    ) {
+                                                        lineWarehouseId = ""
+                                                    }
                                                     if (lineDescription.isBlank()) {
                                                         lineDescription = chosen.name
                                                     }
@@ -1306,13 +1334,40 @@ fun O2cCloudScreen(
                                         }
 
                                         MizanDropdownField(
-                                            label = pick("المستودع (اختياري/لمخزون الصنف)", "Warehouse"),
+                                            label = if (isStockItem) {
+                                                pick("المستودع الفعّال (إلزامي للصنف المخزني) *", "Active Warehouse (required for stock item) *")
+                                            } else {
+                                                pick("المستودع (اختياري للبند الخدمي/اليدوي)", "Warehouse (optional for service/manual line)")
+                                            },
                                             selectedLabel = warehouseOptions.firstOrNull { it.first == lineWarehouseId }?.second
-                                                ?: pick("بدون مستودع", "No warehouse"),
+                                                ?: if (isStockItem) {
+                                                    pick("اختر مستودعاً فعّالاً", "Select active warehouse")
+                                                } else {
+                                                    pick("بدون مستودع", "No warehouse")
+                                                },
                                             options = warehouseOptions,
                                             onSelect = { lineWarehouseId = it; lineError = null },
                                             modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_line_warehouse_picker")
                                         )
+
+                                        if (stockWarehouseMissing) {
+                                            Text(
+                                                text = if (activeWarehouses.isEmpty()) {
+                                                    pick(
+                                                        "لا يوجد مستودع فعّال متاح. أنشئ مستودعاً فعّالاً قبل إضافة صنف مخزني.",
+                                                        "No active warehouse is available. Create an active warehouse before adding a stock item."
+                                                    )
+                                                } else {
+                                                    pick(
+                                                        "اختر مستودعاً فعّالاً لهذا الصنف المخزني.",
+                                                        "Select an active warehouse for this stock item."
+                                                    )
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.testTag("o2c_cloud_stock_warehouse_required")
+                                            )
+                                        }
 
                                         OutlinedTextField(
                                             value = lineDescription,
@@ -1372,6 +1427,15 @@ fun O2cCloudScreen(
                                                     return@OutlinedButton
                                                 }
                                                 val chosenItem = state.items.firstOrNull { it.id == lineItemId }
+                                                val isChosenStock = chosenItem != null &&
+                                                    !chosenItem.itemType.equals("service", ignoreCase = true)
+                                                if (isChosenStock && (lineWarehouseId.isBlank() || lineWarehouseId !in activeWarehouseIds)) {
+                                                    lineError = pick(
+                                                        "المستودع الفعّال إلزامي للأصناف المخزنية.",
+                                                        "An active warehouse is required for stock items."
+                                                    )
+                                                    return@OutlinedButton
+                                                }
                                                 val resolvedUnitScale = if (chosenItem != null) {
                                                     chosenItem.unitScale?.takeIf { it in 0..6 }
                                                 } else {
@@ -1453,7 +1517,7 @@ fun O2cCloudScreen(
                                                 lineManualUnitScale = ""
                                                 lineError = null
                                             },
-                                            enabled = !isBusy && hasValidBaseCurrency && !selectedItemScaleMissing && lineTaxPercent.isNotBlank(),
+                                            enabled = !isBusy && hasValidBaseCurrency && !selectedItemScaleMissing && !stockWarehouseMissing && lineTaxPercent.isNotBlank(),
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .testTag("o2c_cloud_add_line_btn")
@@ -1554,6 +1618,13 @@ fun O2cCloudScreen(
                                                     invFormError = pick("أضف سطراً واحداً على الأقل للفاتورة.", "Add at least one invoice line.")
                                                     return@Button
                                                 }
+                                                if (hasInvalidStockLine) {
+                                                    invFormError = pick(
+                                                        "يوجد سطر لصنف مخزني بدون مستودع فعّال. احذفه أو أعد إضافته مع مستودع فعّال.",
+                                                        "A stock item line is missing an active warehouse. Remove and re-add it with an active warehouse."
+                                                    )
+                                                    return@Button
+                                                }
                                                 invFormError = null
                                                 val linesPayload = draftLines.map { it.toPayload() }
                                                 scope.launch {
@@ -1585,7 +1656,8 @@ fun O2cCloudScreen(
                                                 state.openFiscalPeriods.isNotEmpty() &&
                                                 selectedCustomerId.isNotBlank() &&
                                                 selectedPeriodId.isNotBlank() &&
-                                                draftLines.isNotEmpty(),
+                                                draftLines.isNotEmpty() &&
+                                                !hasInvalidStockLine,
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .testTag("o2c_cloud_create_invoice_btn")
@@ -1613,7 +1685,32 @@ fun O2cCloudScreen(
                     }
                 } else {
                     items(state.salesInvoices, key = { it.id }) { inv ->
-                        val isPosted = inv.status.equals("posted", ignoreCase = true)
+                        val normalizedStatus = inv.status.trim().lowercase()
+                        val isDraft = normalizedStatus == "draft"
+                        val isPosted = normalizedStatus == "posted"
+                        val isReversed = normalizedStatus == "reversed"
+                        val (statusLabel, statusBg, statusFg) = when (normalizedStatus) {
+                            "draft" -> Triple(
+                                pick("مسودة", "DRAFT"),
+                                MaterialTheme.colorScheme.surfaceVariant,
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            "posted" -> Triple(
+                                pick("مرحّلة", "POSTED"),
+                                semantic.positiveContainer,
+                                semantic.positive
+                            )
+                            "reversed" -> Triple(
+                                pick("معكوسة", "REVERSED"),
+                                MaterialTheme.colorScheme.errorContainer,
+                                MaterialTheme.colorScheme.error
+                            )
+                            else -> Triple(
+                                inv.status.trim().uppercase().ifBlank { pick("غير معروفة", "UNKNOWN") },
+                                semantic.warningContainer,
+                                semantic.warning
+                            )
+                        }
                         val invScale = resolveCurrencyScale(state.entityContext?.currencies, inv.currencyCode)
                             ?: if (inv.currencyCode.equals(baseCurrencyCode, ignoreCase = true)) baseCurrencyScale else null
                         Card(
@@ -1639,9 +1736,9 @@ fun O2cCloudScreen(
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                     MizanStatusBadge(
-                                        label = if (isPosted) pick("مرحّلة", "POSTED") else pick("مسودة", "DRAFT"),
-                                        containerColor = if (isPosted) semantic.positiveContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                        contentColor = if (isPosted) semantic.positive else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        label = statusLabel,
+                                        containerColor = statusBg,
+                                        contentColor = statusFg,
                                         modifier = Modifier.testTag("o2c_cloud_invoice_status_${inv.id}")
                                     )
                                 }
@@ -1672,32 +1769,50 @@ fun O2cCloudScreen(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
-                                if (isPosted) {
-                                    Text(
-                                        text = "${pick("المتبقي للتحصيل", "Outstanding")}: ${formatMinorSafe(inv.outstandingMinor, invScale, inv.currencyCode)}",
-                                        style = MizanMonoNumericStyle.copy(fontSize = 11.sp),
-                                        color = semantic.info
-                                    )
-                                } else if (canPostInvoice) {
-                                    Button(
-                                        onClick = {
-                                            scope.launch {
-                                                o2cCloudViewModel.postSalesInvoiceOnline(
-                                                    company = activeCompany,
-                                                    accountingEntityId = effectiveEntityId,
-                                                    invoiceId = inv.id,
-                                                    isExplicitOnlineAction = true,
-                                                    launchMode = launchMode,
-                                                    activeCloudEntity = activeCloudEntity
-                                                )
-                                            }
-                                        },
-                                        enabled = !isBusy,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("o2c_cloud_post_invoice_${inv.id}")
-                                    ) {
-                                        Text(pick("ترحيل الفاتورة صراحةً (Post)", "Post Invoice"))
+                                when {
+                                    isPosted -> {
+                                        Text(
+                                            text = "${pick("المتبقي للتحصيل", "Outstanding")}: ${formatMinorSafe(inv.outstandingMinor, invScale, inv.currencyCode)}",
+                                            style = MizanMonoNumericStyle.copy(fontSize = 11.sp),
+                                            color = semantic.info
+                                        )
+                                    }
+                                    isReversed -> {
+                                        Text(
+                                            text = pick("تم عكس هذه الفاتورة — للقراءة فقط.", "This invoice has been reversed — read-only."),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.testTag("o2c_cloud_invoice_reversed_note_${inv.id}")
+                                        )
+                                    }
+                                    isDraft && canPostInvoice -> {
+                                        Button(
+                                            onClick = {
+                                                scope.launch {
+                                                    o2cCloudViewModel.postSalesInvoiceOnline(
+                                                        company = activeCompany,
+                                                        accountingEntityId = effectiveEntityId,
+                                                        invoiceId = inv.id,
+                                                        isExplicitOnlineAction = true,
+                                                        launchMode = launchMode,
+                                                        activeCloudEntity = activeCloudEntity
+                                                    )
+                                                }
+                                            },
+                                            enabled = !isBusy,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("o2c_cloud_post_invoice_${inv.id}")
+                                        ) {
+                                            Text(pick("ترحيل الفاتورة صراحةً (Post)", "Post Invoice"))
+                                        }
+                                    }
+                                    !isDraft -> {
+                                        Text(
+                                            text = pick("حالة الفاتورة للقراءة فقط.", "Read-only invoice status."),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
                                 }
                             }

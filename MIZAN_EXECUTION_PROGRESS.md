@@ -2092,3 +2092,28 @@
   - `bc5fefe1e9b31c54e16cefa5c9909f5fd2c94718acf7cbb2f09ce3081706e489`  `app/src/main/java/com/example/ui/screens/O2cCloudScreen.kt`
   - `99848cd2138d6f1a0cec9796b69076c994e5b4192b932dc3f91a2f476afab0ad`  `app/src/main/java/com/example/ui/MizanAppRoot.kt`
 - **Closure Status:** Ready for Owner manual sync and GitHub Actions CI verification (Batch B2: Returns, Receipts, Allocations & Robolectric tests deferred as planned).
+
+
+## Batch B1-Correction (Surgical Closure — 5 Audit Gaps) — STATIC VERIFIED / BLOCKED LOCALLY — PENDING GITHUB CI
+- **Baseline:** `main` @ `42d7f40cc32ec24b3c144731cb1bf8c5fe9d3aba` (Run 79: `9/9 SUCCESS`).
+- **Locked Scope Preserved:** Edited strictly 2 source files (`MizanBackendRestClient.kt`, `O2cCloudScreen.kt`) + Append-Only `MIZAN_EXECUTION_PROGRESS.md`. Zero edits to `O2cCloudViewModel.kt`, `MizanAppRoot.kt`, `MizanAppContainer.kt`, `MizanDatabase.kt`, `Room v8`, `8.json`, `app/src/test/`, `backend-core/`, `web-app/`, `e2e/`, `.github/workflows/`, or `firestore.rules`. Zero `git commit`/`push`/`deploy`.
+- **Changes Applied (5 Surgical Closures):**
+  1. `app/src/main/java/com/example/data/cloud/MizanBackendRestClient.kt` (`:744-772,786,796`): Added `parseRequiredMinorUnitScale(obj, label)` throwing `MizanBackendClientException("INVALID_CURRENCY_SCALE", 500, ...)` when `minor_unit_scale` is missing, `JsonNull`, string, non-integer, or outside `0..6`. Removed both `?: 2` fallbacks in `getEntityContext` (`base_currency` and `currencies[]`). `RestCurrencyInfo.minorUnitScale: Int` remains unchanged as all existing `/context` test mocks explicitly supply `minor_unit_scale`.
+  2. `app/src/main/java/com/example/ui/screens/O2cCloudScreen.kt` (`:247-252,1227-1237`): Removed auto-selection of the first open fiscal period; `LaunchedEffect(state.openFiscalPeriods)` now only clears `selectedPeriodId` if the previously chosen period is no longer open, and added `o2c_cloud_select_period_hint` warning under `o2c_cloud_inv_period_picker`.
+  3. `app/src/main/java/com/example/ui/screens/O2cCloudScreen.kt` (`:1149-1182,1286-1290,1336-1370,1429-1438,1520,1621-1627,1660`): Restricted stock items (`itemType != "service"`) strictly to active warehouses (`status == "active"`), removed the "No warehouse" option for stock items, cleared stale/inactive selections on item switch, added `o2c_cloud_stock_warehouse_required` error text, disabled `o2c_cloud_add_line_btn` and `o2c_cloud_create_invoice_btn`, and re-validated inside both click handlers.
+  4. `app/src/main/java/com/example/ui/screens/O2cCloudScreen.kt` (`:1688-1817`): Replaced binary invoice status rendering with explicit `when (normalizedStatus)` branches (`draft`, `posted`, `reversed`, `else`), added read-only reversed notice `o2c_cloud_invoice_reversed_note_${inv.id}`, and restricted `o2c_cloud_post_invoice_${inv.id}` strictly to `isDraft && canPostInvoice`.
+  5. `app/src/main/java/com/example/data/cloud/MizanBackendRestClient.kt` (`:713-742,867,923,943,963,1037,1072,1107`): Made `extractListArray(root, endpointName)` fail-closed, throwing `MizanBackendClientException("INVALID_LIST_RESPONSE", 500, ...)` if `data` is missing/invalid or `data.items` is missing/non-array; updated all 7 O2C list callers with endpoint names (`customers`, `items`, `warehouses`, `sales-invoices`, `sales-returns`, `cash-receipts`, `allocations`).
+- **Static Verification (`LOCAL / STATIC VERIFIED`):**
+  - Recursive Kotlin lexer delimiter/string balance: `MizanBackendRestClient.kt` (`errors=[], unclosed=[]`), `O2cCloudScreen.kt` (`errors=[], unclosed=[]`).
+  - Imports verified: all `kotlinx.serialization.json.*` symbols (`JsonArray`, `JsonNull`, `JsonObject`, `JsonPrimitive`, `booleanOrNull`, `intOrNull`, `jsonArray`, `jsonObject`, `jsonPrimitive`) imported in `MizanBackendRestClient.kt`.
+  - `?: 2` fallback count: `0` in `MizanBackendRestClient.kt`, `0` in `O2cCloudScreen.kt`.
+  - `extractListArray` references: `1` definition + `7` two-argument call sites (`8` total).
+  - `O2cCloudScreen.kt` safety checks: `0` `Float/Double`, `0` hardcoded currencies, `0` hardcoded dates, `0` `createItemOnline`, `0` `workspaceId`, `0` `TODO/FIXME`, `0` Room API calls (`3` hits are doc-comment/Batch B2 notice text only).
+  - `O2cDraftLineEntry.warehouseId` verified as immutable `val String?` (safe smart cast after `isNullOrBlank()`).
+  - `Room v8 / 8.json` SHA-256: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**EXACT MATCH / UNCHANGED**).
+  - `AGENTS.md` / `GEMINI.md`: absent.
+- **Gradle Verification:** `BLOCKED LOCALLY — PENDING GITHUB CI` (`NO_JAVA` in container).
+- **Modified File SHA-256 Checksums:**
+  - `156ab25a437770f60db763e5f01839b7dbdc16eb4c14a9296a10d0d30bb8db78`  `app/src/main/java/com/example/data/cloud/MizanBackendRestClient.kt`
+  - `cafd513e159618d93db30078c3ba95a649c1d89f363ee7f69249a64af1e62435`  `app/src/main/java/com/example/ui/screens/O2cCloudScreen.kt`
+- **Closure Status:** Ready for Owner manual sync and GitHub Actions CI Run 80 verification (expecting existing `136/136` Android tests passing).

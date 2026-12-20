@@ -710,13 +710,65 @@ class MizanBackendRestClient(
         return json.parseToJsonElement(response.body).jsonObject
     }
 
-    private fun extractListArray(root: JsonObject): JsonArray {
-        val data = root["data"] ?: return JsonArray(emptyList())
+    private fun extractListArray(root: JsonObject, endpointName: String): JsonArray {
+        val data = root["data"]
+            ?: throw MizanBackendClientException(
+                code = "INVALID_LIST_RESPONSE",
+                httpStatus = 500,
+                message = "Missing 'data' field in /$endpointName response (fail-closed)."
+            )
         return when (data) {
             is JsonArray -> data
-            is JsonObject -> data["items"]?.takeIf { it is JsonArray }?.jsonArray ?: JsonArray(emptyList())
-            else -> JsonArray(emptyList())
+            is JsonObject -> {
+                val itemsEl = data["items"]
+                    ?: throw MizanBackendClientException(
+                        code = "INVALID_LIST_RESPONSE",
+                        httpStatus = 500,
+                        message = "Missing 'data.items' array in /$endpointName response (fail-closed)."
+                    )
+                itemsEl as? JsonArray
+                    ?: throw MizanBackendClientException(
+                        code = "INVALID_LIST_RESPONSE",
+                        httpStatus = 500,
+                        message = "Expected 'data.items' to be a JSON array in /$endpointName response (fail-closed)."
+                    )
+            }
+            else -> throw MizanBackendClientException(
+                code = "INVALID_LIST_RESPONSE",
+                httpStatus = 500,
+                message = "Invalid 'data' payload type in /$endpointName response (expected array or object with items array)."
+            )
         }
+    }
+
+    private fun parseRequiredMinorUnitScale(obj: JsonObject, label: String): Int {
+        val prim = obj["minor_unit_scale"] as? JsonPrimitive
+            ?: throw MizanBackendClientException(
+                code = "INVALID_CURRENCY_SCALE",
+                httpStatus = 500,
+                message = "Missing minor_unit_scale for $label in /context response (CON-13 fail-closed)."
+            )
+        if (prim is JsonNull || prim.isString) {
+            throw MizanBackendClientException(
+                code = "INVALID_CURRENCY_SCALE",
+                httpStatus = 500,
+                message = "Invalid minor_unit_scale type for $label in /context response (expected integer 0..6)."
+            )
+        }
+        val scale = prim.intOrNull
+            ?: throw MizanBackendClientException(
+                code = "INVALID_CURRENCY_SCALE",
+                httpStatus = 500,
+                message = "Non-integer minor_unit_scale for $label in /context response (expected integer 0..6)."
+            )
+        if (scale !in 0..6) {
+            throw MizanBackendClientException(
+                code = "INVALID_CURRENCY_SCALE",
+                httpStatus = 500,
+                message = "Out-of-range minor_unit_scale ($scale) for $label in /context response (expected 0..6)."
+            )
+        }
+        return scale
     }
 
     // --- Authoritative Entity Context (Zero hardcoded USD!) ---
@@ -727,19 +779,21 @@ class MizanBackendRestClient(
             ?: throw MizanBackendClientException("INVALID_RESPONSE", 500, "Missing data object in /context response.")
         val baseCurrObj = data["base_currency"]?.takeIf { it !is JsonNull }?.jsonObject
         val baseCurrency = baseCurrObj?.let {
+            val code = it["code"]?.jsonPrimitive?.content.orEmpty()
             RestCurrencyInfo(
-                code = it["code"]?.jsonPrimitive?.content.orEmpty(),
+                code = code,
                 name = it["name"]?.jsonPrimitive?.content.orEmpty(),
-                minorUnitScale = it["minor_unit_scale"]?.jsonPrimitive?.intOrNull ?: 2,
+                minorUnitScale = parseRequiredMinorUnitScale(it, "base_currency(${code.ifBlank { "unknown" }})"),
                 isBase = true
             )
         }
         val currencies = data["currencies"]?.jsonArray?.map { el ->
             val obj = el.jsonObject
+            val code = obj["code"]?.jsonPrimitive?.content.orEmpty()
             RestCurrencyInfo(
-                code = obj["code"]?.jsonPrimitive?.content.orEmpty(),
+                code = code,
                 name = obj["name"]?.jsonPrimitive?.content.orEmpty(),
-                minorUnitScale = obj["minor_unit_scale"]?.jsonPrimitive?.intOrNull ?: 2,
+                minorUnitScale = parseRequiredMinorUnitScale(obj, "currency(${code.ifBlank { "unknown" }})"),
                 isBase = obj["is_base"]?.jsonPrimitive?.booleanOrNull ?: false
             )
         }.orEmpty()
@@ -810,7 +864,7 @@ class MizanBackendRestClient(
 
     suspend fun listCustomers(accountingEntityId: String, includeInactive: Boolean = false): JsonArray {
         val q = if (includeInactive) "?include_inactive=true" else ""
-        return extractListArray(executeGet("/api/v1/entities/$accountingEntityId/customers$q"))
+        return extractListArray(executeGet("/api/v1/entities/$accountingEntityId/customers$q"), "customers")
     }
 
     suspend fun createCustomer(
@@ -866,7 +920,7 @@ class MizanBackendRestClient(
 
     suspend fun listItems(accountingEntityId: String, includeInactive: Boolean = false): JsonArray {
         val q = if (includeInactive) "?include_inactive=true" else ""
-        return extractListArray(executeGet("/api/v1/entities/$accountingEntityId/items$q"))
+        return extractListArray(executeGet("/api/v1/entities/$accountingEntityId/items$q"), "items")
     }
 
     suspend fun createItem(
@@ -886,7 +940,7 @@ class MizanBackendRestClient(
     )
 
     suspend fun listWarehouses(accountingEntityId: String): JsonArray =
-        extractListArray(executeGet("/api/v1/entities/$accountingEntityId/warehouses"))
+        extractListArray(executeGet("/api/v1/entities/$accountingEntityId/warehouses"), "warehouses")
 
     suspend fun createWarehouse(
         accountingEntityId: String,
@@ -906,7 +960,7 @@ class MizanBackendRestClient(
 
     suspend fun listSalesInvoices(accountingEntityId: String, status: String? = null): JsonArray {
         val q = if (!status.isNullOrBlank()) "?status=${status.trim()}" else ""
-        return extractListArray(executeGet("/api/v1/entities/$accountingEntityId/sales-invoices$q"))
+        return extractListArray(executeGet("/api/v1/entities/$accountingEntityId/sales-invoices$q"), "sales-invoices")
     }
 
     suspend fun getSalesInvoice(accountingEntityId: String, invoiceId: String): JsonObject =
@@ -980,7 +1034,7 @@ class MizanBackendRestClient(
     )
 
     suspend fun listSalesReturns(accountingEntityId: String): JsonArray =
-        extractListArray(executeGet("/api/v1/entities/$accountingEntityId/sales-returns"))
+        extractListArray(executeGet("/api/v1/entities/$accountingEntityId/sales-returns"), "sales-returns")
 
     suspend fun createSalesReturnDraft(
         accountingEntityId: String,
@@ -1015,7 +1069,7 @@ class MizanBackendRestClient(
     )
 
     suspend fun listCashReceipts(accountingEntityId: String): JsonArray =
-        extractListArray(executeGet("/api/v1/entities/$accountingEntityId/cash-receipts"))
+        extractListArray(executeGet("/api/v1/entities/$accountingEntityId/cash-receipts"), "cash-receipts")
 
     suspend fun createCashReceiptDraft(
         accountingEntityId: String,
@@ -1050,7 +1104,7 @@ class MizanBackendRestClient(
     )
 
     suspend fun listAllocations(accountingEntityId: String): JsonArray =
-        extractListArray(executeGet("/api/v1/entities/$accountingEntityId/allocations"))
+        extractListArray(executeGet("/api/v1/entities/$accountingEntityId/allocations"), "allocations")
 
     suspend fun applyAllocations(
         accountingEntityId: String,
