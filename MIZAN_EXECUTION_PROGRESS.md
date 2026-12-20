@@ -1875,3 +1875,26 @@
 - `716b80244542c2efe02ab8b4e60ae94f01c3c98f6eeec26342d92e88a898517f`  `app/google-services.staging.example.json`
 - `231ae50d51051152758b643a9ac4e5718efe5caef4113898b774e9960f124150`  `ANDROID_STAGING_RUNBOOK.md`
 - `17417bf92a7b687d6c95d14bb4b979ca8483d6e3d39a4d529c7e0bc58401c785`  `.github/workflows/deploy-web-staging.yml`
+
+---
+
+## Surgical CI Fix — `StagingEndpointReadinessTest` (`strict = true`) — LOCAL REPORTED / PENDING GITHUB CI
+
+- **Triggering Evidence:**
+  - Commit: `15f9023551c04e67d826eeebf712656e719eeb1c`
+  - GitHub Actions Run 73: `50557437223` (`129 tests completed, 1 failed` — `ComparisonFailure at StagingEndpointReadinessTest.kt:60`)
+- **Root Cause:** `httpsStagingClient.getSubledgerReconciliation("ae-1")` relied on the default `strict: Boolean = false` in `MizanBackendRestClient.getSubledgerReconciliation`, producing `/subledger-to-gl` instead of `/subledger-to-gl?strict=true` asserted at line 98.
+- **Exact Code Change (`app/src/test/java/com/example/StagingEndpointReadinessTest.kt:94`):**
+  - **Before:** `val recon = httpsStagingClient.getSubledgerReconciliation("ae-1")`
+  - **After:**  `val recon = httpsStagingClient.getSubledgerReconciliation("ae-1", strict = true)`
+  - Zero edits to `MizanBackendRestClient`, resolvers, Gradle config, `backend-core/`, `migrations/`, `web-app/`, `e2e/`, `firestore*`, `.github/workflows/`, or `Room v8`.
+- **Verification Results:**
+  - Static Kotlin Audit (`StagingEndpointReadinessTest.kt` + `MizanBackendRestClient.getSubledgerReconciliation` lines `1719..1724`): **LOCAL VERIFIED** (named parameter `strict: Boolean = false` -> `true` emits exact query `?strict=true` matching line 98).
+  - `./gradlew :app:testDebugUnitTest --console=plain`: **BLOCKED LOCALLY — PENDING GITHUB CI** (`EXIT 1`: `JAVA_HOME is not set and no 'java' command could be found in your PATH`, `ANDROID_HOME=UNSET`).
+  - `./gradlew :app:assembleDebug --console=plain`: **BLOCKED LOCALLY — PENDING GITHUB CI** (`EXIT 1`: `JAVA_HOME is not set and no 'java' command could be found in your PATH`, `ANDROID_HOME=UNSET`).
+  - `assembleStaging` & physical device tests: **NOT CLAIMED / NOT RUN**.
+  - `Room v8` `app/schemas/com.example.data.local.MizanDatabase/8.json` SHA-256: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**UNCHANGED**).
+- **Modified File SHA-256:**
+  - `e093c4863b515babf471747fda62f51d31fe27b67c72ff496c2b21072473769c`  `app/src/test/java/com/example/StagingEndpointReadinessTest.kt`
+- **Closure Status:** `LOCAL REPORTED` — awaiting owner manual sync and GitHub Actions CI `9/9` pass before considering closed. No `git commit` or `git push` executed.
+

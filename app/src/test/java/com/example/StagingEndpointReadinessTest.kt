@@ -91,7 +91,7 @@ class StagingEndpointReadinessTest {
             requireHttpsOnly = true
         )
 
-        val recon = httpsStagingClient.getSubledgerReconciliation("ae-1")
+        val recon = httpsStagingClient.getSubledgerReconciliation("ae-1", strict = true)
         assertEquals("RECONCILED", recon.overallStatus)
         assertEquals(1, captured.size)
         assertEquals(
