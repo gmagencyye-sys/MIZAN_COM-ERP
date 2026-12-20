@@ -1046,10 +1046,12 @@ fun SecurityBackupScreen(
             },
             confirmButton = {
                 Button(
-                    enabled = pass.length >= 4,
+                    enabled = pass.length >= 4 && !isCloudMode,
                     onClick = {
-                        onRestorePortableBackupFromSaf(context, uri, pass)
-                        pendingSafRestoreUri = null
+                        if (!isCloudMode) {
+                            onRestorePortableBackupFromSaf(context, uri, pass)
+                            pendingSafRestoreUri = null
+                        }
                     }
                 ) { Text(strings.confirm) }
             },

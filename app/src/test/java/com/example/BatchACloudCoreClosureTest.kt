@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Context
+import android.net.Uri
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -47,19 +48,26 @@ import com.example.domain.model.PostJournalEntryCommand
 import com.example.domain.model.PostingDraftLine
 import com.example.domain.model.SaveInvoiceDraftCommand
 import com.example.domain.model.SaveJournalDraftCommand
+import com.example.domain.security.PortableBackupManager
+import com.example.ui.viewmodel.AccountBackupViewModel
 import com.example.ui.viewmodel.Batch3CloudViewModel
+import com.example.ui.viewmodel.CloudAuthSyncViewModel
 import com.example.ui.viewmodel.InvoiceEditorViewModel
 import com.example.ui.viewmodel.MizanErpViewModel
 import com.example.ui.viewmodel.O2cCloudViewModel
 import com.example.ui.viewmodel.OnboardingWizardViewModel
 import com.example.ui.viewmodel.P2pInventoryCloudViewModel
+import com.example.ui.viewmodel.TeamInvitesViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -158,10 +166,12 @@ class BatchACloudCoreClosureTest {
         val beforePostingsCount = db.ledgerDao().countPostingsForCompany(cid)
         val beforePartiesCount = db.commercialDao().observeParties(cid).first().size
         val beforeInvoicesCount = db.commercialDao().observeInvoices(cid).first().size
+        val beforeAuditCount = db.ledgerDao().observeAuditLogs(cid).first().size
+        val beforeDocCounter = db.commercialV6Dao().getDocumentCounter(cid, "MAIN", "INV", activeDate.take(4))
 
         val denyGuard = CloudLocalWriteGuard.DENY_CLOUD
         val ledgerDeny = LedgerRepository(db, denyGuard)
-        val seqRepo = DocumentSequenceRepository(db) { "D99" }
+        val seqRepo = DocumentSequenceRepository(db, localWriteGuard = denyGuard) { "D99" }
         val advDeny = AdvancedAccountingRepository(db, ledgerDeny, denyGuard)
         val commDeny = CommercialRepository(db, ledgerDeny, seqRepo, denyGuard)
         val posDeny = PosAndTradeRepository(db, ledgerDeny, advDeny, commDeny, seqRepo, denyGuard)
@@ -323,6 +333,12 @@ class BatchACloudCoreClosureTest {
         assertBlocked("SyncOutboxRepository.enqueueMutation") {
             outboxDeny.enqueueMutation(cid, "voucher", "v-1", "V-1", "idem-1", "hash-1")
         }
+        assertBlocked("DocumentSequenceRepository.nextDocumentNumber") {
+            seqRepo.nextDocumentNumber(cid, null, "INV", activeDate)
+        }
+        assertBlocked("DocumentSequenceRepository.logNearDuplicateOverride") {
+            seqRepo.logNearDuplicateOverride(cid, ownerId, "invoices", "inv-blocked", "INV-BLK-1", "Blocked override")
+        }
 
         // 2. Local ViewModels blocked in CLOUD mode: ZERO Room writes & ZERO onSuccess invocations
         val testDispatcher = UnconfinedTestDispatcher()
@@ -407,6 +423,8 @@ class BatchACloudCoreClosureTest {
         assertEquals(beforePostingsCount, db.ledgerDao().countPostingsForCompany(cid))
         assertEquals(beforePartiesCount, db.commercialDao().observeParties(cid).first().size)
         assertEquals(beforeInvoicesCount, db.commercialDao().observeInvoices(cid).first().size)
+        assertEquals(beforeAuditCount, db.ledgerDao().observeAuditLogs(cid).first().size)
+        assertEquals(beforeDocCounter, db.commercialV6Dao().getDocumentCounter(cid, "MAIN", "INV", activeDate.take(4)))
     }
 
     @Test
@@ -712,6 +730,166 @@ class BatchACloudCoreClosureTest {
             fail("Expected MizanBackendClientException when ActiveCloudEntityState is missing in CLOUD mode")
         } catch (ex: MizanBackendClientException) {
             assertEquals("CLOUD_ENTITY_CONTEXT_REQUIRED", ex.code)
+        }
+    }
+
+    @Test
+    fun accountBackupViewModel_blocksRestoreInCloudModeAndAllowsLocalRestore() = runBlocking {
+        val testDispatcher = UnconfinedTestDispatcher()
+        Dispatchers.setMain(testDispatcher)
+        val backupFile = File(context.cacheDir, "batch_a_restore_test.mizanbak")
+        try {
+            val prefs = MizanPreferences(context)
+            val provAllow = CompanyProvisioningRepository(db, CloudLocalWriteGuard.ALLOW_LOCAL)
+
+            // 1. CLOUD mode: restoreAndLoginFromUri fails closed IMMEDIATELY with CLOUD_LOCAL_WRITE_BLOCKED
+            var dbCalls = 0
+            val denyBackupVm = AccountBackupViewModel(
+                dbProvider = {
+                    dbCalls += 1
+                    db
+                },
+                provisioningRepoProvider = { provAllow },
+                preferences = prefs,
+                localWriteGuard = CloudLocalWriteGuard.DENY_CLOUD
+            )
+            // AccountBackupViewModel observes localAccount once during construction.
+            val dbCallsBeforeRestore = dbCalls
+            var cloudRestoreCallbackCalled = false
+            denyBackupVm.restoreAndLoginFromUri(
+                context = context,
+                sourceUri = Uri.parse("content://mizan.blocked.test/never-opened.mizanbak"),
+                usernameOrPhone = null,
+                passphrase = "TestBackupPass#2026",
+                onRestored = { cloudRestoreCallbackCalled = true }
+            )
+            assertFalse("onRestored MUST NOT fire in CLOUD mode", cloudRestoreCallbackCalled)
+            assertFalse("isBusy must stay false when blocked synchronously", denyBackupVm.uiState.value.isBusy)
+            assertEquals(CloudLocalWriteBlockedException.CODE, denyBackupVm.uiState.value.errorCode)
+            assertEquals("dbProvider must NOT be accessed by blocked restore", dbCallsBeforeRestore, dbCalls)
+
+            // 2. STANDALONE_LOCAL mode: real encrypted .mizanbak export -> atomic restore succeeds
+            val fileDb = MizanDatabase.getInstance(context)
+            val fileProv = CompanyProvisioningRepository(fileDb, CloudLocalWriteGuard.ALLOW_LOCAL)
+            val fileCompany = withContext(Dispatchers.IO) {
+                fileProv.createBlankCompany(
+                    CreateBlankCompanyCommand(
+                        ownerFullName = "Backup Owner",
+                        ownerPin = "4321",
+                        legalNameAr = "شركة استعادة محلية",
+                        legalNameEn = "Local Restore Co",
+                        countryCode = "SA",
+                        baseCurrencyCode = "SAR",
+                        baseCurrencyNameAr = "ريال سعودي",
+                        baseCurrencyNameEn = "Saudi Riyal",
+                        baseCurrencySymbol = "ر.س",
+                        minorUnitScale = 2,
+                        businessSize = BusinessSizeProfile.SOLO,
+                        devicePrefix = "D88"
+                    )
+                )
+            }
+            prefs.setActiveCompany(fileCompany.company.id)
+            prefs.setActiveUser(fileCompany.ownerUser.id)
+            prefs.setLaunchMode(AppLaunchMode.LOCAL)
+
+            val backupUri = Uri.fromFile(backupFile)
+            PortableBackupManager.exportFullBackupToUri(
+                context = context,
+                db = fileDb,
+                preferences = prefs,
+                targetUri = backupUri,
+                passphrase = "TestBackupPass#2026",
+                targetLabel = "device",
+                actorUserId = fileCompany.ownerUser.id
+            )
+            assertTrue("Encrypted backup file must exist", backupFile.exists() && backupFile.length() > 0L)
+
+            val allowBackupVm = AccountBackupViewModel(
+                dbProvider = { MizanDatabase.getInstance(context) },
+                provisioningRepoProvider = { fileProv },
+                preferences = prefs,
+                localWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
+            )
+            var localRestoreCallbackCalled = false
+            allowBackupVm.restoreAndLoginFromUri(
+                context = context,
+                sourceUri = backupUri,
+                usernameOrPhone = null,
+                passphrase = "TestBackupPass#2026",
+                onRestored = { localRestoreCallbackCalled = true }
+            )
+            withTimeout(15_000L) {
+                while (allowBackupVm.uiState.value.isBusy) {
+                    delay(25L)
+                }
+            }
+            assertNull("Expected no errorCode on valid LOCAL restore", allowBackupVm.uiState.value.errorCode)
+            assertNull("Expected no errorMessage on valid LOCAL restore: ${allowBackupVm.uiState.value.errorMessage}", allowBackupVm.uiState.value.errorMessage)
+            assertTrue("Expected onRestored callback in STANDALONE_LOCAL mode", localRestoreCallbackCalled)
+            assertEquals(AppLaunchMode.LOCAL, prefs.preferencesFlow.first().launchMode)
+        } finally {
+            MizanDatabase.closeAndResetForRestore()
+            backupFile.delete()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun legacyFirestoreViewModels_stayDisabledByDefaultAndNeverStartListeners() = runBlocking {
+        val testDispatcher = UnconfinedTestDispatcher()
+        Dispatchers.setMain(testDispatcher)
+        try {
+            val prefs = MizanPreferences(context)
+            prefs.setLaunchMode(AppLaunchMode.LOCAL)
+            val cid = seededCompany.company.id
+
+            val cloudSyncVm = CloudAuthSyncViewModel(
+                cloudSyncRepo = null,
+                localDb = db,
+                preferences = prefs,
+                enableLegacyFirestoreListener = false
+            )
+            val teamInvitesVm = TeamInvitesViewModel(
+                cloudSyncRepo = null,
+                localDb = db,
+                preferences = prefs,
+                enableLegacyFirestoreListener = false
+            )
+
+            assertNull(cloudSyncVm.currentUser.value)
+            assertTrue(cloudSyncVm.cloudWorkspaces.value.isEmpty())
+            assertFalse(cloudSyncVm.status.value.isSignedIn)
+            assertTrue(teamInvitesVm.cloudMembers.value.isEmpty())
+
+            var syncDoneCalled = false
+            cloudSyncVm.syncActiveCompanyToCloud(cid) { syncDoneCalled = true }
+            assertFalse(syncDoneCalled)
+            assertFalse(cloudSyncVm.status.value.isSyncing)
+            assertTrue(cloudSyncVm.status.value.errorMessage?.contains("Firestore") == true)
+
+            var restoredCalled = false
+            var noWorkspaceCalled = false
+            cloudSyncVm.tryAutoRestoreCloudWorkspaceOnSignIn(
+                onRestored = { restoredCalled = true },
+                onNoWorkspaceFound = { noWorkspaceCalled = true }
+            )
+            assertFalse(restoredCalled)
+            assertTrue(noWorkspaceCalled)
+            assertEquals(AppLaunchMode.LOCAL, prefs.preferencesFlow.first().launchMode)
+
+            teamInvitesVm.bindCompany(cid, "ws-ignored")
+            teamInvitesVm.generateInvite(cid, "موظف اختبار", "accountant", null)
+            assertFalse(teamInvitesVm.uiState.value.isBusy)
+            assertTrue(teamInvitesVm.uiState.value.errorMessage?.contains("Firestore") == true)
+
+            var joinedCalled = false
+            teamInvitesVm.joinWithInviteCode("123456") { joinedCalled = true }
+            assertFalse(joinedCalled)
+            assertEquals(AppLaunchMode.LOCAL, prefs.preferencesFlow.first().launchMode)
+            assertTrue(teamInvitesVm.cloudMembers.value.isEmpty())
+        } finally {
+            Dispatchers.resetMain()
         }
     }
 

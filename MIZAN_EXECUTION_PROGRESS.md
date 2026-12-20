@@ -1983,3 +1983,54 @@
 - `38bb15e105b99261a508a24e99ef9c6a85a624b095c060277717d2f791e029f6`  `app/src/test/java/com/example/BatchACloudCoreClosureTest.kt`
 - **Closure Status:** `STATIC VERIFIED` / `BLOCKED LOCALLY — PENDING GITHUB CI` — awaiting manual sync by the Owner and GitHub Actions CI run. Zero `git commit`/`push`/`PR` executed.
 
+
+---
+
+## Batch A Corrective Closure — Run 75 Surgical Fix (`LedgerRepository` Brace + Backup Restore Guard + `DocumentSequenceRepository` Guard + Disabled Idle Firestore Listeners) — STATIC VERIFIED / BLOCKED LOCALLY — PENDING GITHUB CI
+
+- **Reference Baseline on `main`:** Commit `52893ea57302b99bd9ed6e8b5db37999c087d7eb` — GitHub Actions Run 75 (`50669108413`: `8/9 PASS`, Android only failed due to 1 missing closing brace in `LedgerRepository.kt`).
+- **Locked Scope & Boundaries Preserved:** Edits restricted strictly to `app/src/main/`, `app/src/test/`, and Append-Only `MIZAN_EXECUTION_PROGRESS.md`. Zero edits to `MizanDatabase.kt`, `Room v8`, `app/schemas/com.example.data.local.MizanDatabase/8.json`, `backend-core/`, `web-app/`, `e2e/`, `.github/workflows/`, or `firestore.rules`. Zero `CON-13` defaults, zero secrets, zero `git commit`/`push`/`deploy`.
+
+### Root Cause & Surgical Fixes
+1. **`LedgerRepository.kt:365-366` (Run 75 Compile Failure Fix):**
+   - `reverseJournalEntry` closed `db.withTransaction` at line `365` without closing the outer function before `createAccount`, causing `createAccount`, `toggleAccountActive`, `createCurrency`, `updateCurrencyDisplayScale`, `addExchangeRateRevision`, `updateFiscalPeriodStatus`, and `createFiscalPeriod` to nest as local functions (cascading errors in `MizanErpViewModel.kt`).
+   - Added the single missing `}` at line `366`. Full Kotlin brace audit confirms `LedgerRepository.kt` (`depth=0, min_depth=0`) and all other repositories in `app/src/main/java/com/example/data/repository/*.kt` are balanced.
+2. **Room Restore Bypass Closed (`AccountBackupViewModel.kt`, `SecurityBackupScreen.kt`, `MizanAppContainer.kt`):**
+   - Injected `localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL` into `AccountBackupViewModel` (`:41`) and `Factory` (`:247`), wired from `MizanAppContainer.kt:211`, and added `errorCode: String? = null` to `AccountBackupUiState` (`:29`).
+   - Enforced both synchronous (`isCloudModeActive()` before launching coroutine) and async (`requireLocalWriteAllowed(...)` before `PortableBackupManager.atomicRestoreFromUri`) checks in `restoreAndLoginFromUri` (`:181-241`): fails closed with `CLOUD_LOCAL_WRITE_BLOCKED`, rethrows `CancellationException`, never calls `atomicRestoreFromUri` or `onRestored` in `CLOUD` mode, while preserving `STANDALONE_LOCAL` restore intact.
+   - Disabled restore dialog confirm button when `isCloudMode` and re-checked `!isCloudMode` inside `onClick` in `SecurityBackupScreen.kt:1049-1054`.
+3. **Direct Write Guard Audit (`DocumentSequenceRepository.kt`, `MizanAppContainer.kt`):**
+   - Injected `localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL` into `DocumentSequenceRepository` (`:19`, preserving trailing lambda `{ ... }` callers), wired in `MizanAppContainer.kt:73`, and called `localWriteGuard.requireLocalWriteAllowed(...)` at the top of `nextDocumentNumber` (`:92`) and `logNearDuplicateOverride` (`:214`).
+   - **Targeted Direct Room Write Inventory:**
+     - `PortableBackupManager.kt:528,533,596` — restore path guarded in `AccountBackupViewModel.restoreAndLoginFromUri`; export UI controls already disabled in `CLOUD` mode.
+     - `EncryptedBackupVault.kt:235-236` — invoked only via guarded `MizanErpViewModel.exportEncryptedBackup` / `verifyBackupDrill`.
+     - `QuotaManager.kt:320,366,379,394,425` — non-financial monetization/license counter cache (left untouched per minimal scope).
+     - `ThermalPrinterRepository.kt:104,130` — non-financial printer profile settings + audit log (left untouched per minimal scope).
+4. **Idle Firestore Startup Listener Disabled (`CloudAuthSyncViewModel.kt`, `TeamInvitesViewModel.kt`, `MizanAppContainer.kt`):**
+   - Added `enableLegacyFirestoreListener: Boolean = false` and nullable `cloudSyncRepo: CloudSyncRepository? = null` (plus nullable `auth: FirebaseAuth? = null` in `CloudAuthSyncViewModel`) while maintaining compile compatibility.
+   - When disabled (default and explicitly passed as `cloudSyncRepo = null, enableLegacyFirestoreListener = false` in `MizanAppContainer.kt:190-205`), neither `FirebaseFirestore.getInstance()` nor `FirebaseAuth.getInstance()` nor Firestore snapshot listeners start at container creation; legacy sync/invite actions fail closed with explicit REST redirection messages and zero Firestore writes (`CON-10`) or draft auto-migration (`TD-06`).
+5. **Unit/Robolectric Closure Tests & Static Audit (`BatchACloudCoreClosureTest.kt`):**
+   - Added `DocumentSequenceRepository.nextDocumentNumber` and `logNearDuplicateOverride` `CLOUD` block checks + `audit_logs` / `document_counters` unchanged assertions.
+   - Added `accountBackupViewModel_blocksRestoreInCloudModeAndAllowsLocalRestore` verifying immediate `CLOUD_LOCAL_WRITE_BLOCKED` rejection (zero extra `dbProvider` calls, zero `onRestored`) AND real encrypted `.mizanbak` export -> `atomicRestoreFromUri` success in `STANDALONE_LOCAL`.
+   - Added `legacyFirestoreViewModels_stayDisabledByDefaultAndNeverStartListeners` verifying disabled state and fail-closed legacy actions.
+   - Static audit verified: `52/52` `com.example.*` imports resolved (`0` missing), balanced braces (`depth=0, min_depth=0`) across all 8 modified files, `1` `MizanPreferences()` call per test function, and all constructor call sites verified.
+
+### Verification Evidence (`STATIC VERIFIED` vs `BLOCKED LOCALLY — PENDING GITHUB CI`)
+- **Static & Checksum Audits (`LOCAL / STATIC VERIFIED`):**
+  - `sha256sum app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**EXACT MATCH / UNCHANGED**).
+  - Brace balance check across all 8 modified `.kt` files + all `data/repository/*.kt`: **OK (`depth=0, min_depth=0`)**.
+  - `BatchACloudCoreClosureTest.kt` import/constructor audit: **`52/52` imports resolved, `0` missing**.
+- **Gradle / Robolectric (`BLOCKED LOCALLY — PENDING GITHUB CI`):**
+  - `./gradlew --version`: `ERROR: JAVA_HOME is not set and no 'java' command could be found in your PATH` (`:app:assembleDebug --console=plain` and `:app:testDebugUnitTest --console=plain` await Owner manual sync and GitHub Actions Run 76).
+- **Physical Device / Live Cloud (`NOT VERIFIED`):** No device run or cloud deployment executed (`CON-06`).
+
+### Modified File SHA-256 Checksums
+- `8a22660a82e511029d5277bd004f6a39b52fbf61d1fcf7a7d1dd6110900b04c8`  `app/src/main/java/com/example/data/repository/LedgerRepository.kt` (`:366`)
+- `565a08db0aa452a257c52379a3a2c17921eb7fba5bc459fe79d45dcfb677d17f`  `app/src/main/java/com/example/ui/viewmodel/AccountBackupViewModel.kt` (`:29,41,181-247`)
+- `a17861af4eb68e5ade2b2b470e051162fc403bd2780253dac6fa1eb005e00232`  `app/src/main/java/com/example/ui/screens/SecurityBackupScreen.kt` (`:1049-1054`)
+- `925d56e6e3eb03ff7dc1959f183fb18a2fab7de0216749b0f9679da2a364dc02`  `app/src/main/java/com/example/data/repository/DocumentSequenceRepository.kt` (`:19,92,214`)
+- `ee94836c4d0e17c9aeacd661db57c22a6156af0a36c413ff9380cb74aaa28639`  `app/src/main/java/com/example/ui/viewmodel/CloudAuthSyncViewModel.kt` (`:44-110,128-224`)
+- `dbd18c719b31fecfb2761f27b1fcdc77bdcb16efb982ff230bfab4738cb65c19`  `app/src/main/java/com/example/ui/viewmodel/TeamInvitesViewModel.kt` (`:39-80,104-252`)
+- `e2112df2c201d49dbf55aebfbfa7a27ec73db0ae19b6894ce20b98d458021ad0`  `app/src/main/java/com/example/MizanAppContainer.kt` (`:73,190-213`)
+- `0b936327ec87258db22cb694cacb83126a190746ecce3373a3f4427aa0b69e8f`  `app/src/test/java/com/example/BatchACloudCoreClosureTest.kt` (`:1-895`)
+- **Closure Status:** `STATIC VERIFIED` / `BLOCKED LOCALLY — PENDING GITHUB CI` (Run 76). Ready for manual sync by Owner.

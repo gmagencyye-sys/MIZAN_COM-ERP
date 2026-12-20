@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.example.data.local.MizanDatabase
 import com.example.data.local.entity.AuditLogEntity
 import com.example.data.local.entity.DocumentCounterEntity
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.domain.model.InvoiceType
 import com.example.domain.model.NearDuplicateMatch
 import com.example.domain.model.VoucherType
@@ -17,6 +18,7 @@ import java.util.UUID
  */
 class DocumentSequenceRepository(
     private val db: MizanDatabase,
+    private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL,
     private val deviceInstallationIdProvider: (suspend () -> String)? = null
 ) {
     private val v6Dao = db.commercialV6Dao()
@@ -91,6 +93,7 @@ class DocumentSequenceRepository(
         docType: String,
         documentDate: String
     ): String {
+        localWriteGuard.requireLocalWriteAllowed("DocumentSequenceRepository.nextDocumentNumber")
         val normalizedType = docType.trim().uppercase()
         val year = documentDate.take(4).takeIf { it.length == 4 && it.all(Char::isDigit) }
             ?: LocalDate.now().year.toString()
@@ -214,6 +217,7 @@ class DocumentSequenceRepository(
         docNumber: String,
         reason: String
     ) {
+        localWriteGuard.requireLocalWriteAllowed("DocumentSequenceRepository.logNearDuplicateOverride")
         val verifiedActor = ActorAuthorizationGuard.requireActiveMember(db, companyId, actorUserId)
         ledgerDao.insertAuditLog(
             AuditLogEntity(

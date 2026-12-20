@@ -37,9 +37,10 @@ data class TeamInvitesUiState(
  * joining a business via invite code, and instant owner role/suspension controls.
  */
 class TeamInvitesViewModel(
-    private val cloudSyncRepo: CloudSyncRepository,
+    private val cloudSyncRepo: CloudSyncRepository? = null,
     private val localDb: MizanDatabase,
-    private val preferences: MizanPreferences
+    private val preferences: MizanPreferences,
+    private val enableLegacyFirestoreListener: Boolean = false
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TeamInvitesUiState())
@@ -57,23 +58,28 @@ class TeamInvitesViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val cloudMembers: StateFlow<List<CloudWorkspaceMember>> = activeWorkspaceId
-        .flatMapLatest { wsId ->
-            val signedIn = FirebaseAuth.getInstance().currentUser != null
-            if (!signedIn || wsId.isNullOrBlank()) {
-                flowOf(emptyList())
-            } else {
-                cloudSyncRepo.observeWorkspaceMembers(wsId)
-                    .catch { error ->
-                        val firestoreError = generateSequence(error) { it.cause }
-                            .filterIsInstance<FirebaseFirestoreException>()
-                            .firstOrNull()
-                        if (firestoreError == null && error is CancellationException) throw error
-                        emit(emptyList())
+    val cloudMembers: StateFlow<List<CloudWorkspaceMember>> =
+        if (enableLegacyFirestoreListener && cloudSyncRepo != null) {
+            activeWorkspaceId
+                .flatMapLatest { wsId ->
+                    val signedIn = runCatching { FirebaseAuth.getInstance().currentUser != null }.getOrDefault(false)
+                    if (!signedIn || wsId.isNullOrBlank()) {
+                        flowOf(emptyList())
+                    } else {
+                        cloudSyncRepo.observeWorkspaceMembers(wsId)
+                            .catch { error ->
+                                val firestoreError = generateSequence(error) { it.cause }
+                                    .filterIsInstance<FirebaseFirestoreException>()
+                                    .firstOrNull()
+                                if (firestoreError == null && error is CancellationException) throw error
+                                emit(emptyList())
+                            }
                     }
-            }
+                }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
+        } else {
+            MutableStateFlow<List<CloudWorkspaceMember>>(emptyList()).asStateFlow()
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
 
     fun bindCompany(companyId: String, workspaceId: String?) {
         activeCompanyId.value = companyId
@@ -97,7 +103,17 @@ class TeamInvitesViewModel(
                 _uiState.update { it.copy(isBusy = false, errorMessage = "لم يتم العثور على المنشأة") }
                 return@launch
             }
-            cloudSyncRepo.createEmployeeInvite(company, employeeNameAr, role, branchId)
+            val repo = cloudSyncRepo
+            if (repo == null) {
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        errorMessage = "تم تعطيل دعوات Firestore القديمة؛ استخدم إدارة الفريق السحابي (REST /api/v1)"
+                    )
+                }
+                return@launch
+            }
+            repo.createEmployeeInvite(company, employeeNameAr, role, branchId)
                 .onSuccess { invite ->
                     activeWorkspaceId.value = invite.workspaceId
                     _uiState.update {
@@ -122,7 +138,17 @@ class TeamInvitesViewModel(
     fun joinWithInviteCode(code: String, onJoined: (ClaimedInviteResult) -> Unit) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
-            cloudSyncRepo.claimEmployeeInvite(code)
+            val repo = cloudSyncRepo
+            if (repo == null) {
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        errorMessage = "تم تعطيل دعوات Firestore القديمة؛ استخدم إدارة الفريق السحابي (REST /api/v1)"
+                    )
+                }
+                return@launch
+            }
+            repo.claimEmployeeInvite(code)
                 .onSuccess { result ->
                     preferences.setLaunchMode(AppLaunchMode.CLOUD)
                     preferences.setActiveCompany(result.localCompanyId)
@@ -150,7 +176,17 @@ class TeamInvitesViewModel(
     fun revokeInvite(invite: WorkspaceInviteEntity) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null) }
-            cloudSyncRepo.revokeEmployeeInvite(invite.id, invite.inviteCode)
+            val repo = cloudSyncRepo
+            if (repo == null) {
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        errorMessage = "تم تعطيل دعوات Firestore القديمة؛ استخدم إدارة الفريق السحابي (REST /api/v1)"
+                    )
+                }
+                return@launch
+            }
+            repo.revokeEmployeeInvite(invite.id, invite.inviteCode)
                 .onSuccess {
                     _uiState.update { it.copy(isBusy = false, statusMessage = "تم إلغاء رمز الدعوة بنجاح") }
                 }
@@ -169,7 +205,17 @@ class TeamInvitesViewModel(
     ) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null) }
-            cloudSyncRepo.updateCloudMemberStatusAndRole(workspaceId, memberUid, role, active, branchId)
+            val repo = cloudSyncRepo
+            if (repo == null) {
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        errorMessage = "تم تعطيل دعوات Firestore القديمة؛ استخدم إدارة الفريق السحابي (REST /api/v1)"
+                    )
+                }
+                return@launch
+            }
+            repo.updateCloudMemberStatusAndRole(workspaceId, memberUid, role, active, branchId)
                 .onSuccess {
                     _uiState.update {
                         it.copy(
@@ -189,13 +235,19 @@ class TeamInvitesViewModel(
     }
 
     class Factory(
-        private val cloudSyncRepo: CloudSyncRepository,
+        private val cloudSyncRepo: CloudSyncRepository? = null,
         private val localDb: MizanDatabase,
-        private val preferences: MizanPreferences
+        private val preferences: MizanPreferences,
+        private val enableLegacyFirestoreListener: Boolean = false
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return TeamInvitesViewModel(cloudSyncRepo, localDb, preferences) as T
+            return TeamInvitesViewModel(
+                cloudSyncRepo = cloudSyncRepo,
+                localDb = localDb,
+                preferences = preferences,
+                enableLegacyFirestoreListener = enableLegacyFirestoreListener
+            ) as T
         }
     }
 }

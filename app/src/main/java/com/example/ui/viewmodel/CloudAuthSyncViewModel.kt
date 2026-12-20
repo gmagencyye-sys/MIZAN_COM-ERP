@@ -42,55 +42,71 @@ data class CloudSyncUiState(
  * and real-time Firestore workspace synchronization.
  */
 class CloudAuthSyncViewModel(
-    private val cloudSyncRepo: CloudSyncRepository,
+    private val cloudSyncRepo: CloudSyncRepository? = null,
     private val localDb: MizanDatabase,
     private val preferences: MizanPreferences,
-    private val auth: FirebaseAuth = FirebaseAuth.getInstance()
+    private val auth: FirebaseAuth? = null,
+    private val enableLegacyFirestoreListener: Boolean = false
 ) : ViewModel() {
 
     private val _status = MutableStateFlow(CloudSyncUiState())
     val status: StateFlow<CloudSyncUiState> = _status.asStateFlow()
 
-    val currentUser: StateFlow<FirebaseUser?> = auth.authStateFlow()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), auth.currentUser)
+    private val resolvedAuth: FirebaseAuth? =
+        if (enableLegacyFirestoreListener) (auth ?: runCatching { FirebaseAuth.getInstance() }.getOrNull()) else null
+
+    val currentUser: StateFlow<FirebaseUser?> =
+        if (enableLegacyFirestoreListener && resolvedAuth != null) {
+            resolvedAuth.authStateFlow()
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), resolvedAuth.currentUser)
+        } else {
+            MutableStateFlow<FirebaseUser?>(null).asStateFlow()
+        }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val cloudWorkspaces: StateFlow<List<CloudWorkspace>> = currentUser
-        .flatMapLatest { user ->
-            if (user == null || user.uid.isBlank()) {
-                flowOf(emptyList())
-            } else {
-                cloudSyncRepo.observeUserWorkspaces(user.uid)
-                    .catch { error ->
-                        val firestoreError = generateSequence(error) { it.cause }
-                            .filterIsInstance<FirebaseFirestoreException>()
-                            .firstOrNull()
-                        if (firestoreError == null && error is CancellationException) throw error
-                        _status.update {
-                            it.copy(errorMessage = (firestoreError ?: error).localizedMessage ?: "تعذّر مزامنة مساحات العمل السحابية")
-                        }
-                        emit(emptyList())
+    val cloudWorkspaces: StateFlow<List<CloudWorkspace>> =
+        if (enableLegacyFirestoreListener && cloudSyncRepo != null) {
+            currentUser
+                .flatMapLatest { user ->
+                    if (user == null || user.uid.isBlank()) {
+                        flowOf(emptyList())
+                    } else {
+                        cloudSyncRepo.observeUserWorkspaces(user.uid)
+                            .catch { error ->
+                                val firestoreError = generateSequence(error) { it.cause }
+                                    .filterIsInstance<FirebaseFirestoreException>()
+                                    .firstOrNull()
+                                if (firestoreError == null && error is CancellationException) throw error
+                                _status.update {
+                                    it.copy(errorMessage = (firestoreError ?: error).localizedMessage ?: "تعذّر مزامنة مساحات العمل السحابية")
+                                }
+                                emit(emptyList())
+                            }
                     }
-            }
+                }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
+        } else {
+            MutableStateFlow<List<CloudWorkspace>>(emptyList()).asStateFlow()
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
 
     init {
-        viewModelScope.launch {
-            currentUser.collect { user ->
-                _status.update {
-                    it.copy(
-                        isSignedIn = user != null,
-                        userUid = user?.uid,
-                        userEmail = user?.email,
-                        userDisplayName = user?.displayName
-                    )
+        if (enableLegacyFirestoreListener) {
+            viewModelScope.launch {
+                currentUser.collect { user ->
+                    _status.update {
+                        it.copy(
+                            isSignedIn = user != null,
+                            userUid = user?.uid,
+                            userEmail = user?.email,
+                            userDisplayName = user?.displayName
+                        )
+                    }
                 }
             }
-        }
-        viewModelScope.launch {
-            cloudWorkspaces.collect { list ->
-                _status.update { it.copy(workspaces = list) }
+            viewModelScope.launch {
+                cloudWorkspaces.collect { list ->
+                    _status.update { it.copy(workspaces = list) }
+                }
             }
         }
     }
@@ -111,7 +127,17 @@ class CloudAuthSyncViewModel(
                 _status.update { it.copy(isSyncing = false, errorMessage = "الوضع التجريبي معزول ولا يُرفع إلى السحابة؛ أنشئ منشأة حقيقية أولاً") }
                 return@launch
             }
-            cloudSyncRepo.syncLocalCompanyToCloud(company)
+            val repo = cloudSyncRepo
+            if (repo == null) {
+                _status.update {
+                    it.copy(
+                        isSyncing = false,
+                        errorMessage = "تم تعطيل مزامنة Firestore القديمة؛ استخدم الإعداد السحابي الموحّد (REST /api/v1)"
+                    )
+                }
+                return@launch
+            }
+            repo.syncLocalCompanyToCloud(company)
                 .onSuccess { summary ->
                     preferences.setLaunchMode(AppLaunchMode.CLOUD)
                     val msg = "تمت المزامنة السحابية بنجاح: ${summary.uploadedEntriesCount} قيد، ${summary.uploadedInvoicesCount} فاتورة، ${summary.uploadedBranchesCount} فرع"
@@ -145,7 +171,13 @@ class CloudAuthSyncViewModel(
     ) {
         viewModelScope.launch {
             _status.update { it.copy(isSyncing = true, errorMessage = null) }
-            cloudSyncRepo.restoreCloudWorkspacesAfterReinstall()
+            val repo = cloudSyncRepo
+            if (repo == null) {
+                _status.update { it.copy(isSyncing = false) }
+                onNoWorkspaceFound()
+                return@launch
+            }
+            repo.restoreCloudWorkspacesAfterReinstall()
                 .onSuccess { restored ->
                     if (restored != null) {
                         val (_, localCompanyId) = restored
@@ -175,13 +207,19 @@ class CloudAuthSyncViewModel(
     }
 
     class Factory(
-        private val cloudSyncRepo: CloudSyncRepository,
+        private val cloudSyncRepo: CloudSyncRepository? = null,
         private val localDb: MizanDatabase,
-        private val preferences: MizanPreferences
+        private val preferences: MizanPreferences,
+        private val enableLegacyFirestoreListener: Boolean = false
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return CloudAuthSyncViewModel(cloudSyncRepo, localDb, preferences) as T
+            return CloudAuthSyncViewModel(
+                cloudSyncRepo = cloudSyncRepo,
+                localDb = localDb,
+                preferences = preferences,
+                enableLegacyFirestoreListener = enableLegacyFirestoreListener
+            ) as T
         }
     }
 }

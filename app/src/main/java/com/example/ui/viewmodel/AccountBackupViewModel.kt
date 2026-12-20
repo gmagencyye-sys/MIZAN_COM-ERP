@@ -9,9 +9,12 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.MizanDatabase
 import com.example.data.local.entity.LocalAccountEntity
 import com.example.data.prefs.AppLaunchMode
+import com.example.data.prefs.CloudLocalWriteBlockedException
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.data.prefs.MizanPreferences
 import com.example.data.repository.CompanyProvisioningRepository
 import com.example.domain.security.PortableBackupManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +27,7 @@ data class AccountBackupUiState(
     val isBusy: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
+    val errorCode: String? = null,
     val pendingShareIntent: Intent? = null,
     val lastRestoredOwnerName: String? = null,
     val restoredSubscriptionActive: Boolean = false
@@ -36,7 +40,8 @@ data class AccountBackupUiState(
 class AccountBackupViewModel(
     private val dbProvider: () -> MizanDatabase,
     private val provisioningRepoProvider: () -> CompanyProvisioningRepository,
-    private val preferences: MizanPreferences
+    private val preferences: MizanPreferences,
+    private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AccountBackupUiState())
@@ -47,7 +52,7 @@ class AccountBackupViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), null)
 
     fun clearMessages() {
-        _uiState.update { it.copy(statusMessage = null, errorMessage = null, pendingShareIntent = null) }
+        _uiState.update { it.copy(statusMessage = null, errorMessage = null, errorCode = null, pendingShareIntent = null) }
     }
 
     /**
@@ -179,31 +184,56 @@ class AccountBackupViewModel(
         passphrase: String,
         onRestored: (restoredSubscription: Boolean) -> Unit
     ) {
+        if (localWriteGuard.isCloudModeActive()) {
+            val blocked = CloudLocalWriteBlockedException("AccountBackupViewModel.restoreAndLoginFromUri")
+            _uiState.update {
+                it.copy(
+                    isBusy = false,
+                    statusMessage = null,
+                    errorCode = blocked.code,
+                    errorMessage = blocked.message
+                )
+            }
+            return
+        }
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
-            runCatching {
-                PortableBackupManager.atomicRestoreFromUri(
+            _uiState.update { it.copy(isBusy = true, errorMessage = null, errorCode = null, statusMessage = null) }
+            try {
+                localWriteGuard.requireLocalWriteAllowed("AccountBackupViewModel.restoreAndLoginFromUri")
+                val result = PortableBackupManager.atomicRestoreFromUri(
                     context = context,
                     preferences = preferences,
                     sourceUri = sourceUri,
                     passphrase = passphrase,
                     expectedUsernameOrPhone = usernameOrPhone?.takeIf { it.isNotBlank() }
                 )
-            }.onSuccess { result ->
                 val subSuffix = if (result.subscriptionPreserved) " وتم استرجاع اشتراكك المدفوع تلقائياً" else ""
                 _uiState.update {
                     it.copy(
                         isBusy = false,
+                        errorCode = null,
                         lastRestoredOwnerName = result.ownerFullName,
                         restoredSubscriptionActive = result.subscriptionPreserved,
                         statusMessage = "مرحباً بعودتك ${result.ownerFullName}! تم استعادة ${result.restoredCompaniesCount} منشأة بنجاح$subSuffix"
                     )
                 }
                 onRestored(result.subscriptionPreserved)
-            }.onFailure { err ->
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (blocked: CloudLocalWriteBlockedException) {
                 _uiState.update {
                     it.copy(
                         isBusy = false,
+                        statusMessage = null,
+                        errorCode = blocked.code,
+                        errorMessage = blocked.message
+                    )
+                }
+            } catch (err: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        errorCode = null,
                         errorMessage = err.localizedMessage ?: "تعذّرت الاستعادة — تحقق من اسم المستخدم وكلمة المرور أو سلامة الملف"
                     )
                 }
@@ -214,10 +244,11 @@ class AccountBackupViewModel(
     class Factory(
         private val dbProvider: () -> MizanDatabase,
         private val provisioningRepoProvider: () -> CompanyProvisioningRepository,
-        private val preferences: MizanPreferences
+        private val preferences: MizanPreferences,
+        private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            AccountBackupViewModel(dbProvider, provisioningRepoProvider, preferences) as T
+            AccountBackupViewModel(dbProvider, provisioningRepoProvider, preferences, localWriteGuard) as T
     }
 }

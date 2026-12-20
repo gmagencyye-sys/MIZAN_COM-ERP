@@ -70,7 +70,7 @@ class MizanAppContainer(private val appContext: Context) {
     val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.fromPreferences(preferences)
     val ledgerRepository: LedgerRepository = LedgerRepository(database, localWriteGuard)
     val documentSequenceRepository: DocumentSequenceRepository =
-        DocumentSequenceRepository(database) { preferences.ensureDeviceInstallationId() }
+        DocumentSequenceRepository(database, localWriteGuard = localWriteGuard) { preferences.ensureDeviceInstallationId() }
     val advancedAccountingRepository: AdvancedAccountingRepository =
         AdvancedAccountingRepository(database, ledgerRepository, localWriteGuard)
     val commercialRepository: CommercialRepository =
@@ -190,17 +190,19 @@ class MizanAppContainer(private val appContext: Context) {
             cloudSync = ViewModelProvider(
                 owner,
                 CloudAuthSyncViewModel.Factory(
-                    cloudSyncRepo = cloudSyncRepository,
+                    cloudSyncRepo = null,
                     localDb = database,
-                    preferences = preferences
+                    preferences = preferences,
+                    enableLegacyFirestoreListener = false
                 )
             )[CloudAuthSyncViewModel::class.java],
             teamInvites = ViewModelProvider(
                 owner,
                 TeamInvitesViewModel.Factory(
-                    cloudSyncRepo = cloudSyncRepository,
+                    cloudSyncRepo = null,
                     localDb = database,
-                    preferences = preferences
+                    preferences = preferences,
+                    enableLegacyFirestoreListener = false
                 )
             )[TeamInvitesViewModel::class.java],
             accountBackup = ViewModelProvider(
@@ -208,7 +210,8 @@ class MizanAppContainer(private val appContext: Context) {
                 AccountBackupViewModel.Factory(
                     dbProvider = { refreshDatabaseReference() },
                     provisioningRepoProvider = { companyProvisioningRepository },
-                    preferences = preferences
+                    preferences = preferences,
+                    localWriteGuard = localWriteGuard
                 )
             )[AccountBackupViewModel::class.java],
             rentalLease = ViewModelProvider(
