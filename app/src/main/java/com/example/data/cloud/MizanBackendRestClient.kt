@@ -710,6 +710,15 @@ class MizanBackendRestClient(
         return json.parseToJsonElement(response.body).jsonObject
     }
 
+    private fun extractListArray(root: JsonObject): JsonArray {
+        val data = root["data"] ?: return JsonArray(emptyList())
+        return when (data) {
+            is JsonArray -> data
+            is JsonObject -> data["items"]?.takeIf { it is JsonArray }?.jsonArray ?: JsonArray(emptyList())
+            else -> JsonArray(emptyList())
+        }
+    }
+
     // --- Authoritative Entity Context (Zero hardcoded USD!) ---
 
     suspend fun getEntityContext(accountingEntityId: String): RestEntityContext {
@@ -801,7 +810,7 @@ class MizanBackendRestClient(
 
     suspend fun listCustomers(accountingEntityId: String, includeInactive: Boolean = false): JsonArray {
         val q = if (includeInactive) "?include_inactive=true" else ""
-        return executeGet("/api/v1/entities/$accountingEntityId/customers$q")["data"]?.jsonArray ?: JsonArray(emptyList())
+        return extractListArray(executeGet("/api/v1/entities/$accountingEntityId/customers$q"))
     }
 
     suspend fun createCustomer(
@@ -857,7 +866,7 @@ class MizanBackendRestClient(
 
     suspend fun listItems(accountingEntityId: String, includeInactive: Boolean = false): JsonArray {
         val q = if (includeInactive) "?include_inactive=true" else ""
-        return executeGet("/api/v1/entities/$accountingEntityId/items$q")["data"]?.jsonArray ?: JsonArray(emptyList())
+        return extractListArray(executeGet("/api/v1/entities/$accountingEntityId/items$q"))
     }
 
     suspend fun createItem(
@@ -877,7 +886,7 @@ class MizanBackendRestClient(
     )
 
     suspend fun listWarehouses(accountingEntityId: String): JsonArray =
-        executeGet("/api/v1/entities/$accountingEntityId/warehouses")["data"]?.jsonArray ?: JsonArray(emptyList())
+        extractListArray(executeGet("/api/v1/entities/$accountingEntityId/warehouses"))
 
     suspend fun createWarehouse(
         accountingEntityId: String,
@@ -897,7 +906,7 @@ class MizanBackendRestClient(
 
     suspend fun listSalesInvoices(accountingEntityId: String, status: String? = null): JsonArray {
         val q = if (!status.isNullOrBlank()) "?status=${status.trim()}" else ""
-        return executeGet("/api/v1/entities/$accountingEntityId/sales-invoices$q")["data"]?.jsonArray ?: JsonArray(emptyList())
+        return extractListArray(executeGet("/api/v1/entities/$accountingEntityId/sales-invoices$q"))
     }
 
     suspend fun getSalesInvoice(accountingEntityId: String, invoiceId: String): JsonObject =
@@ -971,7 +980,7 @@ class MizanBackendRestClient(
     )
 
     suspend fun listSalesReturns(accountingEntityId: String): JsonArray =
-        executeGet("/api/v1/entities/$accountingEntityId/sales-returns")["data"]?.jsonArray ?: JsonArray(emptyList())
+        extractListArray(executeGet("/api/v1/entities/$accountingEntityId/sales-returns"))
 
     suspend fun createSalesReturnDraft(
         accountingEntityId: String,
@@ -1006,7 +1015,7 @@ class MizanBackendRestClient(
     )
 
     suspend fun listCashReceipts(accountingEntityId: String): JsonArray =
-        executeGet("/api/v1/entities/$accountingEntityId/cash-receipts")["data"]?.jsonArray ?: JsonArray(emptyList())
+        extractListArray(executeGet("/api/v1/entities/$accountingEntityId/cash-receipts"))
 
     suspend fun createCashReceiptDraft(
         accountingEntityId: String,
@@ -1041,7 +1050,7 @@ class MizanBackendRestClient(
     )
 
     suspend fun listAllocations(accountingEntityId: String): JsonArray =
-        executeGet("/api/v1/entities/$accountingEntityId/allocations")["data"]?.jsonArray ?: JsonArray(emptyList())
+        extractListArray(executeGet("/api/v1/entities/$accountingEntityId/allocations"))
 
     suspend fun applyAllocations(
         accountingEntityId: String,

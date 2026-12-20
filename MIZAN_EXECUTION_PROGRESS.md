@@ -2063,3 +2063,32 @@
   - `Room v8 / 8.json` SHA-256: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**EXACT MATCH / UNCHANGED**).
 - **Gradle Verification:** `BLOCKED LOCALLY — PENDING GITHUB CI` (`JAVA_HOME` unset / no `java` in `PATH`).
 - **Modified File SHA-256:** `7e01e3d59a61112463d18747c8da08c6c495f96c06ce5c3a167b510d312ce333`  `app/src/test/java/com/example/BatchACloudCoreClosureTest.kt` — zero `git commit`/`push`/`deploy`. Ready for Owner manual sync (Run 78).
+
+
+---
+
+## Batch B1 (Android Native O2C Cloud UI — Part 1: Customers, Catalog & Sales Invoices) — STATIC VERIFIED / BLOCKED LOCALLY — PENDING GITHUB CI
+
+- **Baseline:** `main` @ `ef2dde35c11f4335cec41ff435c03dcf64bad5e2` (Run 78: `9/9 SUCCESS`, `Batch A` closed).
+- **Locked Scope Preserved:** Edited/created strictly 4 files in `app/src/main/` + Append-Only `MIZAN_EXECUTION_PROGRESS.md`. Zero edits to `MizanDatabase.kt`, `MizanAppContainer.kt`, `Room v8`, `8.json`, `app/src/test/`, `backend-core/`, `web-app/`, `e2e/`, `.github/workflows/`, or `firestore.rules`. Zero `git commit`/`push`/`deploy`.
+- **Changes Applied:**
+  1. `app/src/main/java/com/example/data/cloud/MizanBackendRestClient.kt` (`:713-720,803,858,877,896,969,1003,1037`): Added `extractListArray(root)` so O2C list GET calls (`listCustomers`, `listItems`, `listWarehouses`, `listSalesInvoices`, `listSalesReturns`, `listCashReceipts`, `listAllocations`) parse both the real backend envelope `data.items` (`o2c-routes.ts`) and legacy array mocks `data: []` without breaking existing tests.
+  2. `app/src/main/java/com/example/ui/viewmodel/O2cCloudViewModel.kt` (`:40-108,157-196,198-265,327-485`): Added typed summaries (`O2cCloudCustomerSummary`, `O2cCloudItemSummary` with nullable `unitScale`, `O2cCloudWarehouseSummary`, `O2cCloudSalesInvoiceSummary`), extended `O2cCloudUiState` with `isSubmitting`, typed lists, `openFiscalPeriods`, and `hasPermission(...)` while preserving all existing fields/counts; cleared all new state in `clearOnEntitySwitchOrSignOut()`; added generation/UID/entity-guarded silent list refresh after `createCustomerOnline`, `createWarehouseOnline`, `createSalesInvoiceDraftOnline`, and `postSalesInvoiceOnline` (rethrows `CancellationException`).
+  3. `app/src/main/java/com/example/ui/screens/O2cCloudScreen.kt` (`:1-1760`): Created native Jetpack Compose Material 3 RTL/LTR screen with cloud status bar showing `accountingEntityId` (never `workspaceId`), `entityContext.baseCurrency`, refresh button, loading/outcome/error banners (`errorCode` + `errorMessage`), and 3 tagged tabs:
+     - **Customers:** real customer list + create form (`createCustomerOnline`).
+     - **Catalog:** read-only items list + warehouses list + create warehouse form (`createWarehouseOnline`); item creation explicitly deferred (no `createItemOnline`, no fabricated `uom_id`/`revenue_account_id`).
+     - **Sales Invoices:** Batch B2 notice (returns/receipts/allocations deferred, zero Room fallback), real invoices list with explicit **Post** button (`postSalesInvoiceOnline`), draft invoice creation (`createSalesInvoiceDraftOnline`) enforcing `CON-13` (base currency strictly from `/context`, explicit open fiscal period, exact integer `BigInteger`/`MoneyEngine` math with zero `Float`/`Double`, item `unit_scale` from server with fail-closed block if missing, explicit required tax rate input with zero silent default, double-click disabled while `isLoading || isSubmitting`).
+  4. `app/src/main/java/com/example/ui/MizanAppRoot.kt` (`:147,1084-1141`): Routed `CommercialRoute` to `O2cCloudScreen` when `launchMode == AppLaunchMode.CLOUD` with valid `ActiveCloudEntityState` matching non-blank `currentFirebaseUid`, leaving `STANDALONE_LOCAL`/`DEMO` on `CommercialScreen` untouched.
+- **Static Verification (`LOCAL / STATIC VERIFIED`):**
+  - Brace/paren/bracket balance across all 4 files: `braces=0/0 parens=0/0 brackets=0/0` on every file.
+  - Imports resolved: `O2cCloudScreen.kt` `25/25` (`0` missing), `O2cCloudViewModel.kt` `17/17` (`0` missing); all REST payload fields, `O2cCloudViewModel` symbols, and `MoneyEngine` methods verified.
+  - Safety checks on `O2cCloudScreen.kt`: `0` `Float/Double`, `0` hardcoded currencies, `0` hardcoded dates, `0` `createItemOnline`, `0` `workspaceId`, `0` Room calls.
+  - `Room v8 / 8.json` SHA-256: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**EXACT MATCH / UNCHANGED**).
+  - `AGENTS.md` / `GEMINI.md`: absent.
+- **Gradle Verification:** `BLOCKED LOCALLY — PENDING GITHUB CI` (`NO_JAVA` / `JAVA_HOME` unset in container).
+- **File SHA-256 Checksums:**
+  - `8c700c06ed76e6dfdab4cee93374eb6c09fbab77ce67b91265c1201f19087ea9`  `app/src/main/java/com/example/data/cloud/MizanBackendRestClient.kt`
+  - `cae6dea84ffba17418cdcf4246c1c7d3cd960f3135b930a60e53a3a82e76a64f`  `app/src/main/java/com/example/ui/viewmodel/O2cCloudViewModel.kt`
+  - `bc5fefe1e9b31c54e16cefa5c9909f5fd2c94718acf7cbb2f09ce3081706e489`  `app/src/main/java/com/example/ui/screens/O2cCloudScreen.kt`
+  - `99848cd2138d6f1a0cec9796b69076c994e5b4192b932dc3f91a2f476afab0ad`  `app/src/main/java/com/example/ui/MizanAppRoot.kt`
+- **Closure Status:** Ready for Owner manual sync and GitHub Actions CI verification (Batch B2: Returns, Receipts, Allocations & Robolectric tests deferred as planned).

@@ -144,6 +144,7 @@ import com.example.ui.screens.LearningGuideScreen
 import com.example.ui.screens.LedgerScreen
 import com.example.ui.screens.LocalPinLockScreen
 import com.example.ui.screens.MizanWelcomeScreen
+import com.example.ui.screens.O2cCloudScreen
 import com.example.ui.screens.PlansAndSubscriptionScreen
 import com.example.ui.screens.PosScreen
 import com.example.ui.screens.QuickCurrencyExchangeScreen
@@ -1083,47 +1084,62 @@ fun MizanAppRoot(
                                         )
                                     }
                                     composable<CommercialRoute> {
-                                        CommercialScreen(
-                                            state = state,
-                                            strings = strings,
-                                            onPostInvoice = { cmd, onDone ->
-                                                monetizationViewModel.guardAction(QuotaActionType.OPERATION) {
-                                                    viewModel.postInvoice(cmd, onDone)
-                                                }
-                                            },
-                                            onCreateParty = { t, c, nA, nE, ph, tx, cur, cr, acc, onDone ->
-                                                monetizationViewModel.guardAction(QuotaActionType.ADD_PARTY, consumeOnAllow = false) {
-                                                    viewModel.createParty(t, c, nA, nE, ph, tx, cur, cr, acc, onDone)
-                                                }
-                                            },
-                                            onCreateTradeOrder = viewModel::createTradeOrder,
-                                            onConvertQuotationToOrder = viewModel::convertQuotationToSalesOrder,
-                                            onConvertOrderToInvoice = viewModel::convertTradeOrderToInvoice,
-                                            onSubmitCreditDebitNote = viewModel::submitCreditDebitNote,
-                                            onOpenAiScanner = {
-                                                monetizationViewModel.guardAction(QuotaActionType.AI_INVOICE_SCAN) {
-                                                    showAiScannerSheet = true
-                                                }
-                                            },
-                                            onCreateRecurringTemplate = { pId, title, type, cur, freq, nextD, sub, tax, day, notes, onDone ->
-                                                monetizationViewModel.guardAction(QuotaActionType.PRO_RECURRING_INVOICE, consumeOnAllow = false) {
-                                                    viewModel.createRecurringTemplate(pId, title, type, cur, freq, nextD, sub, tax, day, notes, onDone)
-                                                }
-                                            },
-                                            onRunRecurringNow = viewModel::runRecurringTemplateNow,
-                                            onToggleRecurring = viewModel::toggleRecurringTemplate,
-                                            onCreateInstallmentPlan = { invId, pId, cur, tot, cnt, start, onDone ->
-                                                monetizationViewModel.guardAction(QuotaActionType.PRO_INSTALLMENT_PLAN, consumeOnAllow = false) {
-                                                    viewModel.createInstallmentPlan(invId, pId, cur, tot, cnt, start, onDone)
-                                                }
-                                            },
-                                            onCollectInstallment = viewModel::collectInstallment,
-                                            invoiceEditorViewModel = invoiceEditorViewModel,
-                                            governanceViewModel = inventoryGovernanceViewModel,
-                                            thermalPrinterViewModel = thermalPrinterViewModel,
-                                            documentAttachmentsViewModel = documentAttachmentsViewModel,
-                                            dataImportViewModel = dataImportViewModel
-                                        )
+                                        val isCloudCommercialActive = state.launchMode == AppLaunchMode.CLOUD &&
+                                            state.activeCloudEntity.isValid &&
+                                            currentFirebaseUid.isNotBlank() &&
+                                            state.activeCloudEntity.ownerUid == currentFirebaseUid
+                                        if (isCloudCommercialActive) {
+                                            O2cCloudScreen(
+                                                o2cCloudViewModel = vms.o2cCloud,
+                                                userUid = currentFirebaseUid,
+                                                launchMode = state.launchMode,
+                                                activeCloudEntity = state.activeCloudEntity,
+                                                isArabic = state.isArabic,
+                                                activeCompany = state.activeCompany
+                                            )
+                                        } else {
+                                            CommercialScreen(
+                                                state = state,
+                                                strings = strings,
+                                                onPostInvoice = { cmd, onDone ->
+                                                    monetizationViewModel.guardAction(QuotaActionType.OPERATION) {
+                                                        viewModel.postInvoice(cmd, onDone)
+                                                    }
+                                                },
+                                                onCreateParty = { t, c, nA, nE, ph, tx, cur, cr, acc, onDone ->
+                                                    monetizationViewModel.guardAction(QuotaActionType.ADD_PARTY, consumeOnAllow = false) {
+                                                        viewModel.createParty(t, c, nA, nE, ph, tx, cur, cr, acc, onDone)
+                                                    }
+                                                },
+                                                onCreateTradeOrder = viewModel::createTradeOrder,
+                                                onConvertQuotationToOrder = viewModel::convertQuotationToSalesOrder,
+                                                onConvertOrderToInvoice = viewModel::convertTradeOrderToInvoice,
+                                                onSubmitCreditDebitNote = viewModel::submitCreditDebitNote,
+                                                onOpenAiScanner = {
+                                                    monetizationViewModel.guardAction(QuotaActionType.AI_INVOICE_SCAN) {
+                                                        showAiScannerSheet = true
+                                                    }
+                                                },
+                                                onCreateRecurringTemplate = { pId, title, type, cur, freq, nextD, sub, tax, day, notes, onDone ->
+                                                    monetizationViewModel.guardAction(QuotaActionType.PRO_RECURRING_INVOICE, consumeOnAllow = false) {
+                                                        viewModel.createRecurringTemplate(pId, title, type, cur, freq, nextD, sub, tax, day, notes, onDone)
+                                                    }
+                                                },
+                                                onRunRecurringNow = viewModel::runRecurringTemplateNow,
+                                                onToggleRecurring = viewModel::toggleRecurringTemplate,
+                                                onCreateInstallmentPlan = { invId, pId, cur, tot, cnt, start, onDone ->
+                                                    monetizationViewModel.guardAction(QuotaActionType.PRO_INSTALLMENT_PLAN, consumeOnAllow = false) {
+                                                        viewModel.createInstallmentPlan(invId, pId, cur, tot, cnt, start, onDone)
+                                                    }
+                                                },
+                                                onCollectInstallment = viewModel::collectInstallment,
+                                                invoiceEditorViewModel = invoiceEditorViewModel,
+                                                governanceViewModel = inventoryGovernanceViewModel,
+                                                thermalPrinterViewModel = thermalPrinterViewModel,
+                                                documentAttachmentsViewModel = documentAttachmentsViewModel,
+                                                dataImportViewModel = dataImportViewModel
+                                            )
+                                        }
                                     }
                                     composable<InventoryRoute> {
                                         InventoryScreen(
