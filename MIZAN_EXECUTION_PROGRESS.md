@@ -2045,3 +2045,21 @@
 - **Room v8 / `8.json` SHA-256:** `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**EXACT MATCH / UNCHANGED**).
 - **Gradle Verification:** `BLOCKED LOCALLY — PENDING GITHUB CI` (`JAVA_HOME` unset / no `java` in `PATH`).
 - **Modified File SHA-256:** `69867c7636d10cde52184badcfbdd0456de07bb3c86d71f4ea5a442c9579becd`  `app/src/test/java/com/example/BatchACloudCoreClosureTest.kt` — zero `git commit`/`push`/`deploy`. Ready for Owner manual sync (Run 77).
+
+---
+
+## Batch A Run 77 Test-Only Surgical Fix (`BatchACloudCoreClosureTest.kt`) — STATIC VERIFIED / BLOCKED LOCALLY — PENDING GITHUB CI
+
+- **Baseline:** `main` @ `9ccf468acfd75f92eb30b25cdb734ecaf439ee6d` — Run 77 (`50679413218`: APK build PASS, `133/136` Android tests PASS; 3 failures isolated in `BatchACloudCoreClosureTest.kt`).
+- **Locked Scope Preserved:** Edited strictly `app/src/test/java/com/example/BatchACloudCoreClosureTest.kt` and Append-Only `MIZAN_EXECUTION_PROGRESS.md`. Zero edits to `app/src/main/`, `MizanDatabase.kt`, `PortableBackupManager.kt`, `8.json`, `backend-core/`, `web-app/`, `e2e/`, or `.github/workflows/`.
+- **3 Surgical Fixes Applied (zero weakened assertions):**
+  1. **P2P/Inventory Mock Transport Envelopes (`:596-650`):** Aligned routes and JSON object shapes with `MizanBackendRestClient.kt` (`/suppliers`, `/goods-receipts`, `/supplier-invoices`, `/purchase-returns`, `/supplier-debit-notes`, `/payments`, `/payable-allocations`, `/payables`, `/transfers`, `/counts`, `/stock`, `/valuation`, `/matching-tolerances`); kept strict `accountingEntityId` / `workspaceId` separation and fail-closed checks intact.
+  2. **Robolectric Singleton Isolation Before Backup Export (`:774-797`):** Called `MizanDatabase.closeAndResetForRestore()` immediately before `MizanDatabase.getInstance(context)` and asserted `context.getDatabasePath(MizanDatabase.DB_NAME).exists()` before `exportFullBackupToUri`, keeping both the `CLOUD` `CLOUD_LOCAL_WRITE_BLOCKED` rejection and `STANDALONE_LOCAL` restore assertions intact.
+  3. **Bounded Polling for Async Room Lookups (`:869-907`):** Added `withTimeout(2_000L)` polling on `isSyncing` / `isBusy` after `syncActiveCompanyToCloud`, `tryAutoRestoreCloudWorkspaceOnSignIn`, `generateInvite`, and `joinWithInviteCode` so Room background queries complete before asserting disabled Firestore behavior.
+- **Static Verification (`LOCAL / STATIC VERIFIED`):**
+  - Brace balance check: `depth=0, min_depth=0 OK`.
+  - `com.example.*` imports resolved: `52/52` (`0` missing).
+  - All mock JSON literals validated with Python `json.loads()`.
+  - `Room v8 / 8.json` SHA-256: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**EXACT MATCH / UNCHANGED**).
+- **Gradle Verification:** `BLOCKED LOCALLY — PENDING GITHUB CI` (`JAVA_HOME` unset / no `java` in `PATH`).
+- **Modified File SHA-256:** `7e01e3d59a61112463d18747c8da08c6c495f96c06ce5c3a167b510d312ce333`  `app/src/test/java/com/example/BatchACloudCoreClosureTest.kt` — zero `git commit`/`push`/`deploy`. Ready for Owner manual sync (Run 78).

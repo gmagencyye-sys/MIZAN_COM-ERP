@@ -593,13 +593,57 @@ class BatchACloudCoreClosureTest {
                         200,
                         """{"ok":true,"data":{"accounting_entity_id":"$accountingEntityOnlyId","overall_status":"RECONCILED","rows":[]}}"""
                     )
-                    req.method == "GET" && req.url.endsWith("/ap/aging") -> RestHttpResponse(
+                    req.method == "GET" && req.url.endsWith("/suppliers") -> RestHttpResponse(
+                        200,
+                        """{"ok":true,"data":{"suppliers":[]}}"""
+                    )
+                    req.method == "GET" && req.url.endsWith("/goods-receipts") -> RestHttpResponse(
+                        200,
+                        """{"ok":true,"data":{"goods_receipts":[]}}"""
+                    )
+                    req.method == "GET" && req.url.endsWith("/supplier-invoices") -> RestHttpResponse(
+                        200,
+                        """{"ok":true,"data":{"supplier_invoices":[]}}"""
+                    )
+                    req.method == "GET" && req.url.endsWith("/purchase-returns") -> RestHttpResponse(
+                        200,
+                        """{"ok":true,"data":{"purchase_returns":[]}}"""
+                    )
+                    req.method == "GET" && req.url.endsWith("/supplier-debit-notes") -> RestHttpResponse(
+                        200,
+                        """{"ok":true,"data":{"supplier_debit_notes":[]}}"""
+                    )
+                    req.method == "GET" && req.url.endsWith("/payments") -> RestHttpResponse(
+                        200,
+                        """{"ok":true,"data":{"payments":[]}}"""
+                    )
+                    req.method == "GET" && req.url.endsWith("/payable-allocations") -> RestHttpResponse(
+                        200,
+                        """{"ok":true,"data":{"payable_allocations":[]}}"""
+                    )
+                    req.method == "GET" && req.url.endsWith("/payables") -> RestHttpResponse(
                         200,
                         """{"ok":true,"data":{"total_open_payable_minor":"0"}}"""
                     )
-                    req.method == "GET" && req.url.endsWith("/inventory/valuation") -> RestHttpResponse(
+                    req.method == "GET" && req.url.endsWith("/transfers") -> RestHttpResponse(
                         200,
-                        """{"ok":true,"data":{"total_inventory_value_minor":"0","item_count":0}}"""
+                        """{"ok":true,"data":{"transfers":[]}}"""
+                    )
+                    req.method == "GET" && req.url.endsWith("/counts") -> RestHttpResponse(
+                        200,
+                        """{"ok":true,"data":{"counts":[]}}"""
+                    )
+                    req.method == "GET" && req.url.endsWith("/stock") -> RestHttpResponse(
+                        200,
+                        """{"ok":true,"data":{}}"""
+                    )
+                    req.method == "GET" && req.url.endsWith("/valuation") -> RestHttpResponse(
+                        200,
+                        """{"ok":true,"data":{"cost_visible":true,"total_valuation_minor":"0","layers":[],"reconciliation":{"subledger_minor":"0","gl_minor":"0","variance_minor":"0","reconciled":true}}}"""
+                    )
+                    req.method == "GET" && req.url.endsWith("/matching-tolerances") -> RestHttpResponse(
+                        200,
+                        """{"ok":true,"data":{}}"""
                     )
                     req.method == "GET" && req.url.endsWith("/reports/fixed-assets-reconciliation") -> RestHttpResponse(
                         200,
@@ -679,7 +723,10 @@ class BatchACloudCoreClosureTest {
             launchMode = AppLaunchMode.CLOUD,
             activeCloudEntity = validCloudEntity
         )
-        assertTrue("P2P should succeed when company == null in CLOUD mode", p2pOk.isSuccess)
+        assertTrue(
+            "P2P should succeed when company == null in CLOUD mode: ${p2pOk.exceptionOrNull()?.message}",
+            p2pOk.isSuccess
+        )
         assertEquals(accountingEntityOnlyId, p2pVm.uiState.value.activeEntityId)
         assertTrue(
             p2pVm.createSupplierOnline(
@@ -772,7 +819,8 @@ class BatchACloudCoreClosureTest {
             assertEquals(CloudLocalWriteBlockedException.CODE, denyBackupVm.uiState.value.errorCode)
             assertEquals("dbProvider must NOT be accessed by blocked restore", dbCallsBeforeRestore, dbCalls)
 
-            // 2. STANDALONE_LOCAL mode: real encrypted .mizanbak export -> atomic restore succeeds
+            // 2. STANDALONE_LOCAL mode: isolate MizanDatabase singleton from prior Robolectric tests
+            MizanDatabase.closeAndResetForRestore()
             val fileDb = MizanDatabase.getInstance(context)
             val fileProv = CompanyProvisioningRepository(fileDb, CloudLocalWriteGuard.ALLOW_LOCAL)
             val fileCompany = withContext(Dispatchers.IO) {
@@ -793,6 +841,10 @@ class BatchACloudCoreClosureTest {
                     )
                 )
             }
+            assertTrue(
+                "Local Room DB file (${MizanDatabase.DB_NAME}) must exist before export",
+                context.getDatabasePath(MizanDatabase.DB_NAME).exists()
+            )
             prefs.setActiveCompany(fileCompany.company.id)
             prefs.setActiveUser(fileCompany.ownerUser.id)
             prefs.setLaunchMode(AppLaunchMode.LOCAL)
@@ -868,6 +920,11 @@ class BatchACloudCoreClosureTest {
 
             var syncDoneCalled = false
             cloudSyncVm.syncActiveCompanyToCloud(cid) { syncDoneCalled = true }
+            withTimeout(2_000L) {
+                while (cloudSyncVm.status.value.isSyncing) {
+                    delay(15L)
+                }
+            }
             assertFalse(syncDoneCalled)
             assertFalse(cloudSyncVm.status.value.isSyncing)
             assertTrue(cloudSyncVm.status.value.errorMessage?.contains("Firestore") == true)
@@ -878,17 +935,32 @@ class BatchACloudCoreClosureTest {
                 onRestored = { restoredCalled = true },
                 onNoWorkspaceFound = { noWorkspaceCalled = true }
             )
+            withTimeout(2_000L) {
+                while (cloudSyncVm.status.value.isSyncing) {
+                    delay(15L)
+                }
+            }
             assertFalse(restoredCalled)
             assertTrue(noWorkspaceCalled)
             assertEquals(AppLaunchMode.LOCAL, prefs.preferencesFlow.first().launchMode)
 
             teamInvitesVm.bindCompany(cid, "ws-ignored")
             teamInvitesVm.generateInvite(cid, "موظف اختبار", "accountant", null)
+            withTimeout(2_000L) {
+                while (teamInvitesVm.uiState.value.isBusy) {
+                    delay(15L)
+                }
+            }
             assertFalse(teamInvitesVm.uiState.value.isBusy)
             assertTrue(teamInvitesVm.uiState.value.errorMessage?.contains("Firestore") == true)
 
             var joinedCalled = false
             teamInvitesVm.joinWithInviteCode("123456") { joinedCalled = true }
+            withTimeout(2_000L) {
+                while (teamInvitesVm.uiState.value.isBusy) {
+                    delay(15L)
+                }
+            }
             assertFalse(joinedCalled)
             assertEquals(AppLaunchMode.LOCAL, prefs.preferencesFlow.first().launchMode)
             assertTrue(teamInvitesVm.cloudMembers.value.isEmpty())
