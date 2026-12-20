@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
 import com.example.data.cloud.CloudSyncRepository
 import com.example.data.cloud.FirebaseRuntimeBearerTokenProvider
+import com.example.data.cloud.MizanBackendEndpointResolver
 import com.example.data.cloud.MizanBackendRestClient
 import com.example.data.local.MizanDatabase
 import com.example.data.prefs.MizanPreferences
@@ -118,15 +119,23 @@ class MizanAppContainer(private val appContext: Context) {
         CloudSyncRepository(appContext, database, companyProvisioningRepository)
     }
 
-    // ADR-023 Unified Backend REST Client (fail-closed if backendBaseUrl blank; real FirebaseAuth ID token, never stored)
+    // ADR-023 Unified Backend REST Client (fail-closed if blank; staging defaults to HTTPS BuildConfig URL; real FirebaseAuth ID token, never stored)
     val backendRestClient: MizanBackendRestClient by lazy {
         MizanBackendRestClient(
             baseUrlProvider = {
-                runCatching { runBlocking { preferences.preferencesFlow.first().backendBaseUrl } }.getOrDefault("")
+                val persisted = runCatching {
+                    runBlocking { preferences.preferencesFlow.first().backendBaseUrl }
+                }.getOrDefault("")
+                MizanBackendEndpointResolver.resolveEffectiveBaseUrl(
+                    persistedUrl = persisted,
+                    buildDefaultUrl = BuildConfig.MIZAN_DEFAULT_API_BASE_URL,
+                    isStagingBuild = BuildConfig.MIZAN_STAGING_BUILD
+                )
             },
             bearerTokenProvider = {
                 FirebaseRuntimeBearerTokenProvider.getIdToken(forceRefresh = false)
-            }
+            },
+            requireHttpsOnly = BuildConfig.MIZAN_STAGING_BUILD
         )
     }
 

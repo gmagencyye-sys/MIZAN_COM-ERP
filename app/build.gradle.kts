@@ -19,6 +19,8 @@ android {
         versionName = "3.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "MIZAN_DEFAULT_API_BASE_URL", "\"\"")
+        buildConfigField("boolean", "MIZAN_STAGING_BUILD", "false")
     }
 
     signingConfigs {
@@ -49,6 +51,22 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        create("staging") {
+            initWith(getByName("debug"))
+            matchingFallbacks += listOf("debug")
+            signingConfig = signingConfigs.getByName("debug")
+
+            val stagingApiBaseUrl = providers
+                .gradleProperty("MIZAN_STAGING_API_BASE_URL")
+                .orElse("https://mizan-backend-staging-production.up.railway.app")
+                .get()
+                .trim()
+                .trimEnd('/')
+                .replace("\"", "")
+
+            buildConfigField("String", "MIZAN_DEFAULT_API_BASE_URL", "\"$stagingApiBaseUrl\"")
+            buildConfigField("boolean", "MIZAN_STAGING_BUILD", "true")
         }
     }
 
@@ -146,6 +164,54 @@ gradle.taskGraph.whenReady {
             throw org.gradle.api.GradleException(
                 "MIZAN_RELEASE_FIREBASE_TEST_CONFIG_FORBIDDEN: Synthetic CI test google-services.json cannot be used in Release builds."
             )
+        }
+    }
+
+    val isStagingTaskRequested = allTasks.any { task ->
+        task.project == project &&
+            (task.name.contains("Staging", ignoreCase = false) &&
+                (task.name.startsWith("assemble") ||
+                    task.name.startsWith("bundle") ||
+                    task.name.startsWith("package") ||
+                    task.name.startsWith("test") ||
+                    task.name.startsWith("processStagingGoogleServices")))
+    }
+    if (isStagingTaskRequested) {
+        val stagingApiBaseUrl = providers
+            .gradleProperty("MIZAN_STAGING_API_BASE_URL")
+            .orElse("https://mizan-backend-staging-production.up.railway.app")
+            .get()
+            .trim()
+            .trimEnd('/')
+        if (!stagingApiBaseUrl.startsWith("https://")) {
+            throw org.gradle.api.GradleException(
+                "MIZAN_STAGING_HTTPS_REQUIRED: -PMIZAN_STAGING_API_BASE_URL must start with https:// (got '$stagingApiBaseUrl')."
+            )
+        }
+        val needsStagingGoogleServices = allTasks.any { task ->
+            task.project == project &&
+                task.name.contains("Staging", ignoreCase = false) &&
+                (task.name.startsWith("assemble") ||
+                    task.name.startsWith("bundle") ||
+                    task.name.startsWith("package") ||
+                    task.name.startsWith("processStagingGoogleServices"))
+        }
+        if (needsStagingGoogleServices) {
+            val stagingGoogleServices = listOf(
+                file("src/staging/google-services.json"),
+                file("google-services.json")
+            ).firstOrNull { it.isFile }
+                ?: throw org.gradle.api.GradleException(
+                    "MIZAN_STAGING_FIREBASE_MISSING: Staging APK builds require real Firebase config at " +
+                        "app/src/staging/google-services.json (see app/google-services.staging.example.json and ANDROID_STAGING_RUNBOOK.md)."
+                )
+            val rawJson = stagingGoogleServices.readText()
+            if (rawJson.contains("mizan-erp-ci-local-test") || rawJson.contains("REPLACE_WITH_")) {
+                throw org.gradle.api.GradleException(
+                    "MIZAN_STAGING_FIREBASE_PLACEHOLDER_FORBIDDEN: Replace placeholder/CI values in " +
+                        "${stagingGoogleServices.path} with real Firebase Staging project configuration."
+                )
+            }
         }
     }
 }

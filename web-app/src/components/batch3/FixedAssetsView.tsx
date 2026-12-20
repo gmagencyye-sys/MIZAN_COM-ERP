@@ -18,6 +18,7 @@ import type {
 } from "../../api/mizanApiClient";
 import { DocumentStatusBadge } from "../ui/DocumentStatusBadge";
 import { EmptyOrErrorState } from "../ui/EmptyOrErrorState";
+import { FormSectionCard } from "../ui/FormSectionCard";
 import { TableSummaryBar } from "../ui/TableSummaryBar";
 import { DataTableToolbar, LocalPaginationBar } from "../ui/DataTableToolbar";
 import { ActionHintButton, InlineImpactNote } from "../ui/ActionHintButton";
@@ -366,109 +367,152 @@ export const FixedAssetsView: React.FC<FixedAssetsViewProps> = ({
                     setCatName("");
                   }
                 }}
-                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-3"
               >
-                <h2 className="text-sm font-semibold">
-                  {isAr ? "فئة أصول جديدة" : "Create Asset Category"}
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <input
-                    data-testid="fa-cat-code-input"
-                    required
-                    dir="ltr"
-                    value={catCode}
-                    onChange={(e) => setCatCode(e.target.value)}
-                    placeholder={isAr ? "رمز الفئة (IT-EQ)" : "Code (IT-EQ)"}
-                    className="px-2.5 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                  />
-                  <input
-                    data-testid="fa-cat-name-input"
-                    required
-                    value={catName}
-                    onChange={(e) => setCatName(e.target.value)}
-                    placeholder={isAr ? "اسم الفئة" : "Category Name"}
-                    className="px-2.5 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                  />
-                  <input
-                    data-testid="fa-cat-life-input"
-                    type="number"
-                    min={1}
-                    dir="ltr"
-                    value={catLife}
-                    onChange={(e) => setCatLife(e.target.value)}
-                    placeholder={isAr ? "العمر (أشهر)" : "Months"}
-                    className="px-2.5 py-1.5 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                  />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <select
-                    required
-                    data-testid="fa-cat-asset-acc"
-                    value={catAssetAcc}
-                    onChange={(e) => setCatAssetAcc(e.target.value)}
-                    className="px-2.5 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                  >
-                    <option value="">{isAr ? "حساب تكلفة الأصل..." : "Asset Cost GL..."}</option>
-                    {postableAccounts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.code} - {a.name}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    required
-                    data-testid="fa-cat-accum-acc"
-                    value={catAccumAcc}
-                    onChange={(e) => setCatAccumAcc(e.target.value)}
-                    className="px-2.5 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                  >
-                    <option value="">{isAr ? "حساب مجمع الإهلاك..." : "Accum. Depr GL..."}</option>
-                    {postableAccounts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.code} - {a.name}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    required
-                    data-testid="fa-cat-depr-acc"
-                    value={catDeprAcc}
-                    onChange={(e) => setCatDeprAcc(e.target.value)}
-                    className="px-2.5 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                  >
-                    <option value="">{isAr ? "حساب مصروف الإهلاك..." : "Depr Expense GL..."}</option>
-                    {postableAccounts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.code} - {a.name}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    required
-                    data-testid="fa-cat-disp-acc"
-                    value={catDispAcc}
-                    onChange={(e) => setCatDispAcc(e.target.value)}
-                    className="px-2.5 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                  >
-                    <option value="">
-                      {isAr ? "حساب أرباح/خسائر الاستبعاد..." : "Disposal Gain/Loss GL..."}
-                    </option>
-                    {postableAccounts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.code} - {a.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <ActionHintButton
-                  type="submit"
-                  testId="create-fa-cat-btn"
-                  disabled={!isOnline || busy || !hasContext}
-                  disabledReason={disabledReasonCommon}
-                  className="px-3.5 py-1.5 rounded bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-semibold"
+                <FormSectionCard
+                  title={isAr ? "فئة أصول جديدة" : "Create Asset Category"}
+                  subtitle={isAr ? "ربط حسابات التكلفة ومجمع الإهلاك والمصروف." : "Link asset cost, accumulated depreciation, and expense accounts."}
                 >
-                  {isAr ? "إضافة الفئة" : "Create Category"}
-                </ActionHintButton>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label htmlFor="fa-cat-code-input" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        {isAr ? "رمز الفئة" : "Category Code"}
+                      </label>
+                      <input
+                        id="fa-cat-code-input"
+                        data-testid="fa-cat-code-input"
+                        required
+                        dir="ltr"
+                        value={catCode}
+                        onChange={(e) => setCatCode(e.target.value)}
+                        placeholder={isAr ? "رمز الفئة (IT-EQ)" : "Code (IT-EQ)"}
+                        className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="fa-cat-name-input" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        {isAr ? "اسم الفئة" : "Category Name"}
+                      </label>
+                      <input
+                        id="fa-cat-name-input"
+                        data-testid="fa-cat-name-input"
+                        required
+                        value={catName}
+                        onChange={(e) => setCatName(e.target.value)}
+                        placeholder={isAr ? "اسم الفئة" : "Category Name"}
+                        className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="fa-cat-life-input" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        {isAr ? "العمر (أشهر)" : "Life (Months)"}
+                      </label>
+                      <input
+                        id="fa-cat-life-input"
+                        data-testid="fa-cat-life-input"
+                        type="number"
+                        min={1}
+                        dir="ltr"
+                        value={catLife}
+                        onChange={(e) => setCatLife(e.target.value)}
+                        placeholder={isAr ? "العمر (أشهر)" : "Months"}
+                        className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label htmlFor="fa-cat-asset-acc" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        {isAr ? "حساب تكلفة الأصل" : "Asset Cost GL"}
+                      </label>
+                      <select
+                        id="fa-cat-asset-acc"
+                        required
+                        data-testid="fa-cat-asset-acc"
+                        value={catAssetAcc}
+                        onChange={(e) => setCatAssetAcc(e.target.value)}
+                        className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                      >
+                        <option value="">{isAr ? "حساب تكلفة الأصل..." : "Asset Cost GL..."}</option>
+                        {postableAccounts.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.code} - {a.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="fa-cat-accum-acc" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        {isAr ? "حساب مجمع الإهلاك" : "Accum. Depr GL"}
+                      </label>
+                      <select
+                        id="fa-cat-accum-acc"
+                        required
+                        data-testid="fa-cat-accum-acc"
+                        value={catAccumAcc}
+                        onChange={(e) => setCatAccumAcc(e.target.value)}
+                        className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                      >
+                        <option value="">{isAr ? "حساب مجمع الإهلاك..." : "Accum. Depr GL..."}</option>
+                        {postableAccounts.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.code} - {a.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="fa-cat-depr-acc" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        {isAr ? "حساب مصروف الإهلاك" : "Depr Expense GL"}
+                      </label>
+                      <select
+                        id="fa-cat-depr-acc"
+                        required
+                        data-testid="fa-cat-depr-acc"
+                        value={catDeprAcc}
+                        onChange={(e) => setCatDeprAcc(e.target.value)}
+                        className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                      >
+                        <option value="">{isAr ? "حساب مصروف الإهلاك..." : "Depr Expense GL..."}</option>
+                        {postableAccounts.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.code} - {a.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="fa-cat-disp-acc" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        {isAr ? "حساب أرباح/خسائر الاستبعاد" : "Disposal Gain/Loss GL"}
+                      </label>
+                      <select
+                        id="fa-cat-disp-acc"
+                        required
+                        data-testid="fa-cat-disp-acc"
+                        value={catDispAcc}
+                        onChange={(e) => setCatDispAcc(e.target.value)}
+                        className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                      >
+                        <option value="">
+                          {isAr ? "حساب أرباح/خسائر الاستبعاد..." : "Disposal Gain/Loss GL..."}
+                        </option>
+                        {postableAccounts.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.code} - {a.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <ActionHintButton
+                    type="submit"
+                    testId="create-fa-cat-btn"
+                    disabled={!isOnline || busy || !hasContext}
+                    disabledReason={disabledReasonCommon}
+                    className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-semibold"
+                  >
+                    {isAr ? "إضافة الفئة" : "Create Category"}
+                  </ActionHintButton>
+                </FormSectionCard>
               </form>
             )}
 

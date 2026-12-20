@@ -1269,4 +1269,115 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
       await db.close();
     }
   });
+
+  it("rolls back atomically mid-transaction on partial failure leaving zero rows across all 6 onboarding tables", async () => {
+    const db = await createIsolatedDb("w2a_mid_tx_rollback");
+    try {
+      await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
+
+      const tokMidTx = "tok-mid-tx-rollback-01";
+      const tokenVerifier = createMapTokenVerifier({
+        [tokMidTx]: {
+          firebaseUid: "fb-mid-tx-01",
+          email: "midtx@mizan.test",
+          emailVerified: true,
+          signInProvider: "password",
+        },
+      });
+
+      let shouldInjectFailure = true;
+      let sawMembershipInsert = false;
+
+      const faultInjectingRunner: PgSessionRunner = {
+        async withTransaction<T>(fn: (client: SqlExecutor) => Promise<T>): Promise<T> {
+          return db.runner.withTransaction(async (tx) => {
+            const wrappedTx: SqlExecutor = {
+              async query(text, params) {
+                if (text.includes("INSERT INTO public.accounting_entity_memberships")) {
+                  sawMembershipInsert = true;
+                }
+                if (shouldInjectFailure && text.includes("INSERT INTO public.currencies")) {
+                  throw new Error("INJECTED_MID_TX_FAILURE");
+                }
+                return tx.query(text, params);
+              },
+              async exec(sql) {
+                return tx.exec(sql);
+              },
+            };
+            return fn(wrappedTx);
+          });
+        },
+      };
+
+      const app = createMizanBackendApp({
+        tokenVerifier,
+        membershipStore: createPgMembershipStore(db.runner),
+        persistence: createPgPersistencePort(faultInjectingRunner),
+        allowedOrigins: ["https://mizan.example.com"],
+      });
+
+      // Submit full ENTERPRISE + legal_name payload so principals, workspaces, workspace_memberships,
+      // accounting_entities, legal_entities, and accounting_entity_memberships are all inserted BEFORE failure
+      const failedRes = await reqJson(app, "POST", "/api/v1/onboarding/bootstrap", tokMidTx, {
+        idempotencyKey: "idemp-mid-tx-fail-01",
+        body: {
+          workspace_name: "Rollback Group",
+          entity_name: "Rollback Enterprise Co",
+          entity_profile_mode: "ENTERPRISE",
+          base_currency_code: "EUR",
+          legal_name: "Rollback Enterprise LLC",
+          country_code: "DE",
+        },
+      });
+
+      assert.equal(sawMembershipInsert, true, "Fault injection must fire AFTER all 6 tables received uncommitted writes");
+      assert.equal(failedRes.status, 500);
+      assert.equal(failedRes.json["ok"], false);
+
+      // Assert complete atomic PostgreSQL rollback across all 6 tables + related tables
+      const tablesToVerify = [
+        "principals",
+        "workspaces",
+        "workspace_memberships",
+        "legal_entities",
+        "accounting_entities",
+        "accounting_entity_memberships",
+        "sites",
+        "currencies",
+        "ledger_accounts",
+        "onboarding_idempotency_records",
+      ] as const;
+
+      for (const table of tablesToVerify) {
+        const res = await db.adminExec.query<{ c: string }>(
+          `SELECT count(*)::text AS c FROM public.${table}`
+        );
+        assert.equal(
+          res.rows[0]?.c,
+          "0",
+          `Mid-transaction rollback must leave 0 committed rows in public.${table}`
+        );
+      }
+
+      // Now disable fault injection and verify clean recovery with the SAME idempotency key succeeds
+      shouldInjectFailure = false;
+      const recoveredRes = await reqJson(app, "POST", "/api/v1/onboarding/bootstrap", tokMidTx, {
+        idempotencyKey: "idemp-mid-tx-fail-01",
+        body: {
+          workspace_name: "Rollback Group",
+          entity_name: "Rollback Enterprise Co",
+          entity_profile_mode: "ENTERPRISE",
+          base_currency_code: "EUR",
+          legal_name: "Rollback Enterprise LLC",
+          country_code: "DE",
+        },
+      });
+      assert.equal(recoveredRes.status, 201);
+      assert.equal(recoveredRes.json["ok"], true);
+    } finally {
+      await db.close();
+    }
+  });
 });
+

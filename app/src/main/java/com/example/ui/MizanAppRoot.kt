@@ -105,8 +105,10 @@ import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.ui.platform.LocalContext
 import com.google.firebase.auth.FirebaseAuth
+import com.example.BuildConfig
 import com.example.MizanApplication
 import com.example.MizanViewModels
+import com.example.data.cloud.MizanBackendEndpointResolver
 import com.example.data.prefs.AppLaunchMode
 import com.example.data.repository.SyncBadgeStatus
 import com.example.domain.monetization.QuotaActionType
@@ -1246,7 +1248,11 @@ fun MizanAppRoot(
                                             userUid = cloudState.userUid.orEmpty(),
                                             isArabic = state.isArabic,
                                             emailVerified = isEmailVerified,
-                                            currentBackendBaseUrl = prefsState?.backendBaseUrl.orEmpty(),
+                                            currentBackendBaseUrl = MizanBackendEndpointResolver.resolveEffectiveBaseUrl(
+                                                persistedUrl = prefsState?.backendBaseUrl,
+                                                buildDefaultUrl = BuildConfig.MIZAN_DEFAULT_API_BASE_URL,
+                                                isStagingBuild = BuildConfig.MIZAN_STAGING_BUILD
+                                            ),
                                             onSaveBackendBaseUrl = { url -> appPrefs?.setBackendBaseUrl(url) },
                                             onEntitySelected = { _, _ ->
                                                 vms.o2cCloud.clearOnEntitySwitchOrSignOut()

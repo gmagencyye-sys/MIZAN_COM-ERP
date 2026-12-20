@@ -191,7 +191,53 @@ test("Onboarding HTTP routes: authentication, idempotency and schema validation 
   assert.equal(legacyBody.error.code, "VALIDATION_FAILED");
   assert.ok(legacyBody.error.message.includes("onboarding bootstrap"));
 
-  // 4. Valid canonical payload -> 201
+  // 4. Invalid / expired Firebase Bearer token -> 401 and zero persistence calls
+  let bootstrapCalls = 0;
+  const auditedPersistence = {
+    ...persistence,
+    onboarding: {
+      ...onboardingPort,
+      async bootstrapWorkspaceOrEntity(params: Parameters<typeof onboardingPort.bootstrapWorkspaceOrEntity>[0]) {
+        bootstrapCalls += 1;
+        return onboardingPort.bootstrapWorkspaceOrEntity(params);
+      },
+    },
+  };
+  const auditedApp = createMizanBackendApp({
+    tokenVerifier,
+    membershipStore: {
+      async resolveMembership() {
+        return null;
+      },
+    },
+    persistence: auditedPersistence,
+    clock: { nowUtcIso: () => "2026-03-01T12:00:00.000Z" },
+    allowedOrigins: ["https://mizan.example.com"],
+  });
+
+  const resInvalidToken = await auditedApp.request("/api/v1/onboarding/bootstrap", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer invalid-or-expired-token",
+      "Idempotency-Key": "idemp-invalid-token-01",
+    },
+    body: JSON.stringify({
+      entity_name: "Blocked Token Entity",
+      entity_profile_mode: "SMALL_BUSINESS",
+      base_currency_code: "EUR",
+    }),
+  });
+  assert.equal(resInvalidToken.status, 401);
+  const invalidTokenBody = (await resInvalidToken.json()) as {
+    ok: boolean;
+    error?: { code?: string };
+  };
+  assert.equal(invalidTokenBody.ok, false);
+  assert.equal(invalidTokenBody.error?.code, "UNAUTHENTICATED");
+  assert.equal(bootstrapCalls, 0, "Invalid token must never reach onboarding persistence");
+
+  // 5. Valid canonical payload -> 201
   const resValid = await app.request("/api/v1/onboarding/bootstrap", {
     method: "POST",
     headers: {
@@ -208,3 +254,4 @@ test("Onboarding HTTP routes: authentication, idempotency and schema validation 
   });
   assert.equal(resValid.status, 201);
 });
+

@@ -1788,3 +1788,90 @@
 - Local Playwright/Chromium execution of `e2e/mobile-viewport-e2e.mjs` (`NO_LOCAL_CHROME`, `NO_PW_CACHE`) → **NOT VERIFIED / PENDING GITHUB CI**
 - Desktop Browser E2E (`o2c`, `p2p`, `batch3`) & real Staging/physical mobile device checks → **NOT VERIFIED / PENDING GITHUB CI**
 - No `git commit` or `git push` executed.
+
+---
+
+## Batch 5 — Master V1.0 Final Closure (Tracks 1–5) — LOCAL VERIFIED + PENDING GITHUB CI
+
+- **Reference Baseline on `main`:** `84472f2373640ff98f624b0f89e82cbdb4227433` (Batch 4 — GitHub Actions Run 72 `50545095783`: `9/9 SUCCESS`).
+- **Locked Scope & Boundaries Preserved:** Zero edits to `backend-core/src/`, `migrations/`, `e2e/o2c-browser-e2e.mjs`, `e2e/p2p-browser-e2e.mjs`, `e2e/batch3-browser-e2e.mjs`, `.github/workflows/mizan-ci-postgres-and-android.yml`, or `Room v8` entities/migrations/`8.json`.
+
+### Key Deliverables Across 5 Sequential Tracks
+1. **Track 1 — Batch 3 & Batch 4 `P1` Fixes:**
+   - Restored visible `period-status-*` badges in `PeriodCloseView.tsx` alongside explicit `columnsBtnTestId="period-columns-btn"`.
+   - Completed `ResponsiveDataList` + `MobileRecordCard` coverage across remaining O2C (`SalesReceiptsPanel`, `CreditNotesPanel`), P2P (`VendorBillsPanel`, `PurchaseReturnsPanel`, `VendorPaymentsPanel`, `GoodsReceiptsPanel`, `WarehousesPanel`, `InventoryProductsPanel`, `InventoryMovementsPanel`), and Batch 3 lists (`ExpenseClaimsView`, `PeriodCloseView`, `FixedAssetsView`, `FxRatesRevalView`, `TreasuryBankReconView`), with dedicated `mobile-card-*` `data-testid`s and zero duplicate `data-testid` collisions.
+   - Completed `e2e/mobile-viewport-e2e.mjs` desktop/mobile/tablet RTL & LTR smoke coverage.
+2. **Track 2 — Commercial Web UI V1.0 Closure (`web-app/src/`):**
+   - **Analytics & Executive Charts (`executiveMetrics.ts`, `ExecutiveChartsPanel.tsx`, `OverviewView.tsx`):** Zero-AI-guesswork `BigInt` integer-only aggregation separated strictly per currency (zero cross-currency sums), showing cash vs receivables/payables, invoices breakdown, and period posting mix.
+   - **Global Search (`GlobalSearchModal.tsx`, `App.tsx`):** Instant Arabic/English search across navigation modules, accounts, customers, suppliers, items, invoices, and journal entries via topbar trigger and `Ctrl+K`/`Cmd+K` (ignored when typing in form inputs/textareas/selects/contentEditable).
+   - **Role-Focused UX & Guided Workflows (`LayoutShell.tsx`, `WorkflowNextStepBar.tsx`, `O2cWorkspaceView.tsx`, `P2pInventoryWorkspaceView.tsx`, `JournalLedgerView.tsx`, `TreasuryBankReconView.tsx`):** Focus mode switch (`roleFocusMode`: Executive / Accountant / Operator) + visual O2C, P2P, and Period Close next-step bars.
+   - **Sync Timestamp & Security Transparency (`LayoutShell.tsx`, `OverviewView.tsx`, `App.tsx`):** Last-synced UTC timestamp indicator (wiped cleanly on logout/user/entity switch) and plain-language session security note; clearer label on `settings-tab-diagnostics`.
+   - **DataTable Column Toggles (`DataTableToolbar.tsx`):** Column visibility popover integrated into tables while preserving all canonical DOM elements and E2E selectors.
+   - **V1.1 Sandbox Mode Deferral Note:** A standalone interactive demo/sandbox workspace mode was intentionally **deferred to V1.1** in order to preserve `CON-02` (Web Online-Only / zero local financial ledger) and `ADR-023` strict separation guarantees in `V1.0`.
+3. **Track 3 — Wave 2A Backend Tests Hardening (`backend-core/test/` & `backend-core/test-pg/` ONLY):**
+   - `onboarding-bootstrap-contract.test.ts`: Added strict test proving invalid/expired Firebase Bearer token returns `401 UNAUTHENTICATED` with `0` persistence invocations.
+   - `wave2a-onboarding-and-invitations.test.ts`: Added PostgreSQL mid-transaction atomic rollback test injecting SQL failure on `INSERT INTO public.currencies` after partial writes (`principals`, `workspaces`, `workspace_memberships`, `legal_entities`, `accounting_entities`, `accounting_entity_memberships`) and asserting `0` committed rows across all 10 tables plus clean retry returning `201`.
+4. **Track 4 — Android Staging Readiness (`app/`, `.gitignore`, `ANDROID_STAGING_RUNBOOK.md`):**
+   - Added `staging` buildType (`initWith(debug)`) and `-PMIZAN_STAGING_API_BASE_URL` (default `https://mizan-backend-staging-production.up.railway.app`) + `BuildConfig.MIZAN_DEFAULT_API_BASE_URL` & `BuildConfig.MIZAN_STAGING_BUILD` in `app/build.gradle.kts`, with fail-closed `Staging` build task guards enforcing `https://` and non-placeholder `google-services.json`.
+   - Added `MizanBackendEndpointResolver.kt` (HTTPS-strict URL normalization), hardened `MizanBackendRestClient.kt` (`instanceFollowRedirects = false`, `requireHttpsOnly`), wired into `MizanAppContainer.kt` and `MizanAppRoot.kt` while keeping `app/schemas/com.example.data.local.MizanDatabase/8.json` and `:app:assembleDebug`/`:app:testDebugUnitTest` intact.
+   - Added `StagingEndpointReadinessTest.kt`, `app/google-services.staging.example.json`, `ANDROID_STAGING_RUNBOOK.md`, and `.gitignore` exclusion for `app/src/staging/google-services.json`.
+5. **Track 5 — Manual Web Staging Deploy Workflow (`.github/workflows/deploy-web-staging.yml`):**
+   - Created `workflow_dispatch`-only deployment workflow validating `VITE_FIREBASE_PROJECT_ID == "mizan-erp-staging"` and `FIREBASE_SERVICE_ACCOUNT_STAGING` JSON `project_id` fail-closed without secret exposure, building with `https://mizan-backend-staging-production.up.railway.app`, and deploying Firebase Hosting (`--only hosting`).
+
+### Verification Evidence (`LOCAL VERIFIED` vs `PGlite` vs `BLOCKED LOCALLY / PENDING GITHUB CI`)
+- **Web (`LOCAL VERIFIED`):**
+  - `npm --prefix web-app run typecheck` → **EXIT 0**
+  - `npm --prefix web-app test` → **EXIT 0 (`69/69 pass, 0 fail`)**
+  - `npm --prefix web-app run build` → **EXIT 0** (Vite PWA bundle + precache 16 entries)
+  - `CON-13` grep (`'USD'|"USD"|'SAR'|"SAR"` in `web-app/src/`) → **EXIT 0 (`WEB_CON13_CLEAN=OK`, zero matches)**
+- **E2E Syntax (`LOCAL VERIFIED`):**
+  - `node --check e2e/mobile-viewport-e2e.mjs e2e/o2c-browser-e2e.mjs e2e/p2p-browser-e2e.mjs e2e/batch3-browser-e2e.mjs` → **EXIT 0**
+- **Backend Unit/Contracts (`LOCAL VERIFIED`):**
+  - `npm --prefix backend-core run sql:audit` → **EXIT 0**
+  - `npm --prefix backend-core run typecheck` → **EXIT 0**
+  - `npm --prefix backend-core run build` → **EXIT 0**
+  - `npm --prefix backend-core test` → **EXIT 0 (`107/107 pass, 0 fail`, 21 suites)**
+- **Backend Postgres Suite (`PGlite PG17 WASM`):**
+  - `npm --prefix backend-core run test:pg` → **EXIT 0 (`47 tests: 46 pass, 0 fail, 1 skipped` — TCP concurrency lock test requires `DATABASE_URL`)**
+  - `node --import ./backend-core/node_modules/tsx/dist/loader.mjs --test backend-core/test-pg/wave2a-onboarding-and-invitations.test.ts` → **EXIT 0 (`5/5 pass, 0 fail`)**
+- **Config / Schema / YAML (`LOCAL VERIFIED`):**
+  - `node -e "JSON.parse(require('fs').readFileSync('app/google-services.staging.example.json','utf8'))"` → **EXIT 0 (`EXAMPLE_JSON=OK`)**
+  - `.github/workflows/deploy-web-staging.yml` YAML validation → **EXIT 0 (`YAML_OK`)**
+  - `Room v8` `app/schemas/com.example.data.local.MizanDatabase/8.json` SHA-256 → `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**FROZEN / UNCHANGED**)
+- **`BLOCKED LOCALLY — PENDING GITHUB CI` / `NOT VERIFIED`:**
+  - Android Gradle build & unit tests (`./gradlew :app:testDebugUnitTest`, `:app:assembleStaging`): **BLOCKED LOCALLY — PENDING GITHUB CI** (`JAVA_HOME` / `ANDROID_HOME` not installed in container; Kotlin/Gradle files verified via static line-by-line review).
+  - Playwright Browser E2E (`e2e/mobile-viewport-e2e.mjs` exited `2` `STATUS: BLOCKED` — no local Playwright/Chromium; `o2c`, `p2p`, `batch3` desktop E2E, live TCP PostgreSQL 16/17 CI, and Staging Firebase Hosting / Railway runtime deploy): **NOT VERIFIED / PENDING GITHUB CI & MANUAL DEPLOY**.
+- No `git commit` or `git push` executed.
+
+### Batch 5 File SHA-256 Checksums
+- `8a4326d14f820f550590602700be11b52271b8320587ddbf79f41d860614a223`  `web-app/src/domain/executiveMetrics.ts`
+- `07d3bf19d0ec8ead1b7cd11b98339bc7eeb10e9ae99aec83d1d626e2c3cf7d56`  `web-app/src/components/ui/ExecutiveChartsPanel.tsx`
+- `d97d5bcff89a5772abc6bc00aa0a3aff1dc79e014003d6587d8ddfdac3b0bfb5`  `web-app/src/components/ui/GlobalSearchModal.tsx`
+- `bb86996c54ad1223ef7b64233637ad5a4bec354aa269ad1b3d72df366af052a5`  `web-app/src/components/ui/WorkflowNextStepBar.tsx`
+- `8d83c230c3fe27b7d4c0a85487e569bcfadf0acf6e2090e54a72133cb6b3505f`  `web-app/src/components/ui/DataTableToolbar.tsx`
+- `902787125d94995dd20ee351142784ce728abaae72f5a7c844378aa63070988b`  `web-app/src/components/LayoutShell.tsx`
+- `c6aa86d8639e8f5663b4ad1540912309f51f74715af072e2e90cc09521358783`  `web-app/src/components/OverviewView.tsx`
+- `568d84d2686f2445a113b7fc0b9645f954e9681059e9835c65aa7ead30a1310a`  `web-app/src/components/JournalLedgerView.tsx`
+- `1c271ec4ebdb883cdb6c93650f7e08111b5d791e5714b3de9df241583adb8e8b`  `web-app/src/components/o2c/O2cWorkspaceView.tsx`
+- `e5ba715d7d7f6927922b425d529a94311ace53686d07895dd6a8b20d2f3fe03d`  `web-app/src/components/p2p/P2pInventoryWorkspaceView.tsx`
+- `2f5c9c4dcfca74f721fcc21830c547dcfd20645d24022b63dfd15d0e186fc48f`  `web-app/src/components/batch3/PeriodCloseView.tsx`
+- `8d7511fbf31495f5d18c11a09a382ca3b4c4d4852051259e4837f699d8d17569`  `web-app/src/components/batch3/FxRatesRevalView.tsx`
+- `4a726fd9eeaecc21131fb9f63da7f68054cbddcc4532fa0055acad6b9a09d8f2`  `web-app/src/components/batch3/ExpenseClaimsView.tsx`
+- `25e9d94dcba7d6c0ec9abb6ecc559b3505c78ae202e3a66535b004abea19c43d`  `web-app/src/components/batch3/FixedAssetsView.tsx`
+- `6576cd32d0420e896d5d348e62be07cfbb56e09b89b7ad60d20b5b2e67574043`  `web-app/src/components/batch3/TreasuryBankReconView.tsx`
+- `678074cbe431445b7922d0929988f255d6fa59b6b4d1f50f52e21ddb96e759f2`  `web-app/src/App.tsx`
+- `76bad72d485f0bd3f56c1937dc08fcbc92400688dc204812d1c1df20590678a8`  `web-app/test/commercial-ui-batch4.test.ts`
+- `380fa516d8e174e45f97126a1398fd447e9b9ded91d91539b7aec904a8f801bd`  `web-app/test/commercial-ui-batch5.test.ts`
+- `d58f08247d01964d4e9e053abe5fca0f2e543aadd73f81b584b13d91c917986e`  `e2e/mobile-viewport-e2e.mjs`
+- `4d9c1cd7e2e0dbf2c943a4fbb6e9991636f782fb44ec4a7a98c9b070346e4ea1`  `backend-core/test/onboarding-bootstrap-contract.test.ts`
+- `d15d5f76db949ab68b9e8980cce9b4fa1a508ddbb2e846fc017062b101683aa8`  `backend-core/test-pg/wave2a-onboarding-and-invitations.test.ts`
+- `90a79e7dfc28a1b18064017e0ab33bef66cfc17cf522209cf138c6344f09d3ea`  `app/build.gradle.kts`
+- `b3df8a4fb4321cf090b0d5a53b6855fe2cfd924d844f16ac4e53a6054fb70cb0`  `.gitignore`
+- `d9fdff6477cb8bd194819499de4402fd893a5732b1fb8be96bc6cba70e28f411`  `app/src/main/java/com/example/data/cloud/MizanBackendEndpointResolver.kt`
+- `51009baa53a008a291373ebe67c02a2001aae14648acc0ffeffaac6f3aa72fbc`  `app/src/main/java/com/example/data/cloud/MizanBackendRestClient.kt`
+- `50d6a8fef3a073523916f1e734a6dfcece7c8385030efa0246da66ece40a803b`  `app/src/main/java/com/example/MizanAppContainer.kt`
+- `a6bad932d835d8ce76c9e632cf0f85abf6a6c551587d50e54623493f4ae6e534`  `app/src/main/java/com/example/ui/MizanAppRoot.kt`
+- `413e6f2cca103c338b71ea3f02925e3fe26546bbdf0c7a5d2cf83c1c7cb9105e`  `app/src/test/java/com/example/StagingEndpointReadinessTest.kt`
+- `716b80244542c2efe02ab8b4e60ae94f01c3c98f6eeec26342d92e88a898517f`  `app/google-services.staging.example.json`
+- `231ae50d51051152758b643a9ac4e5718efe5caef4113898b774e9960f124150`  `ANDROID_STAGING_RUNBOOK.md`
+- `17417bf92a7b687d6c95d14bb4b979ca8483d6e3d39a4d529c7e0bc58401c785`  `.github/workflows/deploy-web-staging.yml`

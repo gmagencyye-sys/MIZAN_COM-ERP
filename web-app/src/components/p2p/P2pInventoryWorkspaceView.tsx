@@ -19,6 +19,7 @@ import { formatMinorBigInt } from "../../domain/monetary";
 import type { ActiveTenantContext } from "../../domain/onlineOnlyGuard";
 import { DocumentStatusBadge } from "../ui/DocumentStatusBadge";
 import { PrePostingReviewCard, PrerequisiteGuidance } from "../ui/FormSectionCard";
+import { WorkflowNextStepBar } from "../ui/WorkflowNextStepBar";
 import {
   MobileRecordCard,
   MobileRecordField,
@@ -576,6 +577,48 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
           );
         })}
       </div>
+
+      <WorkflowNextStepBar
+        testId="p2p-workflow-bar"
+        locale={locale}
+        title={locale === "ar" ? "مسار المشتريات والمخزون:" : "Procure-to-Pay Flow:"}
+        steps={[
+          {
+            id: "suppliers",
+            label: locale === "ar" ? "الموردون" : "Suppliers",
+            active: activeTab === "suppliers",
+            completed: data.suppliers.length > 0,
+            onClick: () => setActiveTab("suppliers"),
+          },
+          {
+            id: "goods-receipts",
+            label: locale === "ar" ? "سندات الاستلام" : "Goods Receipts",
+            active: activeTab === "goods-receipts",
+            completed: data.goodsReceipts.length > 0,
+            onClick: () => setActiveTab("goods-receipts"),
+          },
+          {
+            id: "supplier-invoices",
+            label: locale === "ar" ? "فواتير الموردين" : "Supplier Bills",
+            active: activeTab === "supplier-invoices",
+            completed: data.supplierInvoices.length > 0,
+            onClick: () => setActiveTab("supplier-invoices"),
+          },
+          {
+            id: "payments",
+            label: locale === "ar" ? "المدفوعات والتخصيص" : "Payments",
+            active: activeTab === "payments",
+            completed: data.payments.length > 0,
+            onClick: () => setActiveTab("payments"),
+          },
+          {
+            id: "stock-valuation",
+            label: locale === "ar" ? "بطاقة الصنف والتقييم" : "Stock & Valuation",
+            active: activeTab === "stock-valuation",
+            onClick: () => setActiveTab("stock-valuation"),
+          },
+        ]}
+      />
 
       {/* =====================================================================
           TAB 1: SUPPLIERS & MATCHING TOLERANCES
@@ -1366,30 +1409,65 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
                   </button>
                 </div>
               </div>
-              <table className="w-full text-xs text-start" data-testid="p2p-stmt-table">
-                <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
-                  <tr>
-                    <th className="p-2 text-start">Date</th>
-                    <th className="p-2 text-start">Type</th>
-                    <th className="p-2 text-start">Doc #</th>
-                    <th className="p-2 text-start">Debit</th>
-                    <th className="p-2 text-start">Credit</th>
-                    <th className="p-2 text-start">Running</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {statementData.entries.map((entry) => (
-                    <tr key={`${entry.doc_type}-${entry.doc_id}`}>
-                      <td className="p-2 font-mono-tabular">{entry.doc_date}</td>
-                      <td className="p-2 uppercase">{entry.doc_type}</td>
-                      <td className="p-2 font-mono-tabular">{entry.document_number}</td>
-                      <td className="p-2 font-mono-tabular">{formatMoneySafe(entry.debit_minor, baseCurrencyScale, entry.currency_code)}</td>
-                      <td className="p-2 font-mono-tabular">{formatMoneySafe(entry.credit_minor, baseCurrencyScale, entry.currency_code)}</td>
-                      <td className="p-2 font-mono-tabular font-semibold">{formatMoneySafe(entry.running_payable_minor, baseCurrencyScale, entry.currency_code)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <ResponsiveDataList
+                locale={locale}
+                items={[...statementData.entries]}
+                getKey={(entry) => `${entry.doc_type}-${entry.doc_id}`}
+                mobileListTestId="mobile-list-p2p-stmt-sup"
+                emptyState={
+                  <div className="p-4 text-center text-xs text-slate-500">
+                    {locale === "ar" ? "لا توجد حركات في كشف الحساب." : "No statement entries."}
+                  </div>
+                }
+                renderTable={() => (
+                  <div className="overflow-x-auto max-w-full">
+                    <table className="w-full text-xs text-start" data-testid="p2p-stmt-table">
+                      <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
+                        <tr>
+                          <th className="p-2 text-start">{locale === "ar" ? "التاريخ" : "Date"}</th>
+                          <th className="p-2 text-start">{locale === "ar" ? "النوع" : "Type"}</th>
+                          <th className="p-2 text-start">{locale === "ar" ? "المستند" : "Doc #"}</th>
+                          <th className="p-2 text-start">{locale === "ar" ? "مدين" : "Debit"}</th>
+                          <th className="p-2 text-start">{locale === "ar" ? "دائن" : "Credit"}</th>
+                          <th className="p-2 text-start">{locale === "ar" ? "الرصيد الجاري" : "Running"}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                        {statementData.entries.map((entry) => (
+                          <tr key={`${entry.doc_type}-${entry.doc_id}`}>
+                            <td className="p-2 font-mono-tabular">{entry.doc_date}</td>
+                            <td className="p-2 uppercase">{entry.doc_type}</td>
+                            <td className="p-2 font-mono-tabular">{entry.document_number}</td>
+                            <td className="p-2 font-mono-tabular">{formatMoneySafe(entry.debit_minor, baseCurrencyScale, entry.currency_code)}</td>
+                            <td className="p-2 font-mono-tabular">{formatMoneySafe(entry.credit_minor, baseCurrencyScale, entry.currency_code)}</td>
+                            <td className="p-2 font-mono-tabular font-semibold">{formatMoneySafe(entry.running_payable_minor, baseCurrencyScale, entry.currency_code)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                renderCard={(entry) => (
+                  <MobileRecordCard
+                    testId={`mobile-card-p2p-stmt-${entry.doc_type}-${entry.doc_id}`}
+                    title={entry.document_number}
+                    subtitle={`${entry.doc_date} · ${entry.doc_type.toUpperCase()}`}
+                    highlightLabel={locale === "ar" ? "الرصيد الجاري" : "Running Balance"}
+                    highlightAmount={formatMoneySafe(entry.running_payable_minor, baseCurrencyScale, entry.currency_code)}
+                  >
+                    <MobileRecordField
+                      label={locale === "ar" ? "مدين" : "Debit"}
+                      value={formatMoneySafe(entry.debit_minor, baseCurrencyScale, entry.currency_code)}
+                      ltr
+                    />
+                    <MobileRecordField
+                      label={locale === "ar" ? "دائن" : "Credit"}
+                      value={formatMoneySafe(entry.credit_minor, baseCurrencyScale, entry.currency_code)}
+                      ltr
+                    />
+                  </MobileRecordCard>
+                )}
+              />
             </div>
           )}
         </div>
@@ -1626,157 +1704,281 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
             </form>
           )}
 
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
-            <table className="w-full text-xs text-start" data-testid="p2p-gr-table">
-              <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
-                <tr>
-                  <th className="p-2.5 text-start">{locale === "ar" ? "المستند" : "Doc #"}</th>
-                  <th className="p-2.5 text-start">{locale === "ar" ? "المورد" : "Supplier"}</th>
-                  <th className="p-2.5 text-start">{locale === "ar" ? "الحالة" : "Workflow"}</th>
-                  <th className="p-2.5 text-start">{locale === "ar" ? "الفحص (مقبول/مرفوض)" : "QC Accept / Reject"}</th>
-                  <th className="p-2.5 text-start">{locale === "ar" ? "إجراءات" : "Actions"}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                {data.goodsReceipts.map((gr) => {
-                  const firstLine = gr.lines?.[0];
-                  const acceptVal = grInspectAcceptMap[gr.id] ?? firstLine?.received_qty_scaled ?? "0";
-                  const rejectVal = grInspectRejectMap[gr.id] ?? "0";
-                  return (
-                    <tr key={gr.id} data-testid={`p2p-gr-row-${gr.document_number}`}>
-                      <td className="p-2.5 font-mono-tabular font-semibold">{gr.document_number}</td>
-                      <td className="p-2.5">{gr.supplier_name ?? gr.party_link_id.slice(0, 8)}</td>
-                      <td className="p-2.5">
-                        <DocumentStatusBadge status={gr.workflow_status} locale={locale} />
-                        <span className="hidden" aria-hidden="true" data-testid={`p2p-gr-status-${gr.document_number}`}>
-                          {gr.workflow_status}
-                        </span>
-                      </td>
-                      <td className="p-2.5">
-                        {gr.workflow_status === "draft" && firstLine ? (
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              data-testid={`p2p-gr-accept-input-${gr.document_number}`}
-                              value={acceptVal}
-                              onChange={(e) =>
-                                setGrInspectAcceptMap((m) => ({ ...m, [gr.id]: e.target.value }))
-                              }
-                              className="w-16 px-2 py-0.5 border rounded font-mono-tabular"
-                              title="Accepted Qty"
-                            />
-                            <input
-                              data-testid={`p2p-gr-reject-input-${gr.document_number}`}
-                              value={rejectVal}
-                              onChange={(e) =>
-                                setGrInspectRejectMap((m) => ({ ...m, [gr.id]: e.target.value }))
-                              }
-                              className="w-16 px-2 py-0.5 border rounded font-mono-tabular"
-                              title="Rejected (Quarantine) Qty"
-                            />
-                          </div>
-                        ) : (
-                          <span className="font-mono-tabular">
-                            {firstLine
-                              ? `Acc=${firstLine.accepted_qty_scaled} / Rej=${firstLine.rejected_qty_scaled}`
-                              : "—"}
-                          </span>
-                        )}
-                      </td>
-                      <td className="p-2.5 flex flex-wrap gap-1.5">
-                        {gr.workflow_status === "draft" && firstLine && hasPerm("stock_adjustment.create") && (
-                          <button
-                            type="button"
-                            data-testid={`p2p-gr-inspect-${gr.document_number}`}
-                            disabled={!canWrite}
-                            onClick={() =>
-                              void runAction("Inspect Goods Receipt", () =>
-                                apiClient.inspectGoodsReceipt(aeId, gr.id, {
-                                  lines: [
-                                    {
-                                      line_id: firstLine.id,
-                                      accepted_qty_scaled: acceptVal,
-                                      rejected_qty_scaled: rejectVal,
-                                      ...(rejectVal !== "0" ? { rejection_reason: "Quarantine damaged units" } : {}),
+          <ResponsiveDataList
+            locale={locale}
+            items={[...data.goodsReceipts]}
+            getKey={(gr) => gr.id}
+            mobileListTestId="mobile-list-p2p-gr"
+            emptyState={
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6 text-center text-xs text-slate-500">
+                {locale === "ar" ? "لا توجد سندات استلام بضائع بعد." : "No goods receipts recorded yet."}
+              </div>
+            }
+            renderTable={() => (
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto max-w-full">
+                <table className="w-full text-xs text-start" data-testid="p2p-gr-table">
+                  <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "المستند" : "Doc #"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "المورد" : "Supplier"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "الحالة" : "Workflow"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "الفحص (مقبول/مرفوض)" : "QC Accept / Reject"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "إجراءات" : "Actions"}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {data.goodsReceipts.map((gr) => {
+                      const firstLine = gr.lines?.[0];
+                      const acceptVal = grInspectAcceptMap[gr.id] ?? firstLine?.received_qty_scaled ?? "0";
+                      const rejectVal = grInspectRejectMap[gr.id] ?? "0";
+                      return (
+                        <tr key={gr.id} data-testid={`p2p-gr-row-${gr.document_number}`}>
+                          <td className="p-2.5 font-mono-tabular font-semibold">{gr.document_number}</td>
+                          <td className="p-2.5">{gr.supplier_name ?? gr.party_link_id.slice(0, 8)}</td>
+                          <td className="p-2.5">
+                            <DocumentStatusBadge status={gr.workflow_status} locale={locale} />
+                            <span className="hidden" aria-hidden="true" data-testid={`p2p-gr-status-${gr.document_number}`}>
+                              {gr.workflow_status}
+                            </span>
+                          </td>
+                          <td className="p-2.5">
+                            {gr.workflow_status === "draft" && firstLine ? (
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  data-testid={`p2p-gr-accept-input-${gr.document_number}`}
+                                  value={acceptVal}
+                                  onChange={(e) =>
+                                    setGrInspectAcceptMap((m) => ({ ...m, [gr.id]: e.target.value }))
+                                  }
+                                  className="w-16 px-2 py-0.5 border rounded font-mono-tabular"
+                                  title="Accepted Qty"
+                                />
+                                <input
+                                  data-testid={`p2p-gr-reject-input-${gr.document_number}`}
+                                  value={rejectVal}
+                                  onChange={(e) =>
+                                    setGrInspectRejectMap((m) => ({ ...m, [gr.id]: e.target.value }))
+                                  }
+                                  className="w-16 px-2 py-0.5 border rounded font-mono-tabular"
+                                  title="Rejected (Quarantine) Qty"
+                                />
+                              </div>
+                            ) : (
+                              <span className="font-mono-tabular">
+                                {firstLine
+                                  ? `Acc=${firstLine.accepted_qty_scaled} / Rej=${firstLine.rejected_qty_scaled}`
+                                  : "—"}
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-2.5 flex flex-wrap gap-1.5">
+                            {gr.workflow_status === "draft" && firstLine && hasPerm("stock_adjustment.create") && (
+                              <button
+                                type="button"
+                                data-testid={`p2p-gr-inspect-${gr.document_number}`}
+                                disabled={!canWrite}
+                                onClick={() =>
+                                  void runAction("Inspect Goods Receipt", () =>
+                                    apiClient.inspectGoodsReceipt(aeId, gr.id, {
+                                      lines: [
+                                        {
+                                          line_id: firstLine.id,
+                                          accepted_qty_scaled: acceptVal,
+                                          rejected_qty_scaled: rejectVal,
+                                          ...(rejectVal !== "0" ? { rejection_reason: "Quarantine damaged units" } : {}),
+                                        },
+                                      ],
+                                    })
+                                  )
+                                }
+                                className="px-2 py-1 rounded bg-sky-600 text-white text-[11px]"
+                              >
+                                {locale === "ar" ? "فحص" : "Inspect"}
+                              </button>
+                            )}
+                            {gr.workflow_status === "inspected" && hasPerm("approval.approve") && (
+                              <button
+                                type="button"
+                                data-testid={`p2p-gr-decide-${gr.document_number}`}
+                                disabled={!canWrite}
+                                onClick={() =>
+                                  void runAction("Accept Goods Receipt", () =>
+                                    apiClient.decideGoodsReceipt(aeId, gr.id, { decision: "accept" })
+                                  )
+                                }
+                                className="px-2 py-1 rounded bg-indigo-600 text-white text-[11px]"
+                              >
+                                {locale === "ar" ? "اعتماد الاستلام" : "Accept QC"}
+                              </button>
+                            )}
+                            {(gr.workflow_status === "accepted" || gr.workflow_status === "partially_accepted") &&
+                              hasPerm("stock_adjustment.post") && (
+                                <button
+                                  type="button"
+                                  data-testid={`p2p-gr-post-${gr.document_number}`}
+                                  disabled={!canWrite}
+                                  onClick={() =>
+                                    setPendingConfirm({
+                                      title: locale === "ar" ? "تأكيد ترحيل سند الاستلام (GRNI)" : "Confirm Post Goods Receipt (GRNI)",
+                                      detail:
+                                        locale === "ar"
+                                          ? `سيتم ترحيل ${gr.document_number} وإنشاء طبقات المخزون وقيد Dr Inventory / Cr GRNI.`
+                                          : `Posting ${gr.document_number} creates stock layers and posts Dr Inventory / Cr GRNI.`,
+                                      run: async () => {
+                                        await runAction("Post Goods Receipt", () => apiClient.postGoodsReceipt(aeId, gr.id));
+                                      },
+                                    })
+                                  }
+                                  className="px-2 py-1 rounded bg-[#155E59] text-white text-[11px] font-semibold"
+                                >
+                                  {locale === "ar" ? "ترحيل GRNI" : "Post GRNI"}
+                                </button>
+                              )}
+                            {gr.status === "posted" && !gr.reversal_of_id && hasPerm("stock_adjustment.post") && (
+                              <button
+                                type="button"
+                                data-testid={`p2p-gr-reverse-${gr.document_number}`}
+                                disabled={!canWrite}
+                                onClick={() =>
+                                  setPendingConfirm({
+                                    title: locale === "ar" ? "تأكيد عكس سند الاستلام" : "Confirm Reverse Goods Receipt",
+                                    detail: `Reverses ${gr.document_number} via an append-only reversal receipt and GL entry.`,
+                                    run: async () => {
+                                      await runAction("Reverse Goods Receipt", () =>
+                                        apiClient.reverseGoodsReceipt(aeId, gr.id, {
+                                          fiscal_period_id: openPeriodId,
+                                          reversal_date: defaultPeriodDate,
+                                          reason: "Operational GR reversal",
+                                        })
+                                      );
                                     },
-                                  ],
-                                })
-                              )
-                            }
-                            className="px-2 py-1 rounded bg-sky-600 text-white text-[11px]"
-                          >
-                            {locale === "ar" ? "فحص" : "Inspect"}
-                          </button>
-                        )}
-                        {gr.workflow_status === "inspected" && hasPerm("approval.approve") && (
-                          <button
-                            type="button"
-                            data-testid={`p2p-gr-decide-${gr.document_number}`}
-                            disabled={!canWrite}
-                            onClick={() =>
-                              void runAction("Accept Goods Receipt", () =>
-                                apiClient.decideGoodsReceipt(aeId, gr.id, { decision: "accept" })
-                              )
-                            }
-                            className="px-2 py-1 rounded bg-indigo-600 text-white text-[11px]"
-                          >
-                            {locale === "ar" ? "اعتماد الاستلام" : "Accept QC"}
-                          </button>
-                        )}
-                        {(gr.workflow_status === "accepted" || gr.workflow_status === "partially_accepted") &&
-                          hasPerm("stock_adjustment.post") && (
-                            <button
-                              type="button"
-                              data-testid={`p2p-gr-post-${gr.document_number}`}
-                              disabled={!canWrite}
-                              onClick={() =>
-                                setPendingConfirm({
-                                  title: locale === "ar" ? "تأكيد ترحيل سند الاستلام (GRNI)" : "Confirm Post Goods Receipt (GRNI)",
-                                  detail:
-                                    locale === "ar"
-                                      ? `سيتم ترحيل ${gr.document_number} وإنشاء طبقات المخزون وقيد Dr Inventory / Cr GRNI.`
-                                      : `Posting ${gr.document_number} creates stock layers and posts Dr Inventory / Cr GRNI.`,
-                                  run: async () => {
-                                    await runAction("Post Goods Receipt", () => apiClient.postGoodsReceipt(aeId, gr.id));
+                                  })
+                                }
+                                className="px-2 py-1 rounded border border-rose-500 text-rose-700 text-[11px]"
+                              >
+                                {locale === "ar" ? "عكس الاستلام" : "Reverse"}
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            renderCard={(gr) => {
+              const firstLine = gr.lines?.[0];
+              const acceptVal = grInspectAcceptMap[gr.id] ?? firstLine?.received_qty_scaled ?? "0";
+              const rejectVal = grInspectRejectMap[gr.id] ?? "0";
+              return (
+                <MobileRecordCard
+                  testId={`mobile-card-p2p-gr-${gr.document_number}`}
+                  title={gr.document_number}
+                  subtitle={gr.supplier_name ?? gr.party_link_id.slice(0, 8)}
+                  badge={<DocumentStatusBadge status={gr.workflow_status} locale={locale} />}
+                  footer={
+                    <div className="flex flex-wrap gap-2">
+                      {gr.workflow_status === "draft" && firstLine && hasPerm("stock_adjustment.create") && (
+                        <button
+                          type="button"
+                          disabled={!canWrite}
+                          onClick={() =>
+                            void runAction("Inspect Goods Receipt", () =>
+                              apiClient.inspectGoodsReceipt(aeId, gr.id, {
+                                lines: [
+                                  {
+                                    line_id: firstLine.id,
+                                    accepted_qty_scaled: acceptVal,
+                                    rejected_qty_scaled: rejectVal,
+                                    ...(rejectVal !== "0" ? { rejection_reason: "Quarantine damaged units" } : {}),
                                   },
-                                })
-                              }
-                              className="px-2 py-1 rounded bg-[#155E59] text-white text-[11px] font-semibold"
-                            >
-                              {locale === "ar" ? "ترحيل GRNI" : "Post GRNI"}
-                            </button>
-                          )}
-                        {gr.status === "posted" && !gr.reversal_of_id && hasPerm("stock_adjustment.post") && (
+                                ],
+                              })
+                            )
+                          }
+                          className="min-h-[44px] px-3 py-2 rounded-md bg-sky-600 text-white text-xs font-medium disabled:opacity-50"
+                        >
+                          {locale === "ar" ? "فحص" : "Inspect"}
+                        </button>
+                      )}
+                      {gr.workflow_status === "inspected" && hasPerm("approval.approve") && (
+                        <button
+                          type="button"
+                          disabled={!canWrite}
+                          onClick={() =>
+                            void runAction("Accept Goods Receipt", () =>
+                              apiClient.decideGoodsReceipt(aeId, gr.id, { decision: "accept" })
+                            )
+                          }
+                          className="min-h-[44px] px-3 py-2 rounded-md bg-indigo-600 text-white text-xs font-medium disabled:opacity-50"
+                        >
+                          {locale === "ar" ? "اعتماد الاستلام" : "Accept QC"}
+                        </button>
+                      )}
+                      {(gr.workflow_status === "accepted" || gr.workflow_status === "partially_accepted") &&
+                        hasPerm("stock_adjustment.post") && (
                           <button
                             type="button"
-                            data-testid={`p2p-gr-reverse-${gr.document_number}`}
                             disabled={!canWrite}
                             onClick={() =>
                               setPendingConfirm({
-                                title: locale === "ar" ? "تأكيد عكس سند الاستلام" : "Confirm Reverse Goods Receipt",
-                                detail: `Reverses ${gr.document_number} via an append-only reversal receipt and GL entry.`,
+                                title: locale === "ar" ? "تأكيد ترحيل سند الاستلام (GRNI)" : "Confirm Post Goods Receipt (GRNI)",
+                                detail:
+                                  locale === "ar"
+                                    ? `سيتم ترحيل ${gr.document_number} وإنشاء طبقات المخزون.`
+                                    : `Posting ${gr.document_number} creates stock layers and posts GL entries.`,
                                 run: async () => {
-                                  await runAction("Reverse Goods Receipt", () =>
-                                    apiClient.reverseGoodsReceipt(aeId, gr.id, {
-                                      fiscal_period_id: openPeriodId,
-                                      reversal_date: defaultPeriodDate,
-                                      reason: "Operational GR reversal",
-                                    })
-                                  );
+                                  await runAction("Post Goods Receipt", () => apiClient.postGoodsReceipt(aeId, gr.id));
                                 },
                               })
                             }
-                            className="px-2 py-1 rounded border border-rose-500 text-rose-700 text-[11px]"
+                            className="min-h-[44px] px-3 py-2 rounded-md bg-[#155E59] text-white text-xs font-semibold disabled:opacity-50"
                           >
-                            {locale === "ar" ? "عكس الاستلام" : "Reverse"}
+                            {locale === "ar" ? "ترحيل GRNI" : "Post GRNI"}
                           </button>
                         )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                      {gr.status === "posted" && !gr.reversal_of_id && hasPerm("stock_adjustment.post") && (
+                        <button
+                          type="button"
+                          disabled={!canWrite}
+                          onClick={() =>
+                            setPendingConfirm({
+                              title: locale === "ar" ? "تأكيد عكس سند الاستلام" : "Confirm Reverse Goods Receipt",
+                              detail: `Reverses ${gr.document_number} via an append-only reversal receipt and GL entry.`,
+                              run: async () => {
+                                await runAction("Reverse Goods Receipt", () =>
+                                  apiClient.reverseGoodsReceipt(aeId, gr.id, {
+                                    fiscal_period_id: openPeriodId,
+                                    reversal_date: defaultPeriodDate,
+                                    reason: "Operational GR reversal",
+                                  })
+                                );
+                              },
+                            })
+                          }
+                          className="min-h-[44px] px-3 py-2 rounded-md border border-rose-500 text-rose-700 text-xs font-medium disabled:opacity-50"
+                        >
+                          {locale === "ar" ? "عكس الاستلام" : "Reverse"}
+                        </button>
+                      )}
+                    </div>
+                  }
+                >
+                  <MobileRecordField
+                    label={locale === "ar" ? "المقبول" : "Accepted"}
+                    value={firstLine ? String(firstLine.accepted_qty_scaled) : acceptVal}
+                    ltr
+                  />
+                  <MobileRecordField
+                    label={locale === "ar" ? "المرفوض" : "Rejected"}
+                    value={firstLine ? String(firstLine.rejected_qty_scaled) : rejectVal}
+                    ltr
+                  />
+                </MobileRecordCard>
+              );
+            }}
+          />
         </div>
       )}
 
@@ -2069,176 +2271,274 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
             </form>
           )}
 
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
-            <table className="w-full text-xs text-start" data-testid="p2p-inv-table">
-              <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
-                <tr>
-                  <th className="p-2.5 text-start">{locale === "ar" ? "المرجع" : "Supplier Ref"}</th>
-                  <th className="p-2.5 text-start">{locale === "ar" ? "المستند" : "Doc #"}</th>
-                  <th className="p-2.5 text-start">{locale === "ar" ? "الحالة" : "Workflow"}</th>
-                  <th className="p-2.5 text-start">{locale === "ar" ? "الإجمالي" : "Grand Total"}</th>
-                  <th className="p-2.5 text-start">{locale === "ar" ? "المتبقي" : "Outstanding"}</th>
-                  <th className="p-2.5 text-start">{locale === "ar" ? "إجراءات" : "Actions"}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                {data.supplierInvoices.map((inv) => {
-                  const refKey = inv.supplier_reference ?? inv.document_number;
-                  return (
-                    <tr key={inv.id} data-testid={`p2p-inv-row-${refKey}`}>
-                      <td className="p-2.5 font-mono-tabular font-semibold">{refKey}</td>
-                      <td className="p-2.5 font-mono-tabular">{inv.document_number}</td>
-                      <td className="p-2.5">
-                        <DocumentStatusBadge status={inv.workflow_status} locale={locale} />
-                        <span className="hidden" aria-hidden="true" data-testid={`p2p-inv-status-${refKey}`}>
-                          {inv.workflow_status}
-                        </span>
-                        {inv.match_exceptions.length > 0 && (
-                          <div className="text-[11px] text-amber-700 dark:text-amber-400">
-                            {inv.match_exceptions.map((ex) => String(ex["code"] ?? "EXC")).join(", ")}
-                          </div>
-                        )}
-                      </td>
-                      <td className="p-2.5 font-mono-tabular">
-                        {formatMoneySafe(inv.grand_total_minor, baseCurrencyScale, inv.currency_code)}
-                      </td>
-                      <td className="p-2.5 font-mono-tabular">
-                        {formatMoneySafe(inv.outstanding_minor, baseCurrencyScale, inv.currency_code)}
-                      </td>
-                      <td className="p-2.5 flex flex-wrap gap-1.5">
-                        {inv.status === "draft" && inv.workflow_status === "draft" && hasPerm("supplier_invoice.match") && (
+          <ResponsiveDataList
+            locale={locale}
+            items={[...data.supplierInvoices]}
+            getKey={(inv) => inv.id}
+            mobileListTestId="mobile-list-p2p-inv"
+            emptyState={
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6 text-center text-xs text-slate-500">
+                {locale === "ar" ? "لا توجد فواتير موردين بعد." : "No supplier invoices recorded yet."}
+              </div>
+            }
+            renderTable={() => (
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto max-w-full">
+                <table className="w-full text-xs text-start" data-testid="p2p-inv-table">
+                  <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "المرجع" : "Supplier Ref"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "المستند" : "Doc #"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "الحالة" : "Workflow"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "الإجمالي" : "Grand Total"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "المتبقي" : "Outstanding"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "إجراءات" : "Actions"}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {data.supplierInvoices.map((inv) => {
+                      const refKey = inv.supplier_reference ?? inv.document_number;
+                      return (
+                        <tr key={inv.id} data-testid={`p2p-inv-row-${refKey}`}>
+                          <td className="p-2.5 font-mono-tabular font-semibold">{refKey}</td>
+                          <td className="p-2.5 font-mono-tabular">{inv.document_number}</td>
+                          <td className="p-2.5">
+                            <DocumentStatusBadge status={inv.workflow_status} locale={locale} />
+                            <span className="hidden" aria-hidden="true" data-testid={`p2p-inv-status-${refKey}`}>
+                              {inv.workflow_status}
+                            </span>
+                            {inv.match_exceptions.length > 0 && (
+                              <div className="text-[11px] text-amber-700 dark:text-amber-400">
+                                {inv.match_exceptions.map((ex) => String(ex["code"] ?? "EXC")).join(", ")}
+                              </div>
+                            )}
+                          </td>
+                          <td className="p-2.5 font-mono-tabular">
+                            {formatMoneySafe(inv.grand_total_minor, baseCurrencyScale, inv.currency_code)}
+                          </td>
+                          <td className="p-2.5 font-mono-tabular">
+                            {formatMoneySafe(inv.outstanding_minor, baseCurrencyScale, inv.currency_code)}
+                          </td>
+                          <td className="p-2.5 flex flex-wrap gap-1.5">
+                            {inv.status === "draft" && inv.workflow_status === "draft" && hasPerm("supplier_invoice.match") && (
+                              <button
+                                type="button"
+                                data-testid={`p2p-inv-match-${refKey}`}
+                                disabled={!canWrite}
+                                onClick={() =>
+                                  void runAction("Match Supplier Invoice", () =>
+                                    apiClient.matchSupplierInvoice(aeId, inv.id)
+                                  )
+                                }
+                                className="px-2 py-1 rounded bg-sky-600 text-white text-[11px]"
+                              >
+                                {locale === "ar" ? "مطابقة" : "Match"}
+                              </button>
+                            )}
+                            {inv.status === "draft" &&
+                              (inv.workflow_status === "matched" || inv.workflow_status === "exception") &&
+                              hasPerm("approval.approve") && (
+                                <button
+                                  type="button"
+                                  data-testid={`p2p-inv-approve-${refKey}`}
+                                  disabled={!canWrite}
+                                  onClick={() =>
+                                    void runAction("Approve Supplier Invoice", () =>
+                                      apiClient.approveSupplierInvoice(aeId, inv.id, {
+                                        approval_note: "Approved via P2P workspace",
+                                      })
+                                    )
+                                  }
+                                  className="px-2 py-1 rounded bg-indigo-600 text-white text-[11px]"
+                                >
+                                  {locale === "ar" ? "اعتماد" : "Approve"}
+                                </button>
+                              )}
+                            {inv.status === "draft" && inv.workflow_status === "approved" && hasPerm("supplier_invoice.post") && (
+                              <button
+                                type="button"
+                                data-testid={`p2p-inv-post-${refKey}`}
+                                disabled={!canWrite}
+                                onClick={() =>
+                                  setPendingConfirm({
+                                    title: locale === "ar" ? "تأكيد ترحيل فاتورة المورد" : "Confirm Post Supplier Invoice",
+                                    detail:
+                                      locale === "ar"
+                                        ? `سيتم تسوية GRNI وترحيل الذمم الدائنة للفاتورة ${refKey}.`
+                                        : `Posting ${refKey} clears GRNI and posts AP Control liability.`,
+                                    run: async () => {
+                                      await runAction("Post Supplier Invoice", () =>
+                                        apiClient.postSupplierInvoice(aeId, inv.id)
+                                      );
+                                    },
+                                  })
+                                }
+                                className="px-2 py-1 rounded bg-[#155E59] text-white text-[11px] font-semibold"
+                              >
+                                {locale === "ar" ? "ترحيل" : "Post"}
+                              </button>
+                            )}
+                            {inv.status === "posted" &&
+                              (inv.workflow_status === "posted" || inv.workflow_status === "partially_paid") &&
+                              hasPerm("supplier_invoice.reverse") && (
+                                <button
+                                  type="button"
+                                  data-testid={`p2p-inv-dispute-${refKey}`}
+                                  disabled={!canWrite}
+                                  onClick={() =>
+                                    void runAction("Dispute Supplier Invoice", () =>
+                                      apiClient.disputeOrVoidSupplierInvoice(aeId, inv.id, {
+                                        action: "dispute",
+                                        reason: "Disputed via P2P workspace",
+                                      })
+                                    )
+                                  }
+                                  className="px-2 py-1 rounded border border-amber-500 text-amber-700 text-[11px]"
+                                >
+                                  {locale === "ar" ? "نزاع" : "Dispute"}
+                                </button>
+                              )}
+                            {inv.status === "posted" &&
+                              inv.workflow_status === "disputed" &&
+                              hasPerm("supplier_invoice.reverse") && (
+                                <button
+                                  type="button"
+                                  data-testid={`p2p-inv-resolve-${refKey}`}
+                                  disabled={!canWrite}
+                                  onClick={() =>
+                                    void runAction("Resolve Dispute", () =>
+                                      apiClient.disputeOrVoidSupplierInvoice(aeId, inv.id, {
+                                        action: "resolve_dispute",
+                                        reason: "Dispute resolved",
+                                      })
+                                    )
+                                  }
+                                  className="px-2 py-1 rounded border border-emerald-500 text-emerald-700 text-[11px]"
+                                >
+                                  {locale === "ar" ? "حل النزاع" : "Resolve"}
+                                </button>
+                              )}
+                            {inv.status === "posted" &&
+                              (inv.workflow_status === "posted" || inv.workflow_status === "disputed") &&
+                              hasPerm("supplier_invoice.reverse") && (
+                                <button
+                                  type="button"
+                                  data-testid={`p2p-inv-void-${refKey}`}
+                                  disabled={!canWrite}
+                                  onClick={() =>
+                                    setPendingConfirm({
+                                      title: locale === "ar" ? "تأكيد إلغاء فاتورة المورد" : "Confirm Void Supplier Invoice",
+                                      detail: `Voids ${refKey} by creating an append-only reversal GL entry.`,
+                                      run: async () => {
+                                        await runAction("Void Supplier Invoice", () =>
+                                          apiClient.disputeOrVoidSupplierInvoice(aeId, inv.id, {
+                                            action: "void",
+                                            reason: "Voided via P2P workspace",
+                                            fiscal_period_id: openPeriodId,
+                                            reversal_date: defaultPeriodDate,
+                                          })
+                                        );
+                                      },
+                                    })
+                                  }
+                                  className="px-2 py-1 rounded border border-rose-500 text-rose-700 text-[11px]"
+                                >
+                                  {locale === "ar" ? "إلغاء عكسي" : "Void"}
+                                </button>
+                              )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            renderCard={(inv) => {
+              const refKey = inv.supplier_reference ?? inv.document_number;
+              return (
+                <MobileRecordCard
+                  testId={`mobile-card-p2p-inv-${refKey}`}
+                  title={refKey}
+                  subtitle={inv.document_number}
+                  badge={<DocumentStatusBadge status={inv.workflow_status} locale={locale} />}
+                  highlightLabel={locale === "ar" ? "المتبقي" : "Outstanding"}
+                  highlightAmount={formatMoneySafe(inv.outstanding_minor, baseCurrencyScale, inv.currency_code)}
+                  footer={
+                    <div className="flex flex-wrap gap-2">
+                      {inv.status === "draft" && inv.workflow_status === "draft" && hasPerm("supplier_invoice.match") && (
+                        <button
+                          type="button"
+                          disabled={!canWrite}
+                          onClick={() =>
+                            void runAction("Match Supplier Invoice", () =>
+                              apiClient.matchSupplierInvoice(aeId, inv.id)
+                            )
+                          }
+                          className="min-h-[44px] px-3 py-2 rounded-md bg-sky-600 text-white text-xs font-medium disabled:opacity-50"
+                        >
+                          {locale === "ar" ? "مطابقة" : "Match"}
+                        </button>
+                      )}
+                      {inv.status === "draft" &&
+                        (inv.workflow_status === "matched" || inv.workflow_status === "exception") &&
+                        hasPerm("approval.approve") && (
                           <button
                             type="button"
-                            data-testid={`p2p-inv-match-${refKey}`}
                             disabled={!canWrite}
                             onClick={() =>
-                              void runAction("Match Supplier Invoice", () =>
-                                apiClient.matchSupplierInvoice(aeId, inv.id)
+                              void runAction("Approve Supplier Invoice", () =>
+                                apiClient.approveSupplierInvoice(aeId, inv.id, {
+                                  approval_note: "Approved via P2P workspace",
+                                })
                               )
                             }
-                            className="px-2 py-1 rounded bg-sky-600 text-white text-[11px]"
+                            className="min-h-[44px] px-3 py-2 rounded-md bg-indigo-600 text-white text-xs font-medium disabled:opacity-50"
                           >
-                            {locale === "ar" ? "مطابقة" : "Match"}
+                            {locale === "ar" ? "اعتماد" : "Approve"}
                           </button>
                         )}
-                        {inv.status === "draft" &&
-                          (inv.workflow_status === "matched" || inv.workflow_status === "exception") &&
-                          hasPerm("approval.approve") && (
-                            <button
-                              type="button"
-                              data-testid={`p2p-inv-approve-${refKey}`}
-                              disabled={!canWrite}
-                              onClick={() =>
-                                void runAction("Approve Supplier Invoice", () =>
-                                  apiClient.approveSupplierInvoice(aeId, inv.id, {
-                                    approval_note: "Approved via P2P workspace",
-                                  })
-                                )
-                              }
-                              className="px-2 py-1 rounded bg-indigo-600 text-white text-[11px]"
-                            >
-                              {locale === "ar" ? "اعتماد" : "Approve"}
-                            </button>
-                          )}
-                        {inv.status === "draft" && inv.workflow_status === "approved" && hasPerm("supplier_invoice.post") && (
-                          <button
-                            type="button"
-                            data-testid={`p2p-inv-post-${refKey}`}
-                            disabled={!canWrite}
-                            onClick={() =>
-                              setPendingConfirm({
-                                title: locale === "ar" ? "تأكيد ترحيل فاتورة المورد" : "Confirm Post Supplier Invoice",
-                                detail:
-                                  locale === "ar"
-                                    ? `سيتم تسوية GRNI وترحيل الذمم الدائنة للفاتورة ${refKey}.`
-                                    : `Posting ${refKey} clears GRNI and posts AP Control liability.`,
-                                run: async () => {
-                                  await runAction("Post Supplier Invoice", () =>
-                                    apiClient.postSupplierInvoice(aeId, inv.id)
-                                  );
-                                },
-                              })
-                            }
-                            className="px-2 py-1 rounded bg-[#155E59] text-white text-[11px] font-semibold"
-                          >
-                            {locale === "ar" ? "ترحيل" : "Post"}
-                          </button>
-                        )}
-                        {inv.status === "posted" &&
-                          (inv.workflow_status === "posted" || inv.workflow_status === "partially_paid") &&
-                          hasPerm("supplier_invoice.reverse") && (
-                            <button
-                              type="button"
-                              data-testid={`p2p-inv-dispute-${refKey}`}
-                              disabled={!canWrite}
-                              onClick={() =>
-                                void runAction("Dispute Supplier Invoice", () =>
-                                  apiClient.disputeOrVoidSupplierInvoice(aeId, inv.id, {
-                                    action: "dispute",
-                                    reason: "Disputed via P2P workspace",
-                                  })
-                                )
-                              }
-                              className="px-2 py-1 rounded border border-amber-500 text-amber-700 text-[11px]"
-                            >
-                              {locale === "ar" ? "نزاع" : "Dispute"}
-                            </button>
-                          )}
-                        {inv.status === "posted" &&
-                          inv.workflow_status === "disputed" &&
-                          hasPerm("supplier_invoice.reverse") && (
-                            <button
-                              type="button"
-                              data-testid={`p2p-inv-resolve-${refKey}`}
-                              disabled={!canWrite}
-                              onClick={() =>
-                                void runAction("Resolve Dispute", () =>
-                                  apiClient.disputeOrVoidSupplierInvoice(aeId, inv.id, {
-                                    action: "resolve_dispute",
-                                    reason: "Dispute resolved",
-                                  })
-                                )
-                              }
-                              className="px-2 py-1 rounded border border-emerald-500 text-emerald-700 text-[11px]"
-                            >
-                              {locale === "ar" ? "حل النزاع" : "Resolve"}
-                            </button>
-                          )}
-                        {inv.status === "posted" &&
-                          (inv.workflow_status === "posted" || inv.workflow_status === "disputed") &&
-                          hasPerm("supplier_invoice.reverse") && (
-                            <button
-                              type="button"
-                              data-testid={`p2p-inv-void-${refKey}`}
-                              disabled={!canWrite}
-                              onClick={() =>
-                                setPendingConfirm({
-                                  title: locale === "ar" ? "تأكيد إلغاء فاتورة المورد" : "Confirm Void Supplier Invoice",
-                                  detail: `Voids ${refKey} by creating an append-only reversal GL entry.`,
-                                  run: async () => {
-                                    await runAction("Void Supplier Invoice", () =>
-                                      apiClient.disputeOrVoidSupplierInvoice(aeId, inv.id, {
-                                        action: "void",
-                                        reason: "Voided via P2P workspace",
-                                        fiscal_period_id: openPeriodId,
-                                        reversal_date: defaultPeriodDate,
-                                      })
-                                    );
-                                  },
-                                })
-                              }
-                              className="px-2 py-1 rounded border border-rose-500 text-rose-700 text-[11px]"
-                            >
-                              {locale === "ar" ? "إلغاء عكسي" : "Void"}
-                            </button>
-                          )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                      {inv.status === "draft" && inv.workflow_status === "approved" && hasPerm("supplier_invoice.post") && (
+                        <button
+                          type="button"
+                          disabled={!canWrite}
+                          onClick={() =>
+                            setPendingConfirm({
+                              title: locale === "ar" ? "تأكيد ترحيل فاتورة المورد" : "Confirm Post Supplier Invoice",
+                              detail:
+                                locale === "ar"
+                                  ? `سيتم تسوية GRNI وترحيل الذمم الدائنة للفاتورة ${refKey}.`
+                                  : `Posting ${refKey} clears GRNI and posts AP Control liability.`,
+                              run: async () => {
+                                await runAction("Post Supplier Invoice", () =>
+                                  apiClient.postSupplierInvoice(aeId, inv.id)
+                                );
+                              },
+                            })
+                          }
+                          className="min-h-[44px] px-3 py-2 rounded-md bg-[#155E59] text-white text-xs font-semibold disabled:opacity-50"
+                        >
+                          {locale === "ar" ? "ترحيل" : "Post"}
+                        </button>
+                      )}
+                    </div>
+                  }
+                >
+                  <MobileRecordField
+                    label={locale === "ar" ? "الإجمالي" : "Grand Total"}
+                    value={formatMoneySafe(inv.grand_total_minor, baseCurrencyScale, inv.currency_code)}
+                    ltr
+                  />
+                  {inv.match_exceptions.length > 0 && (
+                    <MobileRecordField
+                      label={locale === "ar" ? "فروقات المطابقة" : "Exceptions"}
+                      value={inv.match_exceptions.map((ex) => String(ex["code"] ?? "EXC")).join(", ")}
+                      ltr
+                    />
+                  )}
+                </MobileRecordCard>
+              );
+            }}
+          />
         </div>
       )}
 
@@ -2366,117 +2666,219 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
             </form>
           )}
 
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
-            <table className="w-full text-xs text-start" data-testid="p2p-pr-table">
-              <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
-                <tr>
-                  <th className="p-2.5 text-start">{locale === "ar" ? "المستند" : "Doc #"}</th>
-                  <th className="p-2.5 text-start">{locale === "ar" ? "الحالة" : "Workflow"}</th>
-                  <th className="p-2.5 text-start">{locale === "ar" ? "القيمة" : "Total"}</th>
-                  <th className="p-2.5 text-start">{locale === "ar" ? "إجراءات" : "Actions"}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                {data.purchaseReturns.map((pr) => (
-                  <tr key={pr.id} data-testid={`p2p-pr-row-${pr.document_number}`}>
-                    <td className="p-2.5 font-mono-tabular font-semibold">{pr.document_number}</td>
-                    <td className="p-2.5">
-                      <DocumentStatusBadge status={pr.workflow_status} locale={locale} />
-                      <span className="hidden" aria-hidden="true" data-testid={`p2p-pr-status-${pr.document_number}`}>
-                        {pr.workflow_status}
-                      </span>
-                    </td>
-                    <td className="p-2.5 font-mono-tabular">
-                      {formatMoneySafe(pr.total_minor, baseCurrencyScale, pr.currency_code)}
-                    </td>
-                    <td className="p-2.5 flex flex-wrap gap-1.5">
-                      {pr.workflow_status === "draft" && hasPerm("purchase_return.create") && (
-                        <button
-                          type="button"
-                          data-testid={`p2p-pr-req-${pr.document_number}`}
-                          disabled={!canWrite}
-                          onClick={() =>
-                            void runAction("Request Return", () =>
-                              apiClient.transitionPurchaseReturn(aeId, pr.id, { target_status: "requested" })
-                            )
-                          }
-                          className="px-2 py-1 rounded bg-sky-600 text-white text-[11px]"
-                        >
-                          {locale === "ar" ? "طلب اعتماد" : "Request"}
-                        </button>
-                      )}
-                      {pr.workflow_status === "requested" && hasPerm("approval.approve") && (
-                        <button
-                          type="button"
-                          data-testid={`p2p-pr-approve-${pr.document_number}`}
-                          disabled={!canWrite}
-                          onClick={() =>
-                            void runAction("Approve Return", () =>
-                              apiClient.transitionPurchaseReturn(aeId, pr.id, { target_status: "approved" })
-                            )
-                          }
-                          className="px-2 py-1 rounded bg-indigo-600 text-white text-[11px]"
-                        >
-                          {locale === "ar" ? "اعتماد" : "Approve"}
-                        </button>
-                      )}
-                      {pr.workflow_status === "approved" && hasPerm("purchase_return.create") && (
-                        <button
-                          type="button"
-                          data-testid={`p2p-pr-dispatch-${pr.document_number}`}
-                          disabled={!canWrite}
-                          onClick={() =>
-                            void runAction("Dispatch Return", () =>
-                              apiClient.transitionPurchaseReturn(aeId, pr.id, { target_status: "dispatched" })
-                            )
-                          }
-                          className="px-2 py-1 rounded bg-amber-600 text-white text-[11px]"
-                        >
-                          {locale === "ar" ? "شحن للمورد" : "Dispatch"}
-                        </button>
-                      )}
-                      {pr.workflow_status === "dispatched" && hasPerm("purchase_return.create") && (
-                        <button
-                          type="button"
-                          data-testid={`p2p-pr-receive-${pr.document_number}`}
-                          disabled={!canWrite}
-                          onClick={() =>
-                            void runAction("Supplier Received Return", () =>
-                              apiClient.transitionPurchaseReturn(aeId, pr.id, { target_status: "received" })
-                            )
-                          }
-                          className="px-2 py-1 rounded bg-teal-600 text-white text-[11px]"
-                        >
-                          {locale === "ar" ? "تأكيد استلام المورد" : "Mark Received"}
-                        </button>
-                      )}
-                      {pr.workflow_status === "received" && hasPerm("purchase_return.post") && (
-                        <button
-                          type="button"
-                          data-testid={`p2p-pr-post-${pr.document_number}`}
-                          disabled={!canWrite}
-                          onClick={() =>
-                            setPendingConfirm({
-                              title: locale === "ar" ? "تأكيد ترحيل مرتجع المشتريات" : "Confirm Post Purchase Return",
-                              detail: `Post ${pr.document_number} (consumes historical cost layer & reduces AP).`,
-                              run: async () => {
-                                await runAction("Post Purchase Return", () =>
-                                  apiClient.postPurchaseReturn(aeId, pr.id, { supplier_note_reference: `CN-${pr.document_number}` })
-                                );
-                              },
-                            })
-                          }
-                          className="px-2 py-1 rounded bg-[#155E59] text-white text-[11px] font-semibold"
-                        >
-                          {locale === "ar" ? "ترحيل" : "Post"}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ResponsiveDataList
+            locale={locale}
+            items={[...data.purchaseReturns]}
+            getKey={(pr) => pr.id}
+            mobileListTestId="mobile-list-p2p-pr"
+            emptyState={
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6 text-center text-xs text-slate-500">
+                {locale === "ar" ? "لا توجد مرتجعات مشتريات بعد." : "No purchase returns recorded yet."}
+              </div>
+            }
+            renderTable={() => (
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto max-w-full">
+                <table className="w-full text-xs text-start" data-testid="p2p-pr-table">
+                  <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "المستند" : "Doc #"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "الحالة" : "Workflow"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "القيمة" : "Total"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "إجراءات" : "Actions"}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {data.purchaseReturns.map((pr) => (
+                      <tr key={pr.id} data-testid={`p2p-pr-row-${pr.document_number}`}>
+                        <td className="p-2.5 font-mono-tabular font-semibold">{pr.document_number}</td>
+                        <td className="p-2.5">
+                          <DocumentStatusBadge status={pr.workflow_status} locale={locale} />
+                          <span className="hidden" aria-hidden="true" data-testid={`p2p-pr-status-${pr.document_number}`}>
+                            {pr.workflow_status}
+                          </span>
+                        </td>
+                        <td className="p-2.5 font-mono-tabular">
+                          {formatMoneySafe(pr.total_minor, baseCurrencyScale, pr.currency_code)}
+                        </td>
+                        <td className="p-2.5 flex flex-wrap gap-1.5">
+                          {pr.workflow_status === "draft" && hasPerm("purchase_return.create") && (
+                            <button
+                              type="button"
+                              data-testid={`p2p-pr-req-${pr.document_number}`}
+                              disabled={!canWrite}
+                              onClick={() =>
+                                void runAction("Request Return", () =>
+                                  apiClient.transitionPurchaseReturn(aeId, pr.id, { target_status: "requested" })
+                                )
+                              }
+                              className="px-2 py-1 rounded bg-sky-600 text-white text-[11px]"
+                            >
+                              {locale === "ar" ? "طلب اعتماد" : "Request"}
+                            </button>
+                          )}
+                          {pr.workflow_status === "requested" && hasPerm("approval.approve") && (
+                            <button
+                              type="button"
+                              data-testid={`p2p-pr-approve-${pr.document_number}`}
+                              disabled={!canWrite}
+                              onClick={() =>
+                                void runAction("Approve Return", () =>
+                                  apiClient.transitionPurchaseReturn(aeId, pr.id, { target_status: "approved" })
+                                )
+                              }
+                              className="px-2 py-1 rounded bg-indigo-600 text-white text-[11px]"
+                            >
+                              {locale === "ar" ? "اعتماد" : "Approve"}
+                            </button>
+                          )}
+                          {pr.workflow_status === "approved" && hasPerm("purchase_return.create") && (
+                            <button
+                              type="button"
+                              data-testid={`p2p-pr-dispatch-${pr.document_number}`}
+                              disabled={!canWrite}
+                              onClick={() =>
+                                void runAction("Dispatch Return", () =>
+                                  apiClient.transitionPurchaseReturn(aeId, pr.id, { target_status: "dispatched" })
+                                )
+                              }
+                              className="px-2 py-1 rounded bg-amber-600 text-white text-[11px]"
+                            >
+                              {locale === "ar" ? "شحن للمورد" : "Dispatch"}
+                            </button>
+                          )}
+                          {pr.workflow_status === "dispatched" && hasPerm("purchase_return.create") && (
+                            <button
+                              type="button"
+                              data-testid={`p2p-pr-receive-${pr.document_number}`}
+                              disabled={!canWrite}
+                              onClick={() =>
+                                void runAction("Supplier Received Return", () =>
+                                  apiClient.transitionPurchaseReturn(aeId, pr.id, { target_status: "received" })
+                                )
+                              }
+                              className="px-2 py-1 rounded bg-teal-600 text-white text-[11px]"
+                            >
+                              {locale === "ar" ? "تأكيد استلام المورد" : "Mark Received"}
+                            </button>
+                          )}
+                          {pr.workflow_status === "received" && hasPerm("purchase_return.post") && (
+                            <button
+                              type="button"
+                              data-testid={`p2p-pr-post-${pr.document_number}`}
+                              disabled={!canWrite}
+                              onClick={() =>
+                                setPendingConfirm({
+                                  title: locale === "ar" ? "تأكيد ترحيل مرتجع المشتريات" : "Confirm Post Purchase Return",
+                                  detail: `Post ${pr.document_number} (consumes historical cost layer & reduces AP).`,
+                                  run: async () => {
+                                    await runAction("Post Purchase Return", () =>
+                                      apiClient.postPurchaseReturn(aeId, pr.id, { supplier_note_reference: `CN-${pr.document_number}` })
+                                    );
+                                  },
+                                })
+                              }
+                              className="px-2 py-1 rounded bg-[#155E59] text-white text-[11px] font-semibold"
+                            >
+                              {locale === "ar" ? "ترحيل" : "Post"}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            renderCard={(pr) => (
+              <MobileRecordCard
+                testId={`mobile-card-p2p-pr-${pr.document_number}`}
+                title={pr.document_number}
+                badge={<DocumentStatusBadge status={pr.workflow_status} locale={locale} />}
+                highlightLabel={locale === "ar" ? "القيمة" : "Total"}
+                highlightAmount={formatMoneySafe(pr.total_minor, baseCurrencyScale, pr.currency_code)}
+                footer={
+                  <div className="flex flex-wrap gap-2">
+                    {pr.workflow_status === "draft" && hasPerm("purchase_return.create") && (
+                      <button
+                        type="button"
+                        disabled={!canWrite}
+                        onClick={() =>
+                          void runAction("Request Return", () =>
+                            apiClient.transitionPurchaseReturn(aeId, pr.id, { target_status: "requested" })
+                          )
+                        }
+                        className="min-h-[44px] px-3 py-2 rounded-md bg-sky-600 text-white text-xs font-medium disabled:opacity-50"
+                      >
+                        {locale === "ar" ? "طلب اعتماد" : "Request"}
+                      </button>
+                    )}
+                    {pr.workflow_status === "requested" && hasPerm("approval.approve") && (
+                      <button
+                        type="button"
+                        disabled={!canWrite}
+                        onClick={() =>
+                          void runAction("Approve Return", () =>
+                            apiClient.transitionPurchaseReturn(aeId, pr.id, { target_status: "approved" })
+                          )
+                        }
+                        className="min-h-[44px] px-3 py-2 rounded-md bg-indigo-600 text-white text-xs font-medium disabled:opacity-50"
+                      >
+                        {locale === "ar" ? "اعتماد" : "Approve"}
+                      </button>
+                    )}
+                    {pr.workflow_status === "approved" && hasPerm("purchase_return.create") && (
+                      <button
+                        type="button"
+                        disabled={!canWrite}
+                        onClick={() =>
+                          void runAction("Dispatch Return", () =>
+                            apiClient.transitionPurchaseReturn(aeId, pr.id, { target_status: "dispatched" })
+                          )
+                        }
+                        className="min-h-[44px] px-3 py-2 rounded-md bg-amber-600 text-white text-xs font-medium disabled:opacity-50"
+                      >
+                        {locale === "ar" ? "شحن للمورد" : "Dispatch"}
+                      </button>
+                    )}
+                    {pr.workflow_status === "dispatched" && hasPerm("purchase_return.create") && (
+                      <button
+                        type="button"
+                        disabled={!canWrite}
+                        onClick={() =>
+                          void runAction("Supplier Received Return", () =>
+                            apiClient.transitionPurchaseReturn(aeId, pr.id, { target_status: "received" })
+                          )
+                        }
+                        className="min-h-[44px] px-3 py-2 rounded-md bg-teal-600 text-white text-xs font-medium disabled:opacity-50"
+                      >
+                        {locale === "ar" ? "تأكيد استلام المورد" : "Mark Received"}
+                      </button>
+                    )}
+                    {pr.workflow_status === "received" && hasPerm("purchase_return.post") && (
+                      <button
+                        type="button"
+                        disabled={!canWrite}
+                        onClick={() =>
+                          setPendingConfirm({
+                            title: locale === "ar" ? "تأكيد ترحيل مرتجع المشتريات" : "Confirm Post Purchase Return",
+                            detail: `Post ${pr.document_number} (consumes historical cost layer & reduces AP).`,
+                            run: async () => {
+                              await runAction("Post Purchase Return", () =>
+                                apiClient.postPurchaseReturn(aeId, pr.id, { supplier_note_reference: `CN-${pr.document_number}` })
+                              );
+                            },
+                          })
+                        }
+                        className="min-h-[44px] px-3 py-2 rounded-md bg-[#155E59] text-white text-xs font-semibold disabled:opacity-50"
+                      >
+                        {locale === "ar" ? "ترحيل" : "Post"}
+                      </button>
+                    )}
+                  </div>
+                }
+              />
+            )}
+          />
 
           {/* Supplier Debit Note Form */}
           {hasPerm("supplier_invoice.post") && (
@@ -2794,74 +3196,138 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
             </form>
           )}
 
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
-            <table className="w-full text-xs text-start" data-testid="p2p-pay-table">
-              <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
-                <tr>
-                  <th className="p-2.5 text-start">{locale === "ar" ? "المستند" : "Doc #"}</th>
-                  <th className="p-2.5 text-start">{locale === "ar" ? "الحالة" : "Status"}</th>
-                  <th className="p-2.5 text-start">{locale === "ar" ? "المبلغ" : "Amount"}</th>
-                  <th className="p-2.5 text-start">{locale === "ar" ? "غير مخصّص" : "Unallocated"}</th>
-                  <th className="p-2.5 text-start">{locale === "ar" ? "إجراءات" : "Actions"}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                {data.payments.map((p) => (
-                  <tr key={p.id} data-testid={`p2p-pay-row-${p.document_number}`}>
-                    <td className="p-2.5 font-mono-tabular font-semibold">{p.document_number}</td>
-                    <td className="p-2.5">
-                      <DocumentStatusBadge status={p.workflow_status} locale={locale} />
-                      <span className="hidden" aria-hidden="true" data-testid={`p2p-pay-status-${p.document_number}`}>
-                        {p.workflow_status}
-                      </span>
-                    </td>
-                    <td className="p-2.5 font-mono-tabular">
-                      {formatMoneySafe(p.amount_minor, baseCurrencyScale, p.currency_code)}
-                    </td>
-                    <td className="p-2.5 font-mono-tabular">
-                      {formatMoneySafe(p.unallocated_minor, baseCurrencyScale, p.currency_code)}
-                    </td>
-                    <td className="p-2.5 flex gap-1.5">
-                      {p.status === "draft" && p.workflow_status === "draft" && hasPerm("approval.approve") && (
-                        <button
-                          type="button"
-                          data-testid={`p2p-pay-approve-${p.document_number}`}
-                          disabled={!canWrite}
-                          onClick={() =>
-                            void runAction("Approve Payment", () =>
-                              apiClient.approveSupplierPayment(aeId, p.id, { approval_note: "Approved" })
-                            )
-                          }
-                          className="px-2 py-1 rounded bg-indigo-600 text-white text-[11px]"
-                        >
-                          {locale === "ar" ? "اعتماد" : "Approve"}
-                        </button>
-                      )}
-                      {p.status === "draft" && hasPerm("payment.post") && (
-                        <button
-                          type="button"
-                          data-testid={`p2p-pay-post-${p.document_number}`}
-                          disabled={!canWrite}
-                          onClick={() =>
-                            setPendingConfirm({
-                              title: locale === "ar" ? "تأكيد ترحيل سند الصرف" : "Confirm Post Supplier Payment",
-                              detail: `Posting ${p.document_number} posts Dr AP Control / Cr Cash or Bank.`,
-                              run: async () => {
-                                await runAction("Post Supplier Payment", () => apiClient.postSupplierPayment(aeId, p.id));
-                              },
-                            })
-                          }
-                          className="px-2 py-1 rounded bg-[#155E59] text-white text-[11px] font-semibold"
-                        >
-                          {locale === "ar" ? "ترحيل" : "Post"}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ResponsiveDataList
+            locale={locale}
+            items={[...data.payments]}
+            getKey={(p) => p.id}
+            mobileListTestId="mobile-list-p2p-pay"
+            emptyState={
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6 text-center text-xs text-slate-500">
+                {locale === "ar" ? "لا توجد سندات صرف للموردين بعد." : "No supplier payments recorded yet."}
+              </div>
+            }
+            renderTable={() => (
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto max-w-full">
+                <table className="w-full text-xs text-start" data-testid="p2p-pay-table">
+                  <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "المستند" : "Doc #"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "الحالة" : "Status"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "المبلغ" : "Amount"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "غير مخصّص" : "Unallocated"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "إجراءات" : "Actions"}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {data.payments.map((p) => (
+                      <tr key={p.id} data-testid={`p2p-pay-row-${p.document_number}`}>
+                        <td className="p-2.5 font-mono-tabular font-semibold">{p.document_number}</td>
+                        <td className="p-2.5">
+                          <DocumentStatusBadge status={p.workflow_status} locale={locale} />
+                          <span className="hidden" aria-hidden="true" data-testid={`p2p-pay-status-${p.document_number}`}>
+                            {p.workflow_status}
+                          </span>
+                        </td>
+                        <td className="p-2.5 font-mono-tabular">
+                          {formatMoneySafe(p.amount_minor, baseCurrencyScale, p.currency_code)}
+                        </td>
+                        <td className="p-2.5 font-mono-tabular">
+                          {formatMoneySafe(p.unallocated_minor, baseCurrencyScale, p.currency_code)}
+                        </td>
+                        <td className="p-2.5 flex gap-1.5">
+                          {p.status === "draft" && p.workflow_status === "draft" && hasPerm("approval.approve") && (
+                            <button
+                              type="button"
+                              data-testid={`p2p-pay-approve-${p.document_number}`}
+                              disabled={!canWrite}
+                              onClick={() =>
+                                void runAction("Approve Payment", () =>
+                                  apiClient.approveSupplierPayment(aeId, p.id, { approval_note: "Approved" })
+                                )
+                              }
+                              className="px-2 py-1 rounded bg-indigo-600 text-white text-[11px]"
+                            >
+                              {locale === "ar" ? "اعتماد" : "Approve"}
+                            </button>
+                          )}
+                          {p.status === "draft" && hasPerm("payment.post") && (
+                            <button
+                              type="button"
+                              data-testid={`p2p-pay-post-${p.document_number}`}
+                              disabled={!canWrite}
+                              onClick={() =>
+                                setPendingConfirm({
+                                  title: locale === "ar" ? "تأكيد ترحيل سند الصرف" : "Confirm Post Supplier Payment",
+                                  detail: `Posting ${p.document_number} posts Dr AP Control / Cr Cash or Bank.`,
+                                  run: async () => {
+                                    await runAction("Post Supplier Payment", () => apiClient.postSupplierPayment(aeId, p.id));
+                                  },
+                                })
+                              }
+                              className="px-2 py-1 rounded bg-[#155E59] text-white text-[11px] font-semibold"
+                            >
+                              {locale === "ar" ? "ترحيل" : "Post"}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            renderCard={(p) => (
+              <MobileRecordCard
+                testId={`mobile-card-p2p-pay-${p.document_number}`}
+                title={p.document_number}
+                badge={<DocumentStatusBadge status={p.workflow_status} locale={locale} />}
+                highlightLabel={locale === "ar" ? "المبلغ" : "Amount"}
+                highlightAmount={formatMoneySafe(p.amount_minor, baseCurrencyScale, p.currency_code)}
+                footer={
+                  <div className="flex flex-wrap gap-2">
+                    {p.status === "draft" && p.workflow_status === "draft" && hasPerm("approval.approve") && (
+                      <button
+                        type="button"
+                        disabled={!canWrite}
+                        onClick={() =>
+                          void runAction("Approve Payment", () =>
+                            apiClient.approveSupplierPayment(aeId, p.id, { approval_note: "Approved" })
+                          )
+                        }
+                        className="min-h-[44px] px-3 py-2 rounded-md bg-indigo-600 text-white text-xs font-medium disabled:opacity-50"
+                      >
+                        {locale === "ar" ? "اعتماد" : "Approve"}
+                      </button>
+                    )}
+                    {p.status === "draft" && hasPerm("payment.post") && (
+                      <button
+                        type="button"
+                        disabled={!canWrite}
+                        onClick={() =>
+                          setPendingConfirm({
+                            title: locale === "ar" ? "تأكيد ترحيل سند الصرف" : "Confirm Post Supplier Payment",
+                            detail: `Posting ${p.document_number} posts Dr AP Control / Cr Cash or Bank.`,
+                            run: async () => {
+                              await runAction("Post Supplier Payment", () => apiClient.postSupplierPayment(aeId, p.id));
+                            },
+                          })
+                        }
+                        className="min-h-[44px] px-3 py-2 rounded-md bg-[#155E59] text-white text-xs font-semibold disabled:opacity-50"
+                      >
+                        {locale === "ar" ? "ترحيل" : "Post"}
+                      </button>
+                    )}
+                  </div>
+                }
+              >
+                <MobileRecordField
+                  label={locale === "ar" ? "غير مخصّص" : "Unallocated"}
+                  value={formatMoneySafe(p.unallocated_minor, baseCurrencyScale, p.currency_code)}
+                  ltr
+                />
+              </MobileRecordCard>
+            )}
+          />
 
           {/* Payable Allocation Form */}
           {hasPerm("allocation.apply") && (
@@ -3017,37 +3483,70 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
               </div>
             ))}
           </div>
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
-            <table className="w-full text-xs text-start">
-              <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
-                <tr>
-                  <th className="p-2.5 text-start">Doc #</th>
-                  <th className="p-2.5 text-start">Supplier</th>
-                  <th className="p-2.5 text-start">Due Date</th>
-                  <th className="p-2.5 text-start">Bucket</th>
-                  <th className="p-2.5 text-start">Outstanding</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                {(data.payablesAging?.items ?? []).map((item) => (
-                  <tr key={item.supplier_invoice_id}>
-                    <td className="p-2.5 font-mono-tabular">{item.document_number}</td>
-                    <td className="p-2.5">{item.supplier_name}</td>
-                    <td className="p-2.5 font-mono-tabular">{item.due_date}</td>
-                    <td className="p-2.5 font-mono-tabular">{item.aging_bucket}</td>
-                    <td className="p-2.5 font-mono-tabular">
-                      {formatMoneySafe(item.outstanding_minor, baseCurrencyScale, item.currency_code)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ResponsiveDataList
+            locale={locale}
+            items={[...(data.payablesAging?.items ?? [])]}
+            getKey={(item) => item.supplier_invoice_id}
+            mobileListTestId="mobile-list-p2p-aging"
+            emptyState={
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6 text-center text-xs text-slate-500">
+                {locale === "ar" ? "لا توجد ذمم دائنة مفتوحة." : "No open payables found."}
+              </div>
+            }
+            renderTable={() => (
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto max-w-full">
+                <table className="w-full text-xs text-start">
+                  <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "المستند" : "Doc #"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "المورد" : "Supplier"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "الاستحقاق" : "Due Date"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "الفترة" : "Bucket"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "المتبقي" : "Outstanding"}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {(data.payablesAging?.items ?? []).map((item) => (
+                      <tr key={item.supplier_invoice_id}>
+                        <td className="p-2.5 font-mono-tabular">{item.document_number}</td>
+                        <td className="p-2.5">{item.supplier_name}</td>
+                        <td className="p-2.5 font-mono-tabular">{item.due_date}</td>
+                        <td className="p-2.5 font-mono-tabular">{item.aging_bucket}</td>
+                        <td className="p-2.5 font-mono-tabular">
+                          {formatMoneySafe(item.outstanding_minor, baseCurrencyScale, item.currency_code)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            renderCard={(item) => (
+              <MobileRecordCard
+                testId={`mobile-card-p2p-aging-${item.supplier_invoice_id}`}
+                title={item.document_number}
+                subtitle={item.supplier_name}
+                highlightLabel={locale === "ar" ? "المتبقي" : "Outstanding"}
+                highlightAmount={formatMoneySafe(item.outstanding_minor, baseCurrencyScale, item.currency_code)}
+              >
+                <MobileRecordField
+                  label={locale === "ar" ? "الاستحقاق" : "Due Date"}
+                  value={item.due_date}
+                  ltr
+                />
+                <MobileRecordField
+                  label={locale === "ar" ? "الفئة العمرية" : "Bucket"}
+                  value={item.aging_bucket}
+                  ltr
+                />
+              </MobileRecordCard>
+            )}
+          />
 
           {hasPerm("party_link.statement.read") && (
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 space-y-3">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-sm font-semibold mr-auto">
+                <h2 className="text-sm font-semibold me-auto">
                   {locale === "ar" ? "كشف حساب المورد التفصيلي" : "Supplier Statement"}
                 </h2>
                 <select
@@ -3056,7 +3555,7 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
                   onChange={(e) => setStatementSupplierId(e.target.value)}
                   className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
                 >
-                  <option value="">-- Select Supplier --</option>
+                  <option value="">{locale === "ar" ? "-- اختر المورد --" : "-- Select Supplier --"}</option>
                   {data.suppliers.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.code} - {s.display_name}
@@ -3074,35 +3573,70 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
                 </button>
               </div>
               {statementData && (
-                <div data-testid="p2p-stmt-panel" className="space-y-2 overflow-x-auto">
+                <div data-testid="p2p-stmt-panel" className="space-y-2">
                   <div className="text-xs font-mono-tabular font-semibold" data-testid="p2p-stmt-closing">
                     {statementData.supplier_code} - {statementData.supplier_name} · Closing Payable:{" "}
                     {formatMoneySafe(statementData.closing_payable_minor, baseCurrencyScale, statementData.currency_code)}
                   </div>
-                  <table className="w-full text-xs text-start" data-testid="p2p-stmt-table">
-                    <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
-                      <tr>
-                        <th className="p-2 text-start">Date</th>
-                        <th className="p-2 text-start">Type</th>
-                        <th className="p-2 text-start">Doc #</th>
-                        <th className="p-2 text-start">Debit</th>
-                        <th className="p-2 text-start">Credit</th>
-                        <th className="p-2 text-start">Running</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                      {statementData.entries.map((entry) => (
-                        <tr key={`${entry.doc_type}-${entry.doc_id}`}>
-                          <td className="p-2 font-mono-tabular">{entry.doc_date}</td>
-                          <td className="p-2 uppercase">{entry.doc_type}</td>
-                          <td className="p-2 font-mono-tabular">{entry.document_number}</td>
-                          <td className="p-2 font-mono-tabular">{formatMoneySafe(entry.debit_minor, baseCurrencyScale, entry.currency_code)}</td>
-                          <td className="p-2 font-mono-tabular">{formatMoneySafe(entry.credit_minor, baseCurrencyScale, entry.currency_code)}</td>
-                          <td className="p-2 font-mono-tabular font-semibold">{formatMoneySafe(entry.running_payable_minor, baseCurrencyScale, entry.currency_code)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  <ResponsiveDataList
+                    locale={locale}
+                    items={[...statementData.entries]}
+                    getKey={(entry) => `${entry.doc_type}-${entry.doc_id}`}
+                    mobileListTestId="mobile-list-p2p-stmt-aging"
+                    emptyState={
+                      <div className="p-4 text-center text-xs text-slate-500">
+                        {locale === "ar" ? "لا توجد حركات في كشف الحساب." : "No statement entries."}
+                      </div>
+                    }
+                    renderTable={() => (
+                      <div className="overflow-x-auto max-w-full">
+                        <table className="w-full text-xs text-start" data-testid="p2p-stmt-table">
+                          <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
+                            <tr>
+                              <th className="p-2 text-start">{locale === "ar" ? "التاريخ" : "Date"}</th>
+                              <th className="p-2 text-start">{locale === "ar" ? "النوع" : "Type"}</th>
+                              <th className="p-2 text-start">{locale === "ar" ? "المستند" : "Doc #"}</th>
+                              <th className="p-2 text-start">{locale === "ar" ? "مدين" : "Debit"}</th>
+                              <th className="p-2 text-start">{locale === "ar" ? "دائن" : "Credit"}</th>
+                              <th className="p-2 text-start">{locale === "ar" ? "الرصيد الجاري" : "Running"}</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                            {statementData.entries.map((entry) => (
+                              <tr key={`${entry.doc_type}-${entry.doc_id}`}>
+                                <td className="p-2 font-mono-tabular">{entry.doc_date}</td>
+                                <td className="p-2 uppercase">{entry.doc_type}</td>
+                                <td className="p-2 font-mono-tabular">{entry.document_number}</td>
+                                <td className="p-2 font-mono-tabular">{formatMoneySafe(entry.debit_minor, baseCurrencyScale, entry.currency_code)}</td>
+                                <td className="p-2 font-mono-tabular">{formatMoneySafe(entry.credit_minor, baseCurrencyScale, entry.currency_code)}</td>
+                                <td className="p-2 font-mono-tabular font-semibold">{formatMoneySafe(entry.running_payable_minor, baseCurrencyScale, entry.currency_code)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                    renderCard={(entry) => (
+                      <MobileRecordCard
+                        testId={`mobile-card-p2p-stmt-${entry.doc_type}-${entry.doc_id}`}
+                        title={entry.document_number}
+                        subtitle={`${entry.doc_date} · ${entry.doc_type.toUpperCase()}`}
+                        highlightLabel={locale === "ar" ? "الرصيد الجاري" : "Running Balance"}
+                        highlightAmount={formatMoneySafe(entry.running_payable_minor, baseCurrencyScale, entry.currency_code)}
+                      >
+                        <MobileRecordField
+                          label={locale === "ar" ? "مدين" : "Debit"}
+                          value={formatMoneySafe(entry.debit_minor, baseCurrencyScale, entry.currency_code)}
+                          ltr
+                        />
+                        <MobileRecordField
+                          label={locale === "ar" ? "دائن" : "Credit"}
+                          value={formatMoneySafe(entry.credit_minor, baseCurrencyScale, entry.currency_code)}
+                          ltr
+                        />
+                      </MobileRecordCard>
+                    )}
+                  />
                 </div>
               )}
             </div>
@@ -3215,182 +3749,288 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
             </form>
           )}
 
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
-            <table className="w-full text-xs text-start" data-testid="p2p-trn-table">
-              <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
-                <tr>
-                  <th className="p-2.5 text-start">Doc #</th>
-                  <th className="p-2.5 text-start">Route</th>
-                  <th className="p-2.5 text-start">Workflow</th>
-                  <th className="p-2.5 text-start">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                {data.transfers.map((tr) => {
-                  const firstLine = tr.lines?.[0];
-                  const remQty = firstLine
-                    ? (BigInt(firstLine.dispatched_qty_scaled) - BigInt(firstLine.received_qty_scaled)).toString()
-                    : "0";
-                  const recvInputVal = trnRecvQtyMap[tr.id] ?? remQty;
-                  const discInputVal = trnDiscQtyMap[tr.id] ?? "0";
-                  const discReasonVal = trnDiscReasonMap[tr.id] ?? "";
-                  return (
-                    <tr key={tr.id} data-testid={`p2p-trn-row-${tr.document_number}`}>
-                      <td className="p-2.5 font-mono-tabular font-semibold">{tr.document_number}</td>
-                      <td className="p-2.5 font-mono-tabular">
-                        <div>
-                          {tr.from_warehouse_code ?? tr.from_warehouse_id.slice(0, 6)} →{" "}
-                          {tr.to_warehouse_code ?? tr.to_warehouse_id.slice(0, 6)}
-                        </div>
-                        {firstLine && (
-                          <div className="text-[11px] text-slate-500">
-                            Req={firstLine.requested_qty_scaled} · Disp={firstLine.dispatched_qty_scaled} · Recv={firstLine.received_qty_scaled}
-                          </div>
-                        )}
-                      </td>
-                      <td className="p-2.5">
-                        <DocumentStatusBadge status={tr.workflow_status} locale={locale} />
-                        <span className="hidden" aria-hidden="true" data-testid={`p2p-trn-status-${tr.document_number}`}>
-                          {tr.workflow_status}
-                        </span>
-                      </td>
-                      <td className="p-2.5 flex flex-wrap items-center gap-1.5">
-                        {tr.workflow_status === "draft" && hasPerm("approval.approve") && (
-                          <button
-                            type="button"
-                            data-testid={`p2p-trn-approve-${tr.document_number}`}
-                            disabled={!canWrite}
-                            onClick={() =>
-                              void runAction("Approve Transfer", () =>
-                                apiClient.approveStockTransfer(aeId, tr.id, { reserve_stock: true })
-                              )
-                            }
-                            className="px-2 py-1 rounded bg-indigo-600 text-white text-[11px]"
-                          >
-                            {locale === "ar" ? "اعتماد وحجز" : "Approve & Reserve"}
-                          </button>
-                        )}
-                        {tr.workflow_status === "draft" && hasPerm("stock_transfer.cancel") && (
-                          <button
-                            type="button"
-                            data-testid={`p2p-trn-cancel-${tr.document_number}`}
-                            disabled={!canWrite}
-                            onClick={() =>
-                              void runAction("Cancel Transfer", () =>
-                                apiClient.cancelStockTransfer(aeId, tr.id, "Cancelled before dispatch")
-                              )
-                            }
-                            className="px-2 py-1 rounded border border-rose-500 text-rose-700 text-[11px]"
-                          >
-                            {locale === "ar" ? "إلغاء" : "Cancel"}
-                          </button>
-                        )}
-                        {(tr.workflow_status === "approved" || tr.workflow_status === "reserved") &&
-                          hasPerm("stock_transfer.dispatch") && (
-                            <button
-                              type="button"
-                              data-testid={`p2p-trn-dispatch-${tr.document_number}`}
-                              disabled={!canWrite}
-                              onClick={() =>
-                                void runAction("Dispatch Transfer", () =>
-                                  apiClient.dispatchStockTransfer(aeId, tr.id)
-                                )
-                              }
-                              className="px-2 py-1 rounded bg-amber-600 text-white text-[11px]"
-                            >
-                              {locale === "ar" ? "إرسال" : "Dispatch"}
-                            </button>
-                          )}
-                        {(tr.workflow_status === "in_transit" || tr.workflow_status === "partially_received") &&
-                          firstLine &&
-                          hasPerm("stock_transfer.receive") && (
-                            <>
-                              <input
-                                data-testid={`p2p-trn-recv-qty-${tr.document_number}`}
-                                value={recvInputVal}
-                                onChange={(e) =>
-                                  setTrnRecvQtyMap((m) => ({ ...m, [tr.id]: e.target.value }))
-                                }
-                                title="Receive Qty (scaled)"
-                                className="w-16 px-2 py-0.5 border rounded font-mono-tabular text-[11px]"
-                              />
-                              <input
-                                data-testid={`p2p-trn-disc-qty-${tr.document_number}`}
-                                value={discInputVal}
-                                onChange={(e) =>
-                                  setTrnDiscQtyMap((m) => ({ ...m, [tr.id]: e.target.value }))
-                                }
-                                title="Discrepancy Qty (scaled)"
-                                className="w-14 px-2 py-0.5 border rounded font-mono-tabular text-[11px]"
-                              />
-                              <input
-                                data-testid={`p2p-trn-disc-reason-${tr.document_number}`}
-                                value={discReasonVal}
-                                onChange={(e) =>
-                                  setTrnDiscReasonMap((m) => ({ ...m, [tr.id]: e.target.value }))
-                                }
-                                placeholder="Discrepancy reason"
-                                className="w-28 px-2 py-0.5 border rounded text-[11px]"
-                              />
-                              <button
-                                type="button"
-                                data-testid={`p2p-trn-partial-${tr.document_number}`}
-                                disabled={!canWrite}
-                                onClick={() =>
-                                  void runAction("Partial Receive Transfer", () =>
-                                    apiClient.receiveStockTransfer(aeId, tr.id, {
-                                      lines: [
-                                        {
-                                          line_id: firstLine.id,
-                                          receive_qty_scaled: recvInputVal.trim(),
-                                          discrepancy_qty_scaled: discInputVal.trim() || "0",
-                                          ...(discReasonVal.trim() ? { discrepancy_reason: discReasonVal.trim() } : {}),
-                                        },
-                                      ],
-                                      close_transfer: false,
-                                    })
-                                  ).then((ok) => {
-                                    if (ok) setTrnRecvQtyMap((m) => { const n = { ...m }; delete n[tr.id]; return n; });
-                                  })
-                                }
-                                className="px-2 py-1 rounded bg-sky-600 text-white text-[11px]"
-                              >
-                                {locale === "ar" ? "استلام جزئي" : "Partial Receive"}
-                              </button>
-                              <button
-                                type="button"
-                                data-testid={`p2p-trn-receive-${tr.document_number}`}
-                                disabled={!canWrite}
-                                onClick={() =>
-                                  void runAction("Receive Transfer", () =>
-                                    apiClient.receiveStockTransfer(aeId, tr.id, {
-                                      lines: [
-                                        {
-                                          line_id: firstLine.id,
-                                          receive_qty_scaled: recvInputVal.trim(),
-                                          discrepancy_qty_scaled: discInputVal.trim() || "0",
-                                          ...(discReasonVal.trim() ? { discrepancy_reason: discReasonVal.trim() } : {}),
-                                        },
-                                      ],
-                                      close_transfer: true,
-                                    })
-                                  ).then((ok) => {
-                                    if (ok) setTrnRecvQtyMap((m) => { const n = { ...m }; delete n[tr.id]; return n; });
-                                  })
-                                }
-                                className="px-2 py-1 rounded bg-[#155E59] text-white text-[11px] font-semibold"
-                              >
-                                {locale === "ar" ? "استلام وإغلاق" : "Receive & Close"}
-                              </button>
-                            </>
-                          )}
-                      </td>
+          <ResponsiveDataList
+            locale={locale}
+            items={[...data.transfers]}
+            getKey={(tr) => tr.id}
+            mobileListTestId="mobile-list-p2p-trn"
+            emptyState={
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6 text-center text-xs text-slate-500">
+                {locale === "ar" ? "لا توجد تحويلات مخزنية بعد." : "No stock transfers recorded yet."}
+              </div>
+            }
+            renderTable={() => (
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto max-w-full">
+                <table className="w-full text-xs text-start" data-testid="p2p-trn-table">
+                  <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "المستند" : "Doc #"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "المسار" : "Route"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "الحالة" : "Workflow"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "إجراءات" : "Actions"}</th>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {data.transfers.map((tr) => {
+                      const firstLine = tr.lines?.[0];
+                      const remQty = firstLine
+                        ? (BigInt(firstLine.dispatched_qty_scaled) - BigInt(firstLine.received_qty_scaled)).toString()
+                        : "0";
+                      const recvInputVal = trnRecvQtyMap[tr.id] ?? remQty;
+                      const discInputVal = trnDiscQtyMap[tr.id] ?? "0";
+                      const discReasonVal = trnDiscReasonMap[tr.id] ?? "";
+                      return (
+                        <tr key={tr.id} data-testid={`p2p-trn-row-${tr.document_number}`}>
+                          <td className="p-2.5 font-mono-tabular font-semibold">{tr.document_number}</td>
+                          <td className="p-2.5 font-mono-tabular">
+                            <div>
+                              {tr.from_warehouse_code ?? tr.from_warehouse_id.slice(0, 6)} →{" "}
+                              {tr.to_warehouse_code ?? tr.to_warehouse_id.slice(0, 6)}
+                            </div>
+                            {firstLine && (
+                              <div className="text-[11px] text-slate-500">
+                                Req={firstLine.requested_qty_scaled} · Disp={firstLine.dispatched_qty_scaled} · Recv={firstLine.received_qty_scaled}
+                              </div>
+                            )}
+                          </td>
+                          <td className="p-2.5">
+                            <DocumentStatusBadge status={tr.workflow_status} locale={locale} />
+                            <span className="hidden" aria-hidden="true" data-testid={`p2p-trn-status-${tr.document_number}`}>
+                              {tr.workflow_status}
+                            </span>
+                          </td>
+                          <td className="p-2.5 flex flex-wrap items-center gap-1.5">
+                            {tr.workflow_status === "draft" && hasPerm("approval.approve") && (
+                              <button
+                                type="button"
+                                data-testid={`p2p-trn-approve-${tr.document_number}`}
+                                disabled={!canWrite}
+                                onClick={() =>
+                                  void runAction("Approve Transfer", () =>
+                                    apiClient.approveStockTransfer(aeId, tr.id, { reserve_stock: true })
+                                  )
+                                }
+                                className="px-2 py-1 rounded bg-indigo-600 text-white text-[11px]"
+                              >
+                                {locale === "ar" ? "اعتماد وحجز" : "Approve & Reserve"}
+                              </button>
+                            )}
+                            {tr.workflow_status === "draft" && hasPerm("stock_transfer.cancel") && (
+                              <button
+                                type="button"
+                                data-testid={`p2p-trn-cancel-${tr.document_number}`}
+                                disabled={!canWrite}
+                                onClick={() =>
+                                  void runAction("Cancel Transfer", () =>
+                                    apiClient.cancelStockTransfer(aeId, tr.id, "Cancelled before dispatch")
+                                  )
+                                }
+                                className="px-2 py-1 rounded border border-rose-500 text-rose-700 text-[11px]"
+                              >
+                                {locale === "ar" ? "إلغاء" : "Cancel"}
+                              </button>
+                            )}
+                            {(tr.workflow_status === "approved" || tr.workflow_status === "reserved") &&
+                              hasPerm("stock_transfer.dispatch") && (
+                                <button
+                                  type="button"
+                                  data-testid={`p2p-trn-dispatch-${tr.document_number}`}
+                                  disabled={!canWrite}
+                                  onClick={() =>
+                                    void runAction("Dispatch Transfer", () =>
+                                      apiClient.dispatchStockTransfer(aeId, tr.id)
+                                    )
+                                  }
+                                  className="px-2 py-1 rounded bg-amber-600 text-white text-[11px]"
+                                >
+                                  {locale === "ar" ? "إرسال" : "Dispatch"}
+                                </button>
+                              )}
+                            {(tr.workflow_status === "in_transit" || tr.workflow_status === "partially_received") &&
+                              firstLine &&
+                              hasPerm("stock_transfer.receive") && (
+                                <>
+                                  <input
+                                    data-testid={`p2p-trn-recv-qty-${tr.document_number}`}
+                                    value={recvInputVal}
+                                    onChange={(e) =>
+                                      setTrnRecvQtyMap((m) => ({ ...m, [tr.id]: e.target.value }))
+                                    }
+                                    title="Receive Qty (scaled)"
+                                    className="w-16 px-2 py-0.5 border rounded font-mono-tabular text-[11px]"
+                                  />
+                                  <input
+                                    data-testid={`p2p-trn-disc-qty-${tr.document_number}`}
+                                    value={discInputVal}
+                                    onChange={(e) =>
+                                      setTrnDiscQtyMap((m) => ({ ...m, [tr.id]: e.target.value }))
+                                    }
+                                    title="Discrepancy Qty (scaled)"
+                                    className="w-14 px-2 py-0.5 border rounded font-mono-tabular text-[11px]"
+                                  />
+                                  <input
+                                    data-testid={`p2p-trn-disc-reason-${tr.document_number}`}
+                                    value={discReasonVal}
+                                    onChange={(e) =>
+                                      setTrnDiscReasonMap((m) => ({ ...m, [tr.id]: e.target.value }))
+                                    }
+                                    placeholder="Discrepancy reason"
+                                    className="w-28 px-2 py-0.5 border rounded text-[11px]"
+                                  />
+                                  <button
+                                    type="button"
+                                    data-testid={`p2p-trn-partial-${tr.document_number}`}
+                                    disabled={!canWrite}
+                                    onClick={() =>
+                                      void runAction("Partial Receive Transfer", () =>
+                                        apiClient.receiveStockTransfer(aeId, tr.id, {
+                                          lines: [
+                                            {
+                                              line_id: firstLine.id,
+                                              receive_qty_scaled: recvInputVal.trim(),
+                                              discrepancy_qty_scaled: discInputVal.trim() || "0",
+                                              ...(discReasonVal.trim() ? { discrepancy_reason: discReasonVal.trim() } : {}),
+                                            },
+                                          ],
+                                          close_transfer: false,
+                                        })
+                                      ).then((ok) => {
+                                        if (ok) setTrnRecvQtyMap((m) => { const n = { ...m }; delete n[tr.id]; return n; });
+                                      })
+                                    }
+                                    className="px-2 py-1 rounded bg-sky-600 text-white text-[11px]"
+                                  >
+                                    {locale === "ar" ? "استلام جزئي" : "Partial Receive"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    data-testid={`p2p-trn-receive-${tr.document_number}`}
+                                    disabled={!canWrite}
+                                    onClick={() =>
+                                      void runAction("Receive Transfer", () =>
+                                        apiClient.receiveStockTransfer(aeId, tr.id, {
+                                          lines: [
+                                            {
+                                              line_id: firstLine.id,
+                                              receive_qty_scaled: recvInputVal.trim(),
+                                              discrepancy_qty_scaled: discInputVal.trim() || "0",
+                                              ...(discReasonVal.trim() ? { discrepancy_reason: discReasonVal.trim() } : {}),
+                                            },
+                                          ],
+                                          close_transfer: true,
+                                        })
+                                      ).then((ok) => {
+                                        if (ok) setTrnRecvQtyMap((m) => { const n = { ...m }; delete n[tr.id]; return n; });
+                                      })
+                                    }
+                                    className="px-2 py-1 rounded bg-[#155E59] text-white text-[11px] font-semibold"
+                                  >
+                                    {locale === "ar" ? "استلام وإغلاق" : "Receive & Close"}
+                                  </button>
+                                </>
+                              )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            renderCard={(tr) => {
+              const firstLine = tr.lines?.[0];
+              const remQty = firstLine
+                ? (BigInt(firstLine.dispatched_qty_scaled) - BigInt(firstLine.received_qty_scaled)).toString()
+                : "0";
+              const recvInputVal = trnRecvQtyMap[tr.id] ?? remQty;
+              const discInputVal = trnDiscQtyMap[tr.id] ?? "0";
+              const discReasonVal = trnDiscReasonMap[tr.id] ?? "";
+              return (
+                <MobileRecordCard
+                  testId={`mobile-card-p2p-trn-${tr.document_number}`}
+                  title={tr.document_number}
+                  subtitle={`${tr.from_warehouse_code ?? tr.from_warehouse_id.slice(0, 6)} → ${tr.to_warehouse_code ?? tr.to_warehouse_id.slice(0, 6)}`}
+                  badge={<DocumentStatusBadge status={tr.workflow_status} locale={locale} />}
+                  footer={
+                    <div className="flex flex-wrap gap-2">
+                      {tr.workflow_status === "draft" && hasPerm("approval.approve") && (
+                        <button
+                          type="button"
+                          disabled={!canWrite}
+                          onClick={() =>
+                            void runAction("Approve Transfer", () =>
+                              apiClient.approveStockTransfer(aeId, tr.id, { reserve_stock: true })
+                            )
+                          }
+                          className="min-h-[44px] px-3 py-2 rounded-md bg-indigo-600 text-white text-xs font-medium disabled:opacity-50"
+                        >
+                          {locale === "ar" ? "اعتماد وحجز" : "Approve & Reserve"}
+                        </button>
+                      )}
+                      {(tr.workflow_status === "approved" || tr.workflow_status === "reserved") &&
+                        hasPerm("stock_transfer.dispatch") && (
+                          <button
+                            type="button"
+                            disabled={!canWrite}
+                            onClick={() =>
+                              void runAction("Dispatch Transfer", () =>
+                                apiClient.dispatchStockTransfer(aeId, tr.id)
+                              )
+                            }
+                            className="min-h-[44px] px-3 py-2 rounded-md bg-amber-600 text-white text-xs font-medium disabled:opacity-50"
+                          >
+                            {locale === "ar" ? "إرسال" : "Dispatch"}
+                          </button>
+                        )}
+                      {(tr.workflow_status === "in_transit" || tr.workflow_status === "partially_received") &&
+                        firstLine &&
+                        hasPerm("stock_transfer.receive") && (
+                          <button
+                            type="button"
+                            disabled={!canWrite}
+                            onClick={() =>
+                              void runAction("Receive Transfer", () =>
+                                apiClient.receiveStockTransfer(aeId, tr.id, {
+                                  lines: [
+                                    {
+                                      line_id: firstLine.id,
+                                      receive_qty_scaled: recvInputVal.trim(),
+                                      discrepancy_qty_scaled: discInputVal.trim() || "0",
+                                      ...(discReasonVal.trim() ? { discrepancy_reason: discReasonVal.trim() } : {}),
+                                    },
+                                  ],
+                                  close_transfer: true,
+                                })
+                              ).then((ok) => {
+                                if (ok) setTrnRecvQtyMap((m) => { const n = { ...m }; delete n[tr.id]; return n; });
+                              })
+                            }
+                            className="min-h-[44px] px-3 py-2 rounded-md bg-[#155E59] text-white text-xs font-semibold disabled:opacity-50"
+                          >
+                            {locale === "ar" ? "استلام وإغلاق" : "Receive & Close"}
+                          </button>
+                        )}
+                    </div>
+                  }
+                >
+                  {firstLine && (
+                    <>
+                      <MobileRecordField
+                        label={locale === "ar" ? "المطلوب / المرسل" : "Req / Disp"}
+                        value={`${firstLine.requested_qty_scaled} / ${firstLine.dispatched_qty_scaled}`}
+                        ltr
+                      />
+                      <MobileRecordField
+                        label={locale === "ar" ? "المستلم" : "Received"}
+                        value={String(firstLine.received_qty_scaled)}
+                        ltr
+                      />
+                    </>
+                  )}
+                </MobileRecordCard>
+              );
+            }}
+          />
         </div>
       )}
 
@@ -3465,166 +4105,281 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
             </form>
           )}
 
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
-            <table className="w-full text-xs text-start" data-testid="p2p-cnt-table">
-              <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
-                <tr>
-                  <th className="p-2.5 text-start">Doc #</th>
-                  <th className="p-2.5 text-start">Workflow</th>
-                  <th className="p-2.5 text-start">Counted Qty</th>
-                  <th className="p-2.5 text-start">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                {data.counts.map((cnt) => {
-                  const selectedPass =
-                    cntPassMap[cnt.id] ??
-                    (cnt.workflow_status === "recount_required" ? "recount" : "first");
-                  return (
-                    <React.Fragment key={cnt.id}>
-                      <tr data-testid={`p2p-cnt-row-${cnt.document_number}`}>
-                        <td className="p-2.5 font-mono-tabular font-semibold">{cnt.document_number}</td>
-                        <td className="p-2.5">
-                          <DocumentStatusBadge status={cnt.workflow_status} locale={locale} />
-                          <span className="hidden" aria-hidden="true" data-testid={`p2p-cnt-status-${cnt.document_number}`}>
-                            {cnt.workflow_status}
-                          </span>
-                          {cnt.snapshot_stale && (
-                            <div
-                              data-testid={`p2p-cnt-stale-${cnt.document_number}`}
-                              className="text-[11px] text-rose-700 dark:text-rose-400 font-semibold"
-                            >
-                              {locale === "ar" ? "تنبيه: تغيرت الحركات بعد اللقطة (يلزم إعادة عد)" : "STALE SNAPSHOT — RECOUNT REQUIRED"}
-                            </div>
-                          )}
-                        </td>
-                        <td className="p-2.5 flex flex-wrap items-center gap-1.5">
-                          <select
-                            data-testid={`p2p-cnt-pass-${cnt.document_number}`}
-                            value={selectedPass}
-                            onChange={(e) =>
-                              setCntPassMap((m) => ({
-                                ...m,
-                                [cnt.id]: e.target.value as "first" | "second" | "recount",
-                              }))
-                            }
-                            className="px-2 py-0.5 border rounded bg-white dark:bg-slate-900 text-[11px]"
-                          >
-                            <option value="first">first</option>
-                            <option value="second">second</option>
-                            <option value="recount">recount</option>
-                          </select>
-                          <input
-                            data-testid={`p2p-cnt-qty-${cnt.document_number}`}
-                            value={cntCountedQty}
-                            onChange={(e) => setCntCountedQty(e.target.value)}
-                            className="w-20 px-2 py-0.5 border rounded font-mono-tabular"
-                          />
-                        </td>
-                        <td className="p-2.5 flex flex-wrap gap-1.5">
-                          {(cnt.workflow_status === "planned" ||
-                            cnt.workflow_status === "counting" ||
-                            cnt.workflow_status === "recount_required") &&
-                            hasPerm("stock_count.record_line") && (
-                              <button
-                                type="button"
-                                data-testid={`p2p-cnt-record-${cnt.document_number}`}
-                                disabled={!canWrite}
-                                onClick={() => {
-                                  const targetItem = cntItemId || cnt.lines?.[0]?.item_id || items[0]?.id || "";
-                                  const effectivePass =
-                                    cnt.workflow_status === "recount_required" ? "recount" : selectedPass;
-                                  void runAction("Record Count Lines", () =>
-                                    apiClient.recordStockCountLines(aeId, cnt.id, {
-                                      pass: effectivePass,
-                                      refresh_snapshot_if_recount:
-                                        cnt.workflow_status === "recount_required" || effectivePass === "recount",
-                                      lines: [{ item_id: targetItem, counted_qty_scaled: cntCountedQty.trim() }],
-                                    })
-                                  );
-                                }}
-                                className="px-2 py-1 rounded bg-sky-600 text-white text-[11px]"
-                              >
-                                {cnt.workflow_status === "recount_required"
-                                  ? locale === "ar"
-                                    ? "إعادة جرد وتحديث اللقطة"
-                                    : "Recount + Refresh"
-                                  : locale === "ar"
-                                    ? "تسجيل العد"
-                                    : "Record Count"}
-                              </button>
-                            )}
-                          {cnt.workflow_status === "counting" && hasPerm("stock_count.finalize") && (
-                            <button
-                              type="button"
-                              data-testid={`p2p-cnt-review-${cnt.document_number}`}
-                              disabled={!canWrite}
-                              onClick={() =>
-                                void runAction("Review Count", () =>
-                                  apiClient.reviewOrApproveStockCount(aeId, cnt.id, { decision: "review" })
-                                )
-                              }
-                              className="px-2 py-1 rounded bg-amber-600 text-white text-[11px]"
-                            >
-                              {locale === "ar" ? "مراجعة" : "Review"}
-                            </button>
-                          )}
-                          {cnt.workflow_status === "reviewed" && hasPerm("approval.approve") && (
-                            <button
-                              type="button"
-                              data-testid={`p2p-cnt-approve-${cnt.document_number}`}
-                              disabled={!canWrite}
-                              onClick={() =>
-                                void runAction("Approve Count", () =>
-                                  apiClient.reviewOrApproveStockCount(aeId, cnt.id, { decision: "approve" })
-                                )
-                              }
-                              className="px-2 py-1 rounded bg-indigo-600 text-white text-[11px]"
-                            >
-                              {locale === "ar" ? "اعتماد" : "Approve"}
-                            </button>
-                          )}
-                          {cnt.workflow_status === "approved" && hasPerm("stock_count.post_variance") && (
-                            <button
-                              type="button"
-                              data-testid={`p2p-cnt-post-${cnt.document_number}`}
-                              disabled={!canWrite}
-                              onClick={() =>
-                                setPendingConfirm({
-                                  title: locale === "ar" ? "تأكيد ترحيل فروقات الجرد" : "Confirm Post Stock Count Variance",
-                                  detail: `Posting ${cnt.document_number} creates Append-Only Stock Adjustment + balanced GL.`,
-                                  run: async () => {
-                                    await runAction("Post Stock Count", () =>
-                                      apiClient.postStockCount(aeId, cnt.id, "Approved physical stock count variance")
-                                    );
-                                  },
-                                })
-                              }
-                              className="px-2 py-1 rounded bg-[#155E59] text-white text-[11px] font-semibold"
-                            >
-                              {locale === "ar" ? "ترحيل" : "Post"}
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                      {cnt.lines && cnt.lines.length > 0 && (
-                        <tr data-testid={`p2p-cnt-sheet-${cnt.document_number}`} className="bg-slate-50/50 dark:bg-slate-800/30">
-                          <td colSpan={4} className="p-2 text-[11px] font-mono-tabular text-slate-600 dark:text-slate-300">
-                            {cnt.lines.map((l) => (
-                              <span key={l.id} className="inline-block mr-4">
-                                {l.sku ?? l.item_id.slice(0, 6)}: Exp={l.expected_qty_scaled} | 1st={l.first_counted_qty_scaled ?? "—"} | 2nd={l.second_counted_qty_scaled ?? "—"} | Var={l.variance_qty_scaled}
-                                {canReadInvCost && l.variance_value_minor ? ` (${l.variance_value_minor})` : ""}
+          <ResponsiveDataList
+            locale={locale}
+            items={[...data.counts]}
+            getKey={(cnt) => cnt.id}
+            mobileListTestId="mobile-list-p2p-cnt"
+            emptyState={
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6 text-center text-xs text-slate-500">
+                {locale === "ar" ? "لا توجد جلسات جرد مخزني بعد." : "No stock count sessions yet."}
+              </div>
+            }
+            renderTable={() => (
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto max-w-full">
+                <table className="w-full text-xs text-start" data-testid="p2p-cnt-table">
+                  <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "المستند" : "Doc #"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "الحالة" : "Workflow"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "الكمية المعدودة" : "Counted Qty"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "إجراءات" : "Actions"}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {data.counts.map((cnt) => {
+                      const selectedPass =
+                        cntPassMap[cnt.id] ??
+                        (cnt.workflow_status === "recount_required" ? "recount" : "first");
+                      return (
+                        <React.Fragment key={cnt.id}>
+                          <tr data-testid={`p2p-cnt-row-${cnt.document_number}`}>
+                            <td className="p-2.5 font-mono-tabular font-semibold">{cnt.document_number}</td>
+                            <td className="p-2.5">
+                              <DocumentStatusBadge status={cnt.workflow_status} locale={locale} />
+                              <span className="hidden" aria-hidden="true" data-testid={`p2p-cnt-status-${cnt.document_number}`}>
+                                {cnt.workflow_status}
                               </span>
-                            ))}
-                          </td>
-                        </tr>
+                              {cnt.snapshot_stale && (
+                                <div
+                                  data-testid={`p2p-cnt-stale-${cnt.document_number}`}
+                                  className="text-[11px] text-rose-700 dark:text-rose-400 font-semibold"
+                                >
+                                  {locale === "ar" ? "تنبيه: تغيرت الحركات بعد اللقطة (يلزم إعادة عد)" : "STALE SNAPSHOT — RECOUNT REQUIRED"}
+                                </div>
+                              )}
+                            </td>
+                            <td className="p-2.5 flex flex-wrap items-center gap-1.5">
+                              <select
+                                data-testid={`p2p-cnt-pass-${cnt.document_number}`}
+                                value={selectedPass}
+                                onChange={(e) =>
+                                  setCntPassMap((m) => ({
+                                    ...m,
+                                    [cnt.id]: e.target.value as "first" | "second" | "recount",
+                                  }))
+                                }
+                                className="px-2 py-0.5 border rounded bg-white dark:bg-slate-900 text-[11px]"
+                              >
+                                <option value="first">first</option>
+                                <option value="second">second</option>
+                                <option value="recount">recount</option>
+                              </select>
+                              <input
+                                data-testid={`p2p-cnt-qty-${cnt.document_number}`}
+                                value={cntCountedQty}
+                                onChange={(e) => setCntCountedQty(e.target.value)}
+                                className="w-20 px-2 py-0.5 border rounded font-mono-tabular"
+                              />
+                            </td>
+                            <td className="p-2.5 flex flex-wrap gap-1.5">
+                              {(cnt.workflow_status === "planned" ||
+                                cnt.workflow_status === "counting" ||
+                                cnt.workflow_status === "recount_required") &&
+                                hasPerm("stock_count.record_line") && (
+                                  <button
+                                    type="button"
+                                    data-testid={`p2p-cnt-record-${cnt.document_number}`}
+                                    disabled={!canWrite}
+                                    onClick={() => {
+                                      const targetItem = cntItemId || cnt.lines?.[0]?.item_id || items[0]?.id || "";
+                                      const effectivePass =
+                                        cnt.workflow_status === "recount_required" ? "recount" : selectedPass;
+                                      void runAction("Record Count Lines", () =>
+                                        apiClient.recordStockCountLines(aeId, cnt.id, {
+                                          pass: effectivePass,
+                                          refresh_snapshot_if_recount:
+                                            cnt.workflow_status === "recount_required" || effectivePass === "recount",
+                                          lines: [{ item_id: targetItem, counted_qty_scaled: cntCountedQty.trim() }],
+                                        })
+                                      );
+                                    }}
+                                    className="px-2 py-1 rounded bg-sky-600 text-white text-[11px]"
+                                  >
+                                    {cnt.workflow_status === "recount_required"
+                                      ? locale === "ar"
+                                        ? "إعادة جرد وتحديث اللقطة"
+                                        : "Recount + Refresh"
+                                      : locale === "ar"
+                                        ? "تسجيل العد"
+                                        : "Record Count"}
+                                  </button>
+                                )}
+                              {cnt.workflow_status === "counting" && hasPerm("stock_count.finalize") && (
+                                <button
+                                  type="button"
+                                  data-testid={`p2p-cnt-review-${cnt.document_number}`}
+                                  disabled={!canWrite}
+                                  onClick={() =>
+                                    void runAction("Review Count", () =>
+                                      apiClient.reviewOrApproveStockCount(aeId, cnt.id, { decision: "review" })
+                                    )
+                                  }
+                                  className="px-2 py-1 rounded bg-amber-600 text-white text-[11px]"
+                                >
+                                  {locale === "ar" ? "مراجعة" : "Review"}
+                                </button>
+                              )}
+                              {cnt.workflow_status === "reviewed" && hasPerm("approval.approve") && (
+                                <button
+                                  type="button"
+                                  data-testid={`p2p-cnt-approve-${cnt.document_number}`}
+                                  disabled={!canWrite}
+                                  onClick={() =>
+                                    void runAction("Approve Count", () =>
+                                      apiClient.reviewOrApproveStockCount(aeId, cnt.id, { decision: "approve" })
+                                    )
+                                  }
+                                  className="px-2 py-1 rounded bg-indigo-600 text-white text-[11px]"
+                                >
+                                  {locale === "ar" ? "اعتماد" : "Approve"}
+                                </button>
+                              )}
+                              {cnt.workflow_status === "approved" && hasPerm("stock_count.post_variance") && (
+                                <button
+                                  type="button"
+                                  data-testid={`p2p-cnt-post-${cnt.document_number}`}
+                                  disabled={!canWrite}
+                                  onClick={() =>
+                                    setPendingConfirm({
+                                      title: locale === "ar" ? "تأكيد ترحيل فروقات الجرد" : "Confirm Post Stock Count Variance",
+                                      detail: `Posting ${cnt.document_number} creates Append-Only Stock Adjustment + balanced GL.`,
+                                      run: async () => {
+                                        await runAction("Post Stock Count", () =>
+                                          apiClient.postStockCount(aeId, cnt.id, "Approved physical stock count variance")
+                                        );
+                                      },
+                                    })
+                                  }
+                                  className="px-2 py-1 rounded bg-[#155E59] text-white text-[11px] font-semibold"
+                                >
+                                  {locale === "ar" ? "ترحيل" : "Post"}
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                          {cnt.lines && cnt.lines.length > 0 && (
+                            <tr data-testid={`p2p-cnt-sheet-${cnt.document_number}`} className="bg-slate-50/50 dark:bg-slate-800/30">
+                              <td colSpan={4} className="p-2 text-[11px] font-mono-tabular text-slate-600 dark:text-slate-300">
+                                {cnt.lines.map((l) => (
+                                  <span key={l.id} className="inline-block me-4">
+                                    {l.sku ?? l.item_id.slice(0, 6)}: Exp={l.expected_qty_scaled} | 1st={l.first_counted_qty_scaled ?? "—"} | 2nd={l.second_counted_qty_scaled ?? "—"} | Var={l.variance_qty_scaled}
+                                    {canReadInvCost && l.variance_value_minor ? ` (${l.variance_value_minor})` : ""}
+                                  </span>
+                                ))}
+                              </td>
+                            </tr>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            renderCard={(cnt) => {
+              const selectedPass =
+                cntPassMap[cnt.id] ??
+                (cnt.workflow_status === "recount_required" ? "recount" : "first");
+              return (
+                <MobileRecordCard
+                  testId={`mobile-card-p2p-cnt-${cnt.document_number}`}
+                  title={cnt.document_number}
+                  badge={<DocumentStatusBadge status={cnt.workflow_status} locale={locale} />}
+                  footer={
+                    <div className="flex flex-wrap gap-2">
+                      {(cnt.workflow_status === "planned" ||
+                        cnt.workflow_status === "counting" ||
+                        cnt.workflow_status === "recount_required") &&
+                        hasPerm("stock_count.record_line") && (
+                          <button
+                            type="button"
+                            disabled={!canWrite}
+                            onClick={() => {
+                              const targetItem = cntItemId || cnt.lines?.[0]?.item_id || items[0]?.id || "";
+                              const effectivePass =
+                                cnt.workflow_status === "recount_required" ? "recount" : selectedPass;
+                              void runAction("Record Count Lines", () =>
+                                apiClient.recordStockCountLines(aeId, cnt.id, {
+                                  pass: effectivePass,
+                                  refresh_snapshot_if_recount:
+                                    cnt.workflow_status === "recount_required" || effectivePass === "recount",
+                                  lines: [{ item_id: targetItem, counted_qty_scaled: cntCountedQty.trim() }],
+                                })
+                              );
+                            }}
+                            className="min-h-[44px] px-3 py-2 rounded-md bg-sky-600 text-white text-xs font-medium disabled:opacity-50"
+                          >
+                            {locale === "ar" ? "تسجيل العد" : "Record Count"}
+                          </button>
+                        )}
+                      {cnt.workflow_status === "counting" && hasPerm("stock_count.finalize") && (
+                        <button
+                          type="button"
+                          disabled={!canWrite}
+                          onClick={() =>
+                            void runAction("Review Count", () =>
+                              apiClient.reviewOrApproveStockCount(aeId, cnt.id, { decision: "review" })
+                            )
+                          }
+                          className="min-h-[44px] px-3 py-2 rounded-md bg-amber-600 text-white text-xs font-medium disabled:opacity-50"
+                        >
+                          {locale === "ar" ? "مراجعة" : "Review"}
+                        </button>
                       )}
-                    </React.Fragment>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                      {cnt.workflow_status === "reviewed" && hasPerm("approval.approve") && (
+                        <button
+                          type="button"
+                          disabled={!canWrite}
+                          onClick={() =>
+                            void runAction("Approve Count", () =>
+                              apiClient.reviewOrApproveStockCount(aeId, cnt.id, { decision: "approve" })
+                            )
+                          }
+                          className="min-h-[44px] px-3 py-2 rounded-md bg-indigo-600 text-white text-xs font-medium disabled:opacity-50"
+                        >
+                          {locale === "ar" ? "اعتماد" : "Approve"}
+                        </button>
+                      )}
+                      {cnt.workflow_status === "approved" && hasPerm("stock_count.post_variance") && (
+                        <button
+                          type="button"
+                          disabled={!canWrite}
+                          onClick={() =>
+                            setPendingConfirm({
+                              title: locale === "ar" ? "تأكيد ترحيل فروقات الجرد" : "Confirm Post Stock Count Variance",
+                              detail: `Posting ${cnt.document_number} creates Append-Only Stock Adjustment + balanced GL.`,
+                              run: async () => {
+                                await runAction("Post Stock Count", () =>
+                                  apiClient.postStockCount(aeId, cnt.id, "Approved physical stock count variance")
+                                );
+                              },
+                            })
+                          }
+                          className="min-h-[44px] px-3 py-2 rounded-md bg-[#155E59] text-white text-xs font-semibold disabled:opacity-50"
+                        >
+                          {locale === "ar" ? "ترحيل" : "Post"}
+                        </button>
+                      )}
+                    </div>
+                  }
+                >
+                  <MobileRecordField
+                    label={locale === "ar" ? "الجولة" : "Pass"}
+                    value={selectedPass}
+                    ltr
+                  />
+                  {cnt.lines && cnt.lines.length > 0 && (
+                    <MobileRecordField
+                      label={locale === "ar" ? "الفروقات" : "Variance"}
+                      value={cnt.lines.map((l) => `${l.sku ?? l.item_id.slice(0, 6)}: ${l.variance_qty_scaled}`).join(", ")}
+                      ltr
+                    />
+                  )}
+                </MobileRecordCard>
+              );
+            }}
+          />
 
           {/* Direct Stock Adjustment Form */}
           {hasPerm("stock_adjustment.post") && (
@@ -3767,111 +4522,234 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
             </div>
           </div>
 
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
-            <table className="w-full text-xs text-start" data-testid="p2p-stock-balances-table">
-              <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
-                <tr>
-                  <th className="p-2.5 text-start">Warehouse</th>
-                  <th className="p-2.5 text-start">SKU</th>
-                  <th className="p-2.5 text-start">Method</th>
-                  <th className="p-2.5 text-start">On Hand</th>
-                  <th className="p-2.5 text-start">Reserved</th>
-                  <th className="p-2.5 text-start">Available</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                {(data.stockCard?.balances ?? []).map((b) => (
-                  <tr key={`${b.warehouse_id}-${b.item_id}`} data-testid={`p2p-bal-${b.warehouse_code}-${b.sku}`}>
-                    <td className="p-2.5 font-mono-tabular">{b.warehouse_code}</td>
-                    <td className="p-2.5 font-mono-tabular font-semibold">{b.sku}</td>
-                    <td className="p-2.5 uppercase">{b.valuation_method}</td>
-                    <td className="p-2.5 font-mono-tabular">{b.on_hand_qty_scaled}</td>
-                    <td className="p-2.5 font-mono-tabular">{b.reserved_qty_scaled}</td>
-                    <td className="p-2.5 font-mono-tabular">{b.available_qty_scaled}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ResponsiveDataList
+            locale={locale}
+            items={[...(data.stockCard?.balances ?? [])]}
+            getKey={(b) => `${b.warehouse_id}-${b.item_id}`}
+            mobileListTestId="mobile-list-p2p-balances"
+            emptyState={
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6 text-center text-xs text-slate-500">
+                {locale === "ar" ? "لا توجد أرصدة مخزنية بعد." : "No stock balances recorded yet."}
+              </div>
+            }
+            renderTable={() => (
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto max-w-full">
+                <table className="w-full text-xs text-start" data-testid="p2p-stock-balances-table">
+                  <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "المستودع" : "Warehouse"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "الرمز" : "SKU"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "التقييم" : "Method"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "الرصيد" : "On Hand"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "المحجوز" : "Reserved"}</th>
+                      <th className="p-2.5 text-start">{locale === "ar" ? "المتاح" : "Available"}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {(data.stockCard?.balances ?? []).map((b) => (
+                      <tr key={`${b.warehouse_id}-${b.item_id}`} data-testid={`p2p-bal-${b.warehouse_code}-${b.sku}`}>
+                        <td className="p-2.5 font-mono-tabular">{b.warehouse_code}</td>
+                        <td className="p-2.5 font-mono-tabular font-semibold">{b.sku}</td>
+                        <td className="p-2.5 uppercase">{b.valuation_method}</td>
+                        <td className="p-2.5 font-mono-tabular">{b.on_hand_qty_scaled}</td>
+                        <td className="p-2.5 font-mono-tabular">{b.reserved_qty_scaled}</td>
+                        <td className="p-2.5 font-mono-tabular">{b.available_qty_scaled}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            renderCard={(b) => (
+              <MobileRecordCard
+                testId={`mobile-card-p2p-bal-${b.warehouse_code}-${b.sku}`}
+                title={`${b.sku} · ${b.warehouse_code}`}
+                subtitle={b.valuation_method.toUpperCase()}
+                highlightLabel={locale === "ar" ? "المتاح" : "Available"}
+                highlightAmount={String(b.available_qty_scaled)}
+              >
+                <MobileRecordField
+                  label={locale === "ar" ? "الفعلي" : "On Hand"}
+                  value={String(b.on_hand_qty_scaled)}
+                  ltr
+                />
+                <MobileRecordField
+                  label={locale === "ar" ? "المحجوز" : "Reserved"}
+                  value={String(b.reserved_qty_scaled)}
+                  ltr
+                />
+              </MobileRecordCard>
+            )}
+          />
 
           {/* Cost Layers Table (Unit Cost & Layer Value strictly hidden without item.cost.read / fifo_layer.cost.read) */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
             <div className="px-3 py-2 border-b border-slate-200 dark:border-slate-800 text-xs font-semibold">
               {locale === "ar" ? "تفاصيل طبقات التكلفة (FIFO / WAVG)" : "Cost Layer Details (FIFO / WAVG)"}
             </div>
-            <table className="w-full text-xs text-start" data-testid="p2p-cost-layers-table">
-              <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
-                <tr>
-                  <th className="p-2.5 text-start">Warehouse</th>
-                  <th className="p-2.5 text-start">SKU</th>
-                  <th className="p-2.5 text-start">Method</th>
-                  <th className="p-2.5 text-start">Remaining Qty</th>
+            <ResponsiveDataList
+              locale={locale}
+              items={[...(data.valuation?.layers ?? [])]}
+              getKey={(layer) => layer.id}
+              mobileListTestId="mobile-list-p2p-layers"
+              emptyState={
+                <div className="p-4 text-center text-xs text-slate-500">
+                  {locale === "ar" ? "لا توجد طبقات تكلفة نشطة." : "No active cost layers."}
+                </div>
+              }
+              renderTable={() => (
+                <div className="overflow-x-auto max-w-full">
+                  <table className="w-full text-xs text-start" data-testid="p2p-cost-layers-table">
+                    <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
+                      <tr>
+                        <th className="p-2.5 text-start">{locale === "ar" ? "المستودع" : "Warehouse"}</th>
+                        <th className="p-2.5 text-start">{locale === "ar" ? "الرمز" : "SKU"}</th>
+                        <th className="p-2.5 text-start">{locale === "ar" ? "التقييم" : "Method"}</th>
+                        <th className="p-2.5 text-start">{locale === "ar" ? "المتبقي" : "Remaining Qty"}</th>
+                        {canReadInvCost && data.valuation?.cost_visible && (
+                          <>
+                            <th className="p-2.5 text-start">{locale === "ar" ? "تكلفة الوحدة" : "Unit Cost"}</th>
+                            <th className="p-2.5 text-start">{locale === "ar" ? "قيمة الطبقة" : "Layer Value"}</th>
+                          </>
+                        )}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                      {(data.valuation?.layers ?? []).map((layer) => (
+                        <tr key={layer.id} data-testid={`p2p-layer-${layer.id}`}>
+                          <td className="p-2.5 font-mono-tabular">{layer.warehouse_code}</td>
+                          <td className="p-2.5 font-mono-tabular font-semibold">{layer.sku}</td>
+                          <td className="p-2.5 uppercase">{layer.valuation_method}</td>
+                          <td className="p-2.5 font-mono-tabular">{layer.remaining_qty_scaled}</td>
+                          {canReadInvCost && data.valuation?.cost_visible && (
+                            <>
+                              <td className="p-2.5 font-mono-tabular">
+                                {formatMoneySafe(layer.unit_cost_minor, baseCurrencyScale, baseCurrencyCode)}
+                              </td>
+                              <td className="p-2.5 font-mono-tabular">
+                                {formatMoneySafe(layer.layer_value_minor, baseCurrencyScale, baseCurrencyCode)}
+                              </td>
+                            </>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              renderCard={(layer) => (
+                <MobileRecordCard
+                  testId={`mobile-card-p2p-layer-${layer.id}`}
+                  title={`${layer.sku} · ${layer.warehouse_code}`}
+                  subtitle={layer.valuation_method.toUpperCase()}
+                  highlightLabel={
+                    canReadInvCost && data.valuation?.cost_visible
+                      ? locale === "ar"
+                        ? "قيمة الطبقة"
+                        : "Layer Value"
+                      : locale === "ar"
+                        ? "الكمية المتبقية"
+                        : "Remaining Qty"
+                  }
+                  highlightAmount={
+                    canReadInvCost && data.valuation?.cost_visible
+                      ? formatMoneySafe(layer.layer_value_minor, baseCurrencyScale, baseCurrencyCode)
+                      : String(layer.remaining_qty_scaled)
+                  }
+                >
+                  <MobileRecordField
+                    label={locale === "ar" ? "المتبقي" : "Remaining Qty"}
+                    value={String(layer.remaining_qty_scaled)}
+                    ltr
+                  />
                   {canReadInvCost && data.valuation?.cost_visible && (
-                    <>
-                      <th className="p-2.5 text-start">Unit Cost</th>
-                      <th className="p-2.5 text-start">Layer Value</th>
-                    </>
+                    <MobileRecordField
+                      label={locale === "ar" ? "تكلفة الوحدة" : "Unit Cost"}
+                      value={formatMoneySafe(layer.unit_cost_minor, baseCurrencyScale, baseCurrencyCode)}
+                      ltr
+                    />
                   )}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                {(data.valuation?.layers ?? []).map((layer) => (
-                  <tr key={layer.id} data-testid={`p2p-layer-${layer.id}`}>
-                    <td className="p-2.5 font-mono-tabular">{layer.warehouse_code}</td>
-                    <td className="p-2.5 font-mono-tabular font-semibold">{layer.sku}</td>
-                    <td className="p-2.5 uppercase">{layer.valuation_method}</td>
-                    <td className="p-2.5 font-mono-tabular">{layer.remaining_qty_scaled}</td>
-                    {canReadInvCost && data.valuation?.cost_visible && (
-                      <>
-                        <td className="p-2.5 font-mono-tabular">
-                          {formatMoneySafe(layer.unit_cost_minor, baseCurrencyScale, baseCurrencyCode)}
-                        </td>
-                        <td className="p-2.5 font-mono-tabular">
-                          {formatMoneySafe(layer.layer_value_minor, baseCurrencyScale, baseCurrencyCode)}
-                        </td>
-                      </>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                </MobileRecordCard>
+              )}
+            />
           </div>
 
           {/* Append-Only Stock Movements Log (Stock Card) */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
             <div className="px-3 py-2 border-b border-slate-200 dark:border-slate-800 text-xs font-semibold">
               {locale === "ar" ? "سجل الحركات المخزنية (Append-Only Stock Card)" : "Stock Card Movements (Append-Only)"}
             </div>
-            <table className="w-full text-xs text-start" data-testid="p2p-stock-movements-table">
-              <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
-                <tr>
-                  <th className="p-2.5 text-start">Doc #</th>
-                  <th className="p-2.5 text-start">Warehouse</th>
-                  <th className="p-2.5 text-start">SKU</th>
-                  <th className="p-2.5 text-start">Movement Type</th>
-                  <th className="p-2.5 text-start">Qty (scaled)</th>
-                  {canReadInvCost && <th className="p-2.5 text-start">Unit Cost</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                {(data.stockCard?.movements ?? []).map((mv, idx) => (
-                  <tr key={String(mv["id"] ?? idx)}>
-                    <td className="p-2.5 font-mono-tabular">{String(mv["document_number"] ?? "—")}</td>
-                    <td className="p-2.5 font-mono-tabular">{String(mv["warehouse_code"] ?? "—")}</td>
-                    <td className="p-2.5 font-mono-tabular font-semibold">{String(mv["sku"] ?? "—")}</td>
-                    <td className="p-2.5 uppercase">{String(mv["movement_type"] ?? "—")}</td>
-                    <td className="p-2.5 font-mono-tabular">{String(mv["quantity_scaled"] ?? "0")}</td>
-                    {canReadInvCost && (
-                      <td className="p-2.5 font-mono-tabular">
-                        {mv["unit_cost_minor"] !== undefined
+            <ResponsiveDataList
+              locale={locale}
+              items={[...(data.stockCard?.movements ?? [])]}
+              getKey={(mv, idx) => String(mv["id"] ?? idx)}
+              mobileListTestId="mobile-list-p2p-movements"
+              emptyState={
+                <div className="p-4 text-center text-xs text-slate-500">
+                  {locale === "ar" ? "لا توجد حركات مخزنية مسجلة بعد." : "No stock movements recorded yet."}
+                </div>
+              }
+              renderTable={() => (
+                <div className="overflow-x-auto max-w-full">
+                  <table className="w-full text-xs text-start" data-testid="p2p-stock-movements-table">
+                    <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
+                      <tr>
+                        <th className="p-2.5 text-start">{locale === "ar" ? "المستند" : "Doc #"}</th>
+                        <th className="p-2.5 text-start">{locale === "ar" ? "المستودع" : "Warehouse"}</th>
+                        <th className="p-2.5 text-start">{locale === "ar" ? "الرمز" : "SKU"}</th>
+                        <th className="p-2.5 text-start">{locale === "ar" ? "نوع الحركة" : "Movement Type"}</th>
+                        <th className="p-2.5 text-start">{locale === "ar" ? "الكمية" : "Qty (scaled)"}</th>
+                        {canReadInvCost && <th className="p-2.5 text-start">{locale === "ar" ? "التكلفة" : "Unit Cost"}</th>}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                      {(data.stockCard?.movements ?? []).map((mv, idx) => (
+                        <tr key={String(mv["id"] ?? idx)}>
+                          <td className="p-2.5 font-mono-tabular">{String(mv["document_number"] ?? "—")}</td>
+                          <td className="p-2.5 font-mono-tabular">{String(mv["warehouse_code"] ?? "—")}</td>
+                          <td className="p-2.5 font-mono-tabular font-semibold">{String(mv["sku"] ?? "—")}</td>
+                          <td className="p-2.5 uppercase">{String(mv["movement_type"] ?? "—")}</td>
+                          <td className="p-2.5 font-mono-tabular">{String(mv["quantity_scaled"] ?? "0")}</td>
+                          {canReadInvCost && (
+                            <td className="p-2.5 font-mono-tabular">
+                              {mv["unit_cost_minor"] !== undefined
+                                ? formatMoneySafe(String(mv["unit_cost_minor"]), baseCurrencyScale, baseCurrencyCode)
+                                : "—"}
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              renderCard={(mv, idx) => (
+                <MobileRecordCard
+                  testId={`mobile-card-p2p-mv-${String(mv["id"] ?? idx)}`}
+                  title={String(mv["document_number"] ?? "—")}
+                  subtitle={`${String(mv["sku"] ?? "—")} · ${String(mv["warehouse_code"] ?? "—")}`}
+                  highlightLabel={locale === "ar" ? "الكمية" : "Qty"}
+                  highlightAmount={String(mv["quantity_scaled"] ?? "0")}
+                >
+                  <MobileRecordField
+                    label={locale === "ar" ? "نوع الحركة" : "Type"}
+                    value={String(mv["movement_type"] ?? "—").toUpperCase()}
+                    ltr
+                  />
+                  {canReadInvCost && (
+                    <MobileRecordField
+                      label={locale === "ar" ? "التكلفة" : "Unit Cost"}
+                      value={
+                        mv["unit_cost_minor"] !== undefined
                           ? formatMoneySafe(String(mv["unit_cost_minor"]), baseCurrencyScale, baseCurrencyCode)
-                          : "—"}
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                          : "—"
+                      }
+                      ltr
+                    />
+                  )}
+                </MobileRecordCard>
+              )}
+            />
           </div>
         </div>
       )}

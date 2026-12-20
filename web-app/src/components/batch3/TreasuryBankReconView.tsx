@@ -436,62 +436,86 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                     setCaName("");
                   }
                 }}
-                className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 border-b border-slate-100 dark:border-slate-800 pb-4"
+                className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-b border-slate-100 dark:border-slate-800 pb-4"
               >
-                <input
-                  data-testid="cash-code-input"
-                  required
-                  dir="ltr"
-                  value={caCode}
-                  onChange={(e) => setCaCode(e.target.value)}
-                  placeholder={isAr ? "رمز الصندوق" : "Cash Code"}
-                  className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                />
-                <input
-                  data-testid="cash-name-input"
-                  required
-                  value={caName}
-                  onChange={(e) => setCaName(e.target.value)}
-                  placeholder={isAr ? "اسم الصندوق" : "Cash Name"}
-                  className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                />
-                <select
-                  data-testid="cash-ledger-select"
-                  required
-                  value={caLedgerId}
-                  onChange={(e) => setCaLedgerId(e.target.value)}
-                  className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                >
-                  <option value="">{isAr ? "اختر حساب الأستاذ..." : "Select GL Account..."}</option>
-                  {assetAccounts.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.code} - {a.name} ({a.currency_code})
-                    </option>
-                  ))}
-                </select>
-                <div className="flex gap-2">
+                <div>
+                  <label htmlFor="cash-code-input" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {isAr ? "رمز الصندوق" : "Cash Code"}
+                  </label>
+                  <input
+                    id="cash-code-input"
+                    data-testid="cash-code-input"
+                    required
+                    dir="ltr"
+                    value={caCode}
+                    onChange={(e) => setCaCode(e.target.value)}
+                    placeholder={isAr ? "رمز الصندوق" : "Cash Code"}
+                    className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cash-name-input" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {isAr ? "اسم الصندوق" : "Cash Name"}
+                  </label>
+                  <input
+                    id="cash-name-input"
+                    data-testid="cash-name-input"
+                    required
+                    value={caName}
+                    onChange={(e) => setCaName(e.target.value)}
+                    placeholder={isAr ? "اسم الصندوق" : "Cash Name"}
+                    className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cash-ledger-select" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {isAr ? "حساب الأستاذ" : "GL Account"}
+                  </label>
                   <select
-                    data-testid="cash-currency-select"
-                    value={caCurrency || baseCurrency}
-                    onChange={(e) => setCaCurrency(e.target.value)}
-                    className="flex-1 px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                    id="cash-ledger-select"
+                    data-testid="cash-ledger-select"
+                    required
+                    value={caLedgerId}
+                    onChange={(e) => setCaLedgerId(e.target.value)}
+                    className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   >
-                    {currencies.map((c) => (
-                      <option key={c.code} value={c.code}>
-                        {c.code}
+                    <option value="">{isAr ? "اختر حساب الأستاذ..." : "Select GL Account..."}</option>
+                    {assetAccounts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.code} - {a.name} ({a.currency_code})
                       </option>
                     ))}
                   </select>
-                  <ActionHintButton
-                    type="submit"
-                    testId="create-cash-btn"
-                    disabled={!isOnline || busy || !hasContext}
-                    disabledReason={disabledReasonCommon}
-                    wrapperClassName="inline-flex flex-col items-end gap-0.5"
-                    className="px-3 py-1.5 rounded bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-medium whitespace-nowrap"
-                  >
-                    {isAr ? "إضافة" : "Create"}
-                  </ActionHintButton>
+                </div>
+                <div>
+                  <label htmlFor="cash-currency-select" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {isAr ? "العملة" : "Currency"}
+                  </label>
+                  <div className="flex gap-2">
+                    <select
+                      id="cash-currency-select"
+                      data-testid="cash-currency-select"
+                      value={caCurrency || baseCurrency}
+                      onChange={(e) => setCaCurrency(e.target.value)}
+                      className="flex-1 min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                    >
+                      {currencies.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.code}
+                        </option>
+                      ))}
+                    </select>
+                    <ActionHintButton
+                      type="submit"
+                      testId="create-cash-btn"
+                      disabled={!isOnline || busy || !hasContext}
+                      disabledReason={disabledReasonCommon}
+                      wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                      className="min-h-[44px] px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-semibold whitespace-nowrap"
+                    >
+                      {isAr ? "إضافة" : "Create"}
+                    </ActionHintButton>
+                  </div>
                 </div>
               </form>
             )}
@@ -629,78 +653,114 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
                     setBaIban("");
                   }
                 }}
-                className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 border-b border-slate-100 dark:border-slate-800 pb-4"
+                className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-b border-slate-100 dark:border-slate-800 pb-4"
               >
-                <input
-                  data-testid="bank-code-input"
-                  required
-                  dir="ltr"
-                  value={baCode}
-                  onChange={(e) => setBaCode(e.target.value)}
-                  placeholder={isAr ? "رمز الحساب" : "Bank Code"}
-                  className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                />
-                <input
-                  data-testid="bank-name-input"
-                  required
-                  value={baName}
-                  onChange={(e) => setBaName(e.target.value)}
-                  placeholder={isAr ? "اسم الحساب البنكي" : "Account Name"}
-                  className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                />
-                <input
-                  data-testid="bank-institution-input"
-                  required
-                  value={baBankName}
-                  onChange={(e) => setBaBankName(e.target.value)}
-                  placeholder={isAr ? "اسم البنك" : "Bank Institution"}
-                  className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                />
-                <input
-                  data-testid="bank-iban-input"
-                  dir="ltr"
-                  value={baIban}
-                  onChange={(e) => setBaIban(e.target.value)}
-                  placeholder={isAr ? "رقم الآيبان المقنّع (****4401)" : "IBAN (****4401)"}
-                  className="px-3 py-1.5 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                />
-                <select
-                  data-testid="bank-ledger-select"
-                  required
-                  value={baLedgerId}
-                  onChange={(e) => setBaLedgerId(e.target.value)}
-                  className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                >
-                  <option value="">{isAr ? "اختر حساب الأستاذ..." : "Select GL Account..."}</option>
-                  {assetAccounts.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.code} - {a.name} ({a.currency_code})
-                    </option>
-                  ))}
-                </select>
-                <div className="flex gap-2">
+                <div>
+                  <label htmlFor="bank-code-input" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {isAr ? "رمز الحساب" : "Bank Code"}
+                  </label>
+                  <input
+                    id="bank-code-input"
+                    data-testid="bank-code-input"
+                    required
+                    dir="ltr"
+                    value={baCode}
+                    onChange={(e) => setBaCode(e.target.value)}
+                    placeholder={isAr ? "رمز الحساب" : "Bank Code"}
+                    className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="bank-name-input" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {isAr ? "اسم الحساب البنكي" : "Account Name"}
+                  </label>
+                  <input
+                    id="bank-name-input"
+                    data-testid="bank-name-input"
+                    required
+                    value={baName}
+                    onChange={(e) => setBaName(e.target.value)}
+                    placeholder={isAr ? "اسم الحساب البنكي" : "Account Name"}
+                    className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="bank-institution-input" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {isAr ? "اسم البنك" : "Bank Institution"}
+                  </label>
+                  <input
+                    id="bank-institution-input"
+                    data-testid="bank-institution-input"
+                    required
+                    value={baBankName}
+                    onChange={(e) => setBaBankName(e.target.value)}
+                    placeholder={isAr ? "اسم البنك" : "Bank Institution"}
+                    className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="bank-iban-input" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {isAr ? "رقم الآيبان المقنّع" : "Masked IBAN"}
+                  </label>
+                  <input
+                    id="bank-iban-input"
+                    data-testid="bank-iban-input"
+                    dir="ltr"
+                    value={baIban}
+                    onChange={(e) => setBaIban(e.target.value)}
+                    placeholder={isAr ? "رقم الآيبان المقنّع (****4401)" : "IBAN (****4401)"}
+                    className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="bank-ledger-select" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {isAr ? "حساب الأستاذ" : "GL Account"}
+                  </label>
                   <select
-                    data-testid="bank-currency-select"
-                    value={baCurrency || baseCurrency}
-                    onChange={(e) => setBaCurrency(e.target.value)}
-                    className="flex-1 px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                    id="bank-ledger-select"
+                    data-testid="bank-ledger-select"
+                    required
+                    value={baLedgerId}
+                    onChange={(e) => setBaLedgerId(e.target.value)}
+                    className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   >
-                    {currencies.map((c) => (
-                      <option key={c.code} value={c.code}>
-                        {c.code}
+                    <option value="">{isAr ? "اختر حساب الأستاذ..." : "Select GL Account..."}</option>
+                    {assetAccounts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.code} - {a.name} ({a.currency_code})
                       </option>
                     ))}
                   </select>
-                  <ActionHintButton
-                    type="submit"
-                    testId="create-bank-btn"
-                    disabled={!isOnline || busy || !hasContext}
-                    disabledReason={disabledReasonCommon}
-                    wrapperClassName="inline-flex flex-col items-end gap-0.5"
-                    className="px-3 py-1.5 rounded bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-medium whitespace-nowrap"
-                  >
-                    {isAr ? "إضافة" : "Create"}
-                  </ActionHintButton>
+                </div>
+                <div>
+                  <label htmlFor="bank-currency-select" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {isAr ? "العملة" : "Currency"}
+                  </label>
+                  <div className="flex gap-2">
+                    <select
+                      id="bank-currency-select"
+                      data-testid="bank-currency-select"
+                      value={baCurrency || baseCurrency}
+                      onChange={(e) => setBaCurrency(e.target.value)}
+                      className="flex-1 min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                    >
+                      {currencies.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.code}
+                        </option>
+                      ))}
+                    </select>
+                    <ActionHintButton
+                      type="submit"
+                      testId="create-bank-btn"
+                      disabled={!isOnline || busy || !hasContext}
+                      disabledReason={disabledReasonCommon}
+                      wrapperClassName="inline-flex flex-col items-end gap-0.5"
+                      className="min-h-[44px] px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-semibold whitespace-nowrap"
+                    >
+                      {isAr ? "إضافة" : "Create"}
+                    </ActionHintButton>
+                  </div>
                 </div>
               </form>
             )}

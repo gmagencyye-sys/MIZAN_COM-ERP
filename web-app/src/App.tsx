@@ -40,6 +40,7 @@ import { usePWAInstall } from "./hooks/usePWAInstall";
 import { LayoutShell } from "./components/LayoutShell";
 import { OverviewView, type QuickActionId } from "./components/OverviewView";
 import { DeveloperDiagnosticsView } from "./components/settings/DeveloperDiagnosticsView";
+import { GlobalSearchModal } from "./components/ui/GlobalSearchModal";
 import { JournalLedgerView } from "./components/JournalLedgerView";
 import { DebitNoteView } from "./components/DebitNoteView";
 import { ReconciliationView } from "./components/ReconciliationView";
@@ -109,6 +110,8 @@ export const App: React.FC = () => {
 
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncMessage, setLastSyncMessage] = useState<string | null>(null);
+  const [lastSyncedAtUtc, setLastSyncedAtUtc] = useState<string | null>(null);
+  const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
 
   const [trialBalanceRows, setTrialBalanceRows] = useState<TrialBalanceRow[]>([]);
   const [reconciliationReport, setReconciliationReport] =
@@ -179,6 +182,8 @@ export const App: React.FC = () => {
     setPendingApprovalsCount(0);
     setResourceErrors({});
     setLastSyncMessage(null);
+    setLastSyncedAtUtc(null);
+    setGlobalSearchOpen(false);
   }, []);
 
   useEffect(() => {
@@ -189,6 +194,31 @@ export const App: React.FC = () => {
   useEffect(() => {
     document.documentElement.classList.toggle("dark", darkMode);
   }, [darkMode]);
+
+  useEffect(() => {
+    const isEditableElement = (el: EventTarget | null): boolean => {
+      if (!el || typeof el !== "object") return false;
+      const htmlEl = el as HTMLElement;
+      const tag = htmlEl.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+        return true;
+      }
+      return Boolean(htmlEl.isContentEditable);
+    };
+
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        if (isEditableElement(e.target) || isEditableElement(document.activeElement)) {
+          return;
+        }
+        e.preventDefault();
+        setGlobalSearchOpen((prev) => !prev);
+      }
+    };
+
+    window.addEventListener("keydown", handleGlobalKeyDown);
+    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
+  }, []);
 
   useEffect(() => {
     return subscribeFirebaseAuthState((snapshot) => {
@@ -681,6 +711,7 @@ export const App: React.FC = () => {
           : 0
       );
 
+      setLastSyncedAtUtc(new Date().toISOString());
       setLastSyncMessage(
         locale === "ar"
           ? `تم التحميل المباشر من الخادم للمنشأة ${ctxData.accounting_entity_name} (${ctxData.base_currency?.code ?? "—"})`
@@ -742,6 +773,8 @@ export const App: React.FC = () => {
       entityContext={entityContext}
       unreadNotificationsCount={unreadNotificationsCount}
       meWorkspaces={meWorkspaces}
+      lastSyncedAtUtc={lastSyncedAtUtc}
+      onOpenGlobalSearch={() => setGlobalSearchOpen(true)}
       onSwitchWorkspace={handleSwitchWorkspace}
       onSwitchPeriod={handleSwitchPeriod}
       onSelectSection={handleSelectSection}
@@ -754,6 +787,22 @@ export const App: React.FC = () => {
         void handleWipeSession();
       }}
     >
+      <GlobalSearchModal
+        open={globalSearchOpen}
+        locale={locale}
+        onClose={() => setGlobalSearchOpen(false)}
+        onNavigate={handleSelectSection}
+        entityContext={entityContext}
+        customers={o2cData.customers}
+        suppliers={p2pData.suppliers}
+        salesInvoices={o2cData.salesInvoices}
+        supplierInvoices={p2pData.supplierInvoices}
+        items={o2cData.items}
+        fixedAssets={fixedAssets}
+        bankAccounts={treasuryData.bankAccounts}
+        expenses={expenses}
+      />
+
       {activeSection === "overview" && (
         <OverviewView
           locale={locale}
@@ -777,6 +826,7 @@ export const App: React.FC = () => {
           pendingApprovalsCount={pendingApprovalsCount}
           isSyncing={isSyncing}
           lastSyncMessage={lastSyncMessage}
+          lastSyncedAtUtc={lastSyncedAtUtc}
           onUpdateConfig={handleUpdateConfig}
           onSignInEmail={handleSignInEmail}
           onSignUpEmail={handleSignUpEmail}
@@ -828,6 +878,7 @@ export const App: React.FC = () => {
               apiClient={apiClient}
               trialBalanceRows={trialBalanceRows}
               onOpenCoa={() => setLedgerSubTab("coa")}
+              onNavigateSection={handleSelectSection}
               onPostJournal={async (payload) => {
                 try {
                   const res = await apiClient.postJournalEntry(
@@ -1259,8 +1310,8 @@ export const App: React.FC = () => {
               }`}
             >
               {locale === "ar"
-                ? "التشخيص التقني (للمسؤولين)"
-                : "Developer Diagnostics (Admins)"}
+                ? "التشخيص التقني (للمسؤولين والدعم التقني)"
+                : "Developer Diagnostics (Admins & Support)"}
             </button>
           </div>
 

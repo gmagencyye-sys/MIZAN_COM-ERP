@@ -37,8 +37,10 @@ ui-debug.log
 # Firebase google-services.json files must NEVER be committed (debug copy is materialized ephemerally by Gradle from the synthetic template)
 app/google-services.json
 app/src/release/google-services.json
+app/src/staging/google-services.json
 app/src/debug/google-services.json
 !app/src/debug/mizan-ci-firebase-debug.template.json
+!app/google-services.staging.example.json
 
 # Firestore Rules Test Runner dependencies
 tools/firestore-rules/node_modules/

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
+  Columns3,
   CreditCard,
   FileText,
   Package,
@@ -17,6 +18,7 @@ import type { LocaleCode } from "../../domain/i18n";
 import { formatMinorBigInt } from "../../domain/monetary";
 import type { ActiveTenantContext } from "../../domain/onlineOnlyGuard";
 import { DocumentStatusBadge } from "../ui/DocumentStatusBadge";
+import { WorkflowNextStepBar } from "../ui/WorkflowNextStepBar";
 import {
   InlineFieldError,
   PrePostingReviewCard,
@@ -194,6 +196,16 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
   }, [requestedTab]);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
+  const [hiddenInvCols, setHiddenInvCols] = useState<Set<string>>(() => new Set());
+  const [invColsOpen, setInvColsOpen] = useState(false);
+  const toggleInvCol = (key: string) => {
+    setHiddenInvCols((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
 
   // Confirm-before-post state (never auto-posts silently)
   const [pendingPostAction, setPendingPostAction] = useState<{
@@ -538,6 +550,55 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
           );
         })}
       </div>
+
+      <WorkflowNextStepBar
+        testId="o2c-workflow-bar"
+        locale={locale}
+        title={locale === "ar" ? "مسار دورة المبيعات:" : "Order-to-Cash Flow:"}
+        steps={[
+          {
+            id: "customers",
+            label: locale === "ar" ? "العملاء" : "Customers",
+            active: activeTab === "customers",
+            completed: data.customers.length > 0,
+            onClick: () => setActiveTab("customers"),
+          },
+          {
+            id: "catalog",
+            label: locale === "ar" ? "الأصناف والمستودعات" : "Catalog & Warehouses",
+            active: activeTab === "catalog",
+            completed: data.items.length > 0,
+            onClick: () => setActiveTab("catalog"),
+          },
+          {
+            id: "invoices",
+            label: locale === "ar" ? "فواتير المبيعات" : "Sales Invoices",
+            active: activeTab === "invoices",
+            completed: data.salesInvoices.length > 0,
+            onClick: () => setActiveTab("invoices"),
+          },
+          {
+            id: "returns",
+            label: locale === "ar" ? "المرتجعات" : "Sales Returns",
+            active: activeTab === "returns",
+            onClick: () => setActiveTab("returns"),
+          },
+          {
+            id: "receipts",
+            label: locale === "ar" ? "سندات القبض" : "Cash Receipts",
+            active: activeTab === "receipts",
+            completed: data.cashReceipts.length > 0,
+            onClick: () => setActiveTab("receipts"),
+          },
+          {
+            id: "allocations",
+            label: locale === "ar" ? "التخصيصات" : "Allocations",
+            active: activeTab === "allocations",
+            completed: data.allocations.length > 0,
+            onClick: () => setActiveTab("allocations"),
+          },
+        ]}
+      />
 
       {/* =================================================================== */}
       {/* TAB 1: CUSTOMERS                                                    */}
@@ -1109,49 +1170,107 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
             </button>
           </form>
 
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
-            <table className="w-full text-xs border-collapse">
-              <thead>
-                <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
-                  <th className="py-2 px-3 text-start">SKU</th>
-                  <th className="py-2 px-3 text-start">{locale === "ar" ? "الصنف" : "Name"}</th>
-                  <th className="py-2 px-3 text-start">{locale === "ar" ? "النوع" : "Type"}</th>
-                  <th className="py-2 px-3 text-end">{locale === "ar" ? "السعر" : "Default Price"}</th>
-                  <th className="py-2 px-3 text-end">{locale === "ar" ? "إجراء" : "Action"}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {data.items.map((item) => (
-                  <tr key={item.id}>
-                    <td className="py-2 px-3 font-mono-tabular font-semibold">{item.sku}</td>
-                    <td className="py-2 px-3">{item.name}</td>
-                    <td className="py-2 px-3 font-mono-tabular">{item.item_type} / {item.valuation_method}</td>
-                    <td className="py-2 px-3 text-end font-mono-tabular">
-                      {formatMoneySafe(item.default_unit_price_minor, baseCurrencyScale, baseCurrencyCode)}
-                    </td>
-                    <td className="py-2 px-3 text-end">
-                      {item.is_active && (
-                        <button
-                          type="button"
-                          disabled={!hasPerm("item.deactivate") || busy}
-                          onClick={() => {
-                            void runMutation(
-                              () => apiClient.deactivateItem(aeId, item.id, "Deactivated via Web ERP"),
-                              "تم تعطيل الصنف.",
-                              "Item deactivated."
-                            );
-                          }}
-                          className="text-amber-700 hover:underline disabled:opacity-40"
-                        >
-                          {locale === "ar" ? "تعطيل" : "Deactivate"}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ResponsiveDataList
+            locale={locale}
+            items={data.items}
+            getKey={(item) => item.id}
+            mobileListTestId="mobile-list-o2c-items"
+            emptyState={
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6 text-center text-xs text-slate-500">
+                {locale === "ar" ? "لا توجد أصناف مسجلة بعد." : "No items created yet."}
+              </div>
+            }
+            renderTable={() => (
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
+                <table className="w-full text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
+                      <th className="py-2 px-3 text-start">SKU</th>
+                      <th className="py-2 px-3 text-start">{locale === "ar" ? "الصنف" : "Name"}</th>
+                      <th className="py-2 px-3 text-start">{locale === "ar" ? "النوع" : "Type"}</th>
+                      <th className="py-2 px-3 text-end">{locale === "ar" ? "السعر" : "Default Price"}</th>
+                      <th className="py-2 px-3 text-end">{locale === "ar" ? "إجراء" : "Action"}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {data.items.map((item) => (
+                      <tr key={item.id}>
+                        <td className="py-2 px-3 font-mono-tabular font-semibold">{item.sku}</td>
+                        <td className="py-2 px-3">{item.name}</td>
+                        <td className="py-2 px-3 font-mono-tabular">{item.item_type} / {item.valuation_method}</td>
+                        <td className="py-2 px-3 text-end font-mono-tabular">
+                          {formatMoneySafe(item.default_unit_price_minor, baseCurrencyScale, baseCurrencyCode)}
+                        </td>
+                        <td className="py-2 px-3 text-end">
+                          {item.is_active && (
+                            <button
+                              type="button"
+                              disabled={!hasPerm("item.deactivate") || busy}
+                              onClick={() => {
+                                void runMutation(
+                                  () => apiClient.deactivateItem(aeId, item.id, "Deactivated via Web ERP"),
+                                  "تم تعطيل الصنف.",
+                                  "Item deactivated."
+                                );
+                              }}
+                              className="text-amber-700 hover:underline disabled:opacity-40"
+                            >
+                              {locale === "ar" ? "تعطيل" : "Deactivate"}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            renderCard={(item) => (
+              <MobileRecordCard
+                testId={`mobile-card-o2c-item-${item.sku}`}
+                title={item.name}
+                subtitle={item.sku}
+                subtitleLtr
+                badge={
+                  <DocumentStatusBadge
+                    status={item.is_active ? "active" : "archived"}
+                    locale={locale}
+                  />
+                }
+                highlightLabel={locale === "ar" ? "السعر الافتراضي" : "Default Price"}
+                highlightAmount={formatMoneySafe(item.default_unit_price_minor, baseCurrencyScale, baseCurrencyCode)}
+                footer={
+                  item.is_active ? (
+                    <button
+                      type="button"
+                      disabled={!hasPerm("item.deactivate") || busy}
+                      onClick={() => {
+                        void runMutation(
+                          () => apiClient.deactivateItem(aeId, item.id, "Deactivated via Web ERP"),
+                          "تم تعطيل الصنف.",
+                          "Item deactivated."
+                        );
+                      }}
+                      className="flex-1 min-h-[44px] px-3 py-2 rounded-md border border-amber-300 dark:border-amber-800 text-xs font-medium text-amber-700 dark:text-amber-400 disabled:opacity-40"
+                    >
+                      {locale === "ar" ? "تعطيل الصنف" : "Deactivate Item"}
+                    </button>
+                  ) : undefined
+                }
+              >
+                <MobileRecordField
+                  label={locale === "ar" ? "النوع" : "Type"}
+                  value={item.item_type}
+                  ltr
+                />
+                <MobileRecordField
+                  label={locale === "ar" ? "التقييم" : "Valuation"}
+                  value={item.valuation_method}
+                  ltr
+                />
+              </MobileRecordCard>
+            )}
+          />
 
           {/* Warehouses Create + Lifecycle */}
           <form
@@ -1217,25 +1336,96 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
             </div>
 
             {data.warehouses.length > 0 && (
-              <div className="overflow-x-auto pt-2">
-                <table className="w-full text-xs border-collapse">
-                  <thead>
-                    <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
-                      <th className="py-2 px-3 text-start">{locale === "ar" ? "الرمز" : "Code"}</th>
-                      <th className="py-2 px-3 text-start">{locale === "ar" ? "المستودع" : "Warehouse"}</th>
-                      <th className="py-2 px-3 text-start">{locale === "ar" ? "الحالة" : "Status"}</th>
-                      <th className="py-2 px-3 text-end">{locale === "ar" ? "دورة الحياة" : "Lifecycle"}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {data.warehouses.map((w) => (
-                      <tr key={w.id}>
-                        <td className="py-2 px-3 font-mono-tabular font-semibold">{w.code}</td>
-                        <td className="py-2 px-3">{w.name}</td>
-                        <td className="py-2 px-3">
-                          <DocumentStatusBadge status={w.status} locale={locale} />
-                        </td>
-                        <td className="py-2 px-3 text-end space-x-2 rtl:space-x-reverse">
+              <div className="pt-2">
+                <ResponsiveDataList
+                  locale={locale}
+                  items={data.warehouses}
+                  getKey={(w) => w.id}
+                  mobileListTestId="mobile-list-o2c-warehouses"
+                  renderTable={() => (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs border-collapse">
+                        <thead>
+                          <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
+                            <th className="py-2 px-3 text-start">{locale === "ar" ? "الرمز" : "Code"}</th>
+                            <th className="py-2 px-3 text-start">{locale === "ar" ? "المستودع" : "Warehouse"}</th>
+                            <th className="py-2 px-3 text-start">{locale === "ar" ? "الحالة" : "Status"}</th>
+                            <th className="py-2 px-3 text-end">{locale === "ar" ? "دورة الحياة" : "Lifecycle"}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                          {data.warehouses.map((w) => (
+                            <tr key={w.id}>
+                              <td className="py-2 px-3 font-mono-tabular font-semibold">{w.code}</td>
+                              <td className="py-2 px-3">{w.name}</td>
+                              <td className="py-2 px-3">
+                                <DocumentStatusBadge status={w.status} locale={locale} />
+                              </td>
+                              <td className="py-2 px-3 text-end space-x-2 rtl:space-x-reverse">
+                                {w.status !== "active" && w.status !== "closed" && (
+                                  <button
+                                    type="button"
+                                    disabled={!hasPerm("warehouse.activate") || busy}
+                                    onClick={() => {
+                                      void runMutation(
+                                        () => apiClient.transitionWarehouseLifecycle(aeId, w.id, "active"),
+                                        "تم تنشيط المستودع.",
+                                        "Warehouse activated."
+                                      );
+                                    }}
+                                    className="text-emerald-700 hover:underline disabled:opacity-40"
+                                  >
+                                    {locale === "ar" ? "تنشيط" : "Activate"}
+                                  </button>
+                                )}
+                                {w.status === "active" && (
+                                  <button
+                                    type="button"
+                                    disabled={!hasPerm("warehouse.suspend") || busy}
+                                    onClick={() => {
+                                      void runMutation(
+                                        () => apiClient.transitionWarehouseLifecycle(aeId, w.id, "suspended", "Suspended"),
+                                        "تم تعليق المستودع.",
+                                        "Warehouse suspended."
+                                      );
+                                    }}
+                                    className="text-amber-700 hover:underline disabled:opacity-40"
+                                  >
+                                    {locale === "ar" ? "تعليق" : "Suspend"}
+                                  </button>
+                                )}
+                                {w.status !== "closed" && (
+                                  <button
+                                    type="button"
+                                    disabled={!hasPerm("warehouse.close") || busy}
+                                    onClick={() => {
+                                      void runMutation(
+                                        () => apiClient.transitionWarehouseLifecycle(aeId, w.id, "closed", "Closed"),
+                                        "تم إغلاق المستودع.",
+                                        "Warehouse closed."
+                                      );
+                                    }}
+                                    className="text-rose-700 hover:underline disabled:opacity-40"
+                                  >
+                                    {locale === "ar" ? "إغلاق" : "Close"}
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  renderCard={(w) => (
+                    <MobileRecordCard
+                      testId={`mobile-card-o2c-wh-${w.code}`}
+                      title={w.name}
+                      subtitle={w.code}
+                      subtitleLtr
+                      badge={<DocumentStatusBadge status={w.status} locale={locale} />}
+                      footer={
+                        <>
                           {w.status !== "active" && w.status !== "closed" && (
                             <button
                               type="button"
@@ -1247,7 +1437,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                                   "Warehouse activated."
                                 );
                               }}
-                              className="text-emerald-700 hover:underline disabled:opacity-40"
+                              className="flex-1 min-h-[44px] px-3 py-2 rounded-md border border-emerald-300 dark:border-emerald-800 text-xs font-medium text-emerald-700 dark:text-emerald-400 disabled:opacity-40"
                             >
                               {locale === "ar" ? "تنشيط" : "Activate"}
                             </button>
@@ -1263,7 +1453,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                                   "Warehouse suspended."
                                 );
                               }}
-                              className="text-amber-700 hover:underline disabled:opacity-40"
+                              className="flex-1 min-h-[44px] px-3 py-2 rounded-md border border-amber-300 dark:border-amber-800 text-xs font-medium text-amber-700 dark:text-amber-400 disabled:opacity-40"
                             >
                               {locale === "ar" ? "تعليق" : "Suspend"}
                             </button>
@@ -1279,16 +1469,16 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                                   "Warehouse closed."
                                 );
                               }}
-                              className="text-rose-700 hover:underline disabled:opacity-40"
+                              className="flex-1 min-h-[44px] px-3 py-2 rounded-md border border-rose-300 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-400 disabled:opacity-40"
                             >
                               {locale === "ar" ? "إغلاق" : "Close"}
                             </button>
                           )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                        </>
+                      }
+                    />
+                  )}
+                />
               </div>
             )}
           </form>
@@ -1721,6 +1911,40 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
           </form>
 
           {/* Invoices Responsive List */}
+          <div className="no-print flex items-center justify-end">
+            <div className="relative">
+              <button
+                type="button"
+                data-testid="o2c-invoices-columns-btn"
+                aria-expanded={invColsOpen}
+                onClick={() => setInvColsOpen((prev) => !prev)}
+                className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200"
+              >
+                <Columns3 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{locale === "ar" ? "الأعمدة" : "Columns"}</span>
+              </button>
+              {invColsOpen && (
+                <div className="absolute z-30 mt-1.5 end-0 min-w-[170px] rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg p-2 space-y-1 text-xs">
+                  {[
+                    { key: "status", label: locale === "ar" ? "الحالة" : "Status" },
+                    { key: "date", label: locale === "ar" ? "التاريخ" : "Date" },
+                    { key: "total", label: locale === "ar" ? "الإجمالي" : "Grand Total" },
+                    { key: "outstanding", label: locale === "ar" ? "المتبقي (AR)" : "Outstanding" },
+                  ].map((col) => (
+                    <label key={col.key} className="flex items-center gap-2 px-2 py-1 rounded hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={!hiddenInvCols.has(col.key)}
+                        onChange={() => toggleInvCol(col.key)}
+                        className="rounded border-slate-300 text-[#155E59]"
+                      />
+                      <span>{col.label}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
           <ResponsiveDataList
             locale={locale}
             items={data.salesInvoices}
@@ -1737,10 +1961,10 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                   <thead>
                     <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
                       <th className="py-2.5 px-3 text-start">{locale === "ar" ? "الرقم" : "Doc #"}</th>
-                      <th className="py-2.5 px-3 text-start">{locale === "ar" ? "الحالة" : "Status"}</th>
-                      <th className="py-2.5 px-3 text-start">{locale === "ar" ? "التاريخ" : "Date"}</th>
-                      <th className="py-2.5 px-3 text-end">{locale === "ar" ? "الإجمالي" : "Grand Total"}</th>
-                      <th className="py-2.5 px-3 text-end">{locale === "ar" ? "المتبقي (AR)" : "Outstanding"}</th>
+                      {!hiddenInvCols.has("status") && <th className="py-2.5 px-3 text-start">{locale === "ar" ? "الحالة" : "Status"}</th>}
+                      {!hiddenInvCols.has("date") && <th className="py-2.5 px-3 text-start">{locale === "ar" ? "التاريخ" : "Date"}</th>}
+                      {!hiddenInvCols.has("total") && <th className="py-2.5 px-3 text-end">{locale === "ar" ? "الإجمالي" : "Grand Total"}</th>}
+                      {!hiddenInvCols.has("outstanding") && <th className="py-2.5 px-3 text-end">{locale === "ar" ? "المتبقي (AR)" : "Outstanding"}</th>}
                       <th className="py-2.5 px-3 text-end">{locale === "ar" ? "إجراءات" : "Actions"}</th>
                     </tr>
                   </thead>
@@ -1748,22 +1972,28 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                     {data.salesInvoices.map((inv) => (
                       <tr key={inv.id} data-testid={`inv-row-${inv.document_number}`}>
                         <td className="py-2.5 px-3 font-mono-tabular font-semibold">{inv.document_number}</td>
-                        <td className="py-2.5 px-3">
-                          <DocumentStatusBadge
-                            status={inv.status === "draft" && inv.is_validated ? "validated" : inv.status}
-                            locale={locale}
-                          />
-                          <span className="hidden" aria-hidden="true">
-                            {inv.status === "draft" && inv.is_validated ? "draft validated" : inv.status}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 font-mono-tabular">{inv.issue_date}</td>
-                        <td className="py-2.5 px-3 text-end font-mono-tabular">
-                          {formatMoneySafe(inv.grand_total_minor, baseCurrencyScale, inv.currency_code)}
-                        </td>
-                        <td className="py-2.5 px-3 text-end font-mono-tabular font-semibold">
-                          {formatMoneySafe(inv.outstanding_minor, baseCurrencyScale, inv.currency_code)}
-                        </td>
+                        {!hiddenInvCols.has("status") && (
+                          <td className="py-2.5 px-3">
+                            <DocumentStatusBadge
+                              status={inv.status === "draft" && inv.is_validated ? "validated" : inv.status}
+                              locale={locale}
+                            />
+                            <span className="hidden" aria-hidden="true">
+                              {inv.status === "draft" && inv.is_validated ? "draft validated" : inv.status}
+                            </span>
+                          </td>
+                        )}
+                        {!hiddenInvCols.has("date") && <td className="py-2.5 px-3 font-mono-tabular">{inv.issue_date}</td>}
+                        {!hiddenInvCols.has("total") && (
+                          <td className="py-2.5 px-3 text-end font-mono-tabular">
+                            {formatMoneySafe(inv.grand_total_minor, baseCurrencyScale, inv.currency_code)}
+                          </td>
+                        )}
+                        {!hiddenInvCols.has("outstanding") && (
+                          <td className="py-2.5 px-3 text-end font-mono-tabular font-semibold">
+                            {formatMoneySafe(inv.outstanding_minor, baseCurrencyScale, inv.currency_code)}
+                          </td>
+                        )}
                         <td className="py-2.5 px-3 text-end space-x-2 rtl:space-x-reverse">
                           <button
                             type="button"
@@ -2134,60 +2364,96 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
             </button>
           </form>
 
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
-            {data.salesReturns.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-500">
+          <ResponsiveDataList
+            locale={locale}
+            items={data.salesReturns}
+            getKey={(sr) => sr.id}
+            mobileListTestId="mobile-list-o2c-returns"
+            emptyState={
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6 text-center text-xs text-slate-500">
                 {locale === "ar" ? "لا توجد مرتجعات مبيعات." : "No sales returns loaded."}
               </div>
-            ) : (
-              <table className="w-full text-xs border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
-                    <th className="py-2 px-3 text-start">{locale === "ar" ? "الرقم" : "Doc #"}</th>
-                    <th className="py-2 px-3 text-start">{locale === "ar" ? "الحالة" : "Status"}</th>
-                    <th className="py-2 px-3 text-start">{locale === "ar" ? "السبب" : "Reason"}</th>
-                    <th className="py-2 px-3 text-end">{locale === "ar" ? "الإجمالي" : "Total"}</th>
-                    <th className="py-2 px-3 text-end">{locale === "ar" ? "إجراء" : "Action"}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {data.salesReturns.map((sr) => (
-                    <tr key={sr.id} data-testid={`ret-row-${sr.document_number}`}>
-                      <td className="py-2 px-3 font-mono-tabular font-semibold">{sr.document_number}</td>
-                      <td className="py-2 px-3">
-                        <DocumentStatusBadge status={sr.status} locale={locale} />
-                        <span className="hidden" aria-hidden="true">{sr.status}</span>
-                      </td>
-                      <td className="py-2 px-3">{sr.reason}</td>
-                      <td className="py-2 px-3 text-end font-mono-tabular">
-                        {formatMoneySafe(sr.total_minor, baseCurrencyScale, sr.currency_code)}
-                      </td>
-                      <td className="py-2 px-3 text-end">
-                        {sr.status === "draft" && (
-                          <button
-                            type="button"
-                            data-testid={`ret-post-${sr.document_number}`}
-                            disabled={!hasPerm("sales_return.post") || busy}
-                            onClick={() => {
-                              setConfirmPostChecked(false);
-                              setPendingPostAction({
-                                kind: "return",
-                                id: sr.id,
-                                label: sr.document_number,
-                              });
-                            }}
-                            className="text-[#155E59] font-semibold hover:underline disabled:opacity-40"
-                          >
-                            {locale === "ar" ? "ترحيل" : "Post"}
-                          </button>
-                        )}
-                      </td>
+            }
+            renderTable={() => (
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
+                <table className="w-full text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
+                      <th className="py-2 px-3 text-start">{locale === "ar" ? "الرقم" : "Doc #"}</th>
+                      <th className="py-2 px-3 text-start">{locale === "ar" ? "الحالة" : "Status"}</th>
+                      <th className="py-2 px-3 text-start">{locale === "ar" ? "السبب" : "Reason"}</th>
+                      <th className="py-2 px-3 text-end">{locale === "ar" ? "الإجمالي" : "Total"}</th>
+                      <th className="py-2 px-3 text-end">{locale === "ar" ? "إجراء" : "Action"}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {data.salesReturns.map((sr) => (
+                      <tr key={sr.id} data-testid={`ret-row-${sr.document_number}`}>
+                        <td className="py-2 px-3 font-mono-tabular font-semibold">{sr.document_number}</td>
+                        <td className="py-2 px-3">
+                          <DocumentStatusBadge status={sr.status} locale={locale} />
+                          <span className="hidden" aria-hidden="true">{sr.status}</span>
+                        </td>
+                        <td className="py-2 px-3">{sr.reason}</td>
+                        <td className="py-2 px-3 text-end font-mono-tabular">
+                          {formatMoneySafe(sr.total_minor, baseCurrencyScale, sr.currency_code)}
+                        </td>
+                        <td className="py-2 px-3 text-end">
+                          {sr.status === "draft" && (
+                            <button
+                              type="button"
+                              data-testid={`ret-post-${sr.document_number}`}
+                              disabled={!hasPerm("sales_return.post") || busy}
+                              onClick={() => {
+                                setConfirmPostChecked(false);
+                                setPendingPostAction({
+                                  kind: "return",
+                                  id: sr.id,
+                                  label: sr.document_number,
+                                });
+                              }}
+                              className="text-[#155E59] font-semibold hover:underline disabled:opacity-40"
+                            >
+                              {locale === "ar" ? "ترحيل" : "Post"}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
-          </div>
+            renderCard={(sr) => (
+              <MobileRecordCard
+                testId={`mobile-card-o2c-ret-${sr.document_number}`}
+                title={<span dir="ltr" className="font-mono-tabular inline-block">{sr.document_number}</span>}
+                subtitle={sr.reason}
+                badge={<DocumentStatusBadge status={sr.status} locale={locale} />}
+                highlightLabel={locale === "ar" ? "الإجمالي" : "Total"}
+                highlightAmount={formatMoneySafe(sr.total_minor, baseCurrencyScale, sr.currency_code)}
+                footer={
+                  sr.status === "draft" ? (
+                    <button
+                      type="button"
+                      disabled={!hasPerm("sales_return.post") || busy}
+                      onClick={() => {
+                        setConfirmPostChecked(false);
+                        setPendingPostAction({
+                          kind: "return",
+                          id: sr.id,
+                          label: sr.document_number,
+                        });
+                      }}
+                      className="flex-1 min-h-[44px] px-3 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] text-white text-xs font-semibold disabled:opacity-40"
+                    >
+                      {locale === "ar" ? "ترحيل المرتجع" : "Post Return"}
+                    </button>
+                  ) : undefined
+                }
+              />
+            )}
+          />
         </div>
       )}
 
@@ -2423,86 +2689,161 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
             </button>
           </form>
 
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
-            {data.cashReceipts.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-500">
+          <ResponsiveDataList
+            locale={locale}
+            items={data.cashReceipts}
+            getKey={(r) => r.id}
+            mobileListTestId="mobile-list-o2c-receipts"
+            emptyState={
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6 text-center text-xs text-slate-500">
                 {locale === "ar" ? "لا توجد سندات قبض محمّلة." : "No cash receipts loaded."}
               </div>
-            ) : (
-              <table className="w-full text-xs border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
-                    <th className="py-2 px-3 text-start">{locale === "ar" ? "الرقم" : "Doc #"}</th>
-                    <th className="py-2 px-3 text-start">{locale === "ar" ? "الحالة" : "Status"}</th>
-                    <th className="py-2 px-3 text-end">{locale === "ar" ? "المبلغ" : "Amount"}</th>
-                    <th className="py-2 px-3 text-end">{locale === "ar" ? "غير مخصص" : "Unallocated"}</th>
-                    <th className="py-2 px-3 text-end">{locale === "ar" ? "إجراءات" : "Actions"}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {data.cashReceipts.map((r) => (
-                    <tr key={r.id} data-testid={`rcpt-row-${r.document_number}`}>
-                      <td className="py-2 px-3 font-mono-tabular font-semibold">{r.document_number}</td>
-                      <td className="py-2 px-3">
-                        <DocumentStatusBadge status={r.status} locale={locale} />
-                        <span className="hidden" aria-hidden="true">{r.status}</span>
-                      </td>
-                      <td className="py-2 px-3 text-end font-mono-tabular">
-                        {formatMoneySafe(r.amount_minor, baseCurrencyScale, r.currency_code)}
-                      </td>
-                      <td className="py-2 px-3 text-end font-mono-tabular font-semibold">
-                        {formatMoneySafe(r.unallocated_minor, baseCurrencyScale, r.currency_code)}
-                      </td>
-                      <td className="py-2 px-3 text-end space-x-2 rtl:space-x-reverse">
-                        {r.status === "draft" && (
-                          <>
-                            <button
-                              type="button"
-                              disabled={!hasPerm("cash_receipt.create") || busy}
-                              onClick={() => {
-                                setEditingReceiptId(r.id);
-                                setEditingReceiptVersion(r.version);
-                                setRcptPartyId(r.party_id ?? "");
-                                setRcptDate(r.receipt_date);
-                                setRcptAmountMinor(r.amount_minor);
-                                if (r.bank_account_id) {
-                                  setRcptChannel("bank");
-                                  setRcptAccountId(r.bank_account_id);
-                                } else {
-                                  setRcptChannel("cash");
-                                  setRcptAccountId(r.cash_account_id ?? "");
-                                }
-                                setRcptRef(r.reference ?? "");
-                              }}
-                              className="text-slate-700 dark:text-slate-300 hover:underline disabled:opacity-40"
-                            >
-                              {locale === "ar" ? "تعديل" : "Edit"}
-                            </button>
-                            <button
-                              type="button"
-                              data-testid={`rcpt-post-${r.document_number}`}
-                              disabled={!hasPerm("cash_receipt.post") || busy}
-                              onClick={() => {
-                                setConfirmPostChecked(false);
-                                setPendingPostAction({
-                                  kind: "receipt",
-                                  id: r.id,
-                                  label: r.document_number,
-                                });
-                              }}
-                              className="text-[#155E59] font-semibold hover:underline disabled:opacity-40"
-                            >
-                              {locale === "ar" ? "ترحيل" : "Post"}
-                            </button>
-                          </>
-                        )}
-                      </td>
+            }
+            renderTable={() => (
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
+                <table className="w-full text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
+                      <th className="py-2 px-3 text-start">{locale === "ar" ? "الرقم" : "Doc #"}</th>
+                      <th className="py-2 px-3 text-start">{locale === "ar" ? "الحالة" : "Status"}</th>
+                      <th className="py-2 px-3 text-end">{locale === "ar" ? "المبلغ" : "Amount"}</th>
+                      <th className="py-2 px-3 text-end">{locale === "ar" ? "غير مخصص" : "Unallocated"}</th>
+                      <th className="py-2 px-3 text-end">{locale === "ar" ? "إجراءات" : "Actions"}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {data.cashReceipts.map((r) => (
+                      <tr key={r.id} data-testid={`rcpt-row-${r.document_number}`}>
+                        <td className="py-2 px-3 font-mono-tabular font-semibold">{r.document_number}</td>
+                        <td className="py-2 px-3">
+                          <DocumentStatusBadge status={r.status} locale={locale} />
+                          <span className="hidden" aria-hidden="true">{r.status}</span>
+                        </td>
+                        <td className="py-2 px-3 text-end font-mono-tabular">
+                          {formatMoneySafe(r.amount_minor, baseCurrencyScale, r.currency_code)}
+                        </td>
+                        <td className="py-2 px-3 text-end font-mono-tabular font-semibold">
+                          {formatMoneySafe(r.unallocated_minor, baseCurrencyScale, r.currency_code)}
+                        </td>
+                        <td className="py-2 px-3 text-end space-x-2 rtl:space-x-reverse">
+                          {r.status === "draft" && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={!hasPerm("cash_receipt.create") || busy}
+                                onClick={() => {
+                                  setEditingReceiptId(r.id);
+                                  setEditingReceiptVersion(r.version);
+                                  setRcptPartyId(r.party_id ?? "");
+                                  setRcptDate(r.receipt_date);
+                                  setRcptAmountMinor(r.amount_minor);
+                                  if (r.bank_account_id) {
+                                    setRcptChannel("bank");
+                                    setRcptAccountId(r.bank_account_id);
+                                  } else {
+                                    setRcptChannel("cash");
+                                    setRcptAccountId(r.cash_account_id ?? "");
+                                  }
+                                  setRcptRef(r.reference ?? "");
+                                }}
+                                className="text-slate-700 dark:text-slate-300 hover:underline disabled:opacity-40"
+                              >
+                                {locale === "ar" ? "تعديل" : "Edit"}
+                              </button>
+                              <button
+                                type="button"
+                                data-testid={`rcpt-post-${r.document_number}`}
+                                disabled={!hasPerm("cash_receipt.post") || busy}
+                                onClick={() => {
+                                  setConfirmPostChecked(false);
+                                  setPendingPostAction({
+                                    kind: "receipt",
+                                    id: r.id,
+                                    label: r.document_number,
+                                  });
+                                }}
+                                className="text-[#155E59] font-semibold hover:underline disabled:opacity-40"
+                              >
+                                {locale === "ar" ? "ترحيل" : "Post"}
+                              </button>
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
-          </div>
+            renderCard={(r) => (
+              <MobileRecordCard
+                testId={`mobile-card-o2c-rcpt-${r.document_number}`}
+                title={<span dir="ltr" className="font-mono-tabular inline-block">{r.document_number}</span>}
+                subtitle={r.receipt_date}
+                subtitleLtr
+                badge={<DocumentStatusBadge status={r.status} locale={locale} />}
+                highlightLabel={locale === "ar" ? "المبلغ" : "Amount"}
+                highlightAmount={formatMoneySafe(r.amount_minor, baseCurrencyScale, r.currency_code)}
+                footer={
+                  r.status === "draft" ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={!hasPerm("cash_receipt.create") || busy}
+                        onClick={() => {
+                          setEditingReceiptId(r.id);
+                          setEditingReceiptVersion(r.version);
+                          setRcptPartyId(r.party_id ?? "");
+                          setRcptDate(r.receipt_date);
+                          setRcptAmountMinor(r.amount_minor);
+                          if (r.bank_account_id) {
+                            setRcptChannel("bank");
+                            setRcptAccountId(r.bank_account_id);
+                          } else {
+                            setRcptChannel("cash");
+                            setRcptAccountId(r.cash_account_id ?? "");
+                          }
+                          setRcptRef(r.reference ?? "");
+                        }}
+                        className="flex-1 min-h-[44px] px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 disabled:opacity-40"
+                      >
+                        {locale === "ar" ? "تعديل" : "Edit"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!hasPerm("cash_receipt.post") || busy}
+                        onClick={() => {
+                          setConfirmPostChecked(false);
+                          setPendingPostAction({
+                            kind: "receipt",
+                            id: r.id,
+                            label: r.document_number,
+                          });
+                        }}
+                        className="flex-1 min-h-[44px] px-3 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] text-white text-xs font-semibold disabled:opacity-40"
+                      >
+                        {locale === "ar" ? "ترحيل" : "Post"}
+                      </button>
+                    </>
+                  ) : undefined
+                }
+              >
+                <MobileRecordField
+                  label={locale === "ar" ? "غير مخصص" : "Unallocated"}
+                  value={formatMoneySafe(r.unallocated_minor, baseCurrencyScale, r.currency_code)}
+                  ltr
+                  valueClassName="font-semibold text-slate-900 dark:text-white"
+                />
+                {r.reference && (
+                  <MobileRecordField
+                    label={locale === "ar" ? "المرجع" : "Reference"}
+                    value={r.reference}
+                    ltr
+                  />
+                )}
+              </MobileRecordCard>
+            )}
+          />
         </div>
       )}
 
@@ -2634,40 +2975,62 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
             </div>
           </form>
 
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
-            {data.allocations.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-500">
+          <ResponsiveDataList
+            locale={locale}
+            items={data.allocations}
+            getKey={(a) => a.id}
+            mobileListTestId="mobile-list-o2c-allocations"
+            emptyState={
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6 text-center text-xs text-slate-500">
                 {locale === "ar" ? "لا توجد تخصيصات مسجلة." : "No allocations recorded."}
               </div>
-            ) : (
-              <table className="w-full text-xs border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
-                    <th className="py-2 px-3 text-start">{locale === "ar" ? "سند القبض" : "Cash Receipt"}</th>
-                    <th className="py-2 px-3 text-start">{locale === "ar" ? "الفاتورة" : "Sales Invoice"}</th>
-                    <th className="py-2 px-3 text-end">{locale === "ar" ? "المبلغ المخصص" : "Allocated"}</th>
-                    <th className="py-2 px-3 text-start">{locale === "ar" ? "التوقيت" : "Created At"}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {data.allocations.map((a) => (
-                    <tr key={a.id}>
-                      <td className="py-2 px-3 font-mono-tabular">
-                        {a.cash_receipt_number ?? a.cash_receipt_id.slice(0, 8)}
-                      </td>
-                      <td className="py-2 px-3 font-mono-tabular">
-                        {a.sales_invoice_number ?? a.sales_invoice_id.slice(0, 8)}
-                      </td>
-                      <td className="py-2 px-3 text-end font-mono-tabular font-semibold">
-                        {formatMoneySafe(a.allocated_minor, baseCurrencyScale, baseCurrencyCode)}
-                      </td>
-                      <td className="py-2 px-3 font-mono-tabular text-slate-500">{a.created_at_utc}</td>
+            }
+            renderTable={() => (
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
+                <table className="w-full text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
+                      <th className="py-2 px-3 text-start">{locale === "ar" ? "سند القبض" : "Cash Receipt"}</th>
+                      <th className="py-2 px-3 text-start">{locale === "ar" ? "الفاتورة" : "Sales Invoice"}</th>
+                      <th className="py-2 px-3 text-end">{locale === "ar" ? "المبلغ المخصص" : "Allocated"}</th>
+                      <th className="py-2 px-3 text-start">{locale === "ar" ? "التوقيت" : "Created At"}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {data.allocations.map((a) => (
+                      <tr key={a.id}>
+                        <td className="py-2 px-3 font-mono-tabular">
+                          {a.cash_receipt_number ?? a.cash_receipt_id.slice(0, 8)}
+                        </td>
+                        <td className="py-2 px-3 font-mono-tabular">
+                          {a.sales_invoice_number ?? a.sales_invoice_id.slice(0, 8)}
+                        </td>
+                        <td className="py-2 px-3 text-end font-mono-tabular font-semibold">
+                          {formatMoneySafe(a.allocated_minor, baseCurrencyScale, baseCurrencyCode)}
+                        </td>
+                        <td className="py-2 px-3 font-mono-tabular text-slate-500">{a.created_at_utc}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
-          </div>
+            renderCard={(a) => (
+              <MobileRecordCard
+                testId={`mobile-card-o2c-alloc-${a.id}`}
+                title={
+                  <span dir="ltr" className="font-mono-tabular inline-block">
+                    {a.cash_receipt_number ?? a.cash_receipt_id.slice(0, 8)} →{" "}
+                    {a.sales_invoice_number ?? a.sales_invoice_id.slice(0, 8)}
+                  </span>
+                }
+                subtitle={a.created_at_utc}
+                subtitleLtr
+                highlightLabel={locale === "ar" ? "المبلغ المخصص" : "Allocated"}
+                highlightAmount={formatMoneySafe(a.allocated_minor, baseCurrencyScale, baseCurrencyCode)}
+              />
+            )}
+          />
         </div>
       )}
     </div>

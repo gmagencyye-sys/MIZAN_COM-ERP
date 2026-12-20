@@ -15,6 +15,18 @@ const VIEWPORTS = [
   { name: "tablet-768x1024", width: 768, height: 1024, isMobile: false },
 ];
 
+const NAV_SCREENS = [
+  "nav-overview",
+  "nav-commercial",
+  "nav-inventory",
+  "nav-batches",
+  "nav-ledger",
+  "nav-treasury",
+  "nav-reports",
+  "nav-onboarding",
+  "nav-settings",
+];
+
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
   ".js": "application/javascript; charset=utf-8",
@@ -58,6 +70,62 @@ async function loadChromium() {
   }
 }
 
+async function assertNoDuplicateTestIdsInDom(page, label) {
+  const duplicates = await page.evaluate(() => {
+    const counts = new Map();
+    for (const el of document.querySelectorAll("[data-testid]")) {
+      const id = el.getAttribute("data-testid");
+      if (!id) continue;
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .filter(([, count]) => count > 1)
+      .map(([id, count]) => `${id} (x${count})`);
+  });
+  assert.deepEqual(duplicates, [], `${label}: duplicate data-testid in live DOM: ${duplicates.join(", ")}`);
+}
+
+async function assertNoHorizontalOverflow(page, label) {
+  const overflow = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+  }));
+  assert.ok(
+    overflow.scrollWidth <= overflow.innerWidth + 1,
+    `${label}: horizontal overflow detected (${overflow.scrollWidth} > ${overflow.innerWidth})`
+  );
+}
+
+async function assertVisibleControlsWithinBounds(page, viewportWidth, label) {
+  const issues = await page.evaluate((vw) => {
+    const bad = [];
+    const controls = document.querySelectorAll(
+      'header button, header select, main button, main input, main select, [data-testid="mobile-quick-bar"] button'
+    );
+    for (const el of controls) {
+      const style = window.getComputedStyle(el);
+      if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      const testId = el.getAttribute("data-testid") || el.tagName.toLowerCase();
+      if (rect.left < -2 || rect.right > vw + 2) {
+        bad.push(`out-of-bounds(${testId}: left=${Math.round(rect.left)}, right=${Math.round(rect.right)}, vw=${vw})`);
+      }
+      if (
+        (el.getAttribute("data-testid")?.startsWith("mobile-") ||
+          el.tagName === "INPUT" ||
+          el.tagName === "SELECT" ||
+          el.getAttribute("type") === "submit") &&
+        rect.height < 40
+      ) {
+        bad.push(`small-touch(${testId}: height=${Math.round(rect.height)}px)`);
+      }
+    }
+    return bad;
+  }, viewportWidth);
+  assert.deepEqual(issues, [], `${label}: control geometry issues: ${issues.join("; ")}`);
+}
+
 async function verifyViewport(browser, baseUrl, viewport, targetLocale) {
   const context = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
@@ -94,87 +162,83 @@ async function verifyViewport(browser, baseUrl, viewport, targetLocale) {
     );
     assert.equal(activeDir, expectedDir, `${viewport.name} (${targetLocale}): expected dir=${expectedDir}, got ${activeDir}`);
 
-    // Horizontal overflow check
-    const overflow = await page.evaluate(() => ({
-      scrollWidth: document.documentElement.scrollWidth,
-      innerWidth: window.innerWidth,
-    }));
-    assert.ok(
-      overflow.scrollWidth <= overflow.innerWidth + 1,
-      `${viewport.name} (${targetLocale}): horizontal overflow detected (${overflow.scrollWidth} > ${overflow.innerWidth})`
-    );
+    await assertNoHorizontalOverflow(page, `${viewport.name} (${targetLocale}) initial`);
+    await assertVisibleControlsWithinBounds(page, viewport.width, `${viewport.name} (${targetLocale}) initial`);
 
     if (viewport.width < 768) {
-      // Mobile bottom quick bar visible
       await page.waitForSelector('[data-testid="mobile-quick-bar"]', { state: "visible", timeout: 5000 });
+    }
 
-      // Touch target height check on primary buttons/inputs
-      const smallTargets = await page.evaluate(() => {
-        const selectors = [
-          '[data-testid="mobile-menu-btn"]',
-          '[data-testid="mobile-quick-overview"]',
-          '[data-testid="mobile-quick-sales"]',
-          '[data-testid="mobile-quick-ledger"]',
-          '[data-testid="mobile-quick-notifications"]',
-          '[data-testid="mobile-quick-menu"]',
-        ];
-        const bad = [];
-        for (const sel of selectors) {
-          const el = document.querySelector(sel);
-          if (!el) continue;
-          const rect = el.getBoundingClientRect();
-          if (rect.height < 40) {
-            bad.push(`${sel}=${Math.round(rect.height)}px`);
-          }
-        }
-        return bad;
-      });
-      assert.deepEqual(smallTargets, [], `${viewport.name} (${targetLocale}): touch targets < 40px: ${smallTargets.join(", ")}`);
+    // Drawer tests apply on both 390x844 (mobile) and 768x1024 (tablet, < lg 1024px)
+    const drawerPanel = page.locator('[data-testid="mobile-nav-panel"]');
 
-      // Drawer opens from right in RTL, left in LTR
-      await page.click('[data-testid="mobile-menu-btn"]');
-      const drawerPanel = page.locator('[data-testid="mobile-nav-panel"]');
-      await drawerPanel.waitFor({ state: "visible", timeout: 5000 });
+    // 1. Open drawer, inspect edge alignment, body scroll lock, zero duplicate testIds, and 7 collapsible groups
+    await page.click('[data-testid="mobile-menu-btn"]');
+    await drawerPanel.waitFor({ state: "visible", timeout: 5000 });
 
-      const panelBox = await drawerPanel.boundingBox();
-      assert.ok(panelBox, `${viewport.name} (${targetLocale}): drawer boundingBox missing`);
-      if (expectedDir === "rtl") {
-        assert.ok(
-          panelBox.x + panelBox.width >= viewport.width - 2,
-          `${viewport.name} (RTL): expected drawer anchored to right edge, box=${JSON.stringify(panelBox)}`
-        );
-      } else {
-        assert.ok(
-          panelBox.x <= 2,
-          `${viewport.name} (LTR): expected drawer anchored to left edge, box=${JSON.stringify(panelBox)}`
-        );
-      }
-
-      // Close via Escape
-      await page.keyboard.press("Escape");
-      await drawerPanel.waitFor({ state: "hidden", timeout: 5000 });
-
-      // Reopen and close via backdrop
-      await page.click('[data-testid="mobile-menu-btn"]');
-      await drawerPanel.waitFor({ state: "visible", timeout: 5000 });
-      const backdropX = expectedDir === "rtl" ? 12 : viewport.width - 12;
-      await page.mouse.click(backdropX, 200);
-      await drawerPanel.waitFor({ state: "hidden", timeout: 5000 });
-
-      // Navigate via drawer link and ensure drawer closes + no overflow
-      await page.click('[data-testid="mobile-menu-btn"]');
-      await drawerPanel.waitFor({ state: "visible", timeout: 5000 });
-      await page.click('[data-testid="mobile-drawer-nav-ledger"]');
-      await drawerPanel.waitFor({ state: "hidden", timeout: 5000 });
-
-      const navOverflow = await page.evaluate(() => ({
-        scrollWidth: document.documentElement.scrollWidth,
-        innerWidth: window.innerWidth,
-      }));
+    const panelBox = await drawerPanel.boundingBox();
+    assert.ok(panelBox, `${viewport.name} (${targetLocale}): drawer boundingBox missing`);
+    if (expectedDir === "rtl") {
       assert.ok(
-        navOverflow.scrollWidth <= navOverflow.innerWidth + 1,
-        `${viewport.name} (${targetLocale}) ledger view overflow (${navOverflow.scrollWidth} > ${navOverflow.innerWidth})`
+        panelBox.x + panelBox.width >= viewport.width - 2,
+        `${viewport.name} (RTL): expected drawer anchored to right edge, box=${JSON.stringify(panelBox)}`
       );
+    } else {
+      assert.ok(
+        panelBox.x <= 2,
+        `${viewport.name} (LTR): expected drawer anchored to left edge, box=${JSON.stringify(panelBox)}`
+      );
+    }
+
+    await assertNoDuplicateTestIdsInDom(page, `${viewport.name} (${targetLocale}) open drawer`);
+
+    const openBodyOverflow = await page.evaluate(() => window.getComputedStyle(document.body).overflow);
+    assert.equal(
+      openBodyOverflow,
+      "hidden",
+      `${viewport.name} (${targetLocale}): expected body overflow=hidden when drawer is open, got ${openBodyOverflow}`
+    );
+
+    // Verify all 7 collapsible sidebar groups can toggle
+    const groupButtons = drawerPanel.locator('button[aria-expanded]');
+    const groupCount = await groupButtons.count();
+    assert.equal(groupCount, 7, `${viewport.name} (${targetLocale}): expected 7 collapsible sidebar groups, found ${groupCount}`);
+    for (let i = 0; i < groupCount; i += 1) {
+      const btn = groupButtons.nth(i);
+      const before = await btn.getAttribute("aria-expanded");
+      assert.equal(before, "true", `${viewport.name} (${targetLocale}) group[${i}] initial aria-expanded`);
+      await btn.click();
+      const collapsed = await btn.getAttribute("aria-expanded");
+      assert.equal(collapsed, "false", `${viewport.name} (${targetLocale}) group[${i}] collapsed aria-expanded`);
+      await btn.click();
+      const expanded = await btn.getAttribute("aria-expanded");
+      assert.equal(expanded, "true", `${viewport.name} (${targetLocale}) group[${i}] re-expanded aria-expanded`);
+    }
+
+    // 2. Close via Escape and verify body scroll lock restored
+    await page.keyboard.press("Escape");
+    await drawerPanel.waitFor({ state: "hidden", timeout: 5000 });
+    const afterEscapeOverflow = await page.evaluate(() => window.getComputedStyle(document.body).overflow);
+    assert.notEqual(afterEscapeOverflow, "hidden", `${viewport.name} (${targetLocale}): body overflow must unlock on Escape`);
+
+    // 3. Reopen and close via backdrop click
+    await page.click('[data-testid="mobile-menu-btn"]');
+    await drawerPanel.waitFor({ state: "visible", timeout: 5000 });
+    const backdropX = expectedDir === "rtl" ? 12 : viewport.width - 12;
+    await page.mouse.click(backdropX, 200);
+    await drawerPanel.waitFor({ state: "hidden", timeout: 5000 });
+
+    // 4. Navigate across 9 key screens via drawer links and verify layout + overflow + unique testIds
+    for (const navId of NAV_SCREENS) {
+      await page.click('[data-testid="mobile-menu-btn"]');
+      await drawerPanel.waitFor({ state: "visible", timeout: 5000 });
+      await page.click(`[data-testid="mobile-drawer-${navId}"]`);
+      await drawerPanel.waitFor({ state: "hidden", timeout: 5000 });
+
+      const screenLabel = `${viewport.name} (${targetLocale}) -> ${navId}`;
+      await assertNoHorizontalOverflow(page, screenLabel);
+      await assertNoDuplicateTestIdsInDom(page, screenLabel);
+      await assertVisibleControlsWithinBounds(page, viewport.width, screenLabel);
     }
 
     assert.deepEqual(pageErrors, [], `${viewport.name} (${targetLocale}) page errors: ${pageErrors.join(" | ")}`);
@@ -210,7 +274,7 @@ async function main() {
         await verifyViewport(browser, baseUrl, viewport, locale);
       }
     }
-    console.log("MOBILE_VIEWPORT_E2E=PASS (4/4 viewport-locale checks)");
+    console.log("MOBILE_VIEWPORT_E2E=PASS (4/4 viewport-locale checks across 9 screens)");
   } catch (err) {
     const msg = String(err?.message || err);
     if (/Executable doesn't exist|browserType\.launch/i.test(msg)) {

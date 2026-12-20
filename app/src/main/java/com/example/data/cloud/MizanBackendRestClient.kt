@@ -506,6 +506,7 @@ object DefaultUrlConnectionTransport : RestHttpTransport {
                 }
                 connectTimeout = 15_000
                 readTimeout = 20_000
+                instanceFollowRedirects = false
                 useCaches = false
                 doInput = true
                 request.headers.forEach { (k, v) -> setRequestProperty(k, v) }
@@ -540,7 +541,8 @@ object DefaultUrlConnectionTransport : RestHttpTransport {
 class MizanBackendRestClient(
     private val baseUrlProvider: () -> String,
     private val bearerTokenProvider: suspend () -> String?,
-    private val transport: RestHttpTransport = DefaultUrlConnectionTransport
+    private val transport: RestHttpTransport = DefaultUrlConnectionTransport,
+    private val requireHttpsOnly: Boolean = false
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -570,11 +572,15 @@ class MizanBackendRestClient(
 
     private fun requireConfiguredBaseUrl(): String {
         val raw = baseUrlProvider().trim().trimEnd('/')
-        if (raw.isBlank() || (!raw.startsWith("https://") && !raw.startsWith("http://localhost") && !raw.startsWith("http://10.0.2.2") && !raw.startsWith("http://127.0.0.1"))) {
+        if (!MizanBackendEndpointResolver.isUrlAllowed(raw, requireHttpsOnly = requireHttpsOnly)) {
             throw MizanBackendClientException(
                 code = ERR_BACKEND_NOT_CONFIGURED,
                 httpStatus = 503,
-                message = "Unified MIZAN Backend REST URL is not configured or not HTTPS (CON-06 fail-closed)."
+                message = if (requireHttpsOnly) {
+                    "Staging builds strictly require an HTTPS unified backend URL (CON-06 fail-closed)."
+                } else {
+                    "Unified MIZAN Backend REST URL is not configured or not HTTPS (CON-06 fail-closed)."
+                }
             )
         }
         return raw

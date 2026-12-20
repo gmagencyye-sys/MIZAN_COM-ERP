@@ -15,6 +15,7 @@ import type {
 } from "../../api/mizanApiClient";
 import { DocumentStatusBadge } from "../ui/DocumentStatusBadge";
 import { EmptyOrErrorState } from "../ui/EmptyOrErrorState";
+import { FormSectionCard } from "../ui/FormSectionCard";
 import { TableSummaryBar } from "../ui/TableSummaryBar";
 import { DataTableToolbar, LocalPaginationBar } from "../ui/DataTableToolbar";
 import { ActionHintButton, InlineImpactNote } from "../ui/ActionHintButton";
@@ -223,106 +224,166 @@ export const ExpenseClaimsView: React.FC<ExpenseClaimsViewProps> = ({
               ]);
             }
           }}
-          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4"
+          className="space-y-4"
         >
-          <h2 className="text-sm font-semibold">
-            {isAr ? "إنشاء مطالبة مصروف جديدة" : "New Expense Claim"}
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <select
-              data-testid="expense-period-select"
-              value={periodId || defaultPeriodId}
-              onChange={(e) => setPeriodId(e.target.value)}
-              className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-            >
-              {openPeriods.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.period_code}
-                </option>
-              ))}
-            </select>
-            <input
-              type="date"
-              dir="ltr"
-              data-testid="expense-date-input"
-              value={expenseDate || defaultDate}
-              onChange={(e) => setExpenseDate(e.target.value)}
-              className="px-3 py-2 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-            />
-            <input
-              data-testid="expense-payee-input"
-              required
-              value={payeeName}
-              onChange={(e) => setPayeeName(e.target.value)}
-              placeholder={isAr ? "اسم المستفيد" : "Payee Name"}
-              className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-            />
-            <select
-              data-testid="expense-source-select"
-              value={paySource}
-              onChange={(e) => setPaySource(e.target.value as typeof paySource)}
-              className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-            >
-              <option value="payable">{formatDomainCodeLabel("payable", locale)}</option>
-              <option value="cash">{formatDomainCodeLabel("cash", locale)}</option>
-              <option value="bank">{formatDomainCodeLabel("bank", locale)}</option>
-            </select>
+          <FormSectionCard
+            title={isAr ? "إنشاء مطالبة مصروف جديدة" : "New Expense Claim"}
+            subtitle={
+              isAr
+                ? "أدخل المستفيد ومصدر السداد وبنود المصروف مع الضريبة."
+                : "Specify payee, payment source, and tax-aware expense lines."
+            }
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div>
+                <label htmlFor="expense-period-select" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {isAr ? "الفترة المالية" : "Fiscal Period"}
+                </label>
+                <select
+                  id="expense-period-select"
+                  data-testid="expense-period-select"
+                  value={periodId || defaultPeriodId}
+                  onChange={(e) => setPeriodId(e.target.value)}
+                  className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                >
+                  {openPeriods.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.period_code}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="expense-date-input" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {isAr ? "تاريخ المصروف" : "Expense Date"}
+                </label>
+                <input
+                  id="expense-date-input"
+                  type="date"
+                  dir="ltr"
+                  data-testid="expense-date-input"
+                  value={expenseDate || defaultDate}
+                  onChange={(e) => setExpenseDate(e.target.value)}
+                  className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
+              <div>
+                <label htmlFor="expense-payee-input" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {isAr ? "اسم المستفيد" : "Payee Name"}
+                </label>
+                <input
+                  id="expense-payee-input"
+                  data-testid="expense-payee-input"
+                  required
+                  value={payeeName}
+                  onChange={(e) => setPayeeName(e.target.value)}
+                  placeholder={isAr ? "اسم المستفيد" : "Payee Name"}
+                  className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
+              <div>
+                <label htmlFor="expense-source-select" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {isAr ? "مصدر السداد" : "Payment Source"}
+                </label>
+                <select
+                  id="expense-source-select"
+                  data-testid="expense-source-select"
+                  value={paySource}
+                  onChange={(e) => setPaySource(e.target.value as typeof paySource)}
+                  className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                >
+                  <option value="payable">{formatDomainCodeLabel("payable", locale)}</option>
+                  <option value="cash">{formatDomainCodeLabel("cash", locale)}</option>
+                  <option value="bank">{formatDomainCodeLabel("bank", locale)}</option>
+                </select>
+              </div>
 
-            {paySource === "cash" && (
-              <select
-                value={cashAccId || cashAccounts[0]?.id || ""}
-                onChange={(e) => setCashAccId(e.target.value)}
-                className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              >
-                {cashAccounts.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.code} - {c.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            {paySource === "bank" && (
-              <select
-                value={bankAccId || bankAccounts[0]?.id || ""}
-                onChange={(e) => setBankAccId(e.target.value)}
-                className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              >
-                {bankAccounts.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.code} - {b.name}
-                  </option>
-                ))}
-              </select>
-            )}
+              {paySource === "cash" && (
+                <div>
+                  <label htmlFor="expense-cash-account" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {isAr ? "حساب الصندوق" : "Cash Account"}
+                  </label>
+                  <select
+                    id="expense-cash-account"
+                    value={cashAccId || cashAccounts[0]?.id || ""}
+                    onChange={(e) => setCashAccId(e.target.value)}
+                    className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  >
+                    {cashAccounts.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.code} - {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              {paySource === "bank" && (
+                <div>
+                  <label htmlFor="expense-bank-account" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {isAr ? "الحساب البنكي" : "Bank Account"}
+                  </label>
+                  <select
+                    id="expense-bank-account"
+                    value={bankAccId || bankAccounts[0]?.id || ""}
+                    onChange={(e) => setBankAccId(e.target.value)}
+                    className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  >
+                    {bankAccounts.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.code} - {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
-            <select
-              data-testid="expense-currency-select"
-              value={currencyCode || baseCurrency}
-              onChange={(e) => setCurrencyCode(e.target.value)}
-              className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-            >
-              {currencies.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.code}
-                </option>
-              ))}
-            </select>
-            <input
-              data-testid="expense-rate-input"
-              dir="ltr"
-              value={exchangeRate}
-              onChange={(e) => setExchangeRate(e.target.value)}
-              className="px-3 py-2 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-            />
-            <input
-              data-testid="expense-desc-input"
-              required
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder={isAr ? "البيان العام للمصروف" : "Claim Description"}
-              className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 sm:col-span-2"
-            />
-          </div>
+              <div>
+                <label htmlFor="expense-currency-select" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {isAr ? "العملة" : "Currency"}
+                </label>
+                <select
+                  id="expense-currency-select"
+                  data-testid="expense-currency-select"
+                  value={currencyCode || baseCurrency}
+                  onChange={(e) => setCurrencyCode(e.target.value)}
+                  className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                >
+                  {currencies.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.code}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="expense-rate-input" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {isAr ? "سعر الصرف" : "Exchange Rate"}
+                </label>
+                <input
+                  id="expense-rate-input"
+                  data-testid="expense-rate-input"
+                  dir="ltr"
+                  value={exchangeRate}
+                  onChange={(e) => setExchangeRate(e.target.value)}
+                  className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label htmlFor="expense-desc-input" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {isAr ? "البيان العام للمصروف" : "Claim Description"}
+                </label>
+                <input
+                  id="expense-desc-input"
+                  data-testid="expense-desc-input"
+                  required
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder={isAr ? "البيان العام للمصروف" : "Claim Description"}
+                  className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
+            </div>
+          </FormSectionCard>
 
           {/* Lines */}
           <div className="space-y-2">

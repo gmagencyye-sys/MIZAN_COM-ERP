@@ -1,9 +1,14 @@
-import React from "react";
-import { Search, X } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Columns3, Search, X } from "lucide-react";
 import { formatDomainCodeLabel, getDictionary, type LocaleCode } from "../../domain/i18n";
 
 export interface SortOption {
   readonly value: string;
+  readonly label: string;
+}
+
+export interface ColumnToggleOption {
+  readonly key: string;
   readonly label: string;
 }
 
@@ -21,6 +26,10 @@ export interface DataTableToolbarProps {
   readonly sortValue?: string;
   readonly onSortChange?: (next: string) => void;
   readonly sortId?: string;
+  readonly columns?: readonly ColumnToggleOption[];
+  readonly hiddenColumnKeys?: ReadonlySet<string> | readonly string[];
+  readonly onToggleColumn?: (key: string) => void;
+  readonly columnsBtnTestId?: string;
   readonly hasActiveFilters?: boolean;
   readonly onClearFilters?: () => void;
   readonly rightExtra?: React.ReactNode;
@@ -41,16 +50,48 @@ export const DataTableToolbar: React.FC<DataTableToolbarProps> = ({
   sortValue,
   onSortChange,
   sortId,
+  columns,
+  hiddenColumnKeys,
+  onToggleColumn,
+  columnsBtnTestId,
   hasActiveFilters = false,
   onClearFilters,
   rightExtra,
   testId,
 }) => {
   const dict = getDictionary(locale);
+  const isAr = locale === "ar";
   const autoId = React.useId();
   const sId = searchId ?? `tbl-search-${autoId}`;
   const stId = statusId ?? `tbl-status-${autoId}`;
   const srId = sortId ?? `tbl-sort-${autoId}`;
+  const [columnsOpen, setColumnsOpen] = useState(false);
+  const menuWrapRef = useRef<HTMLDivElement | null>(null);
+
+  const hiddenSet = React.useMemo(() => {
+    if (!hiddenColumnKeys) return new Set<string>();
+    return hiddenColumnKeys instanceof Set
+      ? hiddenColumnKeys
+      : new Set(hiddenColumnKeys);
+  }, [hiddenColumnKeys]);
+
+  useEffect(() => {
+    if (!columnsOpen || typeof document === "undefined") return;
+    const onDocClick = (e: MouseEvent) => {
+      if (menuWrapRef.current && !menuWrapRef.current.contains(e.target as Node)) {
+        setColumnsOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setColumnsOpen(false);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [columnsOpen]);
 
   return (
     <div
@@ -114,6 +155,45 @@ export const DataTableToolbar: React.FC<DataTableToolbarProps> = ({
                 </option>
               ))}
             </select>
+          </div>
+        )}
+
+        {columns && columns.length > 0 && onToggleColumn && (
+          <div className="relative" ref={menuWrapRef}>
+            <button
+              type="button"
+              data-testid={columnsBtnTestId ?? "toolbar-columns-btn"}
+              aria-expanded={columnsOpen}
+              onClick={() => setColumnsOpen((prev) => !prev)}
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-3 py-2 sm:py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
+            >
+              <Columns3 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{isAr ? "الأعمدة" : "Columns"}</span>
+            </button>
+            {columnsOpen && (
+              <div
+                data-testid="toolbar-columns-menu"
+                className="absolute z-30 mt-1.5 end-0 min-w-[180px] rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg p-2 space-y-1"
+              >
+                {columns.map((col) => {
+                  const checked = !hiddenSet.has(col.key);
+                  return (
+                    <label
+                      key={col.key}
+                      className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-slate-50 dark:hover:bg-slate-800 text-xs text-slate-800 dark:text-slate-200 cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => onToggleColumn(col.key)}
+                        className="rounded border-slate-300 dark:border-slate-600 text-[#155E59]"
+                      />
+                      <span>{col.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 

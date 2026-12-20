@@ -1,0 +1,113 @@
+name: MIZAN ERP — Manual Web Hosting Staging Deploy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mizan-web-staging-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-web-staging:
+    name: Build & Deploy Web PWA to Firebase Hosting Staging (mizan-erp-staging)
+    runs-on: ubuntu-latest
+    env:
+      STAGING_API_BASE_URL: https://mizan-backend-staging-production.up.railway.app
+      STAGING_FIREBASE_PROJECT_ID: mizan-erp-staging
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web-app/package-lock.json
+
+      - name: Validate Staging Configuration & Required Secrets (Fail-Closed, Zero Echo)
+        shell: bash
+        env:
+          CFG_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          CFG_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          CFG_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          CFG_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          CFG_FIREBASE_SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_STAGING }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${CFG_FIREBASE_API_KEY:-}" ]; then
+            echo "ERROR: Missing required secret VITE_FIREBASE_API_KEY" >&2
+            exit 1
+          fi
+          if [ -z "${CFG_FIREBASE_AUTH_DOMAIN:-}" ]; then
+            echo "ERROR: Missing required secret VITE_FIREBASE_AUTH_DOMAIN" >&2
+            exit 1
+          fi
+          if [ -z "${CFG_FIREBASE_PROJECT_ID:-}" ]; then
+            echo "ERROR: Missing required secret VITE_FIREBASE_PROJECT_ID" >&2
+            exit 1
+          fi
+          if [ "${CFG_FIREBASE_PROJECT_ID}" != "${STAGING_FIREBASE_PROJECT_ID}" ]; then
+            echo "ERROR: VITE_FIREBASE_PROJECT_ID must equal '${STAGING_FIREBASE_PROJECT_ID}' (refusing cross-environment deploy)." >&2
+            exit 1
+          fi
+          if [ -z "${CFG_FIREBASE_APP_ID:-}" ]; then
+            echo "ERROR: Missing required secret VITE_FIREBASE_APP_ID" >&2
+            exit 1
+          fi
+          if [ -z "${CFG_FIREBASE_SA_JSON:-}" ]; then
+            echo "ERROR: Missing required secret FIREBASE_SERVICE_ACCOUNT_STAGING" >&2
+            exit 1
+          fi
+
+          node -e '
+            const raw = process.env.CFG_FIREBASE_SA_JSON || "";
+            const parsed = JSON.parse(raw);
+            if (!parsed || typeof parsed !== "object" || parsed.project_id !== process.env.STAGING_FIREBASE_PROJECT_ID) {
+              console.error("ERROR: FIREBASE_SERVICE_ACCOUNT_STAGING project_id does not match mizan-erp-staging.");
+              process.exit(1);
+            }
+            if (!parsed.client_email || !parsed.private_key) {
+              console.error("ERROR: FIREBASE_SERVICE_ACCOUNT_STAGING is missing required service account fields.");
+              process.exit(1);
+            }
+            console.log("STAGING_CONFIG_VERIFIED=OK");
+          '
+
+      - name: Install web-app dependencies
+        run: npm --prefix web-app ci
+
+      - name: Typecheck, Unit/SSR Tests & Build Staging Web PWA
+        env:
+          VITE_MIZAN_API_BASE_URL: ${{ env.STAGING_API_BASE_URL }}
+          VITE_MIZAN_ALLOWED_API_ORIGINS: ${{ env.STAGING_API_BASE_URL }}
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+        run: |
+          npm --prefix web-app run typecheck
+          npm --prefix web-app test
+          npm --prefix web-app run build
+          test -f web-app/dist/index.html
+
+      - name: Deploy Firebase Hosting Only (mizan-erp-staging)
+        shell: bash
+        env:
+          FIREBASE_SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_STAGING }}
+        run: |
+          set -euo pipefail
+          CRED_FILE="${RUNNER_TEMP}/firebase-sa-staging.json"
+          umask 077
+          printf '%s' "${FIREBASE_SA_JSON}" > "${CRED_FILE}"
+          chmod 600 "${CRED_FILE}"
+          export GOOGLE_APPLICATION_CREDENTIALS="${CRED_FILE}"
+          npx --yes firebase-tools deploy --only hosting --project "${STAGING_FIREBASE_PROJECT_ID}" --non-interactive
+
+      - name: Cleanup Ephemeral Service Account Credentials
+        if: always()
+        shell: bash
+        run: rm -f "${RUNNER_TEMP}/firebase-sa-staging.json"

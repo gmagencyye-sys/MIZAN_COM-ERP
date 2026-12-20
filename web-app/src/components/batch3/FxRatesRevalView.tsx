@@ -15,6 +15,7 @@ import type {
 } from "../../api/mizanApiClient";
 import { DocumentStatusBadge } from "../ui/DocumentStatusBadge";
 import { EmptyOrErrorState } from "../ui/EmptyOrErrorState";
+import { FormSectionCard } from "../ui/FormSectionCard";
 import { TableSummaryBar } from "../ui/TableSummaryBar";
 import { DataTableToolbar, LocalPaginationBar } from "../ui/DataTableToolbar";
 import { ActionHintButton, InlineImpactNote } from "../ui/ActionHintButton";
@@ -262,66 +263,91 @@ export const FxRatesRevalView: React.FC<FxRatesRevalViewProps> = ({
                 isAr ? "تم إرسال مقترح سعر الصرف للمراجعة" : "FX rate proposal submitted"
               );
             }}
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-3"
           >
-            <h2 className="text-sm font-semibold">
-              {isAr ? "اقتراح سعر صرف جديد" : "Propose Exchange Rate"}
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <select
-                data-testid="fx-from-currency-select"
-                value={fromCurr || foreignCurrencies[0]?.code || ""}
-                onChange={(e) => setFromCurr(e.target.value)}
-                className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              >
-                {foreignCurrencies.length === 0 ? (
-                  <option value="">
-                    {isAr ? "لا توجد عملات أجنبية مفعّلة" : "No foreign currencies configured"}
-                  </option>
-                ) : (
-                  foreignCurrencies.map((c) => (
-                    <option key={c.code} value={c.code}>
-                      {c.code} → {baseCurrency}
-                    </option>
-                  ))
-                )}
-              </select>
-              <input
-                type="date"
-                dir="ltr"
-                data-testid="fx-effective-date-input"
-                value={effDate || defaultDate}
-                onChange={(e) => setEffDate(e.target.value)}
-                className="px-3 py-1.5 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              />
-              <input
-                data-testid="fx-rate-input"
-                required
-                dir="ltr"
-                value={propRate}
-                onChange={(e) => setPropRate(e.target.value)}
-                placeholder="1.200000"
-                className="px-3 py-1.5 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              />
-              <input
-                data-testid="fx-source-input"
-                required
-                value={propSource}
-                onChange={(e) => setPropSource(e.target.value)}
-                placeholder={isAr ? "مصدر السعر (مثال: البنك المركزي)" : "Rate source"}
-                className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              />
-            </div>
-            <ActionHintButton
-              type="submit"
-              testId="submit-fx-proposal-btn"
-              disabled={!isOnline || busy || !hasContext || foreignCurrencies.length === 0}
-              disabledReason={proposeDisabledReason}
-              wrapperClassName="w-full sm:w-auto"
-              className="w-full sm:w-auto min-h-[44px] sm:min-h-[36px] px-4 py-1.5 rounded bg-[#155E59] hover:bg-[#0F4C48] text-white text-xs font-semibold disabled:opacity-40"
+            <FormSectionCard
+              title={isAr ? "اقتراح سعر صرف جديد" : "Propose Exchange Rate"}
+              subtitle={isAr ? "مقترح خاضع للاعتماد قبل التثبيت." : "Proposal submitted for dual-approval review."}
             >
-              {isAr ? "إرسال المقترح" : "Submit FX Proposal"}
-            </ActionHintButton>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="fx-from-currency-select" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {isAr ? "زوج العملات" : "Currency Pair"}
+                  </label>
+                  <select
+                    id="fx-from-currency-select"
+                    data-testid="fx-from-currency-select"
+                    value={fromCurr || foreignCurrencies[0]?.code || ""}
+                    onChange={(e) => setFromCurr(e.target.value)}
+                    className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  >
+                    {foreignCurrencies.length === 0 ? (
+                      <option value="">
+                        {isAr ? "لا توجد عملات أجنبية مفعّلة" : "No foreign currencies configured"}
+                      </option>
+                    ) : (
+                      foreignCurrencies.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.code} → {baseCurrency}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="fx-effective-date-input" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {isAr ? "تاريخ السريان" : "Effective Date"}
+                  </label>
+                  <input
+                    id="fx-effective-date-input"
+                    type="date"
+                    dir="ltr"
+                    data-testid="fx-effective-date-input"
+                    value={effDate || defaultDate}
+                    onChange={(e) => setEffDate(e.target.value)}
+                    className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="fx-rate-input" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {isAr ? "سعر الصرف المقترح" : "Proposed Rate"}
+                  </label>
+                  <input
+                    id="fx-rate-input"
+                    data-testid="fx-rate-input"
+                    required
+                    dir="ltr"
+                    value={propRate}
+                    onChange={(e) => setPropRate(e.target.value)}
+                    placeholder="1.200000"
+                    className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="fx-source-input" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {isAr ? "مصدر السعر" : "Rate Source"}
+                  </label>
+                  <input
+                    id="fx-source-input"
+                    data-testid="fx-source-input"
+                    required
+                    value={propSource}
+                    onChange={(e) => setPropSource(e.target.value)}
+                    placeholder={isAr ? "مرجع السوق / البنك المركزي" : "Rate source"}
+                    className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  />
+                </div>
+              </div>
+              <ActionHintButton
+                type="submit"
+                testId="submit-fx-proposal-btn"
+                disabled={!isOnline || busy || !hasContext || foreignCurrencies.length === 0}
+                disabledReason={proposeDisabledReason}
+                wrapperClassName="w-full sm:w-auto"
+                className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] text-white text-xs font-semibold disabled:opacity-40"
+              >
+                {isAr ? "إرسال المقترح" : "Submit FX Proposal"}
+              </ActionHintButton>
+            </FormSectionCard>
           </form>
         )}
 
@@ -344,60 +370,79 @@ export const FxRatesRevalView: React.FC<FxRatesRevalViewProps> = ({
                 isAr ? "تم إنشاء معاينة إعادة التقييم" : "FX revaluation preview generated"
               );
             }}
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-3"
           >
-            <h2 className="text-sm font-semibold">
-              {isAr ? "تشغيل إعادة تقييم العملات الأجنبية" : "Create FX Revaluation Batch"}
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <select
-                data-testid="fx-reval-period-select"
-                value={revalPeriodId || defaultPeriodId}
-                onChange={(e) => setRevalPeriodId(e.target.value)}
-                className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              >
-                {openPeriods.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.period_code} ({p.end_date})
-                  </option>
-                ))}
-              </select>
-              <input
-                type="date"
-                dir="ltr"
-                data-testid="fx-reval-date-input"
-                value={
-                  revalDate ||
-                  entityContext?.fiscal_periods.find((p) => p.id === (revalPeriodId || defaultPeriodId))
-                    ?.end_date ||
-                  defaultDate
-                }
-                onChange={(e) => setRevalDate(e.target.value)}
-                className="px-3 py-1.5 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              />
-              <select
-                value={revalPolicy}
-                onChange={(e) => setRevalPolicy(e.target.value as typeof revalPolicy)}
-                className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              >
-                <option value="manual_or_explicit">
-                  {formatDomainCodeLabel("manual_or_explicit", locale)}
-                </option>
-                <option value="next_period_auto_reverse">
-                  {formatDomainCodeLabel("next_period_auto_reverse", locale)}
-                </option>
-              </select>
-            </div>
-            <ActionHintButton
-              type="submit"
-              testId="create-fx-reval-btn"
-              disabled={!isOnline || busy || !hasContext}
-              disabledReason={disabledReasonCommon}
-              wrapperClassName="w-full sm:w-auto"
-              className="w-full sm:w-auto min-h-[44px] sm:min-h-[36px] px-4 py-1.5 rounded bg-[#155E59] hover:bg-[#0F4C48] text-white text-xs font-semibold disabled:opacity-40"
+            <FormSectionCard
+              title={isAr ? "تشغيل إعادة تقييم العملات الأجنبية" : "Create FX Revaluation Batch"}
+              subtitle={isAr ? "توليد معاينة إعادة تقييم الأرصدة النقدية بالعملات الأجنبية." : "Preview unrealized FX revaluation on monetary balances."}
             >
-              {isAr ? "معاينة إعادة التقييم النقدي" : "Preview Monetary Revaluation"}
-            </ActionHintButton>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label htmlFor="fx-reval-period-select" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {isAr ? "الفترة المالية" : "Fiscal Period"}
+                  </label>
+                  <select
+                    id="fx-reval-period-select"
+                    data-testid="fx-reval-period-select"
+                    value={revalPeriodId || defaultPeriodId}
+                    onChange={(e) => setRevalPeriodId(e.target.value)}
+                    className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  >
+                    {openPeriods.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.period_code} ({p.end_date})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="fx-reval-date-input" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {isAr ? "تاريخ التقييم" : "Revaluation Date"}
+                  </label>
+                  <input
+                    id="fx-reval-date-input"
+                    type="date"
+                    dir="ltr"
+                    data-testid="fx-reval-date-input"
+                    value={
+                      revalDate ||
+                      entityContext?.fiscal_periods.find((p) => p.id === (revalPeriodId || defaultPeriodId))
+                        ?.end_date ||
+                      defaultDate
+                    }
+                    onChange={(e) => setRevalDate(e.target.value)}
+                    className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="fx-reval-policy-select" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {isAr ? "سياسة العكس" : "Reversal Policy"}
+                  </label>
+                  <select
+                    id="fx-reval-policy-select"
+                    value={revalPolicy}
+                    onChange={(e) => setRevalPolicy(e.target.value as typeof revalPolicy)}
+                    className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  >
+                    <option value="manual_or_explicit">
+                      {formatDomainCodeLabel("manual_or_explicit", locale)}
+                    </option>
+                    <option value="next_period_auto_reverse">
+                      {formatDomainCodeLabel("next_period_auto_reverse", locale)}
+                    </option>
+                  </select>
+                </div>
+              </div>
+              <ActionHintButton
+                type="submit"
+                testId="create-fx-reval-btn"
+                disabled={!isOnline || busy || !hasContext}
+                disabledReason={disabledReasonCommon}
+                wrapperClassName="w-full sm:w-auto"
+                className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] text-white text-xs font-semibold disabled:opacity-40"
+              >
+                {isAr ? "معاينة إعادة التقييم النقدي" : "Preview Monetary Revaluation"}
+              </ActionHintButton>
+            </FormSectionCard>
           </form>
         )}
       </div>

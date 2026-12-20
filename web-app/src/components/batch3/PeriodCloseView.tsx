@@ -13,6 +13,7 @@ import type {
 } from "../../api/mizanApiClient";
 import { DocumentStatusBadge } from "../ui/DocumentStatusBadge";
 import { EmptyOrErrorState } from "../ui/EmptyOrErrorState";
+import { FormSectionCard } from "../ui/FormSectionCard";
 import { TableSummaryBar } from "../ui/TableSummaryBar";
 import { DataTableToolbar, LocalPaginationBar } from "../ui/DataTableToolbar";
 import { ActionHintButton, InlineImpactNote } from "../ui/ActionHintButton";
@@ -72,6 +73,15 @@ export const PeriodCloseView: React.FC<PeriodCloseViewProps> = ({
   const [statusFilter, setStatusFilter] = useState("");
   const [sortOrder, setSortOrder] = useState("start_desc");
   const [page, setPage] = useState(1);
+  const [hiddenCols, setHiddenCols] = useState<Set<string>>(() => new Set());
+  const toggleCol = (key: string) => {
+    setHiddenCols((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
 
   const statusOptions = useMemo(
     () => Array.from(new Set(periods.map((p) => p.status).filter(Boolean))).sort(),
@@ -164,54 +174,88 @@ export const PeriodCloseView: React.FC<PeriodCloseViewProps> = ({
               setNewEnd("");
             }
           }}
-          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 grid grid-cols-1 md:grid-cols-5 gap-3 text-xs"
         >
-          <input
-            data-testid="fp-code-input"
-            required
-            dir="ltr"
-            value={newCode}
-            onChange={(e) => setNewCode(e.target.value)}
-            placeholder={isAr ? "رمز الفترة (مثال 2027-01)" : "Code (e.g. 2027-01)"}
-            className="px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono-tabular"
-          />
-          <input
-            data-testid="fp-name-input"
-            required
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            placeholder={isAr ? "اسم الفترة المالية" : "Period Name"}
-            className="px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-          />
-          <input
-            type="date"
-            dir="ltr"
-            data-testid="fp-start-input"
-            required
-            value={newStart}
-            onChange={(e) => setNewStart(e.target.value)}
-            className="px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono-tabular"
-          />
-          <input
-            type="date"
-            dir="ltr"
-            data-testid="fp-end-input"
-            required
-            value={newEnd}
-            onChange={(e) => setNewEnd(e.target.value)}
-            className="px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono-tabular"
-          />
-          <ActionHintButton
-            type="submit"
-            testId="fp-create-btn"
-            disabled={!isOnline || busy || !hasContext}
-            disabledReason={disabledReasonCommon}
-            wrapperClassName="flex flex-col gap-0.5 w-full md:w-auto"
-            className="w-full min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-[#155E59] hover:bg-[#0F4C48] text-white font-semibold disabled:opacity-40"
+          <FormSectionCard
+            title={isAr ? "إضافة فترة مالية جديدة" : "New Fiscal Period"}
+            subtitle={
+              isAr
+                ? "عرّف رمز الفترة ونطاق التواريخ لفتحها للترحيل."
+                : "Define the period code and date boundaries to open it for posting."
+            }
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span>{isAr ? "إنشاء فترة" : "Create Period"}</span>
-          </ActionHintButton>
+            <div className="grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
+              <div>
+                <label htmlFor="fp-code-input" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {isAr ? "رمز الفترة" : "Period Code"}
+                </label>
+                <input
+                  id="fp-code-input"
+                  data-testid="fp-code-input"
+                  required
+                  dir="ltr"
+                  value={newCode}
+                  onChange={(e) => setNewCode(e.target.value)}
+                  placeholder={isAr ? "مثال: 2027-01" : "e.g. 2027-01"}
+                  className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono-tabular"
+                />
+              </div>
+              <div>
+                <label htmlFor="fp-name-input" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {isAr ? "اسم الفترة" : "Period Name"}
+                </label>
+                <input
+                  id="fp-name-input"
+                  data-testid="fp-name-input"
+                  required
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder={isAr ? "الربع الأول" : "Period Name"}
+                  className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
+              <div>
+                <label htmlFor="fp-start-input" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {isAr ? "تاريخ البداية" : "Start Date"}
+                </label>
+                <input
+                  id="fp-start-input"
+                  type="date"
+                  dir="ltr"
+                  data-testid="fp-start-input"
+                  required
+                  value={newStart}
+                  onChange={(e) => setNewStart(e.target.value)}
+                  className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono-tabular"
+                />
+              </div>
+              <div>
+                <label htmlFor="fp-end-input" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {isAr ? "تاريخ النهاية" : "End Date"}
+                </label>
+                <input
+                  id="fp-end-input"
+                  type="date"
+                  dir="ltr"
+                  data-testid="fp-end-input"
+                  required
+                  value={newEnd}
+                  onChange={(e) => setNewEnd(e.target.value)}
+                  className="w-full min-h-[44px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono-tabular"
+                />
+              </div>
+              <ActionHintButton
+                type="submit"
+                testId="fp-create-btn"
+                disabled={!isOnline || busy || !hasContext}
+                disabledReason={disabledReasonCommon}
+                wrapperClassName="flex flex-col gap-0.5 w-full md:w-auto"
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] text-white text-xs font-semibold disabled:opacity-40"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{isAr ? "إنشاء فترة" : "Create Period"}</span>
+              </ActionHintButton>
+            </div>
+          </FormSectionCard>
         </form>
       )}
 
@@ -221,18 +265,26 @@ export const PeriodCloseView: React.FC<PeriodCloseViewProps> = ({
             {isAr ? "الفترات المالية" : "Fiscal Periods"}
           </h2>
           <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="period-reopen-reason-input" className="sr-only">
+              {isAr ? "سبب إعادة الفتح" : "Reopen reason"}
+            </label>
             <input
+              id="period-reopen-reason-input"
               data-testid="period-reopen-reason-input"
               value={reopenReason}
               onChange={(e) => setReopenReason(e.target.value)}
               placeholder={isAr ? "سبب إعادة الفتح (5+ أحرف)" : "Reopen reason (min 5 chars)..."}
-              className="px-2.5 py-1 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+              className="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 text-base sm:text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
             />
+            <label htmlFor="period-annual-desc-input" className="sr-only">
+              {isAr ? "وصف الإقفال السنوي" : "Annual close description"}
+            </label>
             <input
+              id="period-annual-desc-input"
               value={annualDesc}
               onChange={(e) => setAnnualDesc(e.target.value)}
               placeholder={isAr ? "وصف الإقفال السنوي..." : "Annual close description"}
-              className="px-2.5 py-1 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+              className="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 text-base sm:text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
             />
           </div>
         </div>
@@ -265,6 +317,13 @@ export const PeriodCloseView: React.FC<PeriodCloseViewProps> = ({
           ]}
           sortValue={sortOrder}
           onSortChange={setSortOrder}
+          columns={[
+            { key: "range", label: dict.colRange },
+            { key: "closeVersion", label: dict.colCloseVersion },
+          ]}
+          hiddenColumnKeys={hiddenCols}
+          onToggleColumn={toggleCol}
+          columnsBtnTestId="period-columns-btn"
           hasActiveFilters={Boolean(search.trim() || statusFilter)}
           onClearFilters={() => {
             setSearch("");
@@ -331,9 +390,9 @@ export const PeriodCloseView: React.FC<PeriodCloseViewProps> = ({
                   <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
                     <tr>
                       <th className="py-2 px-3 text-start">{dict.colCode}</th>
-                      <th className="py-2 px-3 text-start">{dict.colRange}</th>
+                      {!hiddenCols.has("range") && <th className="py-2 px-3 text-start">{dict.colRange}</th>}
                       <th className="py-2 px-3 text-start">{dict.colStatus}</th>
-                      <th className="py-2 px-3 text-end">{dict.colCloseVersion}</th>
+                      {!hiddenCols.has("closeVersion") && <th className="py-2 px-3 text-end">{dict.colCloseVersion}</th>}
                       <th className="py-2 px-3 text-end">{dict.colActions}</th>
                     </tr>
                   </thead>
@@ -345,25 +404,28 @@ export const PeriodCloseView: React.FC<PeriodCloseViewProps> = ({
                           <td dir="ltr" className="py-2 px-3 font-mono-tabular font-semibold text-start">
                             {p.code}
                           </td>
-                          <td dir="ltr" className="py-2 px-3 font-mono-tabular text-start">
-                            {p.start_date} .. {p.end_date}
-                          </td>
+                          {!hiddenCols.has("range") && (
+                            <td dir="ltr" className="py-2 px-3 font-mono-tabular text-start">
+                              {p.start_date} .. {p.end_date}
+                            </td>
+                          )}
                           <td className="py-2 px-3">
                             <div className="inline-flex items-center gap-1.5">
                               <DocumentStatusBadge status={p.status} locale={locale} />
-                              {/* Hidden canonical status token retained for automated E2E assertions */}
                               <span
-                                className="hidden"
-                                aria-hidden="true"
+                                dir="ltr"
                                 data-testid={`period-status-${p.code}`}
+                                className="inline-flex items-center px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px] font-mono-tabular font-semibold text-slate-600 dark:text-slate-300"
                               >
                                 {p.status}
                               </span>
                             </div>
                           </td>
-                          <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
-                            {p.close_version}
-                          </td>
+                          {!hiddenCols.has("closeVersion") && (
+                            <td dir="ltr" className="py-2 px-3 text-end font-mono-tabular">
+                              {p.close_version}
+                            </td>
+                          )}
                           <td className="py-2 px-3 text-end">
                             <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                               <button

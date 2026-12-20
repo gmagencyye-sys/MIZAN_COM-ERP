@@ -26,7 +26,13 @@ import type { WorkspaceSectionId } from "../domain/modulesCatalog";
 import type { ActiveTenantContext } from "../domain/onlineOnlyGuard";
 import type { AuthSessionSnapshot } from "../auth/firebaseAuth";
 import { formatMinorBigInt } from "../domain/monetary";
-import { computeExecutiveKpis } from "../domain/executiveMetrics";
+import {
+  computeExecutiveAnalytics,
+  computeExecutiveKpis,
+  getRoleFocusMetadata,
+  resolveRoleDashboardFocus,
+} from "../domain/executiveMetrics";
+import { ExecutiveChartsPanel } from "./ui/ExecutiveChartsPanel";
 import type {
   Batch3ExpenseClaim,
   EntityContextData,
@@ -71,6 +77,7 @@ interface OverviewViewProps {
   readonly pendingApprovalsCount?: number;
   readonly isSyncing: boolean;
   readonly lastSyncMessage: string | null;
+  readonly lastSyncedAtUtc?: string | null;
   readonly onUpdateConfig: (next: {
     apiBaseUrl: string;
     tenantContext: ActiveTenantContext;
@@ -105,6 +112,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   pendingApprovalsCount = 0,
   isSyncing,
   lastSyncMessage,
+  lastSyncedAtUtc = null,
   onSignInEmail,
   onSignUpEmail,
   onSignOut,
@@ -116,6 +124,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [useRoleFocus, setUseRoleFocus] = useState(true);
 
   const ArrowIcon = isAr ? ArrowLeft : ArrowRight;
 
@@ -184,6 +193,27 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       suppliersCount,
       itemsCount,
     ]
+  );
+
+  const analytics = useMemo(
+    () =>
+      computeExecutiveAnalytics({
+        kpis,
+        salesInvoices,
+        supplierInvoices,
+        expenses,
+      }),
+    [kpis, salesInvoices, supplierInvoices, expenses]
+  );
+
+  const detectedRoleFocus = useMemo(
+    () => resolveRoleDashboardFocus(tenantContext.actorRoleCode),
+    [tenantContext.actorRoleCode]
+  );
+  const activeRoleFocus = useRoleFocus ? detectedRoleFocus : "executive";
+  const roleMeta = useMemo(
+    () => getRoleFocusMetadata(activeRoleFocus, locale),
+    [activeRoleFocus, locale]
   );
 
   const formatKpiMoney = (minor: bigint | null): string => {
@@ -348,13 +378,38 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             {isAr ? "لوحة القيادة التنفيذية" : "Executive Dashboard"}
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 max-w-2xl">
-            {isAr
-              ? "تابع مبيعاتك ومشترياتك وسيولتك النقدية والمهام العاجلة في مكان واحد واضح ومنظم."
-              : "Track sales, payables, cash liquidity, and urgent tasks in one clear workspace."}
+            {roleMeta.subtitle}
           </p>
+          {lastSyncedAtUtc && (
+            <div
+              data-testid="overview-last-sync-time"
+              className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-1.5"
+            >
+              <span>{isAr ? "آخر مزامنة ناجحة من الخادم:" : "Last successful server sync:"}</span>
+              <span dir="ltr" className="font-mono-tabular font-semibold text-slate-700 dark:text-slate-200">
+                {lastSyncedAtUtc.replace("T", " ").slice(0, 19)} UTC
+              </span>
+            </div>
+          )}
         </div>
 
         <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 shrink-0 w-full sm:w-auto">
+          <button
+            type="button"
+            data-testid="dashboard-role-focus-toggle"
+            onClick={() => setUseRoleFocus((prev) => !prev)}
+            className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold whitespace-nowrap"
+          >
+            <span>
+              {useRoleFocus && detectedRoleFocus !== "executive"
+                ? isAr
+                  ? "عرض شامل"
+                  : "Full View"
+                : isAr
+                  ? "حسب دوري"
+                  : "Role Focus"}
+            </span>
+          </button>
           {authSession.signedIn && (
             <button
               type="button"
@@ -559,86 +614,90 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
       {/* Quick Daily Actions */}
       <section aria-labelledby="quick-actions-heading" className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2
             id="quick-actions-heading"
             className="text-base font-bold text-slate-900 dark:text-white"
           >
             {isAr ? "اختصارات المهام اليومية" : "Quick Actions"}
           </h2>
+          <span
+            data-testid="dashboard-role-focus-badge"
+            className="text-xs font-medium text-[#155E59] dark:text-teal-400"
+          >
+            {roleMeta.badgeLabel}
+          </span>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
-          <button
-            type="button"
-            data-testid="quick-action-sales-invoice"
-            onClick={() => triggerQuickAction("new-sales-invoice", "commercial")}
-            className="flex flex-col items-start gap-2 p-4 rounded-lg bg-[#155E59] hover:bg-[#0F4C48] text-white text-start transition-colors"
-          >
-            <FilePlus2 className="w-5 h-5 shrink-0" />
-            <span className="text-sm font-semibold">
-              {isAr ? "فاتورة مبيعات جديدة" : "New Sales Invoice"}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="quick-action-journal"
-            onClick={() => triggerQuickAction("new-journal-entry", "ledger")}
-            className="flex flex-col items-start gap-2 p-4 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#155E59] dark:hover:border-teal-500 text-slate-900 dark:text-slate-100 text-start transition-colors"
-          >
-            <BookOpen className="w-5 h-5 text-[#155E59] dark:text-teal-400 shrink-0" />
-            <span className="text-sm font-semibold">
-              {isAr ? "قيد يومية" : "Journal Entry"}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="quick-action-receipt"
-            onClick={() => triggerQuickAction("new-cash-receipt", "commercial")}
-            className="flex flex-col items-start gap-2 p-4 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#155E59] dark:hover:border-teal-500 text-slate-900 dark:text-slate-100 text-start transition-colors"
-          >
-            <Wallet className="w-5 h-5 text-[#155E59] dark:text-teal-400 shrink-0" />
-            <span className="text-sm font-semibold">
-              {isAr ? "سند قبض" : "Cash Receipt"}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="quick-action-customer"
-            onClick={() => triggerQuickAction("add-customer", "commercial")}
-            className="flex flex-col items-start gap-2 p-4 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#155E59] dark:hover:border-teal-500 text-slate-900 dark:text-slate-100 text-start transition-colors"
-          >
-            <UserPlus className="w-5 h-5 text-[#155E59] dark:text-teal-400 shrink-0" />
-            <span className="text-sm font-semibold">
-              {isAr ? "إضافة عميل" : "Add Customer"}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="quick-action-item"
-            onClick={() => triggerQuickAction("add-item", "commercial")}
-            className="flex flex-col items-start gap-2 p-4 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#155E59] dark:hover:border-teal-500 text-slate-900 dark:text-slate-100 text-start transition-colors"
-          >
-            <PackagePlus className="w-5 h-5 text-[#155E59] dark:text-teal-400 shrink-0" />
-            <span className="text-sm font-semibold">
-              {isAr ? "إضافة صنف" : "Add Item"}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="quick-action-stock-movement"
-            onClick={() => triggerQuickAction("stock-movement", "inventory")}
-            className="flex flex-col items-start gap-2 p-4 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#155E59] dark:hover:border-teal-500 text-slate-900 dark:text-slate-100 text-start transition-colors"
-          >
-            <Warehouse className="w-5 h-5 text-[#155E59] dark:text-teal-400 shrink-0" />
-            <span className="text-sm font-semibold">
-              {isAr ? "حركة مخزون" : "Stock Movement"}
-            </span>
-          </button>
+          {(() => {
+            const actionSpecs = {
+              "new-sales-invoice": {
+                testId: "quick-action-sales-invoice",
+                section: "commercial" as WorkspaceSectionId,
+                Icon: FilePlus2,
+                label: isAr ? "فاتورة مبيعات جديدة" : "New Sales Invoice",
+                primary: true,
+              },
+              "new-journal-entry": {
+                testId: "quick-action-journal",
+                section: "ledger" as WorkspaceSectionId,
+                Icon: BookOpen,
+                label: isAr ? "قيد يومية" : "Journal Entry",
+                primary: false,
+              },
+              "new-cash-receipt": {
+                testId: "quick-action-receipt",
+                section: "commercial" as WorkspaceSectionId,
+                Icon: Wallet,
+                label: isAr ? "سند قبض" : "Cash Receipt",
+                primary: false,
+              },
+              "add-customer": {
+                testId: "quick-action-customer",
+                section: "commercial" as WorkspaceSectionId,
+                Icon: UserPlus,
+                label: isAr ? "إضافة عميل" : "Add Customer",
+                primary: false,
+              },
+              "add-item": {
+                testId: "quick-action-item",
+                section: "commercial" as WorkspaceSectionId,
+                Icon: PackagePlus,
+                label: isAr ? "إضافة صنف" : "Add Item",
+                primary: false,
+              },
+              "stock-movement": {
+                testId: "quick-action-stock-movement",
+                section: "inventory" as WorkspaceSectionId,
+                Icon: Warehouse,
+                label: isAr ? "حركة مخزون" : "Stock Movement",
+                primary: false,
+              },
+            };
+            return roleMeta.prioritizedActions.map((actionKey, idx) => {
+              const spec = actionSpecs[actionKey];
+              const Icon = spec.Icon;
+              const highlight = idx === 0;
+              return (
+                <button
+                  key={actionKey}
+                  type="button"
+                  data-testid={spec.testId}
+                  onClick={() => triggerQuickAction(actionKey, spec.section)}
+                  className={
+                    highlight
+                      ? "flex flex-col items-start gap-2 p-4 rounded-lg bg-[#155E59] hover:bg-[#0F4C48] text-white text-start transition-colors"
+                      : "flex flex-col items-start gap-2 p-4 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#155E59] dark:hover:border-teal-500 text-slate-900 dark:text-slate-100 text-start transition-colors"
+                  }
+                >
+                  <Icon
+                    className={`w-5 h-5 shrink-0 ${highlight ? "" : "text-[#155E59] dark:text-teal-400"}`}
+                  />
+                  <span className="text-sm font-semibold">{spec.label}</span>
+                </button>
+              );
+            });
+          })()}
         </div>
       </section>
 
@@ -658,67 +717,95 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-2">
-            <div className="text-sm font-medium text-slate-600 dark:text-slate-400">
-              {isAr ? "المبيعات المرحلة" : "Posted Sales"}
-            </div>
-            <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums" dir="ltr">
-              {formatKpiMoney(kpis.postedSalesTotalMinor)}
-            </div>
-            <div className="text-sm text-slate-500 dark:text-slate-400 tabular-nums">
-              {kpis.postedSalesCount} {isAr ? "فاتورة مرحلة" : "posted"}
-              {" · "}
-              {isAr ? "المستحق:" : "Open:"} {formatKpiMoney(kpis.openReceivablesMinor)}
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-2">
-            <div className="text-sm font-medium text-slate-600 dark:text-slate-400">
-              {isAr ? "مستحقات الموردين" : "Open Payables"}
-            </div>
-            <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums" dir="ltr">
-              {formatKpiMoney(kpis.openPayablesMinor)}
-            </div>
-            <div className="text-sm text-slate-500 dark:text-slate-400 tabular-nums">
-              {kpis.postedSupplierInvoiceCount} {isAr ? "فاتورة شراء" : "bills posted"}
-              {" · "}
-              {suppliersCount} {isAr ? "مورد" : "suppliers"}
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-2">
-            <div className="text-sm font-medium text-slate-600 dark:text-slate-400">
-              {isAr ? "السيولة النقدية والبنكية" : "Cash & Bank Liquidity"}
-            </div>
-            <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums" dir="ltr">
-              {formatKpiMoney(kpis.cashAndBankMinor)}
-            </div>
-            <div className="text-sm text-slate-500 dark:text-slate-400">
-              {kpis.cashAndBankMinor === null
-                ? isAr
-                  ? "اضغط تحديث البيانات لقراءة الرصيد الفعلي"
-                  : "Refresh data to read current balance"
-                : isAr
-                  ? "وفق آخر مطابقة من الخادم"
-                  : "Based on latest server reconciliation"}
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-2">
-            <div className="text-sm font-medium text-slate-600 dark:text-slate-400">
-              {isAr ? "قيمة المخزون والأصناف" : "Inventory Valuation"}
-            </div>
-            <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums" dir="ltr">
-              {formatKpiMoney(kpis.inventoryValueMinor)}
-            </div>
-            <div className="text-sm text-slate-500 dark:text-slate-400 tabular-nums">
-              {itemsCount} {isAr ? "صنف مسجّل" : "items"}
-              {" · "}
-              {customersCount} {isAr ? "عميل" : "customers"}
-            </div>
-          </div>
+          {roleMeta.prioritizedKpis.map((kpiKey) => {
+            if (kpiKey === "sales") {
+              return (
+                <div
+                  key="sales"
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-2"
+                >
+                  <div className="text-sm font-medium text-slate-600 dark:text-slate-400">
+                    {isAr ? "المبيعات المرحلة" : "Posted Sales"}
+                  </div>
+                  <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums" dir="ltr">
+                    {formatKpiMoney(kpis.postedSalesTotalMinor)}
+                  </div>
+                  <div className="text-sm text-slate-500 dark:text-slate-400 tabular-nums">
+                    {kpis.postedSalesCount} {isAr ? "فاتورة مرحلة" : "posted"}
+                    {" · "}
+                    {isAr ? "المستحق:" : "Open:"} {formatKpiMoney(kpis.openReceivablesMinor)}
+                  </div>
+                </div>
+              );
+            }
+            if (kpiKey === "payables") {
+              return (
+                <div
+                  key="payables"
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-2"
+                >
+                  <div className="text-sm font-medium text-slate-600 dark:text-slate-400">
+                    {isAr ? "مستحقات الموردين" : "Open Payables"}
+                  </div>
+                  <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums" dir="ltr">
+                    {formatKpiMoney(kpis.openPayablesMinor)}
+                  </div>
+                  <div className="text-sm text-slate-500 dark:text-slate-400 tabular-nums">
+                    {kpis.postedSupplierInvoiceCount} {isAr ? "فاتورة شراء" : "bills posted"}
+                    {" · "}
+                    {suppliersCount} {isAr ? "مورد" : "suppliers"}
+                  </div>
+                </div>
+              );
+            }
+            if (kpiKey === "liquidity") {
+              return (
+                <div
+                  key="liquidity"
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-2"
+                >
+                  <div className="text-sm font-medium text-slate-600 dark:text-slate-400">
+                    {isAr ? "السيولة النقدية والبنكية" : "Cash & Bank Liquidity"}
+                  </div>
+                  <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums" dir="ltr">
+                    {formatKpiMoney(kpis.cashAndBankMinor)}
+                  </div>
+                  <div className="text-sm text-slate-500 dark:text-slate-400">
+                    {kpis.cashAndBankMinor === null
+                      ? isAr
+                        ? "اضغط تحديث البيانات لقراءة الرصيد الفعلي"
+                        : "Refresh data to read current balance"
+                      : isAr
+                        ? "وفق آخر مطابقة من الخادم"
+                        : "Based on latest server reconciliation"}
+                  </div>
+                </div>
+              );
+            }
+            return (
+              <div
+                key="inventory"
+                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-2"
+              >
+                <div className="text-sm font-medium text-slate-600 dark:text-slate-400">
+                  {isAr ? "قيمة المخزون والأصناف" : "Inventory Valuation"}
+                </div>
+                <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums" dir="ltr">
+                  {formatKpiMoney(kpis.inventoryValueMinor)}
+                </div>
+                <div className="text-sm text-slate-500 dark:text-slate-400 tabular-nums">
+                  {itemsCount} {isAr ? "صنف مسجّل" : "items"}
+                  {" · "}
+                  {customersCount} {isAr ? "عميل" : "customers"}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </section>
+
+      {/* Executive Charts & Visual Financial Position */}
+      <ExecutiveChartsPanel locale={locale} analytics={analytics} />
 
       {/* Guided Setup Card (Shown when new company or empty dataset) */}
       {showGuidedSetup && (
@@ -783,6 +870,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
       {/* Urgent Tasks & Alerts Panel */}
       <section
+        data-testid="urgent-action-center"
         aria-labelledby="urgent-tasks-heading"
         className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden"
       >
@@ -848,6 +936,19 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           })}
         </div>
       </section>
+
+      {/* Calm Security Notice: Online-Only Ephemeral Session State */}
+      <div
+        data-testid="session-security-note"
+        className="flex items-start gap-2.5 px-4 py-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 text-xs text-slate-600 dark:text-slate-400"
+      >
+        <Lock className="w-4 h-4 text-[#155E59] dark:text-teal-400 shrink-0 mt-0.5" aria-hidden="true" />
+        <span>
+          {isAr
+            ? "لحماية سرية سجلاتك المحاسبية، يعمل النظام بالاتصال المباشر دون حفظ دفاتر مالية محلياً؛ عند إعادة تحميل الصفحة يُطلب تحديث سياق المنشأة من الخادم."
+            : "To protect financial confidentiality, MIZAN operates strictly online without caching accounting ledgers locally; reloading the page refreshes entity context from the server."}
+        </span>
+      </div>
     </div>
   );
 };

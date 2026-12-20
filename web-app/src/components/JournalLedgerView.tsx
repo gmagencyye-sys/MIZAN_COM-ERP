@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Download, Eye, Plus, Printer, RefreshCw, Search, Send, Trash2 } from "lucide-react";
+import { Columns3, Download, Eye, Plus, Printer, RefreshCw, Search, Send, Trash2 } from "lucide-react";
 import type { Dictionary, LocaleCode } from "../domain/i18n";
+import type { WorkspaceSectionId } from "../domain/modulesCatalog";
 import {
   formatMinorBigInt,
   validateBalancedJournalLines,
@@ -25,6 +26,7 @@ import {
 import { EmptyOrErrorState } from "./ui/EmptyOrErrorState";
 import { TableSummaryBar } from "./ui/TableSummaryBar";
 import { ActionHintButton, InlineImpactNote } from "./ui/ActionHintButton";
+import { WorkflowNextStepBar } from "./ui/WorkflowNextStepBar";
 import {
   MobileRecordCard,
   MobileRecordField,
@@ -41,6 +43,7 @@ interface JournalLedgerViewProps {
   readonly trialBalanceRows: readonly TrialBalanceRow[];
   readonly onPostJournal: (payload: Record<string, unknown>) => Promise<string>;
   readonly onOpenCoa?: () => void;
+  readonly onNavigateSection?: (section: WorkspaceSectionId, subTab?: string) => void;
 }
 
 function formatAmountSafe(
@@ -68,6 +71,7 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
   trialBalanceRows,
   onPostJournal,
   onOpenCoa,
+  onNavigateSection,
 }) => {
   const isAr = locale === "ar";
   const aeId = tenantContext.accountingEntityId.trim();
@@ -98,6 +102,16 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
   const [regLoading, setRegLoading] = useState(false);
   const [regError, setRegError] = useState<string | null>(null);
   const [detail, setDetail] = useState<Wave3JournalEntryDetail | null>(null);
+  const [hiddenRegCols, setHiddenRegCols] = useState<Set<string>>(() => new Set());
+  const [colsMenuOpen, setColsMenuOpen] = useState(false);
+  const toggleRegCol = (key: string) => {
+    setHiddenRegCols((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
 
   const loadRegister = useCallback(async () => {
     if (!apiClient || !aeId || !isOnline) return;
@@ -275,6 +289,39 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
           {dict.journalSubtitle}
         </p>
       </div>
+
+      <WorkflowNextStepBar
+        testId="ledger-workflow-bar"
+        locale={locale}
+        title={isAr ? "مسار العمل المحاسبي:" : "Accounting Workflow:"}
+        steps={[
+          {
+            id: "coa",
+            label: isAr ? "دليل الحسابات" : "Chart of Accounts",
+            completed: postableAccounts.length > 0,
+            onClick: () => {
+              if (onOpenCoa) onOpenCoa();
+              else onNavigateSection?.("ledger", "ledger:coa");
+            },
+          },
+          {
+            id: "journal",
+            label: isAr ? "ترحيل قيد يومية" : "Post Journal Entry",
+            active: true,
+            onClick: () => onNavigateSection?.("ledger", "ledger:journal"),
+          },
+          {
+            id: "recon",
+            label: isAr ? "مطابقة الأستاذ المساعد" : "Subledger Reconciliation",
+            onClick: () => onNavigateSection?.("reconciliation"),
+          },
+          {
+            id: "close",
+            label: isAr ? "إغلاق الفترة المالية" : "Period Close",
+            onClick: () => onNavigateSection?.("period_close"),
+          },
+        ]}
+      />
 
       {/* Prerequisite Notice when no postable accounts are synced */}
       {postableAccounts.length === 0 && (
@@ -776,6 +823,38 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
               <option value="reversed">{isAr ? "معكوس" : "Reversed"}</option>
               <option value="reversal">{isAr ? "قيد عكسي" : "Reversal"}</option>
             </select>
+            <div className="relative">
+              <button
+                type="button"
+                data-testid="journal-columns-btn"
+                aria-expanded={colsMenuOpen}
+                onClick={() => setColsMenuOpen((prev) => !prev)}
+                className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200"
+              >
+                <Columns3 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{isAr ? "الأعمدة" : "Columns"}</span>
+              </button>
+              {colsMenuOpen && (
+                <div className="absolute z-30 mt-1.5 end-0 min-w-[170px] rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg p-2 space-y-1 text-xs">
+                  {[
+                    { key: "date", label: isAr ? "التاريخ" : "Date" },
+                    { key: "desc", label: isAr ? "البيان" : "Description" },
+                    { key: "debit", label: isAr ? "مدين (أساس)" : "Debit (Base)" },
+                    { key: "status", label: isAr ? "الحالة" : "Status" },
+                  ].map((col) => (
+                    <label key={col.key} className="flex items-center gap-2 px-2 py-1 rounded hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={!hiddenRegCols.has(col.key)}
+                        onChange={() => toggleRegCol(col.key)}
+                        className="rounded border-slate-300 text-[#155E59]"
+                      />
+                      <span>{col.label}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => void loadRegister()}
@@ -895,10 +974,10 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
                 <thead>
                   <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 text-xs">
                     <th className="py-2.5 px-3 text-start">{isAr ? "رقم القيد" : "Document #"}</th>
-                    <th className="py-2.5 px-3 text-start">{isAr ? "التاريخ" : "Date"}</th>
-                    <th className="py-2.5 px-3 text-start">{isAr ? "البيان" : "Description"}</th>
-                    <th className="py-2.5 px-3 text-end">{isAr ? "مدين (أساس)" : "Debit (Base)"}</th>
-                    <th className="py-2.5 px-3 text-start">{isAr ? "الحالة" : "Status"}</th>
+                    {!hiddenRegCols.has("date") && <th className="py-2.5 px-3 text-start">{isAr ? "التاريخ" : "Date"}</th>}
+                    {!hiddenRegCols.has("desc") && <th className="py-2.5 px-3 text-start">{isAr ? "البيان" : "Description"}</th>}
+                    {!hiddenRegCols.has("debit") && <th className="py-2.5 px-3 text-end">{isAr ? "مدين (أساس)" : "Debit (Base)"}</th>}
+                    {!hiddenRegCols.has("status") && <th className="py-2.5 px-3 text-start">{isAr ? "الحالة" : "Status"}</th>}
                     <th className="py-2.5 px-3 text-end">{isAr ? "عرض" : "View"}</th>
                   </tr>
                 </thead>
@@ -906,12 +985,14 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
                   {regItems.map((je) => (
                     <tr key={je.id}>
                       <td dir="ltr" className="py-2.5 px-3 font-mono-tabular font-semibold text-start">{je.document_number}</td>
-                      <td dir="ltr" className="py-2.5 px-3 font-mono-tabular text-start">{je.entry_date}</td>
-                      <td className="py-2.5 px-3">{je.description}</td>
-                      <td dir="ltr" className="py-2.5 px-3 text-end font-mono-tabular">{je.total_debit_base_minor}</td>
-                      <td className="py-2.5 px-3">
-                        <DocumentStatusBadge status={je.status} locale={locale} />
-                      </td>
+                      {!hiddenRegCols.has("date") && <td dir="ltr" className="py-2.5 px-3 font-mono-tabular text-start">{je.entry_date}</td>}
+                      {!hiddenRegCols.has("desc") && <td className="py-2.5 px-3">{je.description}</td>}
+                      {!hiddenRegCols.has("debit") && <td dir="ltr" className="py-2.5 px-3 text-end font-mono-tabular">{je.total_debit_base_minor}</td>}
+                      {!hiddenRegCols.has("status") && (
+                        <td className="py-2.5 px-3">
+                          <DocumentStatusBadge status={je.status} locale={locale} />
+                        </td>
+                      )}
                       <td className="py-2.5 px-3 text-end">
                         <button
                           type="button"

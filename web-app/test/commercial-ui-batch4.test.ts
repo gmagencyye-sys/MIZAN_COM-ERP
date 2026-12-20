@@ -45,6 +45,16 @@ import {
   TreasuryBankReconView,
 } from "../src/components/batch3/TreasuryBankReconView";
 import { FinancialReportsView } from "../src/components/batch3/FinancialReportsView";
+import {
+  O2cWorkspaceView,
+  type O2cDataBundle,
+  type O2cTabId,
+} from "../src/components/o2c/O2cWorkspaceView";
+import {
+  P2pInventoryWorkspaceView,
+  type P2pDataBundle,
+  type P2pTabId,
+} from "../src/components/p2p/P2pInventoryWorkspaceView";
 
 function makeClient() {
   return new MizanWebApiClient({
@@ -135,6 +145,29 @@ test("Batch 4.1: LayoutShell mobile chrome, RTL/LTR shell markers, and zero dupl
     assert.ok(html.includes('data-testid="topbar-connection-indicator"'));
     assert.ok(html.includes('data-testid="locale-toggle-btn"'));
     assert.ok(html.includes("min-h-[44px]"));
+
+    const openDrawerHtml = renderToStaticMarkup(
+      React.createElement(LayoutShell, {
+        locale,
+        dict,
+        darkMode: false,
+        isOnline: true,
+        canInstall: false,
+        activeSection: "overview",
+        tenantContext,
+        unreadNotificationsCount: 3,
+        initialMobileNavOpen: true,
+        onSelectSection: () => undefined,
+        onToggleLocale: () => undefined,
+        onToggleDarkMode: () => undefined,
+        onInstallPwa: () => undefined,
+        onWipeSession: () => undefined,
+        children: React.createElement("div", { "data-testid": "shell-child" }, "Content"),
+      })
+    );
+    assert.ok(openDrawerHtml.includes('data-testid="mobile-nav-drawer"'));
+    assert.ok(openDrawerHtml.includes('data-testid="mobile-nav-panel"'));
+    assertUniqueTestIds(openDrawerHtml, `LayoutShell:openDrawer:${locale}`);
   }
 });
 
@@ -501,6 +534,13 @@ test("Batch 4.3: Primary business views render uniquely (zero duplicate data-tes
     );
     assertUniqueTestIds(pcHtml, `PeriodCloseView:${locale}`);
     assert.ok(pcHtml.includes('data-testid="mobile-card-period-2026-04"'));
+    const periodStatusTagMatch = pcHtml.match(/<[^>]*data-testid="period-status-2026-04"[^>]*>/);
+    assert.ok(periodStatusTagMatch, `period-status-2026-04 missing (${locale})`);
+    assert.equal(
+      /\bhidden\b|aria-hidden="true"/.test(periodStatusTagMatch[0]),
+      false,
+      `period-status-2026-04 must stay visibly rendered (${locale})`
+    );
 
     const faHtml = renderToStaticMarkup(
       React.createElement(FixedAssetsView, {
@@ -630,4 +670,488 @@ test("Batch 4.4: Static guards — O2C/P2P mobile cards, Treasury recon-detail-s
   };
   walk(srcDir);
   assert.deepEqual(offenders, [], `CON-13 violation in: ${offenders.join(", ")}`);
+});
+
+test("Batch 4.5: O2C & P2P all tabs render mobile cards cleanly with zero duplicate data-testids", () => {
+  const apiClient = makeClient();
+  const tenantContext = makeTenantContext();
+
+  const o2cBundle: O2cDataBundle = {
+    customers: [
+      {
+        id: "cust-1",
+        party_identity_id: "pi-1",
+        accounting_entity_id: "ae-1",
+        code: "CUST-1",
+        display_name: "عميل تجريبي",
+        party_role: "customer",
+        tax_number: "TX-1",
+        phone: "123456",
+        email: "cust@example.test",
+        credit_limit_minor: "100000",
+        payment_terms_days: 30,
+        ar_account_id: "acc-ar",
+        notes: null,
+        is_active: true,
+        version: 1,
+        created_at_utc: "2026-04-01T00:00:00.000Z",
+        updated_at_utc: "2026-04-01T00:00:00.000Z",
+      },
+    ],
+    uoms: [{ id: "uom-1", code: "PCS", name: "Piece", unit_scale: 0 }],
+    items: [
+      {
+        id: "item-1",
+        accounting_entity_id: "ae-1",
+        sku: "SKU-1",
+        name: "صنف تجريبي",
+        item_type: "stock",
+        uom_id: "uom-1",
+        uom_code: "PCS",
+        unit_scale: 0,
+        valuation_method: "fifo",
+        default_unit_price_minor: "5000",
+        inventory_account_id: "acc-inv",
+        cogs_account_id: "acc-cogs",
+        revenue_account_id: "acc-rev",
+        is_active: true,
+        version: 1,
+        created_at_utc: "2026-04-01T00:00:00.000Z",
+        updated_at_utc: "2026-04-01T00:00:00.000Z",
+      },
+    ],
+    warehouses: [
+      {
+        id: "wh-1",
+        accounting_entity_id: "ae-1",
+        site_id: null,
+        code: "WH-1",
+        name: "المستودع الرئيسي",
+        status: "active",
+        allow_negative_stock: false,
+        version: 1,
+        created_at_utc: "2026-04-01T00:00:00.000Z",
+        updated_at_utc: "2026-04-01T00:00:00.000Z",
+      },
+    ],
+    salesInvoices: [
+      {
+        id: "sinv-1",
+        document_number: "SINV-001",
+        status: "posted",
+        is_validated: true,
+        validated_at_utc: "2026-04-10T00:00:00.000Z",
+        party_id: "cust-1",
+        customer_name: "عميل تجريبي",
+        fiscal_period_id: "fp-1",
+        site_id: null,
+        issue_date: "2026-04-10",
+        due_date: "2026-05-10",
+        currency_code: "EUR",
+        exchange_rate: "1.000000",
+        subtotal_minor: "10000",
+        tax_total_minor: "0",
+        grand_total_minor: "10000",
+        base_amount_minor: "10000",
+        returned_total_minor: "0",
+        allocated_total_minor: "2500",
+        outstanding_minor: "7500",
+        journal_entry_id: "je-1",
+        version: 1,
+        notes: null,
+        created_at_utc: "2026-04-10T00:00:00.000Z",
+      },
+    ],
+    salesReturns: [
+      {
+        id: "sret-1",
+        document_number: "SRET-001",
+        status: "draft",
+        sales_invoice_id: "sinv-1",
+        party_id: "cust-1",
+        fiscal_period_id: "fp-1",
+        return_date: "2026-04-12",
+        currency_code: "EUR",
+        exchange_rate: "1.000000",
+        subtotal_minor: "2000",
+        tax_total_minor: "0",
+        total_minor: "2000",
+        base_amount_minor: "2000",
+        reason: "Damaged",
+        journal_entry_id: null,
+        version: 1,
+        created_at_utc: "2026-04-12T00:00:00.000Z",
+      },
+    ],
+    cashReceipts: [
+      {
+        id: "rcpt-1",
+        draft_id: null,
+        document_number: "CR-001",
+        status: "posted",
+        party_id: "cust-1",
+        fiscal_period_id: "fp-1",
+        receipt_date: "2026-04-15",
+        currency_code: "EUR",
+        exchange_rate: "1.000000",
+        amount_minor: "2500",
+        base_amount_minor: "2500",
+        allocated_minor: "2500",
+        unallocated_minor: "0",
+        cash_account_id: "ca-1",
+        bank_account_id: null,
+        reference: "REC-1",
+        notes: null,
+        journal_entry_id: "je-2",
+        version: 1,
+        created_at_utc: "2026-04-15T00:00:00.000Z",
+      },
+    ],
+    allocations: [
+      {
+        id: "alloc-1",
+        sales_invoice_id: "sinv-1",
+        sales_invoice_number: "SINV-001",
+        cash_receipt_id: "rcpt-1",
+        cash_receipt_number: "CR-001",
+        allocated_minor: "2500",
+        base_allocated_minor: "2500",
+        created_by_user_id: "uid-1",
+        created_at_utc: "2026-04-15T00:00:00.000Z",
+      },
+    ],
+  };
+
+  const o2cExpectedCards: readonly { readonly tab: O2cTabId; readonly cardId: string }[] = [
+    { tab: "customers", cardId: "mobile-card-o2c-cust-CUST-1" },
+    { tab: "catalog", cardId: "mobile-card-o2c-item-SKU-1" },
+    { tab: "invoices", cardId: "mobile-card-o2c-inv-SINV-001" },
+    { tab: "returns", cardId: "mobile-card-o2c-ret-SRET-001" },
+    { tab: "receipts", cardId: "mobile-card-o2c-rcpt-CR-001" },
+    { tab: "allocations", cardId: "mobile-card-o2c-alloc-alloc-1" },
+  ];
+
+  const p2pBundle: P2pDataBundle = {
+    suppliers: [
+      {
+        id: "sup-1",
+        workspace_party_id: "wp-1",
+        accounting_entity_id: "ae-1",
+        code: "SUP-1",
+        display_name: "مورد تجريبي",
+        party_kind: "supplier",
+        supplier_status: "active",
+        is_active: true,
+        tax_number: "STX-1",
+        phone: "123456",
+        email: "sup@example.test",
+        address_text: null,
+        currency_code: "EUR",
+        payment_terms_days: 30,
+        ap_account_id: "acc-ap",
+        control_account_id: "acc-ap",
+        duplicate_tax_review_flag: false,
+        duplicate_tax_review_note: null,
+        open_payable_minor: "8000",
+        open_invoice_count: 1,
+        notes: null,
+        version: 1,
+        created_at_utc: "2026-04-01T00:00:00.000Z",
+        updated_at_utc: "2026-04-01T00:00:00.000Z",
+      },
+    ],
+    tolerances: null,
+    goodsReceipts: [
+      {
+        id: "gr-1",
+        document_number: "GR-001",
+        party_link_id: "sup-1",
+        supplier_name: "مورد تجريبي",
+        warehouse_id: "wh-1",
+        warehouse_code: "WH-1",
+        fiscal_period_id: "fp-1",
+        receipt_date: "2026-04-05",
+        currency_code: "EUR",
+        status: "posted",
+        workflow_status: "accepted",
+        external_po_reference: "PO-1",
+        version: 1,
+        lines: [
+          {
+            id: "grl-1",
+            line_no: 1,
+            item_id: "item-1",
+            sku: "SKU-1",
+            uom_id: "uom-1",
+            unit_scale: 0,
+            received_qty_scaled: "10",
+            accepted_qty_scaled: "10",
+            rejected_qty_scaled: "0",
+            unit_cost_minor: "1000",
+          },
+        ],
+        created_at_utc: "2026-04-05T00:00:00.000Z",
+      },
+    ],
+    supplierInvoices: [
+      {
+        id: "pinv-1",
+        document_number: "PINV-001",
+        party_link_id: "sup-1",
+        supplier_name: "مورد تجريبي",
+        fiscal_period_id: "fp-1",
+        supplier_reference: "SREF-001",
+        issue_date: "2026-04-06",
+        due_date: "2026-05-06",
+        currency_code: "EUR",
+        subtotal_minor: "10000",
+        tax_total_minor: "0",
+        grand_total_minor: "10000",
+        outstanding_minor: "8000",
+        status: "posted",
+        workflow_status: "posted",
+        match_status: "matched",
+        match_exceptions: [],
+        journal_entry_id: "je-p1",
+        version: 1,
+        created_at_utc: "2026-04-06T00:00:00.000Z",
+      },
+    ],
+    purchaseReturns: [
+      {
+        id: "pret-1",
+        document_number: "PRET-001",
+        party_link_id: "sup-1",
+        supplier_name: "مورد تجريبي",
+        goods_receipt_id: "gr-1",
+        supplier_invoice_id: "pinv-1",
+        return_date: "2026-04-08",
+        currency_code: "EUR",
+        total_minor: "1000",
+        status: "draft",
+        workflow_status: "draft",
+        goods_condition: "defective",
+        reason: "Defect",
+        version: 1,
+        created_at_utc: "2026-04-08T00:00:00.000Z",
+      },
+    ],
+    supplierDebitNotes: [],
+    payments: [
+      {
+        id: "pay-1",
+        document_number: "SPAY-001",
+        party_link_id: "sup-1",
+        supplier_name: "مورد تجريبي",
+        payment_date: "2026-04-09",
+        currency_code: "EUR",
+        amount_minor: "2000",
+        allocated_minor: "2000",
+        unallocated_minor: "0",
+        payment_method: "bank_transfer",
+        status: "posted",
+        workflow_status: "posted",
+        external_reference: "WIRE-1",
+        version: 1,
+        created_at_utc: "2026-04-09T00:00:00.000Z",
+      },
+    ],
+    payablesAging: {
+      accounting_entity_id: "ae-1",
+      as_of_date: "2026-04-30",
+      total_open_payable_minor: "8000",
+      buckets: {
+        current: "8000",
+        days_1_30: "0",
+        days_31_60: "0",
+        days_61_90: "0",
+        days_90_plus: "0",
+      },
+      items: [
+        {
+          supplier_invoice_id: "pinv-1",
+          document_number: "PINV-001",
+          supplier_reference: "SREF-001",
+          supplier_name: "مورد تجريبي",
+          due_date: "2026-05-06",
+          currency_code: "EUR",
+          days_past_due: 0,
+          aging_bucket: "current",
+          outstanding_minor: "8000",
+        },
+      ],
+    },
+    transfers: [
+      {
+        id: "trn-1",
+        document_number: "TRN-001",
+        from_warehouse_id: "wh-1",
+        from_warehouse_code: "WH-1",
+        to_warehouse_id: "wh-2",
+        to_warehouse_code: "WH-2",
+        transfer_date: "2026-04-11",
+        status: "draft",
+        workflow_status: "draft",
+        in_transit_location_code: null,
+        version: 1,
+        lines: [
+          {
+            id: "trnl-1",
+            line_no: 1,
+            item_id: "item-1",
+            sku: "SKU-1",
+            requested_qty_scaled: "5",
+            dispatched_qty_scaled: "0",
+            received_qty_scaled: "0",
+          },
+        ],
+        created_at_utc: "2026-04-11T00:00:00.000Z",
+      },
+    ],
+    counts: [
+      {
+        id: "cnt-1",
+        document_number: "CNT-001",
+        warehouse_id: "wh-1",
+        warehouse_code: "WH-1",
+        fiscal_period_id: "fp-1",
+        count_date: "2026-04-20",
+        status: "draft",
+        workflow_status: "planned",
+        snapshot_taken_at_utc: "2026-04-20T00:00:00.000Z",
+        version: 1,
+        lines: [
+          {
+            id: "cntl-1",
+            item_id: "item-1",
+            sku: "SKU-1",
+            expected_qty_scaled: "10",
+            counted_qty_scaled: "10",
+            first_counted_qty_scaled: "10",
+            second_counted_qty_scaled: null,
+            recount_count: 0,
+            variance_qty_scaled: "0",
+            unit_scale: 0,
+            reason: null,
+          },
+        ],
+        created_at_utc: "2026-04-20T00:00:00.000Z",
+      },
+    ],
+    stockCard: {
+      accounting_entity_id: "ae-1",
+      balances: [
+        {
+          warehouse_id: "wh-1",
+          warehouse_code: "WH-1",
+          warehouse_name: "المستودع الرئيسي",
+          item_id: "item-1",
+          sku: "SKU-1",
+          item_name: "صنف تجريبي",
+          valuation_method: "fifo",
+          uom_code: "PCS",
+          unit_scale: 0,
+          on_hand_qty_scaled: "10",
+          reserved_qty_scaled: "0",
+          available_qty_scaled: "10",
+        },
+      ],
+      movements: [
+        {
+          id: "mv-1",
+          document_number: "GR-001",
+          warehouse_code: "WH-1",
+          sku: "SKU-1",
+          movement_type: "receipt",
+          quantity_scaled: "10",
+        },
+      ],
+    },
+    valuation: {
+      accounting_entity_id: "ae-1",
+      cost_visible: true,
+      total_valuation_minor: "10000",
+      reconciliation: {
+        subledger_minor: "10000",
+        gl_minor: "10000",
+        variance_minor: "0",
+        reconciled: true,
+      },
+      layers: [
+        {
+          id: "lyr-1",
+          warehouse_code: "WH-1",
+          sku: "SKU-1",
+          item_name: "صنف تجريبي",
+          valuation_method: "fifo",
+          received_at_utc: "2026-04-05T00:00:00.000Z",
+          remaining_qty_scaled: "10",
+          unit_cost_minor: "1000",
+          layer_value_minor: "10000",
+        },
+      ],
+    },
+  };
+
+  const p2pExpectedCards: readonly { readonly tab: P2pTabId; readonly cardIds: readonly string[] }[] = [
+    { tab: "suppliers", cardIds: ["mobile-card-p2p-sup-SUP-1"] },
+    { tab: "goods-receipts", cardIds: ["mobile-card-p2p-gr-GR-001"] },
+    { tab: "supplier-invoices", cardIds: ["mobile-card-p2p-inv-SREF-001"] },
+    { tab: "purchase-returns", cardIds: ["mobile-card-p2p-pr-PRET-001"] },
+    { tab: "payments", cardIds: ["mobile-card-p2p-pay-SPAY-001"] },
+    { tab: "payables-aging", cardIds: ["mobile-card-p2p-aging-pinv-1"] },
+    { tab: "transfers", cardIds: ["mobile-card-p2p-trn-TRN-001"] },
+    { tab: "counts", cardIds: ["mobile-card-p2p-cnt-CNT-001"] },
+    {
+      tab: "stock-valuation",
+      cardIds: [
+        "mobile-card-p2p-bal-WH-1-SKU-1",
+        "mobile-card-p2p-layer-lyr-1",
+        "mobile-card-p2p-mv-mv-1",
+      ],
+    },
+  ];
+
+  for (const locale of ["ar", "en"] as const satisfies readonly LocaleCode[]) {
+    for (const { tab, cardId } of o2cExpectedCards) {
+      const html = renderToStaticMarkup(
+        React.createElement(O2cWorkspaceView, {
+          locale,
+          isOnline: true,
+          tenantContext,
+          entityContext: null,
+          apiClient,
+          data: o2cBundle,
+          isLoading: false,
+          onRefreshAll: async () => undefined,
+          requestedTab: { tab, nonce: 1 },
+        })
+      );
+      assert.ok(html.includes(`data-testid="${cardId}"`), `Missing ${cardId} on O2C tab ${tab} (${locale})`);
+      assertUniqueTestIds(html, `O2cWorkspaceView:${tab}:${locale}`);
+    }
+
+    for (const { tab, cardIds } of p2pExpectedCards) {
+      const html = renderToStaticMarkup(
+        React.createElement(P2pInventoryWorkspaceView, {
+          locale,
+          isOnline: true,
+          tenantContext,
+          entityContext: null,
+          apiClient,
+          items: o2cBundle.items,
+          uoms: o2cBundle.uoms,
+          warehouses: o2cBundle.warehouses,
+          data: p2pBundle,
+          isLoading: false,
+          onRefreshAll: async () => undefined,
+          requestedTab: { tab, nonce: 1 },
+        })
+      );
+      for (const cardId of cardIds) {
+        assert.ok(html.includes(`data-testid="${cardId}"`), `Missing ${cardId} on P2P tab ${tab} (${locale})`);
+      }
+      assertUniqueTestIds(html, `P2pInventoryWorkspaceView:${tab}:${locale}`);
+    }
+  }
 });

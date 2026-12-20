@@ -59,6 +59,9 @@ interface LayoutShellProps {
   readonly onToggleDarkMode: () => void;
   readonly onInstallPwa: () => void;
   readonly onWipeSession: () => void;
+  readonly lastSyncedAtUtc?: string | null;
+  readonly onOpenGlobalSearch?: () => void;
+  readonly initialMobileNavOpen?: boolean;
   readonly children: React.ReactNode;
 }
 
@@ -120,10 +123,13 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
   onToggleDarkMode,
   onInstallPwa,
   onWipeSession,
+  lastSyncedAtUtc = null,
+  onOpenGlobalSearch,
+  initialMobileNavOpen = false,
   children,
 }) => {
   const isAr = locale === "ar";
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(initialMobileNavOpen);
   const [quickJumpQuery, setQuickJumpQuery] = useState("");
   const [expandedGroups, setExpandedGroups] = useState<Record<BusinessNavGroupId, boolean>>({
     dashboard: true,
@@ -563,6 +569,35 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                 ))}
               </select>
             )}
+
+            {lastSyncedAtUtc && (
+              <span
+                data-testid="topbar-last-sync"
+                dir="ltr"
+                title={isAr ? `آخر تحديث: ${lastSyncedAtUtc}` : `Last synced: ${lastSyncedAtUtc}`}
+                className="hidden xl:inline-flex items-center px-2 py-1 rounded bg-slate-100 dark:bg-slate-800 text-[11px] font-mono-tabular text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0"
+              >
+                {lastSyncedAtUtc.slice(11, 19)} UTC
+              </span>
+            )}
+
+            <button
+              type="button"
+              data-testid="global-search-trigger"
+              onClick={() => onOpenGlobalSearch?.()}
+              aria-label={isAr ? "بحث شامل في النظام (Ctrl+K)" : "Global search (Ctrl+K)"}
+              title={isAr ? "بحث شامل (Ctrl+K)" : "Global Search (Ctrl+K)"}
+              className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-0 sm:px-2.5 inline-flex items-center justify-center gap-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium whitespace-nowrap shrink-0"
+            >
+              <Search className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="hidden md:inline">{isAr ? "بحث" : "Search"}</span>
+              <kbd
+                dir="ltr"
+                className="hidden xl:inline-block px-1.5 py-0.5 text-[10px] font-mono-tabular rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
+              >
+                ⌘K
+              </kbd>
+            </button>
 
             <button
               type="button"
