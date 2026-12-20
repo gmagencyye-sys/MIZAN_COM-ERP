@@ -456,8 +456,12 @@ class BatchACloudCoreClosureTest {
                 )
             )
         )
-        assertEquals("posted", posted.entry.status)
+        assertTrue(posted.entry.id.isNotBlank())
+        assertTrue(posted.entry.entryNumber > 0L)
+        assertTrue(posted.entry.postedTxid > 0L)
+        assertFalse(posted.replayed)
         assertEquals(2, posted.postings.size)
+        assertEquals(0L, posted.postings.sumOf { it.baseAmountMinor })
 
         // LOCAL customer & invoice draft succeed
         val customer = commAllow.createParty(

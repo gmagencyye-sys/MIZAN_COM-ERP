@@ -2034,3 +2034,14 @@
 - `e2112df2c201d49dbf55aebfbfa7a27ec73db0ae19b6894ce20b98d458021ad0`  `app/src/main/java/com/example/MizanAppContainer.kt` (`:73,190-213`)
 - `0b936327ec87258db22cb694cacb83126a190746ecce3373a3f4427aa0b69e8f`  `app/src/test/java/com/example/BatchACloudCoreClosureTest.kt` (`:1-895`)
 - **Closure Status:** `STATIC VERIFIED` / `BLOCKED LOCALLY — PENDING GITHUB CI` (Run 76). Ready for manual sync by Owner.
+
+---
+
+## Batch A Run 76 Test-Compile Surgical Fix (`BatchACloudCoreClosureTest.kt:459`) — STATIC VERIFIED / BLOCKED LOCALLY — PENDING GITHUB CI
+
+- **Baseline:** `main` @ `b246912eeacd50e26af35bd17809fa4ce9df45d3` — Run 76 (`50677939708`: `:app:assembleDebug` PASS, `:app:compileDebugUnitTestKotlin` failed on `BatchACloudCoreClosureTest.kt:459` `Unresolved reference 'status'`).
+- **Fix (strictly scoped to test file + Append-Only log):** Verified `JournalEntryEntity` in `CoreLedgerEntities.kt:119-134` (append-only posted entries have no `status` field) and `PostedJournalResult` in `LedgerRepository.kt:26-30`; replaced `assertEquals("posted", posted.entry.status)` with assertions on `id.isNotBlank()`, `entryNumber > 0L`, `postedTxid > 0L`, `!replayed`, `postings.size == 2`, and `postings.sumOf { it.baseAmountMinor } == 0L`.
+- **Preventive Static Audit:** Checked all property accesses, DAO calls, repository/VM methods, and named constructor args across `BatchACloudCoreClosureTest.kt` against `app/src/main/` — `JournalEntryEntity.status` was the only unresolved reference (`0` remaining).
+- **Room v8 / `8.json` SHA-256:** `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**EXACT MATCH / UNCHANGED**).
+- **Gradle Verification:** `BLOCKED LOCALLY — PENDING GITHUB CI` (`JAVA_HOME` unset / no `java` in `PATH`).
+- **Modified File SHA-256:** `69867c7636d10cde52184badcfbdd0456de07bb3c86d71f4ea5a442c9579becd`  `app/src/test/java/com/example/BatchACloudCoreClosureTest.kt` — zero `git commit`/`push`/`deploy`. Ready for Owner manual sync (Run 77).
