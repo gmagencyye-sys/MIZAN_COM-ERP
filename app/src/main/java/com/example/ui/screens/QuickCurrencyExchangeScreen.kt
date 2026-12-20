@@ -43,8 +43,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.prefs.AppLaunchMode
 import com.example.domain.money.MoneyEngine
 import com.example.domain.money.QuickCurrencyExchangeEngine
+import com.example.ui.components.CloudModeReadOnlyBanner
 import com.example.ui.components.MizanAmountText
 import com.example.ui.components.MizanDropdownField
 import com.example.ui.components.MizanEmptyState
@@ -174,6 +176,7 @@ fun QuickCurrencyExchangeScreen(
     val fxVouchers = remember(state.commercial.vouchers) {
         state.commercial.vouchers.filter { it.voucherType == "transfer" }.take(15)
     }
+    val isCloudMode = state.launchMode == AppLaunchMode.CLOUD
 
     LazyColumn(
         modifier = Modifier
@@ -182,6 +185,15 @@ fun QuickCurrencyExchangeScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        if (isCloudMode) {
+            item {
+                CloudModeReadOnlyBanner(
+                    isArabic = state.isArabic,
+                    customMessageAr = "تم تعطيل ترحيل صرف العملات والتحويلات المحلية في الوضع السحابي لحماية دفتر PostgreSQL المركزي.",
+                    customMessageEn = "Local Room currency exchange postings are disabled in Cloud mode."
+                )
+            }
+        }
         item {
             MizanSectionHeader(
                 title = strings.pick("صرف العملات السريع والتحويل بين الخزائن", "Quick Currency Exchange & Treasury Transfer"),
@@ -439,7 +451,7 @@ fun QuickCurrencyExchangeScreen(
                                     notesText = ""
                                 }
                             },
-                            enabled = !uiState.isPosting && liveQuote != null && openPeriod != null && sourceTrs != null && targetTrs != null,
+                            enabled = !isCloudMode && !uiState.isPosting && liveQuote != null && openPeriod != null && sourceTrs != null && targetTrs != null,
                             modifier = Modifier.fillMaxWidth().height(50.dp).testTag("btn_execute_currency_exchange")
                         ) {
                             Icon(Icons.Default.CurrencyExchange, contentDescription = null, modifier = Modifier.size(18.dp))

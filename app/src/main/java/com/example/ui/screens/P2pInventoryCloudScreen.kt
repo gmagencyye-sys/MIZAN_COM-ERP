@@ -58,6 +58,8 @@ import com.example.data.cloud.RestSupplierBankChangeRequestPayload
 import com.example.data.cloud.RestSupplierLifecyclePayload
 import com.example.data.cloud.RestTransitionPurchaseReturnPayload
 import com.example.data.local.entity.CompanyEntity
+import com.example.data.prefs.ActiveCloudEntityState
+import com.example.data.prefs.AppLaunchMode
 import com.example.ui.viewmodel.P2pInventoryCloudViewModel
 import kotlinx.coroutines.launch
 
@@ -77,6 +79,8 @@ fun P2pInventoryCloudScreen(
     userUid: String,
     isArabic: Boolean,
     viewModel: P2pInventoryCloudViewModel,
+    launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
+    activeCloudEntity: ActiveCloudEntityState? = null,
     onClose: (() -> Unit)? = null
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -84,18 +88,35 @@ fun P2pInventoryCloudScreen(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     val activeCompany = company?.takeIf { !it.isDemo && !it.cloudWorkspaceId.isNullOrBlank() }
+    val effectiveEntityId = accountingEntityId.trim().ifBlank {
+        if (launchMode == AppLaunchMode.CLOUD) activeCloudEntity?.accountingEntityId?.trim().orEmpty() else ""
+    }
+    val isCloudEligible = when (launchMode) {
+        AppLaunchMode.CLOUD -> activeCloudEntity?.isValid == true && effectiveEntityId.isNotBlank()
+        AppLaunchMode.LOCAL, AppLaunchMode.DEMO -> false
+        AppLaunchMode.UNCONFIGURED -> activeCompany != null && effectiveEntityId.isNotBlank()
+    }
 
     val refreshWorkspace = {
-        if (activeCompany != null && accountingEntityId.isNotBlank() && userUid.isNotBlank()) {
-            viewModel.launchRefresh(activeCompany, accountingEntityId, userUid)
+        viewModel.setCloudContext(launchMode, activeCloudEntity)
+        if (isCloudEligible && userUid.isNotBlank()) {
+            viewModel.launchRefresh(activeCompany, effectiveEntityId, userUid, launchMode, activeCloudEntity)
         } else {
             viewModel.clearOnEntitySwitchOrSignOut()
         }
     }
 
-    LaunchedEffect(activeCompany?.id, accountingEntityId, userUid) {
-        if (activeCompany != null && accountingEntityId.isNotBlank() && userUid.isNotBlank()) {
-            refreshWorkspace()
+    LaunchedEffect(
+        activeCompany?.id,
+        launchMode,
+        activeCloudEntity?.accountingEntityId,
+        activeCloudEntity?.ownerUid,
+        effectiveEntityId,
+        userUid
+    ) {
+        viewModel.setCloudContext(launchMode, activeCloudEntity)
+        if (isCloudEligible && userUid.isNotBlank()) {
+            viewModel.launchRefresh(activeCompany, effectiveEntityId, userUid, launchMode, activeCloudEntity)
         } else {
             viewModel.clearOnEntitySwitchOrSignOut()
         }
@@ -159,7 +180,7 @@ fun P2pInventoryCloudScreen(
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (activeCompany != null && accountingEntityId.isNotBlank()) {
+                if (isCloudEligible) {
                     OutlinedButton(
                         onClick = { refreshWorkspace() },
                         enabled = !state.isLoading
@@ -177,7 +198,7 @@ fun P2pInventoryCloudScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        if (activeCompany == null) {
+        if (!isCloudEligible) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                 modifier = Modifier
@@ -240,7 +261,7 @@ fun P2pInventoryCloudScreen(
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.weight(1f)
                     )
-                    if (accountingEntityId.isNotBlank()) {
+                    if (effectiveEntityId.isNotBlank()) {
                         OutlinedButton(onClick = { refreshWorkspace() }) {
                             Text(if (isArabic) "إعادة المحاولة" else "Retry")
                         }
@@ -294,7 +315,7 @@ fun P2pInventoryCloudScreen(
                                                 scope.launch {
                                                     val res = viewModel.createSupplierOnline(
                                                         activeCompany,
-                                                        accountingEntityId,
+                                                        effectiveEntityId,
                                                         RestCreateSupplierPayload(
                                                             code = supCode.trim(),
                                                             display_name = supName.trim(),
@@ -340,7 +361,7 @@ fun P2pInventoryCloudScreen(
                                     scope.launch {
                                         viewModel.approveSupplierBankChangeOnline(
                                             activeCompany,
-                                            accountingEntityId,
+                                            effectiveEntityId,
                                             bankReviewReqId.trim(),
                                             RestSupplierBankChangeDecisionPayload("approve", "Checker verified")
                                         )
@@ -383,7 +404,7 @@ fun P2pInventoryCloudScreen(
                                     if (state.hasPermission("party_link.statement.read")) {
                                         OutlinedButton(onClick = {
                                             scope.launch {
-                                                viewModel.loadSupplierStatementOnline(activeCompany, accountingEntityId, sup.id)
+                                                viewModel.loadSupplierStatementOnline(activeCompany, effectiveEntityId, sup.id)
                                             }
                                         }) {
                                             Text(if (isArabic) "كشف حساب" else "Statement")
@@ -398,7 +419,7 @@ fun P2pInventoryCloudScreen(
                                                 val target = if (sup.supplierStatus == "active") "on_hold" else "active"
                                                 viewModel.transitionSupplierLifecycleOnline(
                                                     activeCompany,
-                                                    accountingEntityId,
+                                                    effectiveEntityId,
                                                     sup.id,
                                                     RestSupplierLifecyclePayload(target_status = target, reason = "Operator toggle")
                                                 )
@@ -438,7 +459,7 @@ fun P2pInventoryCloudScreen(
                                                 scope.launch {
                                                     val res = viewModel.createGoodsReceiptOnline(
                                                         activeCompany,
-                                                        accountingEntityId,
+                                                        effectiveEntityId,
                                                         RestCreateGoodsReceiptPayload(
                                                             party_link_id = firstSup.id,
                                                             warehouse_id = firstWh.id,
@@ -482,7 +503,7 @@ fun P2pInventoryCloudScreen(
                                 scope.launch {
                                     viewModel.decideQuarantineOnline(
                                         activeCompany,
-                                        accountingEntityId,
+                                        effectiveEntityId,
                                         doc.id,
                                         RestQuarantineDecisionPayload(decision = "accept", notes = "Accepted in Android")
                                     )
@@ -495,7 +516,7 @@ fun P2pInventoryCloudScreen(
                         if (doc.status == "draft" && state.hasPermission("stock_adjustment.post")) {
                             Button(onClick = {
                                 scope.launch {
-                                    viewModel.postGoodsReceiptOnline(activeCompany, accountingEntityId, doc.id)
+                                    viewModel.postGoodsReceiptOnline(activeCompany, effectiveEntityId, doc.id)
                                     refreshWorkspace()
                                 }
                             }) {
@@ -507,7 +528,7 @@ fun P2pInventoryCloudScreen(
                                 scope.launch {
                                     viewModel.reverseGoodsReceiptOnline(
                                         activeCompany,
-                                        accountingEntityId,
+                                        effectiveEntityId,
                                         doc.id,
                                         RestReverseGoodsReceiptPayload(
                                             fiscal_period_id = defaultOpenPeriod.id,
@@ -534,7 +555,7 @@ fun P2pInventoryCloudScreen(
                         if (doc.status == "draft" && state.hasPermission("supplier_invoice.match")) {
                             OutlinedButton(onClick = {
                                 scope.launch {
-                                    viewModel.matchSupplierInvoiceOnline(activeCompany, accountingEntityId, doc.id)
+                                    viewModel.matchSupplierInvoiceOnline(activeCompany, effectiveEntityId, doc.id)
                                     refreshWorkspace()
                                 }
                             }) {
@@ -546,7 +567,7 @@ fun P2pInventoryCloudScreen(
                                 scope.launch {
                                     viewModel.approveSupplierInvoiceOverrideOnline(
                                         activeCompany,
-                                        accountingEntityId,
+                                        effectiveEntityId,
                                         doc.id,
                                         RestApproveOverridePayload(approval_note = "Checker override approved")
                                     )
@@ -559,7 +580,7 @@ fun P2pInventoryCloudScreen(
                         if (doc.status == "draft" && (doc.extraBadge == "matched" || doc.extraBadge == "override_approved") && state.hasPermission("supplier_invoice.post")) {
                             Button(onClick = {
                                 scope.launch {
-                                    viewModel.postSupplierInvoiceOnline(activeCompany, accountingEntityId, doc.id)
+                                    viewModel.postSupplierInvoiceOnline(activeCompany, effectiveEntityId, doc.id)
                                     refreshWorkspace()
                                 }
                             }) {
@@ -572,7 +593,7 @@ fun P2pInventoryCloudScreen(
                                     val act = if (doc.workflowStatus == "disputed") "resolve_dispute" else "dispute"
                                     viewModel.disputeOrVoidSupplierInvoiceOnline(
                                         activeCompany,
-                                        accountingEntityId,
+                                        effectiveEntityId,
                                         doc.id,
                                         RestDisputeOrVoidSupplierInvoicePayload(action = act, reason = "Dispute/resolve check")
                                     )
@@ -597,7 +618,7 @@ fun P2pInventoryCloudScreen(
                                 scope.launch {
                                     viewModel.transitionPurchaseReturnOnline(
                                         activeCompany,
-                                        accountingEntityId,
+                                        effectiveEntityId,
                                         doc.id,
                                         RestTransitionPurchaseReturnPayload(target_status = "approved")
                                     )
@@ -610,7 +631,7 @@ fun P2pInventoryCloudScreen(
                         if (doc.status == "draft" && doc.workflowStatus == "received" && state.hasPermission("purchase_return.post")) {
                             Button(onClick = {
                                 scope.launch {
-                                    viewModel.postPurchaseReturnOnline(activeCompany, accountingEntityId, doc.id)
+                                    viewModel.postPurchaseReturnOnline(activeCompany, effectiveEntityId, doc.id)
                                     refreshWorkspace()
                                 }
                             }) {
@@ -661,7 +682,7 @@ fun P2pInventoryCloudScreen(
                                 scope.launch {
                                     viewModel.approveSupplierPaymentOnline(
                                         activeCompany,
-                                        accountingEntityId,
+                                        effectiveEntityId,
                                         doc.id,
                                         RestApprovePaymentPayload(approval_note = "Treasury approved")
                                     )
@@ -674,7 +695,7 @@ fun P2pInventoryCloudScreen(
                         if (doc.status == "draft" && doc.workflowStatus == "approved" && state.hasPermission("payment.post")) {
                             Button(onClick = {
                                 scope.launch {
-                                    viewModel.postSupplierPaymentOnline(activeCompany, accountingEntityId, doc.id)
+                                    viewModel.postSupplierPaymentOnline(activeCompany, effectiveEntityId, doc.id)
                                     refreshWorkspace()
                                 }
                             }) {
@@ -686,7 +707,7 @@ fun P2pInventoryCloudScreen(
                                 scope.launch {
                                     viewModel.previewPayableAllocationsOnline(
                                         activeCompany,
-                                        accountingEntityId,
+                                        effectiveEntityId,
                                         RestPreviewPayableAllocationPayload(
                                             party_link_id = state.suppliers.first().id,
                                             currency_code = doc.currencyCode.ifBlank { baseCurrencyCode },
@@ -711,7 +732,7 @@ fun P2pInventoryCloudScreen(
                         if (doc.status == "draft" && doc.workflowStatus == "draft" && state.hasPermission("approval.approve")) {
                             OutlinedButton(onClick = {
                                 scope.launch {
-                                    viewModel.approveStockTransferOnline(activeCompany, accountingEntityId, doc.id)
+                                    viewModel.approveStockTransferOnline(activeCompany, effectiveEntityId, doc.id)
                                     refreshWorkspace()
                                 }
                             }) {
@@ -721,7 +742,7 @@ fun P2pInventoryCloudScreen(
                         if (doc.status == "draft" && (doc.workflowStatus == "approved" || doc.workflowStatus == "reserved") && state.hasPermission("stock_transfer.dispatch")) {
                             Button(onClick = {
                                 scope.launch {
-                                    viewModel.dispatchStockTransferOnline(activeCompany, accountingEntityId, doc.id)
+                                    viewModel.dispatchStockTransferOnline(activeCompany, effectiveEntityId, doc.id)
                                     refreshWorkspace()
                                 }
                             }) {
@@ -731,7 +752,7 @@ fun P2pInventoryCloudScreen(
                         if (doc.status == "draft" && state.hasPermission("stock_transfer.cancel")) {
                             OutlinedButton(onClick = {
                                 scope.launch {
-                                    viewModel.cancelStockTransferOnline(activeCompany, accountingEntityId, doc.id, "Cancelled by operator")
+                                    viewModel.cancelStockTransferOnline(activeCompany, effectiveEntityId, doc.id, "Cancelled by operator")
                                     refreshWorkspace()
                                 }
                             }) {
@@ -773,7 +794,7 @@ fun P2pInventoryCloudScreen(
                                 scope.launch {
                                     viewModel.reviewOrApproveStockCountOnline(
                                         activeCompany,
-                                        accountingEntityId,
+                                        effectiveEntityId,
                                         doc.id,
                                         RestReviewStockCountPayload(decision = "review")
                                     )
@@ -788,7 +809,7 @@ fun P2pInventoryCloudScreen(
                                 scope.launch {
                                     viewModel.reviewOrApproveStockCountOnline(
                                         activeCompany,
-                                        accountingEntityId,
+                                        effectiveEntityId,
                                         doc.id,
                                         RestReviewStockCountPayload(decision = "approve")
                                     )
@@ -801,7 +822,7 @@ fun P2pInventoryCloudScreen(
                         if (doc.status == "draft" && doc.workflowStatus == "approved" && state.hasPermission("stock_count.post_variance")) {
                             Button(onClick = {
                                 scope.launch {
-                                    viewModel.postStockCountOnline(activeCompany, accountingEntityId, doc.id, "Posted variance")
+                                    viewModel.postStockCountOnline(activeCompany, effectiveEntityId, doc.id, "Posted variance")
                                     refreshWorkspace()
                                 }
                             }) {
@@ -821,7 +842,7 @@ fun P2pInventoryCloudScreen(
                                     scope.launch {
                                         viewModel.createStockAdjustmentOnline(
                                             activeCompany,
-                                            accountingEntityId,
+                                            effectiveEntityId,
                                             RestCreateStockAdjustmentPayload(
                                                 warehouse_id = state.warehouses.first().id,
                                                 fiscal_period_id = defaultOpenPeriod.id,
@@ -892,7 +913,7 @@ fun P2pInventoryCloudScreen(
     }
 
     val dialogSupplierId = bankReqSupplierId
-    if (activeCompany != null && dialogSupplierId != null) {
+    if (isCloudEligible && dialogSupplierId != null) {
         AlertDialog(
             onDismissRequest = { bankReqSupplierId = null },
             title = { Text(if (isArabic) "طلب تغيير الحساب البنكي (Maker-Checker)" else "Request Remittance Change") },
@@ -911,7 +932,7 @@ fun P2pInventoryCloudScreen(
                         scope.launch {
                             val res = viewModel.requestSupplierBankChangeOnline(
                                 activeCompany,
-                                accountingEntityId,
+                                effectiveEntityId,
                                 dialogSupplierId,
                                 RestSupplierBankChangeRequestPayload(
                                     proposed_bank_name = bankProposedBank.trim(),

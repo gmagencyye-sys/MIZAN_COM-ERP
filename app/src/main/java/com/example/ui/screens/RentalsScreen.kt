@@ -90,6 +90,7 @@ import com.example.data.repository.CreateRentalContractCommand
 import com.example.data.repository.RentalAccountingMath
 import com.example.domain.export.DocumentExporter
 import com.example.domain.money.MoneyEngine
+import com.example.ui.components.CloudModeReadOnlyBanner
 import com.example.ui.components.MizanAmountText
 import com.example.ui.components.MizanHelpTooltipIcon
 import com.example.ui.theme.LocalMizanSemanticColors
@@ -116,7 +117,8 @@ fun RentalsScreen(
     onRecordMaintenanceAttempt: (assetId: String, periodId: String, treasuryId: String, category: String, desc: String, costMinor: Long, currency: String) -> Unit,
     onExportPdfAttempt: (onAllowed: () -> Unit) -> Unit,
     onOpenPlansScreen: () -> Unit,
-    onClearMessages: () -> Unit
+    onClearMessages: () -> Unit,
+    isCloudMode: Boolean = false
 ) {
     val context = LocalContext.current
     val semantic = LocalMizanSemanticColors.current
@@ -149,7 +151,7 @@ fun RentalsScreen(
 
     Scaffold(
         floatingActionButton = {
-            if (selectedTab != 2) {
+            if (!isCloudMode && selectedTab != 2) {
                 FloatingActionButton(
                     onClick = {
                         when (selectedTab) {
@@ -255,6 +257,15 @@ fun RentalsScreen(
                 }
             }
 
+            if (isCloudMode) {
+                CloudModeReadOnlyBanner(
+                    isArabic = isArabic,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    customMessageAr = "تم تعطيل عمليات التأجير والتحصيل والصيانة المحلية في الوضع السحابي لحماية مصدر الحقيقة السحابي.",
+                    customMessageEn = "Local Room rental asset, contract, collection, settlement, and maintenance writes are disabled in Cloud mode."
+                )
+            }
+
             TabRow(selectedTabIndex = selectedTab) {
                 tabs.forEachIndexed { idx, label ->
                     Tab(
@@ -271,6 +282,7 @@ fun RentalsScreen(
                     assets = uiState.assets,
                     currencyMap = currencyMap,
                     isArabic = isArabic,
+                    isCloudMode = isCloudMode,
                     onAddClick = { showAddAssetDialog = true }
                 )
                 1 -> ContractsAndInstallmentsTab(
@@ -282,6 +294,7 @@ fun RentalsScreen(
                     currencyMap = currencyMap,
                     isArabic = isArabic,
                     isPaidPlan = isPaidPlan,
+                    isCloudMode = isCloudMode,
                     onCollectClick = { contract, inst -> installmentToCollect = contract to inst },
                     onSettleClick = { contract -> contractToSettle = contract },
                     onExportContractPdf = { contract ->
@@ -355,6 +368,7 @@ fun RentalsScreen(
                     assetMap = assetMap,
                     currencyMap = currencyMap,
                     isArabic = isArabic,
+                    isCloudMode = isCloudMode,
                     onAddClick = { showAddMaintenanceDialog = true }
                 )
             }
@@ -464,6 +478,7 @@ private fun AssetsTab(
     assets: List<RentalAssetEntity>,
     currencyMap: Map<String, CurrencyEntity>,
     isArabic: Boolean,
+    isCloudMode: Boolean,
     onAddClick: () -> Unit
 ) {
     if (assets.isEmpty()) {
@@ -481,7 +496,7 @@ private fun AssetsTab(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Button(onClick = onAddClick) {
+                Button(onClick = onAddClick, enabled = !isCloudMode) {
                     Text(if (isArabic) "إضافة أول أصل" else "Add First Asset")
                 }
             }
@@ -568,6 +583,7 @@ private fun ContractsAndInstallmentsTab(
     currencyMap: Map<String, CurrencyEntity>,
     isArabic: Boolean,
     isPaidPlan: Boolean,
+    isCloudMode: Boolean,
     onCollectClick: (RentalContractEntity, RentalInstallmentEntity) -> Unit,
     onSettleClick: (RentalContractEntity) -> Unit,
     onExportContractPdf: (RentalContractEntity) -> Unit,
@@ -713,6 +729,7 @@ private fun ContractsAndInstallmentsTab(
                                 }
                                 Button(
                                     onClick = { onCollectClick(contract, nextPending) },
+                                    enabled = !isCloudMode,
                                     modifier = Modifier.testTag("collect_rental_inst_${nextPending.id}")
                                 ) {
                                     Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -742,7 +759,7 @@ private fun ContractsAndInstallmentsTab(
                         }
                         if (contract.status == "active") {
                             item {
-                                OutlinedButton(onClick = { onSettleClick(contract) }) {
+                                OutlinedButton(onClick = { onSettleClick(contract) }, enabled = !isCloudMode) {
                                     Text(if (isArabic) "إنهاء / تسوية التأمين" else "Settle / Close")
                                 }
                             }
@@ -849,6 +866,7 @@ private fun MaintenanceTab(
     assetMap: Map<String, RentalAssetEntity>,
     currencyMap: Map<String, CurrencyEntity>,
     isArabic: Boolean,
+    isCloudMode: Boolean,
     onAddClick: () -> Unit
 ) {
     val semantic = LocalMizanSemanticColors.current
@@ -857,7 +875,7 @@ private fun MaintenanceTab(
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
                 Text(if (isArabic) "لم تُسجّل مصاريف صيانة بعد" else "No maintenance logs recorded yet")
-                OutlinedButton(onClick = onAddClick) {
+                OutlinedButton(onClick = onAddClick, enabled = !isCloudMode) {
                     Text(if (isArabic) "تسجيل مصروف صيانة لأصل" else "Record Asset Maintenance")
                 }
             }

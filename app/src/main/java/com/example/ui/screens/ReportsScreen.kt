@@ -59,12 +59,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.prefs.AppLaunchMode
 import com.example.domain.export.DocumentExporter
 import com.example.domain.export.LightweightXlsxWriter
 import com.example.domain.export.ReportPngExporter
 import com.example.domain.money.MoneyEngine
 import com.example.domain.reports.ReportCalculator
 import com.example.domain.security.RbacEngine
+import com.example.ui.components.CloudModeReadOnlyBanner
 import com.example.ui.components.MizanAmountText
 import com.example.ui.components.MizanDropdownField
 import com.example.ui.components.MizanEmptyState
@@ -92,6 +94,7 @@ fun ReportsScreen(
     val reportsState by reportsViewModel.uiState.collectAsStateWithLifecycle()
     var selectedTab by remember { mutableIntStateOf(0) }
     var showBatch3Cloud by rememberSaveable { mutableStateOf(false) }
+    val isCloudMode = state.launchMode == AppLaunchMode.CLOUD
 
     val postableAccounts = remember(state.core.accounts) {
         state.core.accounts.filter { it.isPostable }
@@ -160,16 +163,29 @@ fun ReportsScreen(
             }
         }
 
+        if (isCloudMode) {
+            CloudModeReadOnlyBanner(
+                isArabic = state.isArabic,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                customMessageAr = "التقارير السحابية في الوضع السحابي تُقرأ مباشرة من PostgreSQL عبر واجهة التقارير وإغلاق الفترات السحابية.",
+                customMessageEn = "In Cloud mode, authoritative financial reports are served from PostgreSQL via Cloud Reports & Close.",
+                actionLabel = if (batch3CloudViewModel != null) strings.pick("فتح التقارير السحابية (PostgreSQL)", "Open Cloud Reports (PostgreSQL)") else null,
+                onAction = if (batch3CloudViewModel != null) ({ showBatch3Cloud = true }) else null
+            )
+        }
+
         if (showBatch3Cloud && batch3CloudViewModel != null) {
             Dialog(onDismissRequest = { showBatch3Cloud = false }) {
                 Surface(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxSize()) {
                     Batch3CloudScreen(
                         company = state.activeCompany,
-                        accountingEntityId = state.activeCompany?.cloudWorkspaceId.orEmpty(),
+                        accountingEntityId = if (isCloudMode) state.activeCloudEntity.accountingEntityId else "",
                         userUid = userUid,
                         isArabic = state.isArabic,
                         viewModel = batch3CloudViewModel,
                         initialTab = 5,
+                        launchMode = state.launchMode,
+                        activeCloudEntity = state.activeCloudEntity,
                         onClose = { showBatch3Cloud = false }
                     )
                 }

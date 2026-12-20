@@ -77,10 +77,12 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,6 +91,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -97,6 +100,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import android.content.Intent
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Notifications
@@ -109,6 +113,8 @@ import com.example.BuildConfig
 import com.example.MizanApplication
 import com.example.MizanViewModels
 import com.example.data.cloud.MizanBackendEndpointResolver
+import com.example.data.cloud.signOutFromGoogle
+import com.example.data.prefs.ActiveCloudEntityState
 import com.example.data.prefs.AppLaunchMode
 import com.example.data.repository.SyncBadgeStatus
 import com.example.domain.monetization.QuotaActionType
@@ -151,19 +157,9 @@ import com.example.ui.screens.SyncStatusSheetDialog
 import com.example.ui.screens.TreasuryAssetsScreen
 import com.example.ui.theme.LocalMizanSemanticColors
 import com.example.ui.theme.MizanTheme
-import com.example.ui.viewmodel.AccountBackupViewModel
-import com.example.ui.viewmodel.AiFinancialAdvisorViewModel
-import com.example.ui.viewmodel.AiInvoiceScannerViewModel
-import com.example.ui.viewmodel.CloudAuthSyncViewModel
-import com.example.ui.viewmodel.LearningGuideViewModel
-import com.example.ui.viewmodel.LocalAccountLockViewModel
-import com.example.ui.viewmodel.MizanErpViewModel
-import com.example.ui.viewmodel.MonetizationViewModel
-import com.example.ui.viewmodel.OnboardingWizardViewModel
-import com.example.ui.viewmodel.RentalLeaseViewModel
-import com.example.ui.viewmodel.ReportsViewModel
-import com.example.ui.viewmodel.SupportFeedbackViewModel
-import com.example.ui.viewmodel.TeamInvitesViewModel
+import com.example.ui.viewmodel.CloudSyncUiState
+import com.example.ui.viewmodel.TeamInvitesUiState
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 @Serializable data object DashboardRoute
@@ -207,8 +203,6 @@ fun MizanAppRoot(
     val viewModel = vms.erp
     val onboardingViewModel = vms.onboarding
     val localLockViewModel = vms.localLock
-    val cloudSyncViewModel = vms.cloudSync
-    val teamInvitesViewModel = vms.teamInvites
     val learningGuideViewModel = vms.learningGuide
     val aiScannerViewModel = vms.aiScanner
     val aiAdvisorViewModel = vms.aiAdvisor
@@ -232,17 +226,15 @@ fun MizanAppRoot(
     val cloudBatchesNotificationsViewModel = vms.cloudBatchesNotifications
 
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
     val appPrefs = (context.applicationContext as? MizanApplication)?.preferences
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val wizardState by onboardingViewModel.wizardState.collectAsStateWithLifecycle()
     val lockState by localLockViewModel.lockState.collectAsStateWithLifecycle()
     val localAccount by localLockViewModel.localAccount.collectAsStateWithLifecycle()
-    val cloudState by cloudSyncViewModel.status.collectAsStateWithLifecycle()
     val cloudOnboardingState by cloudOnboardingTeamViewModel.uiState.collectAsStateWithLifecycle()
     val cloudNotifState by cloudBatchesNotificationsViewModel.uiState.collectAsStateWithLifecycle()
-    val teamState by teamInvitesViewModel.uiState.collectAsStateWithLifecycle()
-    val localInvites by teamInvitesViewModel.localInvites.collectAsStateWithLifecycle()
-    val cloudMembers by teamInvitesViewModel.cloudMembers.collectAsStateWithLifecycle()
     val guideState by learningGuideViewModel.state.collectAsStateWithLifecycle()
     val backupState by accountBackupViewModel.uiState.collectAsStateWithLifecycle()
     val rentalState by rentalLeaseViewModel.uiState.collectAsStateWithLifecycle()
@@ -256,11 +248,30 @@ fun MizanAppRoot(
         null
     }
 
+    val firebaseAuth = remember { runCatching { FirebaseAuth.getInstance() }.getOrNull() }
+    var currentFirebaseUser by remember { mutableStateOf(firebaseAuth?.currentUser) }
+    DisposableEffect(firebaseAuth) {
+        if (firebaseAuth == null) {
+            onDispose { }
+        } else {
+            val listener = FirebaseAuth.AuthStateListener { auth ->
+                currentFirebaseUser = auth.currentUser
+            }
+            firebaseAuth.addAuthStateListener(listener)
+            onDispose { firebaseAuth.removeAuthStateListener(listener) }
+        }
+    }
+    val currentFirebaseUid = currentFirebaseUser?.uid.orEmpty()
+    val isFirebaseSignedIn = currentFirebaseUid.isNotBlank()
+    val isEmailVerified = currentFirebaseUser?.isEmailVerified == true
+
     val strings = remember(state.isArabic) { MizanStrings(state.isArabic) }
     val snackbarHostState = remember { SnackbarHostState() }
     var lastFeedbackError by remember { mutableStateOf(false) }
 
     var showBlankCompanyWizard by remember { mutableStateOf(false) }
+    var showCloudOnboardingFlow by remember { mutableStateOf(false) }
+    var pendingCloudRouteAfterOnboarding by remember { mutableStateOf<Any?>(null) }
     var wizardTargetLaunchMode by remember { mutableStateOf(AppLaunchMode.LOCAL) }
     var wizardRequirePin by remember { mutableStateOf(true) }
     var showAiScannerSheet by remember { mutableStateOf(false) }
@@ -269,12 +280,73 @@ fun MizanAppRoot(
     var showCalculatorDialog by remember { mutableStateOf(false) }
     var preselectedExchangeTreasuryId by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(state.activeCompany?.id, cloudState.userUid) {
+    fun wipeAllCloudViewModels(includeOnboardingTeam: Boolean) {
         vms.o2cCloud.clearOnEntitySwitchOrSignOut()
         p2pInventoryCloudViewModel.clearOnEntitySwitchOrSignOut()
         vms.batch3Cloud.clearOnEntitySwitchOrSignOut()
-        cloudOnboardingTeamViewModel.clearOnEntitySwitchOrSignOut()
         cloudBatchesNotificationsViewModel.clearOnEntitySwitchOrSignOut()
+        if (includeOnboardingTeam) {
+            cloudOnboardingTeamViewModel.clearOnEntitySwitchOrSignOut()
+        }
+    }
+
+    fun activateCloudEntitySelection(workspaceId: String, accountingEntityId: String) {
+        val cleanWs = workspaceId.trim()
+        val cleanAe = accountingEntityId.trim()
+        if (currentFirebaseUid.isBlank() || cleanWs.isBlank() || cleanAe.isBlank()) return
+        val matched = cloudOnboardingTeamViewModel.uiState.value.workspaces
+            .flatMap { it.accountingEntities }
+            .firstOrNull { it.id == cleanAe }
+        val matchedWs = cloudOnboardingTeamViewModel.uiState.value.workspaces
+            .firstOrNull { ws -> ws.accountingEntities.any { it.id == cleanAe } }
+        val entityState = ActiveCloudEntityState(
+            workspaceId = matchedWs?.id ?: cleanWs,
+            accountingEntityId = cleanAe,
+            entityName = matched?.displayName.orEmpty(),
+            baseCurrencyCode = matched?.baseCurrencyCode.orEmpty(),
+            entityProfileMode = matched?.entityProfileMode?.wireValue.orEmpty(),
+            roleCode = matched?.roleCode ?: matchedWs?.roleCode.orEmpty(),
+            ownerUid = currentFirebaseUid
+        )
+        wipeAllCloudViewModels(includeOnboardingTeam = false)
+        scope.launch {
+            viewModel.activateCloudSession(entityState)
+            showCloudOnboardingFlow = false
+        }
+    }
+
+    fun signOutCloudSession() {
+        wipeAllCloudViewModels(includeOnboardingTeam = true)
+        showCloudOnboardingFlow = false
+        pendingCloudRouteAfterOnboarding = null
+        scope.launch {
+            viewModel.clearCloudSession(fallbackModeIfWasCloud = AppLaunchMode.UNCONFIGURED)
+        }
+        signOutFromGoogle(
+            credentialManager = credentialManager,
+            scope = scope
+        )
+    }
+
+    LaunchedEffect(currentFirebaseUid) {
+        cloudOnboardingTeamViewModel.clearOnEntitySwitchOrSignOut()
+    }
+
+    LaunchedEffect(currentFirebaseUid, state.launchMode, state.activeCloudEntity.ownerUid) {
+        val expectedOwner = state.activeCloudEntity.ownerUid
+        if (expectedOwner.isNotBlank() && currentFirebaseUid != expectedOwner) {
+            wipeAllCloudViewModels(includeOnboardingTeam = true)
+            viewModel.clearCloudSession(AppLaunchMode.UNCONFIGURED)
+        }
+    }
+
+    LaunchedEffect(
+        state.activeCompany?.id,
+        state.activeCloudEntity.accountingEntityId,
+        state.launchMode,
+        currentFirebaseUid
+    ) {
+        wipeAllCloudViewModels(includeOnboardingTeam = false)
     }
 
     LaunchedEffect(Unit) {
@@ -298,9 +370,8 @@ fun MizanAppRoot(
         }
     }
 
-    LaunchedEffect(state.activeCompanyId, state.activeCompany?.cloudWorkspaceId) {
-        if (state.activeCompanyId.isNotBlank()) {
-            teamInvitesViewModel.bindCompany(state.activeCompanyId, state.activeCompany?.cloudWorkspaceId)
+    LaunchedEffect(state.activeCompanyId, state.launchMode) {
+        if (state.activeCompanyId.isNotBlank() && state.launchMode != AppLaunchMode.CLOUD) {
             invoiceEditorViewModel.bindCompany(state.activeCompanyId)
             voucherEditorViewModel.bindCompany(state.activeCompanyId)
             inventoryGovernanceViewModel.bindCompany(state.activeCompanyId)
@@ -315,18 +386,18 @@ fun MizanAppRoot(
         state.activeActorId,
         state.activeCompany?.isDemo,
         state.launchMode,
-        cloudState.isSignedIn,
-        state.activeCompany?.cloudWorkspaceId,
+        isFirebaseSignedIn,
+        state.activeCloudEntity.isValid,
         state.core.journalEntries.size,
         state.commercial.invoices.size,
         state.commercial.vouchers.size
     ) {
-        if (state.activeCompanyId.isNotBlank()) {
+        if (state.activeCompanyId.isNotBlank() && state.launchMode != AppLaunchMode.CLOUD) {
             syncOutboxViewModel.bindContext(
                 companyId = state.activeCompanyId,
                 isDemo = state.activeCompany?.isDemo == true || state.launchMode == AppLaunchMode.DEMO,
-                isCloudSignedIn = cloudState.isSignedIn,
-                hasCloudWorkspace = !state.activeCompany?.cloudWorkspaceId.isNullOrBlank(),
+                isCloudSignedIn = isFirebaseSignedIn,
+                hasCloudWorkspace = false,
                 actorUserId = state.activeActorId
             )
             syncOutboxViewModel.reconcile()
@@ -389,43 +460,133 @@ fun MizanAppRoot(
                     onPrevStep = onboardingViewModel::backToStep1,
                     onFinish = {
                         onboardingViewModel.submitBlankCompany(
-                            targetLaunchMode = wizardTargetLaunchMode,
+                            targetLaunchMode = AppLaunchMode.LOCAL,
                             requirePin = wizardRequirePin
-                        ) { provisioned ->
+                        ) { _ ->
                             localLockViewModel.unlockDirectlyAfterSetup()
                             showBlankCompanyWizard = false
                             monetizationViewModel.refreshQuotaAndLicense()
-                            if (wizardTargetLaunchMode == AppLaunchMode.CLOUD) {
-                                cloudSyncViewModel.syncActiveCompanyToCloud(provisioned.company.id)
-                            }
                         }
                     }
                 )
             }
 
-            state.launchMode == AppLaunchMode.UNCONFIGURED || state.companies.isEmpty() -> {
-                MizanWelcomeScreen(
-                    isArabic = state.isArabic,
-                    isBusy = wizardState.isSubmitting || teamState.isBusy || cloudState.isSyncing || backupState.isBusy,
-                    errorMessage = wizardState.errorMessage ?: teamState.errorMessage ?: cloudState.errorMessage ?: backupState.errorMessage,
-                    onGoogleSignInSuccess = { user ->
-                        cloudSyncViewModel.tryAutoRestoreCloudWorkspaceOnSignIn(
-                            onRestored = {
-                                localLockViewModel.unlockDirectlyAfterSetup()
-                                monetizationViewModel.refreshQuotaAndLicense()
+            showCloudOnboardingFlow || (state.launchMode == AppLaunchMode.CLOUD && !state.activeCloudEntity.isValid) -> {
+                val canReturnFromOnboarding = state.launchMode != AppLaunchMode.CLOUD || state.activeCloudEntity.isValid
+                Scaffold(
+                    contentWindowInsets = WindowInsets.safeDrawing,
+                    topBar = {
+                        TopAppBar(
+                            title = {
+                                Text(
+                                    text = strings.pick("المساحات السحابية والبدء", "Cloud Workspaces & Onboarding"),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             },
-                            onNoWorkspaceFound = {
-                                wizardTargetLaunchMode = AppLaunchMode.CLOUD
-                                wizardRequirePin = false
-                                onboardingViewModel.resetWizard(prefillOwnerName = user.displayName.orEmpty())
-                                showBlankCompanyWizard = true
+                            navigationIcon = {
+                                if (canReturnFromOnboarding) {
+                                    IconButton(
+                                        onClick = { showCloudOnboardingFlow = false },
+                                        modifier = Modifier.testTag("cloud_onboarding_back_btn")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                            contentDescription = strings.pick("رجوع", "Back")
+                                        )
+                                    }
+                                }
+                            },
+                            actions = {
+                                if (isFirebaseSignedIn) {
+                                    TextButton(
+                                        onClick = { signOutCloudSession() },
+                                        modifier = Modifier.testTag("cloud_onboarding_signout_btn")
+                                    ) {
+                                        Text(strings.pick("خروج سحابي", "Sign Out"))
+                                    }
+                                }
                             }
                         )
+                    }
+                ) { onboardingPadding ->
+                    Box(modifier = Modifier.fillMaxSize().padding(onboardingPadding)) {
+                        CloudOnboardingScreen(
+                            viewModel = cloudOnboardingTeamViewModel,
+                            userUid = currentFirebaseUid,
+                            isArabic = state.isArabic,
+                            emailVerified = isEmailVerified,
+                            currentBackendBaseUrl = MizanBackendEndpointResolver.resolveEffectiveBaseUrl(
+                                persistedUrl = prefsState?.backendBaseUrl,
+                                buildDefaultUrl = BuildConfig.MIZAN_DEFAULT_API_BASE_URL,
+                                isStagingBuild = BuildConfig.MIZAN_STAGING_BUILD
+                            ),
+                            onSaveBackendBaseUrl = { url -> appPrefs?.setBackendBaseUrl(url) },
+                            onEntitySelected = { wsId, aeId -> activateCloudEntitySelection(wsId, aeId) },
+                            onOpenTeamScreen = {
+                                if (state.activeCloudEntity.isValid) {
+                                    pendingCloudRouteAfterOnboarding = CloudTeamRoute
+                                    showCloudOnboardingFlow = false
+                                }
+                            },
+                            onOpenBatchesScreen = {
+                                if (state.activeCloudEntity.isValid) {
+                                    pendingCloudRouteAfterOnboarding = CloudBatchesRoute
+                                    showCloudOnboardingFlow = false
+                                }
+                            },
+                            onOpenNotificationsScreen = {
+                                if (state.activeCloudEntity.isValid) {
+                                    pendingCloudRouteAfterOnboarding = CloudNotificationsRoute
+                                    showCloudOnboardingFlow = false
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+
+            state.launchMode == AppLaunchMode.UNCONFIGURED ||
+                (state.launchMode != AppLaunchMode.CLOUD && state.companies.isEmpty()) -> {
+                MizanWelcomeScreen(
+                    isArabic = state.isArabic,
+                    isBusy = wizardState.isSubmitting ||
+                        cloudOnboardingState.isLoading ||
+                        cloudOnboardingState.isSubmitting ||
+                        backupState.isBusy,
+                    errorMessage = wizardState.errorMessage
+                        ?: cloudOnboardingState.errorMessage
+                        ?: backupState.errorMessage,
+                    onGoogleSignInSuccess = { user ->
+                        showCloudOnboardingFlow = true
+                        scope.launch {
+                            cloudOnboardingTeamViewModel.loadWorkspaces(user.uid)
+                        }
                     },
-                    onJoinWithInviteCode = { code, _ ->
-                        teamInvitesViewModel.joinWithInviteCode(code) {
-                            localLockViewModel.unlockDirectlyAfterSetup()
-                            monetizationViewModel.refreshQuotaAndLicense()
+                    onJoinWithInviteCode = { code, user ->
+                        showCloudOnboardingFlow = true
+                        scope.launch {
+                            val res = cloudOnboardingTeamViewModel.acceptTeamInvitation(
+                                uid = user.uid,
+                                inviteToken = code.trim(),
+                                displayName = user.displayName?.takeIf { it.isNotBlank() }
+                            )
+                            val accepted = res.getOrNull()
+                            if (accepted != null) {
+                                cloudOnboardingTeamViewModel.loadWorkspaces(user.uid)
+                                val entityState = ActiveCloudEntityState(
+                                    workspaceId = accepted.workspaceId,
+                                    accountingEntityId = accepted.accountingEntityId,
+                                    entityName = accepted.accountingEntityName,
+                                    baseCurrencyCode = "",
+                                    entityProfileMode = "",
+                                    roleCode = accepted.roleCode,
+                                    ownerUid = user.uid
+                                )
+                                wipeAllCloudViewModels(includeOnboardingTeam = false)
+                                viewModel.activateCloudSession(entityState)
+                                showCloudOnboardingFlow = false
+                            }
                         }
                     },
                     onStartLocalOffline = {
@@ -479,6 +640,13 @@ fun MizanAppRoot(
                         }
                         launchSingleTop = true
                         restoreState = true
+                    }
+                }
+
+                LaunchedEffect(pendingCloudRouteAfterOnboarding) {
+                    pendingCloudRouteAfterOnboarding?.let { target ->
+                        pendingCloudRouteAfterOnboarding = null
+                        navigateTopLevel(target)
                     }
                 }
 
@@ -551,62 +719,94 @@ fun MizanAppRoot(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
-                                            state.activeCompany?.let { co ->
-                                                val roleLabel = state.activeUser?.let {
-                                                    val r = MizanRole.fromDb(it.role)
-                                                    if (state.isArabic) r.labelAr else r.labelEn
-                                                } ?: ""
+                                            if (state.launchMode == AppLaunchMode.CLOUD && state.activeCloudEntity.isValid) {
+                                                val cloudEntity = state.activeCloudEntity
+                                                val cloudSubtitle = listOfNotNull(
+                                                    cloudEntity.entityName.ifBlank { cloudEntity.accountingEntityId },
+                                                    cloudEntity.baseCurrencyCode.takeIf { it.isNotBlank() },
+                                                    cloudEntity.roleCode.takeIf { it.isNotBlank() }
+                                                ).joinToString(" • ")
                                                 Text(
-                                                    text = "${if (state.isArabic) co.legalNameAr else co.legalNameEn} • $roleLabel",
+                                                    text = cloudSubtitle,
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    color = MaterialTheme.colorScheme.primary,
                                                     maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.testTag("topbar_active_cloud_entity")
                                                 )
+                                            } else {
+                                                state.activeCompany?.let { co ->
+                                                    val roleLabel = state.activeUser?.let {
+                                                        val r = MizanRole.fromDb(it.role)
+                                                        if (state.isArabic) r.labelAr else r.labelEn
+                                                    } ?: ""
+                                                    Text(
+                                                        text = "${if (state.isArabic) co.legalNameAr else co.legalNameEn} • $roleLabel",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
                                             }
                                         }
                                     },
                                     actions = {
-                                        val (syncIcon, syncTint, syncDesc) = when (syncBadge.status) {
-                                            SyncBadgeStatus.DEMO_ISOLATED -> Triple(
-                                                Icons.Filled.Science,
-                                                semantic.warning,
-                                                strings.pick("وضع تجريبي معزول", "Demo Isolated")
-                                            )
-                                            SyncBadgeStatus.LOCAL_ONLY -> Triple(
-                                                Icons.Filled.CloudOff,
-                                                MaterialTheme.colorScheme.onSurfaceVariant,
-                                                strings.pick("حفظ محلي فقط", "Local Only")
-                                            )
-                                            SyncBadgeStatus.SYNCING -> Triple(
-                                                Icons.Filled.CloudSync,
-                                                MaterialTheme.colorScheme.primary,
-                                                strings.pick("جارٍ المزامنة", "Syncing")
-                                            )
-                                            SyncBadgeStatus.ERROR -> Triple(
-                                                Icons.Filled.ErrorOutline,
-                                                semantic.negative,
-                                                strings.pick("خطأ في المزامنة", "Sync Error")
-                                            )
-                                            SyncBadgeStatus.PENDING -> Triple(
-                                                Icons.Filled.CloudUpload,
-                                                semantic.warning,
-                                                strings.pick("بانتظار المزامنة", "Pending Sync")
-                                            )
-                                            SyncBadgeStatus.SYNCED -> Triple(
+                                        val isCloudSessionActive = state.launchMode == AppLaunchMode.CLOUD && state.activeCloudEntity.isValid
+                                        val (syncIcon, syncTint, syncDesc) = if (isCloudSessionActive) {
+                                            Triple(
                                                 Icons.Filled.CloudDone,
                                                 semantic.positive,
-                                                strings.pick("متزامن سحابياً", "Synced")
+                                                strings.pick("متصل بـ PostgreSQL REST", "PostgreSQL REST Active")
                                             )
+                                        } else {
+                                            when (syncBadge.status) {
+                                                SyncBadgeStatus.DEMO_ISOLATED -> Triple(
+                                                    Icons.Filled.Science,
+                                                    semantic.warning,
+                                                    strings.pick("وضع تجريبي معزول", "Demo Isolated")
+                                                )
+                                                SyncBadgeStatus.LOCAL_ONLY -> Triple(
+                                                    Icons.Filled.CloudOff,
+                                                    MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    strings.pick("حفظ محلي فقط", "Local Only")
+                                                )
+                                                SyncBadgeStatus.SYNCING -> Triple(
+                                                    Icons.Filled.CloudSync,
+                                                    MaterialTheme.colorScheme.primary,
+                                                    strings.pick("جارٍ المزامنة", "Syncing")
+                                                )
+                                                SyncBadgeStatus.ERROR -> Triple(
+                                                    Icons.Filled.ErrorOutline,
+                                                    semantic.negative,
+                                                    strings.pick("خطأ في المزامنة", "Sync Error")
+                                                )
+                                                SyncBadgeStatus.PENDING -> Triple(
+                                                    Icons.Filled.CloudUpload,
+                                                    semantic.warning,
+                                                    strings.pick("بانتظار المزامنة", "Pending Sync")
+                                                )
+                                                SyncBadgeStatus.SYNCED -> Triple(
+                                                    Icons.Filled.CloudDone,
+                                                    semantic.positive,
+                                                    strings.pick("متزامن سحابياً", "Synced")
+                                                )
+                                            }
                                         }
                                         IconButton(
-                                            onClick = { showSyncStatusDialog = true },
+                                            onClick = {
+                                                if (isCloudSessionActive) {
+                                                    navigateTopLevel(CloudOnboardingRoute)
+                                                } else {
+                                                    showSyncStatusDialog = true
+                                                }
+                                            },
                                             modifier = Modifier.testTag("topbar_sync_status_badge")
                                         ) {
                                             val badgeNum = syncBadge.failedCount + syncBadge.pendingCount
                                             BadgedBox(
                                                 badge = {
-                                                    if (badgeNum > 0 && syncBadge.status != SyncBadgeStatus.DEMO_ISOLATED && syncBadge.status != SyncBadgeStatus.LOCAL_ONLY) {
+                                                    if (!isCloudSessionActive && badgeNum > 0 && syncBadge.status != SyncBadgeStatus.DEMO_ISOLATED && syncBadge.status != SyncBadgeStatus.LOCAL_ONLY) {
                                                         Badge { Text("$badgeNum") }
                                                     }
                                                 }
@@ -618,7 +818,7 @@ fun MizanAppRoot(
                                                 )
                                             }
                                         }
-                                        if (cloudState.isSignedIn) {
+                                        if (isFirebaseSignedIn) {
                                             IconButton(
                                                 onClick = { navigateTopLevel(CloudNotificationsRoute) },
                                                 modifier = Modifier.testTag("topbar_cloud_notifications_bell")
@@ -711,9 +911,11 @@ fun MizanAppRoot(
                                                 }
                                                 OutlinedButton(
                                                     onClick = {
-                                                        wizardTargetLaunchMode = if (cloudState.isSignedIn) AppLaunchMode.CLOUD else AppLaunchMode.LOCAL
-                                                        wizardRequirePin = !cloudState.isSignedIn && localAccount == null
-                                                        onboardingViewModel.resetWizard(prefillOwnerName = cloudState.userDisplayName.orEmpty())
+                                                        wizardTargetLaunchMode = AppLaunchMode.LOCAL
+                                                        wizardRequirePin = localAccount == null
+                                                        onboardingViewModel.resetWizard(
+                                                            prefillOwnerName = localAccount?.fullName ?: currentFirebaseUser?.displayName.orEmpty()
+                                                        )
                                                         showBlankCompanyWizard = true
                                                     },
                                                     modifier = Modifier.testTag("demo_banner_create_real_btn")
@@ -938,7 +1140,7 @@ fun MizanAppRoot(
                                             governanceViewModel = inventoryGovernanceViewModel,
                                             dataImportViewModel = dataImportViewModel,
                                             p2pCloudViewModel = p2pInventoryCloudViewModel,
-                                            userUid = cloudState.userUid.orEmpty()
+                                            userUid = currentFirebaseUid
                                         )
                                     }
                                     composable<RentalsRoute> {
@@ -1013,7 +1215,8 @@ fun MizanAppRoot(
                                                 }
                                             },
                                             onOpenPlansScreen = { navigateTopLevel(PlansRoute) },
-                                            onClearMessages = rentalLeaseViewModel::clearMessages
+                                            onClearMessages = rentalLeaseViewModel::clearMessages,
+                                            isCloudMode = state.launchMode == AppLaunchMode.CLOUD
                                         )
                                     }
                                     composable<BranchesRoute> {
@@ -1030,7 +1233,8 @@ fun MizanAppRoot(
                                                 monetizationViewModel.guardAction(QuotaActionType.PRO_MULTI_BRANCH, consumeOnAllow = false) {
                                                     viewModel.createBranch(code, nameAr, city, phone, manager)
                                                 }
-                                            }
+                                            },
+                                            isCloudMode = state.launchMode == AppLaunchMode.CLOUD
                                         )
                                     }
                                     composable<LearningGuideRoute> {
@@ -1070,7 +1274,7 @@ fun MizanAppRoot(
                                                 }
                                             },
                                             batch3CloudViewModel = vms.batch3Cloud,
-                                            userUid = cloudState.userUid.orEmpty()
+                                            userUid = currentFirebaseUid
                                         )
                                     }
                                     composable<TreasuryRoute> {
@@ -1086,7 +1290,7 @@ fun MizanAppRoot(
                                             thermalPrinterViewModel = thermalPrinterViewModel,
                                             documentAttachmentsViewModel = documentAttachmentsViewModel,
                                             batch3CloudViewModel = vms.batch3Cloud,
-                                            userUid = cloudState.userUid.orEmpty()
+                                            userUid = currentFirebaseUid
                                         )
                                     }
                                     composable<CurrencyExchangeRoute> {
@@ -1118,7 +1322,7 @@ fun MizanAppRoot(
                                             onSubmitExpenseClaim = viewModel::submitExpenseClaim,
                                             onReimburseExpenseClaim = viewModel::reimburseExpenseClaim,
                                             batch3CloudViewModel = vms.batch3Cloud,
-                                            userUid = cloudState.userUid.orEmpty()
+                                            userUid = currentFirebaseUid
                                         )
                                     }
                                     composable<ApprovalsRoute> {
@@ -1132,25 +1336,17 @@ fun MizanAppRoot(
                                         SecurityBackupScreen(
                                             state = state,
                                             strings = strings,
-                                            cloudState = cloudState,
-                                            teamState = teamState,
+                                            cloudState = CloudSyncUiState(),
+                                            teamState = TeamInvitesUiState(),
                                             backupState = backupState,
                                             lastBackupAtIso = localAccount?.lastBackupAt.orEmpty(),
                                             lastBackupTarget = localAccount?.lastBackupTarget.orEmpty(),
-                                            localInvites = localInvites,
-                                            cloudMembers = cloudMembers,
-                                            onSyncActiveCompanyToCloud = {
-                                                cloudSyncViewModel.syncActiveCompanyToCloud(state.activeCompanyId)
-                                            },
-                                            onGenerateEmployeeInvite = { name, role, branchId ->
-                                                monetizationViewModel.guardAction(QuotaActionType.PRO_MULTI_PHONE_TEAM, consumeOnAllow = false) {
-                                                    teamInvitesViewModel.generateInvite(state.activeCompanyId, name, role, branchId)
-                                                }
-                                            },
-                                            onRevokeInvite = teamInvitesViewModel::revokeInvite,
-                                            onUpdateCloudMember = { wsId, uid, role, active ->
-                                                teamInvitesViewModel.updateMemberRoleAndActive(wsId, uid, role, active)
-                                            },
+                                            localInvites = emptyList(),
+                                            cloudMembers = emptyList(),
+                                            onSyncActiveCompanyToCloud = { navigateTopLevel(CloudOnboardingRoute) },
+                                            onGenerateEmployeeInvite = { _, _, _ -> },
+                                            onRevokeInvite = { _ -> },
+                                            onUpdateCloudMember = { _, _, _, _ -> },
                                             onSwitchUserWithPin = viewModel::switchUserWithPin,
                                             onCreateLocalUser = viewModel::createLocalUser,
                                             onToggleUserActive = viewModel::toggleUserActive,
@@ -1158,7 +1354,7 @@ fun MizanAppRoot(
                                             onUpdatePostingMap = viewModel::updatePostingMap,
                                             onExportBackup = viewModel::exportEncryptedBackup,
                                             onVerifyBackupDrill = viewModel::verifyBackupDrill,
-                                             onExportPortableBackupToSaf = { ctx, uri, pass, target ->
+                                            onExportPortableBackupToSaf = { ctx, uri, pass, target ->
                                                 accountBackupViewModel.exportBackupToSafUri(
                                                     context = ctx,
                                                     targetUri = uri,
@@ -1186,7 +1382,11 @@ fun MizanAppRoot(
                                                     monetizationViewModel.refreshQuotaAndLicense()
                                                 }
                                             },
-                                            onClearBackupStatus = accountBackupViewModel::clearMessages
+                                            onClearBackupStatus = accountBackupViewModel::clearMessages,
+                                            firebaseUid = currentFirebaseUid,
+                                            onOpenCloudOnboarding = { navigateTopLevel(CloudOnboardingRoute) },
+                                            onOpenCloudTeam = { navigateTopLevel(CloudTeamRoute) },
+                                            onCloudSignOut = { signOutCloudSession() }
                                         )
                                     }
                                     composable<PlansRoute> {
@@ -1216,10 +1416,10 @@ fun MizanAppRoot(
                                             strings = strings,
                                             onSwitchCompany = viewModel::switchCompany,
                                             onOpenNewBlankCompanyWizard = {
-                                                wizardTargetLaunchMode = if (cloudState.isSignedIn) AppLaunchMode.CLOUD else AppLaunchMode.LOCAL
-                                                wizardRequirePin = !cloudState.isSignedIn && localAccount == null
+                                                wizardTargetLaunchMode = AppLaunchMode.LOCAL
+                                                wizardRequirePin = localAccount == null
                                                 onboardingViewModel.resetWizard(
-                                                    prefillOwnerName = localAccount?.fullName ?: cloudState.userDisplayName.orEmpty()
+                                                    prefillOwnerName = localAccount?.fullName ?: currentFirebaseUser?.displayName.orEmpty()
                                                 )
                                                 showBlankCompanyWizard = true
                                             },
@@ -1236,16 +1436,15 @@ fun MizanAppRoot(
                                             onOpenPlansScreen = { navigateTopLevel(PlansRoute) },
                                             onOpenSupportScreen = { navigateTopLevel(SupportRoute) },
                                             thermalPrinterViewModel = thermalPrinterViewModel,
-                                            dataImportViewModel = dataImportViewModel
+                                            dataImportViewModel = dataImportViewModel,
+                                            onOpenCloudWorkspaces = { navigateTopLevel(CloudOnboardingRoute) },
+                                            onCloudSignOut = { signOutCloudSession() }
                                         )
                                     }
                                     composable<CloudOnboardingRoute> {
-                                        val isEmailVerified = runCatching {
-                                            FirebaseAuth.getInstance().currentUser?.isEmailVerified == true
-                                        }.getOrDefault(false)
                                         CloudOnboardingScreen(
                                             viewModel = cloudOnboardingTeamViewModel,
-                                            userUid = cloudState.userUid.orEmpty(),
+                                            userUid = currentFirebaseUid,
                                             isArabic = state.isArabic,
                                             emailVerified = isEmailVerified,
                                             currentBackendBaseUrl = MizanBackendEndpointResolver.resolveEffectiveBaseUrl(
@@ -1254,38 +1453,42 @@ fun MizanAppRoot(
                                                 isStagingBuild = BuildConfig.MIZAN_STAGING_BUILD
                                             ),
                                             onSaveBackendBaseUrl = { url -> appPrefs?.setBackendBaseUrl(url) },
-                                            onEntitySelected = { _, _ ->
-                                                vms.o2cCloud.clearOnEntitySwitchOrSignOut()
-                                                p2pInventoryCloudViewModel.clearOnEntitySwitchOrSignOut()
-                                                vms.batch3Cloud.clearOnEntitySwitchOrSignOut()
-                                                cloudBatchesNotificationsViewModel.clearOnEntitySwitchOrSignOut()
-                                            },
+                                            onEntitySelected = { wsId, aeId -> activateCloudEntitySelection(wsId, aeId) },
                                             onOpenTeamScreen = { navigateTopLevel(CloudTeamRoute) },
                                             onOpenBatchesScreen = { navigateTopLevel(CloudBatchesRoute) },
                                             onOpenNotificationsScreen = { navigateTopLevel(CloudNotificationsRoute) }
                                         )
                                     }
                                     composable<CloudTeamRoute> {
+                                        val activeCloudAeId = state.activeCloudEntity.accountingEntityId.ifBlank {
+                                            cloudOnboardingState.selectedEntityId.orEmpty()
+                                        }
                                         CloudTeamScreen(
                                             viewModel = cloudOnboardingTeamViewModel,
-                                            userUid = cloudState.userUid.orEmpty(),
-                                            accountingEntityId = cloudOnboardingState.selectedEntityId,
+                                            userUid = currentFirebaseUid,
+                                            accountingEntityId = activeCloudAeId,
                                             isArabic = state.isArabic
                                         )
                                     }
                                     composable<CloudBatchesRoute> {
+                                        val activeCloudAeId = state.activeCloudEntity.accountingEntityId.ifBlank {
+                                            cloudOnboardingState.selectedEntityId.orEmpty()
+                                        }
                                         CloudBatchesExpiryScreen(
                                             viewModel = cloudBatchesNotificationsViewModel,
-                                            userUid = cloudState.userUid.orEmpty(),
-                                            accountingEntityId = cloudOnboardingState.selectedEntityId,
+                                            userUid = currentFirebaseUid,
+                                            accountingEntityId = activeCloudAeId,
                                             isArabic = state.isArabic
                                         )
                                     }
                                     composable<CloudNotificationsRoute> {
+                                        val activeCloudAeId = state.activeCloudEntity.accountingEntityId.ifBlank {
+                                            cloudOnboardingState.selectedEntityId.orEmpty()
+                                        }
                                         CloudNotificationsScreen(
                                             viewModel = cloudBatchesNotificationsViewModel,
-                                            userUid = cloudState.userUid.orEmpty(),
-                                            accountingEntityId = cloudOnboardingState.selectedEntityId,
+                                            userUid = currentFirebaseUid,
+                                            accountingEntityId = activeCloudAeId,
                                             isArabic = state.isArabic
                                         )
                                     }

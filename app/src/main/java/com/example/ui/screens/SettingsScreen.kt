@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddBusiness
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DirectionsCar
@@ -54,10 +55,12 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.data.prefs.AppLaunchMode
 import com.example.data.repository.BusinessSizeProfile
 import com.example.domain.model.AccountType
 import com.example.domain.model.FiscalPeriodStatus
 import com.example.domain.model.NormalBalance
+import com.example.ui.components.CloudModeReadOnlyBanner
 import com.example.ui.components.MizanDropdownField
 import com.example.ui.components.MizanSectionHeader
 import com.example.ui.components.MizanStatusBadge
@@ -89,9 +92,12 @@ fun SettingsScreen(
     onOpenPlansScreen: () -> Unit = {},
     onOpenSupportScreen: () -> Unit = {},
     thermalPrinterViewModel: ThermalPrinterViewModel? = null,
-    dataImportViewModel: DataImportViewModel? = null
+    dataImportViewModel: DataImportViewModel? = null,
+    onOpenCloudWorkspaces: () -> Unit = {},
+    onCloudSignOut: () -> Unit = {}
 ) {
     val semantic = LocalMizanSemanticColors.current
+    val isCloudMode = state.launchMode == AppLaunchMode.CLOUD
     var selectedTab by remember { mutableIntStateOf(0) }
     var showNewAccount by remember { mutableStateOf(false) }
     var showNewCurrency by remember { mutableStateOf(false) }
@@ -126,6 +132,64 @@ fun SettingsScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    if (isCloudMode) {
+                        item {
+                            CloudModeReadOnlyBanner(
+                                isArabic = state.isArabic,
+                                customMessageAr = "التطبيق يعمل حالياً في الوضع السحابي (PostgreSQL REST). تم قفل تعديل الشركات المحلية والدليل والعملات والفترات داخل قاعدة الجهاز لمنع أي تضارب.",
+                                customMessageEn = "App is in Cloud mode (PostgreSQL REST). Local Room company, chart-of-accounts, currency, and period edits are locked.",
+                                actionLabel = strings.pick("إدارة المنشآت السحابية", "Manage Cloud Workspaces"),
+                                onAction = onOpenCloudWorkspaces
+                            )
+                        }
+                        item {
+                            val cloudEntity = state.activeCloudEntity
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                                modifier = Modifier.testTag("settings_active_cloud_entity_card")
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Icon(Icons.Default.CloudDone, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        Text(
+                                            text = strings.pick("المنشأة السحابية النشطة", "Active Cloud Entity"),
+                                            style = MaterialTheme.typography.titleSmall
+                                        )
+                                    }
+                                    Text(
+                                        text = cloudEntity.entityName.ifBlank { cloudEntity.accountingEntityId },
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                    Text(
+                                        text = listOfNotNull(
+                                            cloudEntity.baseCurrencyCode.takeIf { it.isNotBlank() },
+                                            cloudEntity.entityProfileMode.takeIf { it.isNotBlank() },
+                                            cloudEntity.roleCode.takeIf { it.isNotBlank() }
+                                        ).joinToString(" • "),
+                                        style = MizanMonoNumericStyle.copy(fontSize = 11.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = onOpenCloudWorkspaces,
+                                            modifier = Modifier.weight(1f).testTag("settings_switch_cloud_entity_btn")
+                                        ) {
+                                            Text(strings.pick("تبديل المنشأة السحابية", "Switch Cloud Entity"), maxLines = 1)
+                                        }
+                                        TextButton(
+                                            onClick = onCloudSignOut,
+                                            modifier = Modifier.weight(1f).testTag("settings_cloud_signout_btn")
+                                        ) {
+                                            Text(strings.pick("تسجيل الخروج السحابي", "Cloud Sign Out"), maxLines = 1, color = semantic.negative)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     item {
                         MizanSectionHeader(title = strings.activeCompany)
                         Spacer(Modifier.padding(4.dp))
@@ -137,6 +201,7 @@ fun SettingsScreen(
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Button(
                                     onClick = onOpenNewBlankCompanyWizard,
+                                    enabled = !isCloudMode,
                                     modifier = Modifier.fillMaxWidth().testTag("btn_create_blank_company_from_settings")
                                 ) {
                                     Icon(Icons.Default.AddBusiness, contentDescription = null)
@@ -147,7 +212,8 @@ fun SettingsScreen(
                                 state.companies.forEach { company ->
                                     val active = company.id == state.activeCompanyId
                                     Surface(
-                                        onClick = { onSwitchCompany(company.id) },
+                                        onClick = { if (!isCloudMode) onSwitchCompany(company.id) },
+                                        enabled = !isCloudMode,
                                         shape = RoundedCornerShape(12.dp),
                                         color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
                                         border = BorderStroke(
@@ -178,7 +244,10 @@ fun SettingsScreen(
                                             }
                                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                                 if (company.isDemo) {
-                                                    TextButton(onClick = { demoCompanyIdToArchive = company.id }) {
+                                                    TextButton(
+                                                        onClick = { demoCompanyIdToArchive = company.id },
+                                                        enabled = !isCloudMode
+                                                    ) {
                                                         Icon(Icons.Default.DeleteOutline, contentDescription = strings.pick("حذف التجريبية", "Archive Demo"), tint = semantic.negative)
                                                     }
                                                 }
@@ -216,15 +285,26 @@ fun SettingsScreen(
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                MizanDropdownField(
-                                    label = strings.pick("ملف النشاط الحالي", "Current Profile"),
-                                    selectedText = if (state.isArabic) currentProfile.titleAr else currentProfile.titleEn,
-                                    options = BusinessSizeProfile.entries,
-                                    optionLabel = { if (state.isArabic) it.titleAr else it.titleEn },
-                                    onSelect = { profile ->
-                                        onUpdateBusinessProfile(profile, profile.defaultModulesCsv)
-                                    }
-                                )
+                                if (!isCloudMode) {
+                                    MizanDropdownField(
+                                        label = strings.pick("ملف النشاط الحالي", "Current Profile"),
+                                        selectedText = if (state.isArabic) currentProfile.titleAr else currentProfile.titleEn,
+                                        options = BusinessSizeProfile.entries,
+                                        optionLabel = { if (state.isArabic) it.titleAr else it.titleEn },
+                                        onSelect = { profile ->
+                                            onUpdateBusinessProfile(profile, profile.defaultModulesCsv)
+                                        }
+                                    )
+                                } else {
+                                    OutlinedTextField(
+                                        value = if (state.isArabic) currentProfile.titleAr else currentProfile.titleEn,
+                                        onValueChange = {},
+                                        readOnly = true,
+                                        enabled = false,
+                                        label = { Text(strings.pick("ملف النشاط المحلي (مقفل في السحابة)", "Local Profile (Locked in Cloud)")) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
                                 Text(
                                     text = currentProfile.subtitleAr,
                                     style = MaterialTheme.typography.bodySmall,
@@ -251,9 +331,12 @@ fun SettingsScreen(
                                     }
                                     Switch(
                                         checked = rentalsEnabled,
+                                        enabled = !isCloudMode,
                                         onCheckedChange = { enable ->
-                                            val next = if (enable) activeMods + "rentals" else activeMods - "rentals"
-                                            onUpdateBusinessProfile(currentProfile, next.joinToString(","))
+                                            if (!isCloudMode) {
+                                                val next = if (enable) activeMods + "rentals" else activeMods - "rentals"
+                                                onUpdateBusinessProfile(currentProfile, next.joinToString(","))
+                                            }
                                         },
                                         modifier = Modifier.testTag("settings_toggle_rentals_module")
                                     )
@@ -301,6 +384,7 @@ fun SettingsScreen(
                                 if (dataImportViewModel != null) {
                                     OutlinedButton(
                                         onClick = { showDataImportWizard = true },
+                                        enabled = !isCloudMode,
                                         modifier = Modifier.weight(1f).testTag("settings_open_import_btn")
                                     ) {
                                         Icon(Icons.Default.CloudUpload, contentDescription = null)
@@ -366,9 +450,13 @@ fun SettingsScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    if (isCloudMode) {
+                        item { CloudModeReadOnlyBanner(isArabic = state.isArabic) }
+                    }
                     item {
                         FilledTonalButton(
                             onClick = { showNewAccount = true },
+                            enabled = !isCloudMode,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("btn_new_account")
@@ -409,7 +497,8 @@ fun SettingsScreen(
                                 }
                                 Switch(
                                     checked = acc.isActive,
-                                    onCheckedChange = { onToggleAccountActive(acc.id) }
+                                    enabled = !isCloudMode,
+                                    onCheckedChange = { if (!isCloudMode) onToggleAccountActive(acc.id) }
                                 )
                             }
                         }
@@ -423,14 +512,17 @@ fun SettingsScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    if (isCloudMode) {
+                        item { CloudModeReadOnlyBanner(isArabic = state.isArabic) }
+                    }
                     item {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            FilledTonalButton(onClick = { showNewCurrency = true }, modifier = Modifier.weight(1f)) {
+                            FilledTonalButton(onClick = { showNewCurrency = true }, enabled = !isCloudMode, modifier = Modifier.weight(1f)) {
                                 Icon(Icons.Default.Add, contentDescription = null)
                                 Spacer(Modifier.width(4.dp))
                                 Text(strings.newCurrency)
                             }
-                            FilledTonalButton(onClick = { showNewRate = true }, modifier = Modifier.weight(1f)) {
+                            FilledTonalButton(onClick = { showNewRate = true }, enabled = !isCloudMode, modifier = Modifier.weight(1f)) {
                                 Icon(Icons.Default.Add, contentDescription = null)
                                 Spacer(Modifier.width(4.dp))
                                 Text(strings.updateRate)
@@ -465,6 +557,7 @@ fun SettingsScreen(
                                     )
                                 }
                                 OutlinedButton(
+                                    enabled = !isCloudMode,
                                     onClick = {
                                         val nextDisp = if (cur.displayScale == cur.minorUnitScale) 0 else cur.minorUnitScale
                                         onUpdateDisplayScale(cur.code, nextDisp)
@@ -508,6 +601,9 @@ fun SettingsScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    if (isCloudMode) {
+                        item { CloudModeReadOnlyBanner(isArabic = state.isArabic) }
+                    }
                     items(state.core.fiscalPeriods, key = { it.id }) { period ->
                         val (bg, fg) = when (period.status) {
                             "open" -> semantic.positiveContainer to semantic.positive
@@ -528,15 +624,24 @@ fun SettingsScreen(
                                 if (period.status != "locked") {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                                         if (period.status == "open") {
-                                            OutlinedButton(onClick = { onUpdatePeriodStatus(period.id, FiscalPeriodStatus.CLOSED) }) {
+                                            OutlinedButton(
+                                                onClick = { onUpdatePeriodStatus(period.id, FiscalPeriodStatus.CLOSED) },
+                                                enabled = !isCloudMode
+                                            ) {
                                                 Text(strings.pick("إغلاق الفترة", "Close"))
                                             }
                                         } else {
-                                            OutlinedButton(onClick = { onUpdatePeriodStatus(period.id, FiscalPeriodStatus.OPEN) }) {
+                                            OutlinedButton(
+                                                onClick = { onUpdatePeriodStatus(period.id, FiscalPeriodStatus.OPEN) },
+                                                enabled = !isCloudMode
+                                            ) {
                                                 Text(strings.pick("إعادة فتح", "Reopen"))
                                             }
                                         }
-                                        Button(onClick = { onUpdatePeriodStatus(period.id, FiscalPeriodStatus.LOCKED) }) {
+                                        Button(
+                                            onClick = { onUpdatePeriodStatus(period.id, FiscalPeriodStatus.LOCKED) },
+                                            enabled = !isCloudMode
+                                        ) {
                                             Icon(Icons.Default.Lock, contentDescription = null)
                                             Spacer(Modifier.width(4.dp))
                                             Text(strings.pick("قفل نهائي", "Lock"))

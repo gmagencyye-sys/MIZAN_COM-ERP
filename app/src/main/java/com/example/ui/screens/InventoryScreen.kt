@@ -60,11 +60,13 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.entity.InventoryItemEntity
 import com.example.data.local.entity.WarehouseEntity
+import com.example.data.prefs.AppLaunchMode
 import com.example.data.repository.ImportTargetKind
 import com.example.domain.model.ValuationMethod
 import com.example.domain.money.MoneyEngine
 import com.example.domain.security.MizanPermission
 import com.example.domain.security.RbacEngine
+import com.example.ui.components.CloudModeReadOnlyBanner
 import com.example.ui.components.MizanAmountText
 import com.example.ui.components.MizanDropdownField
 import com.example.ui.components.MizanEmptyState
@@ -128,9 +130,11 @@ fun InventoryScreen(
         }
     }
 
+    val isCloudMode = state.launchMode == AppLaunchMode.CLOUD
+
     Scaffold(
         floatingActionButton = {
-            if (selectedTab == 0 || selectedTab == 3) {
+            if (!isCloudMode && (selectedTab == 0 || selectedTab == 3)) {
                 FloatingActionButton(
                     onClick = { if (selectedTab == 3) showNewUom = true else showNewItem = true },
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -139,7 +143,7 @@ fun InventoryScreen(
                 ) {
                     Icon(Icons.Default.Add, contentDescription = strings.newItem)
                 }
-            } else if (selectedTab == 1 && canManageInventory && governanceViewModel != null) {
+            } else if (!isCloudMode && selectedTab == 1 && canManageInventory && governanceViewModel != null) {
                 FloatingActionButton(
                     onClick = {
                         governanceViewModel.clearFeedback()
@@ -184,6 +188,17 @@ fun InventoryScreen(
                 }
             }
 
+            if (isCloudMode) {
+                CloudModeReadOnlyBanner(
+                    isArabic = state.isArabic,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    customMessageAr = "تم تعطيل تعديل الأصناف والمستودعات والتسويات المحلية في الوضع السحابي. استخدم شاشة المشتريات والمخزون السحابي (PostgreSQL REST).",
+                    customMessageEn = "Local Room inventory/warehouse writes are disabled in Cloud mode. Use Cloud P2P & Inventory (PostgreSQL REST).",
+                    actionLabel = if (p2pCloudViewModel != null) strings.pick("فتح المخزون السحابي (PostgreSQL)", "Open Cloud P2P & Inventory") else null,
+                    onAction = if (p2pCloudViewModel != null) ({ showP2pCloudWorkspace = true }) else null
+                )
+            }
+
             if (showP2pCloudWorkspace && p2pCloudViewModel != null) {
                 Dialog(onDismissRequest = { showP2pCloudWorkspace = false }) {
                     Surface(
@@ -192,10 +207,12 @@ fun InventoryScreen(
                     ) {
                         P2pInventoryCloudScreen(
                             company = state.activeCompany,
-                            accountingEntityId = state.activeCompany?.cloudWorkspaceId.orEmpty(),
+                            accountingEntityId = if (isCloudMode) state.activeCloudEntity.accountingEntityId else "",
                             userUid = userUid,
                             isArabic = state.isArabic,
                             viewModel = p2pCloudViewModel,
+                            launchMode = state.launchMode,
+                            activeCloudEntity = state.activeCloudEntity,
                             onClose = { showP2pCloudWorkspace = false }
                         )
                     }
@@ -264,7 +281,7 @@ fun InventoryScreen(
                         ) {
                             FilledTonalButton(
                                 onClick = { showAdjust = true },
-                                enabled = state.commercial.inventoryItems.isNotEmpty() && activeWarehouses.isNotEmpty(),
+                                enabled = !isCloudMode && state.commercial.inventoryItems.isNotEmpty() && activeWarehouses.isNotEmpty(),
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("btn_adjust_stock")
@@ -275,7 +292,7 @@ fun InventoryScreen(
                             }
                             FilledTonalButton(
                                 onClick = { showTransfer = true },
-                                enabled = state.commercial.inventoryItems.isNotEmpty() && activeWarehouses.size >= 2,
+                                enabled = !isCloudMode && state.commercial.inventoryItems.isNotEmpty() && activeWarehouses.size >= 2,
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("btn_transfer_stock")
@@ -293,6 +310,7 @@ fun InventoryScreen(
                                     dataImportViewModel.setTargetKind(ImportTargetKind.INVENTORY_ITEMS)
                                     showImportWizard = true
                                 },
+                                enabled = !isCloudMode,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("btn_inventory_import_excel_csv")
@@ -307,7 +325,7 @@ fun InventoryScreen(
                         item {
                             FilledTonalButton(
                                 onClick = { showStockCountSheet = true },
-                                enabled = activeWarehouses.isNotEmpty(),
+                                enabled = !isCloudMode && activeWarehouses.isNotEmpty(),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("btn_open_stock_count")
@@ -399,7 +417,7 @@ fun InventoryScreen(
                                             }
                                         }
                                     }
-                                    if (governanceViewModel != null) {
+                                    if (governanceViewModel != null && !isCloudMode) {
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                             TextButton(
                                                 onClick = { barcodeTiersItem = item },
@@ -423,7 +441,7 @@ fun InventoryScreen(
                     branches = state.growth.branches,
                     isArabic = state.isArabic,
                     strings = strings,
-                    canManageInventory = canManageInventory && governanceViewModel != null,
+                    canManageInventory = canManageInventory && !isCloudMode && governanceViewModel != null,
                     onCreateNew = {
                         governanceViewModel?.clearFeedback()
                         editingWarehouseId = null

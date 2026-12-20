@@ -54,10 +54,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.data.prefs.AppLaunchMode
 import com.example.domain.model.DepreciationMethod
 import com.example.domain.model.PostVoucherCommand
 import com.example.domain.model.VoucherType
 import com.example.domain.money.MoneyEngine
+import com.example.ui.components.CloudModeReadOnlyBanner
 import com.example.ui.components.MizanAmountText
 import com.example.ui.components.MizanDropdownField
 import com.example.ui.components.MizanEmptyState
@@ -110,10 +112,11 @@ fun TreasuryAssetsScreen(
     val treasuryMap = remember(state.commercial.treasuryAccounts) { state.commercial.treasuryAccounts.associateBy { it.id } }
     val partyMap = remember(state.commercial.parties) { state.commercial.parties.associateBy { it.id } }
     val currencyMap = remember(state.core.currencies) { state.core.currencies.associateBy { it.code } }
+    val isCloudMode = state.launchMode == AppLaunchMode.CLOUD
 
     Scaffold(
         floatingActionButton = {
-            if (selectedTab != 0) {
+            if (!isCloudMode && selectedTab != 0) {
                 FloatingActionButton(
                     onClick = {
                         when (selectedTab) {
@@ -158,16 +161,29 @@ fun TreasuryAssetsScreen(
                 }
             }
 
+            if (isCloudMode) {
+                CloudModeReadOnlyBanner(
+                    isArabic = state.isArabic,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    customMessageAr = "تم تعطيل السندات والتسويات والإهلاك المحلي في الوضع السحابي. نفّذ عمليات الخزينة والأصول عبر السحابة الموحدة (PostgreSQL REST).",
+                    customMessageEn = "Local Room vouchers, reconciliations, and asset postings are disabled in Cloud mode. Use Cloud Treasury & Assets (PostgreSQL REST).",
+                    actionLabel = if (batch3CloudViewModel != null) strings.pick("فتح الخزينة والأصول السحابية (PostgreSQL)", "Open Cloud Treasury & Assets") else null,
+                    onAction = if (batch3CloudViewModel != null) ({ showBatch3Cloud = true }) else null
+                )
+            }
+
             if (showBatch3Cloud && batch3CloudViewModel != null) {
                 Dialog(onDismissRequest = { showBatch3Cloud = false }) {
                     Surface(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxSize()) {
                         Batch3CloudScreen(
                             company = state.activeCompany,
-                            accountingEntityId = state.activeCompany?.cloudWorkspaceId.orEmpty(),
+                            accountingEntityId = if (isCloudMode) state.activeCloudEntity.accountingEntityId else "",
                             userUid = userUid,
                             isArabic = state.isArabic,
                             viewModel = batch3CloudViewModel,
                             initialTab = if (selectedTab == 3) 2 else 0,
+                            launchMode = state.launchMode,
+                            activeCloudEntity = state.activeCloudEntity,
                             onClose = { showBatch3Cloud = false }
                         )
                     }
@@ -479,6 +495,7 @@ fun TreasuryAssetsScreen(
                                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 OutlinedButton(
                                                     onClick = { assetToDispose = asset },
+                                                    enabled = !isCloudMode,
                                                     modifier = Modifier.weight(1f).testTag("dispose_asset_${asset.assetCode}")
                                                 ) {
                                                     Text(strings.disposeAsset, maxLines = 1)
@@ -488,6 +505,7 @@ fun TreasuryAssetsScreen(
                                                         val entryDate = openPeriod.endDate
                                                         onRunDepreciation(asset.id, nextMonth, entryDate, openPeriod.id)
                                                     },
+                                                    enabled = !isCloudMode,
                                                     modifier = Modifier.weight(1.2f).testTag("run_depr_${asset.assetCode}")
                                                 ) {
                                                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))

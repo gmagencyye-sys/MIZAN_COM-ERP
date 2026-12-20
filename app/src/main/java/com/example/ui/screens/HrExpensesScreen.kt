@@ -54,8 +54,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.data.prefs.AppLaunchMode
 import com.example.domain.export.DocumentExporter
 import com.example.domain.money.MoneyEngine
+import com.example.ui.components.CloudModeReadOnlyBanner
 import com.example.ui.components.MizanAmountText
 import com.example.ui.components.MizanDropdownField
 import com.example.ui.components.MizanEmptyState
@@ -99,22 +101,25 @@ fun HrExpensesScreen(
         val d = LocalDate.now().toString()
         if (d in p.startDate..p.endDate) d else p.endDate
     } ?: LocalDate.now().toString()
+    val isCloudMode = state.launchMode == AppLaunchMode.CLOUD
 
     Scaffold(
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    when (selectedTab) {
-                        0 -> showNewEmployee = true
-                        1 -> showNewPayroll = true
-                        else -> showNewClaim = true
-                    }
-                },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.testTag("fab_hr_action")
-            ) {
-                Icon(Icons.Default.Add, contentDescription = strings.pick("إضافة", "Add"))
+            if (!isCloudMode) {
+                FloatingActionButton(
+                    onClick = {
+                        when (selectedTab) {
+                            0 -> showNewEmployee = true
+                            1 -> showNewPayroll = true
+                            else -> showNewClaim = true
+                        }
+                    },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.testTag("fab_hr_action")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = strings.pick("إضافة", "Add"))
+                }
             }
         }
     ) { innerPadding ->
@@ -144,16 +149,29 @@ fun HrExpensesScreen(
                 }
             }
 
+            if (isCloudMode) {
+                CloudModeReadOnlyBanner(
+                    isArabic = state.isArabic,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    customMessageAr = "تم تعطيل تسجيل الموظفين وصرف الرواتب والمصروفات المحلية في الوضع السحابي. نفّذ المصروفات السحابية عبر PostgreSQL REST.",
+                    customMessageEn = "Local Room employee/payroll/expense writes are disabled in Cloud mode. Use Cloud Expenses (PostgreSQL REST).",
+                    actionLabel = if (batch3CloudViewModel != null) strings.pick("فتح المصروفات السحابية (PostgreSQL)", "Open Cloud Expenses") else null,
+                    onAction = if (batch3CloudViewModel != null) ({ showBatch3Cloud = true }) else null
+                )
+            }
+
             if (showBatch3Cloud && batch3CloudViewModel != null) {
                 Dialog(onDismissRequest = { showBatch3Cloud = false }) {
                     Surface(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxSize()) {
                         Batch3CloudScreen(
                             company = state.activeCompany,
-                            accountingEntityId = state.activeCompany?.cloudWorkspaceId.orEmpty(),
+                            accountingEntityId = if (isCloudMode) state.activeCloudEntity.accountingEntityId else "",
                             userUid = userUid,
                             isArabic = state.isArabic,
                             viewModel = batch3CloudViewModel,
                             initialTab = 1,
+                            launchMode = state.launchMode,
+                            activeCloudEntity = state.activeCloudEntity,
                             onClose = { showBatch3Cloud = false }
                         )
                     }
@@ -269,6 +287,7 @@ fun HrExpensesScreen(
                                         if (run.status == "posted" && defaultTreasuryId.isNotBlank()) {
                                             Button(
                                                 onClick = { onDisbursePayrollRun(run.id, defaultTreasuryId, activeDate) },
+                                                enabled = !isCloudMode,
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .testTag("btn_disburse_${run.runNumber}")
@@ -328,6 +347,7 @@ fun HrExpensesScreen(
                                         if (claim.status == "posted" && defaultTreasuryId.isNotBlank()) {
                                             FilledTonalButton(
                                                 onClick = { onReimburseExpenseClaim(claim.id, defaultTreasuryId, activeDate) },
+                                                enabled = !isCloudMode,
                                                 modifier = Modifier.fillMaxWidth()
                                             ) {
                                                 Text(strings.pick("تعويض وصرف المطالبة", "Reimburse Expense Claim"))

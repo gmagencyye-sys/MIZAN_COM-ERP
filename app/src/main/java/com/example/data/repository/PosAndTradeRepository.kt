@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import androidx.room.withTransaction
 import com.example.data.local.MizanDatabase
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.data.local.entity.ApprovalRequestEntity
 import com.example.data.local.entity.AuditLogEntity
 import com.example.data.local.entity.CashSessionEntity
@@ -52,7 +53,8 @@ class PosAndTradeRepository(
     private val ledgerRepository: LedgerRepository,
     private val advancedAccountingRepository: AdvancedAccountingRepository,
     private val commercialRepository: CommercialRepository,
-    private val sequenceRepo: DocumentSequenceRepository = DocumentSequenceRepository(db)
+    private val sequenceRepo: DocumentSequenceRepository = DocumentSequenceRepository(db),
+    private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
 ) {
     private val ledgerDao = db.ledgerDao()
     private val commercialDao = db.commercialDao()
@@ -82,6 +84,7 @@ class PosAndTradeRepository(
         openingFloatMinor: Long,
         actorUserId: String
     ): CashSessionEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("PosAndTradeRepository.openCashSession")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -131,6 +134,7 @@ class PosAndTradeRepository(
     }
 
     suspend fun checkoutPosSale(command: PosCheckoutCommand): PosCheckoutResult = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("PosAndTradeRepository.checkoutPosSale")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = command.companyId,
@@ -268,6 +272,7 @@ class PosAndTradeRepository(
         notes: String,
         actorUserId: String
     ): CashSessionEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("PosAndTradeRepository.closeCashSession")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -352,6 +357,7 @@ class PosAndTradeRepository(
     // --- Full Trade Lifecycle (M08/M09/M14/M15) ---
 
     suspend fun createTradeOrder(command: CreateTradeOrderCommand): TradeOrderEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("PosAndTradeRepository.createTradeOrder")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = command.companyId,
@@ -452,6 +458,7 @@ class PosAndTradeRepository(
         orderDate: String,
         actorUserId: String
     ): TradeOrderEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("PosAndTradeRepository.convertQuotationToSalesOrder")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -504,6 +511,7 @@ class PosAndTradeRepository(
         settlementAccountId: String?,
         actorUserId: String
     ): InvoiceEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("PosAndTradeRepository.convertTradeOrderToInvoice")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -585,6 +593,7 @@ class PosAndTradeRepository(
         requireApproval: Boolean = true,
         idempotencyKey: String = "cdn-${UUID.randomUUID().toString().take(10)}"
     ): CreditDebitNoteEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("PosAndTradeRepository.submitCreditDebitNote")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -750,6 +759,7 @@ class PosAndTradeRepository(
         denominator: Long,
         actorUserId: String
     ): UnitOfMeasureEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("PosAndTradeRepository.saveUnitOfMeasure")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -796,6 +806,7 @@ class PosAndTradeRepository(
         cashOrBankAccountId: String,
         actorUserId: String
     ): FixedAssetEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("PosAndTradeRepository.disposeFixedAsset")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,

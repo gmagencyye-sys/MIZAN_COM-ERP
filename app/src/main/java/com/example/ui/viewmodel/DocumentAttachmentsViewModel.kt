@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.entity.DocumentAttachmentEntity
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.data.repository.DocumentAttachmentRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,7 +28,8 @@ data class DocumentAttachmentsUiState(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DocumentAttachmentsViewModel(
-    private val repository: DocumentAttachmentRepository
+    private val repository: DocumentAttachmentRepository,
+    private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
 ) : ViewModel() {
 
     private val companyIdFlow = MutableStateFlow("")
@@ -60,6 +62,7 @@ class DocumentAttachmentsViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, statusMessage = null, errorMessage = null) }
             runCatching {
+                localWriteGuard.requireLocalWriteAllowed("attachFromUri")
                 repository.attachFromUri(context, companyId, entityType, entityId, sourceUri, caption, actorUserId)
             }.onSuccess { att ->
                 _uiState.update { it.copy(isBusy = false, statusMessage = "تم حفظ المرفق محلياً (${att.fileName})") }
@@ -77,7 +80,10 @@ class DocumentAttachmentsViewModel(
     ) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, statusMessage = null, errorMessage = null) }
-            runCatching { repository.deleteAttachment(context, companyId, attachmentId, actorUserId) }
+            runCatching {
+                localWriteGuard.requireLocalWriteAllowed("deleteAttachment")
+                repository.deleteAttachment(context, companyId, attachmentId, actorUserId)
+            }
                 .onSuccess { _uiState.update { it.copy(isBusy = false, statusMessage = "تم حذف المرفق") } }
                 .onFailure { e -> _uiState.update { it.copy(isBusy = false, errorMessage = e.message) } }
         }
@@ -101,9 +107,12 @@ class DocumentAttachmentsViewModel(
         runCatching { repository.buildShareIntent(context, attachment, activeCompanyId, actor) }
             .onFailure { e -> _uiState.update { it.copy(errorMessage = e.message) } }
 
-    class Factory(private val repository: DocumentAttachmentRepository) : ViewModelProvider.Factory {
+    class Factory(
+        private val repository: DocumentAttachmentRepository,
+        private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
+    ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            DocumentAttachmentsViewModel(repository) as T
+            DocumentAttachmentsViewModel(repository, localWriteGuard) as T
     }
 }

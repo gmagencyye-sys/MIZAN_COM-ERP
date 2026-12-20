@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import androidx.room.withTransaction
 import com.example.data.local.MizanDatabase
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.data.local.entity.AuditLogEntity
 import com.example.data.local.entity.BranchEntity
 import com.example.data.local.entity.InstallmentItemEntity
@@ -38,7 +39,8 @@ object InstallmentMath {
 
 class BranchAndRecurringRepository(
     private val db: MizanDatabase,
-    private val commercialRepository: CommercialRepository
+    private val commercialRepository: CommercialRepository,
+    private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
 ) {
     // --- Multi-Branch Management ---
     suspend fun createBranch(
@@ -51,6 +53,7 @@ class BranchAndRecurringRepository(
         managerName: String,
         actorUserId: String
     ): BranchEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("BranchAndRecurringRepository.createBranch")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -111,6 +114,7 @@ class BranchAndRecurringRepository(
         firstRunDate: String,
         actorUserId: String
     ): RecurringInvoiceTemplateEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("BranchAndRecurringRepository.createRecurringTemplate")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -167,6 +171,7 @@ class BranchAndRecurringRepository(
         template: RecurringInvoiceTemplateEntity,
         actorUserId: String
     ) = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("BranchAndRecurringRepository.toggleRecurringActive")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = template.companyId,
@@ -198,6 +203,7 @@ class BranchAndRecurringRepository(
         fiscalPeriodId: String,
         actorUserId: String
     ): String = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("BranchAndRecurringRepository.executeRecurringTemplateNow")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = template.companyId,
@@ -291,6 +297,7 @@ class BranchAndRecurringRepository(
         startDateIso: String,
         actorUserId: String
     ): InstallmentPlanEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("BranchAndRecurringRepository.createInstallmentPlan")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -361,6 +368,7 @@ class BranchAndRecurringRepository(
         arAccountId: String,
         actorUserId: String
     ): String = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("BranchAndRecurringRepository.collectInstallment")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = plan.companyId,

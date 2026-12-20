@@ -1898,3 +1898,88 @@
   - `e093c4863b515babf471747fda62f51d31fe27b67c72ff496c2b21072473769c`  `app/src/test/java/com/example/StagingEndpointReadinessTest.kt`
 - **Closure Status:** `LOCAL REPORTED` — awaiting owner manual sync and GitHub Actions CI `9/9` pass before considering closed. No `git commit` or `git push` executed.
 
+---
+
+## Batch A — MIZANCOM ERP360 Android CLOUD Core P0-A (Fail-Closed Local Write Guard + Wave 2A REST Entry Redirect + Unified Cloud Entity Context) — STATIC VERIFIED / BLOCKED LOCALLY — PENDING GITHUB CI
+
+- **Reference Baseline on `main`:** `5763c7017e80efad247ec658c5063038589e9631` (GitHub Actions Run 74 `50559536235`: `9/9 SUCCESS`).
+- **Locked Scope & Boundaries Preserved:** Zero edits to `MizanDatabase.kt`, Room `@Entity` classes, Room migrations, `app/schemas/com.example.data.local.MizanDatabase/8.json`, `backend-core/`, `migrations/`, `web-app/`, `e2e/`, `.github/workflows/`, or `firestore.rules`. Zero `TD-06` silent draft auto-migration; zero hardcoded `USD`, VAT, or country defaults (`CON-13`); zero `AGENTS.md`/`GEMINI.md` created.
+
+### Key Deliverables Implemented
+1. **Fail-Closed Local Write Guard in `AppLaunchMode.CLOUD`:**
+   - Added `CloudLocalWriteBlockedException` (`CODE = "CLOUD_LOCAL_WRITE_BLOCKED"`) and `CloudLocalWriteGuard` (`ALLOW_LOCAL`, `DENY_CLOUD`, `fromPreferences`) in `app/src/main/java/com/example/data/prefs/CloudLocalWriteGuard.kt` (with open `LedgerConstraintException` in `MoneyEngine.kt`).
+   - Enforced `localWriteGuard.requireLocalWriteAllowed(...)` across all 13 local `Room` repositories (`LedgerRepository`, `AdvancedAccountingRepository`, `CommercialRepository`, `PosAndTradeRepository`, `InventoryAndGovernanceRepository`, `PartyStatementRepository`, `HrAndGovernanceRepository`, `CompanyProvisioningRepository`, `BranchAndRecurringRepository`, `RentalLeaseRepository`, `ImportStagingRepository`, `DocumentAttachmentRepository`, `SyncOutboxRepository`) and all 11 local/direct ViewModels (`MizanErpViewModel`, `OnboardingWizardViewModel`, `InvoiceEditorViewModel`, `VoucherEditorViewModel`, `PosCheckoutViewModel`, `InventoryAndGovernanceViewModel`, `RentalLeaseViewModel`, `DataImportViewModel`, `DocumentAttachmentsViewModel`, `SyncOutboxViewModel`, `QuickCurrencyExchangeViewModel`), wired via `MizanAppContainer.kt`. Blocked writes fail closed with zero Room writes and zero `onSuccess` callbacks, while `LOCAL` and `DEMO` modes remain unaffected.
+2. **Unified `ActiveCloudEntityState` & `workspaceId != accountingEntityId` Separation:**
+   - Added `ActiveCloudEntityState`, `setCloudSession`, `clearCloudSession`, and fail-closed `setLaunchMode(AppLaunchMode.CLOUD)` validation in `MizanPreferences.kt` plus `activateCloudSession` / `clearCloudSession` helpers in `MizanErpViewModel.kt`.
+   - Added `MizanBackendRestClient.resolveCloudMode(company, launchMode, activeCloudEntity, isExplicitOnlineAction)` and updated `O2cCloudViewModel`, `P2pInventoryCloudViewModel`, and `Batch3CloudViewModel` (plus `P2pInventoryCloudScreen` and `Batch3CloudScreen`) so `CLOUD` mode runs cleanly with `company == null` using `activeCloudEntity.accountingEntityId` (never substituting `workspaceId`), and wipes volatile cloud ViewModel state cleanly on UID/entity/mode changes or sign-out while preserving local Room databases.
+3. **Wave 2A REST Entry Redirect & Cloud Read-Only UI Controls:**
+   - Replaced dead Firestore sync/restore/invite flows in `MizanAppRoot.kt`, `WelcomeAndAuthScreens.kt`, and `SecurityBackupScreen.kt` with `Wave 2A REST` (`CloudOnboardingTeamViewModel`, `CloudOnboardingScreen`, `CloudTeamScreen`) backed by `FirebaseAuth.AuthStateListener`.
+   - Added `CloudModeReadOnlyBanner` (`testTag("cloud_mode_local_writes_blocked_banner")`) and disabled local Room mutation controls in `CLOUD` mode across legacy operational/settings/backup screens (`CommercialScreen`, `PosScreen`, `LedgerScreen`, `InventoryScreen`, `ReportsScreen`, `TreasuryAssetsScreen`, `HrExpensesScreen`, `ApprovalsScreen`, `BranchesScreen`, `RentalsScreen`, `QuickCurrencyExchangeScreen`, `SettingsScreen`, `SecurityBackupScreen`), and guarded `CloudOnboardingScreen` manual UUID apply against blank `workspaceId`.
+4. **Unit & Robolectric Closure Tests:**
+   - Created `app/src/test/java/com/example/BatchACloudCoreClosureTest.kt` verifying all repository/VM fail-closed blocks in `CLOUD` mode, `LOCAL`/`DEMO` regression safety, `MizanPreferences` cloud session activation/clearing, `company == null` + strict `workspaceId != accountingEntityId` separation across O2C/P2P/Batch 3 cloud VMs, and `Room v8` schema freeze.
+
+### Verification Evidence (`STATIC VERIFIED` vs `BLOCKED LOCALLY — PENDING GITHUB CI` vs `NOT VERIFIED`)
+- **Static & Checksum Audits (`LOCAL / STATIC VERIFIED`):**
+  - `sha256sum app/schemas/com.example.data.local.MizanDatabase/8.json`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**EXACT MATCH / UNCHANGED**).
+  - Dead Firestore entry calls (`syncActiveCompanyToCloud`, `tryAutoRestoreCloudWorkspaceOnSignIn`, `joinWithInviteCode`, `teamInvitesViewModel.bindCompany`, `cloudSyncViewModel`) across `MizanAppRoot.kt`, `WelcomeAndAuthScreens.kt`, `SecurityBackupScreen.kt`: **EXIT 0 (`CLEAN_ENTRY_FLOWS`)**.
+  - `AGENTS.md` / `GEMINI.md` presence check: neither file exists.
+  - Line-by-line Kotlin signature, import, coroutine `CancellationException`, and nullability audit across all modified & newly created files (with repository signature parity verified directly before final edit on `BatchACloudCoreClosureTest.kt`).
+- **Android Build & Robolectric Suite (`BLOCKED LOCALLY — PENDING GITHUB CI`):**
+  - `./gradlew --version`: `ERROR: JAVA_HOME is not set and no 'java' command could be found in your PATH` (`:app:assembleDebug` and `:app:testDebugUnitTest` including `BatchACloudCoreClosureTest` require GitHub Actions JDK 21 CI run).
+- **Physical Device / Live Backend / Live Firebase Auth (`NOT VERIFIED`):** No device/cloud deployment executed (`CON-06`).
+
+### Batch A File SHA-256 Checksums
+- `498c008607671762e778fab8cea11d52191091fe4e0e13382b4b6e333ad712f7`  `app/src/main/java/com/example/domain/money/MoneyEngine.kt`
+- `34f9e3d155ebe88bafd2af76969683baeefb474971287a85b0401bee7622f22a`  `app/src/main/java/com/example/data/prefs/CloudLocalWriteGuard.kt`
+- `058a374c5a6e40d141acfb22215c1dfbf17b51b08d93082e7d97b36b093c6026`  `app/src/main/java/com/example/data/prefs/MizanPreferences.kt`
+- `919b9ed5c0d7859f88fb133b794ce2ad376c32b05dbd28fca621f64630fce102`  `app/src/main/java/com/example/MizanAppContainer.kt`
+- `a70a32b65ccb7bdc83a4529fa1cf7f7def912b3e947c5faa507bb977c6a4b68a`  `app/src/main/java/com/example/data/cloud/MizanBackendRestClient.kt`
+- `bbcd2557d3e049f3cece42672661828fc6ee25692f66c003a3170b5bd9779c84`  `app/src/main/java/com/example/data/repository/LedgerRepository.kt`
+- `1e798334d7ac840edc4064d879ce8f6d6c40421d133c4f278fad1a29cb9077fe`  `app/src/main/java/com/example/data/repository/AdvancedAccountingRepository.kt`
+- `d54e1d86941924c4cfa21eb55d7e57ab96b04ee7a674171b80c2af4cb554ea30`  `app/src/main/java/com/example/data/repository/CommercialRepository.kt`
+- `a8cfc86f2020b1bc74982055ae888d3bc46a7c1628ee4afa0457d371ec6e7466`  `app/src/main/java/com/example/data/repository/PosAndTradeRepository.kt`
+- `298b69a5e84f0cfa381d29e7826f79329e8a75550b8ac9608cbe4bffc59ccf18`  `app/src/main/java/com/example/data/repository/InventoryAndGovernanceRepository.kt`
+- `b6cc3cf21cdfc0d560392cb55ceb2e10e2aadf9016bbdba448ec447d33a665bf`  `app/src/main/java/com/example/data/repository/PartyStatementRepository.kt`
+- `1122f2f2906ef744f81e40ba6596fd6b5bcc6742f2d291516cd2e3141b0a9cb4`  `app/src/main/java/com/example/data/repository/HrAndGovernanceRepository.kt`
+- `611f7a2d636798dff832cf7d97b38c98f8b2880966727641bf95eafa6a224b18`  `app/src/main/java/com/example/data/repository/CompanyProvisioningRepository.kt`
+- `c93441426d03257ff7063579ba8fc766a7e6beb606408258f6ecbd202773a4d3`  `app/src/main/java/com/example/data/repository/BranchAndRecurringRepository.kt`
+- `7c72d1f375ba6fe9a16715051792e9495a0f2458ffd1832976b3abf1bc0e503d`  `app/src/main/java/com/example/data/repository/RentalLeaseRepository.kt`
+- `7ecbcd16b1ce6d76a84547d7261a76bc7bf1efe2c2fc6ae1bd9bc384d1264f43`  `app/src/main/java/com/example/data/repository/ImportStagingRepository.kt`
+- `e590340efbfe9618109210252de29baccc64d6201996bd78c0974d0d01484cb5`  `app/src/main/java/com/example/data/repository/DocumentAttachmentRepository.kt`
+- `8a2dcf9f40319a3f15213c5e5fbf2fda2c687218ae20106b984953888aec4add`  `app/src/main/java/com/example/data/repository/SyncOutboxRepository.kt`
+- `fc6f6dee7c9b094144a298408afd7bb1ae15ebd50701164837f18b2d208aff82`  `app/src/main/java/com/example/ui/viewmodel/MizanErpViewModel.kt`
+- `313514dece07943b9a8673926428a6cd0b23fbbcf191b2af1de1669dd293c3fb`  `app/src/main/java/com/example/ui/viewmodel/OnboardingWizardViewModel.kt`
+- `9024aec001ea4ebf51f9860cef26825c842fb95a277bfc2b26bd791fd53b2619`  `app/src/main/java/com/example/ui/viewmodel/InvoiceEditorViewModel.kt`
+- `459f40004ddf3fd9144f25bb19f0fddabb4ba3c304a9e5bf8433d193947d4563`  `app/src/main/java/com/example/ui/viewmodel/VoucherEditorViewModel.kt`
+- `5e9528166377d70c94425200e041d7918fc4b09c30c178972ef6fd933ad423f3`  `app/src/main/java/com/example/ui/viewmodel/PosCheckoutViewModel.kt`
+- `d1b6f17a3f4b26f5e36dc0d404166a3a781f30bb56aca049a54bc5d664096647`  `app/src/main/java/com/example/ui/viewmodel/InventoryAndGovernanceViewModel.kt`
+- `01c4d59d40e8dae361758d4b4dc6791a2b852454d4b9f778063fa358c1395b35`  `app/src/main/java/com/example/ui/viewmodel/RentalLeaseViewModel.kt`
+- `84623fa30e6ee6eedcca0f98ac7047c6fd9c2a861bfd38e24a48cd8c0b2236c5`  `app/src/main/java/com/example/ui/viewmodel/DataImportViewModel.kt`
+- `700dcb9cba95eaada968fc50a55305002b7d27b2825f5947d29edad4a9058c11`  `app/src/main/java/com/example/ui/viewmodel/DocumentAttachmentsViewModel.kt`
+- `34bb3f066a795ad80c4ff1db0e8d54c90126a041b82e24494cae1c084207c247`  `app/src/main/java/com/example/ui/viewmodel/SyncOutboxViewModel.kt`
+- `cc5875713e598a3edff3150a101aecc2ebf90bd29a8116c7012d9d48b8caaacf`  `app/src/main/java/com/example/ui/viewmodel/QuickCurrencyExchangeViewModel.kt`
+- `a8a39fc4abf4e8e666423cf20594568a471d985e533ea28ee79304f5096a8744`  `app/src/main/java/com/example/ui/viewmodel/O2cCloudViewModel.kt`
+- `4acf1f0af6b5043b40bbb00b5d5f97ff5d986e46805d43c45a6f938a6a6527e7`  `app/src/main/java/com/example/ui/viewmodel/P2pInventoryCloudViewModel.kt`
+- `7a3c3b244479845049aec7c8f7b7ebce0d06aa8f94c29a0709c134c13f587aa8`  `app/src/main/java/com/example/ui/viewmodel/Batch3CloudViewModel.kt`
+- `b764dcf2810e3fc1fa33040640cec78e1dad9024ae9f58391fe51922ef0e7ff5`  `app/src/main/java/com/example/ui/components/CloudModeReadOnlyBanner.kt`
+- `e6985c0e6748866cd5c6cb59884018ee471d38b95535be98dc438708e5416691`  `app/src/main/java/com/example/ui/screens/P2pInventoryCloudScreen.kt`
+- `dd52a6951dabd345b1594dfacf78b725f7ab8add2f6b8c276fedac11e9fe2629`  `app/src/main/java/com/example/ui/screens/Batch3CloudScreen.kt`
+- `d827b507d96f043da1155437acc56f5018ec69fe0416ade4342f4dc602c4acec`  `app/src/main/java/com/example/ui/screens/InventoryScreen.kt`
+- `d55cc85db1c12f0ccfd922d02c893cf1bf0009cc61fbcd4bcdcc3a8a929179b0`  `app/src/main/java/com/example/ui/screens/ReportsScreen.kt`
+- `516570329a8ce136b827b7c19fb01a0d17607e91d134639431df1f291f6cea8e`  `app/src/main/java/com/example/ui/screens/TreasuryAssetsScreen.kt`
+- `7fc1a39ecc116bec1f5e47954d56fc3cc2b6dc70a032660e680220e7b2538589`  `app/src/main/java/com/example/ui/screens/HrExpensesScreen.kt`
+- `db630ad129c64ec8340cc7d834049707c8e2d2ce53447749e222ac770f43fea5`  `app/src/main/java/com/example/ui/screens/CommercialScreen.kt`
+- `014b77840b92d1cd0026d569a4654a7034e583b7e050d4e23b1b47847d799823`  `app/src/main/java/com/example/ui/screens/PosScreen.kt`
+- `65b97c5d2dff430f68175fc3904aa3c6f45a0484c0220d59b4381bfb9be8e245`  `app/src/main/java/com/example/ui/screens/LedgerScreen.kt`
+- `24345cdeea00814f68a82e3718ce15001afdcccc1c7eae1201a7c5cf32494223`  `app/src/main/java/com/example/ui/screens/ApprovalsScreen.kt`
+- `1ee6944bdc46be7568b50ca4c26380c28927a5c2dba99898f58cdf092ff12c92`  `app/src/main/java/com/example/ui/screens/BranchesScreen.kt`
+- `6ccac5c6d91112f84c9beb339424aadb0cba73ebd01dbe85ec738b7e1e201af4`  `app/src/main/java/com/example/ui/screens/RentalsScreen.kt`
+- `74363c1651d7e3cbfb48f392ddf98f37e5ee58db82332db6789929b1ccf4f8a0`  `app/src/main/java/com/example/ui/screens/QuickCurrencyExchangeScreen.kt`
+- `fef5c1cb85e292cd11451ced3b69e7fb2615562fbb43dcf6edaf806c5f67271e`  `app/src/main/java/com/example/ui/screens/SettingsScreen.kt`
+- `4c7411222b2ad2d0228ed403dcf82e3aac08c716983293eadaa614587b107448`  `app/src/main/java/com/example/ui/screens/SecurityBackupScreen.kt`
+- `3b1e17d526e61b84971b471ead2df5014db2de9dfa670194630156b7f3477ac8`  `app/src/main/java/com/example/ui/screens/WelcomeAndAuthScreens.kt`
+- `568fb5d0956503c9ec684908d6250dbc40651093f003ab3ce25b81d7cc7793b0`  `app/src/main/java/com/example/ui/screens/CloudOnboardingScreen.kt`
+- `c83439853a396574937652a477cec7ecc46435bbe4810af2f71b62dec7022608`  `app/src/main/java/com/example/ui/MizanAppRoot.kt`
+- `38bb15e105b99261a508a24e99ef9c6a85a624b095c060277717d2f791e029f6`  `app/src/test/java/com/example/BatchACloudCoreClosureTest.kt`
+- **Closure Status:** `STATIC VERIFIED` / `BLOCKED LOCALLY — PENDING GITHUB CI` — awaiting manual sync by the Owner and GitHub Actions CI run. Zero `git commit`/`push`/`PR` executed.
+

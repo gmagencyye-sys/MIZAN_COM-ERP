@@ -51,6 +51,8 @@ import com.example.data.cloud.RestTransitionDepreciationRunPayload
 import com.example.data.cloud.RestTransitionExpenseClaimPayload
 import com.example.data.cloud.RestTransitionFxRevaluationBatchPayload
 import com.example.data.local.entity.CompanyEntity
+import com.example.data.prefs.ActiveCloudEntityState
+import com.example.data.prefs.AppLaunchMode
 import com.example.ui.viewmodel.Batch3CloudViewModel
 import kotlinx.coroutines.launch
 
@@ -74,6 +76,8 @@ fun Batch3CloudScreen(
     isArabic: Boolean,
     viewModel: Batch3CloudViewModel,
     initialTab: Int = 0,
+    launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
+    activeCloudEntity: ActiveCloudEntityState? = null,
     onClose: (() -> Unit)? = null
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -81,18 +85,35 @@ fun Batch3CloudScreen(
     var selectedTab by rememberSaveable { mutableIntStateOf(initialTab.coerceIn(0, 5)) }
 
     val activeCompany = company?.takeIf { !it.isDemo && !it.cloudWorkspaceId.isNullOrBlank() }
+    val effectiveEntityId = accountingEntityId.trim().ifBlank {
+        if (launchMode == AppLaunchMode.CLOUD) activeCloudEntity?.accountingEntityId?.trim().orEmpty() else ""
+    }
+    val isCloudEligible = when (launchMode) {
+        AppLaunchMode.CLOUD -> activeCloudEntity?.isValid == true && effectiveEntityId.isNotBlank()
+        AppLaunchMode.LOCAL, AppLaunchMode.DEMO -> false
+        AppLaunchMode.UNCONFIGURED -> activeCompany != null && effectiveEntityId.isNotBlank()
+    }
 
     val refreshWorkspace = {
-        if (activeCompany != null && accountingEntityId.isNotBlank() && userUid.isNotBlank()) {
-            viewModel.launchRefresh(activeCompany, accountingEntityId, userUid)
+        viewModel.setCloudContext(launchMode, activeCloudEntity)
+        if (isCloudEligible && userUid.isNotBlank()) {
+            viewModel.launchRefresh(activeCompany, effectiveEntityId, userUid, launchMode, activeCloudEntity)
         } else {
             viewModel.clearOnEntitySwitchOrSignOut()
         }
     }
 
-    LaunchedEffect(activeCompany?.id, accountingEntityId, userUid) {
-        if (activeCompany != null && accountingEntityId.isNotBlank() && userUid.isNotBlank()) {
-            refreshWorkspace()
+    LaunchedEffect(
+        activeCompany?.id,
+        launchMode,
+        activeCloudEntity?.accountingEntityId,
+        activeCloudEntity?.ownerUid,
+        effectiveEntityId,
+        userUid
+    ) {
+        viewModel.setCloudContext(launchMode, activeCloudEntity)
+        if (isCloudEligible && userUid.isNotBlank()) {
+            viewModel.launchRefresh(activeCompany, effectiveEntityId, userUid, launchMode, activeCloudEntity)
         } else {
             viewModel.clearOnEntitySwitchOrSignOut()
         }
@@ -131,14 +152,14 @@ fun Batch3CloudScreen(
                     text = if (ctx != null) {
                         "${ctx.accountingEntityName} • ${ctx.baseCurrency?.code.orEmpty()} (${ctx.actorRoleCode})"
                     } else {
-                        accountingEntityId
+                        activeCloudEntity?.entityName?.takeIf { it.isNotBlank() } ?: effectiveEntityId
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (activeCompany != null) {
+                if (isCloudEligible) {
                     OutlinedButton(onClick = { refreshWorkspace() }) {
                         Text(if (isArabic) "تحديث" else "Sync")
                     }
@@ -151,7 +172,7 @@ fun Batch3CloudScreen(
             }
         }
 
-        if (activeCompany == null || accountingEntityId.isBlank()) {
+        if (!isCloudEligible || effectiveEntityId.isBlank()) {
             Spacer(Modifier.height(16.dp))
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                 Text(
@@ -236,7 +257,7 @@ fun Batch3CloudScreen(
                                         scope.launch {
                                             viewModel.createTreasuryTransferOnline(
                                                 activeCompany,
-                                                accountingEntityId,
+                                                effectiveEntityId,
                                                 RestCreateTreasuryTransferPayload(
                                                     fiscal_period_id = openPeriodId,
                                                     transfer_date = defaultDate,
@@ -268,7 +289,7 @@ fun Batch3CloudScreen(
                             if (tr.status == "draft" && state.hasPermission("treasury_transfer.post")) {
                                 Button(onClick = {
                                     scope.launch {
-                                        viewModel.postTreasuryTransferOnline(activeCompany, accountingEntityId, tr.id)
+                                        viewModel.postTreasuryTransferOnline(activeCompany, effectiveEntityId, tr.id)
                                         refreshWorkspace()
                                     }
                                 }) {
@@ -290,7 +311,7 @@ fun Batch3CloudScreen(
                                     scope.launch {
                                         viewModel.transitionBankReconciliationOnline(
                                             activeCompany,
-                                            accountingEntityId,
+                                            effectiveEntityId,
                                             br.id,
                                             RestTransitionBankReconPayload(if (br.status == "draft" || br.status == "open") "review" else "close")
                                         )
@@ -316,7 +337,7 @@ fun Batch3CloudScreen(
                                 if (exp.status == "submitted" && state.hasPermission("expense_claim.approve")) {
                                     Button(onClick = {
                                         scope.launch {
-                                            viewModel.transitionExpenseOnline(activeCompany, accountingEntityId, exp.id, RestTransitionExpenseClaimPayload("approve"))
+                                            viewModel.transitionExpenseOnline(activeCompany, effectiveEntityId, exp.id, RestTransitionExpenseClaimPayload("approve"))
                                             refreshWorkspace()
                                         }
                                     }) { Text(if (isArabic) "اعتماد" else "Approve") }
@@ -324,7 +345,7 @@ fun Batch3CloudScreen(
                                 if (exp.status == "approved" && state.hasPermission("expense_claim.approve")) {
                                     Button(onClick = {
                                         scope.launch {
-                                            viewModel.transitionExpenseOnline(activeCompany, accountingEntityId, exp.id, RestTransitionExpenseClaimPayload("post", confirm_post = true))
+                                            viewModel.transitionExpenseOnline(activeCompany, effectiveEntityId, exp.id, RestTransitionExpenseClaimPayload("post", confirm_post = true))
                                             refreshWorkspace()
                                         }
                                     }) { Text(if (isArabic) "ترحيل" else "Post") }
@@ -349,7 +370,7 @@ fun Batch3CloudScreen(
                         Spacer(Modifier.height(6.dp))
                         Button(onClick = {
                             scope.launch {
-                                viewModel.createDepreciationRunOnline(activeCompany, accountingEntityId, RestCreateDepreciationRunPayload(openPeriodId, defaultDate))
+                                viewModel.createDepreciationRunOnline(activeCompany, effectiveEntityId, RestCreateDepreciationRunPayload(openPeriodId, defaultDate))
                                 refreshWorkspace()
                             }
                         }) {
@@ -375,7 +396,7 @@ fun Batch3CloudScreen(
                             if (run.status == "approved" && state.hasPermission("depreciation.post")) {
                                 Button(onClick = {
                                     scope.launch {
-                                        viewModel.transitionDepreciationRunOnline(activeCompany, accountingEntityId, run.id, RestTransitionDepreciationRunPayload("post", confirm_post = true))
+                                        viewModel.transitionDepreciationRunOnline(activeCompany, effectiveEntityId, run.id, RestTransitionDepreciationRunPayload("post", confirm_post = true))
                                         refreshWorkspace()
                                     }
                                 }) { Text(if (isArabic) "ترحيل" else "Post") }
@@ -393,7 +414,7 @@ fun Batch3CloudScreen(
                             scope.launch {
                                 viewModel.createFxRevaluationOnline(
                                     activeCompany,
-                                    accountingEntityId,
+                                    effectiveEntityId,
                                     RestCreateFxRevaluationBatchPayload(openPeriodId, defaultDate, defaultDate)
                                 )
                                 refreshWorkspace()
@@ -413,7 +434,7 @@ fun Batch3CloudScreen(
                             if (rev.status == "approved" && state.hasPermission("journal_entry.post")) {
                                 Button(onClick = {
                                     scope.launch {
-                                        viewModel.transitionFxRevaluationOnline(activeCompany, accountingEntityId, rev.id, RestTransitionFxRevaluationBatchPayload("post", confirm_post = true))
+                                        viewModel.transitionFxRevaluationOnline(activeCompany, effectiveEntityId, rev.id, RestTransitionFxRevaluationBatchPayload("post", confirm_post = true))
                                         refreshWorkspace()
                                     }
                                 }) { Text(if (isArabic) "ترحيل" else "Post") }
@@ -441,14 +462,14 @@ fun Batch3CloudScreen(
                                 if (fp.status == "open" && state.hasPermission("fiscal_period.close")) {
                                     Button(onClick = {
                                         scope.launch {
-                                            viewModel.closeFiscalPeriodOnline(activeCompany, accountingEntityId, fp.id, RestCloseFiscalPeriodPayload())
+                                            viewModel.closeFiscalPeriodOnline(activeCompany, effectiveEntityId, fp.id, RestCloseFiscalPeriodPayload())
                                             refreshWorkspace()
                                         }
                                     }) { Text(if (isArabic) "إغلاق الفترة" else "Close Period") }
 
                                     OutlinedButton(onClick = {
                                         scope.launch {
-                                            viewModel.annualCloseFiscalPeriodOnline(activeCompany, accountingEntityId, fp.id, RestAnnualCloseFiscalPeriodPayload(fp.endDate, "Year-End Retained Earnings Close"))
+                                            viewModel.annualCloseFiscalPeriodOnline(activeCompany, effectiveEntityId, fp.id, RestAnnualCloseFiscalPeriodPayload(fp.endDate, "Year-End Retained Earnings Close"))
                                             refreshWorkspace()
                                         }
                                     }) { Text(if (isArabic) "إقفال سنوي" else "Annual Close") }
@@ -456,7 +477,7 @@ fun Batch3CloudScreen(
                                 if (fp.status == "closed" && state.hasPermission("fiscal_period.close") && periodReopenReason.length >= 5) {
                                     OutlinedButton(onClick = {
                                         scope.launch {
-                                            viewModel.requestReopenFiscalPeriodOnline(activeCompany, accountingEntityId, fp.id, RestRequestReopenFiscalPeriodPayload(periodReopenReason))
+                                            viewModel.requestReopenFiscalPeriodOnline(activeCompany, effectiveEntityId, fp.id, RestRequestReopenFiscalPeriodPayload(periodReopenReason))
                                             refreshWorkspace()
                                         }
                                     }) { Text(if (isArabic) "طلب إعادة فتح" else "Req Reopen") }
@@ -464,7 +485,7 @@ fun Batch3CloudScreen(
                                 if (fp.status == "closed" && state.hasPermission("fiscal_period.reopen") && periodReopenReason.length >= 5) {
                                     OutlinedButton(onClick = {
                                         scope.launch {
-                                            viewModel.reopenFiscalPeriodOnline(activeCompany, accountingEntityId, fp.id, RestReopenFiscalPeriodPayload(reason = periodReopenReason))
+                                            viewModel.reopenFiscalPeriodOnline(activeCompany, effectiveEntityId, fp.id, RestReopenFiscalPeriodPayload(reason = periodReopenReason))
                                             refreshWorkspace()
                                         }
                                     }) { Text(if (isArabic) "اعتماد إعادة الفتح" else "Reopen") }
@@ -472,7 +493,7 @@ fun Batch3CloudScreen(
                                 if (fp.status != "locked" && state.hasPermission("fiscal_period.lock")) {
                                     Button(onClick = {
                                         scope.launch {
-                                            viewModel.lockFiscalPeriodOnline(activeCompany, accountingEntityId, fp.id)
+                                            viewModel.lockFiscalPeriodOnline(activeCompany, effectiveEntityId, fp.id)
                                             refreshWorkspace()
                                         }
                                     }) { Text(if (isArabic) "قفل نهائي" else "Lock") }
@@ -490,7 +511,7 @@ fun Batch3CloudScreen(
                         listOf("trial_balance", "income_statement", "balance_sheet", "general_ledger", "cash_flow").forEach { repType ->
                             OutlinedButton(onClick = {
                                 scope.launch {
-                                    viewModel.loadFinancialReportSummaryOnline(activeCompany, accountingEntityId, repType, openPeriodId.ifBlank { null }, defaultDate)
+                                    viewModel.loadFinancialReportSummaryOnline(activeCompany, effectiveEntityId, repType, openPeriodId.ifBlank { null }, defaultDate)
                                 }
                             }) {
                                 Text(repType.replace('_', ' '))
@@ -501,7 +522,7 @@ fun Batch3CloudScreen(
                                 scope.launch {
                                     viewModel.exportFinancialReportCsvOnline(
                                         activeCompany,
-                                        accountingEntityId,
+                                        effectiveEntityId,
                                         RestFinancialReportExportCsvPayload(
                                             report_type = "income_statement",
                                             locale = if (isArabic) "ar" else "en",

@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import androidx.room.withTransaction
 import com.example.data.local.MizanDatabase
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.data.local.entity.AuditLogEntity
 import com.example.data.local.entity.BankReconciliationEntity
 import com.example.data.local.entity.DepreciationRunEntity
@@ -48,7 +49,8 @@ import java.util.UUID
 class CommercialRepository(
     private val db: MizanDatabase,
     private val ledgerRepository: LedgerRepository,
-    private val sequenceRepo: DocumentSequenceRepository = DocumentSequenceRepository(db)
+    private val sequenceRepo: DocumentSequenceRepository = DocumentSequenceRepository(db),
+    private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
 ) {
     private val commercialDao = db.commercialDao()
     private val v6Dao = db.commercialV6Dao()
@@ -83,6 +85,7 @@ class CommercialRepository(
         ledgerAccountId: String,
         actorUserId: String
     ): PartyEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("CommercialRepository.createParty")
         val verifiedActor = ActorAuthorizationGuard.requireAnyPermission(
             db = db,
             companyId = companyId,
@@ -146,6 +149,7 @@ class CommercialRepository(
         revenueAccountId: String,
         actorUserId: String
     ): InventoryItemEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("CommercialRepository.createInventoryItem")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -203,6 +207,7 @@ class CommercialRepository(
      * Saves or updates an editable multi-line invoice draft without touching the general ledger or inventory.
      */
     suspend fun saveInvoiceDraft(command: SaveInvoiceDraftCommand): InvoiceEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("CommercialRepository.saveInvoiceDraft")
         ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = command.companyId,
@@ -315,6 +320,7 @@ class CommercialRepository(
         draftId: String,
         actorUserId: String
     ) = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("CommercialRepository.deleteInvoiceDraft")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -351,6 +357,7 @@ class CommercialRepository(
      * - Mixed & partial payments (`payment_allocations`) + strict `OverpaymentPolicy` enforcement
      */
     suspend fun postInvoice(command: PostInvoiceCommand): InvoiceEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("CommercialRepository.postInvoice")
         postInvoiceInternal(command)
     }
 
@@ -1201,6 +1208,7 @@ class CommercialRepository(
         idempotencyKey: String = "adj-${UUID.randomUUID().toString().take(8)}",
         actorUserId: String
     ): StockMovementEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("CommercialRepository.postStockAdjustment")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -1357,6 +1365,7 @@ class CommercialRepository(
         idempotencyKey: String = "trf-${UUID.randomUUID().toString().take(8)}",
         actorUserId: String
     ): StockMovementEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("CommercialRepository.transferInventory")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -1449,6 +1458,7 @@ class CommercialRepository(
     }
 
     suspend fun postVoucher(command: PostVoucherCommand): VoucherEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("CommercialRepository.postVoucher")
         postVoucherInternal(command)
     }
 
@@ -1972,6 +1982,7 @@ class CommercialRepository(
         statementBalanceMinor: Long,
         actorUserId: String
     ): BankReconciliationEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("CommercialRepository.recordBankReconciliation")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -2029,6 +2040,7 @@ class CommercialRepository(
         idempotencyKey: String = "fa-reg-${UUID.randomUUID().toString().take(8)}",
         actorUserId: String
     ): FixedAssetEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("CommercialRepository.registerFixedAsset")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -2129,6 +2141,7 @@ class CommercialRepository(
         idempotencyKey: String = "dep-$assetId-$periodMonth",
         actorUserId: String
     ): DepreciationRunEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("CommercialRepository.runMonthlyDepreciation")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,

@@ -17,6 +17,8 @@ import com.example.data.cloud.RestCreateWarehousePayload
 import com.example.data.cloud.RestEntityContext
 import com.example.data.cloud.RestSubledgerReconciliationReport
 import com.example.data.local.entity.CompanyEntity
+import com.example.data.prefs.ActiveCloudEntityState
+import com.example.data.prefs.AppLaunchMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -79,9 +81,11 @@ class O2cCloudViewModel(
     }
 
     suspend fun loadEntityContextAndSummary(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
-        uid: String
+        uid: String,
+        launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
+        activeCloudEntity: ActiveCloudEntityState? = null
     ): Result<RestEntityContext> {
         if (uid.isBlank()) {
             clearOnEntitySwitchOrSignOut()
@@ -89,7 +93,31 @@ class O2cCloudViewModel(
             _uiState.update { it.copy(isLoading = false, errorCode = ex.code, errorMessage = ex.message) }
             return Result.failure(ex)
         }
-        val mode = MizanBackendRestClient.resolveExecutionModeForCompany(company, isExplicitOnlineAction = true)
+        val effectiveEntityId = accountingEntityId.trim().ifBlank {
+            if (launchMode == AppLaunchMode.CLOUD) activeCloudEntity?.accountingEntityId?.trim().orEmpty() else ""
+        }
+        if (effectiveEntityId.isBlank()) {
+            val ex = MizanBackendClientException(
+                code = "CLOUD_ENTITY_CONTEXT_REQUIRED",
+                httpStatus = 409,
+                message = "Valid accountingEntityId is required to load Cloud O2C context."
+            )
+            _uiState.update { it.copy(isLoading = false, errorCode = ex.code, errorMessage = ex.message) }
+            return Result.failure(ex)
+        }
+        val mode = runCatching {
+            MizanBackendRestClient.resolveCloudMode(company, launchMode, activeCloudEntity, isExplicitOnlineAction = true)
+        }.getOrElse { err ->
+            val apiErr = err as? MizanBackendClientException
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    errorCode = apiErr?.code ?: "CLOUD_ENTITY_CONTEXT_REQUIRED",
+                    errorMessage = apiErr?.message ?: err.message
+                )
+            }
+            return Result.failure(err)
+        }
         if (mode != AndroidExecutionMode.CLOUD_LINKED_ONLINE_CENTRAL) {
             val ex = MizanBackendClientException(
                 code = MizanBackendRestClient.ERR_STANDALONE_ISOLATED,
@@ -100,7 +128,8 @@ class O2cCloudViewModel(
             return Result.failure(ex)
         }
 
-        if ((_uiState.value.activeEntityId != null && _uiState.value.activeEntityId != accountingEntityId) ||
+        val targetEntityId = effectiveEntityId
+        if ((_uiState.value.activeEntityId != null && _uiState.value.activeEntityId != targetEntityId) ||
             (currentUid != null && currentUid != uid)
         ) {
             clearOnEntitySwitchOrSignOut()
@@ -109,33 +138,33 @@ class O2cCloudViewModel(
         inFlightJob?.cancel()
         val generation = ++currentGeneration
         currentUid = uid
-        currentAccountingEntityId = accountingEntityId
+        currentAccountingEntityId = targetEntityId
 
-        _uiState.update { it.copy(isLoading = true, activeEntityId = accountingEntityId, errorCode = null, errorMessage = null) }
+        _uiState.update { it.copy(isLoading = true, activeEntityId = targetEntityId, errorCode = null, errorMessage = null) }
 
         return runCatching {
-            val ctx = restClient.getEntityContext(accountingEntityId)
-            if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != accountingEntityId) {
+            val ctx = restClient.getEntityContext(targetEntityId)
+            if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != targetEntityId) {
                 throw CancellationException("Stale O2C response ignored after session or entity switch.")
             }
-            val customers = restClient.listCustomers(accountingEntityId)
-            val items = restClient.listItems(accountingEntityId)
-            val warehouses = restClient.listWarehouses(accountingEntityId)
-            val invoices = restClient.listSalesInvoices(accountingEntityId)
-            val returns = restClient.listSalesReturns(accountingEntityId)
-            val receipts = restClient.listCashReceipts(accountingEntityId)
-            val allocs = restClient.listAllocations(accountingEntityId)
-            val recon = restClient.getSubledgerReconciliation(accountingEntityId, strict = false)
+            val customers = restClient.listCustomers(targetEntityId)
+            val items = restClient.listItems(targetEntityId)
+            val warehouses = restClient.listWarehouses(targetEntityId)
+            val invoices = restClient.listSalesInvoices(targetEntityId)
+            val returns = restClient.listSalesReturns(targetEntityId)
+            val receipts = restClient.listCashReceipts(targetEntityId)
+            val allocs = restClient.listAllocations(targetEntityId)
+            val recon = restClient.getSubledgerReconciliation(targetEntityId, strict = false)
 
             // Race condition barrier: verify generation, UID, and entity match exactly
-            if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != accountingEntityId) {
+            if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != targetEntityId) {
                 throw CancellationException("Stale O2C response ignored after session or entity switch.")
             }
 
             _uiState.update {
                 it.copy(
                     isLoading = false,
-                    activeEntityId = accountingEntityId,
+                    activeEntityId = targetEntityId,
                     entityContext = ctx,
                     customersCount = customers.size,
                     itemsCount = items.size,
@@ -152,7 +181,7 @@ class O2cCloudViewModel(
             ctx
         }.onFailure { err ->
             if (err is CancellationException) throw err
-            if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != accountingEntityId) {
+            if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != targetEntityId) {
                 return@onFailure
             }
             val apiErr = err as? MizanBackendClientException
@@ -167,97 +196,123 @@ class O2cCloudViewModel(
     }
 
     suspend fun createCustomerOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         payload: RestCreateCustomerPayload,
-        idempotencyKey: String = "and-cust-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+        idempotencyKey: String = "and-cust-${UUID.randomUUID()}",
+        launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
+        activeCloudEntity: ActiveCloudEntityState? = null
+    ): Result<RestCommandOutcome> = executeOnline(company, launchMode = launchMode, activeCloudEntity = activeCloudEntity) { mode ->
         restClient.createCustomer(accountingEntityId, mode, idempotencyKey, payload)
     }
 
     suspend fun createItemOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         payload: RestCreateItemPayload,
-        idempotencyKey: String = "and-item-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+        idempotencyKey: String = "and-item-${UUID.randomUUID()}",
+        launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
+        activeCloudEntity: ActiveCloudEntityState? = null
+    ): Result<RestCommandOutcome> = executeOnline(company, launchMode = launchMode, activeCloudEntity = activeCloudEntity) { mode ->
         restClient.createItem(accountingEntityId, mode, idempotencyKey, payload)
     }
 
     suspend fun createWarehouseOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         payload: RestCreateWarehousePayload,
-        idempotencyKey: String = "and-wh-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+        idempotencyKey: String = "and-wh-${UUID.randomUUID()}",
+        launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
+        activeCloudEntity: ActiveCloudEntityState? = null
+    ): Result<RestCommandOutcome> = executeOnline(company, launchMode = launchMode, activeCloudEntity = activeCloudEntity) { mode ->
         restClient.createWarehouse(accountingEntityId, mode, idempotencyKey, payload)
     }
 
     suspend fun createSalesInvoiceDraftOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         payload: RestCreateSalesInvoicePayload,
-        idempotencyKey: String = "and-sinv-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+        idempotencyKey: String = "and-sinv-${UUID.randomUUID()}",
+        launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
+        activeCloudEntity: ActiveCloudEntityState? = null
+    ): Result<RestCommandOutcome> = executeOnline(company, launchMode = launchMode, activeCloudEntity = activeCloudEntity) { mode ->
         restClient.createSalesInvoiceDraft(accountingEntityId, mode, idempotencyKey, payload)
     }
 
     suspend fun postSalesInvoiceOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         invoiceId: String,
         isExplicitOnlineAction: Boolean = true,
-        idempotencyKey: String = "and-sinv-post-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company, isExplicitOnlineAction) { mode ->
+        idempotencyKey: String = "and-sinv-post-${UUID.randomUUID()}",
+        launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
+        activeCloudEntity: ActiveCloudEntityState? = null
+    ): Result<RestCommandOutcome> = executeOnline(company, isExplicitOnlineAction, launchMode, activeCloudEntity) { mode ->
         restClient.postSalesInvoice(accountingEntityId, invoiceId, mode, idempotencyKey)
     }
 
     suspend fun createSalesReturnDraftOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         payload: RestCreateSalesReturnPayload,
-        idempotencyKey: String = "and-sret-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+        idempotencyKey: String = "and-sret-${UUID.randomUUID()}",
+        launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
+        activeCloudEntity: ActiveCloudEntityState? = null
+    ): Result<RestCommandOutcome> = executeOnline(company, launchMode = launchMode, activeCloudEntity = activeCloudEntity) { mode ->
         restClient.createSalesReturnDraft(accountingEntityId, mode, idempotencyKey, payload)
     }
 
     suspend fun postSalesReturnOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         returnId: String,
-        idempotencyKey: String = "and-sret-post-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+        idempotencyKey: String = "and-sret-post-${UUID.randomUUID()}",
+        launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
+        activeCloudEntity: ActiveCloudEntityState? = null
+    ): Result<RestCommandOutcome> = executeOnline(company, launchMode = launchMode, activeCloudEntity = activeCloudEntity) { mode ->
         restClient.postSalesReturn(accountingEntityId, returnId, mode, idempotencyKey)
     }
 
     suspend fun createCashReceiptDraftOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         payload: RestCreateCashReceiptPayload,
-        idempotencyKey: String = "and-cr-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+        idempotencyKey: String = "and-cr-${UUID.randomUUID()}",
+        launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
+        activeCloudEntity: ActiveCloudEntityState? = null
+    ): Result<RestCommandOutcome> = executeOnline(company, launchMode = launchMode, activeCloudEntity = activeCloudEntity) { mode ->
         restClient.createCashReceiptDraft(accountingEntityId, mode, idempotencyKey, payload)
     }
 
     suspend fun postCashReceiptOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         draftId: String,
-        idempotencyKey: String = "and-cr-post-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+        idempotencyKey: String = "and-cr-post-${UUID.randomUUID()}",
+        launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
+        activeCloudEntity: ActiveCloudEntityState? = null
+    ): Result<RestCommandOutcome> = executeOnline(company, launchMode = launchMode, activeCloudEntity = activeCloudEntity) { mode ->
         restClient.postCashReceipt(accountingEntityId, draftId, mode, idempotencyKey)
     }
 
     suspend fun applyAllocationsOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         payload: RestApplyAllocationsPayload,
-        idempotencyKey: String = "and-alloc-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+        idempotencyKey: String = "and-alloc-${UUID.randomUUID()}",
+        launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
+        activeCloudEntity: ActiveCloudEntityState? = null
+    ): Result<RestCommandOutcome> = executeOnline(company, launchMode = launchMode, activeCloudEntity = activeCloudEntity) { mode ->
         restClient.applyAllocations(accountingEntityId, mode, idempotencyKey, payload)
     }
 
-    fun launchRefresh(company: CompanyEntity, accountingEntityId: String, uid: String) {
+    fun launchRefresh(
+        company: CompanyEntity?,
+        accountingEntityId: String,
+        uid: String,
+        launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
+        activeCloudEntity: ActiveCloudEntityState? = null
+    ) {
         if (uid.isBlank()) {
             clearOnEntitySwitchOrSignOut()
             _uiState.update { it.copy(isLoading = false, errorCode = "UNAUTHENTICATED_UID", errorMessage = "Firebase UID is required. Fail-closed.") }
@@ -265,18 +320,25 @@ class O2cCloudViewModel(
         }
         inFlightJob?.cancel()
         inFlightJob = viewModelScope.launch {
-            loadEntityContextAndSummary(company, accountingEntityId, uid)
+            loadEntityContextAndSummary(company, accountingEntityId, uid, launchMode, activeCloudEntity)
         }
     }
 
     private suspend fun executeOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         isExplicitOnlineAction: Boolean = true,
+        launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
+        activeCloudEntity: ActiveCloudEntityState? = null,
         block: suspend (AndroidExecutionMode) -> RestCommandOutcome
     ): Result<RestCommandOutcome> {
-        val mode = MizanBackendRestClient.resolveExecutionModeForCompany(company, isExplicitOnlineAction)
         _uiState.update { it.copy(isLoading = true, errorCode = null, errorMessage = null) }
         return runCatching {
+            val mode = MizanBackendRestClient.resolveCloudMode(
+                company = company,
+                launchMode = launchMode,
+                activeCloudEntity = activeCloudEntity,
+                isExplicitOnlineAction = isExplicitOnlineAction
+            )
             val outcome = block(mode)
             _uiState.update { it.copy(isLoading = false, lastOutcome = outcome, errorCode = null, errorMessage = null) }
             outcome

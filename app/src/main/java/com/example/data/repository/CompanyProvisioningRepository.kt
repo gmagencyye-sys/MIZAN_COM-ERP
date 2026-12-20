@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import androidx.room.withTransaction
 import com.example.data.local.MizanDatabase
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.data.local.entity.AuditLogEntity
 import com.example.data.local.entity.BranchEntity
 import com.example.data.local.entity.CompanyEntity
@@ -149,7 +150,8 @@ data class ProvisionedCompanyResult(
  * offline local account setup/PIN verification, conflict-free numbering, and PIN-protected demo cleanup.
  */
 class CompanyProvisioningRepository(
-    private val db: MizanDatabase
+    private val db: MizanDatabase,
+    private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
 ) {
     /**
      * Generates conflict-free offline display numbering: e.g. B01-D01-0001
@@ -218,6 +220,7 @@ class CompanyProvisioningRepository(
      * main cashbox, main warehouse, open fiscal year period, default tax rates, and owner user.
      */
     suspend fun createBlankCompany(cmd: CreateBlankCompanyCommand): ProvisionedCompanyResult {
+        localWriteGuard.requireLocalWriteAllowed("CompanyProvisioningRepository.createBlankCompany")
         val nameAr = cmd.legalNameAr.trim()
         require(nameAr.isNotBlank()) { "يرجى إدخال اسم المنشأة" }
         val nameEn = cmd.legalNameEn.trim().ifBlank { nameAr }
@@ -576,6 +579,7 @@ class CompanyProvisioningRepository(
         enabledModulesCsv: String,
         actorUserId: String
     ): CompanyEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("CompanyProvisioningRepository.updateCompanyModules")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -610,6 +614,7 @@ class CompanyProvisioningRepository(
      * Never invoked silently during posting paths (AUD-05); requires live SETTINGS_MANAGE actor (AUD-01).
      */
     suspend fun ensureRentalAccountsExist(companyId: String, actorUserId: String) {
+        localWriteGuard.requireLocalWriteAllowed("CompanyProvisioningRepository.ensureRentalAccountsExist")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -710,6 +715,7 @@ class CompanyProvisioningRepository(
         workspaceId: String,
         actorUserId: String
     ) = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("CompanyProvisioningRepository.linkCompanyToCloudWorkspace")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -746,6 +752,7 @@ class CompanyProvisioningRepository(
         pin: String,
         actorUserId: String
     ): Result<Unit> {
+        localWriteGuard.requireLocalWriteAllowed("CompanyProvisioningRepository.archiveDemoCompanyWithPin")
         val verifiedActor = try {
             ActorAuthorizationGuard.requireAuthorizedActor(
                 db = db,

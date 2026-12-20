@@ -7,6 +7,7 @@ import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import androidx.room.withTransaction
 import com.example.data.local.MizanDatabase
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.data.local.entity.AuditLogEntity
 import com.example.data.local.entity.DocumentAttachmentEntity
 import com.example.data.local.entity.LocalUserEntity
@@ -33,7 +34,10 @@ enum class AttachmentAction {
  *
  * Enforces Deny-by-Default RBAC and strict cross-company path isolation on all read, attach, share, and delete paths.
  */
-class DocumentAttachmentRepository(private val db: MizanDatabase) {
+class DocumentAttachmentRepository(
+    private val db: MizanDatabase,
+    private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
+) {
     private val v7Dao = db.printingAndAttachmentsV7Dao()
     private val ledgerDao = db.ledgerDao()
     private val enterpriseDao = db.enterpriseDao()
@@ -144,6 +148,7 @@ class DocumentAttachmentRepository(private val db: MizanDatabase) {
         caption: String,
         actorUserId: String
     ): DocumentAttachmentEntity = withContext(Dispatchers.IO) {
+        localWriteGuard.requireLocalWriteAllowed("DocumentAttachmentRepository.attachFromUri")
         val actor = ActorAuthorizationGuard.requireActiveMember(db, companyId, actorUserId)
         authorizeAttachmentAccess(
             activeCompanyId = companyId,
@@ -216,6 +221,7 @@ class DocumentAttachmentRepository(private val db: MizanDatabase) {
         attachmentId: String,
         actorUserId: String
     ) = withContext(Dispatchers.IO) {
+        localWriteGuard.requireLocalWriteAllowed("DocumentAttachmentRepository.deleteAttachment")
         val actor = ActorAuthorizationGuard.requireActiveMember(db, companyId, actorUserId)
         val existing = v7Dao.getAttachmentById(companyId, attachmentId)
             ?: throw LedgerConstraintException("404_ATTACHMENT", "المرفق غير موجود ضمن المنشأة النشطة")

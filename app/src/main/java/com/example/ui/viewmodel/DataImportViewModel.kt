@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.data.repository.ImportCommitSummary
 import com.example.data.repository.ImportStagingRepository
 import com.example.data.repository.ImportTargetKind
@@ -33,7 +34,8 @@ data class DataImportUiState(
 )
 
 class DataImportViewModel(
-    private val repository: ImportStagingRepository
+    private val repository: ImportStagingRepository,
+    private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DataImportUiState())
@@ -121,6 +123,7 @@ class DataImportViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null) }
             runCatching {
+                localWriteGuard.requireLocalWriteAllowed("commitImport")
                 when (snap.targetKind) {
                     ImportTargetKind.INVENTORY_ITEMS -> repository.commitItemsImport(
                         companyId = companyId,
@@ -158,9 +161,12 @@ class DataImportViewModel(
         }
     }.getOrNull()
 
-    class Factory(private val repository: ImportStagingRepository) : ViewModelProvider.Factory {
+    class Factory(
+        private val repository: ImportStagingRepository,
+        private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
+    ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            DataImportViewModel(repository) as T
+            DataImportViewModel(repository, localWriteGuard) as T
     }
 }

@@ -57,11 +57,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.prefs.AppLaunchMode
 import com.example.data.repository.PosCheckoutResult
 import com.example.domain.export.DocumentExporter
 import com.example.domain.model.PosCartLine
 import com.example.domain.model.PosCheckoutCommand
 import com.example.domain.money.MoneyEngine
+import com.example.ui.components.CloudModeReadOnlyBanner
 import com.example.ui.components.MizanAmountText
 import com.example.ui.components.MizanDropdownField
 import com.example.ui.components.MizanEmptyState
@@ -147,6 +149,7 @@ fun PosScreen(
         val d = LocalDate.now().toString()
         if (d in p.startDate..p.endDate) d else p.endDate
     } ?: LocalDate.now().toString()
+    val isCloudMode = state.launchMode == AppLaunchMode.CLOUD
 
     LazyColumn(
         modifier = Modifier
@@ -155,6 +158,16 @@ fun PosScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        if (isCloudMode) {
+            item {
+                CloudModeReadOnlyBanner(
+                    isArabic = state.isArabic,
+                    customMessageAr = "تم تعطيل فتح وإغلاق ورديات الصندوق والبيع المحلي في الوضع السحابي لحماية دفتر PostgreSQL المركزي.",
+                    customMessageEn = "Local Room cash shifts and offline POS checkouts are disabled in Cloud mode."
+                )
+            }
+        }
+
         // Active Cash Session Banner
         item {
             Card(
@@ -218,6 +231,7 @@ fun PosScreen(
                         }
                         OutlinedButton(
                             onClick = { showCloseShiftDialog = true },
+                            enabled = !isCloudMode,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("btn_pos_close_shift")
@@ -227,6 +241,7 @@ fun PosScreen(
                     } else {
                         Button(
                             onClick = { showOpenShiftDialog = true },
+                            enabled = !isCloudMode,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("btn_pos_open_shift")
@@ -480,7 +495,7 @@ fun PosScreen(
                                     onCheckoutPosSale(cmd, onDone)
                                 }
                             },
-                            enabled = openSession != null && openPeriod != null && defaultCustomerId.isNotBlank() && cartTotal > 0L,
+                            enabled = !isCloudMode && openSession != null && openPeriod != null && defaultCustomerId.isNotBlank() && cartTotal > 0L,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)

@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.dao.BranchProfitabilitySqlRow
 import com.example.data.local.entity.BranchEntity
+import com.example.ui.components.CloudModeReadOnlyBanner
 import com.example.ui.components.FinancialBarChartItem
 import com.example.ui.components.MizanAmountText
 import com.example.ui.components.MizanEmptyState
@@ -62,19 +63,22 @@ fun BranchesScreen(
     baseCurrencyCode: String,
     baseScale: Int,
     onSelectActiveBranch: (String?) -> Unit,
-    onCreateBranch: (code: String, nameAr: String, city: String, phone: String, manager: String) -> Unit
+    onCreateBranch: (code: String, nameAr: String, city: String, phone: String, manager: String) -> Unit,
+    isCloudMode: Boolean = false
 ) {
     val semantic = LocalMizanSemanticColors.current
     var showCreateDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { showCreateDialog = true },
-                icon = { Icon(Icons.Default.AddBusiness, contentDescription = null) },
-                text = { Text(if (isArabic) "إضافة فرع جديد" else "Add Branch") },
-                modifier = Modifier.testTag("add_branch_fab")
-            )
+            if (!isCloudMode) {
+                ExtendedFloatingActionButton(
+                    onClick = { showCreateDialog = true },
+                    icon = { Icon(Icons.Default.AddBusiness, contentDescription = null) },
+                    text = { Text(if (isArabic) "إضافة فرع جديد" else "Add Branch") },
+                    modifier = Modifier.testTag("add_branch_fab")
+                )
+            }
         }
     ) { innerPadding ->
         LazyColumn(
@@ -85,6 +89,15 @@ fun BranchesScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            if (isCloudMode) {
+                item {
+                    CloudModeReadOnlyBanner(
+                        isArabic = isArabic,
+                        customMessageAr = "تم تعطيل إنشاء الفروع المحلية في الوضع السحابي لحماية مصدر الحقيقة السحابي.",
+                        customMessageEn = "Local Room branch creation is disabled in Cloud mode."
+                    )
+                }
+            }
             item {
                 MizanSectionHeader(
                     title = if (isArabic) "إدارة الفروع وتقارير الربحية" else "Multi-Branch Management",

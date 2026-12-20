@@ -86,11 +86,11 @@ class MonetizationViewModel(
         viewModelScope.launch {
             val prefs = preferences.preferencesFlow.first()
             val deviceId = preferences.ensureDeviceAccountId()
-            val cloudWsId = if (prefs.activeCompanyId.isNotBlank()) {
+            val cloudWsId = if (prefs.launchMode != AppLaunchMode.CLOUD && prefs.activeCompanyId.isNotBlank()) {
                 db.ledgerDao().getCompanyById(prefs.activeCompanyId)?.cloudWorkspaceId.orEmpty()
             } else ""
-            // Sync cloud subscription if user is signed in to a cloud workspace
-            if (cloudWsId.isNotBlank() && FirebaseAuth.getInstance().currentUser != null) {
+            // Sync cloud subscription only for legacy local-linked sessions; Wave 2A CLOUD mode does not read Firestore (CON-10)
+            if (prefs.launchMode != AppLaunchMode.CLOUD && cloudWsId.isNotBlank() && FirebaseAuth.getInstance().currentUser != null) {
                 cloudSyncRepository.fetchWorkspaceSubscription(cloudWsId)
                     .onSuccess { sub ->
                         if (sub != null) {
@@ -124,8 +124,10 @@ class MonetizationViewModel(
                 is QuotaCheckResult.Allowed -> {
                     if (consumeOnAllow) {
                         val updated = quotaManager.recordConsumption(cid, action)
-                        val cloudWsId = db.ledgerDao().getCompanyById(cid)?.cloudWorkspaceId.orEmpty()
-                        if (cloudWsId.isNotBlank() && FirebaseAuth.getInstance().currentUser != null) {
+                        val cloudWsId = if (prefs.launchMode != AppLaunchMode.CLOUD) {
+                            db.ledgerDao().getCompanyById(cid)?.cloudWorkspaceId.orEmpty()
+                        } else ""
+                        if (prefs.launchMode != AppLaunchMode.CLOUD && cloudWsId.isNotBlank() && FirebaseAuth.getInstance().currentUser != null) {
                             cloudSyncRepository.mirrorQuotaCounterToCloud(
                                 workspaceId = cloudWsId,
                                 periodKey = updated.periodKey,
@@ -165,8 +167,10 @@ class MonetizationViewModel(
                         val cid = prefs.activeCompanyId
                         if (cid.isNotBlank()) {
                             val updated = quotaManager.grantRewardedAdBonus(cid, bonusType)
-                            val cloudWsId = db.ledgerDao().getCompanyById(cid)?.cloudWorkspaceId.orEmpty()
-                            if (cloudWsId.isNotBlank() && FirebaseAuth.getInstance().currentUser != null) {
+                            val cloudWsId = if (prefs.launchMode != AppLaunchMode.CLOUD) {
+                                db.ledgerDao().getCompanyById(cid)?.cloudWorkspaceId.orEmpty()
+                            } else ""
+                            if (prefs.launchMode != AppLaunchMode.CLOUD && cloudWsId.isNotBlank() && FirebaseAuth.getInstance().currentUser != null) {
                                 cloudSyncRepository.mirrorQuotaCounterToCloud(
                                     workspaceId = cloudWsId,
                                     periodKey = updated.periodKey,

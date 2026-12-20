@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import androidx.room.withTransaction
 import com.example.data.local.MizanDatabase
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.data.local.entity.ApprovalRequestEntity
 import com.example.data.local.entity.AuditLogEntity
 import com.example.data.local.entity.BackupRecordEntity
@@ -32,7 +33,8 @@ class HrAndGovernanceRepository(
     private val ledgerRepository: LedgerRepository,
     private val advancedAccountingRepository: AdvancedAccountingRepository,
     private val posAndTradeRepository: PosAndTradeRepository,
-    private val inventoryAndGovernanceRepository: InventoryAndGovernanceRepository? = null
+    private val inventoryAndGovernanceRepository: InventoryAndGovernanceRepository? = null,
+    private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
 ) {
     private val ledgerDao = db.ledgerDao()
     private val commercialDao = db.commercialDao()
@@ -79,6 +81,7 @@ class HrAndGovernanceRepository(
         hireDate: String,
         actorUserId: String
     ): EmployeeEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("HrAndGovernanceRepository.createEmployee")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -130,6 +133,7 @@ class HrAndGovernanceRepository(
         actorUserId: String,
         requireApproval: Boolean = true
     ): PayrollRunEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("HrAndGovernanceRepository.generatePayrollRun")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -266,6 +270,7 @@ class HrAndGovernanceRepository(
         paymentDate: String,
         actorUserId: String
     ): PayrollRunEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("HrAndGovernanceRepository.disbursePayrollRun")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -325,6 +330,7 @@ class HrAndGovernanceRepository(
         description: String,
         actorUserId: String
     ): ExpenseClaimEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("HrAndGovernanceRepository.submitExpenseClaim")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -426,6 +432,7 @@ class HrAndGovernanceRepository(
         reimburseDate: String,
         actorUserId: String
     ): ExpenseClaimEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("HrAndGovernanceRepository.reimburseExpenseClaim")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -480,6 +487,7 @@ class HrAndGovernanceRepository(
         pin: String,
         actorUserId: String
     ): LocalUserEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("HrAndGovernanceRepository.createLocalUser")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -525,6 +533,7 @@ class HrAndGovernanceRepository(
         targetUserId: String,
         actorUserId: String
     ): LocalUserEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("HrAndGovernanceRepository.toggleUserActive")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -579,6 +588,7 @@ class HrAndGovernanceRepository(
         reason: String,
         actorUserId: String
     ): ApprovalRequestEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("HrAndGovernanceRepository.submitPeriodReopenRequest")
         val verifiedActor = ActorAuthorizationGuard.requireAnyPermission(
             db = db,
             companyId = companyId,
@@ -615,6 +625,7 @@ class HrAndGovernanceRepository(
         checkerUser: LocalUserEntity?,
         makerCheckerEnabled: Boolean
     ): ApprovalRequestEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("HrAndGovernanceRepository.decideApprovalRequest")
         val req = enterpriseDao.getApprovalRequestById(companyId, requestId)
             ?: throw LedgerConstraintException("23503", "Approval request not found.")
         if (req.status != "pending") {

@@ -3,6 +3,7 @@ package com.example.data.repository
 import android.database.sqlite.SQLiteConstraintException
 import androidx.room.withTransaction
 import com.example.data.local.MizanDatabase
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.data.local.entity.ApprovalRequestEntity
 import com.example.data.local.entity.AuditLogEntity
 import com.example.data.local.entity.FifoLayerEntity
@@ -51,7 +52,8 @@ data class BarcodeLookupResult(
 class InventoryAndGovernanceRepository(
     private val db: MizanDatabase,
     private val ledgerRepository: LedgerRepository,
-    private val sequenceRepo: DocumentSequenceRepository = DocumentSequenceRepository(db)
+    private val sequenceRepo: DocumentSequenceRepository = DocumentSequenceRepository(db),
+    private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
 ) {
     private val ledgerDao = db.ledgerDao()
     private val commercialDao = db.commercialDao()
@@ -82,6 +84,7 @@ class InventoryAndGovernanceRepository(
         isPrimary: Boolean = false,
         actorUserId: String
     ): ItemBarcodeEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("InventoryAndGovernanceRepository.addItemBarcode")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -134,6 +137,7 @@ class InventoryAndGovernanceRepository(
         barcodeId: String,
         actorUserId: String
     ) = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("InventoryAndGovernanceRepository.deleteItemBarcode")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -194,6 +198,7 @@ class InventoryAndGovernanceRepository(
         minQtyScaled: Long = 100L,
         actorUserId: String
     ): ItemPriceTierEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("InventoryAndGovernanceRepository.saveItemPriceTier")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -245,6 +250,7 @@ class InventoryAndGovernanceRepository(
         tierId: String,
         actorUserId: String
     ) = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("InventoryAndGovernanceRepository.deleteItemPriceTier")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -304,6 +310,7 @@ class InventoryAndGovernanceRepository(
         actorUserId: String,
         branchId: String? = null
     ): StockCountSessionEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("InventoryAndGovernanceRepository.createStockCountSession")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -390,6 +397,7 @@ class InventoryAndGovernanceRepository(
         note: String = "",
         actorUserId: String
     ): StockCountLineEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("InventoryAndGovernanceRepository.updateStockCountLine")
         ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -434,6 +442,7 @@ class InventoryAndGovernanceRepository(
         actorUserId: String,
         requireApproval: Boolean = true
     ): StockCountSessionEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("InventoryAndGovernanceRepository.submitStockCountForApproval")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -764,6 +773,7 @@ class InventoryAndGovernanceRepository(
         isFxPosition: Boolean = false,
         actorUserId: String
     ): LedgerAccountEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("InventoryAndGovernanceRepository.createLedgerAccount")
         val verifiedActor = requireAuthorizedCoaActor(companyId, actorUserId)
         val cleanCode = code.trim()
         if (cleanCode.isEmpty() || nameAr.isBlank()) {
@@ -829,6 +839,7 @@ class InventoryAndGovernanceRepository(
         accountId: String,
         actorUserId: String
     ): LedgerAccountEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("InventoryAndGovernanceRepository.toggleArchiveAccount")
         val verifiedActor = requireAuthorizedCoaActor(companyId, actorUserId)
         val acc = ledgerDao.getAccountById(companyId, accountId)
             ?: throw LedgerConstraintException("23503", "Ledger account not found.")
@@ -912,6 +923,7 @@ class InventoryAndGovernanceRepository(
         draft: WarehouseDraft,
         actor: LocalUserEntity?
     ): WarehouseEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("InventoryAndGovernanceRepository.createWarehouse")
         val verifiedActor = requireAuthorizedWarehouseActor(companyId, actor)
         val normalized = WarehouseManagementRules.normalizeAndValidate(draft)
         val existingByCode = commercialDao.getWarehouseByCode(companyId, normalized.code)
@@ -962,6 +974,7 @@ class InventoryAndGovernanceRepository(
         draft: WarehouseDraft,
         actor: LocalUserEntity?
     ): WarehouseEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("InventoryAndGovernanceRepository.updateWarehouse")
         val verifiedActor = requireAuthorizedWarehouseActor(companyId, actor)
         val existing = commercialDao.getWarehouseById(companyId, warehouseId)
             ?: throw LedgerConstraintException("23503", "Warehouse not found.")
@@ -1014,6 +1027,7 @@ class InventoryAndGovernanceRepository(
         isActive: Boolean,
         actor: LocalUserEntity?
     ): WarehouseEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("InventoryAndGovernanceRepository.setWarehouseActive")
         val verifiedActor = requireAuthorizedWarehouseActor(companyId, actor)
         val existing = commercialDao.getWarehouseById(companyId, warehouseId)
             ?: throw LedgerConstraintException("23503", "Warehouse not found.")
@@ -1050,6 +1064,7 @@ class InventoryAndGovernanceRepository(
         warehouseId: String,
         actor: LocalUserEntity?
     ) = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("InventoryAndGovernanceRepository.deleteUnusedWarehouse")
         val verifiedActor = requireAuthorizedWarehouseActor(companyId, actor)
         val existing = commercialDao.getWarehouseById(companyId, warehouseId)
             ?: throw LedgerConstraintException("23503", "Warehouse not found.")

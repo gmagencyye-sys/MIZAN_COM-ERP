@@ -1,6 +1,8 @@
 package com.example.data.cloud
 
 import com.example.data.local.entity.CompanyEntity
+import com.example.data.prefs.ActiveCloudEntityState
+import com.example.data.prefs.AppLaunchMode
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
@@ -566,6 +568,35 @@ class MizanBackendRestClient(
                 AndroidExecutionMode.CLOUD_LINKED_ONLINE_CENTRAL
             } else {
                 AndroidExecutionMode.CLOUD_LINKED_LOCAL_DRAFT
+            }
+        }
+
+        fun resolveCloudMode(
+            company: CompanyEntity?,
+            launchMode: AppLaunchMode,
+            activeCloudEntity: ActiveCloudEntityState?,
+            isExplicitOnlineAction: Boolean = true
+        ): AndroidExecutionMode {
+            when (launchMode) {
+                AppLaunchMode.CLOUD -> {
+                    if (activeCloudEntity == null || !activeCloudEntity.isValid) {
+                        throw MizanBackendClientException(
+                            code = "CLOUD_ENTITY_CONTEXT_REQUIRED",
+                            httpStatus = 409,
+                            message = "Active cloud accounting entity context is required in Cloud mode."
+                        )
+                    }
+                    return if (isExplicitOnlineAction) {
+                        AndroidExecutionMode.CLOUD_LINKED_ONLINE_CENTRAL
+                    } else {
+                        AndroidExecutionMode.CLOUD_LINKED_LOCAL_DRAFT
+                    }
+                }
+                AppLaunchMode.LOCAL, AppLaunchMode.DEMO -> return AndroidExecutionMode.STANDALONE_LOCAL
+                AppLaunchMode.UNCONFIGURED -> {
+                    if (company == null) return AndroidExecutionMode.STANDALONE_LOCAL
+                    return resolveExecutionModeForCompany(company, isExplicitOnlineAction)
+                }
             }
         }
     }

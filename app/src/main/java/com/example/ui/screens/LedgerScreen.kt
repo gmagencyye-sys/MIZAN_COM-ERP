@@ -71,10 +71,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.local.entity.FiscalPeriodEntity
 import com.example.data.local.entity.JournalEntryEntity
+import com.example.data.prefs.AppLaunchMode
 import com.example.domain.model.PostJournalEntryCommand
 import com.example.domain.model.PostingDraftLine
 import com.example.domain.model.SaveJournalDraftCommand
 import com.example.domain.money.MoneyEngine
+import com.example.ui.components.CloudModeReadOnlyBanner
 import com.example.ui.components.MizanAmountText
 import com.example.ui.components.MizanDropdownField
 import com.example.ui.components.MizanEmptyState
@@ -133,9 +135,11 @@ fun LedgerScreen(
         }
     }
 
+    val isCloudMode = state.launchMode == AppLaunchMode.CLOUD
+
     Scaffold(
         floatingActionButton = {
-            if (selectedTab != 2) {
+            if (!isCloudMode && selectedTab != 2) {
                 FloatingActionButton(
                     onClick = { showComposer = true },
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -157,6 +161,14 @@ fun LedgerScreen(
                 Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("${strings.postedTab} (${state.core.journalEntries.size})", maxLines = 1) })
                 Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("${strings.draftsTab} (${openDrafts.size})", maxLines = 1) })
                 Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text(strings.closeRevalTab, maxLines = 1) })
+            }
+            if (isCloudMode) {
+                CloudModeReadOnlyBanner(
+                    isArabic = state.isArabic,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    customMessageAr = "تم تعطيل إنشاء أو عكس القيود والمسودات وإقفال الفترات المحلية في الوضع السحابي لحماية دفتر PostgreSQL المركزي.",
+                    customMessageEn = "Local Room journal postings, drafts, reversals, and period closes are disabled in Cloud mode."
+                )
             }
 
             when (selectedTab) {
@@ -193,7 +205,7 @@ fun LedgerScreen(
                                 modifier = Modifier.fillMaxWidth().testTag("ledger_search_input")
                             )
                         }
-                        if (governanceViewModel != null) {
+                        if (governanceViewModel != null && !isCloudMode) {
                             item {
                                 FilledTonalButton(
                                     onClick = { showCoaSheet = true },
@@ -296,7 +308,11 @@ fun LedgerScreen(
                                                 if (!isReversed && !isReversal) {
                                                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                                        OutlinedButton(onClick = { entryToReverse = entry }, modifier = Modifier.testTag("reverse_entry_${entry.entryNumber}")) {
+                                                        OutlinedButton(
+                                                            onClick = { entryToReverse = entry },
+                                                            enabled = !isCloudMode,
+                                                            modifier = Modifier.testTag("reverse_entry_${entry.entryNumber}")
+                                                        ) {
                                                             Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
                                                             Spacer(Modifier.width(6.dp))
                                                             Text(strings.reverseEntry)
@@ -348,12 +364,20 @@ fun LedgerScreen(
                                         Text("${dLines.size} ${strings.pick("أسطر", "lines")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         if (draft.status != "posted") {
                                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                OutlinedButton(onClick = { onDeleteJournalDraft(draft.id) }, modifier = Modifier.weight(1f)) {
+                                                OutlinedButton(
+                                                    onClick = { onDeleteJournalDraft(draft.id) },
+                                                    enabled = !isCloudMode,
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
                                                     Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                                                     Spacer(Modifier.width(4.dp))
                                                     Text(strings.pick("حذف", "Delete"))
                                                 }
-                                                Button(onClick = { onPostJournalDraft(draft.id) }, modifier = Modifier.weight(1f).testTag("btn_post_draft_${draft.id}")) {
+                                                Button(
+                                                    onClick = { onPostJournalDraft(draft.id) },
+                                                    enabled = !isCloudMode,
+                                                    modifier = Modifier.weight(1f).testTag("btn_post_draft_${draft.id}")
+                                                ) {
                                                     Icon(Icons.Default.Publish, contentDescription = null, modifier = Modifier.size(16.dp))
                                                     Spacer(Modifier.width(4.dp))
                                                     Text(strings.postDraft)
@@ -513,19 +537,23 @@ private fun CloseAndFxRevalTab(
                             if (period.status == "open") semantic.positive else semantic.warning
                         )
                     }
+                    val isCloudMode = state.launchMode == AppLaunchMode.CLOUD
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (period.status == "open") {
                             FilledTonalButton(
                                 onClick = { onClosePeriod(period.id, "إقفال دوري معتمد للفترة ${period.code}") },
+                                enabled = !isCloudMode,
                                 modifier = Modifier.weight(1f)
                             ) { Text(strings.pick("إقفال بالفحص", "Checklist Close")) }
                             OutlinedButton(
                                 onClick = { onRunAnnualClose(period.id, period.endDate) },
+                                enabled = !isCloudMode,
                                 modifier = Modifier.weight(1f).testTag("btn_annual_close")
                             ) { Text(strings.pick("إقفال سنوي", "Annual Close")) }
                         } else if (period.status == "closed") {
                             OutlinedButton(
                                 onClick = { onRequestReopen(period) },
+                                enabled = !isCloudMode,
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text(strings.pick("طلب إعادة فتح موثّق", "Request Audited Reopen")) }
                         }
@@ -565,6 +593,7 @@ private fun CloseAndFxRevalTab(
                         )
                         Button(
                             onClick = { onRunFxRevaluation(openPeriod.id, openPeriod.endDate, selectedFxCcy, closingRateText) },
+                            enabled = state.launchMode != AppLaunchMode.CLOUD,
                             modifier = Modifier.fillMaxWidth().testTag("btn_run_fx_reval")
                         ) {
                             Icon(Icons.Default.CurrencyExchange, contentDescription = null, modifier = Modifier.size(16.dp))

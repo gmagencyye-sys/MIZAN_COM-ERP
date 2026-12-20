@@ -49,8 +49,10 @@ import com.example.data.local.entity.BranchEntity
 import com.example.data.local.entity.InstallmentItemEntity
 import com.example.data.local.entity.InstallmentPlanEntity
 import com.example.data.local.entity.RecurringInvoiceTemplateEntity
+import com.example.data.prefs.ActiveCloudEntityState
 import com.example.data.prefs.AppLaunchMode
 import com.example.data.prefs.AppPreferencesState
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.data.prefs.MizanPreferences
 import com.example.data.repository.AdvancedAccountingRepository
 import com.example.data.repository.BranchAndRecurringRepository
@@ -172,6 +174,7 @@ data class MizanUiState(
     val isArabic: Boolean = true,
     val isDarkTheme: Boolean = false,
     val launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
+    val activeCloudEntity: ActiveCloudEntityState = ActiveCloudEntityState(),
     val isMerchantSimpleMode: Boolean = true,
     val activeBranchId: String? = null,
     val shouldShowLocalProtectionReminder: Boolean = false,
@@ -218,7 +221,8 @@ class MizanErpViewModel(
     private val hrAndGovernanceRepository: HrAndGovernanceRepository,
     private val provisioningRepository: CompanyProvisioningRepository,
     private val branchAndRecurringRepository: BranchAndRecurringRepository,
-    private val demoSeeder: MizanDemoSeeder
+    private val demoSeeder: MizanDemoSeeder,
+    private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
 ) : ViewModel() {
 
     private val _feedback = MutableSharedFlow<UiFeedback>(extraBufferCapacity = 12)
@@ -228,7 +232,7 @@ class MizanErpViewModel(
 
     // Clean commercial start: NEVER auto-seed demo data on init!
     private fun refreshSubledgerReconciliation(companyId: String) {
-        if (companyId.isBlank()) {
+        if (companyId.isBlank() || localWriteGuard.isCloudModeActive()) {
             _subledgerRecon.value = emptyList()
             return
         }
@@ -255,7 +259,11 @@ class MizanErpViewModel(
             ledgerRepository.observePostings(cid),
             ledgerRepository.observeAuditLogs(cid)
         ) { base, entries, postings, audits ->
-            refreshSubledgerReconciliation(cid)
+            if (prefs.launchMode != AppLaunchMode.CLOUD) {
+                refreshSubledgerReconciliation(cid)
+            } else {
+                _subledgerRecon.value = emptyList()
+            }
             base.copy(journalEntries = entries, postings = postings, auditLogs = audits)
         }
     }
@@ -450,6 +458,7 @@ class MizanErpViewModel(
             isArabic = prefs.isArabic,
             isDarkTheme = prefs.isDarkTheme,
             launchMode = prefs.launchMode,
+            activeCloudEntity = prefs.activeCloudEntity,
             isMerchantSimpleMode = prefs.isMerchantSimpleMode,
             activeBranchId = prefs.activeBranchId,
             shouldShowLocalProtectionReminder = prefs.shouldShowLocalProtectionReminder,
@@ -498,15 +507,19 @@ class MizanErpViewModel(
         preferences.setActiveUser(targetActor)
         val company = database.ledgerDao().getCompanyById(companyId)
         if (company != null) {
-            if (company.isDemo) {
-                preferences.setLaunchMode(AppLaunchMode.DEMO)
-            } else if (!company.cloudWorkspaceId.isNullOrBlank()) {
-                preferences.setLaunchMode(AppLaunchMode.CLOUD)
-            } else {
-                preferences.setLaunchMode(AppLaunchMode.LOCAL)
-            }
+            val targetMode = if (company.isDemo) AppLaunchMode.DEMO else AppLaunchMode.LOCAL
+            preferences.clearCloudSession(fallbackModeIfWasCloud = targetMode)
+            preferences.setLaunchMode(targetMode)
         }
         refreshSubledgerReconciliation(companyId)
+    }
+
+    suspend fun activateCloudSession(entity: ActiveCloudEntityState) {
+        preferences.setCloudSession(entity, AppLaunchMode.CLOUD)
+    }
+
+    suspend fun clearCloudSession(fallbackModeIfWasCloud: AppLaunchMode = AppLaunchMode.UNCONFIGURED) {
+        preferences.clearCloudSession(fallbackModeIfWasCloud)
     }
 
     fun updateCompanyBusinessProfile(sizeProfile: BusinessSizeProfile, enabledModulesCsv: String) {
@@ -547,13 +560,7 @@ class MizanErpViewModel(
                     ""
                 }
                 preferences.setActiveUser(nextActor)
-                preferences.setLaunchMode(
-                    when {
-                        next.isDemo -> AppLaunchMode.DEMO
-                        !next.cloudWorkspaceId.isNullOrBlank() -> AppLaunchMode.CLOUD
-                        else -> AppLaunchMode.LOCAL
-                    }
-                )
+                preferences.setLaunchMode(if (next.isDemo) AppLaunchMode.DEMO else AppLaunchMode.LOCAL)
             } else {
                 preferences.setActiveCompany("")
                 preferences.setActiveUser("")
@@ -1355,6 +1362,7 @@ class MizanErpViewModel(
     ) {
         viewModelScope.launch {
             runCatching {
+                localWriteGuard.requireLocalWriteAllowed(successEn)
                 if (requiredPermission != null) {
                     RbacEngine.requirePermission(uiState.value.activeUser, requiredPermission)
                 }
@@ -1387,7 +1395,8 @@ class MizanErpViewModel(
         private val hrAndGovernanceRepository: HrAndGovernanceRepository,
         private val provisioningRepository: CompanyProvisioningRepository,
         private val branchAndRecurringRepository: BranchAndRecurringRepository,
-        private val demoSeeder: MizanDemoSeeder
+        private val demoSeeder: MizanDemoSeeder,
+        private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -1401,7 +1410,8 @@ class MizanErpViewModel(
                 hrAndGovernanceRepository,
                 provisioningRepository,
                 branchAndRecurringRepository,
-                demoSeeder
+                demoSeeder,
+                localWriteGuard
             ) as T
         }
     }

@@ -266,7 +266,7 @@ fun MizanWelcomeScreen(
                             }
                         )
                     },
-                    secondaryActionLabel = if (isArabic) "لدي كود دعوة موظف (6 أرقام)" else "I have a 6-digit Employee Code",
+                    secondaryActionLabel = if (isArabic) "لدي رمز دعوة فريق سحابية" else "I have a Cloud Team Invite Token",
                     onSecondaryClick = { showInviteDialog = true }
                 )
 
@@ -349,21 +349,21 @@ fun MizanWelcomeScreen(
             onDismissRequest = { showInviteDialog = false },
             icon = { Icon(Icons.Default.GroupAdd, contentDescription = null) },
             title = {
-                Text(if (isArabic) "الانضمام لمنشأة بكود دعوة موظف" else "Join Business With Employee Code")
+                Text(if (isArabic) "الانضمام لمنشأة سحابية برمز الدعوة" else "Join Cloud Entity With Invite Token")
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = if (isArabic)
-                            "أدخل رمز الدعوة المكوّن من 6 خانات الذي أرسله لك المالك، ثم أكّد هويتك بحساب جوجل للعمل ضمن حدود صلاحياتك."
+                            "أدخل رمز الدعوة السحابي الذي أرسله لك المالك، ثم أكّد هويتك بحساب جوجل ببريد مُوثَّق (email_verified) للانضمام عبر PostgreSQL REST."
                         else
-                            "Enter the 6-digit invite code shared by your owner, then verify with Google Sign-In.",
+                            "Enter the cloud invitation token shared by your owner, then verify with Google Sign-In using a verified email.",
                         style = MaterialTheme.typography.bodySmall
                     )
                     OutlinedTextField(
                         value = inviteCodeInput,
-                        onValueChange = { inviteCodeInput = it.uppercase().filter { ch -> ch.isLetterOrDigit() }.take(6) },
-                        label = { Text(if (isArabic) "رمز الدعوة (6 خانات)" else "6-Digit Invite Code") },
+                        onValueChange = { inviteCodeInput = it.trim() },
+                        label = { Text(if (isArabic) "رمز الدعوة السحابي" else "Cloud Invitation Token") },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -373,7 +373,7 @@ fun MizanWelcomeScreen(
             },
             confirmButton = {
                 Button(
-                    enabled = inviteCodeInput.length == 6 && !authBusy,
+                    enabled = inviteCodeInput.trim().length >= 6 && !authBusy,
                     onClick = {
                         showInviteDialog = false
                         authBusy = true
@@ -383,7 +383,7 @@ fun MizanWelcomeScreen(
                             scope = scope,
                             onAuthSuccess = { user ->
                                 authBusy = false
-                                onJoinWithInviteCode(inviteCodeInput, user)
+                                onJoinWithInviteCode(inviteCodeInput.trim(), user)
                             },
                             onAuthError = { msg ->
                                 authBusy = false

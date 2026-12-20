@@ -7,6 +7,7 @@ import com.example.data.local.MizanDatabase
 import com.example.data.local.entity.InvoiceEntity
 import com.example.data.local.entity.InvoiceLineEntity
 import com.example.data.local.entity.PaymentAllocationEntity
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.data.repository.CommercialRepository
 import com.example.data.repository.DocumentSequenceRepository
 import com.example.data.repository.InventoryAndGovernanceRepository
@@ -37,7 +38,8 @@ class InvoiceEditorViewModel(
     private val db: MizanDatabase,
     private val commercialRepository: CommercialRepository,
     private val sequenceRepository: DocumentSequenceRepository,
-    private val inventoryGovernanceRepository: InventoryAndGovernanceRepository
+    private val inventoryGovernanceRepository: InventoryAndGovernanceRepository,
+    private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
 ) : ViewModel() {
 
     private val companyIdFlow = MutableStateFlow("")
@@ -118,7 +120,10 @@ class InvoiceEditorViewModel(
     fun saveDraft(command: SaveInvoiceDraftCommand, onSuccess: (InvoiceEntity) -> Unit) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
-            runCatching { commercialRepository.saveInvoiceDraft(command) }
+            runCatching {
+                localWriteGuard.requireLocalWriteAllowed("saveInvoiceDraft")
+                commercialRepository.saveInvoiceDraft(command)
+            }
                 .onSuccess { draft ->
                     _uiState.update {
                         it.copy(
@@ -137,7 +142,10 @@ class InvoiceEditorViewModel(
     fun deleteDraft(companyId: String, draftId: String, actorUserId: String, onDone: () -> Unit = {}) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null) }
-            runCatching { commercialRepository.deleteInvoiceDraft(companyId, draftId, actorUserId) }
+            runCatching {
+                localWriteGuard.requireLocalWriteAllowed("deleteInvoiceDraft")
+                commercialRepository.deleteInvoiceDraft(companyId, draftId, actorUserId)
+            }
                 .onSuccess {
                     _uiState.update { it.copy(isBusy = false, statusMessage = "تم حذف المسودة") }
                     onDone()
@@ -151,7 +159,10 @@ class InvoiceEditorViewModel(
     fun postInvoice(command: PostInvoiceCommand, onSuccess: (InvoiceEntity) -> Unit) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null, nearDuplicates = emptyList()) }
-            runCatching { commercialRepository.postInvoice(command) }
+            runCatching {
+                localWriteGuard.requireLocalWriteAllowed("postInvoice")
+                commercialRepository.postInvoice(command)
+            }
                 .onSuccess { inv ->
                     _uiState.update {
                         it.copy(
@@ -171,11 +182,18 @@ class InvoiceEditorViewModel(
         private val db: MizanDatabase,
         private val commercialRepository: CommercialRepository,
         private val sequenceRepository: DocumentSequenceRepository,
-        private val inventoryGovernanceRepository: InventoryAndGovernanceRepository
+        private val inventoryGovernanceRepository: InventoryAndGovernanceRepository,
+        private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return InvoiceEditorViewModel(db, commercialRepository, sequenceRepository, inventoryGovernanceRepository) as T
+            return InvoiceEditorViewModel(
+                db,
+                commercialRepository,
+                sequenceRepository,
+                inventoryGovernanceRepository,
+                localWriteGuard
+            ) as T
         }
     }
 }

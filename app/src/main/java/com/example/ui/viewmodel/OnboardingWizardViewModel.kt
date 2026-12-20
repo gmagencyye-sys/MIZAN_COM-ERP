@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.MizanDatabase
 import com.example.data.prefs.AppLaunchMode
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.data.prefs.MizanPreferences
 import com.example.data.repository.BusinessSizeProfile
 import com.example.data.repository.CompanyProvisioningRepository
@@ -69,7 +70,8 @@ class OnboardingWizardViewModel(
     private val provisioningRepo: CompanyProvisioningRepository,
     private val demoSeeder: MizanDemoSeeder,
     private val preferences: MizanPreferences,
-    private val db: MizanDatabase
+    private val db: MizanDatabase,
+    private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
 ) : ViewModel() {
 
     private val _wizardState = MutableStateFlow(CompanyWizardState())
@@ -175,6 +177,15 @@ class OnboardingWizardViewModel(
         cloudWorkspaceId: String? = null,
         onCreated: (ProvisionedCompanyResult) -> Unit
     ) {
+        if (targetLaunchMode == AppLaunchMode.CLOUD || !cloudWorkspaceId.isNullOrBlank()) {
+            _wizardState.update {
+                it.copy(
+                    isSubmitting = false,
+                    errorMessage = "الوضع السحابي يعمل عبر Wave 2A REST و PostgreSQL فقط — ممنوع إنشاء منشأة محلية سحابية في Room"
+                )
+            }
+            return
+        }
         val s = _wizardState.value
         val error = validateStep1(s, requirePin)
         if (error != null) {
@@ -184,6 +195,7 @@ class OnboardingWizardViewModel(
         viewModelScope.launch {
             _wizardState.update { it.copy(isSubmitting = true, errorMessage = null) }
             try {
+                localWriteGuard.requireLocalWriteAllowed("OnboardingWizardViewModel.submitBlankCompany")
                 val devicePrefix = preferences.ensureDevicePrefix()
                 preferences.ensureDeviceAccountId()
                 val effectivePin = s.ownerPin.trim()
@@ -253,6 +265,7 @@ class OnboardingWizardViewModel(
         viewModelScope.launch {
             _wizardState.update { it.copy(isSubmitting = true, errorMessage = null) }
             try {
+                localWriteGuard.requireLocalWriteAllowed("OnboardingWizardViewModel.startIsolatedDemoMode")
                 val demoCompanyId = demoSeeder.ensureDemoSeeded()
                 val users = db.enterpriseDao().getLocalUsers(demoCompanyId)
                 val ownerId = users.firstOrNull { it.role == "owner" }?.id
@@ -276,6 +289,7 @@ class OnboardingWizardViewModel(
         viewModelScope.launch {
             _wizardState.update { it.copy(isSubmitting = true, errorMessage = null) }
             try {
+                localWriteGuard.requireLocalWriteAllowed("OnboardingWizardViewModel.resetDemoSandbox")
                 val freshId = demoSeeder.resetDemoEnvironment()
                 val ownerId = db.enterpriseDao().getLocalUsers(freshId).firstOrNull()?.id ?: ""
                 preferences.setLaunchMode(AppLaunchMode.DEMO)
@@ -295,11 +309,12 @@ class OnboardingWizardViewModel(
         private val provisioningRepo: CompanyProvisioningRepository,
         private val demoSeeder: MizanDemoSeeder,
         private val preferences: MizanPreferences,
-        private val db: MizanDatabase
+        private val db: MizanDatabase,
+        private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return OnboardingWizardViewModel(provisioningRepo, demoSeeder, preferences, db) as T
+            return OnboardingWizardViewModel(provisioningRepo, demoSeeder, preferences, db, localWriteGuard) as T
         }
     }
 }

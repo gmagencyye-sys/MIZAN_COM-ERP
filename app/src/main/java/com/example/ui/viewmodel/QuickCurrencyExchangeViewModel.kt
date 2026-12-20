@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.entity.VoucherEntity
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.data.repository.CommercialRepository
 import com.example.data.repository.SyncOutboxRepository
 import com.example.domain.model.PostVoucherCommand
@@ -30,7 +31,8 @@ data class QuickExchangeUiState(
  */
 class QuickCurrencyExchangeViewModel(
     private val commercialRepository: CommercialRepository,
-    private val syncOutboxRepository: SyncOutboxRepository
+    private val syncOutboxRepository: SyncOutboxRepository,
+    private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(QuickExchangeUiState())
@@ -64,6 +66,7 @@ class QuickCurrencyExchangeViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isPosting = true, statusMessage = null, errorMessage = null) }
             runCatching {
+                localWriteGuard.requireLocalWriteAllowed("executeQuickCurrencyExchange")
                 if (sourceTreasuryId == targetTreasuryId) {
                     throw IllegalArgumentException("يرجى اختيار خزينتين مختلفتين للصرف والتحويل")
                 }
@@ -144,10 +147,11 @@ class QuickCurrencyExchangeViewModel(
 
     class Factory(
         private val commercialRepository: CommercialRepository,
-        private val syncOutboxRepository: SyncOutboxRepository
+        private val syncOutboxRepository: SyncOutboxRepository,
+        private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            QuickCurrencyExchangeViewModel(commercialRepository, syncOutboxRepository) as T
+            QuickCurrencyExchangeViewModel(commercialRepository, syncOutboxRepository, localWriteGuard) as T
     }
 }

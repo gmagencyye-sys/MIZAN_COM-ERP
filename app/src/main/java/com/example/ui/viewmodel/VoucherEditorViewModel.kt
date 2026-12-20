@@ -7,6 +7,7 @@ import com.example.data.local.MizanDatabase
 import com.example.data.local.entity.PaymentAllocationEntity
 import com.example.data.local.entity.VoucherEntity
 import com.example.data.local.entity.VoucherLineEntity
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.data.repository.CommercialRepository
 import com.example.data.repository.DocumentSequenceRepository
 import com.example.domain.model.NearDuplicateMatch
@@ -34,7 +35,8 @@ data class VoucherEditorUiState(
 class VoucherEditorViewModel(
     private val db: MizanDatabase,
     private val commercialRepository: CommercialRepository,
-    private val sequenceRepository: DocumentSequenceRepository
+    private val sequenceRepository: DocumentSequenceRepository,
+    private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
 ) : ViewModel() {
 
     private val companyIdFlow = MutableStateFlow("")
@@ -94,7 +96,10 @@ class VoucherEditorViewModel(
     fun postVoucher(command: PostVoucherCommand, onSuccess: (VoucherEntity) -> Unit) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null, nearDuplicates = emptyList()) }
-            runCatching { commercialRepository.postVoucher(command) }
+            runCatching {
+                localWriteGuard.requireLocalWriteAllowed("postVoucher")
+                commercialRepository.postVoucher(command)
+            }
                 .onSuccess { voucher ->
                     _uiState.update {
                         it.copy(
@@ -127,11 +132,12 @@ class VoucherEditorViewModel(
     class Factory(
         private val db: MizanDatabase,
         private val commercialRepository: CommercialRepository,
-        private val sequenceRepository: DocumentSequenceRepository
+        private val sequenceRepository: DocumentSequenceRepository,
+        private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return VoucherEditorViewModel(db, commercialRepository, sequenceRepository) as T
+            return VoucherEditorViewModel(db, commercialRepository, sequenceRepository, localWriteGuard) as T
         }
     }
 }

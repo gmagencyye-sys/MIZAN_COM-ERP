@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.data.repository.BarcodeLookupResult
 import com.example.data.repository.InventoryAndGovernanceRepository
 import com.example.data.repository.PosAndTradeRepository
@@ -22,7 +23,8 @@ data class PosCheckoutUiState(
 
 class PosCheckoutViewModel(
     private val posAndTradeRepository: PosAndTradeRepository,
-    private val inventoryGovernanceRepository: InventoryAndGovernanceRepository
+    private val inventoryGovernanceRepository: InventoryAndGovernanceRepository,
+    private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PosCheckoutUiState())
@@ -67,7 +69,10 @@ class PosCheckoutViewModel(
     ) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null) }
-            runCatching { posAndTradeRepository.checkoutPosSale(command) }
+            runCatching {
+                localWriteGuard.requireLocalWriteAllowed("checkoutPosSale")
+                posAndTradeRepository.checkoutPosSale(command)
+            }
                 .onSuccess { result ->
                     _uiState.update { it.copy(isBusy = false, lastResult = result) }
                     onSuccess(result)
@@ -80,11 +85,12 @@ class PosCheckoutViewModel(
 
     class Factory(
         private val posAndTradeRepository: PosAndTradeRepository,
-        private val inventoryGovernanceRepository: InventoryAndGovernanceRepository
+        private val inventoryGovernanceRepository: InventoryAndGovernanceRepository,
+        private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return PosCheckoutViewModel(posAndTradeRepository, inventoryGovernanceRepository) as T
+            return PosCheckoutViewModel(posAndTradeRepository, inventoryGovernanceRepository, localWriteGuard) as T
         }
     }
 }

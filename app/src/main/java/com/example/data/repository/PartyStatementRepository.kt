@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import androidx.room.withTransaction
 import com.example.data.local.MizanDatabase
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.data.local.entity.AuditLogEntity
 import com.example.data.local.entity.PartyEntity
 import com.example.domain.model.PartyStatementEntry
@@ -18,7 +19,8 @@ import java.util.UUID
  * Open Invoice Balance Summary, and Party Governance (Price Tier, Credit Limit, Archive).
  */
 class PartyStatementRepository(
-    private val db: MizanDatabase
+    private val db: MizanDatabase,
+    private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
 ) {
     private val ledgerDao = db.ledgerDao()
     private val commercialDao = db.commercialDao()
@@ -275,7 +277,9 @@ class PartyStatementRepository(
         creditLimitMinor: Long,
         isArchived: Boolean,
         actorUserId: String
-    ): PartyEntity = db.withTransaction {
+    ): PartyEntity {
+        localWriteGuard.requireLocalWriteAllowed("PartyStatementRepository.updatePartyGovernance")
+        return db.withTransaction {
         val verifiedActor = ActorAuthorizationGuard.requireAnyPermission(
             db = db,
             companyId = companyId,
@@ -306,5 +310,6 @@ class PartyStatementRepository(
             )
         )
         updated
+    }
     }
 }

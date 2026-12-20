@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import androidx.room.withTransaction
 import com.example.data.local.MizanDatabase
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.data.local.entity.AuditLogEntity
 import com.example.data.local.entity.CurrencyEntity
 import com.example.data.local.entity.FxRevaluationRunEntity
@@ -43,7 +44,8 @@ import java.util.UUID
  */
 class AdvancedAccountingRepository(
     private val db: MizanDatabase,
-    private val ledgerRepository: LedgerRepository
+    private val ledgerRepository: LedgerRepository,
+    private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
 ) {
     private val ledgerDao = db.ledgerDao()
     private val enterpriseDao = db.enterpriseDao()
@@ -124,7 +126,9 @@ class AdvancedAccountingRepository(
 
     // --- Journal Drafts Lifecycle ---
 
-    suspend fun saveJournalDraft(command: SaveJournalDraftCommand): JournalDraftEntity = db.withTransaction {
+    suspend fun saveJournalDraft(command: SaveJournalDraftCommand): JournalDraftEntity {
+        localWriteGuard.requireLocalWriteAllowed("AdvancedAccountingRepository.saveJournalDraft")
+        return db.withTransaction {
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = command.companyId,
@@ -182,12 +186,15 @@ class AdvancedAccountingRepository(
         )
         draft
     }
+    }
 
     suspend fun deleteJournalDraft(
         companyId: String,
         draftId: String,
         actorUserId: String
-    ) = db.withTransaction {
+    ) {
+        localWriteGuard.requireLocalWriteAllowed("AdvancedAccountingRepository.deleteJournalDraft")
+        db.withTransaction {
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -214,12 +221,15 @@ class AdvancedAccountingRepository(
             )
         )
     }
+    }
 
     suspend fun postJournalDraft(
         companyId: String,
         draftId: String,
         actorUserId: String
-    ): PostedJournalResult = db.withTransaction {
+    ): PostedJournalResult {
+        localWriteGuard.requireLocalWriteAllowed("AdvancedAccountingRepository.postJournalDraft")
+        return db.withTransaction {
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -281,6 +291,7 @@ class AdvancedAccountingRepository(
         )
         result
     }
+    }
 
     // --- Versioned Posting Maps ---
 
@@ -304,7 +315,9 @@ class AdvancedAccountingRepository(
         descriptionAr: String,
         descriptionEn: String,
         actorUserId: String
-    ): PostingMapEntity = db.withTransaction {
+    ): PostingMapEntity {
+        localWriteGuard.requireLocalWriteAllowed("AdvancedAccountingRepository.updatePostingMap")
+        return db.withTransaction {
         val verifiedActor = ActorAuthorizationGuard.requireAnyPermission(
             db = db,
             companyId = companyId,
@@ -348,6 +361,7 @@ class AdvancedAccountingRepository(
             )
         )
         created
+    }
     }
 
     // --- Subledger-to-GL Reconciliation & Audited Period Close ---
@@ -414,7 +428,9 @@ class AdvancedAccountingRepository(
         periodId: String,
         reason: String,
         actorUserId: String
-    ): PeriodCloseLogEntity = db.withTransaction {
+    ): PeriodCloseLogEntity {
+        localWriteGuard.requireLocalWriteAllowed("AdvancedAccountingRepository.closeFiscalPeriodWithChecklist")
+        return db.withTransaction {
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -472,6 +488,7 @@ class AdvancedAccountingRepository(
         )
         log
     }
+    }
 
     suspend fun reopenFiscalPeriodAudited(
         companyId: String,
@@ -479,7 +496,9 @@ class AdvancedAccountingRepository(
         reason: String,
         actorUserId: String,
         approverUserId: String
-    ): PeriodCloseLogEntity = db.withTransaction {
+    ): PeriodCloseLogEntity {
+        localWriteGuard.requireLocalWriteAllowed("AdvancedAccountingRepository.reopenFiscalPeriodAudited")
+        return db.withTransaction {
         val verifiedActor = ActorAuthorizationGuard.requireActiveMember(db, companyId, actorUserId)
         val verifiedApprover = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
@@ -525,6 +544,7 @@ class AdvancedAccountingRepository(
         )
         log
     }
+    }
 
     // --- Annual Close to Retained Earnings (CLOSE) ---
 
@@ -533,7 +553,9 @@ class AdvancedAccountingRepository(
         fiscalPeriodId: String,
         closeDate: String,
         actorUserId: String
-    ): PostedJournalResult = db.withTransaction {
+    ): PostedJournalResult {
+        localWriteGuard.requireLocalWriteAllowed("AdvancedAccountingRepository.runAnnualClose")
+        return db.withTransaction {
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -623,6 +645,7 @@ class AdvancedAccountingRepository(
         )
         posted
     }
+    }
 
     // --- Period-End Unrealized FX Revaluation (FX-UNREALIZED) ---
 
@@ -634,7 +657,9 @@ class AdvancedAccountingRepository(
         closingRateRaw: String,
         actorUserId: String,
         counterpartyBaseAccountId: String? = null
-    ): FxRevaluationRunEntity = db.withTransaction {
+    ): FxRevaluationRunEntity {
+        localWriteGuard.requireLocalWriteAllowed("AdvancedAccountingRepository.runUnrealizedFxRevaluation")
+        return db.withTransaction {
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -761,5 +786,6 @@ class AdvancedAccountingRepository(
             )
         )
         run
+    }
     }
 }

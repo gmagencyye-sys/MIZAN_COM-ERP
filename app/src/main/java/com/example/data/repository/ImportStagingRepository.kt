@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import androidx.room.withTransaction
 import com.example.data.local.MizanDatabase
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.data.local.entity.AuditLogEntity
 import com.example.data.local.entity.InventoryItemEntity
 import com.example.data.local.entity.PartyEntity
@@ -67,7 +68,10 @@ data class ImportCommitSummary(
  * Pure Kotlin staging validator + atomic Room commit repository for importing
  * Inventory Items and Commercial Parties from CSV / `.xlsx` files safely with zero floating-point math.
  */
-class ImportStagingRepository(private val db: MizanDatabase) {
+class ImportStagingRepository(
+    private val db: MizanDatabase,
+    private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
+) {
 
     private val commercialDao = db.commercialDao()
     private val ledgerDao = db.ledgerDao()
@@ -255,6 +259,7 @@ class ImportStagingRepository(private val db: MizanDatabase) {
         actorUserId: String,
         targetWarehouseId: String? = null
     ): ImportCommitSummary = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("ImportStagingRepository.commitItemsImport")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -382,6 +387,7 @@ class ImportStagingRepository(private val db: MizanDatabase) {
         updateDuplicates: Boolean,
         actorUserId: String
     ): ImportCommitSummary = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("ImportStagingRepository.commitPartiesImport")
         val verifiedActor = ActorAuthorizationGuard.requireAnyPermission(
             db = db,
             companyId = companyId,

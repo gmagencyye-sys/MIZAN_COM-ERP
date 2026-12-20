@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import com.example.data.cloud.CloudSyncRepository
 import com.example.data.local.MizanDatabase
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.data.local.entity.SyncOutboxEntity
 import com.example.domain.money.LedgerConstraintException
 import com.example.domain.security.MizanPermission
@@ -67,6 +68,7 @@ object SyncBadgeStateMachine {
  */
 class SyncOutboxRepository(
     private val db: MizanDatabase,
+    private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL,
     private val cloudSyncProvider: () -> CloudSyncRepository
 ) {
     private val outboxDao = db.syncOutboxV8Dao()
@@ -103,6 +105,7 @@ class SyncOutboxRepository(
         idempotencyKey: String,
         requestHash: String
     ) {
+        localWriteGuard.requireLocalWriteAllowed("SyncOutboxRepository.enqueueMutation")
         val cleanCompanyId = companyId.trim()
         val cleanIdemKey = idempotencyKey.trim()
         val cleanRequestHash = requestHash.trim()
@@ -145,6 +148,7 @@ class SyncOutboxRepository(
      * Strictly skips Demo companies AND Standalone Local Mode companies (`cloudWorkspaceId.isNullOrBlank()`).
      */
     suspend fun reconcileLocalOutbox(companyId: String): Int {
+        localWriteGuard.requireLocalWriteAllowed("SyncOutboxRepository.reconcileLocalOutbox")
         val company = ledgerDao.getCompanyById(companyId) ?: return 0
         if (company.isDemo || company.cloudWorkspaceId.isNullOrBlank()) return 0
 
@@ -253,6 +257,7 @@ class SyncOutboxRepository(
 
     suspend fun flushNow(companyId: String, actorUserId: String): Result<String> {
         try {
+            localWriteGuard.requireLocalWriteAllowed("SyncOutboxRepository.flushNow")
             ActorAuthorizationGuard.requireActiveMember(db, companyId, actorUserId)
         } catch (ex: LedgerConstraintException) {
             return Result.failure(ex)
@@ -304,6 +309,7 @@ class SyncOutboxRepository(
         flushNow(companyId, actorUserId)
 
     suspend fun clearSyncedHistory(companyId: String, actorUserId: String) {
+        localWriteGuard.requireLocalWriteAllowed("SyncOutboxRepository.clearSyncedHistory")
         ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,

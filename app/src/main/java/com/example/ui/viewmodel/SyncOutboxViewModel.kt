@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.entity.SyncOutboxEntity
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.data.repository.SyncBadgeStateMachine
 import com.example.data.repository.SyncBadgeSummary
 import com.example.data.repository.SyncOutboxRepository
@@ -29,7 +30,8 @@ data class SyncOutboxUiState(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SyncOutboxViewModel(
-    private val repository: SyncOutboxRepository
+    private val repository: SyncOutboxRepository,
+    private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
 ) : ViewModel() {
 
     private val companyIdFlow = MutableStateFlow("")
@@ -85,14 +87,14 @@ class SyncOutboxViewModel(
         if (companyChanged) {
             companyIdFlow.value = companyId
         }
-        if (companyId.isNotBlank() && !isDemo) {
+        if (companyId.isNotBlank() && !isDemo && !localWriteGuard.isCloudModeActive()) {
             reconcile()
         }
     }
 
     fun reconcile() {
         val cid = companyIdFlow.value
-        if (cid.isBlank()) return
+        if (cid.isBlank() || localWriteGuard.isCloudModeActive()) return
         viewModelScope.launch {
             runCatching { repository.reconcileLocalOutbox(cid) }
         }
@@ -101,6 +103,15 @@ class SyncOutboxViewModel(
     fun syncNow() {
         val cid = companyIdFlow.value
         if (cid.isBlank() || _uiState.value.isSyncing) return
+        if (localWriteGuard.isCloudModeActive()) {
+            _uiState.update {
+                it.copy(
+                    isSyncing = false,
+                    errorMessage = "الوضع السحابي مرتبط مباشرةً بـ PostgreSQL REST ولا يستخدم طابور المزامنة المحلي (TD-06)"
+                )
+            }
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isSyncing = true, statusMessage = null, errorMessage = null) }
             repository.flushNow(cid, actorUserIdFlow.value)
@@ -140,9 +151,12 @@ class SyncOutboxViewModel(
         _uiState.update { it.copy(statusMessage = null, errorMessage = null) }
     }
 
-    class Factory(private val repository: SyncOutboxRepository) : ViewModelProvider.Factory {
+    class Factory(
+        private val repository: SyncOutboxRepository,
+        private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
+    ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            SyncOutboxViewModel(repository) as T
+            SyncOutboxViewModel(repository, localWriteGuard) as T
     }
 }

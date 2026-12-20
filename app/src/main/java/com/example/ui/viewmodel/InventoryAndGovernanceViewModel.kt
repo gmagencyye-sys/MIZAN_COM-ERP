@@ -8,6 +8,7 @@ import com.example.data.local.entity.ItemPriceTierEntity
 import com.example.data.local.entity.LocalUserEntity
 import com.example.data.local.entity.StockCountLineEntity
 import com.example.data.local.entity.StockCountSessionEntity
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.data.repository.InventoryAndGovernanceRepository
 import com.example.data.repository.PartyStatementRepository
 import com.example.domain.inventory.WarehouseDraft
@@ -36,7 +37,8 @@ data class InventoryGovernanceUiState(
 @OptIn(ExperimentalCoroutinesApi::class)
 class InventoryAndGovernanceViewModel(
     private val inventoryRepo: InventoryAndGovernanceRepository,
-    private val partyStatementRepo: PartyStatementRepository
+    private val partyStatementRepo: PartyStatementRepository,
+    private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
 ) : ViewModel() {
 
     private val companyIdFlow = MutableStateFlow("")
@@ -84,6 +86,7 @@ class InventoryAndGovernanceViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
             runCatching {
+                localWriteGuard.requireLocalWriteAllowed("addItemBarcode")
                 inventoryRepo.addItemBarcode(
                     companyId = companyId,
                     itemId = itemId,
@@ -103,7 +106,10 @@ class InventoryAndGovernanceViewModel(
 
     fun deleteBarcode(companyId: String, barcodeId: String, actorUserId: String) {
         viewModelScope.launch {
-            runCatching { inventoryRepo.deleteItemBarcode(companyId, barcodeId, actorUserId) }
+            runCatching {
+                localWriteGuard.requireLocalWriteAllowed("deleteItemBarcode")
+                inventoryRepo.deleteItemBarcode(companyId, barcodeId, actorUserId)
+            }
                 .onFailure { e -> _uiState.update { it.copy(errorMessage = e.message) } }
         }
     }
@@ -124,6 +130,7 @@ class InventoryAndGovernanceViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
             runCatching {
+                localWriteGuard.requireLocalWriteAllowed("saveItemPriceTier")
                 inventoryRepo.saveItemPriceTier(
                     companyId = companyId,
                     itemId = itemId,
@@ -145,7 +152,10 @@ class InventoryAndGovernanceViewModel(
 
     fun deletePriceTier(companyId: String, tierId: String, actorUserId: String) {
         viewModelScope.launch {
-            runCatching { inventoryRepo.deleteItemPriceTier(companyId, tierId, actorUserId) }
+            runCatching {
+                localWriteGuard.requireLocalWriteAllowed("deleteItemPriceTier")
+                inventoryRepo.deleteItemPriceTier(companyId, tierId, actorUserId)
+            }
                 .onFailure { e -> _uiState.update { it.copy(errorMessage = e.message) } }
         }
     }
@@ -165,6 +175,7 @@ class InventoryAndGovernanceViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
             runCatching {
+                localWriteGuard.requireLocalWriteAllowed("createStockCountSession")
                 inventoryRepo.createStockCountSession(
                     companyId = companyId,
                     warehouseId = warehouseId,
@@ -193,6 +204,7 @@ class InventoryAndGovernanceViewModel(
     ) {
         viewModelScope.launch {
             runCatching {
+                localWriteGuard.requireLocalWriteAllowed("updateStockCountLine")
                 inventoryRepo.updateStockCountLine(
                     companyId = companyId,
                     sessionId = sessionId,
@@ -217,6 +229,7 @@ class InventoryAndGovernanceViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
             runCatching {
+                localWriteGuard.requireLocalWriteAllowed("submitStockCount")
                 inventoryRepo.submitStockCountForApproval(companyId, sessionId, actorUserId, requireApproval)
             }.onSuccess { updated ->
                 val msg = if (updated.status == "pending_approval") {
@@ -248,6 +261,7 @@ class InventoryAndGovernanceViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
             runCatching {
+                localWriteGuard.requireLocalWriteAllowed("createLedgerAccount")
                 inventoryRepo.createLedgerAccount(
                     companyId = companyId,
                     code = code,
@@ -271,6 +285,7 @@ class InventoryAndGovernanceViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
             runCatching {
+                localWriteGuard.requireLocalWriteAllowed("toggleArchiveAccount")
                 inventoryRepo.toggleArchiveAccount(companyId, accountId, actorUserId)
             }.onSuccess { acc ->
                 val msg = if (acc.isArchived) "تمت أرشفة الحساب ${acc.code}" else "تمت استعادة الحساب ${acc.code}"
@@ -313,6 +328,7 @@ class InventoryAndGovernanceViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
             runCatching {
+                localWriteGuard.requireLocalWriteAllowed("updatePartyGovernance")
                 partyStatementRepo.updatePartyGovernance(
                     companyId = companyId,
                     partyId = partyId,
@@ -363,6 +379,7 @@ class InventoryAndGovernanceViewModel(
             try {
                 _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
                 runCatching {
+                    localWriteGuard.requireLocalWriteAllowed("createWarehouse")
                     inventoryRepo.createWarehouse(companyId, draft, actor)
                 }.onSuccess { wh ->
                     _uiState.update {
@@ -393,6 +410,7 @@ class InventoryAndGovernanceViewModel(
             try {
                 _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
                 runCatching {
+                    localWriteGuard.requireLocalWriteAllowed("updateWarehouse")
                     inventoryRepo.updateWarehouse(companyId, warehouseId, draft, actor)
                 }.onSuccess { wh ->
                     _uiState.update {
@@ -423,6 +441,7 @@ class InventoryAndGovernanceViewModel(
             try {
                 _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
                 runCatching {
+                    localWriteGuard.requireLocalWriteAllowed("setWarehouseActive")
                     inventoryRepo.setWarehouseActive(companyId, warehouseId, isActive, actor)
                 }.onSuccess { wh ->
                     val msg = if (wh.isActive) {
@@ -453,6 +472,7 @@ class InventoryAndGovernanceViewModel(
             try {
                 _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
                 runCatching {
+                    localWriteGuard.requireLocalWriteAllowed("deleteUnusedWarehouse")
                     inventoryRepo.deleteUnusedWarehouse(companyId, warehouseId, actor)
                 }.onSuccess {
                     _uiState.update {
@@ -473,11 +493,12 @@ class InventoryAndGovernanceViewModel(
 
     class Factory(
         private val inventoryRepo: InventoryAndGovernanceRepository,
-        private val partyStatementRepo: PartyStatementRepository
+        private val partyStatementRepo: PartyStatementRepository,
+        private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return InventoryAndGovernanceViewModel(inventoryRepo, partyStatementRepo) as T
+            return InventoryAndGovernanceViewModel(inventoryRepo, partyStatementRepo, localWriteGuard) as T
         }
     }
 }

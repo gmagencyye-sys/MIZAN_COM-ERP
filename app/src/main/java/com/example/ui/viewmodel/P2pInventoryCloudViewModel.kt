@@ -43,6 +43,8 @@ import com.example.data.cloud.RestSupplierStatementSummary
 import com.example.data.cloud.RestTransitionPurchaseReturnPayload
 import com.example.data.cloud.RestUpdateSupplierPayload
 import com.example.data.local.entity.CompanyEntity
+import com.example.data.prefs.ActiveCloudEntityState
+import com.example.data.prefs.AppLaunchMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -120,6 +122,20 @@ class P2pInventoryCloudViewModel(
     private var currentGeneration: Long = 0L
     private var currentUid: String? = null
     private var currentAccountingEntityId: String? = null
+    private var sessionLaunchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED
+    private var sessionCloudEntity: ActiveCloudEntityState? = null
+
+    fun setCloudContext(launchMode: AppLaunchMode, activeCloudEntity: ActiveCloudEntityState?) {
+        val prevAe = sessionCloudEntity?.accountingEntityId
+        val nextAe = activeCloudEntity?.accountingEntityId
+        if (sessionLaunchMode == AppLaunchMode.CLOUD &&
+            (launchMode != AppLaunchMode.CLOUD || (prevAe != null && nextAe != null && prevAe != nextAe))
+        ) {
+            clearOnEntitySwitchOrSignOut()
+        }
+        sessionLaunchMode = launchMode
+        sessionCloudEntity = activeCloudEntity
+    }
 
     fun clearOnEntitySwitchOrSignOut() {
         inFlightJob?.cancel()
@@ -127,6 +143,8 @@ class P2pInventoryCloudViewModel(
         currentGeneration++
         currentUid = null
         currentAccountingEntityId = null
+        sessionLaunchMode = AppLaunchMode.UNCONFIGURED
+        sessionCloudEntity = null
         _uiState.value = P2pInventoryCloudUiState()
     }
 
@@ -135,9 +153,11 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun loadWorkspace(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
-        uid: String
+        uid: String,
+        launchMode: AppLaunchMode = sessionLaunchMode,
+        activeCloudEntity: ActiveCloudEntityState? = sessionCloudEntity
     ): Result<RestEntityContext> {
         if (uid.isBlank()) {
             clearOnEntitySwitchOrSignOut()
@@ -145,7 +165,31 @@ class P2pInventoryCloudViewModel(
             _uiState.update { it.copy(isLoading = false, errorCode = ex.code, errorMessage = ex.message) }
             return Result.failure(ex)
         }
-        val mode = MizanBackendRestClient.resolveExecutionModeForCompany(company, isExplicitOnlineAction = true)
+        val effectiveEntityId = accountingEntityId.trim().ifBlank {
+            if (launchMode == AppLaunchMode.CLOUD) activeCloudEntity?.accountingEntityId?.trim().orEmpty() else ""
+        }
+        if (effectiveEntityId.isBlank()) {
+            val ex = MizanBackendClientException(
+                code = "CLOUD_ENTITY_CONTEXT_REQUIRED",
+                httpStatus = 409,
+                message = "Valid accountingEntityId is required to load Cloud P2P & Inventory."
+            )
+            _uiState.update { it.copy(isLoading = false, errorCode = ex.code, errorMessage = ex.message) }
+            return Result.failure(ex)
+        }
+        val mode = runCatching {
+            MizanBackendRestClient.resolveCloudMode(company, launchMode, activeCloudEntity, isExplicitOnlineAction = true)
+        }.getOrElse { err ->
+            val apiErr = err as? MizanBackendClientException
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    errorCode = apiErr?.code ?: "CLOUD_ENTITY_CONTEXT_REQUIRED",
+                    errorMessage = apiErr?.message ?: err.message
+                )
+            }
+            return Result.failure(err)
+        }
         if (mode != AndroidExecutionMode.CLOUD_LINKED_ONLINE_CENTRAL) {
             val ex = MizanBackendClientException(
                 code = MizanBackendRestClient.ERR_STANDALONE_ISOLATED,
@@ -156,54 +200,56 @@ class P2pInventoryCloudViewModel(
             return Result.failure(ex)
         }
 
-        if ((_uiState.value.activeEntityId != null && _uiState.value.activeEntityId != accountingEntityId) ||
+        if ((_uiState.value.activeEntityId != null && _uiState.value.activeEntityId != effectiveEntityId) ||
             (currentUid != null && currentUid != uid)
         ) {
             clearOnEntitySwitchOrSignOut()
         }
+        sessionLaunchMode = launchMode
+        sessionCloudEntity = activeCloudEntity
 
         inFlightJob?.cancel()
         val generation = ++currentGeneration
         currentUid = uid
-        currentAccountingEntityId = accountingEntityId
+        currentAccountingEntityId = effectiveEntityId
 
         _uiState.update {
             it.copy(
                 isLoading = true,
-                activeEntityId = accountingEntityId,
+                activeEntityId = effectiveEntityId,
                 errorCode = null,
                 errorMessage = null
             )
         }
 
         return runCatching {
-            val ctx = restClient.getEntityContext(accountingEntityId)
-            if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != accountingEntityId) {
+            val ctx = restClient.getEntityContext(effectiveEntityId)
+            if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != effectiveEntityId) {
                 throw CancellationException("Stale P2P response ignored after session or entity switch.")
             }
             val baseCurr = ctx.baseCurrency?.code.orEmpty()
-            val warehousesRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listWarehouses(accountingEntityId) }
-            val itemsRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listItems(accountingEntityId) }
-            val suppliersRaw = restClient.listSuppliers(accountingEntityId)
-            val grRaw = restClient.listGoodsReceipts(accountingEntityId)
-            val sinvRaw = restClient.listSupplierInvoices(accountingEntityId)
-            val pretRaw = restClient.listPurchaseReturns(accountingEntityId)
-            val sdnRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listSupplierDebitNotes(accountingEntityId) }
-            val payRaw = restClient.listSupplierPayments(accountingEntityId)
-            val apAgingRaw = restClient.getPayablesAging(accountingEntityId)
-            val trRaw = restClient.listStockTransfers(accountingEntityId)
-            val cntRaw = restClient.listStockCounts(accountingEntityId)
-            val valRaw = restClient.getInventoryValuation(accountingEntityId)
-            val recon = restClient.getSubledgerReconciliation(accountingEntityId, strict = false)
+            val warehousesRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listWarehouses(effectiveEntityId) }
+            val itemsRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listItems(effectiveEntityId) }
+            val suppliersRaw = restClient.listSuppliers(effectiveEntityId)
+            val grRaw = restClient.listGoodsReceipts(effectiveEntityId)
+            val sinvRaw = restClient.listSupplierInvoices(effectiveEntityId)
+            val pretRaw = restClient.listPurchaseReturns(effectiveEntityId)
+            val sdnRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listSupplierDebitNotes(effectiveEntityId) }
+            val payRaw = restClient.listSupplierPayments(effectiveEntityId)
+            val apAgingRaw = restClient.getPayablesAging(effectiveEntityId)
+            val trRaw = restClient.listStockTransfers(effectiveEntityId)
+            val cntRaw = restClient.listStockCounts(effectiveEntityId)
+            val valRaw = restClient.getInventoryValuation(effectiveEntityId)
+            val recon = restClient.getSubledgerReconciliation(effectiveEntityId, strict = false)
 
-            if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != accountingEntityId) {
+            if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != effectiveEntityId) {
                 throw CancellationException("Stale P2P response ignored after session or entity switch.")
             }
 
             _uiState.update {
                 it.copy(
                     isLoading = false,
-                    activeEntityId = accountingEntityId,
+                    activeEntityId = effectiveEntityId,
                     entityContext = ctx,
                     warehouses = parseRefOptions(warehousesRaw, codeKey = "code", labelKey = "name"),
                     items = parseRefOptions(itemsRaw, codeKey = "sku", labelKey = "name", secondaryKey = "uom_id"),
@@ -225,7 +271,7 @@ class P2pInventoryCloudViewModel(
             ctx
         }.onFailure { err ->
             if (err is CancellationException) throw err
-            if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != accountingEntityId) {
+            if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != effectiveEntityId) {
                 return@onFailure
             }
             val apiErr = err as? MizanBackendClientException
@@ -239,24 +285,36 @@ class P2pInventoryCloudViewModel(
         }
     }
 
-    fun launchRefresh(company: CompanyEntity, accountingEntityId: String, uid: String) {
+    fun launchRefresh(
+        company: CompanyEntity?,
+        accountingEntityId: String,
+        uid: String,
+        launchMode: AppLaunchMode = sessionLaunchMode,
+        activeCloudEntity: ActiveCloudEntityState? = sessionCloudEntity
+    ) {
         if (uid.isBlank()) {
             clearOnEntitySwitchOrSignOut()
             _uiState.update { it.copy(isLoading = false, errorCode = "UNAUTHENTICATED_UID", errorMessage = "Firebase UID is required. Fail-closed.") }
             return
         }
+        sessionLaunchMode = launchMode
+        sessionCloudEntity = activeCloudEntity
         inFlightJob?.cancel()
         inFlightJob = viewModelScope.launch {
-            loadWorkspace(company, accountingEntityId, uid)
+            loadWorkspace(company, accountingEntityId, uid, launchMode, activeCloudEntity)
         }
     }
 
     suspend fun loadSupplierStatementOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
-        supplierId: String
+        supplierId: String,
+        launchMode: AppLaunchMode = sessionLaunchMode,
+        activeCloudEntity: ActiveCloudEntityState? = sessionCloudEntity
     ): Result<RestSupplierStatementSummary> {
-        val mode = MizanBackendRestClient.resolveExecutionModeForCompany(company, isExplicitOnlineAction = true)
+        val mode = runCatching {
+            MizanBackendRestClient.resolveCloudMode(company, launchMode, activeCloudEntity, isExplicitOnlineAction = true)
+        }.getOrElse { return Result.failure(it) }
         if (mode != AndroidExecutionMode.CLOUD_LINKED_ONLINE_CENTRAL) {
             return Result.failure(
                 MizanBackendClientException(
@@ -303,11 +361,15 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun previewPayableAllocationsOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
-        payload: RestPreviewPayableAllocationPayload
+        payload: RestPreviewPayableAllocationPayload,
+        launchMode: AppLaunchMode = sessionLaunchMode,
+        activeCloudEntity: ActiveCloudEntityState? = sessionCloudEntity
     ): Result<JsonObject> {
-        val mode = MizanBackendRestClient.resolveExecutionModeForCompany(company, isExplicitOnlineAction = true)
+        val mode = runCatching {
+            MizanBackendRestClient.resolveCloudMode(company, launchMode, activeCloudEntity, isExplicitOnlineAction = true)
+        }.getOrElse { return Result.failure(it) }
         if (mode != AndroidExecutionMode.CLOUD_LINKED_ONLINE_CENTRAL) {
             return Result.failure(
                 MizanBackendClientException(
@@ -347,7 +409,7 @@ class P2pInventoryCloudViewModel(
     // --- Online-Only Mutating Commands (strict mode & idempotency guard) ---
 
     suspend fun createSupplierOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         payload: RestCreateSupplierPayload,
         isExplicitOnlineAction: Boolean = true,
@@ -357,7 +419,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun updateSupplierOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         supplierId: String,
         expectedVersion: Int,
@@ -368,7 +430,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun transitionSupplierLifecycleOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         supplierId: String,
         payload: RestSupplierLifecyclePayload,
@@ -378,7 +440,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun requestSupplierBankChangeOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         supplierId: String,
         payload: RestSupplierBankChangeRequestPayload,
@@ -388,7 +450,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun approveSupplierBankChangeOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         requestId: String,
         payload: RestSupplierBankChangeDecisionPayload,
@@ -398,7 +460,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun upsertMatchingTolerancesOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         payload: RestMatchingTolerancesPayload,
         idempotencyKey: String = "and-tol-${UUID.randomUUID()}"
@@ -407,7 +469,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun createGoodsReceiptOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         payload: RestCreateGoodsReceiptPayload,
         idempotencyKey: String = "and-gr-${UUID.randomUUID()}"
@@ -416,7 +478,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun inspectGoodsReceiptOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         grId: String,
         payload: RestInspectGoodsReceiptPayload,
@@ -426,7 +488,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun decideQuarantineOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         grId: String,
         payload: RestQuarantineDecisionPayload,
@@ -436,7 +498,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun postGoodsReceiptOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         grId: String,
         isExplicitOnlineAction: Boolean = true,
@@ -446,7 +508,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun reverseGoodsReceiptOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         grId: String,
         payload: RestReverseGoodsReceiptPayload,
@@ -456,7 +518,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun createSupplierInvoiceOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         payload: RestCreateSupplierInvoicePayload,
         idempotencyKey: String = "and-sinv-${UUID.randomUUID()}"
@@ -465,7 +527,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun matchSupplierInvoiceOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         invoiceId: String,
         idempotencyKey: String = "and-sinv-match-${UUID.randomUUID()}"
@@ -474,7 +536,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun approveSupplierInvoiceOverrideOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         invoiceId: String,
         payload: RestApproveOverridePayload,
@@ -484,7 +546,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun postSupplierInvoiceOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         invoiceId: String,
         isExplicitOnlineAction: Boolean = true,
@@ -494,7 +556,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun disputeOrVoidSupplierInvoiceOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         invoiceId: String,
         payload: RestDisputeOrVoidSupplierInvoicePayload,
@@ -504,7 +566,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun createPurchaseReturnOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         payload: RestCreatePurchaseReturnPayload,
         idempotencyKey: String = "and-pret-${UUID.randomUUID()}"
@@ -513,7 +575,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun transitionPurchaseReturnOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         returnId: String,
         payload: RestTransitionPurchaseReturnPayload,
@@ -523,7 +585,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun postPurchaseReturnOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         returnId: String,
         idempotencyKey: String = "and-pret-post-${UUID.randomUUID()}"
@@ -532,7 +594,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun createSupplierDebitNoteOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         payload: RestCreateSupplierDebitNotePayload,
         idempotencyKey: String = "and-sdn-${UUID.randomUUID()}"
@@ -541,7 +603,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun createSupplierPaymentOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         payload: RestCreateSupplierPaymentPayload,
         idempotencyKey: String = "and-spay-${UUID.randomUUID()}"
@@ -550,7 +612,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun approveSupplierPaymentOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         paymentId: String,
         payload: RestApprovePaymentPayload,
@@ -560,7 +622,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun postSupplierPaymentOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         paymentId: String,
         idempotencyKey: String = "and-spay-post-${UUID.randomUUID()}"
@@ -569,7 +631,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun applyPayableAllocationsOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         payload: RestApplyPayableAllocationsPayload,
         idempotencyKey: String = "and-palloc-${UUID.randomUUID()}"
@@ -578,7 +640,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun createStockTransferOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         payload: RestCreateStockTransferPayload,
         idempotencyKey: String = "and-tr-${UUID.randomUUID()}"
@@ -587,7 +649,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun approveStockTransferOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         transferId: String,
         payload: RestApproveStockTransferPayload = RestApproveStockTransferPayload(),
@@ -597,7 +659,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun dispatchStockTransferOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         transferId: String,
         payload: RestDispatchStockTransferPayload = RestDispatchStockTransferPayload(),
@@ -607,7 +669,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun receiveStockTransferOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         transferId: String,
         payload: RestReceiveStockTransferPayload,
@@ -617,7 +679,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun cancelStockTransferOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         transferId: String,
         reason: String,
@@ -627,7 +689,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun createStockCountOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         payload: RestCreateStockCountPayload,
         idempotencyKey: String = "and-cnt-${UUID.randomUUID()}"
@@ -636,7 +698,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun recordStockCountLinesOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         countId: String,
         payload: RestRecordStockCountLinesPayload,
@@ -646,7 +708,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun reviewOrApproveStockCountOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         countId: String,
         payload: RestReviewStockCountPayload,
@@ -656,7 +718,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun postStockCountOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         countId: String,
         reason: String,
@@ -666,7 +728,7 @@ class P2pInventoryCloudViewModel(
     }
 
     suspend fun createStockAdjustmentOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         accountingEntityId: String,
         payload: RestCreateStockAdjustmentPayload,
         idempotencyKey: String = "and-adj-${UUID.randomUUID()}"
@@ -675,13 +737,20 @@ class P2pInventoryCloudViewModel(
     }
 
     private suspend fun executeOnline(
-        company: CompanyEntity,
+        company: CompanyEntity?,
         isExplicitOnlineAction: Boolean = true,
+        launchMode: AppLaunchMode = sessionLaunchMode,
+        activeCloudEntity: ActiveCloudEntityState? = sessionCloudEntity,
         block: suspend (AndroidExecutionMode) -> RestCommandOutcome
     ): Result<RestCommandOutcome> {
-        val mode = MizanBackendRestClient.resolveExecutionModeForCompany(company, isExplicitOnlineAction)
         _uiState.update { it.copy(isLoading = true, errorCode = null, errorMessage = null) }
         return runCatching {
+            val mode = MizanBackendRestClient.resolveCloudMode(
+                company = company,
+                launchMode = launchMode,
+                activeCloudEntity = activeCloudEntity,
+                isExplicitOnlineAction = isExplicitOnlineAction
+            )
             val outcome = block(mode)
             _uiState.update {
                 it.copy(

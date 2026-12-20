@@ -8,6 +8,7 @@ import com.example.data.cloud.FirebaseRuntimeBearerTokenProvider
 import com.example.data.cloud.MizanBackendEndpointResolver
 import com.example.data.cloud.MizanBackendRestClient
 import com.example.data.local.MizanDatabase
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.data.prefs.MizanPreferences
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -66,43 +67,46 @@ class MizanAppContainer(private val appContext: Context) {
     var database: MizanDatabase = MizanDatabase.getInstance(appContext)
         private set
     val preferences: MizanPreferences = MizanPreferences(appContext)
-    val ledgerRepository: LedgerRepository = LedgerRepository(database)
+    val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.fromPreferences(preferences)
+    val ledgerRepository: LedgerRepository = LedgerRepository(database, localWriteGuard)
     val documentSequenceRepository: DocumentSequenceRepository =
         DocumentSequenceRepository(database) { preferences.ensureDeviceInstallationId() }
     val advancedAccountingRepository: AdvancedAccountingRepository =
-        AdvancedAccountingRepository(database, ledgerRepository)
+        AdvancedAccountingRepository(database, ledgerRepository, localWriteGuard)
     val commercialRepository: CommercialRepository =
-        CommercialRepository(database, ledgerRepository, documentSequenceRepository)
+        CommercialRepository(database, ledgerRepository, documentSequenceRepository, localWriteGuard)
     val posAndTradeRepository: PosAndTradeRepository = PosAndTradeRepository(
         database,
         ledgerRepository,
         advancedAccountingRepository,
         commercialRepository,
-        documentSequenceRepository
+        documentSequenceRepository,
+        localWriteGuard
     )
     val inventoryAndGovernanceRepository: InventoryAndGovernanceRepository =
-        InventoryAndGovernanceRepository(database, ledgerRepository, documentSequenceRepository)
+        InventoryAndGovernanceRepository(database, ledgerRepository, documentSequenceRepository, localWriteGuard)
     val partyStatementRepository: PartyStatementRepository =
-        PartyStatementRepository(database)
+        PartyStatementRepository(database, localWriteGuard)
     val hrAndGovernanceRepository: HrAndGovernanceRepository = HrAndGovernanceRepository(
         database,
         ledgerRepository,
         advancedAccountingRepository,
         posAndTradeRepository,
-        inventoryAndGovernanceRepository
+        inventoryAndGovernanceRepository,
+        localWriteGuard
     )
     val companyProvisioningRepository: CompanyProvisioningRepository =
-        CompanyProvisioningRepository(database)
+        CompanyProvisioningRepository(database, localWriteGuard)
     val branchAndRecurringRepository: BranchAndRecurringRepository =
-        BranchAndRecurringRepository(database, commercialRepository)
+        BranchAndRecurringRepository(database, commercialRepository, localWriteGuard)
     val rentalLeaseRepository: RentalLeaseRepository =
-        RentalLeaseRepository(database, ledgerRepository, companyProvisioningRepository)
+        RentalLeaseRepository(database, ledgerRepository, companyProvisioningRepository, localWriteGuard)
     val thermalPrinterRepository: ThermalPrinterRepository =
         ThermalPrinterRepository(database)
     val importStagingRepository: ImportStagingRepository =
-        ImportStagingRepository(database)
+        ImportStagingRepository(database, localWriteGuard)
     val documentAttachmentRepository: DocumentAttachmentRepository =
-        DocumentAttachmentRepository(database)
+        DocumentAttachmentRepository(database, localWriteGuard)
     val quotaManager: QuotaManager = QuotaManager(database, preferences)
     val rewardedAdProvider: RewardedAdProvider = AdMobRewardedAdProvider(appContext)
     val demoSeeder: MizanDemoSeeder = MizanDemoSeeder(
@@ -140,7 +144,7 @@ class MizanAppContainer(private val appContext: Context) {
     }
 
     val syncOutboxRepository: SyncOutboxRepository =
-        SyncOutboxRepository(database) { cloudSyncRepository }
+        SyncOutboxRepository(database, localWriteGuard) { cloudSyncRepository }
 
     fun refreshDatabaseReference(): MizanDatabase {
         database = MizanDatabase.getInstance(appContext)
@@ -161,7 +165,8 @@ class MizanAppContainer(private val appContext: Context) {
                     hrAndGovernanceRepository = hrAndGovernanceRepository,
                     provisioningRepository = companyProvisioningRepository,
                     branchAndRecurringRepository = branchAndRecurringRepository,
-                    demoSeeder = demoSeeder
+                    demoSeeder = demoSeeder,
+                    localWriteGuard = localWriteGuard
                 )
             )[MizanErpViewModel::class.java],
             onboarding = ViewModelProvider(
@@ -170,7 +175,8 @@ class MizanAppContainer(private val appContext: Context) {
                     provisioningRepo = companyProvisioningRepository,
                     demoSeeder = demoSeeder,
                     preferences = preferences,
-                    db = database
+                    db = database,
+                    localWriteGuard = localWriteGuard
                 )
             )[OnboardingWizardViewModel::class.java],
             localLock = ViewModelProvider(
@@ -210,7 +216,8 @@ class MizanAppContainer(private val appContext: Context) {
                 RentalLeaseViewModel.Factory(
                     db = database,
                     preferences = preferences,
-                    rentalRepository = rentalLeaseRepository
+                    rentalRepository = rentalLeaseRepository,
+                    localWriteGuard = localWriteGuard
                 )
             )[RentalLeaseViewModel::class.java],
             monetization = ViewModelProvider(
@@ -248,7 +255,8 @@ class MizanAppContainer(private val appContext: Context) {
                     db = database,
                     commercialRepository = commercialRepository,
                     sequenceRepository = documentSequenceRepository,
-                    inventoryGovernanceRepository = inventoryAndGovernanceRepository
+                    inventoryGovernanceRepository = inventoryAndGovernanceRepository,
+                    localWriteGuard = localWriteGuard
                 )
             )[InvoiceEditorViewModel::class.java],
             voucherEditor = ViewModelProvider(
@@ -256,21 +264,24 @@ class MizanAppContainer(private val appContext: Context) {
                 VoucherEditorViewModel.Factory(
                     db = database,
                     commercialRepository = commercialRepository,
-                    sequenceRepository = documentSequenceRepository
+                    sequenceRepository = documentSequenceRepository,
+                    localWriteGuard = localWriteGuard
                 )
             )[VoucherEditorViewModel::class.java],
             posCheckout = ViewModelProvider(
                 owner,
                 PosCheckoutViewModel.Factory(
                     posAndTradeRepository = posAndTradeRepository,
-                    inventoryGovernanceRepository = inventoryAndGovernanceRepository
+                    inventoryGovernanceRepository = inventoryAndGovernanceRepository,
+                    localWriteGuard = localWriteGuard
                 )
             )[PosCheckoutViewModel::class.java],
             inventoryGovernance = ViewModelProvider(
                 owner,
                 InventoryAndGovernanceViewModel.Factory(
                     inventoryRepo = inventoryAndGovernanceRepository,
-                    partyStatementRepo = partyStatementRepository
+                    partyStatementRepo = partyStatementRepository,
+                    localWriteGuard = localWriteGuard
                 )
             )[InventoryAndGovernanceViewModel::class.java],
             thermalPrinter = ViewModelProvider(
@@ -279,21 +290,22 @@ class MizanAppContainer(private val appContext: Context) {
             )[ThermalPrinterViewModel::class.java],
             dataImport = ViewModelProvider(
                 owner,
-                DataImportViewModel.Factory(importStagingRepository)
+                DataImportViewModel.Factory(importStagingRepository, localWriteGuard)
             )[DataImportViewModel::class.java],
             documentAttachments = ViewModelProvider(
                 owner,
-                DocumentAttachmentsViewModel.Factory(documentAttachmentRepository)
+                DocumentAttachmentsViewModel.Factory(documentAttachmentRepository, localWriteGuard)
             )[DocumentAttachmentsViewModel::class.java],
             syncOutbox = ViewModelProvider(
                 owner,
-                SyncOutboxViewModel.Factory(syncOutboxRepository)
+                SyncOutboxViewModel.Factory(syncOutboxRepository, localWriteGuard)
             )[SyncOutboxViewModel::class.java],
             quickExchange = ViewModelProvider(
                 owner,
                 QuickCurrencyExchangeViewModel.Factory(
                     commercialRepository = commercialRepository,
-                    syncOutboxRepository = syncOutboxRepository
+                    syncOutboxRepository = syncOutboxRepository,
+                    localWriteGuard = localWriteGuard
                 )
             )[QuickCurrencyExchangeViewModel::class.java],
             dailyReview = ViewModelProvider(owner)[DailyMovementsReviewViewModel::class.java],

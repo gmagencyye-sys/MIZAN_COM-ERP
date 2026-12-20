@@ -9,6 +9,8 @@ import com.example.data.local.entity.RentalAssetEntity
 import com.example.data.local.entity.RentalContractEntity
 import com.example.data.local.entity.RentalInstallmentEntity
 import com.example.data.local.entity.RentalMaintenanceLogEntity
+import com.example.data.prefs.AppLaunchMode
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.data.prefs.MizanPreferences
 import com.example.data.repository.CreateRentalAssetCommand
 import com.example.data.repository.CreateRentalContractCommand
@@ -68,14 +70,15 @@ data class RentalModuleUiState(
 class RentalLeaseViewModel(
     private val db: MizanDatabase,
     private val preferences: MizanPreferences,
-    private val rentalRepository: RentalLeaseRepository
+    private val rentalRepository: RentalLeaseRepository,
+    private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
 ) : ViewModel() {
 
     private val _actionState = MutableStateFlow(Triple(false, null as String?, null as String?))
 
     private val rentalDataFlow = preferences.preferencesFlow.flatMapLatest { prefs ->
         val cid = prefs.activeCompanyId
-        if (cid.isBlank()) {
+        if (prefs.launchMode == AppLaunchMode.CLOUD || cid.isBlank()) {
             flowOf(RentalModuleUiState())
         } else {
             val dao = db.rentalAndMonetizationDao()
@@ -112,7 +115,10 @@ class RentalLeaseViewModel(
     fun createAsset(cmd: CreateRentalAssetCommand, onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
             _actionState.value = Triple(true, null, null)
-            runCatching { rentalRepository.createRentalAsset(cmd) }
+            runCatching {
+                localWriteGuard.requireLocalWriteAllowed("createRentalAsset")
+                rentalRepository.createRentalAsset(cmd)
+            }
                 .onSuccess { asset ->
                     val capNote = if (asset.isCapitalizedInLedger) " وتم إثبات القيد المحاسبي في 1250" else ""
                     _actionState.value = Triple(false, "تم تسجيل الأصل (${asset.nameAr}) بنجاح$capNote", null)
@@ -126,7 +132,10 @@ class RentalLeaseViewModel(
 
     fun updateAssetStatus(companyId: String, assetId: String, status: String, actorUserId: String) {
         viewModelScope.launch {
-            runCatching { rentalRepository.updateAssetStatus(companyId, assetId, status, actorUserId) }
+            runCatching {
+                localWriteGuard.requireLocalWriteAllowed("updateAssetStatus")
+                rentalRepository.updateAssetStatus(companyId, assetId, status, actorUserId)
+            }
                 .onSuccess { _actionState.value = Triple(false, "تم تحديث حالة الأصل بنجاح", null) }
                 .onFailure { err -> _actionState.value = Triple(false, null, err.localizedMessage) }
         }
@@ -135,7 +144,10 @@ class RentalLeaseViewModel(
     fun createContract(cmd: CreateRentalContractCommand, onSuccess: (RentalContractEntity) -> Unit = {}) {
         viewModelScope.launch {
             _actionState.value = Triple(true, null, null)
-            runCatching { rentalRepository.createRentalContract(cmd) }
+            runCatching {
+                localWriteGuard.requireLocalWriteAllowed("createRentalContract")
+                rentalRepository.createRentalContract(cmd)
+            }
                 .onSuccess { contract ->
                     val typeAr = if (contract.contractType == "lease_to_own") "الإيجار المنتهي بالتمليك" else "الإيجار التشغيلي"
                     _actionState.value = Triple(false, "تم إصدار عقد $typeAr (${contract.contractNumber}) وترحيل القيود المتوازنة", null)
@@ -158,6 +170,7 @@ class RentalLeaseViewModel(
         viewModelScope.launch {
             _actionState.value = Triple(true, null, null)
             runCatching {
+                localWriteGuard.requireLocalWriteAllowed("collectRentalInstallment")
                 rentalRepository.collectRentalInstallment(
                     installmentId = installmentId,
                     fiscalPeriodId = fiscalPeriodId,
@@ -193,6 +206,7 @@ class RentalLeaseViewModel(
         viewModelScope.launch {
             _actionState.value = Triple(true, null, null)
             runCatching {
+                localWriteGuard.requireLocalWriteAllowed("settleDepositAndCloseContract")
                 rentalRepository.settleDepositAndCloseContract(
                     contractId = contractId,
                     fiscalPeriodId = fiscalPeriodId,
@@ -229,6 +243,7 @@ class RentalLeaseViewModel(
         viewModelScope.launch {
             _actionState.value = Triple(true, null, null)
             runCatching {
+                localWriteGuard.requireLocalWriteAllowed("recordAssetMaintenanceExpense")
                 rentalRepository.recordAssetMaintenanceExpense(
                     companyId = companyId,
                     branchId = branchId,
@@ -253,10 +268,11 @@ class RentalLeaseViewModel(
     class Factory(
         private val db: MizanDatabase,
         private val preferences: MizanPreferences,
-        private val rentalRepository: RentalLeaseRepository
+        private val rentalRepository: RentalLeaseRepository,
+        private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            RentalLeaseViewModel(db, preferences, rentalRepository) as T
+            RentalLeaseViewModel(db, preferences, rentalRepository, localWriteGuard) as T
     }
 }

@@ -45,6 +45,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.ApprovalRequestEntity
+import com.example.data.prefs.AppLaunchMode
+import com.example.ui.components.CloudModeReadOnlyBanner
 import com.example.ui.components.MizanAmountText
 import com.example.ui.components.MizanEmptyState
 import com.example.ui.components.MizanStatusBadge
@@ -71,6 +73,7 @@ fun ApprovalsScreen(
     val pendingList = state.enterprise.approvalRequests.filter { it.status == "pending" }
     val historyList = state.enterprise.approvalRequests.filter { it.status != "pending" }
     val shown = if (selectedTab == 0) pendingList else historyList
+    val isCloudMode = state.launchMode == AppLaunchMode.CLOUD
 
     Column(
         modifier = Modifier
@@ -80,6 +83,15 @@ fun ApprovalsScreen(
         TabRow(selectedTabIndex = selectedTab) {
             Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("${strings.pendingTab} (${pendingList.size})") })
             Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("${strings.historyTab} (${historyList.size})") })
+        }
+
+        if (isCloudMode) {
+            CloudModeReadOnlyBanner(
+                isArabic = state.isArabic,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                customMessageAr = "تم تعطيل اعتماد أو رفض الطلبات المحلية في الوضع السحابي لحماية مصدر الحقيقة السحابي.",
+                customMessageEn = "Local Room approval decisions are disabled in Cloud mode."
+            )
         }
 
         LazyColumn(
@@ -183,6 +195,7 @@ fun ApprovalsScreen(
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(
                                         onClick = { pendingDecision = req to false },
+                                        enabled = !isCloudMode,
                                         modifier = Modifier.weight(1f).testTag("btn_reject_${req.id}")
                                     ) {
                                         Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -191,6 +204,7 @@ fun ApprovalsScreen(
                                     }
                                     Button(
                                         onClick = { pendingDecision = req to true },
+                                        enabled = !isCloudMode,
                                         modifier = Modifier.weight(1f).testTag("btn_approve_${req.id}")
                                     ) {
                                         Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))

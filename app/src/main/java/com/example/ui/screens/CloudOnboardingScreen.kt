@@ -663,12 +663,13 @@ fun CloudOnboardingScreen(
                     TextButton(
                         onClick = {
                             val clean = manualAeIdDraft.trim()
-                            if (clean.isNotEmpty()) {
-                                viewModel.selectActiveCloudEntity(uiState.selectedWorkspaceId, clean)
-                                onEntitySelected(uiState.selectedWorkspaceId.orEmpty(), clean)
+                            val wsId = uiState.selectedWorkspaceId?.trim().orEmpty()
+                            if (clean.isNotEmpty() && wsId.isNotEmpty()) {
+                                viewModel.selectActiveCloudEntity(wsId, clean)
+                                onEntitySelected(wsId, clean)
                             }
                         },
-                        enabled = manualAeIdDraft.trim().length >= 32
+                        enabled = manualAeIdDraft.trim().length >= 32 && !uiState.selectedWorkspaceId.isNullOrBlank()
                     ) {
                         Text(pick("تطبيق معرّف المنشأة اليدوي", "Apply Manual Entity UUID"))
                     }

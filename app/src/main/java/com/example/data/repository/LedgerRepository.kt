@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import androidx.room.withTransaction
 import com.example.data.local.MizanDatabase
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.data.local.entity.AuditLogEntity
 import com.example.data.local.entity.CompanyEntity
 import com.example.data.local.entity.CurrencyEntity
@@ -28,7 +29,10 @@ data class PostedJournalResult(
     val replayed: Boolean
 )
 
-class LedgerRepository(private val db: MizanDatabase) {
+class LedgerRepository(
+    private val db: MizanDatabase,
+    private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
+) {
     private val dao = db.ledgerDao()
 
     fun observeCompanies(): Flow<List<CompanyEntity>> = dao.observeCompanies()
@@ -41,6 +45,7 @@ class LedgerRepository(private val db: MizanDatabase) {
     fun observeAuditLogs(companyId: String): Flow<List<AuditLogEntity>> = dao.observeAuditLogs(companyId)
 
     suspend fun postJournalEntry(command: PostJournalEntryCommand): PostedJournalResult {
+        localWriteGuard.requireLocalWriteAllowed("LedgerRepository.postJournalEntry")
         return db.withTransaction {
             val requiredPerm = if (command.reversalOfId != null) {
                 MizanPermission.LEDGER_REVERSE
@@ -322,7 +327,9 @@ class LedgerRepository(private val db: MizanDatabase) {
         reason: String? = null,
         idempotencyKey: String = "rev-$originalEntryId-${UUID.randomUUID().toString().take(8)}",
         actorUserId: String
-    ): PostedJournalResult = db.withTransaction {
+    ): PostedJournalResult {
+        localWriteGuard.requireLocalWriteAllowed("LedgerRepository.reverseJournalEntry")
+        return db.withTransaction {
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -368,7 +375,9 @@ class LedgerRepository(private val db: MizanDatabase) {
         parentAccountId: String? = null,
         isPostable: Boolean = true,
         actorUserId: String
-    ): LedgerAccountEntity = db.withTransaction {
+    ): LedgerAccountEntity {
+        localWriteGuard.requireLocalWriteAllowed("LedgerRepository.createAccount")
+        return db.withTransaction {
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -423,12 +432,15 @@ class LedgerRepository(private val db: MizanDatabase) {
         )
         entity
     }
+    }
 
     suspend fun toggleAccountActive(
         companyId: String,
         accountId: String,
         actorUserId: String
-    ): LedgerAccountEntity = db.withTransaction {
+    ): LedgerAccountEntity {
+        localWriteGuard.requireLocalWriteAllowed("LedgerRepository.toggleAccountActive")
+        return db.withTransaction {
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -453,6 +465,7 @@ class LedgerRepository(private val db: MizanDatabase) {
         )
         updated
     }
+    }
 
     suspend fun createCurrency(
         companyId: String,
@@ -463,7 +476,9 @@ class LedgerRepository(private val db: MizanDatabase) {
         minorUnitScale: Int,
         displayScale: Int,
         actorUserId: String
-    ): CurrencyEntity = db.withTransaction {
+    ): CurrencyEntity {
+        localWriteGuard.requireLocalWriteAllowed("LedgerRepository.createCurrency")
+        return db.withTransaction {
         val verifiedActor = ActorAuthorizationGuard.requireAnyPermission(
             db = db,
             companyId = companyId,
@@ -509,13 +524,16 @@ class LedgerRepository(private val db: MizanDatabase) {
         )
         currency
     }
+    }
 
     suspend fun updateCurrencyDisplayScale(
         companyId: String,
         currencyCode: String,
         newDisplayScale: Int,
         actorUserId: String
-    ): CurrencyEntity = db.withTransaction {
+    ): CurrencyEntity {
+        localWriteGuard.requireLocalWriteAllowed("LedgerRepository.updateCurrencyDisplayScale")
+        return db.withTransaction {
         val verifiedActor = ActorAuthorizationGuard.requireAnyPermission(
             db = db,
             companyId = companyId,
@@ -546,6 +564,7 @@ class LedgerRepository(private val db: MizanDatabase) {
         )
         updated
     }
+    }
 
     suspend fun addExchangeRateRevision(
         companyId: String,
@@ -555,7 +574,9 @@ class LedgerRepository(private val db: MizanDatabase) {
         rawRate: String,
         source: String = "manual",
         actorUserId: String
-    ): ExchangeRateEntity = db.withTransaction {
+    ): ExchangeRateEntity {
+        localWriteGuard.requireLocalWriteAllowed("LedgerRepository.addExchangeRateRevision")
+        return db.withTransaction {
         val verifiedActor = ActorAuthorizationGuard.requireAnyPermission(
             db = db,
             companyId = companyId,
@@ -595,13 +616,16 @@ class LedgerRepository(private val db: MizanDatabase) {
         )
         entity
     }
+    }
 
     suspend fun updateFiscalPeriodStatus(
         companyId: String,
         periodId: String,
         targetStatus: FiscalPeriodStatus,
         actorUserId: String
-    ): FiscalPeriodEntity = db.withTransaction {
+    ): FiscalPeriodEntity {
+        localWriteGuard.requireLocalWriteAllowed("LedgerRepository.updateFiscalPeriodStatus")
+        return db.withTransaction {
         val requiredPerm = if (targetStatus == FiscalPeriodStatus.OPEN) {
             MizanPermission.LEDGER_REOPEN_PERIOD
         } else {
@@ -637,6 +661,7 @@ class LedgerRepository(private val db: MizanDatabase) {
         )
         updated
     }
+    }
 
     suspend fun createFiscalPeriod(
         companyId: String,
@@ -646,7 +671,9 @@ class LedgerRepository(private val db: MizanDatabase) {
         startDate: String,
         endDate: String,
         actorUserId: String
-    ): FiscalPeriodEntity = db.withTransaction {
+    ): FiscalPeriodEntity {
+        localWriteGuard.requireLocalWriteAllowed("LedgerRepository.createFiscalPeriod")
+        return db.withTransaction {
         val verifiedActor = ActorAuthorizationGuard.requireAnyPermission(
             db = db,
             companyId = companyId,
@@ -686,5 +713,6 @@ class LedgerRepository(private val db: MizanDatabase) {
             )
         )
         period
+    }
     }
 }

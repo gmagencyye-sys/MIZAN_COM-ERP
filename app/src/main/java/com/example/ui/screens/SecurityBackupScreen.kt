@@ -69,8 +69,10 @@ import com.example.data.cloud.launchInteractiveGoogleSignIn
 import com.example.data.local.entity.LocalUserEntity
 import com.example.data.local.entity.PostingMapEntity
 import com.example.data.local.entity.WorkspaceInviteEntity
+import com.example.data.prefs.AppLaunchMode
 import com.example.domain.security.MizanRole
 import com.example.domain.security.RbacEngine
+import com.example.ui.components.CloudModeReadOnlyBanner
 import com.example.ui.components.MizanDropdownField
 import com.example.ui.components.MizanSectionHeader
 import com.example.ui.components.MizanStatusBadge
@@ -109,12 +111,18 @@ fun SecurityBackupScreen(
     onExportPortableBackupToSaf: (Context, Uri, String, String) -> Unit = { _, _, _, _ -> },
     onExportPortableBackupToDriveShare: (Context, String) -> Unit = { _, _ -> },
     onRestorePortableBackupFromSaf: (Context, Uri, String) -> Unit = { _, _, _ -> },
-    onClearBackupStatus: () -> Unit = {}
+    onClearBackupStatus: () -> Unit = {},
+    firebaseUid: String = "",
+    onOpenCloudOnboarding: () -> Unit = {},
+    onOpenCloudTeam: () -> Unit = {},
+    onCloudSignOut: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val semantic = LocalMizanSemanticColors.current
+    val isCloudMode = state.launchMode == AppLaunchMode.CLOUD
+    val isCloudSignedIn = firebaseUid.isNotBlank()
     var userToLogin by remember { mutableStateOf<LocalUserEntity?>(null) }
     var showCreateUser by remember { mutableStateOf(false) }
     var showCreateInvite by remember { mutableStateOf(false) }
@@ -156,7 +164,19 @@ fun SecurityBackupScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 0. Cloud Sync, Zero-Loss Local-to-Cloud Upgrade & Multi-Phone Employee Invites
+        if (isCloudMode) {
+            item {
+                CloudModeReadOnlyBanner(
+                    isArabic = state.isArabic,
+                    customMessageAr = "التطبيق في الوضع السحابي (PostgreSQL REST). تم قفل تعديل المستخدمين المحليين وخرائط الترحيل واستعادة النسخ المحلية.",
+                    customMessageEn = "App is in Cloud mode (PostgreSQL REST). Local RBAC users, posting maps, and local Room restore are locked.",
+                    actionLabel = strings.pick("إدارة الفريق السحابي", "Manage Cloud Team"),
+                    onAction = onOpenCloudTeam
+                )
+            }
+        }
+
+        // 0. Cloud Workspaces & Team (Wave 2A REST — strict TD-06 isolation, zero Firestore ledger writes)
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
@@ -168,58 +188,103 @@ fun SecurityBackupScreen(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = if (cloudState.isSignedIn) Icons.Default.CloudDone else Icons.Default.CloudSync,
+                                imageVector = if (isCloudMode || isCloudSignedIn) Icons.Default.CloudDone else Icons.Default.CloudSync,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = strings.pick("المزامنة السحابية وتعدد الهواتف", "Cloud Sync & Multi-Phone Access"),
+                                text = strings.pick("الحساب السحابي والفريق (PostgreSQL REST)", "Cloud Workspaces & Team (REST)"),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                         }
                         MizanStatusBadge(
-                            label = if (cloudState.isSignedIn) strings.pick("متصل بجوجل", "Linked") else strings.pick("محلي فقط", "Local Only"),
-                            containerColor = if (cloudState.isSignedIn) semantic.positiveContainer else semantic.warningContainer,
-                            contentColor = if (cloudState.isSignedIn) semantic.positive else semantic.warning
+                            label = when {
+                                isCloudMode && state.activeCloudEntity.isValid -> strings.pick("سحابي نشط", "Cloud Active")
+                                isCloudSignedIn -> strings.pick("متصل بجوجل", "Google Signed In")
+                                else -> strings.pick("محلي فقط", "Local Only")
+                            },
+                            containerColor = when {
+                                isCloudMode && state.activeCloudEntity.isValid -> semantic.positiveContainer
+                                isCloudSignedIn -> semantic.infoContainer
+                                else -> semantic.warningContainer
+                            },
+                            contentColor = when {
+                                isCloudMode && state.activeCloudEntity.isValid -> semantic.positive
+                                isCloudSignedIn -> semantic.info
+                                else -> semantic.warning
+                            }
                         )
                     }
 
-                    if (cloudState.isSignedIn) {
+                    if (isCloudMode && state.activeCloudEntity.isValid) {
+                        val cloudEntity = state.activeCloudEntity
                         Text(
-                            text = "${cloudState.userDisplayName.orEmpty()} (${cloudState.userEmail.orEmpty()})",
+                            text = "${cloudEntity.entityName.ifBlank { cloudEntity.accountingEntityId }} • ${cloudEntity.baseCurrencyCode} • ${cloudEntity.roleCode}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = strings.pick(
+                                "بياناتك المحلية على هذا الجهاز تبقى معزولة تماماً (لا يتم ترحيل المسودات المحلية تلقائياً).",
+                                "Your local Room books stay strictly isolated on this device (no silent auto-migration)."
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
-                                onClick = onSyncActiveCompanyToCloud,
-                                enabled = !cloudState.isSyncing && state.activeCompany?.isDemo != true,
-                                modifier = Modifier.weight(1f).testTag("btn_sync_cloud_now")
+                                onClick = onOpenCloudOnboarding,
+                                modifier = Modifier.weight(1f).testTag("btn_open_cloud_workspaces")
                             ) {
-                                if (cloudState.isSyncing) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                                } else {
-                                    Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(strings.pick("مزامنة الآن", "Sync Now"))
-                                }
+                                Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(strings.pick("المنشآت السحابية", "Cloud Workspaces"), maxLines = 1)
                             }
                             FilledTonalButton(
-                                onClick = { showCreateInvite = true },
-                                enabled = state.activeCompany?.isDemo != true,
-                                modifier = Modifier.weight(1f).testTag("btn_create_employee_invite")
+                                onClick = onOpenCloudTeam,
+                                modifier = Modifier.weight(1f).testTag("btn_open_cloud_team")
                             ) {
                                 Icon(Icons.Default.GroupAdd, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(strings.pick("دعوة موظف", "Invite Staff"))
+                                Text(strings.pick("الفريق والدعوات", "Team & Invites"), maxLines = 1)
                             }
+                        }
+                        OutlinedButton(
+                            onClick = onCloudSignOut,
+                            modifier = Modifier.fillMaxWidth().testTag("btn_cloud_sign_out_security")
+                        ) {
+                            Text(strings.pick("تسجيل الخروج السحابي", "Cloud Sign Out"), color = semantic.negative)
+                        }
+                    } else if (isCloudSignedIn) {
+                        Text(
+                            text = strings.pick(
+                                "تم تسجيل الدخول بحساب جوجل (UID: ${firebaseUid.take(10)}...). افتح المساحات السحابية لإنشاء منشأة PostgreSQL أو قبول دعوة فريق؛ تبقى بياناتك المحلية في Room معزولة.",
+                                "Signed in with Google (UID: ${firebaseUid.take(10)}...). Open Cloud Workspaces to bootstrap a PostgreSQL entity or accept an invite; local Room data stays isolated."
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(
+                            onClick = onOpenCloudOnboarding,
+                            modifier = Modifier.fillMaxWidth().testTag("btn_open_cloud_onboarding_signed_in")
+                        ) {
+                            Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(strings.pick("فتح المساحات السحابية (REST)", "Open Cloud Workspaces (REST)"))
+                        }
+                        OutlinedButton(
+                            onClick = onCloudSignOut,
+                            modifier = Modifier.fillMaxWidth().testTag("btn_cloud_sign_out_security")
+                        ) {
+                            Text(strings.pick("تسجيل الخروج من جوجل", "Sign Out of Google"), color = semantic.negative)
                         }
                     } else {
                         Text(
                             text = strings.pick(
-                                "رقّ حسابك المحلي إلى السحابة عبر حساب جوجل دون فقدان أي قيد أو فاتورة لتشغيل منشأتك من أي هاتف ودعوة موظفيك.",
-                                "Upgrade your local account to Google Cloud with zero data loss to sync across phones and invite staff."
+                                "سجّل الدخول بحساب جوجل لفتح مساحات العمل السحابية (PostgreSQL REST) وإدارة الفريق عن بُعد؛ بياناتك المحلية تبقى منفصلة ولا تُرحّل تلقائياً.",
+                                "Sign in with Google to access PostgreSQL Cloud Workspaces and team collaboration; your local books stay strictly separate."
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -231,7 +296,7 @@ fun SecurityBackupScreen(
                                     context = context,
                                     credentialManager = credentialManager,
                                     scope = scope,
-                                    onAuthSuccess = { onSyncActiveCompanyToCloud() },
+                                    onAuthSuccess = { onOpenCloudOnboarding() },
                                     onAuthError = { googleSignInError = it }
                                 )
                             },
@@ -239,18 +304,12 @@ fun SecurityBackupScreen(
                         ) {
                             Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(strings.pick("ربط بحساب جوجل والمزامنة (بدون فقدان بيانات)", "Link Google & Zero-Loss Cloud Sync"))
+                            Text(strings.pick("تسجيل الدخول بجوجل للسحابة", "Sign In with Google for Cloud"))
                         }
                     }
 
-                    cloudState.lastSyncSummary?.let { msg ->
-                        Text(msg, style = MaterialTheme.typography.bodySmall, color = semantic.positive)
-                    }
-                    (cloudState.errorMessage ?: teamState.errorMessage ?: googleSignInError)?.let { err ->
+                    googleSignInError?.let { err ->
                         Text(err, style = MaterialTheme.typography.bodySmall, color = semantic.negative)
-                    }
-                    teamState.statusMessage?.let { msg ->
-                        Text(msg, style = MaterialTheme.typography.bodySmall, color = semantic.positive)
                     }
                 }
             }
@@ -407,7 +466,8 @@ fun SecurityBackupScreen(
                         }
                         Switch(
                             checked = state.makerCheckerEnabled,
-                            onCheckedChange = onSetMakerChecker,
+                            enabled = !isCloudMode,
+                            onCheckedChange = { if (!isCloudMode) onSetMakerChecker(it) },
                             modifier = Modifier.testTag("switch_maker_checker")
                         )
                     }
@@ -421,7 +481,11 @@ fun SecurityBackupScreen(
                 title = strings.pick("المستخدمون والأدوار (تبديل بـ PIN)", "RBAC Users & PIN Switching"),
                 subtitle = strings.pick("رموز PIN التجريبية: مالك 1111 • مدير 2222 • محاسب 3333 • كاشير 4444 • مراجع 5555", "Demo PINs: Owner 1111 • Admin 2222 • Acc 3333 • POS 4444 • Viewer 5555"),
                 trailing = {
-                    FilledTonalButton(onClick = { showCreateUser = true }, modifier = Modifier.testTag("btn_add_user")) {
+                    FilledTonalButton(
+                        onClick = { showCreateUser = true },
+                        enabled = !isCloudMode,
+                        modifier = Modifier.testTag("btn_add_user")
+                    ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(strings.pick("مستخدم", "User"))
@@ -460,12 +524,16 @@ fun SecurityBackupScreen(
                         } else if (user.isActive) {
                             OutlinedButton(
                                 onClick = { userToLogin = user },
+                                enabled = !isCloudMode,
                                 modifier = Modifier.testTag("btn_switch_${user.username}")
                             ) {
                                 Text(strings.pick("تبديل", "Switch"))
                             }
                         }
-                        TextButton(onClick = { onToggleUserActive(user.id) }) {
+                        TextButton(
+                            onClick = { onToggleUserActive(user.id) },
+                            enabled = !isCloudMode
+                        ) {
                             Text(if (user.isActive) strings.pick("تعطيل", "Disable") else strings.pick("تفعيل", "Enable"))
                         }
                     }
@@ -514,7 +582,7 @@ fun SecurityBackupScreen(
                     }
 
                     Button(
-                        enabled = !backupState.isBusy,
+                        enabled = !backupState.isBusy && !isCloudMode,
                         onClick = {
                             onClearBackupStatus()
                             createSafBackupLauncher.launch("MizanERP_${LocalDate.now()}.mizanbak")
@@ -528,7 +596,7 @@ fun SecurityBackupScreen(
 
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton(
-                            enabled = !backupState.isBusy,
+                            enabled = !backupState.isBusy && !isCloudMode,
                             onClick = {
                                 onClearBackupStatus()
                                 showDriveSharePassphraseDialog = true
@@ -540,7 +608,7 @@ fun SecurityBackupScreen(
                             Text(strings.pick("رفع إلى Drive", "Save to Drive"))
                         }
                         OutlinedButton(
-                            enabled = !backupState.isBusy,
+                            enabled = !backupState.isBusy && !isCloudMode,
                             onClick = {
                                 onClearBackupStatus()
                                 openSafRestoreLauncher.launch(arrayOf("*/*"))
@@ -573,6 +641,7 @@ fun SecurityBackupScreen(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = { showExportDialog = true },
+                            enabled = !isCloudMode,
                             modifier = Modifier.weight(1f).testTag("btn_export_encrypted_backup")
                         ) {
                             Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -623,6 +692,7 @@ fun SecurityBackupScreen(
                     if (bak.action == "export") {
                         OutlinedButton(
                             onClick = { verifyFileName = bak.fileName },
+                            enabled = !isCloudMode,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.Default.Verified, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -645,7 +715,8 @@ fun SecurityBackupScreen(
         items(state.enterprise.postingMaps, key = { it.id }) { map ->
             val acc = accountById[map.accountId]
             Card(
-                onClick = { editingMap = map },
+                onClick = { if (!isCloudMode) editingMap = map },
+                enabled = !isCloudMode,
                 shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)

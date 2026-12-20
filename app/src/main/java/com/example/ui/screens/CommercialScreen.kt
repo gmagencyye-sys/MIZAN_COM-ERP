@@ -70,7 +70,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.local.entity.InstallmentItemEntity
+import com.example.data.prefs.AppLaunchMode
 import com.example.domain.device.ContactPickerParser
+import com.example.ui.components.CloudModeReadOnlyBanner
 import com.example.ui.components.FinancialCalculatorDialog
 import com.example.data.local.entity.InvoiceEntity
 import com.example.data.local.entity.RecurringInvoiceTemplateEntity
@@ -139,10 +141,11 @@ fun CommercialScreen(
         val d = LocalDate.now().toString()
         if (d in p.startDate..p.endDate) d else p.endDate
     } ?: LocalDate.now().toString()
+    val isCloudMode = state.launchMode == AppLaunchMode.CLOUD
 
     Scaffold(
         floatingActionButton = {
-            if (selectedTab != 2 && selectedTab != 4) {
+            if (!isCloudMode && selectedTab != 2 && selectedTab != 4) {
                 FloatingActionButton(
                     onClick = {
                         when (selectedTab) {
@@ -173,6 +176,14 @@ fun CommercialScreen(
                 Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("${strings.partiesTab} (${state.commercial.parties.size})") })
                 Tab(selected = selectedTab == 4, onClick = { selectedTab = 4 }, text = { Text(strings.pick("الدورية والأقساط", "Recurring & Plans")) })
             }
+            if (isCloudMode) {
+                CloudModeReadOnlyBanner(
+                    isArabic = state.isArabic,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    customMessageAr = "تم تعطيل إنشاء وترحيل الفواتير والطلبات والأطراف المحلية في الوضع السحابي. استخدم شاشات المبيعات والمشتريات السحابية المتصلة بـ PostgreSQL.",
+                    customMessageEn = "Local Room invoices, orders, parties, and recurring plans are read-only in Cloud mode. Use PostgreSQL Cloud workspaces."
+                )
+            }
 
             when (selectedTab) {
                 // 0: Invoices with ZATCA QR A4 PDF, WhatsApp Share, AI Scanner & Credit/Debit Note trigger
@@ -184,6 +195,7 @@ fun CommercialScreen(
                         item {
                             FilledTonalButton(
                                 onClick = onOpenAiScanner,
+                                enabled = !isCloudMode,
                                 modifier = Modifier.fillMaxWidth().testTag("commercial_ai_scan_btn")
                             ) {
                                 Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -277,6 +289,7 @@ fun CommercialScreen(
                                             if (inv.status == "draft" && invoiceEditorViewModel != null) {
                                                 Button(
                                                     onClick = { editingDraftInvoice = inv },
+                                                    enabled = !isCloudMode,
                                                     modifier = Modifier.weight(1.2f).testTag("btn_edit_draft_${inv.invoiceNumber}")
                                                 ) {
                                                     Text(strings.pick("تعديل المسودة", "Edit Draft"), maxLines = 1)
@@ -284,6 +297,7 @@ fun CommercialScreen(
                                             } else if (inv.status != "draft") {
                                                 OutlinedButton(
                                                     onClick = { invoiceForNote = inv },
+                                                    enabled = !isCloudMode,
                                                     modifier = Modifier.weight(1.1f)
                                                 ) {
                                                     Text(strings.pick("إشعار", "Note"), maxLines = 1)
@@ -378,6 +392,7 @@ fun CommercialScreen(
                                                 if (ord.orderType == TradeOrderType.QUOTATION.dbValue) {
                                                     OutlinedButton(
                                                         onClick = { onConvertQuotationToOrder(ord.id, activeDate) },
+                                                        enabled = !isCloudMode,
                                                         modifier = Modifier.weight(1f)
                                                     ) {
                                                         Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -389,6 +404,7 @@ fun CommercialScreen(
                                                     onClick = {
                                                         onConvertOrderToInvoice(ord.id, openPeriod.id, activeDate, activeDate, PaymentMethod.CREDIT, null)
                                                     },
+                                                    enabled = !isCloudMode,
                                                     modifier = Modifier.weight(1f).testTag("btn_conv_inv_${ord.orderNumber}")
                                                 ) {
                                                     Text(strings.pick("تحويل لفاتورة", "Convert to Invoice"), maxLines = 1)
@@ -459,6 +475,7 @@ fun CommercialScreen(
                                         dataImportViewModel.setTargetKind(com.example.data.repository.ImportTargetKind.PARTIES)
                                         showPartiesImportWizard = true
                                     },
+                                    enabled = !isCloudMode,
                                     modifier = Modifier.fillMaxWidth().testTag("btn_parties_import_excel_csv")
                                 ) {
                                     Text(strings.pick("استيراد عملاء وموردين من Excel / CSV", "Import Parties from Excel / CSV"))
@@ -519,7 +536,7 @@ fun CommercialScreen(
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 FilledTonalButton(
                                     onClick = { showNewRecurring = true },
-                                    enabled = state.commercial.parties.isNotEmpty(),
+                                    enabled = !isCloudMode && state.commercial.parties.isNotEmpty(),
                                     modifier = Modifier.weight(1f).testTag("btn_add_recurring")
                                 ) {
                                     Icon(Icons.Default.EventRepeat, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -528,7 +545,7 @@ fun CommercialScreen(
                                 }
                                 Button(
                                     onClick = { showNewInstallment = true },
-                                    enabled = state.commercial.parties.isNotEmpty(),
+                                    enabled = !isCloudMode && state.commercial.parties.isNotEmpty(),
                                     modifier = Modifier.weight(1f).testTag("btn_add_installment")
                                 ) {
                                     Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -570,12 +587,15 @@ fun CommercialScreen(
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                             MizanAmountText(tpl.unitPriceMinor, tpl.currencyCode, baseScale, fontSize = 14.sp)
                                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                OutlinedButton(onClick = { onToggleRecurring(tpl) }) {
+                                                OutlinedButton(
+                                                    onClick = { onToggleRecurring(tpl) },
+                                                    enabled = !isCloudMode
+                                                ) {
                                                     Text(if (tpl.isActive) strings.pick("إيقاف", "Pause") else strings.pick("تفعيل", "Resume"))
                                                 }
                                                 Button(
                                                     onClick = { onRunRecurringNow(tpl) },
-                                                    enabled = tpl.isActive && openPeriod != null
+                                                    enabled = !isCloudMode && tpl.isActive && openPeriod != null
                                                 ) {
                                                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                                                     Spacer(Modifier.width(4.dp))
@@ -637,7 +657,7 @@ fun CommercialScreen(
                                                                 onCollectInstallment(inst, defaultTreasuryId, openPeriod.id)
                                                             }
                                                         },
-                                                        enabled = openPeriod != null && defaultTreasuryId.isNotBlank()
+                                                        enabled = !isCloudMode && openPeriod != null && defaultTreasuryId.isNotBlank()
                                                     ) {
                                                         Text(strings.pick("تحصيل القسط", "Collect"))
                                                     }

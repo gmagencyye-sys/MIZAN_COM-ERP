@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import androidx.room.withTransaction
 import com.example.data.local.MizanDatabase
+import com.example.data.prefs.CloudLocalWriteGuard
 import com.example.data.local.entity.AuditLogEntity
 import com.example.data.local.entity.RentalAssetEntity
 import com.example.data.local.entity.RentalContractEntity
@@ -178,7 +179,8 @@ class RentalLeaseRepository(
     private val db: MizanDatabase,
     private val ledgerRepository: LedgerRepository,
     @Suppress("UNUSED_PARAMETER")
-    private val provisioningRepository: CompanyProvisioningRepository
+    private val provisioningRepository: CompanyProvisioningRepository,
+    private val localWriteGuard: CloudLocalWriteGuard = CloudLocalWriteGuard.ALLOW_LOCAL
 ) {
 
     private suspend fun resolveAccountId(
@@ -193,6 +195,7 @@ class RentalLeaseRepository(
     )
 
     suspend fun createRentalAsset(cmd: CreateRentalAssetCommand): RentalAssetEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("RentalLeaseRepository.createRentalAsset")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = cmd.companyId,
@@ -312,6 +315,7 @@ class RentalLeaseRepository(
         newStatus: String,
         actorUserId: String
     ) = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("RentalLeaseRepository.updateAssetStatus")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,
@@ -340,6 +344,7 @@ class RentalLeaseRepository(
     }
 
     suspend fun createRentalContract(cmd: CreateRentalContractCommand): RentalContractEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("RentalLeaseRepository.createRentalContract")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = cmd.companyId,
@@ -559,6 +564,7 @@ class RentalLeaseRepository(
         actorUserId: String,
         idempotencyKey: String? = null
     ): Pair<RentalContractEntity, OwnershipTransferResult?> = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("RentalLeaseRepository.collectRentalInstallment")
         require(extraFeeMinor >= 0L) { "البدلات الإضافية لا يمكن أن تكون سالبة" }
         val validatedIdemKey = idempotencyKey?.trim()?.takeIf { it.isNotBlank() }?.let {
             OperationRequestHashGuard.requireValidIdempotencyKey("collectRentalInstallment", it)
@@ -680,6 +686,7 @@ class RentalLeaseRepository(
         fiscalPeriodId: String,
         actorUserId: String
     ): OwnershipTransferResult = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("RentalLeaseRepository.completeLeaseToOwnOwnershipTransfer")
         val dao = db.rentalAndMonetizationDao()
         val contract = dao.getRentalContractById(contractId)
             ?: throw LedgerConstraintException("404_CONTRACT", "العقد غير موجود")
@@ -782,6 +789,7 @@ class RentalLeaseRepository(
         actorUserId: String,
         idempotencyKey: String? = null
     ): RentalContractEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("RentalLeaseRepository.settleDepositAndCloseContract")
         val validatedSettleKey = idempotencyKey?.trim()?.takeIf { it.isNotBlank() }?.let {
             OperationRequestHashGuard.requireValidIdempotencyKey("settleDepositAndCloseContract", it)
         }
@@ -907,6 +915,7 @@ class RentalLeaseRepository(
         actorUserId: String,
         idempotencyKey: String? = null
     ): RentalMaintenanceLogEntity = db.withTransaction {
+        localWriteGuard.requireLocalWriteAllowed("RentalLeaseRepository.recordAssetMaintenanceExpense")
         val verifiedActor = ActorAuthorizationGuard.requireAuthorizedActor(
             db = db,
             companyId = companyId,

@@ -11,7 +11,7 @@ class MoneyOverflowException(message: String) : IllegalStateException(message)
 /**
  * Thrown when a strict accounting, currency, fiscal period, or commercial constraint is violated.
  */
-class LedgerConstraintException(
+open class LedgerConstraintException(
     val code: String,
     override val message: String
 ) : IllegalArgumentException(message)
