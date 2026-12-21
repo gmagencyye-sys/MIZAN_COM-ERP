@@ -2169,3 +2169,37 @@
   - `8d52464f2155d50cb135687b0bf04b43697c034df8514301e67257a51b59f439`  `backend-core/test-pg/wave2b-barcodes-batches-notifications.test.ts`
   - `248d6f4994a56e9261af0eb4767a2de7c8008dfc22b2f9a2797f209ef5a6df6a`  `backend-core/test-pg/wave3-v1-operational-closure.test.ts`
 
+---
+
+## Batch B0-Closure & CI-Gate Surgical Fix (Run 81 Remediation) — LOCAL CODE CORRECTION COMPLETE / PENDING GITHUB CI / STAGING P0 ACTIVE
+
+- **Baseline:** `gmagencyye-sys/MIZAN_COM-ERP` (`main`) @ `91936585823b80f13c4e065924740625c375c23e` (GitHub Actions Run 81 `50700435461`: `5/9`, 4 failures caused by stale migration assertion `20` instead of `21`).
+- **Locked Surgical Scope Reserved:** Edited strictly the 6 authorized files (`e2e/o2c-browser-e2e.mjs`, `e2e/p2p-browser-e2e.mjs`, `e2e/batch3-browser-e2e.mjs`, `.github/workflows/mizan-ci-postgres-and-android.yml`, `backend-core/src/db/pg-batch-fefo-helper.ts`, `backend-core/test-pg/batch-b0-fefo-inventory-integrity.test.ts`) + this Append-Only section in `MIZAN_EXECUTION_PROGRESS.md`. Zero edits to `0001..0021`, `pg-p2p-procurement-repo.ts`, `pg-p2p-inventory-repo.ts`, `app/`, `web-app/`, `8.json`, or `package*.json`. Zero `git commit/push/deploy` or Staging/Production DB access.
+- **Fixes Applied:**
+  1. **CI & E2E Migration Count (`20 -> 21`):** Updated migration count assertions from `20` to `21` and explicitly asserted `0021_batch_b0_fefo_inventory_integrity.sql` as migration #21 in `e2e/o2c-browser-e2e.mjs`, `e2e/p2p-browser-e2e.mjs`, `e2e/batch3-browser-e2e.mjs`, and `.github/workflows/mizan-ci-postgres-and-android.yml` (Docker runtime verification step, preserving exact `sha256sum` comparison).
+  2. **Unified FEFO Ordering (`pg-batch-fefo-helper.ts`):** Updated `consumeBatchesFefoInTx` to `ORDER BY expiry_date ASC NULLS LAST, created_at_utc ASC, id ASC FOR UPDATE` (keeping `restoreSalesReturnBatchesInTx` historical `OUT` lookup untouched for deterministic original-lot return restoration).
+  3. **T3 `BLOCK` Rollback & 2-Connection PostgreSQL Concurrency Test (`batch-b0-fefo-inventory-integrity.test.ts`):** Expanded `T3` `BLOCK` pre/post snapshots with `batch_total` and `expired_batch_quantity` (`LOT-EXPIRED = 200`); exposed `pool` on `IsolatedDb` in `tcp-pg-pool` mode; added real 2-connection PostgreSQL FEFO concurrency test (2 competing validated sales invoices of `100` each against a single batch of `100` synchronized across 2 distinct `pg_backend_pid()` pool connections before `FOR UPDATE`, verifying `1x200` + `1x409`, `0 DEPLETED`, zero negative/double consumption, single `100` `OUT` movement, zero partial GL/stock/batch mutations for the rejected invoice, `SUM(item_batches) === SUM(warehouse_stock)`, and `v_reconciliation_inventory.variance_minor === "0"`), safely skipped via `t.skip()` when `DATABASE_URL` is unset (PGlite) or matches staging hosts.
+- **Owner Decision `OD-FEFO-01` (Expired Batch Outbound Policy):**
+  - `O2C Sales Invoice` and `Stock Transfer Dispatch` enforce `items.expiry_policy = 'BLOCK'` (`409 STOCK_UNAVAILABLE` / `BATCH_EXPIRED_BLOCKED`) to block commercial sale and inter-warehouse dispatch of expired stock.
+  - `Purchase Return`, `Negative Stock Count`, and `Negative Stock Adjustment / Write-off` intentionally allow expired batch outbound (`enforceExpiryBlock: false`) so expired stock can be returned to suppliers, counted physically, or written off without trapping dead inventory.
+- **Honest Verification Matrix:**
+  - `LOCAL VERIFIED`:
+    - `node --check e2e/o2c-browser-e2e.mjs e2e/p2p-browser-e2e.mjs e2e/batch3-browser-e2e.mjs`: **EXIT 0**.
+    - `npm --prefix backend-core run sql:audit`: **EXIT 0** (`21` migrations verified, `0` floats).
+    - `npm --prefix backend-core run typecheck`: **EXIT 0**.
+    - `npm --prefix backend-core run build`: **EXIT 0**.
+    - `npm --prefix backend-core run test`: **EXIT 0** (`107/107 PASS`, `21` suites, `0` fail, `0` skipped — includes `route-openapi-parity.test.ts`).
+  - `PGlite (Embedded PG 17 WASM)`:
+    - `npm --prefix backend-core run test:pg`: **EXIT 0** (`49` tests / `14` suites: `47 PASS`, `0 FAIL`, `2 SKIPPED` — Batch 3 TCP-only lock test + new Batch B0 2-connection concurrency test skipped because `DATABASE_URL` is unset locally).
+    - `./backend-core/node_modules/.bin/tsx --test backend-core/test-pg/batch-b0-fefo-inventory-integrity.test.ts`: **EXIT 0** (`1 PASS` [`T1..T7`], `1 SKIPPED` [2-connection concurrency], `0 FAIL`).
+  - `PENDING GITHUB CI (NOT VERIFIED LOCALLY)`: Real PostgreSQL 16/17 execution of the new 2-connection concurrency test (`DATABASE_URL` set in CI), Docker image `ci-verify` 21-migration check, and Playwright `e2e/*.mjs` (`o2c`, `p2p`, `batch3`).
+  - `NOT VERIFIED`: Live Neon/Railway Staging (out of scope — **`STAGING P0 ACTIVE`**: Staging Neon DB remains on migration `0020`, `121` RLS tables, and `mizan_app` `DELETE` grant on `item_batches` until Stage B0 Staging migration `0021` is explicitly executed later).
+- **Room v8 / `8.json` Checksum:** `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**EXACT MATCH / UNCHANGED**). `AGENTS.md` / `GEMINI.md`: absent.
+- **Modified File SHA-256 Checksums:**
+  - `b1b6b1ef06056d50321c090bd7761d5190db079eeb8db9d1f062254511999c2f`  `e2e/o2c-browser-e2e.mjs`
+  - `fb3f5eb5eaf3d0af1309aae4cab365e8bba9c967648b4a414a8fac65bc5b7918`  `e2e/p2p-browser-e2e.mjs`
+  - `16f9989dae1447a6c863b682d332104c5e59a9c33bf2542b65c282238b0071dd`  `e2e/batch3-browser-e2e.mjs`
+  - `2a1cfa9a5322d293c3fdb83792b297268e55cee9da1cb1d650dc76a7d8203760`  `.github/workflows/mizan-ci-postgres-and-android.yml`
+  - `0e9eef2d216f9df8f40ddb33bbdaea964a4e6f54fa7b7323805ffd37d3d47213`  `backend-core/src/db/pg-batch-fefo-helper.ts`
+  - `c8b41c1b0b46436e8488c5e5f599b05b8c7476a29fb2ed1eea249f76539203ed`  `backend-core/test-pg/batch-b0-fefo-inventory-integrity.test.ts`
+- **Verdict:** **LOCAL CODE CORRECTION COMPLETE / PENDING GITHUB CI / STAGING P0 ACTIVE**. Next single step: Owner manual sync & trigger GitHub Actions Run 82 (`9/9` target on PG 16/17, Docker `ci-verify`, and 3 Playwright E2E jobs).

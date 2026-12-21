@@ -255,7 +255,8 @@ async function main() {
     const runner = pgRepo.createNodePgRunner(pool);
 
     const appliedMigrations = await pgMigrator.runForwardOnlyMigrations(adminExec, MIGRATIONS_DIR);
-    assert.equal(appliedMigrations.length, 20, "Expected all 20 forward-only migrations (0001..0020)");
+    assert.equal(appliedMigrations.length, 21, "Expected all 21 forward-only migrations (0001..0021)");
+    assert.equal(appliedMigrations[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
 
     // Provision TWO distinct Firebase Auth Emulator users for true Maker-Checker separation
     const suffix = randomBytes(3).toString("hex");

@@ -38,6 +38,7 @@ import type { TokenVerifier } from "../src/security/trusted-context.js";
 
 interface IsolatedDb {
   readonly mode: "tcp-pg-pool" | "embedded-pglite";
+  readonly pool?: Pool;
   readonly adminExec: SqlExecutor;
   readonly runner: PgSessionRunner;
   close(): Promise<void>;
@@ -90,6 +91,7 @@ async function createIsolatedDb(label: string): Promise<IsolatedDb> {
     };
     return {
       mode: "tcp-pg-pool",
+      pool,
       adminExec,
       runner,
       async close() {
@@ -765,20 +767,27 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
         [w.aeA, w.batchItemId]
       );
 
-      // Snapshot counts before blocked attempt
+      // Snapshot counts before blocked attempt (GL, batch movements, warehouse_stock, FIFO layers, and item_batches)
       const snapBeforeBlock = await db.adminExec.query<{
         je_cnt: number;
         ibm_cnt: number;
         ws_qty: string;
         layer_qty: string;
+        batch_total: string;
+        expired_batch_quantity: string | null;
       }>(
         `SELECT
            (SELECT count(*)::int FROM public.journal_entries WHERE accounting_entity_id = $1) AS je_cnt,
            (SELECT count(*)::int FROM public.item_batch_movements WHERE accounting_entity_id = $1) AS ibm_cnt,
            (SELECT COALESCE(SUM(on_hand_qty_scaled), 0)::text FROM public.warehouse_stock WHERE accounting_entity_id = $1 AND item_id = $2) AS ws_qty,
-           (SELECT COALESCE(SUM(remaining_qty_scaled), 0)::text FROM public.inventory_fifo_layers WHERE accounting_entity_id = $1 AND item_id = $2) AS layer_qty`,
-        [w.aeA, w.batchItemId]
+           (SELECT COALESCE(SUM(remaining_qty_scaled), 0)::text FROM public.inventory_fifo_layers WHERE accounting_entity_id = $1 AND item_id = $2) AS layer_qty,
+           (SELECT COALESCE(SUM(quantity_on_hand_scaled), 0)::text FROM public.item_batches WHERE accounting_entity_id = $1 AND item_id = $2) AS batch_total,
+           (SELECT quantity_on_hand_scaled::text
+            FROM public.item_batches
+            WHERE accounting_entity_id = $1 AND warehouse_id = $3 AND item_id = $2 AND lot_number = 'LOT-EXPIRED') AS expired_batch_quantity`,
+        [w.aeA, w.batchItemId, w.whMainId]
       );
+      assert.equal(snapBeforeBlock.rows[0]?.expired_batch_quantity, "200");
 
       const invExpRes = await sendCommand({
         app,
@@ -841,21 +850,29 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
       assert.equal(errObj?.details?.["conflict_reason"], "BATCH_EXPIRED_BLOCKED");
       assert.equal(errObj?.details?.["error_subcode"], "BATCH_EXPIRED_BLOCKED");
 
-      // Verify ZERO mutations occurred across GL, FIFO layers, warehouse_stock, or batch movements
+      // Verify ZERO mutations occurred across GL, FIFO layers, warehouse_stock, item_batches, or batch movements
       const snapAfterBlock = await db.adminExec.query<{
         je_cnt: number;
         ibm_cnt: number;
         ws_qty: string;
         layer_qty: string;
+        batch_total: string;
+        expired_batch_quantity: string | null;
       }>(
         `SELECT
            (SELECT count(*)::int FROM public.journal_entries WHERE accounting_entity_id = $1) AS je_cnt,
            (SELECT count(*)::int FROM public.item_batch_movements WHERE accounting_entity_id = $1) AS ibm_cnt,
            (SELECT COALESCE(SUM(on_hand_qty_scaled), 0)::text FROM public.warehouse_stock WHERE accounting_entity_id = $1 AND item_id = $2) AS ws_qty,
-           (SELECT COALESCE(SUM(remaining_qty_scaled), 0)::text FROM public.inventory_fifo_layers WHERE accounting_entity_id = $1 AND item_id = $2) AS layer_qty`,
-        [w.aeA, w.batchItemId]
+           (SELECT COALESCE(SUM(remaining_qty_scaled), 0)::text FROM public.inventory_fifo_layers WHERE accounting_entity_id = $1 AND item_id = $2) AS layer_qty,
+           (SELECT COALESCE(SUM(quantity_on_hand_scaled), 0)::text FROM public.item_batches WHERE accounting_entity_id = $1 AND item_id = $2) AS batch_total,
+           (SELECT quantity_on_hand_scaled::text
+            FROM public.item_batches
+            WHERE accounting_entity_id = $1 AND warehouse_id = $3 AND item_id = $2 AND lot_number = 'LOT-EXPIRED') AS expired_batch_quantity`,
+        [w.aeA, w.batchItemId, w.whMainId]
       );
       assert.deepEqual(snapAfterBlock.rows[0], snapBeforeBlock.rows[0]);
+      assert.equal(snapAfterBlock.rows[0]?.batch_total, snapBeforeBlock.rows[0]?.batch_total);
+      assert.equal(snapAfterBlock.rows[0]?.expired_batch_quantity, "200");
 
       // Switch to WARN and post the same invoice -> succeeds + emits batch.expiry_warning
       await db.adminExec.query(
@@ -1422,6 +1439,332 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
           ),
         /permission denied/i
       );
+    } finally {
+      await db.close();
+    }
+  });
+
+  it("PostgreSQL 2-Connection Concurrency: two concurrent posts against single batch (qty=100) serialize cleanly with 1x200 and 1x409", async (t) => {
+    const dbUrl = process.env["DATABASE_URL"]?.trim();
+    if (!dbUrl || /neon\.tech|railway\.app|rlwy\.net/i.test(dbUrl)) {
+      t.skip("Requires local/CI PostgreSQL Pool via non-staging DATABASE_URL (skipped on PGlite / staging).");
+      return;
+    }
+
+    const db = await createIsolatedDb("conc");
+    try {
+      assert.equal(db.mode, "tcp-pg-pool");
+      assert.ok(db.pool, "Expected active pg.Pool for 2-connection concurrency test");
+      assert.ok((db.pool.options.max ?? 10) >= 2, "pg.Pool must allow at least 2 concurrent connections");
+
+      const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
+      assert.equal(migs.length, 21);
+      assert.equal(migs[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
+
+      const w = await seedWorld(db.adminExec);
+
+      // Synchronized 2-connection barrier: confirms two distinct PostgreSQL backend PIDs
+      // hold active transactions simultaneously right before issuing inventory FOR UPDATE.
+      let raceBarrierArmed = false;
+      const arrivedPids = new Set<number>();
+      let releaseBarrier!: () => void;
+      const bothAtLock = new Promise<void>((res) => {
+        releaseBarrier = res;
+      });
+
+      const instrumentedRunner: PgSessionRunner = {
+        query<Row = Record<string, unknown>>(text: string, params?: readonly unknown[]) {
+          return db.runner.query<Row>(text, params);
+        },
+        withTransaction<T>(fn: (client: SqlExecutor) => Promise<T>): Promise<T> {
+          return db.runner.withTransaction(async (tx) => {
+            let gated = false;
+            const trackedTx: SqlExecutor = {
+              async query<Row = Record<string, unknown>>(text: string, params?: readonly unknown[]) {
+                if (
+                  raceBarrierArmed &&
+                  !gated &&
+                  text.includes("FROM public.inventory_fifo_layers") &&
+                  text.includes("FOR UPDATE")
+                ) {
+                  gated = true;
+                  const pidRes = await tx.query<{ pid: number }>("SELECT pg_backend_pid()::int AS pid");
+                  const pid = Number(pidRes.rows[0]?.pid ?? 0);
+                  assert.ok(pid > 0, "Expected valid PostgreSQL backend PID");
+                  arrivedPids.add(pid);
+                  if (arrivedPids.size === 2) {
+                    releaseBarrier();
+                  } else {
+                    await Promise.race([
+                      bothAtLock,
+                      new Promise<never>((_, rej) =>
+                        setTimeout(
+                          () => rej(new Error(`Timed out waiting for 2nd PostgreSQL backend PID (arrived=${arrivedPids.size})`)),
+                          10_000
+                        )
+                      ),
+                    ]);
+                  }
+                }
+                return tx.query<Row>(text, params);
+              },
+            };
+            return fn(trackedTx);
+          });
+        },
+      };
+
+      const app = createMizanBackendApp({
+        tokenVerifier: w.verifier,
+        membershipStore: createPgMembershipStore(instrumentedRunner),
+        persistence: createPgPersistencePort(instrumentedRunner),
+        clock: { nowUtcIso: () => "2026-03-15T10:00:00.000Z" },
+      });
+
+      // Seed supplier, customer, and a single batch with quantity = 100
+      const supRes = await sendCommand({
+        app,
+        method: "POST",
+        path: `/api/v1/entities/${w.aeA}/suppliers`,
+        aeId: w.aeA,
+        token: w.tokens.owner,
+        payload: {
+          code: "SUP-CONC",
+          display_name: "Concurrent Supply Co",
+          preferred_currency_code: "SAR",
+        },
+      });
+      assert.equal(supRes.status, 201);
+      const supplierId = String((supRes.json["data"] as Record<string, unknown>)["id"]);
+
+      const custRes = await sendCommand({
+        app,
+        method: "POST",
+        path: `/api/v1/entities/${w.aeA}/customers`,
+        aeId: w.aeA,
+        token: w.tokens.owner,
+        payload: {
+          code: "CUST-CONC",
+          display_name: "Concurrent Clinic",
+          party_role: "customer",
+          credit_limit_minor: "50000000",
+        },
+      });
+      assert.equal(custRes.status, 201);
+      const customerId = String(custRes.json["resource_id"]);
+
+      await receiveAndPostGrn({
+        app,
+        w,
+        supplierId,
+        warehouseId: w.whMainId,
+        receiptDate: "2026-03-05",
+        lines: [
+          {
+            item_id: w.batchItemId,
+            received_qty_scaled: "100",
+            unit_cost_minor: "1500",
+            lot_number: "LOT-CONC-01",
+            production_date: "2026-02-01",
+            expiry_date: "2026-10-01",
+          },
+        ],
+      });
+
+      // Create and validate TWO competing sales invoices each requesting 100 (full available batch balance)
+      const createAndValidateInvoice = async (desc: string): Promise<string> => {
+        const cr = await sendCommand({
+          app,
+          method: "POST",
+          path: `/api/v1/entities/${w.aeA}/sales-invoices`,
+          aeId: w.aeA,
+          token: w.tokens.accountant,
+          payload: {
+            party_id: customerId,
+            fiscal_period_id: w.openPeriodId,
+            site_id: w.siteA,
+            issue_date: "2026-03-15",
+            due_date: "2026-04-15",
+            currency_code: "SAR",
+            exchange_rate: "1.000000",
+            lines: [
+              {
+                item_id: w.batchItemId,
+                warehouse_id: w.whMainId,
+                description: desc,
+                quantity_scaled: "100",
+                unit_scale: 2,
+                unit_price_minor: "5000",
+                tax_rate_bps: 0,
+              },
+            ],
+          },
+        });
+        assert.equal(cr.status, 201);
+        const invId = String(cr.json["resource_id"]);
+        const val = await sendCommand({
+          app,
+          method: "POST",
+          path: `/api/v1/entities/${w.aeA}/sales-invoices/${invId}/validate`,
+          aeId: w.aeA,
+          token: w.tokens.accountant,
+          expectedVersion: 1,
+          payload: { confirm: true },
+        });
+        assert.equal(val.status, 200);
+        return invId;
+      };
+
+      const invAId = await createAndValidateInvoice("Concurrent Race Invoice A");
+      const invBId = await createAndValidateInvoice("Concurrent Race Invoice B");
+
+      // Fire both POST /post requests concurrently over two independent pg.Pool connections
+      raceBarrierArmed = true;
+      const [postARes, postBRes] = await Promise.all([
+        sendCommand({
+          app,
+          method: "POST",
+          path: `/api/v1/entities/${w.aeA}/sales-invoices/${invAId}/post`,
+          aeId: w.aeA,
+          token: w.tokens.accountant,
+          expectedVersion: 2,
+          payload: { confirm_post: true },
+        }),
+        sendCommand({
+          app,
+          method: "POST",
+          path: `/api/v1/entities/${w.aeA}/sales-invoices/${invBId}/post`,
+          aeId: w.aeA,
+          token: w.tokens.accountant,
+          expectedVersion: 2,
+          payload: { confirm_post: true },
+        }),
+      ]);
+      raceBarrierArmed = false;
+
+      // Verify true 2-connection overlap via distinct PostgreSQL backend PIDs
+      assert.equal(arrivedPids.size, 2, "Expected 2 distinct PostgreSQL backend PIDs to overlap before FOR UPDATE");
+
+      // Exactly one succeeds (200) and one fails cleanly with 409 Conflict
+      const results = [
+        { id: invAId, res: postARes },
+        { id: invBId, res: postBRes },
+      ];
+      const winners = results.filter((r) => r.res.status === 200);
+      const losers = results.filter((r) => r.res.status === 409);
+      assert.equal(winners.length, 1, `Expected 1x200 winner, got statuses=${results.map((r) => r.res.status).join(",")}`);
+      assert.equal(losers.length, 1, `Expected 1x409 loser, got statuses=${results.map((r) => r.res.status).join(",")}`);
+      const winnerId = winners[0]!.id;
+      const loserId = losers[0]!.id;
+
+      // Check zero negative batch balances and exact depletion (100 -> 0 DEPLETED)
+      const batchesRes = await db.adminExec.query<{
+        lot_number: string;
+        status: string;
+        quantity_on_hand_scaled: string;
+      }>(
+        `SELECT lot_number, status, quantity_on_hand_scaled::text
+         FROM public.item_batches
+         WHERE accounting_entity_id = $1 AND item_id = $2`,
+        [w.aeA, w.batchItemId]
+      );
+      assert.equal(batchesRes.rows.length, 1);
+      assert.equal(batchesRes.rows[0]?.lot_number, "LOT-CONC-01");
+      assert.equal(batchesRes.rows[0]?.quantity_on_hand_scaled, "0");
+      assert.equal(batchesRes.rows[0]?.status, "DEPLETED");
+
+      // Total OUT batch movements = exactly 1 movement of 100 (<= available 100, zero double consumption)
+      const outMovesRes = await db.adminExec.query<{
+        document_id: string | null;
+        quantity_scaled: string;
+      }>(
+        `SELECT document_id, quantity_scaled::text
+         FROM public.item_batch_movements
+         WHERE accounting_entity_id = $1 AND item_id = $2 AND movement_direction = 'OUT'`,
+        [w.aeA, w.batchItemId]
+      );
+      assert.equal(outMovesRes.rows.length, 1);
+      assert.equal(outMovesRes.rows[0]?.document_id, winnerId);
+      assert.equal(outMovesRes.rows[0]?.quantity_scaled, "100");
+
+      // Zero batch movements, zero stock movements, and zero GL journal entries for the failed invoice
+      const winnerInvRow = await db.adminExec.query<{
+        status: string;
+        journal_entry_id: string | null;
+      }>(
+        `SELECT status, journal_entry_id
+         FROM public.sales_invoices
+         WHERE accounting_entity_id = $1 AND id = $2`,
+        [w.aeA, winnerId]
+      );
+      assert.equal(winnerInvRow.rows[0]?.status, "posted");
+      assert.ok(winnerInvRow.rows[0]?.journal_entry_id, "Winning invoice must reference posted journal_entry_id");
+
+      const loserInvRow = await db.adminExec.query<{
+        document_number: string;
+        status: string;
+        journal_entry_id: string | null;
+      }>(
+        `SELECT document_number, status, journal_entry_id
+         FROM public.sales_invoices
+         WHERE accounting_entity_id = $1 AND id = $2`,
+        [w.aeA, loserId]
+      );
+      assert.equal(loserInvRow.rows[0]?.status, "draft");
+      assert.equal(loserInvRow.rows[0]?.journal_entry_id, null);
+      const loserDocNum = loserInvRow.rows[0]!.document_number;
+
+      const loserMutations = await db.adminExec.query<{
+        loser_ibm_cnt: number;
+        loser_sm_cnt: number;
+        loser_je_cnt: number;
+        total_je_cnt: number;
+        total_issue_sm_cnt: number;
+      }>(
+        `SELECT
+           (SELECT count(*)::int FROM public.item_batch_movements WHERE accounting_entity_id = $1 AND document_id = $2) AS loser_ibm_cnt,
+           (SELECT count(*)::int FROM public.stock_movements WHERE accounting_entity_id = $1 AND document_number = $3) AS loser_sm_cnt,
+           (SELECT count(*)::int FROM public.journal_entries WHERE accounting_entity_id = $1 AND description LIKE '%' || $3 || '%') AS loser_je_cnt,
+           (SELECT count(*)::int FROM public.journal_entries WHERE accounting_entity_id = $1) AS total_je_cnt,
+           (SELECT count(*)::int FROM public.stock_movements WHERE accounting_entity_id = $1 AND movement_type = 'issue') AS total_issue_sm_cnt`,
+        [w.aeA, loserId, loserDocNum]
+      );
+      assert.deepEqual(loserMutations.rows[0], {
+        loser_ibm_cnt: 0,
+        loser_sm_cnt: 0,
+        loser_je_cnt: 0,
+        total_je_cnt: 2, // 1 GRN JE + 1 winning Sales Invoice JE
+        total_issue_sm_cnt: 1,
+      });
+
+      // Global invariant: SUM(item_batches) === SUM(warehouse_stock) === 0 and FIFO remaining === 0
+      const invSums = await db.adminExec.query<{
+        batch_sum: string;
+        ws_sum: string;
+        fifo_rem: string;
+      }>(
+        `SELECT
+           (SELECT COALESCE(SUM(quantity_on_hand_scaled), 0)::text FROM public.item_batches WHERE accounting_entity_id = $1 AND item_id = $2) AS batch_sum,
+           (SELECT COALESCE(SUM(on_hand_qty_scaled), 0)::text FROM public.warehouse_stock WHERE accounting_entity_id = $1 AND item_id = $2) AS ws_sum,
+           (SELECT COALESCE(SUM(remaining_qty_scaled), 0)::text FROM public.inventory_fifo_layers WHERE accounting_entity_id = $1 AND item_id = $2) AS fifo_rem`,
+        [w.aeA, w.batchItemId]
+      );
+      assert.deepEqual(invSums.rows[0], {
+        batch_sum: "0",
+        ws_sum: "0",
+        fifo_rem: "0",
+      });
+
+      // Strict subledger-to-GL reconciliation & v_reconciliation_inventory variance === 0
+      const reconConc = await sendGet(app, `/api/v1/entities/${w.aeA}/reconciliation/subledger-to-gl?strict=true`, w.tokens.owner);
+      assert.equal(reconConc.status, 200, `Concurrent reconciliation failed: ${JSON.stringify(reconConc.json)}`);
+      await withTenantAppTransaction(db.runner, w.aeA, async (tx) => {
+        const invRecon = await tx.query<{ variance_minor: string }>(
+          `SELECT variance_minor::text FROM public.v_reconciliation_inventory WHERE accounting_entity_id = $1`,
+          [w.aeA]
+        );
+        assert.equal(invRecon.rows[0]?.variance_minor, "0");
+      });
     } finally {
       await db.close();
     }

@@ -352,7 +352,7 @@ export async function consumeBatchesFefoInTx(
      WHERE accounting_entity_id = $1
        AND warehouse_id = $2
        AND item_id = $3
-     ORDER BY expiry_date ASC NULLS LAST, received_date ASC, id ASC
+     ORDER BY expiry_date ASC NULLS LAST, created_at_utc ASC, id ASC
      FOR UPDATE`,
     [params.aeId, params.warehouseId, params.itemId]
   );
