@@ -201,8 +201,8 @@ fun O2cCloudScreen(
     val canPostReturn = state.hasPermission("sales_return.post")
     val canCreateReceipt = state.hasPermission("cash_receipt.create")
     val canPostReceipt = state.hasPermission("cash_receipt.post")
-    // Allocation permission key check is fail-closed; backend-core/src/security/permissions.ts remains authoritative (403).
-    val canApplyAllocation = state.hasPermission("allocation.apply") || state.hasPermission("allocation.create")
+    // Canonical allocation permission key only (fail-closed; backend remains authoritative with HTTP 403).
+    val canApplyAllocation = state.hasPermission("allocation.apply")
 
     // --- Tab 0: Customers form state ---
     var showCustomerForm by remember { mutableStateOf(false) }
@@ -2229,7 +2229,14 @@ fun O2cCloudScreen(
                                                         selectedLine.quantityScaled,
                                                         selectedLine.returnedQuantityScaled
                                                     )
-                                                    if (remainingQty > BigInteger.ZERO && scaledQty > remainingQty) {
+                                                    if (remainingQty <= BigInteger.ZERO) {
+                                                        retFormError = pick(
+                                                            "لا توجد كمية متبقية قابلة للإرجاع في سطر الفاتورة.",
+                                                            "No remaining returnable quantity on this invoice line."
+                                                        )
+                                                        return@Button
+                                                    }
+                                                    if (scaledQty > remainingQty) {
                                                         retFormError = pick(
                                                             "الكمية المرتجعة تتجاوز المتبقي من سطر الفاتورة ($remainingQty).",
                                                             "Return quantity exceeds remaining line quantity ($remainingQty)."
@@ -2853,12 +2860,18 @@ fun O2cCloudScreen(
                 val eligibleInvoices = if (selectedReceipt == null) {
                     emptyList()
                 } else {
+                    val receiptPartyId = selectedReceipt.partyId.trim()
+                    val receiptCurrency = selectedReceipt.currencyCode.trim()
                     state.salesInvoices.filter { inv ->
+                        val invPartyId = inv.partyId.trim()
+                        val invCurrency = inv.currencyCode.trim()
                         val outMinor = parseStrictNonNegativeMinor(inv.outstandingMinor) ?: BigInteger.ZERO
-                        val sameCustomer = selectedReceipt.partyId.isBlank() || inv.partyId.isBlank() ||
-                            inv.partyId == selectedReceipt.partyId
-                        val sameCurrency = selectedReceipt.currencyCode.isBlank() ||
-                            inv.currencyCode.equals(selectedReceipt.currencyCode, ignoreCase = true)
+                        val sameCustomer = receiptPartyId.isNotBlank() &&
+                            invPartyId.isNotBlank() &&
+                            invPartyId == receiptPartyId
+                        val sameCurrency = receiptCurrency.isNotBlank() &&
+                            invCurrency.isNotBlank() &&
+                            invCurrency.equals(receiptCurrency, ignoreCase = true)
                         inv.status.equals("posted", ignoreCase = true) &&
                             outMinor > BigInteger.ZERO &&
                             sameCustomer &&

@@ -2219,3 +2219,32 @@
 - **Verdict:** **DOCS BASELINE COMPLETE — READY FOR MANUAL SYNC**. Next single step: Owner review & explicit authorization to open **`Batch B2`** (Android Native O2C Cloud UI — Part 2).
 - **2026-12-21 — Docs Gate Surgical Fix (Docs-Only, ref docs commit `9e8ae3f05d54837f6172272f87725df7882e2f72` over baseline `64b0fcb536a232d12f7a374ba005a6b4dc4f5756` Run 82 `9/9`):** Updated `docs/AI_STUDIO_HANDOFF_BRIEF.md` (`6,432` B / `57` L / `11` numbered sections, `SHA-256: 7f47251fadee5e0e8fda105ec5670b8c364d96ae3d51a5afe5cc7c1fa774eb6b`); deleted `public/assets/aistudio/EXTERNAL_TRUTH_SNAPSHOT_9b4f14af.json` (`test ! -e` PASS, `12` other archive files untouched); `docs/EXTERNAL_TRUTH_SNAPSHOT.json` (`9b4f14af...`), `docs/MIZANCOM_ERP360_LIVING_SPEC.md` (`44ddd25b...`), and `8.json` (`c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`) unchanged; zero code/git/cloud changes; ready for manual sync & Owner approval for `Batch B2`.
 
+
+
+---
+
+## 2026-12-21 — Batch B2 Surgical Correction (Base `f49620fc1ea741a1f180833838f7d38d9722fea1`)
+
+- **Allowed Scope (3 files only):** `app/src/main/java/com/example/ui/screens/O2cCloudScreen.kt`, `app/src/test/java/com/example/O2cCloudScreenB2RobolectricTest.kt`, and root `MIZAN_EXECUTION_PROGRESS.md` (Append-Only). Zero edits to `backend-core/`, `web-app/`, `e2e/`, `.github/`, `MizanBackendRestClient.kt`, `Room v8 / 8.json / MizanDatabase.kt`, migrations, `ADR-023`, `docs/`, or archives. Zero `git commit / push / PR / deploy`. No progress file created under `app/` in this turn (note: pre-existing `app/MIZAN_EXECUTION_PROGRESS.md` from prior turn was left untouched per narrow scope).
+- **Fixes Applied in `app/src/main/java/com/example/ui/screens/O2cCloudScreen.kt`:**
+  1. **Canonical allocation permission only:** Replaced `state.hasPermission("allocation.apply") || state.hasPermission("allocation.create")` with `state.hasPermission("allocation.apply")` (zero occurrences of `allocation.create` remain in `O2cCloudScreen.kt`).
+  2. **Sales return quantity validation:** Rejected when `remainingQty <= BigInteger.ZERO` (`No remaining returnable quantity on this invoice line.`) OR `scaledQty > remainingQty` (`Return quantity exceeds remaining line quantity (...)`), preventing `POST /sales-returns` on fully returned or over-returned lines.
+  3. **Fail-closed allocation invoice matching:** Required trimmed non-blank `partyId` on both receipt and invoice with exact equality, and trimmed non-blank `currencyCode` on both receipt and invoice with case-insensitive exact match. Removed all `isBlank() ||` bypasses.
+- **Tests Added in `app/src/test/java/com/example/O2cCloudScreenB2RobolectricTest.kt` (`18` total `@Test` methods; all use Fake Transport, zero live DB):**
+  1. `allocationCreatePermissionAlone_neverEnablesAllocationActions`
+  2. `salesReturn_fullyReturnedLine_rejectsAndSendsNoPost`
+  3. `salesReturn_overReturnedLine_rejectsAndSendsNoPost`
+  4. `allocations_invoiceWithBlankOrMismatchedPartyOrCurrency_isExcluded`
+  5. `allocations_receiptWithBlankPartyOrCurrency_excludesAllInvoices`
+- **Static Verification (`REPORTED` — local Python/regex audit):**
+  - Delimiter balance (`()`, `{}`, `[]`): **BALANCED OK** on both Kotlin files.
+  - Financial `Float`/`Double`: **NONE**.
+  - `testTag` parity: `131` screen tags, `68` test tags referenced, `0` missing/unmatched.
+  - Single-`setContent` rule across all `18` `@Test` methods: `0` violations.
+  - Room v8 `8.json` SHA-256: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**EXACT MATCH / UNCHANGED**).
+- **Honest Test Limitation:** **BLOCKED LOCALLY — PENDING GITHUB CI** (no `JDK / Android SDK / Gradle` available locally in `/app/applet`; Robolectric tests were NOT executed locally).
+- **File SHA-256 Checksums:**
+  - `a9c9d9e1ec1f978d0754fbebd27f77c401185fc51af4c477e35fffb9fc412a1f`  `app/src/main/java/com/example/ui/screens/O2cCloudScreen.kt` (`222090` B)
+  - `e2014ef6d2d24991bf56eeaffb8875ea5beb4a9a6384ffd93fb6e16a967ae33b`  `app/src/test/java/com/example/O2cCloudScreenB2RobolectricTest.kt` (`60347` B)
+  - `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`  `app/schemas/com.example.data.local.MizanDatabase/8.json` (`208537` B)
+- **Verdict:** **B2 SURGICAL CORRECTION COMPLETE LOCALLY — STOP FOR MANUAL SYNCHRONIZATION & GITHUB CI**.

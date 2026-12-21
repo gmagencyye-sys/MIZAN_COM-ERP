@@ -864,4 +864,178 @@ class O2cCloudScreenB2RobolectricTest {
             sha256
         )
     }
+
+    // --- B2 Surgical Corrections ---
+
+    // SC-1: allocation.create alone MUST NEVER enable allocation UI actions (canonical allocation.apply ONLY)
+    @Test
+    fun allocationCreatePermissionAlone_neverEnablesAllocationActions() {
+        val server = FakeO2cServer(permissionsJson = """["allocation.create"]""")
+        server.cashReceiptsJson = """
+            [{"id":"rcpt-1","document_number":"CR-2026-001","status":"posted","party_id":"cust-1","customer_name":"Al-Noor Supplies","fiscal_period_id":"per-1","receipt_date":"2026-03-16","currency_code":"SAR","amount_minor":"10000","unallocated_minor":"10000","cash_account_id":"cash-1"}]
+        """.trimIndent()
+        val vm = O2cCloudViewModel(server.buildClient())
+        setO2cContent(vm)
+
+        waitForTag("o2c_cloud_customer_card_CUST-01")
+        composeRule.onNodeWithTag("o2c_cloud_tab_allocations").performScrollTo().performClick()
+        waitForTag("o2c_cloud_allocation_permission_notice")
+        assertTrue(composeRule.onAllNodesWithTag("o2c_cloud_allocation_form").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("o2c_cloud_apply_allocations_btn").fetchSemanticsNodes().isEmpty())
+        assertEquals(0, server.requests.count { it.method == "POST" && it.url.endsWith("/allocations") })
+    }
+
+    // SC-2a: Fully returned invoice line (remainingQty == 0) MUST reject and send zero POST
+    @Test
+    fun salesReturn_fullyReturnedLine_rejectsAndSendsNoPost() {
+        val server = FakeO2cServer(permissionsJson = allO2cPermissionsJson)
+        server.invoiceDetailLinesJson = """
+            [{"id":"inv-line-1","item_id":"item-1","warehouse_id":"wh-1","description":"Solar Inverter 5kW","quantity_scaled":"500","unit_scale":2,"returned_quantity_scaled":"500","unit_price_minor":"10000","tax_rate_bps":1500}]
+        """.trimIndent()
+        val vm = O2cCloudViewModel(server.buildClient())
+        setO2cContent(vm)
+
+        waitForTag("o2c_cloud_customer_card_CUST-01")
+        composeRule.onNodeWithTag("o2c_cloud_tab_returns").performScrollTo().performClick()
+        waitForTag("o2c_cloud_toggle_new_return")
+        composeRule.onNodeWithTag("o2c_cloud_toggle_new_return").performClick()
+        waitForTag("o2c_cloud_return_form")
+
+        composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_invoice_picker"))
+        composeRule.onNodeWithTag("o2c_cloud_ret_invoice_picker").performClick()
+        composeRule.onNodeWithText("INV-2026-001", substring = true).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) { server.invoiceDetailHits.get() >= 1 }
+
+        composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_line_picker"))
+        composeRule.onNodeWithTag("o2c_cloud_ret_line_picker").performClick()
+        composeRule.onNodeWithText("Solar Inverter 5kW", substring = true).performClick()
+
+        composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_period_picker"))
+        composeRule.onNodeWithTag("o2c_cloud_ret_period_picker").performClick()
+        composeRule.onNodeWithText("2026-03", substring = true).performClick()
+
+        composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_qty_input"))
+        composeRule.onNodeWithTag("o2c_cloud_ret_qty_input").performTextReplacement("1")
+        composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_date_input"))
+        composeRule.onNodeWithTag("o2c_cloud_ret_date_input").performTextReplacement("2026-03-15")
+        composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_reason_input"))
+        composeRule.onNodeWithTag("o2c_cloud_ret_reason_input").performTextReplacement("Fully returned line")
+        composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_create_return_btn"))
+        composeRule.onNodeWithTag("o2c_cloud_create_return_btn").performClick()
+
+        waitForTag("o2c_cloud_ret_form_error")
+        composeRule.onNodeWithTag("o2c_cloud_ret_form_error").assertTextContains("No remaining returnable quantity", substring = true)
+        assertEquals(0, server.requests.count { it.method == "POST" && it.url.endsWith("/sales-returns") })
+    }
+
+    // SC-2b: Requested return quantity > remaining line quantity MUST reject and send zero POST
+    @Test
+    fun salesReturn_overReturnedLine_rejectsAndSendsNoPost() {
+        val server = FakeO2cServer(permissionsJson = allO2cPermissionsJson)
+        server.invoiceDetailLinesJson = """
+            [{"id":"inv-line-1","item_id":"item-1","warehouse_id":"wh-1","description":"Solar Inverter 5kW","quantity_scaled":"500","unit_scale":2,"returned_quantity_scaled":"400","unit_price_minor":"10000","tax_rate_bps":1500}]
+        """.trimIndent()
+        val vm = O2cCloudViewModel(server.buildClient())
+        setO2cContent(vm)
+
+        waitForTag("o2c_cloud_customer_card_CUST-01")
+        composeRule.onNodeWithTag("o2c_cloud_tab_returns").performScrollTo().performClick()
+        waitForTag("o2c_cloud_toggle_new_return")
+        composeRule.onNodeWithTag("o2c_cloud_toggle_new_return").performClick()
+        waitForTag("o2c_cloud_return_form")
+
+        composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_invoice_picker"))
+        composeRule.onNodeWithTag("o2c_cloud_ret_invoice_picker").performClick()
+        composeRule.onNodeWithText("INV-2026-001", substring = true).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) { server.invoiceDetailHits.get() >= 1 }
+
+        composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_line_picker"))
+        composeRule.onNodeWithTag("o2c_cloud_ret_line_picker").performClick()
+        composeRule.onNodeWithText("Solar Inverter 5kW", substring = true).performClick()
+
+        composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_period_picker"))
+        composeRule.onNodeWithTag("o2c_cloud_ret_period_picker").performClick()
+        composeRule.onNodeWithText("2026-03", substring = true).performClick()
+
+        // Remaining is 100 (1.00); requesting 1.5 (150) exceeds remaining
+        composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_qty_input"))
+        composeRule.onNodeWithTag("o2c_cloud_ret_qty_input").performTextReplacement("1.5")
+        composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_date_input"))
+        composeRule.onNodeWithTag("o2c_cloud_ret_date_input").performTextReplacement("2026-03-15")
+        composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_reason_input"))
+        composeRule.onNodeWithTag("o2c_cloud_ret_reason_input").performTextReplacement("Over return")
+        composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_create_return_btn"))
+        composeRule.onNodeWithTag("o2c_cloud_create_return_btn").performClick()
+
+        waitForTag("o2c_cloud_ret_form_error")
+        composeRule.onNodeWithTag("o2c_cloud_ret_form_error").assertTextContains("exceeds remaining line quantity", substring = true)
+        assertEquals(0, server.requests.count { it.method == "POST" && it.url.endsWith("/sales-returns") })
+    }
+
+    // SC-3a: Invoices with blank/mismatched party_id or currency_code MUST be excluded from allocation (fail-closed)
+    @Test
+    fun allocations_invoiceWithBlankOrMismatchedPartyOrCurrency_isExcluded() {
+        val server = FakeO2cServer(permissionsJson = allO2cPermissionsJson)
+        server.cashReceiptsJson = """
+            [{"id":"rcpt-1","document_number":"CR-2026-001","status":"posted","party_id":"cust-1","customer_name":"Al-Noor Supplies","fiscal_period_id":"per-1","receipt_date":"2026-03-16","currency_code":"SAR","amount_minor":"10000","unallocated_minor":"10000","cash_account_id":"cash-1"}]
+        """.trimIndent()
+        server.salesInvoicesJson = """
+            [
+                {"id":"inv-blank-party","document_number":"INV-NP","status":"posted","is_validated":true,"party_id":"","fiscal_period_id":"per-1","issue_date":"2026-03-01","due_date":"2026-03-31","currency_code":"SAR","subtotal_minor":"5000","tax_total_minor":"0","grand_total_minor":"5000","outstanding_minor":"5000","lines":[]},
+                {"id":"inv-blank-curr","document_number":"INV-NC","status":"posted","is_validated":true,"party_id":"cust-1","fiscal_period_id":"per-1","issue_date":"2026-03-01","due_date":"2026-03-31","currency_code":"","subtotal_minor":"5000","tax_total_minor":"0","grand_total_minor":"5000","outstanding_minor":"5000","lines":[]},
+                {"id":"inv-other-party","document_number":"INV-OP","status":"posted","is_validated":true,"party_id":"cust-2","fiscal_period_id":"per-1","issue_date":"2026-03-01","due_date":"2026-03-31","currency_code":"SAR","subtotal_minor":"5000","tax_total_minor":"0","grand_total_minor":"5000","outstanding_minor":"5000","lines":[]},
+                {"id":"inv-other-curr","document_number":"INV-OC","status":"posted","is_validated":true,"party_id":"cust-1","fiscal_period_id":"per-1","issue_date":"2026-03-01","due_date":"2026-03-31","currency_code":"EUR","subtotal_minor":"5000","tax_total_minor":"0","grand_total_minor":"5000","outstanding_minor":"5000","lines":[]}
+            ]
+        """.trimIndent()
+        val vm = O2cCloudViewModel(server.buildClient())
+        setO2cContent(vm)
+
+        waitForTag("o2c_cloud_customer_card_CUST-01")
+        composeRule.onNodeWithTag("o2c_cloud_tab_allocations").performScrollTo().performClick()
+        waitForTag("o2c_cloud_alloc_receipt_picker")
+
+        composeRule.onNodeWithTag("o2c_cloud_alloc_receipt_picker").performClick()
+        composeRule.onNodeWithText("CR-2026-001", substring = true).performClick()
+
+        waitForTag("o2c_cloud_alloc_no_invoices")
+        listOf("inv-blank-party", "inv-blank-curr", "inv-other-party", "inv-other-curr").forEach { id ->
+            assertTrue(composeRule.onAllNodesWithTag("o2c_cloud_alloc_amount_$id").fetchSemanticsNodes().isEmpty())
+        }
+        composeRule.onNodeWithTag("o2c_cloud_apply_allocations_btn").assertIsNotEnabled()
+        assertEquals(0, server.requests.count { it.method == "POST" && it.url.endsWith("/allocations") })
+    }
+
+    // SC-3b: Receipts with blank party_id or blank currency_code MUST NOT match any invoice (fail-closed)
+    @Test
+    fun allocations_receiptWithBlankPartyOrCurrency_excludesAllInvoices() {
+        val server = FakeO2cServer(permissionsJson = allO2cPermissionsJson)
+        server.cashReceiptsJson = """
+            [
+                {"id":"rcpt-blank-party","document_number":"CR-NO-PARTY","status":"posted","party_id":"","customer_name":"Unknown","fiscal_period_id":"per-1","receipt_date":"2026-03-16","currency_code":"SAR","amount_minor":"10000","unallocated_minor":"10000","cash_account_id":"cash-1"},
+                {"id":"rcpt-blank-curr","document_number":"CR-NO-CURR","status":"posted","party_id":"cust-1","customer_name":"Al-Noor Supplies","fiscal_period_id":"per-1","receipt_date":"2026-03-16","currency_code":"","amount_minor":"10000","unallocated_minor":"10000","cash_account_id":"cash-1"}
+            ]
+        """.trimIndent()
+        val vm = O2cCloudViewModel(server.buildClient())
+        setO2cContent(vm)
+
+        waitForTag("o2c_cloud_customer_card_CUST-01")
+        composeRule.onNodeWithTag("o2c_cloud_tab_allocations").performScrollTo().performClick()
+        waitForTag("o2c_cloud_alloc_receipt_picker")
+
+        // Receipt with blank party_id
+        composeRule.onNodeWithTag("o2c_cloud_alloc_receipt_picker").performClick()
+        composeRule.onNodeWithText("CR-NO-PARTY", substring = true).performClick()
+        waitForTag("o2c_cloud_alloc_no_invoices")
+        assertTrue(composeRule.onAllNodesWithTag("o2c_cloud_alloc_amount_inv-1").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithTag("o2c_cloud_apply_allocations_btn").assertIsNotEnabled()
+
+        // Receipt with blank currency_code
+        composeRule.onNodeWithTag("o2c_cloud_alloc_receipt_picker").performClick()
+        composeRule.onNodeWithText("CR-NO-CURR", substring = true).performClick()
+        waitForTag("o2c_cloud_alloc_no_invoices")
+        assertTrue(composeRule.onAllNodesWithTag("o2c_cloud_alloc_amount_inv-1").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithTag("o2c_cloud_apply_allocations_btn").assertIsNotEnabled()
+
+        assertEquals(0, server.requests.count { it.method == "POST" && it.url.endsWith("/allocations") })
+    }
 }
