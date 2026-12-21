@@ -2203,3 +2203,18 @@
   - `0e9eef2d216f9df8f40ddb33bbdaea964a4e6f54fa7b7323805ffd37d3d47213`  `backend-core/src/db/pg-batch-fefo-helper.ts`
   - `c8b41c1b0b46436e8488c5e5f599b05b8c7476a29fb2ed1eea249f76539203ed`  `backend-core/test-pg/batch-b0-fefo-inventory-integrity.test.ts`
 - **Verdict:** **LOCAL CODE CORRECTION COMPLETE / PENDING GITHUB CI / STAGING P0 ACTIVE**. Next single step: Owner manual sync & trigger GitHub Actions Run 82 (`9/9` target on PG 16/17, Docker `ci-verify`, and 3 Playwright E2E jobs).
+
+---
+
+## 2026-12-21 — Docs Baseline Setup (`docs/` Three Reference Files — Docs-Only)
+
+- **Owner Scope:** Strictly bounded documentation-only task creating 3 reference files in `docs/` + Append-Only entry here. Zero edits to `app/`, `backend-core/`, `web-app/`, `e2e/`, `.github/`, `ADR_023`, `README.md`, `metadata.json`, `8.json`, or archives. Zero `git commit / push / deploy`.
+- **External Baseline Referenced:** `gmagencyye-sys/MIZAN_COM-ERP` / `main` / `64b0fcb536a232d12f7a374ba005a6b4dc4f5756` — GitHub Actions **Run 82 (`50707225284`): `9/9 PASS`** — Gate `STAGING-P0-0021-RAILWAY-DEPLOY`: **`ACCEPTED`**, **`active_p0_count = 0`** (Neon PG `17.12`, `21` migrations, `122` `FORCE RLS`; Railway `mizan-backend-staging` HTTP `200`).
+- **Created Files (`LOCAL VERIFIED`):**
+  - `9b4f14af884cfb9f46ebc42d43c5f39880633d477365bf602fa7cdf2eef0b18c`  `docs/EXTERNAL_TRUTH_SNAPSHOT.json` (`8,111` B / `260` L — `JSON_OK`, byte-exact copy of `public/assets/aistudio/EXTERNAL_TRUTH_SNAPSHOT_9b4f14af.json`)
+  - `098bb9b0e9e069fe8953d5bae74e82f7bfa1b43c99fa7e9c7c51c42fd403e88d`  `docs/AI_STUDIO_HANDOFF_BRIEF.md` (`7,007` B / `50` L — within `<= 8 KiB` / `<= 180 L`)
+  - `44ddd25bb6cd915d0e8b3efaf2c61b3c217b847dcfce29be7fd2eb32acd925ca`  `docs/MIZANCOM_ERP360_LIVING_SPEC.md` (`26,401` B / `171` L — within `<= 32 KiB` / `<= 600 L`; `60/60` unique `M01..M60` rows, `8` columns each; `33/33` unique Web V1.0 manifest entries)
+- **Guards & Checks:** `8.json` SHA-256 unchanged (`c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`); `AGENTS.md` / `GEMINI.md`: absent.
+- **Not Verified / Open Items Preserved:** `main` branch protection (`false`, `BLOCKED_OPTIONAL`), Firebase live rules/Hosting/Android reg (`NOT_VERIFIED`), physical Android device & thermal printer (`NOT_VERIFIED`), Batch B0 concurrency barrier & `DATABASE_URL` allowlist (`P1`), and Owner-pending conflicts (`Cloud SQL` vs `Neon/Railway`, `CONF-08`, `TD-06`, `CONF-03/AUD-09`, `README.md`/`metadata.json` lag, archive delta).
+- **Verdict:** **DOCS BASELINE COMPLETE — READY FOR MANUAL SYNC**. Next single step: Owner review & explicit authorization to open **`Batch B2`** (Android Native O2C Cloud UI — Part 2).
+

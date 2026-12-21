@@ -1,0 +1,260 @@
+{
+  "schema_version": "1.0",
+  "project": "MIZANCOM ERP360",
+  "snapshot_type": "EXTERNAL_TRUTH",
+  "generated_at_utc": "2026-12-21T02:04:58.163Z",
+  "repository": {
+    "name": "gmagencyye-sys/MIZAN_COM-ERP",
+    "branch": "main",
+    "head_commit": "64b0fcb536a232d12f7a374ba005a6b4dc4f5756",
+    "commit_date_utc": "2026-12-21T01:24:04Z"
+  },
+  "active_gate": {
+    "gate_id": "STAGING-P0-0021-RAILWAY-DEPLOY",
+    "gate_name": "Apply Neon 0021 and deploy Railway Staging",
+    "status": "ACCEPTED",
+    "scope": [
+      "Neon mizan-erp-staging / production",
+      "Railway mizan-backend-staging / production"
+    ]
+  },
+  "github_actions": {
+    "run_id": "50707225284",
+    "run_number": 82,
+    "run_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/50707225284",
+    "head_sha": "64b0fcb536a232d12f7a374ba005a6b4dc4f5756",
+    "conclusion": "success",
+    "jobs_total": 9,
+    "jobs_success": 9,
+    "jobs_failure": 0,
+    "jobs_skipped": 0,
+    "jobs": {
+      "backend_pg16": {
+        "status": "TEST_VERIFIED",
+        "unit_passed": 107,
+        "pg_passed": 49,
+        "pg_failed": 0,
+        "pg_skipped": 0,
+        "b0_two_connection": "PASS"
+      },
+      "backend_pg17": {
+        "status": "TEST_VERIFIED",
+        "unit_passed": 107,
+        "pg_passed": 49,
+        "pg_failed": 0,
+        "pg_skipped": 0,
+        "b0_two_connection": "PASS"
+      },
+      "android_room_v8": {
+        "status": "BUILD_VERIFIED",
+        "assemble_debug": "PASS",
+        "robolectric_task": "PASS",
+        "test_counts": null,
+        "room_v8_sha256_match": true
+      },
+      "firestore_rules_emulator": {
+        "status": "TEST_VERIFIED",
+        "passed": 7,
+        "failed": 0,
+        "skipped": 0
+      },
+      "web_app_pwa": {
+        "status": "BUILD_VERIFIED",
+        "tests_passed": 69,
+        "tests_failed": 0,
+        "tests_skipped": 0,
+        "build": "PASS"
+      },
+      "web_o2c_browser_e2e": {
+        "status": "INTEGRATION_VERIFIED",
+        "result": "PASS"
+      },
+      "web_p2p_inventory_browser_e2e": {
+        "status": "INTEGRATION_VERIFIED",
+        "result": "PASS"
+      },
+      "web_batch3_browser_e2e": {
+        "status": "INTEGRATION_VERIFIED",
+        "result": "PASS"
+      },
+      "backend_docker_verify": {
+        "status": "BUILD_VERIFIED",
+        "result": "PASS",
+        "migrations": 21,
+        "0021_present": true,
+        "sha256_manifest_match": true,
+        "non_root": true
+      }
+    }
+  },
+  "android_ci": {
+    "assemble_debug": "PASS",
+    "robolectric": "PASS",
+    "test_counts": null,
+    "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
+    "room_v8_verified": true,
+    "artifacts": [
+      "mizan-debug-apk",
+      "android-debug-unit-test-reports"
+    ]
+  },
+  "postgres_ci": {
+    "pg16": {
+      "unit_passed": 107,
+      "pg_passed": 49,
+      "failed": 0,
+      "skipped": 0,
+      "b0_concurrency": "PASS"
+    },
+    "pg17": {
+      "unit_passed": 107,
+      "pg_passed": 49,
+      "failed": 0,
+      "skipped": 0,
+      "b0_concurrency": "PASS"
+    }
+  },
+  "playwright_e2e": {
+    "o2c": "PASS",
+    "p2p_inventory": "PASS",
+    "batch3": "PASS"
+  },
+  "railway": {
+    "project": "MIZAN ERP Staging",
+    "project_id": "eeff3b1e-542e-43b7-97dc-b7c3b95a3164",
+    "service": "mizan-backend-staging",
+    "service_id": "684dde94-1506-45b3-9801-c49cd1d1b8cb",
+    "environment": "production",
+    "deployment_id": "3d1cb8ef-0513-490c-999a-807fd071e7eb",
+    "deployment_status": "SUCCESS",
+    "deployed_commit": "64b0fcb536a232d12f7a374ba005a6b4dc4f5756",
+    "matches_main": true,
+    "main_ahead_by_commits": 0,
+    "replicas": {
+      "running": 1,
+      "crashed": 0,
+      "total": 1
+    },
+    "pending_work": 0,
+    "health": {
+      "url": "https://mizan-backend-staging-production.up.railway.app/api/v1/health",
+      "http_status": 200,
+      "status": "LIVE_VERIFIED",
+      "observed_at_utc": "2026-12-21T02:04:37.832Z",
+      "response": {
+        "ok": true,
+        "service": "mizan-backend-core",
+        "architecture": "ADR-023"
+      }
+    }
+  },
+  "neon": {
+    "project": "mizan-erp-staging",
+    "project_id": "empty-cake-50699040",
+    "branch": "production",
+    "branch_id": "br-holy-butterfly-bhr1b4pv",
+    "postgres_version": "17.12",
+    "status": "LIVE_VERIFIED",
+    "migration_count": 21,
+    "latest_migration": "0021_batch_b0_fefo_inventory_integrity.sql",
+    "migration_0021_sha256": "350cfbba76ad3ee0c3e6bff5dfdc21ce8a645edc31dc701f53c03f7f87a9c5f9",
+    "prior_migration_checksums": {
+      "checked": 20,
+      "matched": 20,
+      "mismatched": 0
+    },
+    "force_rls_table_count": 122,
+    "item_batch_movements": {
+      "exists": true,
+      "rls_enabled": true,
+      "rls_forced": true,
+      "append_only_triggers": 2
+    },
+    "critical_privileges": {
+      "mizan_app_delete_item_batches": false,
+      "mizan_internal_delete_item_batches": false,
+      "mizan_app_truncate_item_batches": false,
+      "mizan_internal_truncate_item_batches": false,
+      "mizan_app_bypassrls": false,
+      "mizan_internal_bypassrls": false
+    },
+    "observed_at_utc": "2026-12-21T02:04:58.163Z"
+  },
+  "github_controls": {
+    "branch_protection": false,
+    "required_checks_enforced": false,
+    "status": "BLOCKED_OPTIONAL",
+    "note": "Main is unprotected; GitHub write action for branch protection was unavailable and no change was made.",
+    "secrets_readiness": "NOT_VERIFIED"
+  },
+  "evidence": [
+    {
+      "id": "EV-001",
+      "status": "TEST_VERIFIED",
+      "source": "GitHub Actions Run 82",
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/50707225284",
+      "claim": "9/9 jobs PASS on the exact main HEAD."
+    },
+    {
+      "id": "EV-002",
+      "status": "LIVE_VERIFIED",
+      "source": "Neon schema_migrations",
+      "claim": "0021 applied with SHA-256 350cfbba76ad3ee0c3e6bff5dfdc21ce8a645edc31dc701f53c03f7f87a9c5f9; prior 20/20 checksums matched."
+    },
+    {
+      "id": "EV-003",
+      "status": "SECURITY_VERIFIED",
+      "source": "Neon PostgreSQL catalogs",
+      "claim": "122 FORCE RLS tables; item_batch_movements ENABLE+FORCE RLS; two append-only triggers."
+    },
+    {
+      "id": "EV-004",
+      "status": "SECURITY_VERIFIED",
+      "source": "Neon privilege and pg_roles checks",
+      "claim": "DELETE/TRUNCATE false for both roles; BYPASSRLS false for both."
+    },
+    {
+      "id": "EV-005",
+      "status": "LIVE_VERIFIED",
+      "source": "Railway deployment 3d1cb8ef-0513-490c-999a-807fd071e7eb",
+      "claim": "SUCCESS; deployed commit equals main; 1/1 replica; zero pending work."
+    },
+    {
+      "id": "EV-006",
+      "status": "LIVE_VERIFIED",
+      "source": "Railway HTTP log + live fetch",
+      "claim": "GET /api/v1/health returned HTTP 200 on the new deployment."
+    },
+    {
+      "id": "EV-007",
+      "status": "LIVE_VERIFIED",
+      "source": "GitHub branches/main API",
+      "claim": "protected=false; required_status_checks enforcement_level=off; write not attempted."
+    }
+  ],
+  "known_gaps": [
+    "main remains unprotected and required status-check enforcement is off; optional control change was not performed.",
+    "Firebase live rules, Hosting, and Android app registration were outside this task and remain NOT_VERIFIED."
+  ],
+  "owner_gate": {
+    "batch_just_verified": "STAGING P0 — Apply 0021 + Railway deploy",
+    "gate_verdict": "ACCEPTED",
+    "active_p0_count": 0,
+    "active_p0_ids": [],
+    "next_authorized_batch": "Establish the three reference documents in docs/ under a separately bounded documentation task, then open Batch B2 after owner review.",
+    "strict_scope_paths": [
+      "Neon Staging project empty-cake-50699040 / production branch",
+      "Railway Staging service mizan-backend-staging"
+    ],
+    "forbidden_paths": [
+      "company-accounting",
+      "Room v8 8.json",
+      "ADR-023",
+      "migrations 0001..0020",
+      "all production environments"
+    ]
+  },
+  "redactions": [
+    "No secrets, tokens, credentials, database URLs, environment values, or customer data."
+  ]
+}
