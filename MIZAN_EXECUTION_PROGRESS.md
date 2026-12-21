@@ -2336,3 +2336,24 @@
   - `50538ce8202c09fc94745c8a4a858b4e2f7e46d2c1ee31953bc6653a009afe2b`  `app/src/test/java/com/example/P2pInventoryCloudScreenB3RobolectricTest.kt`
   - `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`  `app/schemas/com.example.data.local.MizanDatabase/8.json`
 - **Verdict:** **BATCH B3 COMPLETE LOCALLY — STOP FOR MANUAL SYNCHRONIZATION & GITHUB CI**.
+
+
+---
+
+## 2026-12-21 — Run 91 Surgical Kotlin Compile Fix (`P2pInventoryCloudScreen` Only — Base `591393857ddab98e336c60592ab8189ac51ff610`, Run 90 `50893995209`)
+- **Modified Scope (2 files only):**
+  1. `app/src/main/java/com/example/ui/screens/P2pInventoryCloudScreen.kt` (`3986` L / `250854` B)
+  2. `MIZAN_EXECUTION_PROGRESS.md` *(root, `Append-Only`)*
+- **Untouched / Strictly Preserved:** `P2pInventoryCloudViewModel.kt`, `MizanAppRoot.kt`, `InventoryScreen.kt`, `MizanBackendRestClient.kt`, `P2pInventoryCloudScreenB3RobolectricTest.kt`, `Wave2b2AndroidCloudUxTest.kt`, `app/build.gradle.kts`, `backend-core/`, `web-app/`, `e2e/`, `.github/`, `docs/`, `Room v8` (`8.json` = `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`). Zero `git commit / push / PR / deploy`.
+- **Root Cause & Surgical Fix (`@Composable invocations can only happen from the context of a @Composable function` inside `LazyListScope`):**
+  1. `P2pInventoryCloudScreen.kt:1307–1315` (Tab 2 — Supplier Invoices): Removed `remember(state.goodsReceipts, state.goodsReceiptMetaById, selSup.id)` wrapper around `grLinesForSup` directly inside `LazyColumn` (`LazyListScope`), preserving the exact `.filter { it.status == "posted" }.flatMap { ... }` expression.
+  2. `P2pInventoryCloudScreen.kt:1655–1657` (Tab 3 — Purchase Returns): Removed `remember(state.goodsReceipts, state.goodsReceiptMetaById, selSup.id)` wrapper around `postedGrsForSup` directly inside `LazyColumn` (`LazyListScope`), preserving the exact `.filter { it.status == "posted" && state.goodsReceiptMetaById[it.id]?.partyLinkId == selSup.id }` expression.
+  3. `P2pInventoryCloudScreen.kt:2169–2172` (Tab 4 — Supplier Payments): Removed `remember(spayMethod, selCcy, state.cashAccounts, state.bankAccounts)` wrapper around `matchingTreasury` directly inside `LazyColumn` (`LazyListScope`), preserving the exact `pool` selection and active matching-currency filter.
+- **Verification Classification:**
+  - **LOCAL VERIFIED (Static Python Audit — EXIT 0):** Kotlin delimiter/string/comment balance PASS on `P2pInventoryCloudScreen.kt`; balanced-brace AST/token scan across all `9` `LazyColumn/LazyRow` blocks confirmed **`0` remaining `@Composable` / `remember*` / `LaunchedEffect` / UI calls inside `LazyListScope` outside `item`/`items`/`P2pDocumentListItems`**; `0` `Float`/`Double` code usages; all `37` B3 test `testTag`s verified against `app/src/main/java`; all `com.example.*` imports in `P2pInventoryCloudScreenB3RobolectricTest.kt` and `Wave2b2AndroidCloudUxTest.kt` resolved; `Room v8 8.json` SHA-256 unchanged (`c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`); `AGENTS.md`, `GEMINI.md`, and `app/MIZAN_EXECUTION_PROGRESS.md` absent.
+  - **BLOCKED LOCALLY — PENDING GITHUB CI:** `./gradlew :app:compileDebugKotlin :app:testDebugUnitTest` (`JDK` / `Android SDK` absent in `/app/applet`).
+  - **NOT VERIFIED:** GitHub Actions CI PG16/PG17, Browser E2E, Staging/Production, and `DEVICE VERIFIED`.
+- **SHA-256 Checksums:**
+  - `2a7cba9887e8ef1a344a5e9165a9e5d5b97a01fe6ddca4abc43b27ab1cfdeab6`  `app/src/main/java/com/example/ui/screens/P2pInventoryCloudScreen.kt`
+  - `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`  `app/schemas/com.example.data.local.MizanDatabase/8.json`
+- **Verdict:** **RUN 91 SURGICAL COMPILE FIX COMPLETE LOCALLY — STOP FOR MANUAL SYNCHRONIZATION & GITHUB CI**.

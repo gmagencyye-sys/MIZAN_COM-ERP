@@ -1304,15 +1304,13 @@ fun P2pInventoryCloudScreen(
                         val selSup = state.suppliers.firstOrNull { it.id == sinvSupplierId } ?: state.suppliers.first()
                         val selPeriod = openPeriods.firstOrNull { it.id == sinvPeriodId } ?: openPeriods.first()
                         val selCcy = sinvCurrency.ifBlank { baseCurrencyCode }
-                        val grLinesForSup = remember(state.goodsReceipts, state.goodsReceiptMetaById, selSup.id) {
-                            state.goodsReceipts
-                                .filter { it.status == "posted" }
-                                .flatMap { gr ->
-                                    val meta = state.goodsReceiptMetaById[gr.id]
-                                    if (meta == null || meta.partyLinkId != selSup.id) emptyList()
-                                    else meta.lines.map { line -> gr to line }
-                                }
-                        }
+                        val grLinesForSup = state.goodsReceipts
+                            .filter { it.status == "posted" }
+                            .flatMap { gr ->
+                                val meta = state.goodsReceiptMetaById[gr.id]
+                                if (meta == null || meta.partyLinkId != selSup.id) emptyList()
+                                else meta.lines.map { line -> gr to line }
+                            }
                         val linkedGrPair = grLinesForSup.firstOrNull { it.second.id == sinvGrLineId }
                         val selItem = state.items.firstOrNull { it.id == sinvItemId } ?: state.items.firstOrNull()
                         val selWh = state.warehouses.firstOrNull { it.id == sinvWhId } ?: state.warehouses.firstOrNull()
@@ -1652,8 +1650,8 @@ fun P2pInventoryCloudScreen(
                         val selSup = state.suppliers.firstOrNull { it.id == pretSupplierId } ?: state.suppliers.first()
                         val selPeriod = openPeriods.firstOrNull { it.id == pretPeriodId } ?: openPeriods.first()
                         val selCcy = pretCurrency.ifBlank { baseCurrencyCode }
-                        val postedGrsForSup = remember(state.goodsReceipts, state.goodsReceiptMetaById, selSup.id) {
-                            state.goodsReceipts.filter { it.status == "posted" && state.goodsReceiptMetaById[it.id]?.partyLinkId == selSup.id }
+                        val postedGrsForSup = state.goodsReceipts.filter {
+                            it.status == "posted" && state.goodsReceiptMetaById[it.id]?.partyLinkId == selSup.id
                         }
                         val selectedGrMeta = state.goodsReceiptMetaById[pretGrId]
                         val selectedGrLine = selectedGrMeta?.lines?.firstOrNull { it.id == pretGrLineId } ?: selectedGrMeta?.lines?.firstOrNull()
@@ -2166,10 +2164,8 @@ fun P2pInventoryCloudScreen(
                         val selSup = state.suppliers.firstOrNull { it.id == spaySupplierId } ?: state.suppliers.first()
                         val selPeriod = openPeriods.firstOrNull { it.id == spayPeriodId } ?: openPeriods.first()
                         val selCcy = spayCurrency.ifBlank { baseCurrencyCode }
-                        val matchingTreasury = remember(spayMethod, selCcy, state.cashAccounts, state.bankAccounts) {
-                            val pool = if (spayMethod == "cash") state.cashAccounts else state.bankAccounts
-                            pool.filter { it.status == "active" && it.currencyCode.equals(selCcy, ignoreCase = true) }
-                        }
+                        val pool = if (spayMethod == "cash") state.cashAccounts else state.bankAccounts
+                        val matchingTreasury = pool.filter { it.status == "active" && it.currencyCode.equals(selCcy, ignoreCase = true) }
                         val selectedTreasury = matchingTreasury.firstOrNull { it.id == spayAccountId } ?: matchingTreasury.firstOrNull()
                         item {
                             Card(modifier = Modifier.fillMaxWidth().testTag("p2p_spay_form")) {
