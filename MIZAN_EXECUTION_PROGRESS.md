@@ -2432,3 +2432,40 @@
 - **Verdict:** **RUN 94 FINAL B3 ROBOLECTRIC SURGICAL FIX COMPLETE LOCALLY — STOP FOR MANUAL SYNCHRONIZATION & GITHUB CI**.
 
 
+## Batch B4 — Treasury, Banks, Expenses, Fixed Assets, FX & Reports (Android Native — ViewModel-First)
+
+- **Modified / Created Scope (7 Kotlin files + root `MIZAN_EXECUTION_PROGRESS.md` Append-Only):**
+  1. `app/src/main/java/com/example/ui/viewmodel/Batch3CloudViewModel.kt` (`1092` L)
+  2. `app/src/main/java/com/example/ui/screens/Batch3CloudScreen.kt` (`530` L)
+  3. `app/src/main/java/com/example/ui/screens/Batch3TreasuryBankSection.kt` (`1072` L)
+  4. `app/src/main/java/com/example/ui/screens/Batch3ExpensesAssetsSection.kt` (`1232` L)
+  5. `app/src/main/java/com/example/ui/screens/Batch3FxReportsSection.kt` (`758` L)
+  6. `app/src/test/java/com/example/Batch3CloudViewModelB4Test.kt` (`389` L)
+  7. `app/src/test/java/com/example/Batch3CloudScreenB4RobolectricTest.kt` (`963` L)
+  8. `MIZAN_EXECUTION_PROGRESS.md` *(root, `Append-Only`)*
+- **Untouched / Strictly Preserved:** `docs/EXTERNAL_TRUTH_SNAPSHOT.json`, `docs/AI_STUDIO_HANDOFF_BRIEF.md`, `ADR-023`, `CANONICAL_PERMISSIONS_187` (`backend-core/src/security/permissions.ts`), `backend-core/`, `web-app/`, `e2e/`, `.github/`, `app/build.gradle.kts`, `Room v8` (`app/schemas/com.example.data.local.MizanDatabase/8.json` = `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`). Zero `git commit / push / PR / deploy`.
+- **Key Implementation Highlights:**
+  - `Batch3CloudViewModel.kt`: Full Batch 3 state (`isSubmitting`, `bankStatementImports`, `selectedBankReconDetail`, `periodClosePreview`), strict `UID`/`ownerUid`/`entityId` guards, `CancellationException` fencing, `clearError()`, and complete wiring of all `55` Batch 3 REST client methods (`33` signed mutating commands + readers + `5` financial reports + raw CSV export).
+  - `Batch3CloudScreen.kt` + 3 modular sections (`Batch3TreasuryBankSection.kt`, `Batch3ExpensesAssetsSection.kt`, `Batch3FxReportsSection.kt`): `key(effectiveEntityId, cleanUid)`, `validationMessage` & `isSubmitting` UI, strict `BigInt`/FX/ISO/UUID validators, `Batch3LtrMonoText`, safe CSV export via `dispatchCsvShareIntent`, and `b3_fa_edit_gap_notice`.
+  - Tests: `Batch3CloudViewModelB4Test.kt` (`3` pure unit `@Test`s covering isolation/UID guards, all `33` signed commands + reports/CSV, in-flight `isSubmitting`/`CancellationException` fencing, and HTTP `401/403/409/422`) and `Batch3CloudScreenB4RobolectricTest.kt` (`5` Robolectric `@Test`s hardened with `awaitVmIdle`, `awaitWorkspaceReady`, `waitForTagInList`, and `awaitServerPost`).
+  - Unused import cleanup across 5 files (`jsonObject`, `ExperimentalLayoutApi` + `@OptIn`, `Row`, `MizanBackendClientException`, `CompletableDeferred`, `assertFalse`).
+- **Verification Classification:**
+  - **LOCAL VERIFIED (Static Python Audit — EXIT 0):**
+    - Gate 1: All `7` Kotlin files `BALANCED_OK` (delimiters/strings/comments), `0` `Float/Double`, `0` unused imports.
+    - Gate 2: `CANONICAL_PERMISSIONS_187` parsed (`187` keys); all `31/31` UI `hasPermission(...)` checks verified canonical (`0` invalid, `0` non-canonical).
+    - Gate 3: Robolectric invariants `@Test=5`, `setContent=5`, `waitForIdle=0`, `Timeout=0`, `@Ignore=0`, `tearDown=True`, `19/19` `onNodeWithTag`/`onAllNodesWithTag` using `useUnmergedTree = true`; `0` unmatched `testTag`s / `b3_*` / `batch3_*` strings (`168` literals checked against `216` prod tags/templates).
+    - Gate 4: `55/55` Batch 3 REST client methods (`MizanBackendRestClient.kt:1850-2550`) wired in `Batch3CloudViewModel.kt`; `42/43` public VM methods called directly in UI (`loadWorkspace` invoked by `launchRefresh` at line `369`).
+    - Gate 5 & Compile-Safety: `0` missing `com.example.*` or non-standard imports; `0` `Icons.*` refs; `0` `LazyListScope` `@Composable` violations across all `4` UI files; `0` `REST->VM` / `VM->UI/TEST` signature mismatches; `MizanDropdownField` & all `6` section composables & `Batch3CloudScreen` call sites verified literally; `Room v8` `8.json` SHA-256 unchanged; `AGENTS.md`, `GEMINI.md`, and `app/MIZAN_EXECUTION_PROGRESS.md` absent.
+  - **BLOCKED LOCALLY — PENDING GITHUB CI:** `./gradlew :app:compileDebugKotlin :app:compileDebugUnitTestKotlin :app:testDebugUnitTest` (`JDK / kotlinc / Android SDK` absent in `/app/applet`).
+  - **NOT VERIFIED:** GitHub Actions CI (`Android / PG16 / PG17`), Browser E2E, Staging/Production, and `DEVICE VERIFIED`.
+- **SHA-256 Checksums:**
+  - `ea72a1f002d1469c9cd91aa8b2f3f90344171c3f973c5474d6d62c779ae5a4a1`  `app/src/main/java/com/example/ui/viewmodel/Batch3CloudViewModel.kt`
+  - `e6d2de7f9ddfce7f655d5716d8e3acb48bb133af6c6539856ffbdebab1b185be`  `app/src/main/java/com/example/ui/screens/Batch3CloudScreen.kt`
+  - `637b40b9a50983411118105d1fe847287e2bdad4175e30d0379f1842c6511b97`  `app/src/main/java/com/example/ui/screens/Batch3TreasuryBankSection.kt`
+  - `aef8578bb278bfd861c521381d331fdca4cc07158e492736068a07d0362b1e5f`  `app/src/main/java/com/example/ui/screens/Batch3ExpensesAssetsSection.kt`
+  - `d5a73690bf5dd79f8620616081a09506a24e0846b99c7bf0631479be5f81d05e`  `app/src/main/java/com/example/ui/screens/Batch3FxReportsSection.kt`
+  - `f1c49cb9ac9c7ecdcb711701c959f6779fa6c8bc2816da4eb0370fa2d2784e9b`  `app/src/test/java/com/example/Batch3CloudViewModelB4Test.kt`
+  - `bd50a34cac654f3f9b652dddc02b8fb23adb82f0cddda03eb56aec657bfec1be`  `app/src/test/java/com/example/Batch3CloudScreenB4RobolectricTest.kt`
+  - `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`  `app/schemas/com.example.data.local.MizanDatabase/8.json`
+- **Verdict:** **BATCH B4 COMPLETE LOCALLY (STATIC VERIFIED) — STOP FOR MANUAL SYNCHRONIZATION & GITHUB CI**.
+
