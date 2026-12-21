@@ -25,6 +25,7 @@ import java.io.IOException
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.UUID
@@ -281,6 +282,48 @@ data class RestPostDebitNotePayload(
     val ap_account_id: String,
     val offset_account_id: String,
     val reason: String
+)
+
+// --- Batch C1 V1.0 Ledger, Chart of Accounts & Posting Maps Payloads ---
+
+@Serializable
+data class RestReverseJournalPayload(
+    val fiscal_period_id: String,
+    val reversal_date: String,
+    val reason: String
+)
+
+@Serializable
+data class RestCreateAccountPayload(
+    val code: String,
+    val name: String,
+    val account_class: String,
+    val normal_side: String,
+    val currency_code: String,
+    val parent_id: String? = null,
+    val is_postable: Boolean = true,
+    val is_fx_position: Boolean = false
+)
+
+@Serializable
+data class RestUpdateAccountPayload(
+    val expected_version: Int,
+    val name: String? = null,
+    val parent_id: String? = null,
+    val is_postable: Boolean? = null,
+    val is_fx_position: Boolean? = null
+)
+
+@Serializable
+data class RestDeactivateAccountPayload(
+    val expected_version: Int,
+    val reason: String? = null
+)
+
+@Serializable
+data class RestUpsertPostingMapPayload(
+    val account_id: String,
+    val is_active: Boolean = true
 )
 
 // --- P1 V1.0 O2C Payloads ---
@@ -859,6 +902,242 @@ class MizanBackendRestClient(
         payload = payload,
         commandId = commandId
     )
+
+    private fun buildEncodedQueryString(params: List<Pair<String, String?>>): String {
+        val parts = params.mapNotNull { (k, v) ->
+            val clean = v?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            "${URLEncoder.encode(k, "UTF-8").replace("+", "%20")}=${URLEncoder.encode(clean, "UTF-8").replace("+", "%20")}"
+        }
+        return if (parts.isEmpty()) "" else "?${parts.joinToString("&")}"
+    }
+
+    private fun extractRequiredDataObject(root: JsonObject, endpointName: String): JsonObject {
+        val data = root["data"]
+            ?: throw MizanBackendClientException(
+                code = "INVALID_RESPONSE",
+                httpStatus = 500,
+                message = "Missing 'data' field in /$endpointName response (fail-closed)."
+            )
+        return data as? JsonObject
+            ?: throw MizanBackendClientException(
+                code = "INVALID_RESPONSE",
+                httpStatus = 500,
+                message = "Expected 'data' object in /$endpointName response (fail-closed)."
+            )
+    }
+
+    suspend fun listJournalEntries(
+        accountingEntityId: String,
+        fromDate: String? = null,
+        toDate: String? = null,
+        fiscalPeriodId: String? = null,
+        documentNumber: String? = null,
+        search: String? = null,
+        status: String? = null,
+        limit: Int = 50,
+        offset: Int = 0
+    ): JsonObject {
+        val q = buildEncodedQueryString(
+            listOf(
+                "from_date" to fromDate,
+                "to_date" to toDate,
+                "fiscal_period_id" to fiscalPeriodId,
+                "document_number" to documentNumber,
+                "search" to search,
+                "status" to status,
+                "limit" to limit.coerceIn(1, 200).toString(),
+                "offset" to offset.coerceAtLeast(0).toString()
+            )
+        )
+        val data = extractRequiredDataObject(
+            executeGet("/api/v1/entities/$accountingEntityId/journal-entries$q"),
+            "journal-entries"
+        )
+        if (data["items"] !is JsonArray) {
+            throw MizanBackendClientException(
+                code = "INVALID_LIST_RESPONSE",
+                httpStatus = 500,
+                message = "Missing 'data.items' array in /journal-entries response (fail-closed)."
+            )
+        }
+        return data
+    }
+
+    suspend fun getJournalEntryDetail(
+        accountingEntityId: String,
+        entryId: String
+    ): JsonObject = extractRequiredDataObject(
+        executeGet("/api/v1/entities/$accountingEntityId/journal-entries/$entryId"),
+        "journal-entries/$entryId"
+    )
+
+    suspend fun reverseJournalEntry(
+        accountingEntityId: String,
+        entryId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestReverseJournalPayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/journal-entries/$entryId/reverse",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId
+    )
+
+    suspend fun listAccounts(
+        accountingEntityId: String,
+        includeInactive: Boolean = false,
+        isActive: Boolean? = null,
+        isPostable: Boolean? = null,
+        accountClass: String? = null,
+        search: String? = null,
+        limit: Int = 200,
+        offset: Int = 0
+    ): JsonObject {
+        val q = buildEncodedQueryString(
+            listOf(
+                "include_inactive" to (if (includeInactive) "true" else null),
+                "is_active" to isActive?.toString(),
+                "is_postable" to isPostable?.toString(),
+                "account_class" to accountClass,
+                "search" to search,
+                "limit" to limit.coerceIn(1, 200).toString(),
+                "offset" to offset.coerceAtLeast(0).toString()
+            )
+        )
+        val data = extractRequiredDataObject(
+            executeGet("/api/v1/entities/$accountingEntityId/accounts$q"),
+            "accounts"
+        )
+        if (data["items"] !is JsonArray) {
+            throw MizanBackendClientException(
+                code = "INVALID_LIST_RESPONSE",
+                httpStatus = 500,
+                message = "Missing 'data.items' array in /accounts response (fail-closed)."
+            )
+        }
+        return data
+    }
+
+    suspend fun createAccount(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestCreateAccountPayload
+    ): Pair<Int, JsonObject> {
+        assertOnlineCloudExecution(executionMode)
+        val bodyObj = JsonObject(
+            buildMap<String, JsonElement> {
+                put("code", JsonPrimitive(payload.code.trim()))
+                put("name", JsonPrimitive(payload.name.trim()))
+                put("account_class", JsonPrimitive(payload.account_class.trim()))
+                put("normal_side", JsonPrimitive(payload.normal_side.trim()))
+                put("currency_code", JsonPrimitive(payload.currency_code.trim().uppercase()))
+                if (payload.parent_id != null) {
+                    put("parent_id", JsonPrimitive(payload.parent_id.trim()))
+                }
+                put("is_postable", JsonPrimitive(payload.is_postable))
+                put("is_fx_position", JsonPrimitive(payload.is_fx_position))
+            }
+        )
+        return executeSignedRawJson(
+            method = "POST",
+            accountingEntityId = accountingEntityId,
+            path = "/api/v1/entities/$accountingEntityId/accounts",
+            idempotencyKey = idempotencyKey,
+            payloadJson = bodyObj
+        )
+    }
+
+    suspend fun updateAccount(
+        accountingEntityId: String,
+        accountId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestUpdateAccountPayload,
+        clearParent: Boolean = false
+    ): Pair<Int, JsonObject> {
+        assertOnlineCloudExecution(executionMode)
+        val bodyObj = JsonObject(
+            buildMap<String, JsonElement> {
+                put("expected_version", JsonPrimitive(payload.expected_version))
+                payload.name?.trim()?.takeIf { it.isNotEmpty() }?.let { put("name", JsonPrimitive(it)) }
+                if (clearParent) {
+                    put("parent_id", JsonNull)
+                } else {
+                    payload.parent_id?.trim()?.takeIf { it.isNotEmpty() }?.let { put("parent_id", JsonPrimitive(it)) }
+                }
+                payload.is_postable?.let { put("is_postable", JsonPrimitive(it)) }
+                payload.is_fx_position?.let { put("is_fx_position", JsonPrimitive(it)) }
+            }
+        )
+        return executeSignedRawJson(
+            method = "PATCH",
+            accountingEntityId = accountingEntityId,
+            path = "/api/v1/entities/$accountingEntityId/accounts/$accountId",
+            idempotencyKey = idempotencyKey,
+            payloadJson = bodyObj,
+            expectedVersion = payload.expected_version
+        )
+    }
+
+    suspend fun deactivateAccount(
+        accountingEntityId: String,
+        accountId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestDeactivateAccountPayload
+    ): Pair<Int, JsonObject> {
+        assertOnlineCloudExecution(executionMode)
+        val bodyObj = JsonObject(
+            buildMap<String, JsonElement> {
+                put("expected_version", JsonPrimitive(payload.expected_version))
+                payload.reason?.trim()?.takeIf { it.isNotEmpty() }?.let { put("reason", JsonPrimitive(it)) }
+            }
+        )
+        return executeSignedRawJson(
+            method = "POST",
+            accountingEntityId = accountingEntityId,
+            path = "/api/v1/entities/$accountingEntityId/accounts/$accountId/deactivate",
+            idempotencyKey = idempotencyKey,
+            payloadJson = bodyObj,
+            expectedVersion = payload.expected_version
+        )
+    }
+
+    suspend fun listPostingMaps(accountingEntityId: String): JsonArray =
+        extractListArray(executeGet("/api/v1/entities/$accountingEntityId/posting-maps"), "posting-maps")
+
+    suspend fun upsertPostingMap(
+        accountingEntityId: String,
+        mappingKey: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestUpsertPostingMapPayload
+    ): Pair<Int, JsonObject> {
+        assertOnlineCloudExecution(executionMode)
+        val cleanKey = mappingKey.trim()
+        val bodyObj = JsonObject(
+            mapOf(
+                "account_id" to JsonPrimitive(payload.account_id.trim()),
+                "is_active" to JsonPrimitive(payload.is_active)
+            )
+        )
+        return executeSignedRawJson(
+            method = "PUT",
+            accountingEntityId = accountingEntityId,
+            path = "/api/v1/entities/$accountingEntityId/posting-maps/$cleanKey",
+            idempotencyKey = idempotencyKey,
+            payloadJson = bodyObj
+        )
+    }
+
+    suspend fun listUoms(accountingEntityId: String): JsonArray =
+        extractListArray(executeGet("/api/v1/entities/$accountingEntityId/uoms"), "uoms")
 
     // --- P1 V1.0 O2C Operations ---
 
@@ -2553,7 +2832,8 @@ class MizanBackendRestClient(
         accountingEntityId: String,
         path: String,
         idempotencyKey: String,
-        payloadJson: JsonObject
+        payloadJson: JsonObject,
+        expectedVersion: Int? = null
     ): Pair<Int, JsonObject> {
         val cleanKey = idempotencyKey.trim()
         require(cleanKey.length >= 8) { "Idempotency-Key must be at least 8 characters." }
@@ -2564,7 +2844,7 @@ class MizanBackendRestClient(
             path = path,
             accountingEntityId = accountingEntityId,
             payload = payloadJson,
-            expectedVersion = null
+            expectedVersion = expectedVersion
         )
         val bodyStr = payloadJson.toString()
         val response = transport.execute(

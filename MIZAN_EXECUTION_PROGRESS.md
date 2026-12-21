@@ -2558,3 +2558,36 @@
   - `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`  `app/schemas/com.example.data.local.MizanDatabase/8.json`
 - **Verdict:** **RUN 99 FINAL B4 SURGICAL CLOSURE COMPLETE LOCALLY — STOP FOR MANUAL SYNCHRONIZATION & GITHUB CI**.
 
+
+
+---
+
+## Batch C1 — Android Cloud Ledger, Chart of Accounts, Posting Maps, Reversal & Online Item Creation (ViewModel-First)
+- **Base Commit (Owner-confirmed synced):** `60ca01f6ecb8a03d4486d30145e166d1d8f78aae` (Run 99: `9/9 SUCCESS` — Batch B4 CLOSED).
+- **Files Created / Modified (9 in `app/` + this Append-Only entry = 10 total, within ≤ 12 budget):**
+  1. `app/src/main/java/com/example/data/cloud/MizanBackendRestClient.kt`: Added verified C1 DTOs (`RestReverseJournalPayload`, `RestCreateAccountPayload`, `RestUpdateAccountPayload`, `RestDeactivateAccountPayload`, `RestUpsertPostingMapPayload`) and endpoints (`listJournalEntries`, `getJournalEntryDetail`, `reverseJournalEntry` via command envelope, `listAccounts`, `createAccount`/`updateAccount`/`deactivateAccount` via raw signed JSON, `listPostingMaps`, `upsertPostingMap` via raw signed JSON, `listUoms`). Added optional `expectedVersion: Int? = null` to `executeSignedRawJson` for exact `X-Request-Hash` parity with `v1-closure-routes.ts` (`PATCH /accounts/:id`, `POST /accounts/:id/deactivate`). Reused existing `postJournalEntry`, `postDebitNote`, `listSupplierDebitNotes`, `createSupplierDebitNote`, `getSubledgerReconciliation`, `listSuppliers`, `createItem`, `listItems`.
+  2. `app/src/main/java/com/example/ui/viewmodel/LedgerCloudViewModel.kt` (new): Strict cloud session guard (`CLOUD` + `uid` + matching `accountingEntityId` + `ownerUid == uid` + `activeCloudEntity.isValid`, `ERR_STANDALONE_ISOLATED` for `LOCAL`/`DEMO`/local companies), `generation + uid + accountingEntityId` cancellation fencing, separate `isLoading`/`isSubmitting`, `refreshWorkspace()` only after `Result.isSuccess`, zero `Float/Double` (pure integer minor strings + `BigInteger`), zero defaults (`CON-13`), `CANONICAL_POSTING_MAP_KEYS_30` parity with backend-core.
+  3. `app/src/main/java/com/example/ui/screens/LedgerCloudScreen.kt` (new): 5 tabs (`Journal`, `Accounts`, `Posting Maps`, `Debit Notes`, `Reconciliation`), LTR `tabular-nums` for amounts/dates/codes, `heightIn(min = 44.dp)`, RBAC gating, explicit reversal confirmation dialog, honest `REST_GAP` notice for missing `GET /debit-notes` (while reusing `GET /supplier-debit-notes` and `POST /debit-notes` with real server dropdowns and zero manual UUID entry), zero `@Composable`/`remember` in `LazyListScope`.
+  4. `app/src/main/java/com/example/MizanAppContainer.kt`: Registered `ledgerCloud: LedgerCloudViewModel`.
+  5. `app/src/main/java/com/example/ui/MizanAppRoot.kt`: Added `vms.ledgerCloud.clearOnEntitySwitchOrSignOut()` in `wipeAllCloudViewModels` and routed `LedgerRoute` to `LedgerCloudScreen` only when strict `isCloudLedgerActive` holds.
+  6. `app/src/main/java/com/example/ui/viewmodel/O2cCloudViewModel.kt`: Added defensive `listUoms` + `listAccounts` loading (preserving non-401 compatibility with existing B2/P1 tests while rethrowing 401/CancellationException), fail-closed validation in `createItemOnline`, and `refreshItems = true` after `Result.isSuccess`.
+  7. `app/src/main/java/com/example/ui/screens/O2cCloudScreen.kt`: Replaced deferred read-only item note with permission- and prerequisite-gated `createItemOnline` form using real server UOMs and active postable revenue/inventory/COGS accounts (zero defaults).
+  8. `app/src/test/java/com/example/LedgerCloudViewModelC1Test.kt` (new): Pure `runTest` suite (`0` `runBlocking`) covering strict isolation, exact envelope vs raw JSON `X-Request-Hash` parity, `expectedVersion` parity, HTTP 403 retention, mid-flight cancellation fencing, and `O2cCloudViewModel.createItemOnline` fail-closed validation.
+  9. `app/src/test/java/com/example/LedgerCloudScreenC1RobolectricTest.kt` (new): Focused 5-test Robolectric suite (`1 setContent`/`@Test`, `useUnmergedTree = true`, `ShadowLooper.idleMainLooper()`, `0 waitForIdle`, `0 Timeout`, `@After tearDown()`) covering isolation, 5 tabs + `REST_GAP` notice, RBAC read-only gating, journal detail + fail-closed reversal confirm (`assertIsNotEnabled()`), RTL/LTR entity switch wipe, and frozen `Room v8` SHA-256.
+- **Documented Backend `REST_GAP`:** `GET /api/v1/entities/:aeId/debit-notes` does not exist in `backend-core`; `GET /supplier-debit-notes` filters `debit_note_kind <> 'financial'` (`pg-p2p-procurement-repo.ts:4045`). UI displays an honest notice rather than fabricating a list endpoint.
+- **Verification Classification:**
+  - **LOCAL VERIFIED (Static Python Audit — EXIT 0):** Balance/delimiters OK across all 9 files; `0` `Float/Double` or `Room` refs in `LedgerCloud*`; `0` `LazyListScope` `@Composable`/`remember` violations; `MISSING_PERMS: []` against `187` canonical permissions in `permissions.ts`; `CANONICAL_POSTING_MAP_KEYS_30` TS=30 / KT=30 exact equality; `MISSING_TEST_TAGS: []`; `0` `runBlocking` in VM test; `5` `setContent` / `5` `@Test` in Robolectric test; `0` `waitForIdle`/`Timeout`; `0` missing `kotlinx.serialization.json.*` extension imports (caught & fixed missing `contentOrNull` in `LedgerCloudViewModel.kt`); `0` missing Material icon imports; `0` nested-class outer refs; `Room v8 8.json` SHA-256 unchanged.
+  - **BLOCKED LOCALLY — PENDING GITHUB CI:** `./gradlew :app:compileDebugKotlin :app:compileDebugUnitTestKotlin :app:testDebugUnitTest` (`JDK / Android SDK` absent in `/app/applet`).
+  - **NOT VERIFIED:** GitHub Actions CI (`Android / PG16 / PG17`), Browser E2E, Staging/Production, and `DEVICE VERIFIED`.
+- **SHA-256 Checksums:**
+  - `c6f03d2aa853808aa4ac3559b46c4e49c173481c6d778e53b0d050faf9173792`  `app/src/main/java/com/example/data/cloud/MizanBackendRestClient.kt`
+  - `cd6a97fe951c6e465a0ce02d3f794167f8f5dcfc111cbe0858177c22720d0195`  `app/src/main/java/com/example/ui/viewmodel/LedgerCloudViewModel.kt`
+  - `b94f315367e7e1dafbc6255c1477ec7252f4eb8157cef49cd42049a409c1522e`  `app/src/main/java/com/example/ui/screens/LedgerCloudScreen.kt`
+  - `9df9233e683470091f1ea9dcee8374408ecd331f9c7f41625d8f58c4225f7de8`  `app/src/main/java/com/example/MizanAppContainer.kt`
+  - `5d965c57e085f4d068dc6679e047666cec207a6a3769beaab1b58ff0bb42f4ac`  `app/src/main/java/com/example/ui/MizanAppRoot.kt`
+  - `3cf2e206187a74d11c70146b706eacc9cc79112e6a419d6acb40679eff366532`  `app/src/main/java/com/example/ui/viewmodel/O2cCloudViewModel.kt`
+  - `70ff386cdc55770c181ebe3141c10e0c6ebe7c281330392942741cd8e5005ccf`  `app/src/main/java/com/example/ui/screens/O2cCloudScreen.kt`
+  - `11a9dbb9b2dd02f10de0ecf32392c46350dbfb654d3d51905c73f274fee9f4c3`  `app/src/test/java/com/example/LedgerCloudViewModelC1Test.kt`
+  - `cab9d2a70e588f01f10dd0d2d7628784d98eca34f58061aadfe3fca9aa5a61f8`  `app/src/test/java/com/example/LedgerCloudScreenC1RobolectricTest.kt`
+  - `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`  `app/schemas/com.example.data.local.MizanDatabase/8.json`
+- **Verdict:** **BATCH C1 COMPLETE LOCALLY — STOP FOR MANUAL SYNCHRONIZATION & GITHUB CI**.

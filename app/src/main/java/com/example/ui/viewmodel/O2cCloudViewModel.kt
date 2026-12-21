@@ -170,6 +170,24 @@ data class O2cCloudTreasuryAccountSummary(
     val accountType: String // "cash" or "bank"
 )
 
+data class O2cCloudUomSummary(
+    val id: String,
+    val code: String,
+    val name: String,
+    val unitScale: Int?
+)
+
+data class O2cCloudAccountSummary(
+    val id: String,
+    val code: String,
+    val name: String,
+    val accountClass: String,
+    val normalSide: String,
+    val currencyCode: String,
+    val isPostable: Boolean,
+    val isActive: Boolean
+)
+
 data class O2cCloudUiState(
     val isLoading: Boolean = false,
     val isSubmitting: Boolean = false,
@@ -178,6 +196,8 @@ data class O2cCloudUiState(
     val entityContext: RestEntityContext? = null,
     val customers: List<O2cCloudCustomerSummary> = emptyList(),
     val items: List<O2cCloudItemSummary> = emptyList(),
+    val uoms: List<O2cCloudUomSummary> = emptyList(),
+    val ledgerAccounts: List<O2cCloudAccountSummary> = emptyList(),
     val warehouses: List<O2cCloudWarehouseSummary> = emptyList(),
     val salesInvoices: List<O2cCloudSalesInvoiceSummary> = emptyList(),
     val salesReturns: List<O2cCloudSalesReturnSummary> = emptyList(),
@@ -187,11 +207,14 @@ data class O2cCloudUiState(
     val bankAccounts: List<O2cCloudTreasuryAccountSummary> = emptyList(),
     val invoiceLinesById: Map<String, List<O2cCloudSalesInvoiceLineSummary>> = emptyMap(),
     val treasuryAccountsError: String? = null,
+    val uomsError: String? = null,
+    val ledgerAccountsError: String? = null,
     val invoiceDetailError: String? = null,
     val refreshWarning: String? = null,
     val openFiscalPeriods: List<RestFiscalPeriodInfo> = emptyList(),
     val customersCount: Int = 0,
     val itemsCount: Int = 0,
+    val uomsCount: Int = 0,
     val warehousesCount: Int = 0,
     val salesInvoicesCount: Int = 0,
     val salesReturnsCount: Int = 0,
@@ -352,6 +375,36 @@ class O2cCloudViewModel(
                 JsonArray(emptyList())
             }
 
+            // UOMs & Chart of Accounts are loaded defensively so O2C-only roles without uom.read/account.read
+            // do not break the screen; item creation remains strictly fail-closed when missing.
+            var uomsError: String? = null
+            val uomsRaw = try {
+                restClient.listUoms(targetEntityId)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (apiErr: MizanBackendClientException) {
+                if (apiErr.httpStatus == 401) throw apiErr
+                uomsError = "UOMs unavailable (${apiErr.code}: HTTP ${apiErr.httpStatus})"
+                JsonArray(emptyList())
+            } catch (err: Throwable) {
+                uomsError = "UOMs unavailable (${err.message ?: "error"})"
+                JsonArray(emptyList())
+            }
+            var accountsError: String? = null
+            val accountsRaw = try {
+                val data = restClient.listAccounts(accountingEntityId = targetEntityId, includeInactive = false, limit = 200, offset = 0)
+                data["items"] as? JsonArray ?: JsonArray(emptyList())
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (apiErr: MizanBackendClientException) {
+                if (apiErr.httpStatus == 401) throw apiErr
+                accountsError = "Accounts unavailable (${apiErr.code}: HTTP ${apiErr.httpStatus})"
+                JsonArray(emptyList())
+            } catch (err: Throwable) {
+                accountsError = "Accounts unavailable (${err.message ?: "error"})"
+                JsonArray(emptyList())
+            }
+
             // Race condition barrier: verify generation, UID, and entity match exactly
             if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != targetEntityId) {
                 throw CancellationException("Stale O2C response ignored after session or entity switch.")
@@ -359,6 +412,8 @@ class O2cCloudViewModel(
 
             val parsedCustomers = parseCustomers(customers)
             val parsedItems = parseItems(items)
+            val parsedUoms = parseUoms(uomsRaw)
+            val parsedLedgerAccounts = parseLedgerAccounts(accountsRaw)
             val parsedWarehouses = parseWarehouses(warehouses)
             val parsedInvoices = parseSalesInvoices(invoices)
             val parsedReturns = parseSalesReturns(returns)
@@ -380,6 +435,8 @@ class O2cCloudViewModel(
                     entityContext = ctx,
                     customers = parsedCustomers,
                     items = parsedItems,
+                    uoms = parsedUoms,
+                    ledgerAccounts = parsedLedgerAccounts,
                     warehouses = parsedWarehouses,
                     salesInvoices = parsedInvoices,
                     salesReturns = parsedReturns,
@@ -389,10 +446,13 @@ class O2cCloudViewModel(
                     bankAccounts = parsedBankAccounts,
                     invoiceLinesById = mergedLines,
                     treasuryAccountsError = treasuryWarnings.takeIf { w -> w.isNotEmpty() }?.joinToString(" | "),
+                    uomsError = uomsError,
+                    ledgerAccountsError = accountsError,
                     refreshWarning = null,
                     openFiscalPeriods = openPeriods,
                     customersCount = parsedCustomers.size,
                     itemsCount = parsedItems.size,
+                    uomsCount = parsedUoms.size,
                     warehousesCount = parsedWarehouses.size,
                     salesInvoicesCount = parsedInvoices.size,
                     salesReturnsCount = parsedReturns.size,
@@ -444,8 +504,82 @@ class O2cCloudViewModel(
         idempotencyKey: String = "and-item-${UUID.randomUUID()}",
         launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
         activeCloudEntity: ActiveCloudEntityState? = null
-    ): Result<RestCommandOutcome> = executeOnline(company, launchMode = launchMode, activeCloudEntity = activeCloudEntity) { mode ->
-        restClient.createItem(accountingEntityId, mode, idempotencyKey, payload)
+    ): Result<RestCommandOutcome> {
+        val cleanSku = payload.sku.trim()
+        val cleanName = payload.name.trim()
+        val cleanUomId = payload.uom_id.trim()
+        val cleanRevAccId = payload.revenue_account_id.trim()
+        val cleanPrice = payload.default_unit_price_minor.trim()
+        if (cleanSku.isBlank() || cleanName.isBlank() || cleanUomId.isBlank() || cleanRevAccId.isBlank()) {
+            val ex = MizanBackendClientException(
+                code = "INVALID_ITEM_PAYLOAD",
+                httpStatus = 422,
+                message = "SKU, name, explicit server UOM, and explicit revenue account are required (CON-13)."
+            )
+            _uiState.update { it.copy(errorCode = ex.code, errorMessage = ex.message) }
+            return Result.failure(ex)
+        }
+        if (payload.item_type !in setOf("stock", "service") || payload.valuation_method !in setOf("fifo", "wavg")) {
+            val ex = MizanBackendClientException(
+                code = "INVALID_ITEM_PAYLOAD",
+                httpStatus = 422,
+                message = "Valid item_type (stock/service) and valuation_method (fifo/wavg) are required."
+            )
+            _uiState.update { it.copy(errorCode = ex.code, errorMessage = ex.message) }
+            return Result.failure(ex)
+        }
+        if (!Regex("^\\d+$").matches(cleanPrice)) {
+            val ex = MizanBackendClientException(
+                code = "INVALID_ITEM_PRICE",
+                httpStatus = 422,
+                message = "default_unit_price_minor must be a non-negative integer string (zero floats)."
+            )
+            _uiState.update { it.copy(errorCode = ex.code, errorMessage = ex.message) }
+            return Result.failure(ex)
+        }
+        val curState = _uiState.value
+        if (curState.uoms.isNotEmpty()) {
+            val matchedUom = curState.uoms.firstOrNull { it.id == cleanUomId }
+            if (matchedUom == null || matchedUom.unitScale == null || matchedUom.unitScale !in 0..6) {
+                val ex = MizanBackendClientException(
+                    code = "INVALID_UOM_SELECTION",
+                    httpStatus = 422,
+                    message = "Selected UOM must exist on the server with a valid integer unit_scale (0..6)."
+                )
+                _uiState.update { it.copy(errorCode = ex.code, errorMessage = ex.message) }
+                return Result.failure(ex)
+            }
+        }
+        if (curState.ledgerAccounts.isNotEmpty()) {
+            val matchedRev = curState.ledgerAccounts.firstOrNull { it.id == cleanRevAccId && it.isActive && it.isPostable }
+            if (matchedRev == null) {
+                val ex = MizanBackendClientException(
+                    code = "INVALID_ACCOUNT_SELECTION",
+                    httpStatus = 422,
+                    message = "Selected revenue account must be an active postable server account."
+                )
+                _uiState.update { it.copy(errorCode = ex.code, errorMessage = ex.message) }
+                return Result.failure(ex)
+            }
+        }
+        val cleanPayload = payload.copy(
+            sku = cleanSku,
+            name = cleanName,
+            uom_id = cleanUomId,
+            revenue_account_id = cleanRevAccId,
+            default_unit_price_minor = cleanPrice,
+            inventory_account_id = payload.inventory_account_id?.trim()?.takeIf { it.isNotEmpty() },
+            cogs_account_id = payload.cogs_account_id?.trim()?.takeIf { it.isNotEmpty() }
+        )
+        return executeOnline(
+            company = company,
+            launchMode = launchMode,
+            activeCloudEntity = activeCloudEntity,
+            afterSuccessEntityId = accountingEntityId,
+            refreshItems = true
+        ) { mode ->
+            restClient.createItem(accountingEntityId, mode, idempotencyKey, cleanPayload)
+        }
     }
 
     suspend fun createWarehouseOnline(
@@ -685,6 +819,7 @@ class O2cCloudViewModel(
         activeCloudEntity: ActiveCloudEntityState? = null,
         afterSuccessEntityId: String? = null,
         refreshCustomers: Boolean = false,
+        refreshItems: Boolean = false,
         refreshWarehouses: Boolean = false,
         refreshSalesInvoices: Boolean = false,
         refreshSalesReturns: Boolean = false,
@@ -730,6 +865,7 @@ class O2cCloudViewModel(
                     guardGeneration = guardGeneration,
                     guardUid = guardUid,
                     refreshCustomers = refreshCustomers,
+                    refreshItems = refreshItems,
                     refreshWarehouses = refreshWarehouses,
                     refreshSalesInvoices = refreshSalesInvoices,
                     refreshSalesReturns = refreshSalesReturns,
@@ -772,6 +908,7 @@ class O2cCloudViewModel(
         guardGeneration: Long,
         guardUid: String,
         refreshCustomers: Boolean,
+        refreshItems: Boolean,
         refreshWarehouses: Boolean,
         refreshSalesInvoices: Boolean,
         refreshSalesReturns: Boolean,
@@ -780,6 +917,7 @@ class O2cCloudViewModel(
         refreshReconciliation: Boolean
     ) {
         if (!refreshCustomers &&
+            !refreshItems &&
             !refreshWarehouses &&
             !refreshSalesInvoices &&
             !refreshSalesReturns &&
@@ -789,6 +927,7 @@ class O2cCloudViewModel(
         ) return
         try {
             val updatedCustomers = if (refreshCustomers) parseCustomers(restClient.listCustomers(targetEntityId)) else null
+            val updatedItems = if (refreshItems) parseItems(restClient.listItems(targetEntityId)) else null
             val updatedWarehouses = if (refreshWarehouses) parseWarehouses(restClient.listWarehouses(targetEntityId)) else null
             val updatedInvoices = if (refreshSalesInvoices) parseSalesInvoices(restClient.listSalesInvoices(targetEntityId)) else null
             val updatedReturns = if (refreshSalesReturns) parseSalesReturns(restClient.listSalesReturns(targetEntityId)) else null
@@ -809,6 +948,8 @@ class O2cCloudViewModel(
                 cur.copy(
                     customers = updatedCustomers ?: cur.customers,
                     customersCount = updatedCustomers?.size ?: cur.customersCount,
+                    items = updatedItems ?: cur.items,
+                    itemsCount = updatedItems?.size ?: cur.itemsCount,
                     warehouses = updatedWarehouses ?: cur.warehouses,
                     warehousesCount = updatedWarehouses?.size ?: cur.warehousesCount,
                     salesInvoices = updatedInvoices ?: cur.salesInvoices,
@@ -875,6 +1016,36 @@ class O2cCloudViewModel(
                 unitScale = obj.optIntOrNull("unit_scale"),
                 valuationMethod = obj.optString("valuation_method"),
                 defaultUnitPriceMinor = obj.optString("default_unit_price_minor").ifBlank { "0" },
+                isActive = obj.optBool("is_active") ?: true
+            )
+        }
+
+    private fun parseUoms(array: JsonArray): List<O2cCloudUomSummary> =
+        array.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val id = obj.optString("id")
+            if (id.isBlank()) return@mapNotNull null
+            O2cCloudUomSummary(
+                id = id,
+                code = obj.optString("code"),
+                name = obj.optString("name").ifBlank { obj.optString("code").ifBlank { id.take(8) } },
+                unitScale = obj.optIntOrNull("unit_scale")?.takeIf { it in 0..6 }
+            )
+        }
+
+    private fun parseLedgerAccounts(array: JsonArray): List<O2cCloudAccountSummary> =
+        array.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val id = obj.optString("id")
+            if (id.isBlank()) return@mapNotNull null
+            O2cCloudAccountSummary(
+                id = id,
+                code = obj.optString("code"),
+                name = obj.optString("name").ifBlank { id.take(8) },
+                accountClass = obj.optString("account_class"),
+                normalSide = obj.optString("normal_side"),
+                currencyCode = obj.optString("currency_code"),
+                isPostable = obj.optBool("is_postable") ?: false,
                 isActive = obj.optBool("is_active") ?: true
             )
         }

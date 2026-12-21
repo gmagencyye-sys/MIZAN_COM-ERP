@@ -142,6 +142,7 @@ import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.HrExpensesScreen
 import com.example.ui.screens.InventoryScreen
 import com.example.ui.screens.LearningGuideScreen
+import com.example.ui.screens.LedgerCloudScreen
 import com.example.ui.screens.LedgerScreen
 import com.example.ui.screens.LocalPinLockScreen
 import com.example.ui.screens.MizanWelcomeScreen
@@ -291,6 +292,7 @@ fun MizanAppRoot(
         vms.o2cCloud.clearOnEntitySwitchOrSignOut()
         p2pInventoryCloudViewModel.clearOnEntitySwitchOrSignOut()
         vms.batch3Cloud.clearOnEntitySwitchOrSignOut()
+        vms.ledgerCloud.clearOnEntitySwitchOrSignOut()
         cloudBatchesNotificationsViewModel.clearOnEntitySwitchOrSignOut()
         if (includeOnboardingTeam) {
             cloudOnboardingTeamViewModel.clearOnEntitySwitchOrSignOut()
@@ -1070,24 +1072,40 @@ fun MizanAppRoot(
                                         )
                                     }
                                     composable<LedgerRoute> {
-                                        LedgerScreen(
-                                            state = state,
-                                            strings = strings,
-                                            onPostJournalEntry = { cmd, onDone ->
-                                                monetizationViewModel.guardAction(QuotaActionType.OPERATION) {
-                                                    viewModel.postJournalEntry(cmd, onDone)
-                                                }
-                                            },
-                                            onReverseJournalEntry = viewModel::reverseJournalEntry,
-                                            onSaveJournalDraft = viewModel::saveJournalDraft,
-                                            onDeleteJournalDraft = viewModel::deleteJournalDraft,
-                                            onPostJournalDraft = viewModel::postJournalDraft,
-                                            onClosePeriodWithChecklist = viewModel::closePeriodWithChecklist,
-                                            onRequestPeriodReopen = viewModel::requestPeriodReopen,
-                                            onRunAnnualClose = viewModel::runAnnualClose,
-                                            onRunFxRevaluation = viewModel::runFxRevaluation,
-                                            governanceViewModel = inventoryGovernanceViewModel
-                                        )
+                                        val isCloudLedgerActive = state.launchMode == AppLaunchMode.CLOUD &&
+                                            state.activeCloudEntity.isValid &&
+                                            state.activeCloudEntity.accountingEntityId.isNotBlank() &&
+                                            currentFirebaseUid.isNotBlank() &&
+                                            state.activeCloudEntity.ownerUid == currentFirebaseUid
+                                        if (isCloudLedgerActive) {
+                                            LedgerCloudScreen(
+                                                ledgerCloudViewModel = vms.ledgerCloud,
+                                                userUid = currentFirebaseUid,
+                                                launchMode = state.launchMode,
+                                                activeCloudEntity = state.activeCloudEntity,
+                                                isArabic = state.isArabic,
+                                                activeCompany = state.activeCompany
+                                            )
+                                        } else {
+                                            LedgerScreen(
+                                                state = state,
+                                                strings = strings,
+                                                onPostJournalEntry = { cmd, onDone ->
+                                                    monetizationViewModel.guardAction(QuotaActionType.OPERATION) {
+                                                        viewModel.postJournalEntry(cmd, onDone)
+                                                    }
+                                                },
+                                                onReverseJournalEntry = viewModel::reverseJournalEntry,
+                                                onSaveJournalDraft = viewModel::saveJournalDraft,
+                                                onDeleteJournalDraft = viewModel::deleteJournalDraft,
+                                                onPostJournalDraft = viewModel::postJournalDraft,
+                                                onClosePeriodWithChecklist = viewModel::closePeriodWithChecklist,
+                                                onRequestPeriodReopen = viewModel::requestPeriodReopen,
+                                                onRunAnnualClose = viewModel::runAnnualClose,
+                                                onRunFxRevaluation = viewModel::runFxRevaluation,
+                                                governanceViewModel = inventoryGovernanceViewModel
+                                            )
+                                        }
                                     }
                                     composable<CommercialRoute> {
                                         val isCloudCommercialActive = state.launchMode == AppLaunchMode.CLOUD &&

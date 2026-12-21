@@ -71,6 +71,7 @@ import com.example.data.cloud.RestAllocationItemInput
 import com.example.data.cloud.RestApplyAllocationsPayload
 import com.example.data.cloud.RestCreateCashReceiptPayload
 import com.example.data.cloud.RestCreateCustomerPayload
+import com.example.data.cloud.RestCreateItemPayload
 import com.example.data.cloud.RestCreateSalesInvoicePayload
 import com.example.data.cloud.RestCreateSalesReturnPayload
 import com.example.data.cloud.RestCreateWarehousePayload
@@ -195,6 +196,7 @@ fun O2cCloudScreen(
         baseCurrencyScale in 0..6
 
     val canCreateCustomer = state.hasPermission("party_link.create")
+    val canCreateItem = state.hasPermission("item.create")
     val canCreateWarehouse = state.hasPermission("warehouse.create")
     val canCreateInvoice = state.hasPermission("sales_invoice.create")
     val canPostInvoice = state.hasPermission("sales_invoice.post")
@@ -204,6 +206,23 @@ fun O2cCloudScreen(
     val canPostReceipt = state.hasPermission("cash_receipt.post")
     // Canonical allocation permission key only (fail-closed; backend remains authoritative with HTTP 403).
     val canApplyAllocation = state.hasPermission("allocation.apply")
+
+    val validUomOptions = remember(state.uoms) {
+        state.uoms
+            .filter { it.unitScale != null && it.unitScale in 0..6 }
+            .map { it.id to "${it.code} — ${it.name} (scale=${it.unitScale})" }
+    }
+    val postableAccountOptions = remember(state.ledgerAccounts) {
+        state.ledgerAccounts
+            .filter { it.isActive && it.isPostable }
+            .map { it.id to "${it.code} — ${it.name} (${it.accountClass})" }
+    }
+    val revenueAccountOptions = remember(state.ledgerAccounts) {
+        state.ledgerAccounts
+            .filter { it.isActive && it.isPostable && it.accountClass == "revenue" }
+            .map { it.id to "${it.code} — ${it.name} (${it.currencyCode})" }
+    }
+    val canSubmitNewItemPrereqs = validUomOptions.isNotEmpty() && revenueAccountOptions.isNotEmpty()
 
     // --- Tab 0: Customers form state ---
     var showCustomerForm by remember { mutableStateOf(false) }
@@ -222,6 +241,19 @@ fun O2cCloudScreen(
     var whName by remember { mutableStateOf("") }
     var whAllowNegative by remember { mutableStateOf(false) }
     var whFormError by remember { mutableStateOf<String?>(null) }
+
+    // --- Tab 1: Item creation form state (zero defaults — CON-13 fail-closed) ---
+    var showItemForm by remember { mutableStateOf(false) }
+    var newItemSku by remember { mutableStateOf("") }
+    var newItemName by remember { mutableStateOf("") }
+    var newItemType by remember { mutableStateOf("") }
+    var newItemUomId by remember { mutableStateOf("") }
+    var newItemValuation by remember { mutableStateOf("") }
+    var newItemPriceMinor by remember { mutableStateOf("") }
+    var newItemRevenueAccId by remember { mutableStateOf("") }
+    var newItemInventoryAccId by remember { mutableStateOf("") }
+    var newItemCogsAccId by remember { mutableStateOf("") }
+    var itemFormError by remember { mutableStateOf<String?>(null) }
 
     // --- Tab 2: Sales Invoice draft form state ---
     var showInvoiceForm by remember { mutableStateOf(false) }
@@ -946,21 +978,23 @@ fun O2cCloudScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 item {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("o2c_cloud_create_item_deferred_note")
-                    ) {
-                        Text(
-                            text = pick(
-                                "ملاحظة: استعراض الأصناف متاح حالياً للقراءة فقط. سيتم تفعيل إنشاء الأصناف الجديدة بعد ربط قوائم وحدات القياس (UOM) ودليل الحسابات السحابية من الخادم.",
-                                "Note: Items are currently read-only. Creating new items will be enabled once cloud UOM and Chart of Accounts lists are wired from the server."
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(12.dp)
-                        )
+                    if (canCreateItem && !canSubmitNewItemPrereqs) {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("o2c_cloud_create_item_prereq_banner")
+                        ) {
+                            Text(
+                                text = pick(
+                                    "إنشاء الأصناف متوقف مؤقتاً (Fail-Closed): يلزم توفر وحدات قياس حقيقية بمقياس صحيح (0..6) وحساب إيرادات نشط قابل للترحيل من الخادم.",
+                                    "Item creation is locked (Fail-Closed): requires real server UOMs (unit_scale 0..6) and at least one active postable revenue account."
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
                     }
                 }
 
@@ -1132,14 +1166,187 @@ fun O2cCloudScreen(
                     }
                 }
 
-                // --- Items Section (Read-Only) ---
+                // --- Items Section ---
                 item {
                     Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "${pick("الأصناف (قراءة فقط)", "Items (Read-Only)")} (${state.items.size})",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${pick("الأصناف", "Items")} (${state.items.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (canCreateItem && canSubmitNewItemPrereqs) {
+                            FilledTonalButton(
+                                onClick = {
+                                    itemFormError = null
+                                    showItemForm = !showItemForm
+                                },
+                                enabled = !isBusy,
+                                modifier = Modifier.testTag("o2c_cloud_toggle_new_item")
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    if (showItemForm) pick("إخفاء", "Hide")
+                                    else pick("صنف جديد", "New Item"),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (canCreateItem && canSubmitNewItemPrereqs && showItemForm) {
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("o2c_cloud_item_form")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = newItemSku,
+                                    onValueChange = { newItemSku = it; itemFormError = null },
+                                    label = { Text(pick("رمز الصنف (SKU) *", "Item SKU *")) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_item_sku_input")
+                                )
+                                OutlinedTextField(
+                                    value = newItemName,
+                                    onValueChange = { newItemName = it; itemFormError = null },
+                                    label = { Text(pick("اسم الصنف *", "Item Name *")) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_item_name_input")
+                                )
+                                MizanDropdownField(
+                                    label = pick("نوع الصنف *", "Item Type *"),
+                                    selectedLabel = newItemType.ifBlank { pick("اختر النوع", "Select type") },
+                                    options = listOf("stock" to pick("مخزني (stock)", "Stock"), "service" to pick("خدمي (service)", "Service")),
+                                    onSelect = { newItemType = it; itemFormError = null },
+                                    modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_item_type_picker")
+                                )
+                                MizanDropdownField(
+                                    label = pick("وحدة القياس *", "Unit of Measure *"),
+                                    selectedLabel = validUomOptions.firstOrNull { it.first == newItemUomId }?.second
+                                        ?: pick("اختر وحدة من الخادم", "Select server UOM"),
+                                    options = validUomOptions,
+                                    onSelect = { newItemUomId = it; itemFormError = null },
+                                    modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_item_uom_picker")
+                                )
+                                MizanDropdownField(
+                                    label = pick("طريقة التقييم *", "Valuation Method *"),
+                                    selectedLabel = newItemValuation.ifBlank { pick("اختر الطريقة", "Select method") },
+                                    options = listOf("fifo" to "FIFO", "wavg" to "WAVG"),
+                                    onSelect = { newItemValuation = it; itemFormError = null },
+                                    modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_item_valuation_picker")
+                                )
+                                OutlinedTextField(
+                                    value = newItemPriceMinor,
+                                    onValueChange = { newItemPriceMinor = it; itemFormError = null },
+                                    label = { Text(pick("السعر الافتراضي بالوحدات الصغرى (عدد صحيح) *", "Default Price Minor (integer) *")) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_item_price_input")
+                                )
+                                MizanDropdownField(
+                                    label = pick("حساب الإيرادات *", "Revenue Account *"),
+                                    selectedLabel = revenueAccountOptions.firstOrNull { it.first == newItemRevenueAccId }?.second
+                                        ?: pick("اختر حساب الإيرادات", "Select revenue account"),
+                                    options = revenueAccountOptions,
+                                    onSelect = { newItemRevenueAccId = it; itemFormError = null },
+                                    modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_item_rev_acc_picker")
+                                )
+                                MizanDropdownField(
+                                    label = pick("حساب المخزون (اختياري)", "Inventory Account (optional)"),
+                                    selectedLabel = postableAccountOptions.firstOrNull { it.first == newItemInventoryAccId }?.second
+                                        ?: pick("بدون تحديد", "None"),
+                                    options = listOf("" to pick("بدون تحديد", "None")) + postableAccountOptions,
+                                    onSelect = { newItemInventoryAccId = it },
+                                    modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_item_inv_acc_picker")
+                                )
+                                MizanDropdownField(
+                                    label = pick("حساب تكلفة المبيعات COGS (اختياري)", "COGS Account (optional)"),
+                                    selectedLabel = postableAccountOptions.firstOrNull { it.first == newItemCogsAccId }?.second
+                                        ?: pick("بدون تحديد", "None"),
+                                    options = listOf("" to pick("بدون تحديد", "None")) + postableAccountOptions,
+                                    onSelect = { newItemCogsAccId = it },
+                                    modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_item_cogs_acc_picker")
+                                )
+                                itemFormError?.let { msg ->
+                                    Text(
+                                        text = msg,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.testTag("o2c_cloud_item_form_error")
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        val priceText = newItemPriceMinor.trim()
+                                        if (!Regex("^\\d+$").matches(priceText)) {
+                                            itemFormError = pick("السعر يجب أن يكون عدداً صحيحاً غير سالب.", "Price must be a non-negative integer string.")
+                                            return@Button
+                                        }
+                                        scope.launch {
+                                            val res = o2cCloudViewModel.createItemOnline(
+                                                company = activeCompany,
+                                                accountingEntityId = effectiveEntityId,
+                                                payload = RestCreateItemPayload(
+                                                    sku = newItemSku.trim(),
+                                                    name = newItemName.trim(),
+                                                    item_type = newItemType,
+                                                    uom_id = newItemUomId,
+                                                    valuation_method = newItemValuation,
+                                                    default_unit_price_minor = priceText,
+                                                    inventory_account_id = newItemInventoryAccId.ifBlank { null },
+                                                    cogs_account_id = newItemCogsAccId.ifBlank { null },
+                                                    revenue_account_id = newItemRevenueAccId
+                                                ),
+                                                launchMode = launchMode,
+                                                activeCloudEntity = activeCloudEntity
+                                            )
+                                            if (res.isSuccess) {
+                                                newItemSku = ""
+                                                newItemName = ""
+                                                newItemType = ""
+                                                newItemUomId = ""
+                                                newItemValuation = ""
+                                                newItemPriceMinor = ""
+                                                newItemRevenueAccId = ""
+                                                newItemInventoryAccId = ""
+                                                newItemCogsAccId = ""
+                                                showItemForm = false
+                                                itemFormError = null
+                                            } else {
+                                                itemFormError = res.exceptionOrNull()?.message
+                                            }
+                                        }
+                                    },
+                                    enabled = !isBusy &&
+                                        newItemSku.isNotBlank() &&
+                                        newItemName.isNotBlank() &&
+                                        newItemType.isNotBlank() &&
+                                        newItemUomId.isNotBlank() &&
+                                        newItemValuation.isNotBlank() &&
+                                        newItemPriceMinor.isNotBlank() &&
+                                        newItemRevenueAccId.isNotBlank(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("o2c_cloud_create_item_btn")
+                                ) {
+                                    Text(pick("حفظ الصنف في PostgreSQL", "Save Cloud Item"))
+                                }
+                            }
+                        }
+                    }
                 }
 
                 if (state.items.isEmpty()) {
