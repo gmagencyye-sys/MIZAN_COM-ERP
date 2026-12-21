@@ -46,13 +46,21 @@ import com.example.data.prefs.AppLaunchMode
 import com.example.ui.viewmodel.Batch3CloudViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicReference
@@ -68,9 +76,25 @@ import java.util.concurrent.atomic.AtomicReference
  * 5. Structured HTTP 401/403/409/422 error propagation and error state retention (never silently cleared).
  * 6. Canonical permission checks via hasPermission().
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class Batch3CloudViewModelB4Test {
 
+    companion object {
+        private const val DEFAULT_ENTITY_A_ID = "11111111-1111-4111-8111-111111111111"
+    }
+
+    private val mainTestDispatcher = UnconfinedTestDispatcher()
     private val hex64Regex = Regex("^[0-9a-f]{64}$")
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(mainTestDispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
 
     private val cloudCompany = CompanyEntity(
         id = "comp-b4-1",
@@ -104,7 +128,7 @@ class Batch3CloudViewModelB4Test {
 
     private val entityA = ActiveCloudEntityState(
         workspaceId = "ws-a",
-        accountingEntityId = "11111111-1111-4111-8111-111111111111",
+        accountingEntityId = DEFAULT_ENTITY_A_ID,
         entityName = "Entity Alpha",
         baseCurrencyCode = "SAR",
         entityProfileMode = "SMALL_BUSINESS",
@@ -123,6 +147,7 @@ class Batch3CloudViewModelB4Test {
     )
 
     private class DeterministicTransport(
+        private val accountingEntityId: String = DEFAULT_ENTITY_A_ID,
         private val permsJson: String = """["cash_account.create","journal_entry.reverse","approval.approve"]"""
     ) : RestHttpTransport {
         val requests = CopyOnWriteArrayList<RestHttpRequest>()
@@ -147,7 +172,7 @@ class Batch3CloudViewModelB4Test {
             return when {
                 request.method == "GET" && url.endsWith("/context") -> RestHttpResponse(
                     200,
-                    """{"ok":true,"data":{"accounting_entity_id":"${entityA.accountingEntityId}","accounting_entity_name":"Entity Alpha","workspace_id":"ws-a","country_code":"SA","base_currency":{"code":"SAR","name":"Saudi Riyal","minor_unit_scale":2},"currencies":[{"code":"SAR","name":"Saudi Riyal","minor_unit_scale":2,"is_base":true},{"code":"EUR","name":"Euro","minor_unit_scale":2,"is_base":false}],"fiscal_periods":[{"id":"per-1","period_code":"2026-05","start_date":"2026-05-01","end_date":"2026-05-31","status":"open"}],"actor":{"role_code":"accountant","permissions":$permsJson}}}"""
+                    """{"ok":true,"data":{"accounting_entity_id":"$accountingEntityId","accounting_entity_name":"Entity Alpha","workspace_id":"ws-a","country_code":"SA","base_currency":{"code":"SAR","name":"Saudi Riyal","minor_unit_scale":2},"currencies":[{"code":"SAR","name":"Saudi Riyal","minor_unit_scale":2,"is_base":true},{"code":"EUR","name":"Euro","minor_unit_scale":2,"is_base":false}],"fiscal_periods":[{"id":"per-1","period_code":"2026-05","start_date":"2026-05-01","end_date":"2026-05-31","status":"open"}],"actor":{"role_code":"accountant","permissions":$permsJson}}}"""
                 )
                 request.method == "GET" && url.endsWith("/cash-accounts") -> RestHttpResponse(
                     200,
@@ -206,8 +231,8 @@ class Batch3CloudViewModelB4Test {
         )
 
     @Test
-    fun strictIsolationAndSessionGuards_blockLocalDemoAndUidMismatch_zeroNetworkCalls() = runBlocking {
-        val transport = DeterministicTransport()
+    fun strictIsolationAndSessionGuards_blockLocalDemoAndUidMismatch_zeroNetworkCalls() = runTest {
+        val transport = DeterministicTransport(accountingEntityId = entityA.accountingEntityId)
         val vm = Batch3CloudViewModel(buildClient(transport))
 
         // 1. LOCAL company fails closed with zero calls
@@ -240,8 +265,8 @@ class Batch3CloudViewModelB4Test {
     }
 
     @Test
-    fun fullBatch3Surface_carriesSignedHeadersAndExactBigIntStrings_andExcludesHashOnReadsAndCsvExport() = runBlocking {
-        val transport = DeterministicTransport()
+    fun fullBatch3Surface_carriesSignedHeadersAndExactBigIntStrings_andExcludesHashOnReadsAndCsvExport() = runTest {
+        val transport = DeterministicTransport(accountingEntityId = entityA.accountingEntityId)
         val vm = Batch3CloudViewModel(buildClient(transport))
 
         val loadRes = vm.loadWorkspace(cloudCompany, entityA.accountingEntityId, "uid-alpha", AppLaunchMode.CLOUD, entityA)
@@ -330,8 +355,8 @@ class Batch3CloudViewModelB4Test {
     }
 
     @Test
-    fun inFlightMutation_tracksIsSubmitting_throwsCancellationOnSwitch_andRetainsHttpErrors() = runBlocking {
-        val transport = DeterministicTransport()
+    fun inFlightMutation_tracksIsSubmitting_throwsCancellationOnSwitch_andRetainsHttpErrors() = runTest {
+        val transport = DeterministicTransport(accountingEntityId = entityA.accountingEntityId)
         val vm = Batch3CloudViewModel(buildClient(transport))
         vm.loadWorkspace(cloudCompany, entityA.accountingEntityId, "uid-alpha", AppLaunchMode.CLOUD, entityA)
 
@@ -348,29 +373,40 @@ class Batch3CloudViewModelB4Test {
                 RestCreateCashAccountPayload("CSH-X", "Stale", "acc-1", "SAR")
             )
         }
-        started.await()
-        assertTrue(vm.uiState.value.isSubmitting)
-        assertFalse(vm.uiState.value.isLoading)
+        try {
+            withTimeout(5_000) { started.await() }
+            assertTrue(vm.uiState.value.isSubmitting)
+            assertFalse(vm.uiState.value.isLoading)
 
-        // Switch entity while mutation is in flight
-        vm.clearOnEntitySwitchOrSignOut()
-        assertFalse(vm.uiState.value.isSubmitting)
-        assertNull(vm.uiState.value.activeEntityId)
+            // Switch entity while mutation is in flight
+            vm.clearOnEntitySwitchOrSignOut()
+            assertFalse(vm.uiState.value.isSubmitting)
+            assertNull(vm.uiState.value.activeEntityId)
 
-        // Release stale response and assert CancellationException
-        release.complete(
-            RestHttpResponse(201, """{"ok":true,"resource_id":"stale-1","operation_state":"CLOUD_POSTED","data":{"id":"stale-1"}}""")
-        )
-        val cancelled = withTimeout(5_000) {
-            try {
-                staleJob.await()
+            // Release stale response and assert CancellationException (never treat timeout as pass)
+            release.complete(
+                RestHttpResponse(201, """{"ok":true,"resource_id":"stale-1","operation_state":"CLOUD_POSTED","data":{"id":"stale-1"}}""")
+            )
+            val cancelled = try {
+                withTimeout(5_000) { staleJob.await() }
+                false
+            } catch (_: TimeoutCancellationException) {
                 false
             } catch (_: CancellationException) {
                 true
             }
+            assertTrue("Stale mutation after session/entity switch must throw CancellationException", cancelled)
+            assertNull("Stale response must not repopulate lastOutcome after switch", vm.uiState.value.lastOutcome)
+        } finally {
+            if (!release.isCompleted) {
+                release.cancel()
+            }
+            if (staleJob.isActive) {
+                staleJob.cancel()
+            }
+            transport.mutationStartedGate = null
+            transport.mutationReleaseGate = null
         }
-        assertTrue("Stale mutation after session/entity switch must throw CancellationException", cancelled)
-        assertNull("Stale response must not repopulate lastOutcome after switch", vm.uiState.value.lastOutcome)
 
         // 2. HTTP 401/403/409/422 reset isSubmitting=false and retain errorCode/errorMessage
         transport.mutationStartedGate = null

@@ -2469,3 +2469,29 @@
   - `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`  `app/schemas/com.example.data.local.MizanDatabase/8.json`
 - **Verdict:** **BATCH B4 COMPLETE LOCALLY (STATIC VERIFIED) — STOP FOR MANUAL SYNCHRONIZATION & GITHUB CI**.
 
+## Run 97 — Surgical Test Compile Fix (`Batch3CloudViewModelB4Test.kt` Only)
+
+- **Base Commit:** `0d71af007bb10b0fbfc90ffbd0a624d8d3b270ed` (Run 96: `50917017501` — `8/9` CI passed, APK built, `Room v8` frozen; `:app:compileDebugUnitTestKotlin` failed at `Batch3CloudViewModelB4Test.kt:150:69`).
+- **Modified Scope (2 files only):**
+  1. `app/src/test/java/com/example/Batch3CloudViewModelB4Test.kt` (`425` L)
+  2. `MIZAN_EXECUTION_PROGRESS.md` *(root, `Append-Only`)*
+- **Untouched / Strictly Preserved:** All `app/src/main/` files (`Batch3CloudViewModel.kt`, screens, REST client), `Batch3CloudScreenB4RobolectricTest.kt`, `app/build.gradle.kts`, `backend-core/`, `web-app/`, `e2e/`, `.github/`, `docs/`, `Room v8` (`app/schemas/com.example.data.local.MizanDatabase/8.json` = `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`). `debug.keystore.base64` untouched/unread. Zero `git commit / push / PR / deploy`.
+- **Changes Applied (`Batch3CloudViewModelB4Test.kt`):**
+  1. Fixed `Unresolved reference 'entityA'` at `:150:69` inside nested `DeterministicTransport` by introducing `companion object { private const val DEFAULT_ENTITY_A_ID = ... }` and passing `accountingEntityId: String = DEFAULT_ENTITY_A_ID` into `DeterministicTransport`'s constructor (passed explicitly at all `3` call sites). Verified zero other outer-instance references inside `DeterministicTransport`.
+  2. Migrated all `3/3` tests from `runBlocking` to `kotlinx.coroutines.test.runTest` using the existing `libs.kotlinx.coroutines.test` dependency in `app/build.gradle.kts`. Added `@OptIn(ExperimentalCoroutinesApi::class)`, `@Before Dispatchers.setMain(UnconfinedTestDispatcher())`, and `@After Dispatchers.resetMain()`.
+  3. Hardened Test #3 (`inFlightMutation_tracksIsSubmitting_throwsCancellationOnSwitch_andRetainsHttpErrors`): wrapped `started.await()` and `staleJob.await()` with `withTimeout(5_000)`, separated `TimeoutCancellationException` (fails test as `cancelled = false`) from genuine `CancellationException` (`true`), and added `finally` cleanup canceling uncompleted `release` / active `staleJob` and clearing transport gates to prevent `UncompletedCoroutinesError`.
+- **Proactive READ-ONLY Audit (`Batch3CloudScreenB4RobolectricTest.kt` — Untouched):**
+  - Default dropdown source types (`expSourceType="cash"`, `reimbSrcType="bank"`, `faSourceType="manual_bank"`), `b3_fp_*` status guards (`closed` → `req_reopen`/`reopen`; `reopen` → `open` → `annual`/`lock`), `b3_fa_*` status guards (`draft` → `capitalize`; `impaired` → `dispose`), and `b3_rep_period_picker` formatting align with production UI.
+  - **Runtime watch-item flagged (not modified):** `b3_rep_share_csv_btn` (`:870–875`) asserts `Shadows.shadowOf(app).nextStartedActivity` while `dispatchCsvShareIntent(context, ...)` invokes `startActivity` on Compose `LocalContext.current` (`ComponentActivity`); verify on GitHub CI Robolectric run whether `ShadowApplication` captures it or `Shadows.shadowOf(activity)` is required.
+- **Open `P1` Gaps (Explicitly NOT Closed):**
+  1. `report empty period/date` — still **OPEN**.
+  2. `UNCONFIGURED owner-UID guard` — still **OPEN**.
+- **Verification Classification:**
+  - **LOCAL VERIFIED (Static Python Audit — EXIT 0):** `BALANCED_OK`; `runBlocking = 0`; `runTest = 3/3` (`+1` import); `0` outer-instance refs inside `DeterministicTransport`; `0` `.body` on `RestHttpRequest` (uses `.bodyJson`); `0` `Float/Double`; `0` unused imports; `@Before=1`, `@After=1`, `setMain=1`, `resetMain=1`; `Room v8 8.json` SHA-256 unchanged (`c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`).
+  - **BLOCKED LOCALLY — PENDING GITHUB CI:** `./gradlew :app:compileDebugUnitTestKotlin :app:testDebugUnitTest` (`JDK / Android SDK` absent in `/app/applet`).
+  - **NOT VERIFIED:** GitHub Actions CI (`Android / PG16 / PG17`), Browser E2E, Staging/Production, and `DEVICE VERIFIED`.
+- **SHA-256 Checksums:**
+  - `ea5d9a361fb072e8e4556868de9a665b6d63400c97d795e462e7b7ae21bdf238`  `app/src/test/java/com/example/Batch3CloudViewModelB4Test.kt`
+  - `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`  `app/schemas/com.example.data.local.MizanDatabase/8.json`
+- **Verdict:** **RUN 97 SURGICAL TEST COMPILE FIX COMPLETE LOCALLY — STOP FOR MANUAL SYNCHRONIZATION & GITHUB CI**.
+
