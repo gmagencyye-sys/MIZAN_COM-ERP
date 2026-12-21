@@ -62,9 +62,38 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.util.UUID
+
+data class RestBatch3StatementLineSummary(
+    val id: String,
+    val txnDate: String,
+    val description: String,
+    val amountMinor: String,
+    val matchStatus: String
+)
+
+data class RestBatch3BankMatchSummary(
+    val id: String,
+    val statementLineId: String,
+    val journalEntryId: String,
+    val postingId: String,
+    val matchedAmountMinor: String
+)
+
+data class RestBatch3BankReconDetail(
+    val sessionId: String,
+    val status: String,
+    val statementLines: List<RestBatch3StatementLineSummary>,
+    val matches: List<RestBatch3BankMatchSummary>
+)
+
+data class RestBatch3PeriodClosePreview(
+    val periodId: String,
+    val canClose: Boolean,
+    val blockers: List<String>,
+    val summaryText: String
+)
 
 /**
  * Isolated Batch 3 Final V1.0 Cloud-Linked ViewModel (ADR-023 / CON-11 / TD-06).
@@ -79,12 +108,15 @@ import java.util.UUID
  */
 data class Batch3CloudUiState(
     val isLoading: Boolean = false,
+    val isSubmitting: Boolean = false,
     val activeEntityId: String? = null,
     val entityContext: RestEntityContext? = null,
     val cashAccounts: List<RestBatch3ItemSummary> = emptyList(),
     val bankAccounts: List<RestBatch3ItemSummary> = emptyList(),
     val treasuryTransfers: List<RestBatch3ItemSummary> = emptyList(),
+    val bankStatementImports: List<RestBatch3ItemSummary> = emptyList(),
     val bankReconciliations: List<RestBatch3ItemSummary> = emptyList(),
+    val selectedBankReconDetail: RestBatch3BankReconDetail? = null,
     val expenses: List<RestBatch3ItemSummary> = emptyList(),
     val fixedAssetCategories: List<RestBatch3ItemSummary> = emptyList(),
     val fixedAssets: List<RestBatch3ItemSummary> = emptyList(),
@@ -94,6 +126,7 @@ data class Batch3CloudUiState(
     val fxProposals: List<RestBatch3ItemSummary> = emptyList(),
     val fxRevaluations: List<RestBatch3ItemSummary> = emptyList(),
     val fiscalPeriods: List<RestBatch3PeriodSummary> = emptyList(),
+    val periodClosePreview: RestBatch3PeriodClosePreview? = null,
     val reconciliation: RestSubledgerReconciliationReport? = null,
     val lastReportSummary: String? = null,
     val lastCsvExport: RestBatch3CsvExportResult? = null,
@@ -125,8 +158,12 @@ class Batch3CloudViewModel(
     fun setCloudContext(launchMode: AppLaunchMode, activeCloudEntity: ActiveCloudEntityState?) {
         val prevAe = sessionCloudEntity?.accountingEntityId
         val nextAe = activeCloudEntity?.accountingEntityId
+        val prevUid = sessionCloudEntity?.ownerUid
+        val nextUid = activeCloudEntity?.ownerUid
         if (sessionLaunchMode == AppLaunchMode.CLOUD &&
-            (launchMode != AppLaunchMode.CLOUD || (prevAe != null && nextAe != null && prevAe != nextAe))
+            (launchMode != AppLaunchMode.CLOUD ||
+                (prevAe != null && nextAe != null && prevAe != nextAe) ||
+                (prevUid != null && nextUid != null && prevUid != nextUid))
         ) {
             clearOnEntitySwitchOrSignOut()
         }
@@ -145,6 +182,10 @@ class Batch3CloudViewModel(
         _uiState.value = Batch3CloudUiState()
     }
 
+    fun clearError() {
+        _uiState.update { it.copy(errorCode = null, errorMessage = null) }
+    }
+
     suspend fun loadWorkspace(
         company: CompanyEntity?,
         accountingEntityId: String,
@@ -152,10 +193,11 @@ class Batch3CloudViewModel(
         launchMode: AppLaunchMode = sessionLaunchMode,
         activeCloudEntity: ActiveCloudEntityState? = sessionCloudEntity
     ): Result<RestEntityContext> {
-        if (uid.isBlank()) {
+        val cleanUid = uid.trim()
+        if (cleanUid.isBlank()) {
             clearOnEntitySwitchOrSignOut()
             val ex = MizanBackendClientException("UNAUTHENTICATED_UID", 401, "Firebase UID is required. Fail-closed.")
-            _uiState.update { it.copy(isLoading = false, errorCode = ex.code, errorMessage = ex.message) }
+            _uiState.update { it.copy(isLoading = false, isSubmitting = false, errorCode = ex.code, errorMessage = ex.message) }
             return Result.failure(ex)
         }
         val effectiveEntityId = accountingEntityId.trim().ifBlank {
@@ -167,8 +209,31 @@ class Batch3CloudViewModel(
                 httpStatus = 409,
                 message = "Valid accountingEntityId is required to load Cloud Batch 3."
             )
-            _uiState.update { it.copy(isLoading = false, errorCode = ex.code, errorMessage = ex.message) }
+            _uiState.update { it.copy(isLoading = false, isSubmitting = false, errorCode = ex.code, errorMessage = ex.message) }
             return Result.failure(ex)
+        }
+        if (launchMode == AppLaunchMode.CLOUD) {
+            if (activeCloudEntity == null || !activeCloudEntity.isValid ||
+                activeCloudEntity.accountingEntityId.trim() != effectiveEntityId
+            ) {
+                val ex = MizanBackendClientException(
+                    code = "CLOUD_ENTITY_CONTEXT_REQUIRED",
+                    httpStatus = 409,
+                    message = "Active cloud accounting entity does not match target entity."
+                )
+                _uiState.update { it.copy(isLoading = false, isSubmitting = false, errorCode = ex.code, errorMessage = ex.message) }
+                return Result.failure(ex)
+            }
+            if (activeCloudEntity.ownerUid.trim() != cleanUid) {
+                clearOnEntitySwitchOrSignOut()
+                val ex = MizanBackendClientException(
+                    code = "UNAUTHENTICATED_UID",
+                    httpStatus = 401,
+                    message = "Cloud entity owner UID does not match active user session."
+                )
+                _uiState.update { it.copy(isLoading = false, isSubmitting = false, errorCode = ex.code, errorMessage = ex.message) }
+                return Result.failure(ex)
+            }
         }
         val mode = runCatching {
             MizanBackendRestClient.resolveCloudMode(company, launchMode, activeCloudEntity, isExplicitOnlineAction = true)
@@ -177,6 +242,7 @@ class Batch3CloudViewModel(
             _uiState.update {
                 it.copy(
                     isLoading = false,
+                    isSubmitting = false,
                     errorCode = apiErr?.code ?: "CLOUD_ENTITY_CONTEXT_REQUIRED",
                     errorMessage = apiErr?.message ?: err.message
                 )
@@ -189,12 +255,12 @@ class Batch3CloudViewModel(
                 httpStatus = 409,
                 message = "Standalone local company is strictly isolated from Cloud PostgreSQL Batch 3."
             )
-            _uiState.update { it.copy(isLoading = false, errorCode = ex.code, errorMessage = ex.message) }
+            _uiState.update { it.copy(isLoading = false, isSubmitting = false, errorCode = ex.code, errorMessage = ex.message) }
             return Result.failure(ex)
         }
 
         if ((_uiState.value.activeEntityId != null && _uiState.value.activeEntityId != effectiveEntityId) ||
-            (currentUid != null && currentUid != uid)
+            (currentUid != null && currentUid != cleanUid)
         ) {
             clearOnEntitySwitchOrSignOut()
         }
@@ -203,7 +269,7 @@ class Batch3CloudViewModel(
 
         inFlightJob?.cancel()
         val generation = ++currentGeneration
-        currentUid = uid
+        currentUid = cleanUid
         currentAccountingEntityId = effectiveEntityId
 
         _uiState.update {
@@ -217,13 +283,14 @@ class Batch3CloudViewModel(
 
         return runCatching {
             val ctx = restClient.getEntityContext(effectiveEntityId)
-            if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != effectiveEntityId) {
+            if (currentGeneration != generation || currentUid != cleanUid || currentAccountingEntityId != effectiveEntityId) {
                 throw CancellationException("Stale Batch 3 response ignored after session or entity switch.")
             }
             val baseCurr = ctx.baseCurrency?.code.orEmpty()
             val caRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listCashAccounts(effectiveEntityId) }
             val baRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listBankAccounts(effectiveEntityId) }
             val ttRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listTreasuryTransfers(effectiveEntityId) }
+            val bsiRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listBankStatementImports(effectiveEntityId) }
             val brRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listBankReconciliations(effectiveEntityId) }
             val expRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listExpenses(effectiveEntityId) }
             val facRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listFixedAssetCategories(effectiveEntityId) }
@@ -238,7 +305,7 @@ class Batch3CloudViewModel(
                 restClient.getSubledgerReconciliation(effectiveEntityId, strict = false)
             }
 
-            if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != effectiveEntityId) {
+            if (currentGeneration != generation || currentUid != cleanUid || currentAccountingEntityId != effectiveEntityId) {
                 throw CancellationException("Stale Batch 3 response ignored after session or entity switch.")
             }
 
@@ -250,6 +317,7 @@ class Batch3CloudViewModel(
                     cashAccounts = parseItems(caRaw, "code", "name", "status", "currency_code", "current_balance_minor", baseCurr),
                     bankAccounts = parseItems(baRaw, "code", "name", "status", "currency_code", "current_balance_minor", baseCurr),
                     treasuryTransfers = parseItems(ttRaw, "transfer_number", "description", "status", "from_currency_code", "from_amount_minor", baseCurr, "transfer_date"),
+                    bankStatementImports = parseItems(bsiRaw, "file_name", "bank_account_code", "status", "", "line_count", baseCurr, "imported_at_utc"),
                     bankReconciliations = parseItems(brRaw, "session_number", "bank_account_code", "status", "currency_code", "closing_statement_balance_minor", baseCurr, "statement_end_date"),
                     expenses = parseItems(expRaw, "claim_number", "payee_name", "status", "currency_code", "total_base_minor", baseCurr, "expense_date"),
                     fixedAssetCategories = parseItems(facRaw, "code", "name", "status", "", "default_useful_life_months", baseCurr),
@@ -268,7 +336,7 @@ class Batch3CloudViewModel(
             ctx
         }.onFailure { err ->
             if (err is CancellationException) throw err
-            if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != effectiveEntityId) {
+            if (currentGeneration != generation || currentUid != cleanUid || currentAccountingEntityId != effectiveEntityId) {
                 return@onFailure
             }
             val apiErr = err as? MizanBackendClientException
@@ -289,9 +357,9 @@ class Batch3CloudViewModel(
         launchMode: AppLaunchMode = sessionLaunchMode,
         activeCloudEntity: ActiveCloudEntityState? = sessionCloudEntity
     ) {
-        if (uid.isBlank()) {
+        if (uid.trim().isBlank()) {
             clearOnEntitySwitchOrSignOut()
-            _uiState.update { it.copy(isLoading = false, errorCode = "UNAUTHENTICATED_UID", errorMessage = "Firebase UID is required. Fail-closed.") }
+            _uiState.update { it.copy(isLoading = false, isSubmitting = false, errorCode = "UNAUTHENTICATED_UID", errorMessage = "Firebase UID is required. Fail-closed.") }
             return
         }
         sessionLaunchMode = launchMode
@@ -309,7 +377,7 @@ class Batch3CloudViewModel(
         accountingEntityId: String,
         payload: RestCreateCashAccountPayload,
         idempotencyKey: String = "and-ca-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.createCashAccount(accountingEntityId, mode, idempotencyKey, payload)
     }
 
@@ -318,7 +386,7 @@ class Batch3CloudViewModel(
         accountingEntityId: String,
         payload: RestCreateBankAccountPayload,
         idempotencyKey: String = "and-ba-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.createBankAccount(accountingEntityId, mode, idempotencyKey, payload)
     }
 
@@ -328,7 +396,7 @@ class Batch3CloudViewModel(
         payload: RestCreateTreasuryTransferPayload,
         isExplicitOnlineAction: Boolean = true,
         idempotencyKey: String = "and-ttr-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company, isExplicitOnlineAction) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId, isExplicitOnlineAction) { mode ->
         restClient.createTreasuryTransfer(accountingEntityId, mode, idempotencyKey, payload)
     }
 
@@ -338,7 +406,7 @@ class Batch3CloudViewModel(
         transferId: String,
         isExplicitOnlineAction: Boolean = true,
         idempotencyKey: String = "and-ttr-post-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company, isExplicitOnlineAction) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId, isExplicitOnlineAction) { mode ->
         restClient.postTreasuryTransfer(accountingEntityId, transferId, mode, idempotencyKey)
     }
 
@@ -348,7 +416,7 @@ class Batch3CloudViewModel(
         transferId: String,
         payload: RestReverseTreasuryTransferPayload,
         idempotencyKey: String = "and-ttr-rev-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.reverseTreasuryTransfer(accountingEntityId, transferId, mode, idempotencyKey, payload)
     }
 
@@ -357,7 +425,7 @@ class Batch3CloudViewModel(
         accountingEntityId: String,
         payload: RestImportBankStatementPayload,
         idempotencyKey: String = "and-bsi-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.importBankStatement(accountingEntityId, mode, idempotencyKey, payload)
     }
 
@@ -366,8 +434,70 @@ class Batch3CloudViewModel(
         accountingEntityId: String,
         payload: RestCreateBankReconciliationSessionPayload,
         idempotencyKey: String = "and-brec-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.createBankReconciliation(accountingEntityId, mode, idempotencyKey, payload)
+    }
+
+    suspend fun loadBankReconciliationDetailOnline(
+        company: CompanyEntity?,
+        accountingEntityId: String,
+        sessionId: String,
+        launchMode: AppLaunchMode = sessionLaunchMode,
+        activeCloudEntity: ActiveCloudEntityState? = sessionCloudEntity
+    ): Result<RestBatch3BankReconDetail> {
+        val guardError = validateCloudReadContext(company, accountingEntityId, launchMode, activeCloudEntity, "Standalone local company cannot read Cloud bank reconciliation details.")
+        if (guardError != null) return Result.failure(guardError)
+        val generation = currentGeneration
+        val uidSnapshot = currentUid
+        val entitySnapshot = currentAccountingEntityId
+        _uiState.update { it.copy(isLoading = true, errorCode = null, errorMessage = null) }
+        return runCatching {
+            val raw = restClient.getBankReconciliationDetail(accountingEntityId, sessionId)
+            if (currentGeneration != generation || currentUid != uidSnapshot || currentAccountingEntityId != entitySnapshot) {
+                throw CancellationException("Stale bank reconciliation detail ignored after session or entity switch.")
+            }
+            val lines = raw["statement_lines"]?.takeIf { it !is JsonNull }?.jsonArray?.mapNotNull { el ->
+                val obj = el as? JsonObject ?: return@mapNotNull null
+                RestBatch3StatementLineSummary(
+                    id = obj.str("id").orEmpty(),
+                    txnDate = obj.str("txn_date").orEmpty(),
+                    description = obj.str("description").orEmpty(),
+                    amountMinor = obj.str("amount_minor") ?: "0",
+                    matchStatus = obj.str("match_status") ?: "unmatched"
+                )
+            }.orEmpty()
+            val matches = raw["matches"]?.takeIf { it !is JsonNull }?.jsonArray?.mapNotNull { el ->
+                val obj = el as? JsonObject ?: return@mapNotNull null
+                RestBatch3BankMatchSummary(
+                    id = obj.str("id").orEmpty(),
+                    statementLineId = obj.str("statement_line_id").orEmpty(),
+                    journalEntryId = obj.str("journal_entry_id").orEmpty(),
+                    postingId = obj.str("posting_id").orEmpty(),
+                    matchedAmountMinor = obj.str("matched_amount_minor") ?: "0"
+                )
+            }.orEmpty()
+            val detail = RestBatch3BankReconDetail(
+                sessionId = raw.str("id") ?: sessionId,
+                status = raw.str("status").orEmpty(),
+                statementLines = lines,
+                matches = matches
+            )
+            _uiState.update { it.copy(isLoading = false, selectedBankReconDetail = detail, errorCode = null, errorMessage = null) }
+            detail
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
+            if (currentGeneration != generation || currentUid != uidSnapshot || currentAccountingEntityId != entitySnapshot) {
+                throw CancellationException("Stale bank reconciliation detail failure ignored after session or entity switch.")
+            }
+            val apiErr = err as? MizanBackendClientException
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    errorCode = apiErr?.code ?: "BATCH3_RECON_DETAIL_FAILED",
+                    errorMessage = apiErr?.message ?: (err.message ?: "Failed to load bank reconciliation detail.")
+                )
+            }
+        }
     }
 
     suspend fun matchBankStatementLineOnline(
@@ -376,7 +506,7 @@ class Batch3CloudViewModel(
         sessionId: String,
         payload: RestMatchBankStatementLinePayload,
         idempotencyKey: String = "and-brec-m-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.matchBankStatementLine(accountingEntityId, sessionId, mode, idempotencyKey, payload)
     }
 
@@ -386,7 +516,7 @@ class Batch3CloudViewModel(
         sessionId: String,
         payload: RestUnmatchBankStatementPayload,
         idempotencyKey: String = "and-brec-um-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.unmatchBankStatementLine(accountingEntityId, sessionId, mode, idempotencyKey, payload)
     }
 
@@ -396,7 +526,7 @@ class Batch3CloudViewModel(
         sessionId: String,
         payload: RestCreateBankReconAdjustmentPayload,
         idempotencyKey: String = "and-brec-adj-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.createBankReconAdjustment(accountingEntityId, sessionId, mode, idempotencyKey, payload)
     }
 
@@ -406,7 +536,7 @@ class Batch3CloudViewModel(
         sessionId: String,
         payload: RestTransitionBankReconPayload,
         idempotencyKey: String = "and-brec-tr-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.transitionBankReconciliation(accountingEntityId, sessionId, mode, idempotencyKey, payload)
     }
 
@@ -417,7 +547,7 @@ class Batch3CloudViewModel(
         accountingEntityId: String,
         payload: RestCreateExpenseClaimPayload,
         idempotencyKey: String = "and-exp-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.createExpense(accountingEntityId, mode, idempotencyKey, payload)
     }
 
@@ -427,7 +557,7 @@ class Batch3CloudViewModel(
         expenseId: String,
         payload: RestTransitionExpenseClaimPayload,
         idempotencyKey: String = "and-exp-tr-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.transitionExpense(accountingEntityId, expenseId, mode, idempotencyKey, payload)
     }
 
@@ -437,7 +567,7 @@ class Batch3CloudViewModel(
         expenseId: String,
         payload: RestReimburseExpenseClaimPayload,
         idempotencyKey: String = "and-exp-reimb-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.reimburseExpense(accountingEntityId, expenseId, mode, idempotencyKey, payload)
     }
 
@@ -447,7 +577,7 @@ class Batch3CloudViewModel(
         expenseId: String,
         payload: RestReverseExpenseClaimPayload,
         idempotencyKey: String = "and-exp-rev-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.reverseExpense(accountingEntityId, expenseId, mode, idempotencyKey, payload)
     }
 
@@ -458,7 +588,7 @@ class Batch3CloudViewModel(
         accountingEntityId: String,
         payload: RestCreateFixedAssetCategoryPayload,
         idempotencyKey: String = "and-fac-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.createFixedAssetCategory(accountingEntityId, mode, idempotencyKey, payload)
     }
 
@@ -467,7 +597,7 @@ class Batch3CloudViewModel(
         accountingEntityId: String,
         payload: RestCreateFixedAssetPayload,
         idempotencyKey: String = "and-fa-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.createFixedAsset(accountingEntityId, mode, idempotencyKey, payload)
     }
 
@@ -477,7 +607,7 @@ class Batch3CloudViewModel(
         assetId: String,
         payload: RestCapitalizeFixedAssetPayload,
         idempotencyKey: String = "and-fa-cap-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.capitalizeFixedAsset(accountingEntityId, assetId, mode, idempotencyKey, payload)
     }
 
@@ -487,7 +617,7 @@ class Batch3CloudViewModel(
         assetId: String,
         payload: RestTransitionFixedAssetStatusPayload,
         idempotencyKey: String = "and-fa-st-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.transitionFixedAssetStatus(accountingEntityId, assetId, mode, idempotencyKey, payload)
     }
 
@@ -497,7 +627,7 @@ class Batch3CloudViewModel(
         assetId: String,
         payload: RestDisposeFixedAssetPayload,
         idempotencyKey: String = "and-fa-disp-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.disposeFixedAsset(accountingEntityId, assetId, mode, idempotencyKey, payload)
     }
 
@@ -506,7 +636,7 @@ class Batch3CloudViewModel(
         accountingEntityId: String,
         payload: RestCreateDepreciationRunPayload,
         idempotencyKey: String = "and-dep-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.createDepreciationRun(accountingEntityId, mode, idempotencyKey, payload)
     }
 
@@ -516,7 +646,7 @@ class Batch3CloudViewModel(
         runId: String,
         payload: RestTransitionDepreciationRunPayload,
         idempotencyKey: String = "and-dep-tr-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.transitionDepreciationRun(accountingEntityId, runId, mode, idempotencyKey, payload)
     }
 
@@ -526,7 +656,7 @@ class Batch3CloudViewModel(
         runId: String,
         payload: RestReverseDepreciationRunPayload,
         idempotencyKey: String = "and-dep-rev-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.reverseDepreciationRun(accountingEntityId, runId, mode, idempotencyKey, payload)
     }
 
@@ -537,7 +667,7 @@ class Batch3CloudViewModel(
         accountingEntityId: String,
         payload: RestProposeExchangeRatePayload,
         idempotencyKey: String = "and-fxp-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.proposeExchangeRate(accountingEntityId, mode, idempotencyKey, payload)
     }
 
@@ -547,7 +677,7 @@ class Batch3CloudViewModel(
         proposalId: String,
         payload: RestReviewExchangeRateProposalPayload,
         idempotencyKey: String = "and-fxp-rev-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.reviewExchangeRateProposal(accountingEntityId, proposalId, mode, idempotencyKey, payload)
     }
 
@@ -556,7 +686,7 @@ class Batch3CloudViewModel(
         accountingEntityId: String,
         payload: RestCreateFxRevaluationBatchPayload,
         idempotencyKey: String = "and-fxr-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.createFxRevaluation(accountingEntityId, mode, idempotencyKey, payload)
     }
 
@@ -566,7 +696,7 @@ class Batch3CloudViewModel(
         batchId: String,
         payload: RestTransitionFxRevaluationBatchPayload,
         idempotencyKey: String = "and-fxr-tr-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.transitionFxRevaluation(accountingEntityId, batchId, mode, idempotencyKey, payload)
     }
 
@@ -576,11 +706,65 @@ class Batch3CloudViewModel(
         batchId: String,
         payload: RestReverseFxRevaluationBatchPayload,
         idempotencyKey: String = "and-fxr-rev-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.reverseFxRevaluation(accountingEntityId, batchId, mode, idempotencyKey, payload)
     }
 
     // --- 5. Fiscal Period Close, Annual Close, Reopen & Lock ---
+
+    suspend fun previewFiscalPeriodCloseOnline(
+        company: CompanyEntity?,
+        accountingEntityId: String,
+        periodId: String,
+        launchMode: AppLaunchMode = sessionLaunchMode,
+        activeCloudEntity: ActiveCloudEntityState? = sessionCloudEntity
+    ): Result<RestBatch3PeriodClosePreview> {
+        val guardError = validateCloudReadContext(company, accountingEntityId, launchMode, activeCloudEntity, "Standalone local company cannot preview Cloud period close.")
+        if (guardError != null) return Result.failure(guardError)
+        val generation = currentGeneration
+        val uidSnapshot = currentUid
+        val entitySnapshot = currentAccountingEntityId
+        _uiState.update { it.copy(isLoading = true, errorCode = null, errorMessage = null) }
+        return runCatching {
+            val raw = restClient.previewFiscalPeriodClose(accountingEntityId, periodId)
+            if (currentGeneration != generation || currentUid != uidSnapshot || currentAccountingEntityId != entitySnapshot) {
+                throw CancellationException("Stale period close preview ignored after session or entity switch.")
+            }
+            val blockers = raw["blockers"]?.takeIf { it !is JsonNull }?.jsonArray
+                ?.mapNotNull { el ->
+                    when (el) {
+                        is JsonObject -> el.str("message") ?: el.str("code") ?: el.toString()
+                        else -> runCatching { el.jsonPrimitive.content }.getOrNull()
+                    }
+                }.orEmpty()
+            val canClose = raw["can_close"]?.jsonPrimitive?.booleanOrNull ?: blockers.isEmpty()
+            val preview = RestBatch3PeriodClosePreview(
+                periodId = raw.str("fiscal_period_id") ?: periodId,
+                canClose = canClose,
+                blockers = blockers,
+                summaryText = if (canClose) {
+                    "Ready to close (${periodId})"
+                } else {
+                    "Blocked (${blockers.size}): ${blockers.joinToString("; ")}"
+                }
+            )
+            _uiState.update { it.copy(isLoading = false, periodClosePreview = preview, errorCode = null, errorMessage = null) }
+            preview
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
+            if (currentGeneration != generation || currentUid != uidSnapshot || currentAccountingEntityId != entitySnapshot) {
+                throw CancellationException("Stale period close preview error ignored after session or entity switch.")
+            }
+            val apiErr = err as? MizanBackendClientException
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    errorCode = apiErr?.code ?: "BATCH3_CLOSE_PREVIEW_FAILED",
+                    errorMessage = apiErr?.message ?: (err.message ?: "Failed to preview fiscal period close.")
+                )
+            }
+        }
+    }
 
     suspend fun closeFiscalPeriodOnline(
         company: CompanyEntity?,
@@ -588,7 +772,7 @@ class Batch3CloudViewModel(
         periodId: String,
         payload: RestCloseFiscalPeriodPayload = RestCloseFiscalPeriodPayload(),
         idempotencyKey: String = "and-fp-close-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.closeFiscalPeriod(accountingEntityId, periodId, mode, idempotencyKey, payload)
     }
 
@@ -598,7 +782,7 @@ class Batch3CloudViewModel(
         periodId: String,
         payload: RestAnnualCloseFiscalPeriodPayload,
         idempotencyKey: String = "and-fp-ann-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.annualCloseFiscalPeriod(accountingEntityId, periodId, mode, idempotencyKey, payload)
     }
 
@@ -608,7 +792,7 @@ class Batch3CloudViewModel(
         periodId: String,
         payload: RestRequestReopenFiscalPeriodPayload,
         idempotencyKey: String = "and-fp-reoreq-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.requestReopenFiscalPeriod(accountingEntityId, periodId, mode, idempotencyKey, payload)
     }
 
@@ -618,7 +802,7 @@ class Batch3CloudViewModel(
         periodId: String,
         payload: RestReopenFiscalPeriodPayload,
         idempotencyKey: String = "and-fp-reopen-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.reopenFiscalPeriod(accountingEntityId, periodId, mode, idempotencyKey, payload)
     }
 
@@ -627,7 +811,7 @@ class Batch3CloudViewModel(
         accountingEntityId: String,
         periodId: String,
         idempotencyKey: String = "and-fp-lock-${UUID.randomUUID()}"
-    ): Result<RestCommandOutcome> = executeOnline(company) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(company, accountingEntityId) { mode ->
         restClient.lockFiscalPeriod(accountingEntityId, periodId, mode, idempotencyKey, RestLockFiscalPeriodPayload(confirm_lock = true))
     }
 
@@ -643,18 +827,12 @@ class Batch3CloudViewModel(
         launchMode: AppLaunchMode = sessionLaunchMode,
         activeCloudEntity: ActiveCloudEntityState? = sessionCloudEntity
     ): Result<String> {
-        val mode = runCatching {
-            MizanBackendRestClient.resolveCloudMode(company, launchMode, activeCloudEntity, isExplicitOnlineAction = true)
-        }.getOrElse { return Result.failure(it) }
-        if (mode != AndroidExecutionMode.CLOUD_LINKED_ONLINE_CENTRAL) {
-            return Result.failure(
-                MizanBackendClientException(
-                    MizanBackendRestClient.ERR_STANDALONE_ISOLATED,
-                    409,
-                    "Standalone local company cannot query Cloud financial reports."
-                )
-            )
-        }
+        val guardError = validateCloudReadContext(company, accountingEntityId, launchMode, activeCloudEntity, "Standalone local company cannot query Cloud financial reports.")
+        if (guardError != null) return Result.failure(guardError)
+        val generation = currentGeneration
+        val uidSnapshot = currentUid
+        val entitySnapshot = currentAccountingEntityId
+        _uiState.update { it.copy(isLoading = true, errorCode = null, errorMessage = null) }
         return runCatching {
             val summary = when (reportType) {
                 "income_statement" -> {
@@ -680,13 +858,20 @@ class Batch3CloudViewModel(
                     "Extended TB Rows=$cnt Diff=${obj.str("closing_difference_minor") ?: "0"}"
                 }
             }
-            _uiState.update { it.copy(lastReportSummary = summary, errorCode = null, errorMessage = null) }
+            if (currentGeneration != generation || currentUid != uidSnapshot || currentAccountingEntityId != entitySnapshot) {
+                throw CancellationException("Stale financial report response ignored after session or entity switch.")
+            }
+            _uiState.update { it.copy(isLoading = false, lastReportSummary = summary, errorCode = null, errorMessage = null) }
             summary
         }.onFailure { err ->
             if (err is CancellationException) throw err
+            if (currentGeneration != generation || currentUid != uidSnapshot || currentAccountingEntityId != entitySnapshot) {
+                throw CancellationException("Stale financial report failure ignored after session or entity switch.")
+            }
             val apiErr = err as? MizanBackendClientException
             _uiState.update {
                 it.copy(
+                    isLoading = false,
                     errorCode = apiErr?.code ?: "BATCH3_REPORT_FAILED",
                     errorMessage = apiErr?.message ?: (err.message ?: "Failed to load report.")
                 )
@@ -701,32 +886,33 @@ class Batch3CloudViewModel(
         launchMode: AppLaunchMode = sessionLaunchMode,
         activeCloudEntity: ActiveCloudEntityState? = sessionCloudEntity
     ): Result<RestBatch3CsvExportResult> {
-        val mode = runCatching {
-            MizanBackendRestClient.resolveCloudMode(company, launchMode, activeCloudEntity, isExplicitOnlineAction = true)
-        }.getOrElse { return Result.failure(it) }
-        if (mode != AndroidExecutionMode.CLOUD_LINKED_ONLINE_CENTRAL) {
-            return Result.failure(
-                MizanBackendClientException(
-                    MizanBackendRestClient.ERR_STANDALONE_ISOLATED,
-                    409,
-                    "Standalone local company cannot export Cloud financial CSV reports."
-                )
-            )
-        }
+        val guardError = validateCloudReadContext(company, accountingEntityId, launchMode, activeCloudEntity, "Standalone local company cannot export Cloud financial CSV reports.")
+        if (guardError != null) return Result.failure(guardError)
+        val generation = currentGeneration
+        val uidSnapshot = currentUid
+        val entitySnapshot = currentAccountingEntityId
+        _uiState.update { it.copy(isSubmitting = true, errorCode = null, errorMessage = null) }
         return runCatching {
             val raw = restClient.exportFinancialReportCsv(accountingEntityId, payload)
+            if (currentGeneration != generation || currentUid != uidSnapshot || currentAccountingEntityId != entitySnapshot) {
+                throw CancellationException("Stale CSV export response ignored after session or entity switch.")
+            }
             val result = RestBatch3CsvExportResult(
                 filename = raw.str("filename") ?: "${payload.report_type}.csv",
                 rowCount = raw["row_count"]?.jsonPrimitive?.intOrNull ?: 0,
                 csvContent = raw.str("csv_content").orEmpty()
             )
-            _uiState.update { it.copy(lastCsvExport = result, errorCode = null, errorMessage = null) }
+            _uiState.update { it.copy(isSubmitting = false, lastCsvExport = result, errorCode = null, errorMessage = null) }
             result
         }.onFailure { err ->
             if (err is CancellationException) throw err
+            if (currentGeneration != generation || currentUid != uidSnapshot || currentAccountingEntityId != entitySnapshot) {
+                throw CancellationException("Stale CSV export failure ignored after session or entity switch.")
+            }
             val apiErr = err as? MizanBackendClientException
             _uiState.update {
                 it.copy(
+                    isSubmitting = false,
                     errorCode = apiErr?.code ?: "BATCH3_CSV_EXPORT_FAILED",
                     errorMessage = apiErr?.message ?: (err.message ?: "Failed to export safe CSV.")
                 )
@@ -734,14 +920,73 @@ class Batch3CloudViewModel(
         }
     }
 
+    private fun validateCloudReadContext(
+        company: CompanyEntity?,
+        accountingEntityId: String,
+        launchMode: AppLaunchMode,
+        activeCloudEntity: ActiveCloudEntityState?,
+        standaloneMessage: String
+    ): Throwable? {
+        val cleanEntityId = accountingEntityId.trim()
+        if (cleanEntityId.isBlank()) {
+            return MizanBackendClientException("CLOUD_ENTITY_CONTEXT_REQUIRED", 409, "Valid accountingEntityId is required.")
+        }
+        if (launchMode == AppLaunchMode.CLOUD) {
+            if (activeCloudEntity == null || !activeCloudEntity.isValid || activeCloudEntity.accountingEntityId.trim() != cleanEntityId) {
+                return MizanBackendClientException("CLOUD_ENTITY_CONTEXT_REQUIRED", 409, "Active cloud accounting entity does not match target entity.")
+            }
+            if (currentUid.isNullOrBlank() || activeCloudEntity.ownerUid.trim() != currentUid) {
+                return MizanBackendClientException("UNAUTHENTICATED_UID", 401, "Cloud entity owner UID does not match active user session.")
+            }
+        }
+        if (currentAccountingEntityId != null && currentAccountingEntityId != cleanEntityId) {
+            return MizanBackendClientException("CLOUD_ENTITY_CONTEXT_REQUIRED", 409, "Active accounting entity changed; reload workspace before querying.")
+        }
+        val mode = runCatching {
+            MizanBackendRestClient.resolveCloudMode(company, launchMode, activeCloudEntity, isExplicitOnlineAction = true)
+        }.getOrElse { return it }
+        if (mode != AndroidExecutionMode.CLOUD_LINKED_ONLINE_CENTRAL) {
+            return MizanBackendClientException(MizanBackendRestClient.ERR_STANDALONE_ISOLATED, 409, standaloneMessage)
+        }
+        return null
+    }
+
     private suspend fun executeOnline(
         company: CompanyEntity?,
+        accountingEntityId: String,
         isExplicitOnlineAction: Boolean = true,
         launchMode: AppLaunchMode = sessionLaunchMode,
         activeCloudEntity: ActiveCloudEntityState? = sessionCloudEntity,
         block: suspend (AndroidExecutionMode) -> RestCommandOutcome
     ): Result<RestCommandOutcome> {
-        _uiState.update { it.copy(isLoading = true, errorCode = null, errorMessage = null) }
+        val cleanEntityId = accountingEntityId.trim()
+        if (cleanEntityId.isBlank()) {
+            val ex = MizanBackendClientException("CLOUD_ENTITY_CONTEXT_REQUIRED", 409, "Valid accountingEntityId is required.")
+            _uiState.update { it.copy(isSubmitting = false, errorCode = ex.code, errorMessage = ex.message) }
+            return Result.failure(ex)
+        }
+        if (launchMode == AppLaunchMode.CLOUD) {
+            if (activeCloudEntity == null || !activeCloudEntity.isValid || activeCloudEntity.accountingEntityId.trim() != cleanEntityId) {
+                val ex = MizanBackendClientException("CLOUD_ENTITY_CONTEXT_REQUIRED", 409, "Active cloud accounting entity does not match target entity.")
+                _uiState.update { it.copy(isSubmitting = false, errorCode = ex.code, errorMessage = ex.message) }
+                return Result.failure(ex)
+            }
+            if (currentUid.isNullOrBlank() || activeCloudEntity.ownerUid.trim() != currentUid) {
+                val ex = MizanBackendClientException("UNAUTHENTICATED_UID", 401, "Cloud entity owner UID does not match active user session.")
+                _uiState.update { it.copy(isSubmitting = false, errorCode = ex.code, errorMessage = ex.message) }
+                return Result.failure(ex)
+            }
+        }
+        if (currentAccountingEntityId != null && currentAccountingEntityId != cleanEntityId) {
+            val ex = MizanBackendClientException("CLOUD_ENTITY_CONTEXT_REQUIRED", 409, "Active accounting entity changed; reload workspace before executing command.")
+            _uiState.update { it.copy(isSubmitting = false, errorCode = ex.code, errorMessage = ex.message) }
+            return Result.failure(ex)
+        }
+
+        val generation = currentGeneration
+        val uidSnapshot = currentUid
+        val entitySnapshot = currentAccountingEntityId
+        _uiState.update { it.copy(isSubmitting = true, errorCode = null, errorMessage = null) }
         return runCatching {
             val mode = MizanBackendRestClient.resolveCloudMode(
                 company = company,
@@ -750,9 +995,12 @@ class Batch3CloudViewModel(
                 isExplicitOnlineAction = isExplicitOnlineAction
             )
             val outcome = block(mode)
+            if (currentGeneration != generation || currentUid != uidSnapshot || currentAccountingEntityId != entitySnapshot) {
+                throw CancellationException("Stale Batch 3 mutation ignored after session or entity switch.")
+            }
             _uiState.update {
                 it.copy(
-                    isLoading = false,
+                    isSubmitting = false,
                     lastOutcome = outcome,
                     errorCode = null,
                     errorMessage = null
@@ -761,10 +1009,13 @@ class Batch3CloudViewModel(
             outcome
         }.onFailure { err ->
             if (err is CancellationException) throw err
+            if (currentGeneration != generation || currentUid != uidSnapshot || currentAccountingEntityId != entitySnapshot) {
+                throw CancellationException("Stale Batch 3 mutation failure ignored after session or entity switch.")
+            }
             val apiErr = err as? MizanBackendClientException
             _uiState.update {
                 it.copy(
-                    isLoading = false,
+                    isSubmitting = false,
                     errorCode = apiErr?.code ?: "BATCH3_COMMAND_FAILED",
                     errorMessage = apiErr?.message ?: (err.message ?: "Batch 3 cloud command failed.")
                 )

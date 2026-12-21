@@ -2,30 +2,28 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,40 +32,118 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.data.cloud.RestAnnualCloseFiscalPeriodPayload
-import com.example.data.cloud.RestCloseFiscalPeriodPayload
-import com.example.data.cloud.RestCreateDepreciationRunPayload
-import com.example.data.cloud.RestCreateFxRevaluationBatchPayload
-import com.example.data.cloud.RestCreateTreasuryTransferPayload
-import com.example.data.cloud.RestFinancialReportExportCsvPayload
-import com.example.data.cloud.RestReopenFiscalPeriodPayload
-import com.example.data.cloud.RestRequestReopenFiscalPeriodPayload
-import com.example.data.cloud.RestTransitionBankReconPayload
-import com.example.data.cloud.RestTransitionDepreciationRunPayload
-import com.example.data.cloud.RestTransitionExpenseClaimPayload
-import com.example.data.cloud.RestTransitionFxRevaluationBatchPayload
+import com.example.data.cloud.RestBatch3PeriodSummary
+import com.example.data.cloud.RestCommandOutcome
 import com.example.data.local.entity.CompanyEntity
 import com.example.data.prefs.ActiveCloudEntityState
 import com.example.data.prefs.AppLaunchMode
+import com.example.ui.theme.MizanMonoNumericStyle
+import com.example.ui.viewmodel.Batch3CloudUiState
 import com.example.ui.viewmodel.Batch3CloudViewModel
 import kotlinx.coroutines.launch
+import java.math.BigDecimal
+import java.math.BigInteger
+
+private val BATCH3_POS_INT_REGEX = Regex("^[1-9]\\d*$")
+private val BATCH3_NON_NEG_INT_REGEX = Regex("^(0|[1-9]\\d*)$")
+private val BATCH3_SIGNED_NON_ZERO_INT_REGEX = Regex("^-?[1-9]\\d*$")
+private val BATCH3_SIGNED_INT_REGEX = Regex("^(0|-?[1-9]\\d*)$")
+private val BATCH3_FX_RATE_REGEX = Regex("^(0|[1-9]\\d*)(\\.\\d{1,6})?$")
+private val BATCH3_ISO_DATE_REGEX = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+private val BATCH3_UUID_REGEX = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+internal fun isBatch3PositiveMinor(raw: String): Boolean {
+    val clean = raw.trim()
+    if (!BATCH3_POS_INT_REGEX.matches(clean)) return false
+    return runCatching { BigInteger(clean) > BigInteger.ZERO }.getOrDefault(false)
+}
+
+internal fun isBatch3NonNegMinor(raw: String): Boolean {
+    val clean = raw.trim()
+    if (!BATCH3_NON_NEG_INT_REGEX.matches(clean)) return false
+    return runCatching { BigInteger(clean) >= BigInteger.ZERO }.getOrDefault(false)
+}
+
+internal fun isBatch3SignedNonZeroMinor(raw: String): Boolean {
+    val clean = raw.trim()
+    if (!BATCH3_SIGNED_NON_ZERO_INT_REGEX.matches(clean)) return false
+    return runCatching { BigInteger(clean) != BigInteger.ZERO }.getOrDefault(false)
+}
+
+internal fun isBatch3SignedMinor(raw: String): Boolean {
+    val clean = raw.trim()
+    if (!BATCH3_SIGNED_INT_REGEX.matches(clean)) return false
+    return runCatching { BigInteger(clean); true }.getOrDefault(false)
+}
+
+internal fun isBatch3FxRate(raw: String): Boolean {
+    val clean = raw.trim()
+    if (!BATCH3_FX_RATE_REGEX.matches(clean)) return false
+    return runCatching { BigDecimal(clean) > BigDecimal.ZERO }.getOrDefault(false)
+}
+
+internal fun isBatch3IsoDate(raw: String): Boolean = BATCH3_ISO_DATE_REGEX.matches(raw.trim())
+
+internal fun isBatch3Uuid(raw: String): Boolean = BATCH3_UUID_REGEX.matches(raw.trim())
+
+internal fun batch3Periods(state: Batch3CloudUiState): List<RestBatch3PeriodSummary> =
+    state.fiscalPeriods.ifEmpty {
+        state.entityContext?.fiscalPeriods?.map {
+            RestBatch3PeriodSummary(
+                id = it.id,
+                periodCode = it.periodCode,
+                startDate = it.startDate,
+                endDate = it.endDate,
+                status = it.status,
+                closeVersion = 0
+            )
+        }.orEmpty()
+    }
+
+internal fun batch3CurrencyOptions(state: Batch3CloudUiState): List<Pair<String, String>> {
+    val ctx = state.entityContext ?: return emptyList()
+    val list = buildList {
+        ctx.baseCurrency?.let { if (it.code.isNotBlank()) add(it.code to "${it.code} (${it.name})") }
+        ctx.currencies.forEach { c ->
+            if (c.code.isNotBlank() && none { it.first == c.code }) {
+                add(c.code to "${c.code} (${c.name})")
+            }
+        }
+    }
+    return list
+}
+
+@Composable
+internal fun Batch3LtrMonoText(
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Text(
+            text = text,
+            style = MizanMonoNumericStyle.copy(fontFeatureSettings = "tnum"),
+            modifier = modifier
+        )
+    }
+}
 
 /**
  * Operational Jetpack Compose workspace for Batch 3 Final V1.0 (Online PostgreSQL Only).
  *
  * Covers:
- * - Treasury & Bank Reconciliation (M25, M26, M27, M29)
- * - Operating Expenses (M34)
- * - Fixed Assets & Depreciation (M32, M33)
+ * - Treasury & Bank Reconciliation
+ * - Operating Expenses
+ * - Fixed Assets & Depreciation
  * - FX Governance & Monetary Revaluation
- * - Fiscal Period Close, Annual Close & Lock (M03)
- * - Core Financial Reports & Audited CSV Export (M52, M58)
+ * - Fiscal Period Close, Annual Close & Lock
+ * - Core Financial Reports & Audited CSV Export
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Batch3CloudScreen(
     company: CompanyEntity?,
@@ -83,23 +159,43 @@ fun Batch3CloudScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var selectedTab by rememberSaveable { mutableIntStateOf(initialTab.coerceIn(0, 5)) }
+    var validationMessage by remember { mutableStateOf<String?>(null) }
 
+    val cleanUid = userUid.trim()
     val activeCompany = company?.takeIf { !it.isDemo && !it.cloudWorkspaceId.isNullOrBlank() }
     val effectiveEntityId = accountingEntityId.trim().ifBlank {
         if (launchMode == AppLaunchMode.CLOUD) activeCloudEntity?.accountingEntityId?.trim().orEmpty() else ""
     }
     val isCloudEligible = when (launchMode) {
-        AppLaunchMode.CLOUD -> activeCloudEntity?.isValid == true && effectiveEntityId.isNotBlank()
+        AppLaunchMode.CLOUD ->
+            activeCloudEntity?.isValid == true &&
+                effectiveEntityId.isNotBlank() &&
+                cleanUid.isNotBlank() &&
+                activeCloudEntity.ownerUid.trim() == cleanUid &&
+                activeCloudEntity.accountingEntityId.trim() == effectiveEntityId
         AppLaunchMode.LOCAL, AppLaunchMode.DEMO -> false
-        AppLaunchMode.UNCONFIGURED -> activeCompany != null && effectiveEntityId.isNotBlank()
+        AppLaunchMode.UNCONFIGURED ->
+            activeCompany != null &&
+                effectiveEntityId.isNotBlank() &&
+                cleanUid.isNotBlank()
     }
 
-    val refreshWorkspace = {
+    val refreshWorkspace: () -> Unit = {
         viewModel.setCloudContext(launchMode, activeCloudEntity)
-        if (isCloudEligible && userUid.isNotBlank()) {
-            viewModel.launchRefresh(activeCompany, effectiveEntityId, userUid, launchMode, activeCloudEntity)
+        if (isCloudEligible) {
+            viewModel.launchRefresh(activeCompany, effectiveEntityId, cleanUid, launchMode, activeCloudEntity)
         } else {
             viewModel.clearOnEntitySwitchOrSignOut()
+        }
+    }
+
+    val executeCommandAndRefresh: (suspend () -> Result<RestCommandOutcome>) -> Unit = { action ->
+        validationMessage = null
+        scope.launch {
+            val res = action()
+            if (res.isSuccess) {
+                refreshWorkspace()
+            }
         }
     }
 
@@ -109,11 +205,12 @@ fun Batch3CloudScreen(
         activeCloudEntity?.accountingEntityId,
         activeCloudEntity?.ownerUid,
         effectiveEntityId,
-        userUid
+        cleanUid
     ) {
+        validationMessage = null
         viewModel.setCloudContext(launchMode, activeCloudEntity)
-        if (isCloudEligible && userUid.isNotBlank()) {
-            viewModel.launchRefresh(activeCompany, effectiveEntityId, userUid, launchMode, activeCloudEntity)
+        if (isCloudEligible) {
+            viewModel.launchRefresh(activeCompany, effectiveEntityId, cleanUid, launchMode, activeCloudEntity)
         } else {
             viewModel.clearOnEntitySwitchOrSignOut()
         }
@@ -124,11 +221,6 @@ fun Batch3CloudScreen(
     } else {
         listOf("Treasury & Bank", "Expenses", "Fixed Assets", "FX Reval", "Period Close", "Reports")
     }
-
-    var trFromId by remember { mutableStateOf("") }
-    var trToId by remember { mutableStateOf("") }
-    var trAmountMinor by remember { mutableStateOf("10000") }
-    var periodReopenReason by remember { mutableStateOf("") }
 
     Column(
         modifier = Modifier
@@ -143,7 +235,7 @@ fun Batch3CloudScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (isArabic) "السحابة الموحدة V1.0 — الخزينة والأصول والتقارير" else "Cloud V1.0 — Treasury, Expenses, Assets & Reports",
+                    text = if (isArabic) "السحابة الموحدة — الخزينة والأصول والتقارير" else "Cloud — Treasury, Expenses, Assets & Reports",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -160,12 +252,26 @@ fun Batch3CloudScreen(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (isCloudEligible) {
-                    OutlinedButton(onClick = { refreshWorkspace() }) {
+                    OutlinedButton(
+                        onClick = {
+                            validationMessage = null
+                            refreshWorkspace()
+                        },
+                        enabled = !state.isLoading && !state.isSubmitting,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 44.dp)
+                            .testTag("batch3_sync_btn")
+                    ) {
                         Text(if (isArabic) "تحديث" else "Sync")
                     }
                 }
                 if (onClose != null) {
-                    TextButton(onClick = onClose) {
+                    TextButton(
+                        onClick = onClose,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 44.dp)
+                            .testTag("batch3_close_btn")
+                    ) {
                         Text(if (isArabic) "إغلاق" else "Close")
                     }
                 }
@@ -174,12 +280,17 @@ fun Batch3CloudScreen(
 
         if (!isCloudEligible || effectiveEntityId.isBlank()) {
             Spacer(Modifier.height(16.dp))
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("batch3_isolated_banner")
+            ) {
                 Text(
                     text = if (isArabic) {
-                        "هذه الشاشة مخصصة للشركات المربوطة سحابياً بقاعدة PostgreSQL المركزية فقط (CON-11)."
+                        "هذه الشاشة متاحة فقط للشركات المرتبطة بالسحابة بعد تسجيل الدخول والتحقق من المنشأة النشطة."
                     } else {
-                        "Batch 3 Cloud Workspace is exclusively available for Cloud-Linked companies (CON-11)."
+                        "Cloud Treasury, Expenses, Assets & Reports are available exclusively for verified Cloud-linked companies."
                     },
                     modifier = Modifier.padding(16.dp),
                     style = MaterialTheme.typography.bodyMedium
@@ -190,28 +301,97 @@ fun Batch3CloudScreen(
 
         if (state.isLoading) {
             Spacer(Modifier.height(8.dp))
-            CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
+            CircularProgressIndicator(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .testTag("batch3_loading_indicator")
+            )
+        }
+
+        if (state.isSubmitting) {
+            Spacer(Modifier.height(6.dp))
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("batch3_submitting_indicator")
+            )
+        }
+
+        validationMessage?.let { vMsg ->
+            Spacer(Modifier.height(8.dp))
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("batch3_validation_banner")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = vMsg,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = { validationMessage = null },
+                        modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                    ) {
+                        Text(if (isArabic) "إخفاء" else "Dismiss")
+                    }
+                }
+            }
         }
 
         state.errorMessage?.let { err ->
             Spacer(Modifier.height(8.dp))
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-                Text(
-                    text = "${state.errorCode ?: "ERR"}: $err",
-                    modifier = Modifier.padding(10.dp),
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    style = MaterialTheme.typography.bodySmall
-                )
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("batch3_error_banner")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${state.errorCode ?: "ERR"}: $err",
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = { viewModel.clearError() },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 44.dp)
+                            .testTag("batch3_clear_error_btn")
+                    ) {
+                        Text(if (isArabic) "مسح" else "Clear")
+                    }
+                }
             }
         }
 
         state.lastOutcome?.let { out ->
             Spacer(Modifier.height(6.dp))
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-                Text(
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("batch3_outcome_banner")
+            ) {
+                Batch3LtrMonoText(
                     text = "HTTP ${out.httpStatus} · ${out.operationState} · ${out.documentNumber.ifBlank { out.resourceId }}",
-                    modifier = Modifier.padding(8.dp),
-                    style = MaterialTheme.typography.labelMedium
+                    modifier = Modifier.padding(8.dp)
                 )
             }
         }
@@ -221,7 +401,10 @@ fun Batch3CloudScreen(
             tabs.forEachIndexed { idx, title ->
                 Tab(
                     selected = selectedTab == idx,
-                    onClick = { selectedTab = idx },
+                    onClick = {
+                        validationMessage = null
+                        selectedTab = idx
+                    },
                     text = { Text(title, maxLines = 1) },
                     modifier = Modifier.testTag("batch3_tab_$idx")
                 )
@@ -229,328 +412,118 @@ fun Batch3CloudScreen(
         }
 
         Spacer(Modifier.height(10.dp))
-        val openPeriodId = state.fiscalPeriods.firstOrNull { it.status == "open" }?.id
-            ?: state.entityContext?.fiscalPeriods?.firstOrNull { it.status == "open" }?.id.orEmpty()
-        val defaultDate = state.fiscalPeriods.firstOrNull { it.id == openPeriodId }?.endDate ?: "2026-04-30"
 
-        when (selectedTab) {
-            // 0: Treasury & Bank Reconciliation
-            0 -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    Card {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = if (isArabic) "الصناديق (${state.cashAccounts.size}) والبنوك (${state.bankAccounts.size})" else "Cash (${state.cashAccounts.size}) & Bank Accounts (${state.bankAccounts.size})",
-                                fontWeight = FontWeight.SemiBold
+        key(effectiveEntityId, cleanUid) {
+            when (selectedTab) {
+                0 -> Batch3TreasuryBankSection(
+                    state = state,
+                    isArabic = isArabic,
+                    company = activeCompany,
+                    accountingEntityId = effectiveEntityId,
+                    viewModel = viewModel,
+                    onExecuteCommand = executeCommandAndRefresh,
+                    onLoadDetail = { sessionId ->
+                        validationMessage = null
+                        scope.launch {
+                            viewModel.loadBankReconciliationDetailOnline(
+                                company = activeCompany,
+                                accountingEntityId = effectiveEntityId,
+                                sessionId = sessionId,
+                                launchMode = launchMode,
+                                activeCloudEntity = activeCloudEntity
                             )
-                            if (state.hasPermission("treasury_transfer.create") && state.cashAccounts.isNotEmpty() && state.bankAccounts.isNotEmpty()) {
-                                OutlinedTextField(
-                                    value = trAmountMinor,
-                                    onValueChange = { trAmountMinor = it },
-                                    label = { Text(if (isArabic) "مبلغ التحويل (وحدة صغرى)" else "Transfer Amount (Minor)") },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Button(
-                                    onClick = {
-                                        val src = trFromId.ifBlank { state.cashAccounts.first().id }
-                                        val dst = trToId.ifBlank { state.bankAccounts.first().id }
-                                        scope.launch {
-                                            viewModel.createTreasuryTransferOnline(
-                                                activeCompany,
-                                                effectiveEntityId,
-                                                RestCreateTreasuryTransferPayload(
-                                                    fiscal_period_id = openPeriodId,
-                                                    transfer_date = defaultDate,
-                                                    from_account_type = "cash",
-                                                    from_account_id = src,
-                                                    to_account_type = "bank",
-                                                    to_account_id = dst,
-                                                    from_amount_minor = trAmountMinor,
-                                                    notes = "Android Treasury Transfer"
-                                                )
-                                            )
-                                            refreshWorkspace()
-                                        }
-                                    }
-                                ) {
-                                    Text(if (isArabic) "إنشاء تحويل خزينة" else "Create Cash→Bank Transfer")
-                                }
-                            }
                         }
-                    }
-                }
-                items(state.treasuryTransfers) { tr ->
-                    Card {
-                        Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column(Modifier.weight(1f)) {
-                                Text("${tr.code} · ${tr.status}", fontWeight = FontWeight.Medium)
-                                Text("${tr.amountMinor} ${tr.currencyCode} (${tr.date})", style = MaterialTheme.typography.bodySmall)
-                            }
-                            if (tr.status == "draft" && state.hasPermission("treasury_transfer.post")) {
-                                Button(onClick = {
-                                    scope.launch {
-                                        viewModel.postTreasuryTransferOnline(activeCompany, effectiveEntityId, tr.id)
-                                        refreshWorkspace()
-                                    }
-                                }) {
-                                    Text(if (isArabic) "ترحيل" else "Post")
-                                }
-                            }
-                        }
-                    }
-                }
-                items(state.bankReconciliations) { br ->
-                    Card {
-                        Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column(Modifier.weight(1f)) {
-                                Text("${br.code} · ${br.status}", fontWeight = FontWeight.Medium)
-                                Text("${br.title} (${br.amountMinor} ${br.currencyCode})", style = MaterialTheme.typography.bodySmall)
-                            }
-                            if (br.status != "closed" && state.hasPermission("bank_reconciliation.finalize")) {
-                                OutlinedButton(onClick = {
-                                    scope.launch {
-                                        viewModel.transitionBankReconciliationOnline(
-                                            activeCompany,
-                                            effectiveEntityId,
-                                            br.id,
-                                            RestTransitionBankReconPayload(if (br.status == "draft" || br.status == "open") "review" else "close")
-                                        )
-                                        refreshWorkspace()
-                                    }
-                                }) {
-                                    Text(if (br.status == "reviewed") (if (isArabic) "إغلاق" else "Close") else (if (isArabic) "مراجعة" else "Review"))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+                    },
+                    onValidationError = { validationMessage = it }
+                )
 
-            // 1: Operating Expenses
-            1 -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(state.expenses) { exp ->
-                    Card {
-                        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("${exp.code} · ${exp.title} · ${exp.status}", fontWeight = FontWeight.Medium)
-                            Text("${exp.amountMinor} ${exp.currencyCode} (${exp.date})", style = MaterialTheme.typography.bodySmall)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (exp.status == "submitted" && state.hasPermission("expense_claim.approve")) {
-                                    Button(onClick = {
-                                        scope.launch {
-                                            viewModel.transitionExpenseOnline(activeCompany, effectiveEntityId, exp.id, RestTransitionExpenseClaimPayload("approve"))
-                                            refreshWorkspace()
-                                        }
-                                    }) { Text(if (isArabic) "اعتماد" else "Approve") }
-                                }
-                                if (exp.status == "approved" && state.hasPermission("expense_claim.approve")) {
-                                    Button(onClick = {
-                                        scope.launch {
-                                            viewModel.transitionExpenseOnline(activeCompany, effectiveEntityId, exp.id, RestTransitionExpenseClaimPayload("post", confirm_post = true))
-                                            refreshWorkspace()
-                                        }
-                                    }) { Text(if (isArabic) "ترحيل" else "Post") }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+                1 -> Batch3ExpensesSection(
+                    state = state,
+                    isArabic = isArabic,
+                    company = activeCompany,
+                    accountingEntityId = effectiveEntityId,
+                    viewModel = viewModel,
+                    onExecuteCommand = executeCommandAndRefresh,
+                    onValidationError = { validationMessage = it }
+                )
 
-            // 2: Fixed Assets & Depreciation
-            2 -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    state.fixedAssetsRecon?.let { rec ->
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                            Column(Modifier.padding(10.dp)) {
-                                Text("FA Recon: Sub=${rec.subledgerNetBookMinor} GL=${rec.glNetBookMinor} Var=${rec.varianceMinor} (${if (rec.reconciled) "RECONCILED" else "FAIL"})", fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                    if (state.hasPermission("depreciation.preview")) {
-                        Spacer(Modifier.height(6.dp))
-                        Button(onClick = {
-                            scope.launch {
-                                viewModel.createDepreciationRunOnline(activeCompany, effectiveEntityId, RestCreateDepreciationRunPayload(openPeriodId, defaultDate))
-                                refreshWorkspace()
-                            }
-                        }) {
-                            Text(if (isArabic) "إنشاء تشغيل إهلاك شهري" else "Create Depreciation Run")
-                        }
-                    }
-                }
-                items(state.fixedAssets) { asset ->
-                    Card {
-                        Column(Modifier.padding(10.dp)) {
-                            Text("${asset.code} — ${asset.title} (${asset.status})", fontWeight = FontWeight.Medium)
-                            Text("NBV: ${asset.amountMinor} ${asset.currencyCode}", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-                items(state.depreciationRuns) { run ->
-                    Card {
-                        Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column(Modifier.weight(1f)) {
-                                Text("${run.code} · ${run.status}", fontWeight = FontWeight.Medium)
-                                Text("Total: ${run.amountMinor}", style = MaterialTheme.typography.bodySmall)
-                            }
-                            if (run.status == "approved" && state.hasPermission("depreciation.post")) {
-                                Button(onClick = {
-                                    scope.launch {
-                                        viewModel.transitionDepreciationRunOnline(activeCompany, effectiveEntityId, run.id, RestTransitionDepreciationRunPayload("post", confirm_post = true))
-                                        refreshWorkspace()
-                                    }
-                                }) { Text(if (isArabic) "ترحيل" else "Post") }
-                            }
-                        }
-                    }
-                }
-            }
+                2 -> Batch3FixedAssetsSection(
+                    state = state,
+                    isArabic = isArabic,
+                    company = activeCompany,
+                    accountingEntityId = effectiveEntityId,
+                    viewModel = viewModel,
+                    onExecuteCommand = executeCommandAndRefresh,
+                    onValidationError = { validationMessage = it }
+                )
 
-            // 3: FX Governance & Revaluation
-            3 -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    if (state.hasPermission("ledger.read") && openPeriodId.isNotBlank()) {
-                        Button(onClick = {
-                            scope.launch {
-                                viewModel.createFxRevaluationOnline(
-                                    activeCompany,
-                                    effectiveEntityId,
-                                    RestCreateFxRevaluationBatchPayload(openPeriodId, defaultDate, defaultDate)
-                                )
-                                refreshWorkspace()
-                            }
-                        }) {
-                            Text(if (isArabic) "حساب دفعة إعادة التقييم" else "Compute FX Revaluation Batch")
-                        }
-                    }
-                }
-                items(state.fxRevaluations) { rev ->
-                    Card {
-                        Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column(Modifier.weight(1f)) {
-                                Text("${rev.code} · ${rev.status}", fontWeight = FontWeight.Medium)
-                                Text("Net Gain/Loss: ${rev.amountMinor}", style = MaterialTheme.typography.bodySmall)
-                            }
-                            if (rev.status == "approved" && state.hasPermission("journal_entry.post")) {
-                                Button(onClick = {
-                                    scope.launch {
-                                        viewModel.transitionFxRevaluationOnline(activeCompany, effectiveEntityId, rev.id, RestTransitionFxRevaluationBatchPayload("post", confirm_post = true))
-                                        refreshWorkspace()
-                                    }
-                                }) { Text(if (isArabic) "ترحيل" else "Post") }
-                            }
-                        }
-                    }
-                }
-            }
+                3 -> Batch3FxSection(
+                    state = state,
+                    isArabic = isArabic,
+                    company = activeCompany,
+                    accountingEntityId = effectiveEntityId,
+                    viewModel = viewModel,
+                    onExecuteCommand = executeCommandAndRefresh,
+                    onValidationError = { validationMessage = it }
+                )
 
-            // 4: Fiscal Period Close & Audited Reopen
-            4 -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    OutlinedTextField(
-                        value = periodReopenReason,
-                        onValueChange = { periodReopenReason = it },
-                        label = { Text(if (isArabic) "سبب إعادة الفتح (5+ أحرف)" else "Reopen Reason (min 5 chars)") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                items(state.fiscalPeriods) { fp ->
-                    Card {
-                        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("${fp.periodCode} (${fp.startDate}..${fp.endDate}) — ${fp.status} v${fp.closeVersion}", fontWeight = FontWeight.Medium)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (fp.status == "open" && state.hasPermission("fiscal_period.close")) {
-                                    Button(onClick = {
-                                        scope.launch {
-                                            viewModel.closeFiscalPeriodOnline(activeCompany, effectiveEntityId, fp.id, RestCloseFiscalPeriodPayload())
-                                            refreshWorkspace()
-                                        }
-                                    }) { Text(if (isArabic) "إغلاق الفترة" else "Close Period") }
+                4 -> Batch3FiscalPeriodsSection(
+                    state = state,
+                    isArabic = isArabic,
+                    company = activeCompany,
+                    accountingEntityId = effectiveEntityId,
+                    viewModel = viewModel,
+                    onExecuteCommand = executeCommandAndRefresh,
+                    onPreviewClose = { periodId ->
+                        validationMessage = null
+                        scope.launch {
+                            viewModel.previewFiscalPeriodCloseOnline(
+                                company = activeCompany,
+                                accountingEntityId = effectiveEntityId,
+                                periodId = periodId,
+                                launchMode = launchMode,
+                                activeCloudEntity = activeCloudEntity
+                            )
+                        }
+                    },
+                    onValidationError = { validationMessage = it }
+                )
 
-                                    OutlinedButton(onClick = {
-                                        scope.launch {
-                                            viewModel.annualCloseFiscalPeriodOnline(activeCompany, effectiveEntityId, fp.id, RestAnnualCloseFiscalPeriodPayload(fp.endDate, "Year-End Retained Earnings Close"))
-                                            refreshWorkspace()
-                                        }
-                                    }) { Text(if (isArabic) "إقفال سنوي" else "Annual Close") }
-                                }
-                                if (fp.status == "closed" && state.hasPermission("fiscal_period.close") && periodReopenReason.length >= 5) {
-                                    OutlinedButton(onClick = {
-                                        scope.launch {
-                                            viewModel.requestReopenFiscalPeriodOnline(activeCompany, effectiveEntityId, fp.id, RestRequestReopenFiscalPeriodPayload(periodReopenReason))
-                                            refreshWorkspace()
-                                        }
-                                    }) { Text(if (isArabic) "طلب إعادة فتح" else "Req Reopen") }
-                                }
-                                if (fp.status == "closed" && state.hasPermission("fiscal_period.reopen") && periodReopenReason.length >= 5) {
-                                    OutlinedButton(onClick = {
-                                        scope.launch {
-                                            viewModel.reopenFiscalPeriodOnline(activeCompany, effectiveEntityId, fp.id, RestReopenFiscalPeriodPayload(reason = periodReopenReason))
-                                            refreshWorkspace()
-                                        }
-                                    }) { Text(if (isArabic) "اعتماد إعادة الفتح" else "Reopen") }
-                                }
-                                if (fp.status != "locked" && state.hasPermission("fiscal_period.lock")) {
-                                    Button(onClick = {
-                                        scope.launch {
-                                            viewModel.lockFiscalPeriodOnline(activeCompany, effectiveEntityId, fp.id)
-                                            refreshWorkspace()
-                                        }
-                                    }) { Text(if (isArabic) "قفل نهائي" else "Lock") }
-                                }
-                            }
+                5 -> Batch3ReportsSection(
+                    state = state,
+                    isArabic = isArabic,
+                    company = activeCompany,
+                    accountingEntityId = effectiveEntityId,
+                    viewModel = viewModel,
+                    onLoadReport = { reportType, periodId, asOfDate, accountId ->
+                        validationMessage = null
+                        scope.launch {
+                            viewModel.loadFinancialReportSummaryOnline(
+                                company = activeCompany,
+                                accountingEntityId = effectiveEntityId,
+                                reportType = reportType,
+                                fiscalPeriodId = periodId,
+                                asOfDate = asOfDate,
+                                accountId = accountId,
+                                launchMode = launchMode,
+                                activeCloudEntity = activeCloudEntity
+                            )
                         }
-                    }
-                }
-            }
-
-            // 5: Core Financial Reports & Audited Safe CSV Export
-            5 -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("trial_balance", "income_statement", "balance_sheet", "general_ledger", "cash_flow").forEach { repType ->
-                            OutlinedButton(onClick = {
-                                scope.launch {
-                                    viewModel.loadFinancialReportSummaryOnline(activeCompany, effectiveEntityId, repType, openPeriodId.ifBlank { null }, defaultDate)
-                                }
-                            }) {
-                                Text(repType.replace('_', ' '))
-                            }
+                    },
+                    onExportCsv = { payload ->
+                        validationMessage = null
+                        scope.launch {
+                            viewModel.exportFinancialReportCsvOnline(
+                                company = activeCompany,
+                                accountingEntityId = effectiveEntityId,
+                                payload = payload,
+                                launchMode = launchMode,
+                                activeCloudEntity = activeCloudEntity
+                            )
                         }
-                        if (state.hasPermission("export.csv")) {
-                            Button(onClick = {
-                                scope.launch {
-                                    viewModel.exportFinancialReportCsvOnline(
-                                        activeCompany,
-                                        effectiveEntityId,
-                                        RestFinancialReportExportCsvPayload(
-                                            report_type = "income_statement",
-                                            locale = if (isArabic) "ar" else "en",
-                                            fiscal_period_id = openPeriodId.ifBlank { null }
-                                        )
-                                    )
-                                }
-                            }) {
-                                Text(if (isArabic) "تصدير CSV آمن" else "Safe Export CSV")
-                            }
-                        }
-                    }
-                    state.lastReportSummary?.let { summary ->
-                        Spacer(Modifier.height(8.dp))
-                        Card {
-                            Text(summary, modifier = Modifier.padding(12.dp), fontWeight = FontWeight.Medium)
-                        }
-                    }
-                    state.lastCsvExport?.let { csv ->
-                        Spacer(Modifier.height(8.dp))
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-                            Column(Modifier.padding(12.dp)) {
-                                Text("${csv.filename} (${csv.rowCount} rows)", fontWeight = FontWeight.SemiBold)
-                                Text(csv.csvContent.take(240), style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                }
+                    },
+                    onValidationError = { validationMessage = it }
+                )
             }
         }
     }
