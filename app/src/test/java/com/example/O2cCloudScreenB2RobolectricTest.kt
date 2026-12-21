@@ -10,7 +10,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -36,8 +38,11 @@ import com.example.ui.screens.O2cCloudScreen
 import com.example.ui.viewmodel.O2cCloudViewModel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -81,6 +86,34 @@ class O2cCloudScreenB2RobolectricTest {
     val composeRule = createComposeRule()
 
     private val hex64Regex = Regex("^[0-9a-f]{64}$")
+
+    private val trackedVms = mutableListOf<O2cCloudViewModel>()
+    private val trackedServers = mutableListOf<FakeO2cServer>()
+    private val trackedGates = mutableListOf<CompletableDeferred<Unit>>()
+    private val trackedJobs = mutableListOf<Job>()
+
+    @After
+    fun tearDown() {
+        trackedGates.forEach { it.complete(Unit) }
+        trackedGates.clear()
+        trackedJobs.forEach { it.cancel() }
+        trackedJobs.clear()
+        trackedVms.forEach { runCatching { it.clearOnEntitySwitchOrSignOut() } }
+        trackedVms.clear()
+        trackedServers.forEach {
+            it.forcedErrorStatus.set(null)
+            it.onSalesReturnCreated = null
+            it.onSalesReturnPosted = null
+            it.onCashReceiptCreated = null
+            it.onCashReceiptPosted = null
+            it.onAllocationsApplied = null
+        }
+        trackedServers.clear()
+    }
+
+    private fun trackServer(server: FakeO2cServer): FakeO2cServer = server.also { trackedServers += it }
+
+    private fun trackVm(vm: O2cCloudViewModel): O2cCloudViewModel = vm.also { trackedVms += it }
 
     private val allO2cPermissionsJson = """
         [
@@ -273,6 +306,14 @@ class O2cCloudScreenB2RobolectricTest {
         }
     }
 
+    private fun assertDescendantTextContains(tag: String, expectedSubstring: String) {
+        composeRule.onNodeWithTag(tag, useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNode(
+            hasText(expectedSubstring, substring = true) and hasAnyAncestor(hasTestTag(tag)),
+            useUnmergedTree = true
+        ).assertIsDisplayed()
+    }
+
     private fun setO2cContent(
         vm: O2cCloudViewModel,
         userUid: String = "uid-owner-a",
@@ -299,8 +340,8 @@ class O2cCloudScreenB2RobolectricTest {
     // 1. Displays all 3 B1 tabs + all 3 B2 tabs in valid CLOUD mode
     @Test
     fun displaysAllSixB1AndB2Tabs_inValidCloudMode() {
-        val server = FakeO2cServer(permissionsJson = allO2cPermissionsJson)
-        val vm = O2cCloudViewModel(server.buildClient())
+        val server = trackServer(FakeO2cServer(permissionsJson = allO2cPermissionsJson))
+        val vm = trackVm(O2cCloudViewModel(server.buildClient()))
         setO2cContent(vm)
 
         waitForTag("o2c_cloud_customer_card_CUST-01")
@@ -314,14 +355,14 @@ class O2cCloudScreenB2RobolectricTest {
         ).forEach { tag ->
             composeRule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
         }
-        composeRule.onNodeWithTag("o2c_cloud_base_currency_badge").assertTextContains("SAR", substring = true)
+        assertDescendantTextContains("o2c_cloud_base_currency_badge", "SAR")
     }
 
     // 2. Preserves B1 flows: customers, catalog/warehouses, and sales invoices
     @Test
     fun preservesB1Tabs_customersCatalogWarehousesAndInvoices() {
-        val server = FakeO2cServer(permissionsJson = allO2cPermissionsJson)
-        val vm = O2cCloudViewModel(server.buildClient())
+        val server = trackServer(FakeO2cServer(permissionsJson = allO2cPermissionsJson))
+        val vm = trackVm(O2cCloudViewModel(server.buildClient()))
         setO2cContent(vm)
 
         waitForTag("o2c_cloud_customer_card_CUST-01")
@@ -336,13 +377,13 @@ class O2cCloudScreenB2RobolectricTest {
         composeRule.onNodeWithTag("o2c_cloud_tab_invoices").performScrollTo().performClick()
         waitForTag("o2c_cloud_invoice_card_inv-1")
         composeRule.onNodeWithTag("o2c_cloud_invoice_card_inv-1").assertIsDisplayed()
-        composeRule.onNodeWithTag("o2c_cloud_invoice_status_inv-1").assertTextContains("POSTED", substring = true)
+        assertDescendantTextContains("o2c_cloud_invoice_status_inv-1", "POSTED")
     }
 
     // 3. Sales Return (M12): fetch invoice detail on demand, create draft, review dialog cancel/confirm post
     @Test
     fun salesReturn_createsDraftFromInvoiceLine_andPostsOnlyAfterExplicitConfirm() {
-        val server = FakeO2cServer(permissionsJson = allO2cPermissionsJson)
+        val server = trackServer(FakeO2cServer(permissionsJson = allO2cPermissionsJson))
         server.onSalesReturnCreated = {
             server.salesReturnsJson = """
                 [{"id":"ret-draft-1","document_number":"SR-2026-001","status":"draft","sales_invoice_id":"inv-1","invoice_document_number":"INV-2026-001","party_id":"cust-1","fiscal_period_id":"per-1","return_date":"2026-03-15","reason":"Damaged unit","currency_code":"SAR","grand_total_minor":"11500","lines":[{"id":"rl-1"}]}]
@@ -353,7 +394,7 @@ class O2cCloudScreenB2RobolectricTest {
                 [{"id":"ret-draft-1","document_number":"SR-2026-001","status":"posted","sales_invoice_id":"inv-1","invoice_document_number":"INV-2026-001","party_id":"cust-1","fiscal_period_id":"per-1","return_date":"2026-03-15","reason":"Damaged unit","currency_code":"SAR","grand_total_minor":"11500","lines":[{"id":"rl-1"}]}]
             """.trimIndent()
         }
-        val vm = O2cCloudViewModel(server.buildClient())
+        val vm = trackVm(O2cCloudViewModel(server.buildClient()))
         setO2cContent(vm)
 
         waitForTag("o2c_cloud_customer_card_CUST-01")
@@ -366,7 +407,10 @@ class O2cCloudScreenB2RobolectricTest {
         composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_invoice_picker"))
         composeRule.onNodeWithTag("o2c_cloud_ret_invoice_picker").performClick()
         composeRule.onNodeWithText("INV-2026-001", substring = true).performClick()
-        composeRule.waitUntil(timeoutMillis = 5_000) { server.invoiceDetailHits.get() >= 1 }
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            !vm.uiState.value.isLoadingInvoiceDetail &&
+                vm.uiState.value.invoiceLinesById["inv-1"]?.isNotEmpty() == true
+        }
 
         // Select invoice line
         composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_line_picker"))
@@ -386,7 +430,7 @@ class O2cCloudScreenB2RobolectricTest {
         composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_reason_input"))
         composeRule.onNodeWithTag("o2c_cloud_ret_reason_input").performTextReplacement("Damaged unit")
         composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_create_return_btn"))
-        composeRule.onNodeWithTag("o2c_cloud_create_return_btn").performClick()
+        composeRule.onNodeWithTag("o2c_cloud_create_return_btn").assertIsDisplayed().performClick()
 
         waitForTag("o2c_cloud_return_card_ret-draft-1")
         val createReq = server.requests.first { it.method == "POST" && it.url.endsWith("/sales-returns") }
@@ -397,29 +441,32 @@ class O2cCloudScreenB2RobolectricTest {
 
         // Open review dialog -> Cancel MUST NOT send POST /post
         composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_review_post_return_ret-draft-1"))
-        composeRule.onNodeWithTag("o2c_cloud_review_post_return_ret-draft-1").performClick()
+        composeRule.onNodeWithTag("o2c_cloud_review_post_return_ret-draft-1").assertIsDisplayed().performClick()
         waitForTag("o2c_cloud_confirm_post_return_dialog")
         assertEquals(0, server.requests.count { it.url.contains("/sales-returns/") && it.url.endsWith("/post") })
         composeRule.onNodeWithTag("o2c_cloud_cancel_post_return_btn").performClick()
         assertEquals(0, server.requests.count { it.url.contains("/sales-returns/") && it.url.endsWith("/post") })
 
         // Re-open review dialog -> Confirm MUST send POST /sales-returns/ret-draft-1/post
-        composeRule.onNodeWithTag("o2c_cloud_review_post_return_ret-draft-1").performClick()
+        composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_review_post_return_ret-draft-1"))
+        composeRule.onNodeWithTag("o2c_cloud_review_post_return_ret-draft-1").assertIsDisplayed().performClick()
         waitForTag("o2c_cloud_confirm_post_return_btn")
         composeRule.onNodeWithTag("o2c_cloud_confirm_post_return_btn").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            server.requests.any { it.method == "POST" && it.url.endsWith("/sales-returns/ret-draft-1/post") }
+            server.requests.any { it.method == "POST" && it.url.endsWith("/sales-returns/ret-draft-1/post") } &&
+                vm.uiState.value.salesReturns.any { it.id == "ret-draft-1" && it.status.equals("posted", ignoreCase = true) }
         }
         val postReq = server.requests.first { it.method == "POST" && it.url.endsWith("/sales-returns/ret-draft-1/post") }
         assertMutatingHeaders(postReq)
         waitForTag("o2c_cloud_outcome_banner")
-        composeRule.onNodeWithTag("o2c_cloud_return_status_ret-draft-1").assertTextContains("POSTED", substring = true)
+        composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_return_status_ret-draft-1"))
+        assertDescendantTextContains("o2c_cloud_return_status_ret-draft-1", "POSTED")
     }
 
     // 4. Cash Receipt (M28): create draft with matching-currency account + minor-unit string, explicit post dialog
     @Test
     fun cashReceipt_createsDraftWithMinorUnits_andPostsOnlyAfterExplicitConfirm() {
-        val server = FakeO2cServer(permissionsJson = allO2cPermissionsJson)
+        val server = trackServer(FakeO2cServer(permissionsJson = allO2cPermissionsJson))
         server.onCashReceiptCreated = {
             server.cashReceiptsJson = """
                 [{"id":"rcpt-draft-1","document_number":"CR-2026-001","status":"draft","party_id":"cust-1","customer_name":"Al-Noor Supplies","fiscal_period_id":"per-1","receipt_date":"2026-03-16","currency_code":"SAR","amount_minor":"15000","unallocated_minor":"15000","cash_account_id":"cash-1","reference":"REF-99"}]
@@ -430,7 +477,7 @@ class O2cCloudScreenB2RobolectricTest {
                 [{"id":"rcpt-draft-1","document_number":"CR-2026-001","status":"posted","party_id":"cust-1","customer_name":"Al-Noor Supplies","fiscal_period_id":"per-1","receipt_date":"2026-03-16","currency_code":"SAR","amount_minor":"15000","unallocated_minor":"15000","cash_account_id":"cash-1","reference":"REF-99"}]
             """.trimIndent()
         }
-        val vm = O2cCloudViewModel(server.buildClient())
+        val vm = trackVm(O2cCloudViewModel(server.buildClient()))
         setO2cContent(vm)
 
         waitForTag("o2c_cloud_customer_card_CUST-01")
@@ -458,7 +505,7 @@ class O2cCloudScreenB2RobolectricTest {
         composeRule.onNodeWithTag("o2c_cloud_receipts_list").performScrollToNode(hasTestTag("o2c_cloud_rcpt_reference_input"))
         composeRule.onNodeWithTag("o2c_cloud_rcpt_reference_input").performTextReplacement("REF-99")
         composeRule.onNodeWithTag("o2c_cloud_receipts_list").performScrollToNode(hasTestTag("o2c_cloud_create_receipt_btn"))
-        composeRule.onNodeWithTag("o2c_cloud_create_receipt_btn").performClick()
+        composeRule.onNodeWithTag("o2c_cloud_create_receipt_btn").assertIsDisplayed().performClick()
 
         waitForTag("o2c_cloud_receipt_card_rcpt-draft-1")
         val createReq = server.requests.first { it.method == "POST" && it.url.endsWith("/cash-receipts") }
@@ -469,27 +516,31 @@ class O2cCloudScreenB2RobolectricTest {
 
         // Review dialog cancel blocks post
         composeRule.onNodeWithTag("o2c_cloud_receipts_list").performScrollToNode(hasTestTag("o2c_cloud_review_post_receipt_rcpt-draft-1"))
-        composeRule.onNodeWithTag("o2c_cloud_review_post_receipt_rcpt-draft-1").performClick()
+        composeRule.onNodeWithTag("o2c_cloud_review_post_receipt_rcpt-draft-1").assertIsDisplayed().performClick()
         waitForTag("o2c_cloud_confirm_post_receipt_dialog")
         assertEquals(0, server.requests.count { it.url.contains("/cash-receipts/") && it.url.endsWith("/post") })
         composeRule.onNodeWithTag("o2c_cloud_cancel_post_receipt_btn").performClick()
 
         // Confirm posts explicitly
-        composeRule.onNodeWithTag("o2c_cloud_review_post_receipt_rcpt-draft-1").performClick()
+        composeRule.onNodeWithTag("o2c_cloud_receipts_list").performScrollToNode(hasTestTag("o2c_cloud_review_post_receipt_rcpt-draft-1"))
+        composeRule.onNodeWithTag("o2c_cloud_review_post_receipt_rcpt-draft-1").assertIsDisplayed().performClick()
         waitForTag("o2c_cloud_confirm_post_receipt_btn")
         composeRule.onNodeWithTag("o2c_cloud_confirm_post_receipt_btn").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            server.requests.any { it.method == "POST" && it.url.endsWith("/cash-receipts/rcpt-draft-1/post") }
+            server.requests.any { it.method == "POST" && it.url.endsWith("/cash-receipts/rcpt-draft-1/post") } &&
+                vm.uiState.value.cashReceipts.any { it.id == "rcpt-draft-1" && it.status.equals("posted", ignoreCase = true) }
         }
         val postReq = server.requests.first { it.method == "POST" && it.url.endsWith("/cash-receipts/rcpt-draft-1/post") }
         assertMutatingHeaders(postReq)
-        composeRule.onNodeWithTag("o2c_cloud_receipt_status_rcpt-draft-1").assertTextContains("POSTED", substring = true)
+        waitForTag("o2c_cloud_outcome_banner")
+        composeRule.onNodeWithTag("o2c_cloud_receipts_list").performScrollToNode(hasTestTag("o2c_cloud_receipt_status_rcpt-draft-1"))
+        assertDescendantTextContains("o2c_cloud_receipt_status_rcpt-draft-1", "POSTED")
     }
 
     // 5. Receipt Allocations (M30): blocks over-allocation, applies valid BigInteger allocation, refreshes lists
     @Test
     fun allocations_blocksOverAllocation_appliesValidAmount_andRefreshesBalances() {
-        val server = FakeO2cServer(permissionsJson = allO2cPermissionsJson)
+        val server = trackServer(FakeO2cServer(permissionsJson = allO2cPermissionsJson))
         server.cashReceiptsJson = """
             [{"id":"rcpt-1","document_number":"CR-2026-001","status":"posted","party_id":"cust-1","customer_name":"Al-Noor Supplies","fiscal_period_id":"per-1","receipt_date":"2026-03-16","currency_code":"SAR","amount_minor":"10000","unallocated_minor":"10000","cash_account_id":"cash-1"}]
         """.trimIndent()
@@ -504,7 +555,7 @@ class O2cCloudScreenB2RobolectricTest {
                 [{"id":"inv-1","document_number":"INV-2026-001","status":"posted","is_validated":true,"party_id":"cust-1","customer_name":"Al-Noor Supplies","fiscal_period_id":"per-1","issue_date":"2026-03-01","due_date":"2026-03-31","currency_code":"SAR","subtotal_minor":"20000","tax_total_minor":"3000","grand_total_minor":"23000","outstanding_minor":"15500","lines":[]}]
             """.trimIndent()
         }
-        val vm = O2cCloudViewModel(server.buildClient())
+        val vm = trackVm(O2cCloudViewModel(server.buildClient()))
         setO2cContent(vm)
 
         waitForTag("o2c_cloud_customer_card_CUST-01")
@@ -521,13 +572,13 @@ class O2cCloudScreenB2RobolectricTest {
         composeRule.onNodeWithTag("o2c_cloud_alloc_amount_inv-1").performTextReplacement("12000")
         waitForTag("o2c_cloud_alloc_form_error")
         composeRule.onNodeWithTag("o2c_cloud_allocations_list").performScrollToNode(hasTestTag("o2c_cloud_apply_allocations_btn"))
-        composeRule.onNodeWithTag("o2c_cloud_apply_allocations_btn").assertIsNotEnabled()
+        composeRule.onNodeWithTag("o2c_cloud_apply_allocations_btn").assertIsDisplayed().assertIsNotEnabled()
 
         // Valid allocation (7500 <= 10000) enables submit, executes POST /allocations, refreshes lists
         composeRule.onNodeWithTag("o2c_cloud_allocations_list").performScrollToNode(hasTestTag("o2c_cloud_alloc_amount_inv-1"))
         composeRule.onNodeWithTag("o2c_cloud_alloc_amount_inv-1").performTextReplacement("7500")
         composeRule.onNodeWithTag("o2c_cloud_allocations_list").performScrollToNode(hasTestTag("o2c_cloud_apply_allocations_btn"))
-        composeRule.onNodeWithTag("o2c_cloud_apply_allocations_btn").assertIsEnabled().performClick()
+        composeRule.onNodeWithTag("o2c_cloud_apply_allocations_btn").assertIsDisplayed().assertIsEnabled().performClick()
 
         composeRule.waitUntil(timeoutMillis = 5_000) {
             server.requests.any { it.method == "POST" && it.url.endsWith("/allocations") }
@@ -545,98 +596,100 @@ class O2cCloudScreenB2RobolectricTest {
     // 6. All B2 mutating commands carry Bearer + Idempotency-Key + 64-hex X-Request-Hash
     @Test
     fun allB2MutatingViewModelCommands_sendSecurityAndIdempotencyHeaders() = runBlocking {
-        val server = FakeO2cServer(permissionsJson = allO2cPermissionsJson)
-        val vm = O2cCloudViewModel(server.buildClient())
-        assertTrue(
-            vm.loadEntityContextAndSummary(
-                company = null,
-                accountingEntityId = "ae-a",
-                uid = "uid-owner-a",
-                launchMode = AppLaunchMode.CLOUD,
-                activeCloudEntity = fullCloudEntityA
-            ).isSuccess
-        )
+        withTimeout(10_000L) {
+            val server = trackServer(FakeO2cServer(permissionsJson = allO2cPermissionsJson))
+            val vm = trackVm(O2cCloudViewModel(server.buildClient()))
+            assertTrue(
+                vm.loadEntityContextAndSummary(
+                    company = null,
+                    accountingEntityId = "ae-a",
+                    uid = "uid-owner-a",
+                    launchMode = AppLaunchMode.CLOUD,
+                    activeCloudEntity = fullCloudEntityA
+                ).isSuccess
+            )
 
-        assertTrue(
-            vm.createSalesReturnDraftOnline(
-                company = null,
-                accountingEntityId = "ae-a",
-                payload = RestCreateSalesReturnPayload(
-                    sales_invoice_id = "inv-1",
-                    fiscal_period_id = "per-1",
-                    return_date = "2026-03-15",
-                    reason = "Defective",
-                    lines = listOf(RestSalesReturnLineInput("inv-line-1", "100", "wh-1"))
-                ),
-                launchMode = AppLaunchMode.CLOUD,
-                activeCloudEntity = fullCloudEntityA
-            ).isSuccess
-        )
-        assertTrue(
-            vm.postSalesReturnOnline(
-                company = null,
-                accountingEntityId = "ae-a",
-                returnId = "ret-draft-1",
-                isExplicitOnlineAction = true,
-                launchMode = AppLaunchMode.CLOUD,
-                activeCloudEntity = fullCloudEntityA
-            ).isSuccess
-        )
-        assertTrue(
-            vm.createCashReceiptDraftOnline(
-                company = null,
-                accountingEntityId = "ae-a",
-                payload = RestCreateCashReceiptPayload(
-                    party_id = "cust-1",
-                    fiscal_period_id = "per-1",
-                    receipt_date = "2026-03-16",
-                    currency_code = "SAR",
-                    amount_minor = "15000",
-                    cash_account_id = "cash-1"
-                ),
-                launchMode = AppLaunchMode.CLOUD,
-                activeCloudEntity = fullCloudEntityA
-            ).isSuccess
-        )
-        assertTrue(
-            vm.postCashReceiptOnline(
-                company = null,
-                accountingEntityId = "ae-a",
-                draftId = "rcpt-draft-1",
-                isExplicitOnlineAction = true,
-                launchMode = AppLaunchMode.CLOUD,
-                activeCloudEntity = fullCloudEntityA
-            ).isSuccess
-        )
-        assertTrue(
-            vm.applyAllocationsOnline(
-                company = null,
-                accountingEntityId = "ae-a",
-                payload = RestApplyAllocationsPayload(
-                    cash_receipt_id = "rcpt-1",
-                    allocations = listOf(RestAllocationItemInput("inv-1", "5000"))
-                ),
-                launchMode = AppLaunchMode.CLOUD,
-                activeCloudEntity = fullCloudEntityA
-            ).isSuccess
-        )
+            assertTrue(
+                vm.createSalesReturnDraftOnline(
+                    company = null,
+                    accountingEntityId = "ae-a",
+                    payload = RestCreateSalesReturnPayload(
+                        sales_invoice_id = "inv-1",
+                        fiscal_period_id = "per-1",
+                        return_date = "2026-03-15",
+                        reason = "Defective",
+                        lines = listOf(RestSalesReturnLineInput("inv-line-1", "100", "wh-1"))
+                    ),
+                    launchMode = AppLaunchMode.CLOUD,
+                    activeCloudEntity = fullCloudEntityA
+                ).isSuccess
+            )
+            assertTrue(
+                vm.postSalesReturnOnline(
+                    company = null,
+                    accountingEntityId = "ae-a",
+                    returnId = "ret-draft-1",
+                    isExplicitOnlineAction = true,
+                    launchMode = AppLaunchMode.CLOUD,
+                    activeCloudEntity = fullCloudEntityA
+                ).isSuccess
+            )
+            assertTrue(
+                vm.createCashReceiptDraftOnline(
+                    company = null,
+                    accountingEntityId = "ae-a",
+                    payload = RestCreateCashReceiptPayload(
+                        party_id = "cust-1",
+                        fiscal_period_id = "per-1",
+                        receipt_date = "2026-03-16",
+                        currency_code = "SAR",
+                        amount_minor = "15000",
+                        cash_account_id = "cash-1"
+                    ),
+                    launchMode = AppLaunchMode.CLOUD,
+                    activeCloudEntity = fullCloudEntityA
+                ).isSuccess
+            )
+            assertTrue(
+                vm.postCashReceiptOnline(
+                    company = null,
+                    accountingEntityId = "ae-a",
+                    draftId = "rcpt-draft-1",
+                    isExplicitOnlineAction = true,
+                    launchMode = AppLaunchMode.CLOUD,
+                    activeCloudEntity = fullCloudEntityA
+                ).isSuccess
+            )
+            assertTrue(
+                vm.applyAllocationsOnline(
+                    company = null,
+                    accountingEntityId = "ae-a",
+                    payload = RestApplyAllocationsPayload(
+                        cash_receipt_id = "rcpt-1",
+                        allocations = listOf(RestAllocationItemInput("inv-1", "5000"))
+                    ),
+                    launchMode = AppLaunchMode.CLOUD,
+                    activeCloudEntity = fullCloudEntityA
+                ).isSuccess
+            )
 
-        val mutating = server.requests.filter { it.method == "POST" }
-        assertEquals(5, mutating.size)
-        mutating.forEach { assertMutatingHeaders(it) }
+            val mutating = server.requests.filter { it.method == "POST" }
+            assertEquals(5, mutating.size)
+            mutating.forEach { assertMutatingHeaders(it) }
+        }
     }
 
     // 7. Missing permissions block create/post/allocate UI actions
     @Test
     fun missingPermissions_blockCreatePostAndAllocateActions() {
-        val server = FakeO2cServer(permissionsJson = "[]")
+        val server = trackServer(FakeO2cServer(permissionsJson = "[]"))
         server.salesReturnsJson = """
             [{"id":"ret-1","document_number":"SR-1","status":"draft","sales_invoice_id":"inv-1","fiscal_period_id":"per-1","return_date":"2026-03-15","reason":"Test","currency_code":"SAR","grand_total_minor":"1000"}]
         """.trimIndent()
         server.cashReceiptsJson = """
             [{"id":"rcpt-1","document_number":"CR-1","status":"draft","party_id":"cust-1","fiscal_period_id":"per-1","receipt_date":"2026-03-16","currency_code":"SAR","amount_minor":"5000","unallocated_minor":"5000"}]
         """.trimIndent()
-        val vm = O2cCloudViewModel(server.buildClient())
+        val vm = trackVm(O2cCloudViewModel(server.buildClient()))
         setO2cContent(vm)
 
         waitForTag("o2c_cloud_customer_card_CUST-01")
@@ -657,53 +710,62 @@ class O2cCloudScreenB2RobolectricTest {
 
     // 8. Structured errors (401, 403, 409, 422) surface honestly without fake success
     @Test
-    fun structuredHttpErrors_401_403_409_422_surfaceInErrorBanner() = runBlocking {
-        val server = FakeO2cServer(permissionsJson = allO2cPermissionsJson)
-        val vm = O2cCloudViewModel(server.buildClient())
+    fun structuredHttpErrors_401_403_409_422_surfaceInErrorBanner() {
+        val server = trackServer(FakeO2cServer(permissionsJson = allO2cPermissionsJson))
+        val vm = trackVm(O2cCloudViewModel(server.buildClient()))
         setO2cContent(vm)
         waitForTag("o2c_cloud_customer_card_CUST-01")
 
         for (code in listOf(401, 403, 409, 422)) {
             server.forcedErrorStatus.set(code)
-            val res = vm.postSalesReturnOnline(
-                company = null,
-                accountingEntityId = "ae-a",
-                returnId = "ret-1",
-                isExplicitOnlineAction = true,
-                launchMode = AppLaunchMode.CLOUD,
-                activeCloudEntity = fullCloudEntityA
-            )
+            val res = runBlocking(Dispatchers.Default) {
+                withTimeout(5_000L) {
+                    vm.postSalesReturnOnline(
+                        company = null,
+                        accountingEntityId = "ae-a",
+                        returnId = "ret-1",
+                        isExplicitOnlineAction = true,
+                        launchMode = AppLaunchMode.CLOUD,
+                        activeCloudEntity = fullCloudEntityA
+                    )
+                }
+            }
             assertTrue("Expected failure for HTTP $code", res.isFailure)
             composeRule.waitUntil(timeoutMillis = 5_000) {
                 vm.uiState.value.errorCode == "ERR_$code"
             }
-            composeRule.onNodeWithTag("o2c_cloud_error_banner").assertIsDisplayed().assertTextContains("ERR_$code", substring = true)
+            waitForTag("o2c_cloud_error_banner")
+            assertDescendantTextContains("o2c_cloud_error_banner", "ERR_$code")
             assertNull("Must not report fake outcome on HTTP $code", vm.uiState.value.lastOutcome)
         }
     }
 
     // Bonus: refreshWarning banner preserves successful outcome when follow-up GET fails
     @Test
-    fun followUpRefreshFailure_preservesOutcome_andShowsRefreshWarningBanner() = runBlocking {
-        val server = FakeO2cServer(permissionsJson = allO2cPermissionsJson)
-        val vm = O2cCloudViewModel(server.buildClient())
+    fun followUpRefreshFailure_preservesOutcome_andShowsRefreshWarningBanner() {
+        val server = trackServer(FakeO2cServer(permissionsJson = allO2cPermissionsJson))
+        val vm = trackVm(O2cCloudViewModel(server.buildClient()))
         setO2cContent(vm)
         waitForTag("o2c_cloud_customer_card_CUST-01")
 
         server.failNextReturnsGetAfterMutation.set(true)
-        val res = vm.createSalesReturnDraftOnline(
-            company = null,
-            accountingEntityId = "ae-a",
-            payload = RestCreateSalesReturnPayload(
-                sales_invoice_id = "inv-1",
-                fiscal_period_id = "per-1",
-                return_date = "2026-03-15",
-                reason = "Refresh warning check",
-                lines = listOf(RestSalesReturnLineInput("inv-line-1", "100", "wh-1"))
-            ),
-            launchMode = AppLaunchMode.CLOUD,
-            activeCloudEntity = fullCloudEntityA
-        )
+        val res = runBlocking(Dispatchers.Default) {
+            withTimeout(5_000L) {
+                vm.createSalesReturnDraftOnline(
+                    company = null,
+                    accountingEntityId = "ae-a",
+                    payload = RestCreateSalesReturnPayload(
+                        sales_invoice_id = "inv-1",
+                        fiscal_period_id = "per-1",
+                        return_date = "2026-03-15",
+                        reason = "Refresh warning check",
+                        lines = listOf(RestSalesReturnLineInput("inv-line-1", "100", "wh-1"))
+                    ),
+                    launchMode = AppLaunchMode.CLOUD,
+                    activeCloudEntity = fullCloudEntityA
+                )
+            }
+        }
         assertTrue(res.isSuccess)
         waitForTag("o2c_cloud_outcome_banner")
         waitForTag("o2c_cloud_refresh_warning_banner")
@@ -712,11 +774,11 @@ class O2cCloudScreenB2RobolectricTest {
 
     // 9. Switching UID or accountingEntityId wipes cached lists & prevents cross-tenant bleed
     @Test
-    fun switchingEntityOrUid_wipesCachedState_andPreventsCrossTenantBleed() = runBlocking {
-        val server = FakeO2cServer(permissionsJson = allO2cPermissionsJson)
+    fun switchingEntityOrUid_wipesCachedState_andPreventsCrossTenantBleed() {
+        val server = trackServer(FakeO2cServer(permissionsJson = allO2cPermissionsJson))
         var currentUid by mutableStateOf("uid-owner-a")
         var currentEntity by mutableStateOf<ActiveCloudEntityState?>(fullCloudEntityA)
-        val vm = O2cCloudViewModel(server.buildClient())
+        val vm = trackVm(O2cCloudViewModel(server.buildClient()))
 
         composeRule.setContent {
             MaterialTheme {
@@ -749,27 +811,39 @@ class O2cCloudScreenB2RobolectricTest {
         assertTrue(composeRule.onAllNodesWithTag("o2c_cloud_customer_card_CUST-01").fetchSemanticsNodes().isEmpty())
 
         // Also verify stale in-flight response cannot overwrite after clearOnEntitySwitchOrSignOut()
-        val requestStarted = CompletableDeferred<Unit>()
-        val gate = CompletableDeferred<Unit>()
+        val requestStarted = CompletableDeferred<Unit>().also { trackedGates += it }
+        val gate = CompletableDeferred<Unit>().also { trackedGates += it }
         val slowClient = MizanBackendRestClient(
             baseUrlProvider = { "https://erp.mizan.example" },
             bearerTokenProvider = { "tok" },
             transport = { req ->
                 if (req.url.endsWith("/context")) {
                     requestStarted.complete(Unit)
-                    gate.await()
+                    withTimeout(5_000L) { gate.await() }
                 }
                 server.transport.execute(req)
             }
         )
-        val raceVm = O2cCloudViewModel(slowClient)
-        val job = async(Dispatchers.Default) {
-            raceVm.loadEntityContextAndSummary(null, "ae-a", "uid-owner-a", AppLaunchMode.CLOUD, fullCloudEntityA)
+        val raceVm = trackVm(O2cCloudViewModel(slowClient))
+        runBlocking(Dispatchers.Default) {
+            withTimeout(5_000L) {
+                val job = async(Dispatchers.Default) {
+                    raceVm.loadEntityContextAndSummary(null, "ae-a", "uid-owner-a", AppLaunchMode.CLOUD, fullCloudEntityA)
+                }
+                trackedJobs += job
+                try {
+                    requestStarted.await()
+                    raceVm.clearOnEntitySwitchOrSignOut()
+                    gate.complete(Unit)
+                    runCatching { job.await() }
+                } finally {
+                    requestStarted.complete(Unit)
+                    gate.complete(Unit)
+                    job.cancel()
+                    raceVm.clearOnEntitySwitchOrSignOut()
+                }
+            }
         }
-        requestStarted.await()
-        raceVm.clearOnEntitySwitchOrSignOut()
-        gate.complete(Unit)
-        runCatching { job.await() }
         assertNull(raceVm.uiState.value.activeEntityId)
         assertTrue(raceVm.uiState.value.customers.isEmpty())
     }
@@ -777,8 +851,8 @@ class O2cCloudScreenB2RobolectricTest {
     // 10. LOCAL mode, blank UID, or ownerUid mismatch -> zero network calls & isolated banner
     @Test
     fun localMode_blankUid_andOwnerMismatch_blockAllNetworkCalls() {
-        val server = FakeO2cServer(permissionsJson = allO2cPermissionsJson)
-        val vm = O2cCloudViewModel(server.buildClient())
+        val server = trackServer(FakeO2cServer(permissionsJson = allO2cPermissionsJson))
+        val vm = trackVm(O2cCloudViewModel(server.buildClient()))
         var activeMode by mutableStateOf(AppLaunchMode.LOCAL)
         var activeUid by mutableStateOf("uid-owner-a")
         var activeEntity by mutableStateOf<ActiveCloudEntityState?>(fullCloudEntityA)
@@ -806,7 +880,6 @@ class O2cCloudScreenB2RobolectricTest {
                 activeUid = uid
                 activeEntity = entity
             }
-            composeRule.waitForIdle()
             waitForTag("o2c_cloud_isolated_banner")
             assertEquals("Expected 0 REST calls for mode=$mode uid='$uid'", 0, server.requests.size)
             assertTrue(composeRule.onAllNodesWithTag("o2c_cloud_tab_returns").fetchSemanticsNodes().isEmpty())
@@ -816,8 +889,8 @@ class O2cCloudScreenB2RobolectricTest {
     // 11. RTL (Arabic) and LTR (English) rendering with stable testTags
     @Test
     fun rtlAndLtrRendering_keepCoreTestTagsAndLocalizedTabs() {
-        val server = FakeO2cServer(permissionsJson = allO2cPermissionsJson)
-        val vm = O2cCloudViewModel(server.buildClient())
+        val server = trackServer(FakeO2cServer(permissionsJson = allO2cPermissionsJson))
+        val vm = trackVm(O2cCloudViewModel(server.buildClient()))
         var isArabic by mutableStateOf(true)
 
         composeRule.setContent {
@@ -836,15 +909,26 @@ class O2cCloudScreenB2RobolectricTest {
         }
 
         waitForTag("o2c_cloud_customer_card_CUST-01")
-        composeRule.onNodeWithTag("o2c_cloud_tab_returns").performScrollTo().assertTextContains("مرتجعات", substring = true)
-        composeRule.onNodeWithTag("o2c_cloud_tab_receipts").performScrollTo().assertTextContains("القبض", substring = true)
-        composeRule.onNodeWithTag("o2c_cloud_tab_allocations").performScrollTo().assertTextContains("تخصيص", substring = true)
+        composeRule.onNodeWithTag("o2c_cloud_tab_returns").performScrollTo()
+        assertDescendantTextContains("o2c_cloud_tab_returns", "مرتجعات")
+        composeRule.onNodeWithTag("o2c_cloud_tab_receipts").performScrollTo()
+        assertDescendantTextContains("o2c_cloud_tab_receipts", "القبض")
+        composeRule.onNodeWithTag("o2c_cloud_tab_allocations").performScrollTo()
+        assertDescendantTextContains("o2c_cloud_tab_allocations", "تخصيص")
 
         composeRule.runOnUiThread { isArabic = false }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("o2c_cloud_tab_returns").performScrollTo().assertTextContains("Returns", substring = true)
-        composeRule.onNodeWithTag("o2c_cloud_tab_receipts").performScrollTo().assertTextContains("Receipts", substring = true)
-        composeRule.onNodeWithTag("o2c_cloud_tab_allocations").performScrollTo().assertTextContains("Allocations", substring = true)
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodes(
+                hasText("Returns", substring = true) and hasAnyAncestor(hasTestTag("o2c_cloud_tab_returns")),
+                useUnmergedTree = true
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("o2c_cloud_tab_returns").performScrollTo()
+        assertDescendantTextContains("o2c_cloud_tab_returns", "Returns")
+        composeRule.onNodeWithTag("o2c_cloud_tab_receipts").performScrollTo()
+        assertDescendantTextContains("o2c_cloud_tab_receipts", "Receipts")
+        composeRule.onNodeWithTag("o2c_cloud_tab_allocations").performScrollTo()
+        assertDescendantTextContains("o2c_cloud_tab_allocations", "Allocations")
     }
 
     // 12. Room v8 schema 8.json SHA-256 remains frozen
@@ -870,11 +954,11 @@ class O2cCloudScreenB2RobolectricTest {
     // SC-1: allocation.create alone MUST NEVER enable allocation UI actions (canonical allocation.apply ONLY)
     @Test
     fun allocationCreatePermissionAlone_neverEnablesAllocationActions() {
-        val server = FakeO2cServer(permissionsJson = """["allocation.create"]""")
+        val server = trackServer(FakeO2cServer(permissionsJson = """["allocation.create"]"""))
         server.cashReceiptsJson = """
             [{"id":"rcpt-1","document_number":"CR-2026-001","status":"posted","party_id":"cust-1","customer_name":"Al-Noor Supplies","fiscal_period_id":"per-1","receipt_date":"2026-03-16","currency_code":"SAR","amount_minor":"10000","unallocated_minor":"10000","cash_account_id":"cash-1"}]
         """.trimIndent()
-        val vm = O2cCloudViewModel(server.buildClient())
+        val vm = trackVm(O2cCloudViewModel(server.buildClient()))
         setO2cContent(vm)
 
         waitForTag("o2c_cloud_customer_card_CUST-01")
@@ -888,11 +972,11 @@ class O2cCloudScreenB2RobolectricTest {
     // SC-2a: Fully returned invoice line (remainingQty == 0) MUST reject and send zero POST
     @Test
     fun salesReturn_fullyReturnedLine_rejectsAndSendsNoPost() {
-        val server = FakeO2cServer(permissionsJson = allO2cPermissionsJson)
+        val server = trackServer(FakeO2cServer(permissionsJson = allO2cPermissionsJson))
         server.invoiceDetailLinesJson = """
             [{"id":"inv-line-1","item_id":"item-1","warehouse_id":"wh-1","description":"Solar Inverter 5kW","quantity_scaled":"500","unit_scale":2,"returned_quantity_scaled":"500","unit_price_minor":"10000","tax_rate_bps":1500}]
         """.trimIndent()
-        val vm = O2cCloudViewModel(server.buildClient())
+        val vm = trackVm(O2cCloudViewModel(server.buildClient()))
         setO2cContent(vm)
 
         waitForTag("o2c_cloud_customer_card_CUST-01")
@@ -904,7 +988,10 @@ class O2cCloudScreenB2RobolectricTest {
         composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_invoice_picker"))
         composeRule.onNodeWithTag("o2c_cloud_ret_invoice_picker").performClick()
         composeRule.onNodeWithText("INV-2026-001", substring = true).performClick()
-        composeRule.waitUntil(timeoutMillis = 5_000) { server.invoiceDetailHits.get() >= 1 }
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            !vm.uiState.value.isLoadingInvoiceDetail &&
+                vm.uiState.value.invoiceLinesById["inv-1"]?.isNotEmpty() == true
+        }
 
         composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_line_picker"))
         composeRule.onNodeWithTag("o2c_cloud_ret_line_picker").performClick()
@@ -921,21 +1008,22 @@ class O2cCloudScreenB2RobolectricTest {
         composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_reason_input"))
         composeRule.onNodeWithTag("o2c_cloud_ret_reason_input").performTextReplacement("Fully returned line")
         composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_create_return_btn"))
-        composeRule.onNodeWithTag("o2c_cloud_create_return_btn").performClick()
+        composeRule.onNodeWithTag("o2c_cloud_create_return_btn").assertIsDisplayed().performClick()
 
         waitForTag("o2c_cloud_ret_form_error")
-        composeRule.onNodeWithTag("o2c_cloud_ret_form_error").assertTextContains("No remaining returnable quantity", substring = true)
+        composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_form_error"))
+        composeRule.onNodeWithTag("o2c_cloud_ret_form_error").assertIsDisplayed().assertTextContains("No remaining returnable quantity", substring = true)
         assertEquals(0, server.requests.count { it.method == "POST" && it.url.endsWith("/sales-returns") })
     }
 
     // SC-2b: Requested return quantity > remaining line quantity MUST reject and send zero POST
     @Test
     fun salesReturn_overReturnedLine_rejectsAndSendsNoPost() {
-        val server = FakeO2cServer(permissionsJson = allO2cPermissionsJson)
+        val server = trackServer(FakeO2cServer(permissionsJson = allO2cPermissionsJson))
         server.invoiceDetailLinesJson = """
             [{"id":"inv-line-1","item_id":"item-1","warehouse_id":"wh-1","description":"Solar Inverter 5kW","quantity_scaled":"500","unit_scale":2,"returned_quantity_scaled":"400","unit_price_minor":"10000","tax_rate_bps":1500}]
         """.trimIndent()
-        val vm = O2cCloudViewModel(server.buildClient())
+        val vm = trackVm(O2cCloudViewModel(server.buildClient()))
         setO2cContent(vm)
 
         waitForTag("o2c_cloud_customer_card_CUST-01")
@@ -947,7 +1035,10 @@ class O2cCloudScreenB2RobolectricTest {
         composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_invoice_picker"))
         composeRule.onNodeWithTag("o2c_cloud_ret_invoice_picker").performClick()
         composeRule.onNodeWithText("INV-2026-001", substring = true).performClick()
-        composeRule.waitUntil(timeoutMillis = 5_000) { server.invoiceDetailHits.get() >= 1 }
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            !vm.uiState.value.isLoadingInvoiceDetail &&
+                vm.uiState.value.invoiceLinesById["inv-1"]?.isNotEmpty() == true
+        }
 
         composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_line_picker"))
         composeRule.onNodeWithTag("o2c_cloud_ret_line_picker").performClick()
@@ -965,17 +1056,18 @@ class O2cCloudScreenB2RobolectricTest {
         composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_reason_input"))
         composeRule.onNodeWithTag("o2c_cloud_ret_reason_input").performTextReplacement("Over return")
         composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_create_return_btn"))
-        composeRule.onNodeWithTag("o2c_cloud_create_return_btn").performClick()
+        composeRule.onNodeWithTag("o2c_cloud_create_return_btn").assertIsDisplayed().performClick()
 
         waitForTag("o2c_cloud_ret_form_error")
-        composeRule.onNodeWithTag("o2c_cloud_ret_form_error").assertTextContains("exceeds remaining line quantity", substring = true)
+        composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_form_error"))
+        composeRule.onNodeWithTag("o2c_cloud_ret_form_error").assertIsDisplayed().assertTextContains("exceeds remaining line quantity", substring = true)
         assertEquals(0, server.requests.count { it.method == "POST" && it.url.endsWith("/sales-returns") })
     }
 
     // SC-3a: Invoices with blank/mismatched party_id or currency_code MUST be excluded from allocation (fail-closed)
     @Test
     fun allocations_invoiceWithBlankOrMismatchedPartyOrCurrency_isExcluded() {
-        val server = FakeO2cServer(permissionsJson = allO2cPermissionsJson)
+        val server = trackServer(FakeO2cServer(permissionsJson = allO2cPermissionsJson))
         server.cashReceiptsJson = """
             [{"id":"rcpt-1","document_number":"CR-2026-001","status":"posted","party_id":"cust-1","customer_name":"Al-Noor Supplies","fiscal_period_id":"per-1","receipt_date":"2026-03-16","currency_code":"SAR","amount_minor":"10000","unallocated_minor":"10000","cash_account_id":"cash-1"}]
         """.trimIndent()
@@ -987,7 +1079,7 @@ class O2cCloudScreenB2RobolectricTest {
                 {"id":"inv-other-curr","document_number":"INV-OC","status":"posted","is_validated":true,"party_id":"cust-1","fiscal_period_id":"per-1","issue_date":"2026-03-01","due_date":"2026-03-31","currency_code":"EUR","subtotal_minor":"5000","tax_total_minor":"0","grand_total_minor":"5000","outstanding_minor":"5000","lines":[]}
             ]
         """.trimIndent()
-        val vm = O2cCloudViewModel(server.buildClient())
+        val vm = trackVm(O2cCloudViewModel(server.buildClient()))
         setO2cContent(vm)
 
         waitForTag("o2c_cloud_customer_card_CUST-01")
@@ -1001,21 +1093,22 @@ class O2cCloudScreenB2RobolectricTest {
         listOf("inv-blank-party", "inv-blank-curr", "inv-other-party", "inv-other-curr").forEach { id ->
             assertTrue(composeRule.onAllNodesWithTag("o2c_cloud_alloc_amount_$id").fetchSemanticsNodes().isEmpty())
         }
-        composeRule.onNodeWithTag("o2c_cloud_apply_allocations_btn").assertIsNotEnabled()
+        composeRule.onNodeWithTag("o2c_cloud_allocations_list").performScrollToNode(hasTestTag("o2c_cloud_apply_allocations_btn"))
+        composeRule.onNodeWithTag("o2c_cloud_apply_allocations_btn").assertIsDisplayed().assertIsNotEnabled()
         assertEquals(0, server.requests.count { it.method == "POST" && it.url.endsWith("/allocations") })
     }
 
     // SC-3b: Receipts with blank party_id or blank currency_code MUST NOT match any invoice (fail-closed)
     @Test
     fun allocations_receiptWithBlankPartyOrCurrency_excludesAllInvoices() {
-        val server = FakeO2cServer(permissionsJson = allO2cPermissionsJson)
+        val server = trackServer(FakeO2cServer(permissionsJson = allO2cPermissionsJson))
         server.cashReceiptsJson = """
             [
                 {"id":"rcpt-blank-party","document_number":"CR-NO-PARTY","status":"posted","party_id":"","customer_name":"Unknown","fiscal_period_id":"per-1","receipt_date":"2026-03-16","currency_code":"SAR","amount_minor":"10000","unallocated_minor":"10000","cash_account_id":"cash-1"},
                 {"id":"rcpt-blank-curr","document_number":"CR-NO-CURR","status":"posted","party_id":"cust-1","customer_name":"Al-Noor Supplies","fiscal_period_id":"per-1","receipt_date":"2026-03-16","currency_code":"","amount_minor":"10000","unallocated_minor":"10000","cash_account_id":"cash-1"}
             ]
         """.trimIndent()
-        val vm = O2cCloudViewModel(server.buildClient())
+        val vm = trackVm(O2cCloudViewModel(server.buildClient()))
         setO2cContent(vm)
 
         waitForTag("o2c_cloud_customer_card_CUST-01")
@@ -1025,16 +1118,31 @@ class O2cCloudScreenB2RobolectricTest {
         // Receipt with blank party_id
         composeRule.onNodeWithTag("o2c_cloud_alloc_receipt_picker").performClick()
         composeRule.onNodeWithText("CR-NO-PARTY", substring = true).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodes(
+                hasText("CR-NO-PARTY", substring = true) and hasAnyAncestor(hasTestTag("o2c_cloud_alloc_receipt_picker")),
+                useUnmergedTree = true
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
         waitForTag("o2c_cloud_alloc_no_invoices")
         assertTrue(composeRule.onAllNodesWithTag("o2c_cloud_alloc_amount_inv-1").fetchSemanticsNodes().isEmpty())
-        composeRule.onNodeWithTag("o2c_cloud_apply_allocations_btn").assertIsNotEnabled()
+        composeRule.onNodeWithTag("o2c_cloud_allocations_list").performScrollToNode(hasTestTag("o2c_cloud_apply_allocations_btn"))
+        composeRule.onNodeWithTag("o2c_cloud_apply_allocations_btn").assertIsDisplayed().assertIsNotEnabled()
 
         // Receipt with blank currency_code
+        composeRule.onNodeWithTag("o2c_cloud_allocations_list").performScrollToNode(hasTestTag("o2c_cloud_alloc_receipt_picker"))
         composeRule.onNodeWithTag("o2c_cloud_alloc_receipt_picker").performClick()
         composeRule.onNodeWithText("CR-NO-CURR", substring = true).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodes(
+                hasText("CR-NO-CURR", substring = true) and hasAnyAncestor(hasTestTag("o2c_cloud_alloc_receipt_picker")),
+                useUnmergedTree = true
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
         waitForTag("o2c_cloud_alloc_no_invoices")
         assertTrue(composeRule.onAllNodesWithTag("o2c_cloud_alloc_amount_inv-1").fetchSemanticsNodes().isEmpty())
-        composeRule.onNodeWithTag("o2c_cloud_apply_allocations_btn").assertIsNotEnabled()
+        composeRule.onNodeWithTag("o2c_cloud_allocations_list").performScrollToNode(hasTestTag("o2c_cloud_apply_allocations_btn"))
+        composeRule.onNodeWithTag("o2c_cloud_apply_allocations_btn").assertIsDisplayed().assertIsNotEnabled()
 
         assertEquals(0, server.requests.count { it.method == "POST" && it.url.endsWith("/allocations") })
     }

@@ -167,6 +167,7 @@ fun O2cCloudScreen(
 
     LaunchedEffect(
         launchMode,
+        activeCloudEntity?.workspaceId,
         activeCloudEntity?.accountingEntityId,
         activeCloudEntity?.ownerUid,
         userUid,
@@ -272,8 +273,8 @@ fun O2cCloudScreen(
     val allocInputs = remember { mutableStateMapOf<String, String>() }
     var allocFormError by remember { mutableStateOf<String?>(null) }
 
-    // Reset form selections when switching cloud entities or Firebase UID
-    LaunchedEffect(effectiveEntityId, userUid) {
+    // Reset form selections when switching cloud entities, Firebase UID, or launch eligibility
+    LaunchedEffect(effectiveEntityId, userUid, isCloudEligible) {
         selectedCustomerId = ""
         selectedPeriodId = ""
         invIssueDate = ""
@@ -2016,275 +2017,307 @@ fun O2cCloudScreen(
                         }
                     } else {
                         item {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilledTonalButton(
-                                    onClick = {
-                                        retFormError = null
-                                        showReturnForm = !showReturnForm
-                                    },
-                                    enabled = !isBusy,
+                            FilledTonalButton(
+                                onClick = {
+                                    retFormError = null
+                                    showReturnForm = !showReturnForm
+                                },
+                                enabled = !isBusy,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("o2c_cloud_toggle_new_return")
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    if (showReturnForm) pick("إخفاء نموذج المرتجع", "Hide Return Form")
+                                    else pick("إنشاء مسودة مرتجع مبيعات", "New Sales Return Draft")
+                                )
+                            }
+                        }
+                        if (showReturnForm) {
+                            item {
+                                Card(
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .testTag("o2c_cloud_toggle_new_return")
+                                        .testTag("o2c_cloud_return_form")
                                 ) {
-                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        if (showReturnForm) pick("إخفاء نموذج المرتجع", "Hide Return Form")
-                                        else pick("إنشاء مسودة مرتجع مبيعات", "New Sales Return Draft")
-                                    )
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (postedInvoices.isEmpty()) {
+                                            Text(
+                                                text = pick(
+                                                    "لا توجد فواتير مبيعات مرحّلة مؤهلة لإنشاء مرتجع.",
+                                                    "No posted sales invoices are eligible for a return."
+                                                ),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = semantic.warning,
+                                                modifier = Modifier.testTag("o2c_cloud_ret_no_invoices")
+                                            )
+                                        }
+                                        val invoiceOptions = postedInvoices.map { inv ->
+                                            val scale = resolveCurrencyScale(state.entityContext?.currencies, inv.currencyCode)
+                                                ?: if (inv.currencyCode.equals(baseCurrencyCode, ignoreCase = true)) baseCurrencyScale else null
+                                            inv.id to "${inv.documentNumber} — ${inv.customerName ?: inv.partyId.take(8)} (${formatMinorSafeBigInt(inv.grandTotalMinor, scale, inv.currencyCode)})"
+                                        }
+                                        MizanDropdownField(
+                                            label = pick("فاتورة المبيعات المرحّلة *", "Posted Sales Invoice *"),
+                                            selectedLabel = invoiceOptions.firstOrNull { it.first == retInvoiceId }?.second
+                                                ?: pick("اختر فاتورة مرحّلة", "Select posted invoice"),
+                                            options = invoiceOptions,
+                                            onSelect = { chosenId ->
+                                                retInvoiceId = chosenId
+                                                retLineId = ""
+                                                retWarehouseId = ""
+                                                retQtyInput = ""
+                                                retFormError = null
+                                            },
+                                            modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_ret_invoice_picker")
+                                        )
+
+                                        if (state.isLoadingInvoiceDetail) {
+                                            Text(
+                                                text = pick("جارٍ تحميل أسطر الفاتورة من الخادم...", "Loading invoice lines from server..."),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        state.invoiceDetailError?.let { detailErr ->
+                                            Text(
+                                                text = detailErr,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.testTag("o2c_cloud_ret_invoice_detail_error")
+                                            )
+                                        }
+
+                                        val lineOptions = availableLines.map { line ->
+                                            val scaleLabel = line.unitScale?.let { "scale=$it" } ?: pick("مقياس مفقود", "scale missing")
+                                            val remQty = computeRemainingReturnQtyScaled(line.quantityScaled, line.returnedQuantityScaled)
+                                            line.id to "${line.description.ifBlank { line.id.take(8) }} (rem=$remQty, $scaleLabel)"
+                                        }
+                                        MizanDropdownField(
+                                            label = pick("سطر الفاتورة *", "Invoice Line *"),
+                                            selectedLabel = lineOptions.firstOrNull { it.first == retLineId }?.second
+                                                ?: pick("اختر سطراً فعلياً", "Select invoice line"),
+                                            options = lineOptions,
+                                            onSelect = { chosenLineId ->
+                                                retLineId = chosenLineId
+                                                retFormError = null
+                                                val lineObj = availableLines.firstOrNull { it.id == chosenLineId }
+                                                if (lineObj?.warehouseId != null && lineObj.warehouseId in activeWarehouseIds) {
+                                                    retWarehouseId = lineObj.warehouseId
+                                                } else {
+                                                    retWarehouseId = ""
+                                                }
+                                            },
+                                            modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_ret_line_picker")
+                                        )
+                                    }
                                 }
-                                if (showReturnForm) {
-                                    Card(
-                                        shape = RoundedCornerShape(14.dp),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            }
+
+                            item {
+                                Card(
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        val periodOptions = state.openFiscalPeriods.map { p ->
+                                            p.id to "${p.periodCode} (${p.startDate} → ${p.endDate})"
+                                        }
+                                        MizanDropdownField(
+                                            label = pick("الفترة المالية المفتوحة *", "Open Fiscal Period *"),
+                                            selectedLabel = periodOptions.firstOrNull { it.first == retPeriodId }?.second
+                                                ?: pick("اختر فترة مفتوحة", "Select open period"),
+                                            options = periodOptions,
+                                            onSelect = { pid ->
+                                                retPeriodId = pid
+                                                retFormError = null
+                                                state.openFiscalPeriods.firstOrNull { it.id == pid }?.let { p ->
+                                                    retDate = clampTodayToPeriod(p.startDate, p.endDate)
+                                                }
+                                            },
+                                            modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_ret_period_picker")
+                                        )
+
+                                        val warehouseOptions = if (lineRequiresWarehouse) {
+                                            activeWarehouses.map { w -> w.id to "${w.code} — ${w.name}" }
+                                        } else {
+                                            listOf("" to pick("بدون مستودع", "No warehouse")) +
+                                                activeWarehouses.map { w -> w.id to "${w.code} — ${w.name}" }
+                                        }
+                                        MizanDropdownField(
+                                            label = if (lineRequiresWarehouse) {
+                                                pick("المستودع الفعّال (إلزامي للبند المخزني) *", "Active Warehouse (required) *")
+                                            } else {
+                                                pick("المستودع (اختياري)", "Warehouse (optional)")
+                                            },
+                                            selectedLabel = warehouseOptions.firstOrNull { it.first == retWarehouseId }?.second
+                                                ?: if (lineRequiresWarehouse) pick("اختر مستودعاً فعّالاً", "Select active warehouse")
+                                                else pick("بدون مستودع", "No warehouse"),
+                                            options = warehouseOptions,
+                                            onSelect = { retWarehouseId = it; retFormError = null },
+                                            modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_ret_warehouse_picker")
+                                        )
+
+                                        OutlinedTextField(
+                                            value = retQtyInput,
+                                            onValueChange = { retQtyInput = it; retFormError = null },
+                                            label = {
+                                                Text(
+                                                    selectedLine?.unitScale?.let { sc ->
+                                                        pick("الكمية المرتجعة (بدقة $sc منازل) *", "Return Quantity (scale $sc) *")
+                                                    } ?: pick("الكمية المرتجعة (عدد صحيح مقيس) *", "Return Quantity (scaled integer) *")
+                                                )
+                                            },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_ret_qty_input")
+                                        )
+                                    }
+                                }
+                            }
+
+                            item {
+                                Card(
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = retDate,
+                                            onValueChange = { retDate = it; retFormError = null },
+                                            label = { Text(pick("تاريخ المرتجع (YYYY-MM-DD) *", "Return Date (YYYY-MM-DD) *")) },
+                                            placeholder = { Text("YYYY-MM-DD") },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_ret_date_input")
+                                        )
+                                        OutlinedTextField(
+                                            value = retReason,
+                                            onValueChange = { retReason = it; retFormError = null },
+                                            label = { Text(pick("سبب المرتجع *", "Return Reason *")) },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_ret_reason_input")
+                                        )
+                                    }
+                                }
+                            }
+
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    retFormError?.let { msg ->
+                                        Text(
+                                            text = msg,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.testTag("o2c_cloud_ret_form_error")
+                                        )
+                                    }
+                                    Button(
+                                        onClick = {
+                                            if (selectedInvoice == null) {
+                                                retFormError = pick("اختر فاتورة مبيعات مرحّلة.", "Select a posted sales invoice.")
+                                                return@Button
+                                            }
+                                            if (selectedLine == null) {
+                                                retFormError = pick("اختر سطر فاتورة صالحاً.", "Select a valid invoice line.")
+                                                return@Button
+                                            }
+                                            if (retPeriodId.isBlank() || state.openFiscalPeriods.none { it.id == retPeriodId }) {
+                                                retFormError = pick("اختر فترة مالية مفتوحة.", "Select an open fiscal period.")
+                                                return@Button
+                                            }
+                                            if (parseIsoDateOrNull(retDate.trim()) == null) {
+                                                retFormError = pick("صيغة التاريخ يجب أن تكون YYYY-MM-DD.", "Date must match YYYY-MM-DD.")
+                                                return@Button
+                                            }
+                                            if (lineRequiresWarehouse && (retWarehouseId.isBlank() || retWarehouseId !in activeWarehouseIds)) {
+                                                retFormError = pick("المستودع الفعّال إلزامي لإرجاع صنف مخزني.", "An active warehouse is required for stocked item returns.")
+                                                return@Button
+                                            }
+                                            val cleanReason = retReason.trim()
+                                            if (cleanReason.isBlank()) {
+                                                retFormError = pick("سبب المرتجع مطلوب.", "Return reason is required.")
+                                                return@Button
+                                            }
+                                            val scaledQty = parseScaledQuantityBigInt(retQtyInput.trim(), selectedLine.unitScale)
+                                            if (scaledQty == null || scaledQty <= BigInteger.ZERO) {
+                                                retFormError = pick(
+                                                    "الكمية المرتجعة غير صالحة أو تتجاوز مقياس الوحدة.",
+                                                    "Return quantity is invalid or exceeds line unit scale."
+                                                )
+                                                return@Button
+                                            }
+                                            val remainingQty = computeRemainingReturnQtyScaled(
+                                                selectedLine.quantityScaled,
+                                                selectedLine.returnedQuantityScaled
+                                            )
+                                            if (remainingQty <= BigInteger.ZERO) {
+                                                retFormError = pick(
+                                                    "لا توجد كمية متبقية قابلة للإرجاع في سطر الفاتورة.",
+                                                    "No remaining returnable quantity on this invoice line."
+                                                )
+                                                return@Button
+                                            }
+                                            if (scaledQty > remainingQty) {
+                                                retFormError = pick(
+                                                    "الكمية المرتجعة تتجاوز المتبقي من سطر الفاتورة ($remainingQty).",
+                                                    "Return quantity exceeds remaining line quantity ($remainingQty)."
+                                                )
+                                                return@Button
+                                            }
+                                            retFormError = null
+                                            scope.launch {
+                                                val res = o2cCloudViewModel.createSalesReturnDraftOnline(
+                                                    company = activeCompany,
+                                                    accountingEntityId = effectiveEntityId,
+                                                    payload = RestCreateSalesReturnPayload(
+                                                        sales_invoice_id = selectedInvoice.id,
+                                                        fiscal_period_id = retPeriodId,
+                                                        return_date = retDate.trim(),
+                                                        reason = cleanReason,
+                                                        lines = listOf(
+                                                            RestSalesReturnLineInput(
+                                                                sales_invoice_line_id = selectedLine.id,
+                                                                quantity_scaled = scaledQty.toString(),
+                                                                warehouse_id = retWarehouseId.ifBlank { null }
+                                                            )
+                                                        )
+                                                    ),
+                                                    launchMode = launchMode,
+                                                    activeCloudEntity = activeCloudEntity
+                                                )
+                                                if (res.isSuccess) {
+                                                    retQtyInput = ""
+                                                    retReason = ""
+                                                    retLineId = ""
+                                                    showReturnForm = false
+                                                }
+                                            }
+                                        },
+                                        enabled = !isBusy &&
+                                            selectedInvoice != null &&
+                                            selectedLine != null &&
+                                            retPeriodId.isNotBlank() &&
+                                            retReason.isNotBlank() &&
+                                            retQtyInput.isNotBlank(),
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .testTag("o2c_cloud_return_form")
+                                            .testTag("o2c_cloud_create_return_btn")
                                     ) {
-                                        Column(
-                                            modifier = Modifier.padding(12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            if (postedInvoices.isEmpty()) {
-                                                Text(
-                                                    text = pick(
-                                                        "لا توجد فواتير مبيعات مرحّلة مؤهلة لإنشاء مرتجع.",
-                                                        "No posted sales invoices are eligible for a return."
-                                                    ),
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = semantic.warning,
-                                                    modifier = Modifier.testTag("o2c_cloud_ret_no_invoices")
-                                                )
-                                            }
-                                            val invoiceOptions = postedInvoices.map { inv ->
-                                                val scale = resolveCurrencyScale(state.entityContext?.currencies, inv.currencyCode)
-                                                    ?: if (inv.currencyCode.equals(baseCurrencyCode, ignoreCase = true)) baseCurrencyScale else null
-                                                inv.id to "${inv.documentNumber} — ${inv.customerName ?: inv.partyId.take(8)} (${formatMinorSafeBigInt(inv.grandTotalMinor, scale, inv.currencyCode)})"
-                                            }
-                                            MizanDropdownField(
-                                                label = pick("فاتورة المبيعات المرحّلة *", "Posted Sales Invoice *"),
-                                                selectedLabel = invoiceOptions.firstOrNull { it.first == retInvoiceId }?.second
-                                                    ?: pick("اختر فاتورة مرحّلة", "Select posted invoice"),
-                                                options = invoiceOptions,
-                                                onSelect = { chosenId ->
-                                                    retInvoiceId = chosenId
-                                                    retLineId = ""
-                                                    retWarehouseId = ""
-                                                    retQtyInput = ""
-                                                    retFormError = null
-                                                },
-                                                modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_ret_invoice_picker")
-                                            )
-
-                                            if (state.isLoadingInvoiceDetail) {
-                                                Text(
-                                                    text = pick("جارٍ تحميل أسطر الفاتورة من الخادم...", "Loading invoice lines from server..."),
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                            state.invoiceDetailError?.let { detailErr ->
-                                                Text(
-                                                    text = detailErr,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.error,
-                                                    modifier = Modifier.testTag("o2c_cloud_ret_invoice_detail_error")
-                                                )
-                                            }
-
-                                            val lineOptions = availableLines.map { line ->
-                                                val scaleLabel = line.unitScale?.let { "scale=$it" } ?: pick("مقياس مفقود", "scale missing")
-                                                val remQty = computeRemainingReturnQtyScaled(line.quantityScaled, line.returnedQuantityScaled)
-                                                line.id to "${line.description.ifBlank { line.id.take(8) }} (rem=$remQty, $scaleLabel)"
-                                            }
-                                            MizanDropdownField(
-                                                label = pick("سطر الفاتورة *", "Invoice Line *"),
-                                                selectedLabel = lineOptions.firstOrNull { it.first == retLineId }?.second
-                                                    ?: pick("اختر سطراً فعلياً", "Select invoice line"),
-                                                options = lineOptions,
-                                                onSelect = { chosenLineId ->
-                                                    retLineId = chosenLineId
-                                                    retFormError = null
-                                                    val lineObj = availableLines.firstOrNull { it.id == chosenLineId }
-                                                    if (lineObj?.warehouseId != null && lineObj.warehouseId in activeWarehouseIds) {
-                                                        retWarehouseId = lineObj.warehouseId
-                                                    } else {
-                                                        retWarehouseId = ""
-                                                    }
-                                                },
-                                                modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_ret_line_picker")
-                                            )
-
-                                            val periodOptions = state.openFiscalPeriods.map { p ->
-                                                p.id to "${p.periodCode} (${p.startDate} → ${p.endDate})"
-                                            }
-                                            MizanDropdownField(
-                                                label = pick("الفترة المالية المفتوحة *", "Open Fiscal Period *"),
-                                                selectedLabel = periodOptions.firstOrNull { it.first == retPeriodId }?.second
-                                                    ?: pick("اختر فترة مفتوحة", "Select open period"),
-                                                options = periodOptions,
-                                                onSelect = { pid ->
-                                                    retPeriodId = pid
-                                                    retFormError = null
-                                                    state.openFiscalPeriods.firstOrNull { it.id == pid }?.let { p ->
-                                                        retDate = clampTodayToPeriod(p.startDate, p.endDate)
-                                                    }
-                                                },
-                                                modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_ret_period_picker")
-                                            )
-
-                                            val warehouseOptions = if (lineRequiresWarehouse) {
-                                                activeWarehouses.map { w -> w.id to "${w.code} — ${w.name}" }
-                                            } else {
-                                                listOf("" to pick("بدون مستودع", "No warehouse")) +
-                                                    activeWarehouses.map { w -> w.id to "${w.code} — ${w.name}" }
-                                            }
-                                            MizanDropdownField(
-                                                label = if (lineRequiresWarehouse) {
-                                                    pick("المستودع الفعّال (إلزامي للبند المخزني) *", "Active Warehouse (required) *")
-                                                } else {
-                                                    pick("المستودع (اختياري)", "Warehouse (optional)")
-                                                },
-                                                selectedLabel = warehouseOptions.firstOrNull { it.first == retWarehouseId }?.second
-                                                    ?: if (lineRequiresWarehouse) pick("اختر مستودعاً فعّالاً", "Select active warehouse")
-                                                    else pick("بدون مستودع", "No warehouse"),
-                                                options = warehouseOptions,
-                                                onSelect = { retWarehouseId = it; retFormError = null },
-                                                modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_ret_warehouse_picker")
-                                            )
-
-                                            OutlinedTextField(
-                                                value = retQtyInput,
-                                                onValueChange = { retQtyInput = it; retFormError = null },
-                                                label = {
-                                                    Text(
-                                                        selectedLine?.unitScale?.let { sc ->
-                                                            pick("الكمية المرتجعة (بدقة $sc منازل) *", "Return Quantity (scale $sc) *")
-                                                        } ?: pick("الكمية المرتجعة (عدد صحيح مقيس) *", "Return Quantity (scaled integer) *")
-                                                    )
-                                                },
-                                                singleLine = true,
-                                                modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_ret_qty_input")
-                                            )
-                                            OutlinedTextField(
-                                                value = retDate,
-                                                onValueChange = { retDate = it; retFormError = null },
-                                                label = { Text(pick("تاريخ المرتجع (YYYY-MM-DD) *", "Return Date (YYYY-MM-DD) *")) },
-                                                placeholder = { Text("YYYY-MM-DD") },
-                                                singleLine = true,
-                                                modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_ret_date_input")
-                                            )
-                                            OutlinedTextField(
-                                                value = retReason,
-                                                onValueChange = { retReason = it; retFormError = null },
-                                                label = { Text(pick("سبب المرتجع *", "Return Reason *")) },
-                                                singleLine = true,
-                                                modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_ret_reason_input")
-                                            )
-                                            retFormError?.let { msg ->
-                                                Text(
-                                                    text = msg,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.error,
-                                                    modifier = Modifier.testTag("o2c_cloud_ret_form_error")
-                                                )
-                                            }
-                                            Button(
-                                                onClick = {
-                                                    if (selectedInvoice == null) {
-                                                        retFormError = pick("اختر فاتورة مبيعات مرحّلة.", "Select a posted sales invoice.")
-                                                        return@Button
-                                                    }
-                                                    if (selectedLine == null) {
-                                                        retFormError = pick("اختر سطر فاتورة صالحاً.", "Select a valid invoice line.")
-                                                        return@Button
-                                                    }
-                                                    if (retPeriodId.isBlank() || state.openFiscalPeriods.none { it.id == retPeriodId }) {
-                                                        retFormError = pick("اختر فترة مالية مفتوحة.", "Select an open fiscal period.")
-                                                        return@Button
-                                                    }
-                                                    if (parseIsoDateOrNull(retDate.trim()) == null) {
-                                                        retFormError = pick("صيغة التاريخ يجب أن تكون YYYY-MM-DD.", "Date must match YYYY-MM-DD.")
-                                                        return@Button
-                                                    }
-                                                    if (lineRequiresWarehouse && (retWarehouseId.isBlank() || retWarehouseId !in activeWarehouseIds)) {
-                                                        retFormError = pick("المستودع الفعّال إلزامي لإرجاع صنف مخزني.", "An active warehouse is required for stocked item returns.")
-                                                        return@Button
-                                                    }
-                                                    val cleanReason = retReason.trim()
-                                                    if (cleanReason.isBlank()) {
-                                                        retFormError = pick("سبب المرتجع مطلوب.", "Return reason is required.")
-                                                        return@Button
-                                                    }
-                                                    val scaledQty = parseScaledQuantityBigInt(retQtyInput.trim(), selectedLine.unitScale)
-                                                    if (scaledQty == null || scaledQty <= BigInteger.ZERO) {
-                                                        retFormError = pick(
-                                                            "الكمية المرتجعة غير صالحة أو تتجاوز مقياس الوحدة.",
-                                                            "Return quantity is invalid or exceeds line unit scale."
-                                                        )
-                                                        return@Button
-                                                    }
-                                                    val remainingQty = computeRemainingReturnQtyScaled(
-                                                        selectedLine.quantityScaled,
-                                                        selectedLine.returnedQuantityScaled
-                                                    )
-                                                    if (remainingQty <= BigInteger.ZERO) {
-                                                        retFormError = pick(
-                                                            "لا توجد كمية متبقية قابلة للإرجاع في سطر الفاتورة.",
-                                                            "No remaining returnable quantity on this invoice line."
-                                                        )
-                                                        return@Button
-                                                    }
-                                                    if (scaledQty > remainingQty) {
-                                                        retFormError = pick(
-                                                            "الكمية المرتجعة تتجاوز المتبقي من سطر الفاتورة ($remainingQty).",
-                                                            "Return quantity exceeds remaining line quantity ($remainingQty)."
-                                                        )
-                                                        return@Button
-                                                    }
-                                                    retFormError = null
-                                                    scope.launch {
-                                                        val res = o2cCloudViewModel.createSalesReturnDraftOnline(
-                                                            company = activeCompany,
-                                                            accountingEntityId = effectiveEntityId,
-                                                            payload = RestCreateSalesReturnPayload(
-                                                                sales_invoice_id = selectedInvoice.id,
-                                                                fiscal_period_id = retPeriodId,
-                                                                return_date = retDate.trim(),
-                                                                reason = cleanReason,
-                                                                lines = listOf(
-                                                                    RestSalesReturnLineInput(
-                                                                        sales_invoice_line_id = selectedLine.id,
-                                                                        quantity_scaled = scaledQty.toString(),
-                                                                        warehouse_id = retWarehouseId.ifBlank { null }
-                                                                    )
-                                                                )
-                                                            ),
-                                                            launchMode = launchMode,
-                                                            activeCloudEntity = activeCloudEntity
-                                                        )
-                                                        if (res.isSuccess) {
-                                                            retQtyInput = ""
-                                                            retReason = ""
-                                                            retLineId = ""
-                                                            showReturnForm = false
-                                                        }
-                                                    }
-                                                },
-                                                enabled = !isBusy &&
-                                                    selectedInvoice != null &&
-                                                    selectedLine != null &&
-                                                    retPeriodId.isNotBlank() &&
-                                                    retReason.isNotBlank() &&
-                                                    retQtyInput.isNotBlank(),
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .testTag("o2c_cloud_create_return_btn")
-                                            ) {
-                                                Text(pick("حفظ مسودة المرتجع سحابياً", "Save Return Draft"))
-                                            }
-                                        }
+                                        Text(pick("حفظ مسودة المرتجع سحابياً", "Save Return Draft"))
                                     }
                                 }
                             }
@@ -2474,253 +2507,298 @@ fun O2cCloudScreen(
                         }
                     } else {
                         item {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilledTonalButton(
-                                    onClick = {
-                                        rcptFormError = null
-                                        showReceiptForm = !showReceiptForm
-                                    },
-                                    enabled = !isBusy,
+                            FilledTonalButton(
+                                onClick = {
+                                    rcptFormError = null
+                                    showReceiptForm = !showReceiptForm
+                                },
+                                enabled = !isBusy,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("o2c_cloud_toggle_new_receipt")
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    if (showReceiptForm) pick("إخفاء نموذج سند القبض", "Hide Receipt Form")
+                                    else pick("إنشاء مسودة سند قبض", "New Cash Receipt Draft")
+                                )
+                            }
+                        }
+                        if (showReceiptForm) {
+                            item {
+                                Card(
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .testTag("o2c_cloud_toggle_new_receipt")
+                                        .testTag("o2c_cloud_receipt_form")
                                 ) {
-                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        if (showReceiptForm) pick("إخفاء نموذج سند القبض", "Hide Receipt Form")
-                                        else pick("إنشاء مسودة سند قبض", "New Cash Receipt Draft")
-                                    )
-                                }
-                                if (showReceiptForm) {
-                                    Card(
-                                        shape = RoundedCornerShape(14.dp),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("o2c_cloud_receipt_form")
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Column(
-                                            modifier = Modifier.padding(12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        Text(
+                                            text = "${pick("عملة السند المعتمدة", "Receipt Currency")}: ${if (hasValidBaseCurrency) "$baseCurrencyCode (scale $baseCurrencyScale)" else "—"}",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        val customerOptions = state.customers.map { c ->
+                                            c.id to "${c.code?.let { "$it — " } ?: ""}${c.displayName}"
+                                        }
+                                        MizanDropdownField(
+                                            label = pick("العميل *", "Customer *"),
+                                            selectedLabel = customerOptions.firstOrNull { it.first == rcptCustomerId }?.second
+                                                ?: pick("اختر عميلاً", "Select customer"),
+                                            options = customerOptions,
+                                            onSelect = { rcptCustomerId = it; rcptFormError = null },
+                                            modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_rcpt_customer_picker")
+                                        )
+
+                                        val periodOptions = state.openFiscalPeriods.map { p ->
+                                            p.id to "${p.periodCode} (${p.startDate} → ${p.endDate})"
+                                        }
+                                        MizanDropdownField(
+                                            label = pick("الفترة المالية المفتوحة *", "Open Fiscal Period *"),
+                                            selectedLabel = periodOptions.firstOrNull { it.first == rcptPeriodId }?.second
+                                                ?: pick("اختر فترة مفتوحة", "Select open period"),
+                                            options = periodOptions,
+                                            onSelect = { pid ->
+                                                rcptPeriodId = pid
+                                                rcptFormError = null
+                                                state.openFiscalPeriods.firstOrNull { it.id == pid }?.let { p ->
+                                                    rcptDate = clampTodayToPeriod(p.startDate, p.endDate)
+                                                }
+                                            },
+                                            modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_rcpt_period_picker")
+                                        )
+                                    }
+                                }
+                            }
+
+                            item {
+                                Card(
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Text(
-                                                text = "${pick("عملة السند المعتمدة", "Receipt Currency")}: ${if (hasValidBaseCurrency) "$baseCurrencyCode (scale $baseCurrencyScale)" else "—"}",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                            val customerOptions = state.customers.map { c ->
-                                                c.id to "${c.code?.let { "$it — " } ?: ""}${c.displayName}"
-                                            }
-                                            MizanDropdownField(
-                                                label = pick("العميل *", "Customer *"),
-                                                selectedLabel = customerOptions.firstOrNull { it.first == rcptCustomerId }?.second
-                                                    ?: pick("اختر عميلاً", "Select customer"),
-                                                options = customerOptions,
-                                                onSelect = { rcptCustomerId = it; rcptFormError = null },
-                                                modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_rcpt_customer_picker")
-                                            )
-
-                                            val periodOptions = state.openFiscalPeriods.map { p ->
-                                                p.id to "${p.periodCode} (${p.startDate} → ${p.endDate})"
-                                            }
-                                            MizanDropdownField(
-                                                label = pick("الفترة المالية المفتوحة *", "Open Fiscal Period *"),
-                                                selectedLabel = periodOptions.firstOrNull { it.first == rcptPeriodId }?.second
-                                                    ?: pick("اختر فترة مفتوحة", "Select open period"),
-                                                options = periodOptions,
-                                                onSelect = { pid ->
-                                                    rcptPeriodId = pid
-                                                    rcptFormError = null
-                                                    state.openFiscalPeriods.firstOrNull { it.id == pid }?.let { p ->
-                                                        rcptDate = clampTodayToPeriod(p.startDate, p.endDate)
-                                                    }
-                                                },
-                                                modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_rcpt_period_picker")
-                                            )
-
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                OutlinedButton(
-                                                    onClick = {
-                                                        rcptAccountType = "cash"
-                                                        rcptAccountId = ""
-                                                        rcptFormError = null
-                                                    },
-                                                    border = BorderStroke(
-                                                        width = if (rcptAccountType == "cash") 2.dp else 1.dp,
-                                                        color = if (rcptAccountType == "cash") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                                                    ),
-                                                    modifier = Modifier.weight(1f).testTag("o2c_cloud_rcpt_type_cash")
-                                                ) {
-                                                    Text(pick("صندوق نقدي", "Cash Account"), maxLines = 1)
-                                                }
-                                                OutlinedButton(
-                                                    onClick = {
-                                                        rcptAccountType = "bank"
-                                                        rcptAccountId = ""
-                                                        rcptFormError = null
-                                                    },
-                                                    border = BorderStroke(
-                                                        width = if (rcptAccountType == "bank") 2.dp else 1.dp,
-                                                        color = if (rcptAccountType == "bank") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                                                    ),
-                                                    modifier = Modifier.weight(1f).testTag("o2c_cloud_rcpt_type_bank")
-                                                ) {
-                                                    Text(pick("حساب بنكي", "Bank Account"), maxLines = 1)
-                                                }
-                                            }
-
-                                            val accountOptions = matchingAccounts.map { acc ->
-                                                acc.id to "${acc.code} — ${acc.name} (${acc.currencyCode})"
-                                            }
-                                            MizanDropdownField(
-                                                label = if (rcptAccountType == "bank") {
-                                                    pick("الحساب البنكي *", "Bank Account *")
-                                                } else {
-                                                    pick("الصندوق النقدي *", "Cash Account *")
-                                                },
-                                                selectedLabel = accountOptions.firstOrNull { it.first == rcptAccountId }?.second
-                                                    ?: pick("اختر حساباً فعّالاً بنفس العملة", "Select active matching-currency account"),
-                                                options = accountOptions,
-                                                onSelect = { rcptAccountId = it; rcptFormError = null },
-                                                modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_rcpt_account_picker")
-                                            )
-                                            if (matchingAccounts.isEmpty()) {
-                                                Text(
-                                                    text = pick(
-                                                        "لا يوجد حساب فعّال مطابق للعملة الأساسية متاح حالياً.",
-                                                        "No active treasury account matching the base currency is available."
-                                                    ),
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = semantic.warning,
-                                                    modifier = Modifier.testTag("o2c_cloud_rcpt_no_accounts")
-                                                )
-                                            }
-
-                                            OutlinedTextField(
-                                                value = rcptAmountMinor,
-                                                onValueChange = { rcptAmountMinor = it; rcptFormError = null },
-                                                label = { Text(pick("المبلغ بأصغر وحدة نقدية (عدد صحيح) *", "Amount in Minor Units (integer) *")) },
-                                                placeholder = { Text(pick("مثال: 23000", "e.g. 23000")) },
-                                                singleLine = true,
-                                                modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_rcpt_amount_minor_input")
-                                            )
-                                            val parsedRcptPreview = parseStrictNonNegativeMinor(rcptAmountMinor.trim())
-                                            if (parsedRcptPreview != null && parsedRcptPreview > BigInteger.ZERO && hasValidBaseCurrency) {
-                                                Text(
-                                                    text = "${pick("القيمة المعروضة", "Preview")}: ${formatMinorSafeBigInt(parsedRcptPreview.toString(), baseCurrencyScale, baseCurrencyCode)}",
-                                                    style = MizanMonoNumericStyle.copy(fontSize = 11.sp),
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
-                                            }
-
-                                            OutlinedTextField(
-                                                value = rcptDate,
-                                                onValueChange = { rcptDate = it; rcptFormError = null },
-                                                label = { Text(pick("تاريخ السند (YYYY-MM-DD) *", "Receipt Date (YYYY-MM-DD) *")) },
-                                                placeholder = { Text("YYYY-MM-DD") },
-                                                singleLine = true,
-                                                modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_rcpt_date_input")
-                                            )
-                                            OutlinedTextField(
-                                                value = rcptReference,
-                                                onValueChange = { rcptReference = it },
-                                                label = { Text(pick("المرجع (اختياري)", "Reference (optional)")) },
-                                                singleLine = true,
-                                                modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_rcpt_reference_input")
-                                            )
-                                            OutlinedTextField(
-                                                value = rcptNotes,
-                                                onValueChange = { rcptNotes = it },
-                                                label = { Text(pick("ملاحظات (اختياري)", "Notes (optional)")) },
-                                                singleLine = true,
-                                                modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_rcpt_notes_input")
-                                            )
-                                            rcptFormError?.let { msg ->
-                                                Text(
-                                                    text = msg,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.error,
-                                                    modifier = Modifier.testTag("o2c_cloud_rcpt_form_error")
-                                                )
-                                            }
-                                            Button(
+                                            OutlinedButton(
                                                 onClick = {
-                                                    if (!hasValidBaseCurrency || baseCurrencyCode.isBlank()) {
-                                                        rcptFormError = pick("العملة الأساسية غير متوفرة من /context.", "Base currency missing from /context.")
-                                                        return@Button
-                                                    }
-                                                    if (rcptCustomerId.isBlank()) {
-                                                        rcptFormError = pick("اختر عميلاً.", "Select a customer.")
-                                                        return@Button
-                                                    }
-                                                    if (rcptPeriodId.isBlank() || state.openFiscalPeriods.none { it.id == rcptPeriodId }) {
-                                                        rcptFormError = pick("اختر فترة مالية مفتوحة.", "Select an open fiscal period.")
-                                                        return@Button
-                                                    }
-                                                    if (parseIsoDateOrNull(rcptDate.trim()) == null) {
-                                                        rcptFormError = pick("صيغة التاريخ يجب أن تكون YYYY-MM-DD.", "Date must match YYYY-MM-DD.")
-                                                        return@Button
-                                                    }
-                                                    val parsedMinor = parseStrictNonNegativeMinor(rcptAmountMinor.trim())
-                                                    if (parsedMinor == null || parsedMinor <= BigInteger.ZERO) {
-                                                        rcptFormError = pick(
-                                                            "المبلغ يجب أن يكون عدداً صحيحاً موجباً بأصغر وحدة نقدية (بلا فواصل عائمة).",
-                                                            "Amount must be a positive integer string in minor units (no decimals)."
-                                                        )
-                                                        return@Button
-                                                    }
-                                                    if (rcptAccountId.isBlank() || matchingAccounts.none { it.id == rcptAccountId }) {
-                                                        rcptFormError = pick(
-                                                            "اختر حساباً نقدياً أو بنكياً فعّالاً بنفس العملة.",
-                                                            "Select an active cash or bank account matching the currency."
-                                                        )
-                                                        return@Button
-                                                    }
+                                                    rcptAccountType = "cash"
+                                                    rcptAccountId = ""
                                                     rcptFormError = null
-                                                    scope.launch {
-                                                        val res = o2cCloudViewModel.createCashReceiptDraftOnline(
-                                                            company = activeCompany,
-                                                            accountingEntityId = effectiveEntityId,
-                                                            payload = RestCreateCashReceiptPayload(
-                                                                party_id = rcptCustomerId,
-                                                                fiscal_period_id = rcptPeriodId,
-                                                                receipt_date = rcptDate.trim(),
-                                                                currency_code = baseCurrencyCode,
-                                                                exchange_rate = "1.000000",
-                                                                amount_minor = parsedMinor.toString(),
-                                                                cash_account_id = if (rcptAccountType == "cash") rcptAccountId else null,
-                                                                bank_account_id = if (rcptAccountType == "bank") rcptAccountId else null,
-                                                                reference = rcptReference.trim().ifBlank { null },
-                                                                notes = rcptNotes.trim().ifBlank { null }
-                                                            ),
-                                                            launchMode = launchMode,
-                                                            activeCloudEntity = activeCloudEntity
-                                                        )
-                                                        if (res.isSuccess) {
-                                                            rcptAmountMinor = ""
-                                                            rcptReference = ""
-                                                            rcptNotes = ""
-                                                            showReceiptForm = false
-                                                        }
-                                                    }
                                                 },
-                                                enabled = !isBusy &&
-                                                    hasValidBaseCurrency &&
-                                                    rcptCustomerId.isNotBlank() &&
-                                                    rcptPeriodId.isNotBlank() &&
-                                                    rcptAccountId.isNotBlank() &&
-                                                    rcptAmountMinor.isNotBlank(),
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .testTag("o2c_cloud_create_receipt_btn")
+                                                border = BorderStroke(
+                                                    width = if (rcptAccountType == "cash") 2.dp else 1.dp,
+                                                    color = if (rcptAccountType == "cash") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                                                ),
+                                                modifier = Modifier.weight(1f).testTag("o2c_cloud_rcpt_type_cash")
                                             ) {
-                                                Text(pick("حفظ مسودة سند القبض", "Save Cash Receipt Draft"))
+                                                Text(pick("صندوق نقدي", "Cash Account"), maxLines = 1)
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    rcptAccountType = "bank"
+                                                    rcptAccountId = ""
+                                                    rcptFormError = null
+                                                },
+                                                border = BorderStroke(
+                                                    width = if (rcptAccountType == "bank") 2.dp else 1.dp,
+                                                    color = if (rcptAccountType == "bank") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                                                ),
+                                                modifier = Modifier.weight(1f).testTag("o2c_cloud_rcpt_type_bank")
+                                            ) {
+                                                Text(pick("حساب بنكي", "Bank Account"), maxLines = 1)
                                             }
                                         }
+
+                                        val accountOptions = matchingAccounts.map { acc ->
+                                            acc.id to "${acc.code} — ${acc.name} (${acc.currencyCode})"
+                                        }
+                                        MizanDropdownField(
+                                            label = if (rcptAccountType == "bank") {
+                                                pick("الحساب البنكي *", "Bank Account *")
+                                            } else {
+                                                pick("الصندوق النقدي *", "Cash Account *")
+                                            },
+                                            selectedLabel = accountOptions.firstOrNull { it.first == rcptAccountId }?.second
+                                                ?: pick("اختر حساباً فعّالاً بنفس العملة", "Select active matching-currency account"),
+                                            options = accountOptions,
+                                            onSelect = { rcptAccountId = it; rcptFormError = null },
+                                            modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_rcpt_account_picker")
+                                        )
+                                        if (matchingAccounts.isEmpty()) {
+                                            Text(
+                                                text = pick(
+                                                    "لا يوجد حساب فعّال مطابق للعملة الأساسية متاح حالياً.",
+                                                    "No active treasury account matching the base currency is available."
+                                                ),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = semantic.warning,
+                                                modifier = Modifier.testTag("o2c_cloud_rcpt_no_accounts")
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            item {
+                                Card(
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = rcptAmountMinor,
+                                            onValueChange = { rcptAmountMinor = it; rcptFormError = null },
+                                            label = { Text(pick("المبلغ بأصغر وحدة نقدية (عدد صحيح) *", "Amount in Minor Units (integer) *")) },
+                                            placeholder = { Text(pick("مثال: 23000", "e.g. 23000")) },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_rcpt_amount_minor_input")
+                                        )
+                                        val parsedRcptPreview = parseStrictNonNegativeMinor(rcptAmountMinor.trim())
+                                        if (parsedRcptPreview != null && parsedRcptPreview > BigInteger.ZERO && hasValidBaseCurrency) {
+                                            Text(
+                                                text = "${pick("القيمة المعروضة", "Preview")}: ${formatMinorSafeBigInt(parsedRcptPreview.toString(), baseCurrencyScale, baseCurrencyCode)}",
+                                                style = MizanMonoNumericStyle.copy(fontSize = 11.sp),
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+
+                                        OutlinedTextField(
+                                            value = rcptDate,
+                                            onValueChange = { rcptDate = it; rcptFormError = null },
+                                            label = { Text(pick("تاريخ السند (YYYY-MM-DD) *", "Receipt Date (YYYY-MM-DD) *")) },
+                                            placeholder = { Text("YYYY-MM-DD") },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_rcpt_date_input")
+                                        )
+                                    }
+                                }
+                            }
+
+                            item {
+                                Card(
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = rcptReference,
+                                            onValueChange = { rcptReference = it },
+                                            label = { Text(pick("المرجع (اختياري)", "Reference (optional)")) },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_rcpt_reference_input")
+                                        )
+                                        OutlinedTextField(
+                                            value = rcptNotes,
+                                            onValueChange = { rcptNotes = it },
+                                            label = { Text(pick("ملاحظات (اختياري)", "Notes (optional)")) },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_rcpt_notes_input")
+                                        )
+                                    }
+                                }
+                            }
+
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    rcptFormError?.let { msg ->
+                                        Text(
+                                            text = msg,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.testTag("o2c_cloud_rcpt_form_error")
+                                        )
+                                    }
+                                    Button(
+                                        onClick = {
+                                            if (!hasValidBaseCurrency || baseCurrencyCode.isBlank()) {
+                                                rcptFormError = pick("العملة الأساسية غير متوفرة من /context.", "Base currency missing from /context.")
+                                                return@Button
+                                            }
+                                            if (rcptCustomerId.isBlank()) {
+                                                rcptFormError = pick("اختر عميلاً.", "Select a customer.")
+                                                return@Button
+                                            }
+                                            if (rcptPeriodId.isBlank() || state.openFiscalPeriods.none { it.id == rcptPeriodId }) {
+                                                rcptFormError = pick("اختر فترة مالية مفتوحة.", "Select an open fiscal period.")
+                                                return@Button
+                                            }
+                                            if (parseIsoDateOrNull(rcptDate.trim()) == null) {
+                                                rcptFormError = pick("صيغة التاريخ يجب أن تكون YYYY-MM-DD.", "Date must match YYYY-MM-DD.")
+                                                return@Button
+                                            }
+                                            val parsedMinor = parseStrictNonNegativeMinor(rcptAmountMinor.trim())
+                                            if (parsedMinor == null || parsedMinor <= BigInteger.ZERO) {
+                                                rcptFormError = pick(
+                                                    "المبلغ يجب أن يكون عدداً صحيحاً موجباً بأصغر وحدة نقدية (بلا فواصل عائمة).",
+                                                    "Amount must be a positive integer string in minor units (no decimals)."
+                                                )
+                                                return@Button
+                                            }
+                                            if (rcptAccountId.isBlank() || matchingAccounts.none { it.id == rcptAccountId }) {
+                                                rcptFormError = pick(
+                                                    "اختر حساباً نقدياً أو بنكياً فعّالاً بنفس العملة.",
+                                                    "Select an active cash or bank account matching the currency."
+                                                )
+                                                return@Button
+                                            }
+                                            rcptFormError = null
+                                            scope.launch {
+                                                val res = o2cCloudViewModel.createCashReceiptDraftOnline(
+                                                    company = activeCompany,
+                                                    accountingEntityId = effectiveEntityId,
+                                                    payload = RestCreateCashReceiptPayload(
+                                                        party_id = rcptCustomerId,
+                                                        fiscal_period_id = rcptPeriodId,
+                                                        receipt_date = rcptDate.trim(),
+                                                        currency_code = baseCurrencyCode,
+                                                        exchange_rate = "1.000000",
+                                                        amount_minor = parsedMinor.toString(),
+                                                        cash_account_id = if (rcptAccountType == "cash") rcptAccountId else null,
+                                                        bank_account_id = if (rcptAccountType == "bank") rcptAccountId else null,
+                                                        reference = rcptReference.trim().ifBlank { null },
+                                                        notes = rcptNotes.trim().ifBlank { null }
+                                                    ),
+                                                    launchMode = launchMode,
+                                                    activeCloudEntity = activeCloudEntity
+                                                )
+                                                if (res.isSuccess) {
+                                                    rcptAmountMinor = ""
+                                                    rcptReference = ""
+                                                    rcptNotes = ""
+                                                    showReceiptForm = false
+                                                }
+                                            }
+                                        },
+                                        enabled = !isBusy &&
+                                            hasValidBaseCurrency &&
+                                            rcptCustomerId.isNotBlank() &&
+                                            rcptPeriodId.isNotBlank() &&
+                                            rcptAccountId.isNotBlank() &&
+                                            rcptAmountMinor.isNotBlank(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("o2c_cloud_create_receipt_btn")
+                                    ) {
+                                        Text(pick("حفظ مسودة سند القبض", "Save Cash Receipt Draft"))
                                     }
                                 }
                             }
@@ -2981,7 +3059,6 @@ fun O2cCloudScreen(
                                             modifier = Modifier.testTag("o2c_cloud_alloc_no_receipts")
                                         )
                                     }
-
                                     if (selectedReceipt != null) {
                                         Text(
                                             text = "${pick("الرصيد المتاح للتخصيص", "Available Balance")}: ${formatMinorSafeBigInt(selectedReceiptRemaining.toString(), selectedReceiptScale, selectedReceipt.currencyCode)}",
@@ -2999,114 +3076,123 @@ fun O2cCloudScreen(
                                                 color = semantic.warning,
                                                 modifier = Modifier.testTag("o2c_cloud_alloc_no_invoices")
                                             )
-                                        } else {
-                                            eligibleInvoices.forEach { inv ->
-                                                val invScale = resolveCurrencyScale(state.entityContext?.currencies, inv.currencyCode)
-                                                    ?: selectedReceiptScale
-                                                Surface(
-                                                    shape = RoundedCornerShape(10.dp),
-                                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                                    modifier = Modifier.fillMaxWidth()
-                                                ) {
-                                                    Column(
-                                                        modifier = Modifier.padding(10.dp),
-                                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                                    ) {
-                                                        Text(
-                                                            text = "${inv.documentNumber} — ${pick("المتبقي", "Outstanding")}: ${formatMinorSafeBigInt(inv.outstandingMinor, invScale, inv.currencyCode)}",
-                                                            style = MizanMonoNumericStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                                        )
-                                                        OutlinedTextField(
-                                                            value = allocInputs[inv.id].orEmpty(),
-                                                            onValueChange = { v ->
-                                                                allocInputs[inv.id] = v
-                                                                allocFormError = null
-                                                            },
-                                                            label = {
-                                                                Text(pick("المبلغ المخصّص (أصغر وحدة صحيحة)", "Allocate (minor unit integer)"))
-                                                            },
-                                                            singleLine = true,
-                                                            modifier = Modifier
-                                                                .fillMaxWidth()
-                                                                .testTag("o2c_cloud_alloc_amount_${inv.id}")
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            Text(
-                                                text = "${pick("إجمالي التخصيص المختار", "Selected Total")}: ${formatMinorSafeBigInt(totalDraftAllocated.toString(), selectedReceiptScale, selectedReceipt.currencyCode)} • ${pick("المتبقي بعد التخصيص", "Remaining After")}: ${formatMinorSafeBigInt(remainingAfterDraft.toString(), selectedReceiptScale, selectedReceipt.currencyCode)}",
-                                                style = MizanMonoNumericStyle.copy(fontSize = 11.sp),
-                                                color = if (exceedsReceiptRemaining || exceedsInvoiceBalance) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.testTag("o2c_cloud_alloc_summary")
-                                            )
                                         }
                                     }
+                                }
+                            }
+                        }
 
-                                    when {
-                                        hasInvalidAllocInput -> Text(
-                                            text = pick("أدخل أعداداً صحيحة موجبة فقط بأصغر وحدة نقدية.", "Enter positive integer minor units only."),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.testTag("o2c_cloud_alloc_form_error")
-                                        )
-                                        exceedsInvoiceBalance -> Text(
-                                            text = pick("لا يمكن تجاوز الرصيد المتبقي لإحدى الفواتير.", "Cannot exceed an invoice's outstanding balance."),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.testTag("o2c_cloud_alloc_form_error")
-                                        )
-                                        exceedsReceiptRemaining -> Text(
-                                            text = pick("مجموع التخصيص يتجاوز الرصيد المتاح في سند القبض.", "Total allocation exceeds the cash receipt remaining balance."),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.testTag("o2c_cloud_alloc_form_error")
-                                        )
-                                        allocFormError != null -> Text(
-                                            text = allocFormError.orEmpty(),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.testTag("o2c_cloud_alloc_form_error")
-                                        )
-                                    }
-
-                                    Button(
-                                        onClick = {
-                                            if (selectedReceipt == null || validAllocItems.isEmpty()) {
-                                                allocFormError = pick("اختر سند قبض وأدخل مبلغاً لفاتورة واحدة على الأقل.", "Select a receipt and enter at least one invoice allocation.")
-                                                return@Button
-                                            }
-                                            if (hasInvalidAllocInput || exceedsInvoiceBalance || exceedsReceiptRemaining) {
-                                                return@Button
-                                            }
-                                            allocFormError = null
-                                            scope.launch {
-                                                val res = o2cCloudViewModel.applyAllocationsOnline(
-                                                    company = activeCompany,
-                                                    accountingEntityId = effectiveEntityId,
-                                                    payload = RestApplyAllocationsPayload(
-                                                        cash_receipt_id = selectedReceipt.id,
-                                                        allocations = validAllocItems.toList()
-                                                    ),
-                                                    launchMode = launchMode,
-                                                    activeCloudEntity = activeCloudEntity
-                                                )
-                                                if (res.isSuccess) {
-                                                    allocInputs.clear()
-                                                }
-                                            }
-                                        },
-                                        enabled = !isBusy &&
-                                            selectedReceipt != null &&
-                                            validAllocItems.isNotEmpty() &&
-                                            !hasInvalidAllocInput &&
-                                            !exceedsInvoiceBalance &&
-                                            !exceedsReceiptRemaining,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("o2c_cloud_apply_allocations_btn")
+                        if (selectedReceipt != null && eligibleInvoices.isNotEmpty()) {
+                            items(items = eligibleInvoices, key = { it.id }) { inv ->
+                                val invScale = resolveCurrencyScale(state.entityContext?.currencies, inv.currencyCode)
+                                    ?: selectedReceiptScale
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Text(pick("تنفيذ التخصيص عبر PostgreSQL", "Apply Allocations"))
+                                        Text(
+                                            text = "${inv.documentNumber} — ${pick("المتبقي", "Outstanding")}: ${formatMinorSafeBigInt(inv.outstandingMinor, invScale, inv.currencyCode)}",
+                                            style = MizanMonoNumericStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        )
+                                        OutlinedTextField(
+                                            value = allocInputs[inv.id].orEmpty(),
+                                            onValueChange = { v ->
+                                                allocInputs[inv.id] = v
+                                                allocFormError = null
+                                            },
+                                            label = {
+                                                Text(pick("المبلغ المخصّص (أصغر وحدة صحيحة)", "Allocate (minor unit integer)"))
+                                            },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("o2c_cloud_alloc_amount_${inv.id}")
+                                        )
                                     }
+                                }
+                            }
+
+                            item {
+                                Text(
+                                    text = "${pick("إجمالي التخصيص المختار", "Selected Total")}: ${formatMinorSafeBigInt(totalDraftAllocated.toString(), selectedReceiptScale, selectedReceipt.currencyCode)} • ${pick("المتبقي بعد التخصيص", "Remaining After")}: ${formatMinorSafeBigInt(remainingAfterDraft.toString(), selectedReceiptScale, selectedReceipt.currencyCode)}",
+                                    style = MizanMonoNumericStyle.copy(fontSize = 11.sp),
+                                    color = if (exceedsReceiptRemaining || exceedsInvoiceBalance) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("o2c_cloud_alloc_summary")
+                                )
+                            }
+                        }
+
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                when {
+                                    hasInvalidAllocInput -> Text(
+                                        text = pick("أدخل أعداداً صحيحة موجبة فقط بأصغر وحدة نقدية.", "Enter positive integer minor units only."),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.testTag("o2c_cloud_alloc_form_error")
+                                    )
+                                    exceedsInvoiceBalance -> Text(
+                                        text = pick("لا يمكن تجاوز الرصيد المتبقي لإحدى الفواتير.", "Cannot exceed an invoice's outstanding balance."),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.testTag("o2c_cloud_alloc_form_error")
+                                    )
+                                    exceedsReceiptRemaining -> Text(
+                                        text = pick("مجموع التخصيص يتجاوز الرصيد المتاح في سند القبض.", "Total allocation exceeds the cash receipt remaining balance."),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.testTag("o2c_cloud_alloc_form_error")
+                                    )
+                                    allocFormError != null -> Text(
+                                        text = allocFormError.orEmpty(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.testTag("o2c_cloud_alloc_form_error")
+                                    )
+                                }
+
+                                Button(
+                                    onClick = {
+                                        if (selectedReceipt == null || validAllocItems.isEmpty()) {
+                                            allocFormError = pick("اختر سند قبض وأدخل مبلغاً لفاتورة واحدة على الأقل.", "Select a receipt and enter at least one invoice allocation.")
+                                            return@Button
+                                        }
+                                        if (hasInvalidAllocInput || exceedsInvoiceBalance || exceedsReceiptRemaining) {
+                                            return@Button
+                                        }
+                                        allocFormError = null
+                                        scope.launch {
+                                            val res = o2cCloudViewModel.applyAllocationsOnline(
+                                                company = activeCompany,
+                                                accountingEntityId = effectiveEntityId,
+                                                payload = RestApplyAllocationsPayload(
+                                                    cash_receipt_id = selectedReceipt.id,
+                                                    allocations = validAllocItems.toList()
+                                                ),
+                                                launchMode = launchMode,
+                                                activeCloudEntity = activeCloudEntity
+                                            )
+                                            if (res.isSuccess) {
+                                                allocInputs.clear()
+                                            }
+                                        }
+                                    },
+                                    enabled = !isBusy &&
+                                        selectedReceipt != null &&
+                                        validAllocItems.isNotEmpty() &&
+                                        !hasInvalidAllocInput &&
+                                        !exceedsInvoiceBalance &&
+                                        !exceedsReceiptRemaining,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("o2c_cloud_apply_allocations_btn")
+                                ) {
+                                    Text(pick("تنفيذ التخصيص عبر PostgreSQL", "Apply Allocations"))
                                 }
                             }
                         }
