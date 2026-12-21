@@ -53,6 +53,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.CopyOnWriteArrayList
@@ -302,7 +303,26 @@ class O2cCloudScreenB2RobolectricTest {
 
     private fun waitForTag(tag: String) {
         composeRule.waitUntil(timeoutMillis = 5_000) {
+            ShadowLooper.idleMainLooper()
             composeRule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun selectPostedInvoiceAndWaitForLines(vm: O2cCloudViewModel, server: FakeO2cServer) {
+        composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_invoice_picker"))
+        composeRule.onNodeWithTag("o2c_cloud_ret_invoice_picker").performClick()
+        composeRule.onNodeWithText("INV-2026-001", substring = true).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            ShadowLooper.idleMainLooper()
+            val pickerSelected = composeRule.onAllNodes(
+                hasText("INV-2026-001", substring = true) and hasAnyAncestor(hasTestTag("o2c_cloud_ret_invoice_picker")),
+                useUnmergedTree = true
+            ).fetchSemanticsNodes().isNotEmpty()
+            pickerSelected &&
+                server.invoiceDetailHits.get() >= 1 &&
+                server.requests.any { it.method == "GET" && it.url.endsWith("/sales-invoices/inv-1") } &&
+                !vm.uiState.value.isLoadingInvoiceDetail &&
+                vm.uiState.value.invoiceLinesById["inv-1"]?.isNotEmpty() == true
         }
     }
 
@@ -404,13 +424,7 @@ class O2cCloudScreenB2RobolectricTest {
         waitForTag("o2c_cloud_return_form")
 
         // Select posted invoice -> triggers on-demand GET /sales-invoices/inv-1
-        composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_invoice_picker"))
-        composeRule.onNodeWithTag("o2c_cloud_ret_invoice_picker").performClick()
-        composeRule.onNodeWithText("INV-2026-001", substring = true).performClick()
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            !vm.uiState.value.isLoadingInvoiceDetail &&
-                vm.uiState.value.invoiceLinesById["inv-1"]?.isNotEmpty() == true
-        }
+        selectPostedInvoiceAndWaitForLines(vm, server)
 
         // Select invoice line
         composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_line_picker"))
@@ -453,6 +467,7 @@ class O2cCloudScreenB2RobolectricTest {
         waitForTag("o2c_cloud_confirm_post_return_btn")
         composeRule.onNodeWithTag("o2c_cloud_confirm_post_return_btn").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
+            ShadowLooper.idleMainLooper()
             server.requests.any { it.method == "POST" && it.url.endsWith("/sales-returns/ret-draft-1/post") } &&
                 vm.uiState.value.salesReturns.any { it.id == "ret-draft-1" && it.status.equals("posted", ignoreCase = true) }
         }
@@ -527,6 +542,7 @@ class O2cCloudScreenB2RobolectricTest {
         waitForTag("o2c_cloud_confirm_post_receipt_btn")
         composeRule.onNodeWithTag("o2c_cloud_confirm_post_receipt_btn").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
+            ShadowLooper.idleMainLooper()
             server.requests.any { it.method == "POST" && it.url.endsWith("/cash-receipts/rcpt-draft-1/post") } &&
                 vm.uiState.value.cashReceipts.any { it.id == "rcpt-draft-1" && it.status.equals("posted", ignoreCase = true) }
         }
@@ -570,8 +586,9 @@ class O2cCloudScreenB2RobolectricTest {
         // Over-allocation (12000 > receipt remaining 10000) MUST show error and disable button
         composeRule.onNodeWithTag("o2c_cloud_allocations_list").performScrollToNode(hasTestTag("o2c_cloud_alloc_amount_inv-1"))
         composeRule.onNodeWithTag("o2c_cloud_alloc_amount_inv-1").performTextReplacement("12000")
-        waitForTag("o2c_cloud_alloc_form_error")
         composeRule.onNodeWithTag("o2c_cloud_allocations_list").performScrollToNode(hasTestTag("o2c_cloud_apply_allocations_btn"))
+        waitForTag("o2c_cloud_alloc_form_error")
+        composeRule.onNodeWithTag("o2c_cloud_alloc_form_error").assertIsDisplayed()
         composeRule.onNodeWithTag("o2c_cloud_apply_allocations_btn").assertIsDisplayed().assertIsNotEnabled()
 
         // Valid allocation (7500 <= 10000) enables submit, executes POST /allocations, refreshes lists
@@ -581,6 +598,7 @@ class O2cCloudScreenB2RobolectricTest {
         composeRule.onNodeWithTag("o2c_cloud_apply_allocations_btn").assertIsDisplayed().assertIsEnabled().performClick()
 
         composeRule.waitUntil(timeoutMillis = 5_000) {
+            ShadowLooper.idleMainLooper()
             server.requests.any { it.method == "POST" && it.url.endsWith("/allocations") }
         }
         val allocReq = server.requests.first { it.method == "POST" && it.url.endsWith("/allocations") }
@@ -695,11 +713,13 @@ class O2cCloudScreenB2RobolectricTest {
         waitForTag("o2c_cloud_customer_card_CUST-01")
         composeRule.onNodeWithTag("o2c_cloud_tab_returns").performScrollTo().performClick()
         waitForTag("o2c_cloud_return_permission_notice")
+        composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_return_post_forbidden_ret-1"))
         composeRule.onNodeWithTag("o2c_cloud_return_post_forbidden_ret-1").assertIsDisplayed()
         assertTrue(composeRule.onAllNodesWithTag("o2c_cloud_review_post_return_ret-1").fetchSemanticsNodes().isEmpty())
 
         composeRule.onNodeWithTag("o2c_cloud_tab_receipts").performScrollTo().performClick()
         waitForTag("o2c_cloud_receipt_permission_notice")
+        composeRule.onNodeWithTag("o2c_cloud_receipts_list").performScrollToNode(hasTestTag("o2c_cloud_receipt_post_forbidden_rcpt-1"))
         composeRule.onNodeWithTag("o2c_cloud_receipt_post_forbidden_rcpt-1").assertIsDisplayed()
         assertTrue(composeRule.onAllNodesWithTag("o2c_cloud_review_post_receipt_rcpt-1").fetchSemanticsNodes().isEmpty())
 
@@ -732,6 +752,7 @@ class O2cCloudScreenB2RobolectricTest {
             }
             assertTrue("Expected failure for HTTP $code", res.isFailure)
             composeRule.waitUntil(timeoutMillis = 5_000) {
+                ShadowLooper.idleMainLooper()
                 vm.uiState.value.errorCode == "ERR_$code"
             }
             waitForTag("o2c_cloud_error_banner")
@@ -815,7 +836,7 @@ class O2cCloudScreenB2RobolectricTest {
         val gate = CompletableDeferred<Unit>().also { trackedGates += it }
         val slowClient = MizanBackendRestClient(
             baseUrlProvider = { "https://erp.mizan.example" },
-            bearerTokenProvider = { "tok" },
+            bearerTokenProvider = { "firebase-live-token-b2-race" },
             transport = { req ->
                 if (req.url.endsWith("/context")) {
                     requestStarted.complete(Unit)
@@ -831,6 +852,13 @@ class O2cCloudScreenB2RobolectricTest {
                     raceVm.loadEntityContextAndSummary(null, "ae-a", "uid-owner-a", AppLaunchMode.CLOUD, fullCloudEntityA)
                 }
                 trackedJobs += job
+                job.invokeOnCompletion { err ->
+                    if (!requestStarted.isCompleted) {
+                        requestStarted.completeExceptionally(
+                            err ?: IllegalStateException("loadEntityContextAndSummary completed without executing /context")
+                        )
+                    }
+                }
                 try {
                     requestStarted.await()
                     raceVm.clearOnEntitySwitchOrSignOut()
@@ -985,13 +1013,7 @@ class O2cCloudScreenB2RobolectricTest {
         composeRule.onNodeWithTag("o2c_cloud_toggle_new_return").performClick()
         waitForTag("o2c_cloud_return_form")
 
-        composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_invoice_picker"))
-        composeRule.onNodeWithTag("o2c_cloud_ret_invoice_picker").performClick()
-        composeRule.onNodeWithText("INV-2026-001", substring = true).performClick()
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            !vm.uiState.value.isLoadingInvoiceDetail &&
-                vm.uiState.value.invoiceLinesById["inv-1"]?.isNotEmpty() == true
-        }
+        selectPostedInvoiceAndWaitForLines(vm, server)
 
         composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_line_picker"))
         composeRule.onNodeWithTag("o2c_cloud_ret_line_picker").performClick()
@@ -1032,13 +1054,7 @@ class O2cCloudScreenB2RobolectricTest {
         composeRule.onNodeWithTag("o2c_cloud_toggle_new_return").performClick()
         waitForTag("o2c_cloud_return_form")
 
-        composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_invoice_picker"))
-        composeRule.onNodeWithTag("o2c_cloud_ret_invoice_picker").performClick()
-        composeRule.onNodeWithText("INV-2026-001", substring = true).performClick()
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            !vm.uiState.value.isLoadingInvoiceDetail &&
-                vm.uiState.value.invoiceLinesById["inv-1"]?.isNotEmpty() == true
-        }
+        selectPostedInvoiceAndWaitForLines(vm, server)
 
         composeRule.onNodeWithTag("o2c_cloud_returns_list").performScrollToNode(hasTestTag("o2c_cloud_ret_line_picker"))
         composeRule.onNodeWithTag("o2c_cloud_ret_line_picker").performClick()

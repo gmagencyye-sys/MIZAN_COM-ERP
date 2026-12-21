@@ -2337,85 +2337,92 @@ fun O2cCloudScreen(
                             )
                         }
                     } else {
-                        items(state.salesReturns, key = { "ret_${it.id}" }) { ret ->
+                        state.salesReturns.forEach { ret ->
                             val normalized = ret.status.trim().lowercase()
                             val isDraft = normalized == "draft"
-                            val (label, bg, fg) = when (normalized) {
-                                "draft" -> Triple(pick("مسودة", "DRAFT"), MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
-                                "posted" -> Triple(pick("مرحّل", "POSTED"), semantic.positiveContainer, semantic.positive)
-                                "reversed" -> Triple(pick("معكوس", "REVERSED"), MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.error)
-                                else -> Triple(ret.status.trim().uppercase().ifBlank { pick("غير معروفة", "UNKNOWN") }, semantic.warningContainer, semantic.warning)
-                            }
-                            val retScale = resolveCurrencyScale(state.entityContext?.currencies, ret.currencyCode)
-                                ?: if (ret.currencyCode.equals(baseCurrencyCode, ignoreCase = true)) baseCurrencyScale else null
-                            Card(
-                                shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("o2c_cloud_return_card_${ret.id}")
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                            item(key = "ret_${ret.id}") {
+                                val (label, bg, fg) = when (normalized) {
+                                    "draft" -> Triple(pick("مسودة", "DRAFT"), MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
+                                    "posted" -> Triple(pick("مرحّل", "POSTED"), semantic.positiveContainer, semantic.positive)
+                                    "reversed" -> Triple(pick("معكوس", "REVERSED"), MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.error)
+                                    else -> Triple(ret.status.trim().uppercase().ifBlank { pick("غير معروفة", "UNKNOWN") }, semantic.warningContainer, semantic.warning)
+                                }
+                                val retScale = resolveCurrencyScale(state.entityContext?.currencies, ret.currencyCode)
+                                    ?: if (ret.currencyCode.equals(baseCurrencyCode, ignoreCase = true)) baseCurrencyScale else null
+                                Card(
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("o2c_cloud_return_card_${ret.id}")
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Text(
-                                            text = ret.documentNumber,
-                                            style = MizanMonoNumericStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                        MizanStatusBadge(
-                                            label = label,
-                                            containerColor = bg,
-                                            contentColor = fg,
-                                            modifier = Modifier.testTag("o2c_cloud_return_status_${ret.id}")
-                                        )
-                                    }
-                                    Text(
-                                        text = "${pick("الفاتورة المصدر", "Source Invoice")}: ${ret.invoiceDocumentNumber ?: ret.salesInvoiceId.take(8)} • ${ret.returnDate}",
-                                        style = MizanMonoNumericStyle.copy(fontSize = 11.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    if (ret.reason.isNotBlank()) {
-                                        Text(
-                                            text = "${pick("السبب", "Reason")}: ${ret.reason}",
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                    }
-                                    if (ret.grandTotalMinor != null) {
-                                        Text(
-                                            text = "${pick("الإجمالي", "Total")}: ${formatMinorSafeBigInt(ret.grandTotalMinor, retScale, ret.currencyCode)}",
-                                            style = MizanMonoNumericStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                        )
-                                    }
-                                    if (isDraft) {
-                                        if (canPostReturn) {
-                                            Button(
-                                                onClick = { confirmPostReturnTarget = ret },
-                                                enabled = !isBusy,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .testTag("o2c_cloud_review_post_return_${ret.id}")
-                                            ) {
-                                                Text(pick("مراجعة وترحيل المرتجع", "Review & Post Return"))
-                                            }
-                                        } else {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
                                             Text(
-                                                text = pick(
-                                                    "يلزم صلاحية sales_return.post لترحيل هذا المرتجع.",
-                                                    "Permission sales_return.post is required to post this return."
-                                                ),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.error,
-                                                modifier = Modifier.testTag("o2c_cloud_return_post_forbidden_${ret.id}")
+                                                text = ret.documentNumber,
+                                                style = MizanMonoNumericStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            MizanStatusBadge(
+                                                label = label,
+                                                containerColor = bg,
+                                                contentColor = fg,
+                                                modifier = Modifier.testTag("o2c_cloud_return_status_${ret.id}")
                                             )
                                         }
+                                        Text(
+                                            text = "${pick("الفاتورة المصدر", "Source Invoice")}: ${ret.invoiceDocumentNumber ?: ret.salesInvoiceId.take(8)} • ${ret.returnDate}",
+                                            style = MizanMonoNumericStyle.copy(fontSize = 11.sp),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        if (ret.reason.isNotBlank()) {
+                                            Text(
+                                                text = "${pick("السبب", "Reason")}: ${ret.reason}",
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                        }
+                                        if (ret.grandTotalMinor != null) {
+                                            Text(
+                                                text = "${pick("الإجمالي", "Total")}: ${formatMinorSafeBigInt(ret.grandTotalMinor, retScale, ret.currencyCode)}",
+                                                style = MizanMonoNumericStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (isDraft) {
+                                item(key = "ret_action_${ret.id}") {
+                                    if (canPostReturn) {
+                                        Button(
+                                            onClick = { confirmPostReturnTarget = ret },
+                                            enabled = !isBusy,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("o2c_cloud_review_post_return_${ret.id}")
+                                        ) {
+                                            Text(pick("مراجعة وترحيل المرتجع", "Review & Post Return"))
+                                        }
+                                    } else {
+                                        Text(
+                                            text = pick(
+                                                "يلزم صلاحية sales_return.post لترحيل هذا المرتجع.",
+                                                "Permission sales_return.post is required to post this return."
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 4.dp)
+                                                .testTag("o2c_cloud_return_post_forbidden_${ret.id}")
+                                        )
                                     }
                                 }
                             }
@@ -2818,99 +2825,106 @@ fun O2cCloudScreen(
                             )
                         }
                     } else {
-                        items(state.cashReceipts, key = { "rcpt_${it.id}" }) { rcpt ->
+                        state.cashReceipts.forEach { rcpt ->
                             val normalized = rcpt.status.trim().lowercase()
                             val isDraft = normalized == "draft"
-                            val (label, bg, fg) = when (normalized) {
-                                "draft" -> Triple(pick("مسودة", "DRAFT"), MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
-                                "posted" -> Triple(pick("مرحّل", "POSTED"), semantic.positiveContainer, semantic.positive)
-                                "reversed" -> Triple(pick("معكوس", "REVERSED"), MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.error)
-                                else -> Triple(rcpt.status.trim().uppercase().ifBlank { pick("غير معروفة", "UNKNOWN") }, semantic.warningContainer, semantic.warning)
-                            }
-                            val rcptScale = resolveCurrencyScale(state.entityContext?.currencies, rcpt.currencyCode)
-                                ?: if (rcpt.currencyCode.equals(baseCurrencyCode, ignoreCase = true)) baseCurrencyScale else null
-                            val remaining = computeReceiptRemainingMinor(rcpt, state.allocations)
-                            val accountLabel = when {
-                                !rcpt.cashAccountId.isNullOrBlank() -> state.cashAccounts.firstOrNull { it.id == rcpt.cashAccountId }
-                                    ?.let { "${it.code} — ${it.name}" } ?: rcpt.cashAccountId.take(8)
-                                !rcpt.bankAccountId.isNullOrBlank() -> state.bankAccounts.firstOrNull { it.id == rcpt.bankAccountId }
-                                    ?.let { "${it.code} — ${it.name}" } ?: rcpt.bankAccountId.take(8)
-                                else -> "—"
-                            }
-                            Card(
-                                shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("o2c_cloud_receipt_card_${rcpt.id}")
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                            item(key = "rcpt_${rcpt.id}") {
+                                val (label, bg, fg) = when (normalized) {
+                                    "draft" -> Triple(pick("مسودة", "DRAFT"), MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
+                                    "posted" -> Triple(pick("مرحّل", "POSTED"), semantic.positiveContainer, semantic.positive)
+                                    "reversed" -> Triple(pick("معكوس", "REVERSED"), MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.error)
+                                    else -> Triple(rcpt.status.trim().uppercase().ifBlank { pick("غير معروفة", "UNKNOWN") }, semantic.warningContainer, semantic.warning)
+                                }
+                                val rcptScale = resolveCurrencyScale(state.entityContext?.currencies, rcpt.currencyCode)
+                                    ?: if (rcpt.currencyCode.equals(baseCurrencyCode, ignoreCase = true)) baseCurrencyScale else null
+                                val remaining = computeReceiptRemainingMinor(rcpt, state.allocations)
+                                val accountLabel = when {
+                                    !rcpt.cashAccountId.isNullOrBlank() -> state.cashAccounts.firstOrNull { it.id == rcpt.cashAccountId }
+                                        ?.let { "${it.code} — ${it.name}" } ?: rcpt.cashAccountId.take(8)
+                                    !rcpt.bankAccountId.isNullOrBlank() -> state.bankAccounts.firstOrNull { it.id == rcpt.bankAccountId }
+                                        ?.let { "${it.code} — ${it.name}" } ?: rcpt.bankAccountId.take(8)
+                                    else -> "—"
+                                }
+                                Card(
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("o2c_cloud_receipt_card_${rcpt.id}")
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Text(
-                                            text = rcpt.documentNumber,
-                                            style = MizanMonoNumericStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                        MizanStatusBadge(
-                                            label = label,
-                                            containerColor = bg,
-                                            contentColor = fg,
-                                            modifier = Modifier.testTag("o2c_cloud_receipt_status_${rcpt.id}")
-                                        )
-                                    }
-                                    Text(
-                                        text = "${rcpt.customerName ?: rcpt.partyId.take(8)} • ${rcpt.receiptDate}",
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                    Text(
-                                        text = "${pick("الحساب", "Account")}: $accountLabel${rcpt.reference?.let { " • ${pick("مرجع", "Ref")}: $it" } ?: ""}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = "${pick("المبلغ", "Amount")}: ${formatMinorSafeBigInt(rcpt.amountMinor, rcptScale, rcpt.currencyCode)}",
-                                            style = MizanMonoNumericStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                        )
-                                        Text(
-                                            text = "${pick("غير مخصّص", "Unallocated")}: ${formatMinorSafeBigInt(remaining.toString(), rcptScale, rcpt.currencyCode)}",
-                                            style = MizanMonoNumericStyle.copy(fontSize = 11.sp),
-                                            color = semantic.info
-                                        )
-                                    }
-                                    if (isDraft) {
-                                        if (canPostReceipt) {
-                                            Button(
-                                                onClick = { confirmPostReceiptTarget = rcpt },
-                                                enabled = !isBusy,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .testTag("o2c_cloud_review_post_receipt_${rcpt.id}")
-                                            ) {
-                                                Text(pick("مراجعة وترحيل السند", "Review & Post Receipt"))
-                                            }
-                                        } else {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
                                             Text(
-                                                text = pick(
-                                                    "يلزم صلاحية cash_receipt.post لترحيل هذا السند.",
-                                                    "Permission cash_receipt.post is required to post this receipt."
-                                                ),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.error,
-                                                modifier = Modifier.testTag("o2c_cloud_receipt_post_forbidden_${rcpt.id}")
+                                                text = rcpt.documentNumber,
+                                                style = MizanMonoNumericStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            MizanStatusBadge(
+                                                label = label,
+                                                containerColor = bg,
+                                                contentColor = fg,
+                                                modifier = Modifier.testTag("o2c_cloud_receipt_status_${rcpt.id}")
                                             )
                                         }
+                                        Text(
+                                            text = "${rcpt.customerName ?: rcpt.partyId.take(8)} • ${rcpt.receiptDate}",
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                        Text(
+                                            text = "${pick("الحساب", "Account")}: $accountLabel${rcpt.reference?.let { " • ${pick("مرجع", "Ref")}: $it" } ?: ""}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = "${pick("المبلغ", "Amount")}: ${formatMinorSafeBigInt(rcpt.amountMinor, rcptScale, rcpt.currencyCode)}",
+                                                style = MizanMonoNumericStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            )
+                                            Text(
+                                                text = "${pick("غير مخصّص", "Unallocated")}: ${formatMinorSafeBigInt(remaining.toString(), rcptScale, rcpt.currencyCode)}",
+                                                style = MizanMonoNumericStyle.copy(fontSize = 11.sp),
+                                                color = semantic.info
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (isDraft) {
+                                item(key = "rcpt_action_${rcpt.id}") {
+                                    if (canPostReceipt) {
+                                        Button(
+                                            onClick = { confirmPostReceiptTarget = rcpt },
+                                            enabled = !isBusy,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("o2c_cloud_review_post_receipt_${rcpt.id}")
+                                        ) {
+                                            Text(pick("مراجعة وترحيل السند", "Review & Post Receipt"))
+                                        }
+                                    } else {
+                                        Text(
+                                            text = pick(
+                                                "يلزم صلاحية cash_receipt.post لترحيل هذا السند.",
+                                                "Permission cash_receipt.post is required to post this receipt."
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 4.dp)
+                                                .testTag("o2c_cloud_receipt_post_forbidden_${rcpt.id}")
+                                        )
                                     }
                                 }
                             }
