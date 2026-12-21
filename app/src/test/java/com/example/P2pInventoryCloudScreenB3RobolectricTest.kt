@@ -153,10 +153,11 @@ class P2pInventoryCloudScreenB3RobolectricTest {
 
     private val cloudCompanyA = CompanyEntity(
         id = "comp-cloud-a",
-        nameAr = "شركة الميزان",
-        nameEn = "Al-Mizan Trading",
-        countryCode = "SA",
+        legalNameAr = "شركة الميزان",
+        legalNameEn = "Al-Mizan Trading",
+        taxNumber = "300000000000003",
         baseCurrencyCode = "SAR",
+        country = "SA",
         cloudWorkspaceId = "ws-a",
         isDemo = false
     )
@@ -355,7 +356,7 @@ class P2pInventoryCloudScreenB3RobolectricTest {
 
                 // --- Tab 2 Mutations ---
                 req.method == "PUT" && req.url.endsWith("/matching-tolerances") -> {
-                    tolerancesJson = req.body.orEmpty()
+                    tolerancesJson = req.bodyJson.orEmpty()
                     RestHttpResponse(200, """{"ok":true,"resource_id":"tol-1","operation_state":"SERVER_ACCEPTED","data":{"id":"tol-1","replayed":false}}""")
                 }
                 req.method == "POST" && req.url.endsWith("/supplier-invoices") -> {
@@ -399,7 +400,7 @@ class P2pInventoryCloudScreenB3RobolectricTest {
                     RestHttpResponse(201, """{"ok":true,"resource_id":"$id","operation_state":"SERVER_ACCEPTED","data":{"id":"$id","document_number":"PRET-2026-001","replayed":false}}""")
                 }
                 req.method == "POST" && req.url.contains("/purchase-returns/") && req.url.endsWith("/transition") -> {
-                    val body = req.body.orEmpty()
+                    val body = req.bodyJson.orEmpty()
                     val nextWf = when {
                         body.contains("\"requested\"") -> "requested"
                         body.contains("\"approved\"") -> "approved"
@@ -501,7 +502,7 @@ class P2pInventoryCloudScreenB3RobolectricTest {
                     RestHttpResponse(200, """{"ok":true,"resource_id":"cnt-1","operation_state":"SERVER_ACCEPTED","data":{"id":"cnt-1","document_number":"CNT-2026-001","replayed":false}}""")
                 }
                 req.method == "POST" && req.url.contains("/counts/") && req.url.endsWith("/review") -> {
-                    val body = req.body.orEmpty()
+                    val body = req.bodyJson.orEmpty()
                     val nextWf = when {
                         body.contains("\"require_recount\"") -> "recount_required"
                         body.contains("\"approve\"") -> "approved"
@@ -736,13 +737,13 @@ class P2pInventoryCloudScreenB3RobolectricTest {
 
         val patchReq = server.requests.firstOrNull { it.method == "PATCH" && it.url.endsWith("/suppliers/sup-1") }
         assertNotNull(patchReq)
-        assertTrue(patchReq?.body.orEmpty().contains("\"expected_version\":1"))
+        assertTrue(patchReq?.bodyJson.orEmpty().contains("\"expected_version\":1"))
         val lifecycleReq = server.requests.firstOrNull { it.method == "POST" && it.url.endsWith("/suppliers/sup-1/lifecycle") }
         assertNotNull(lifecycleReq)
-        assertTrue(lifecycleReq?.body.orEmpty().contains("\"target_status\":\"suspended\""))
+        assertTrue(lifecycleReq?.bodyJson.orEmpty().contains("\"target_status\":\"suspended\""))
         val bankReviewReq = server.requests.firstOrNull { it.method == "POST" && it.url.endsWith("/supplier-bank-change-requests/bank-req-1/review") }
         assertNotNull(bankReviewReq)
-        assertTrue(bankReviewReq?.body.orEmpty().contains("\"decision\":\"approve\""))
+        assertTrue(bankReviewReq?.bodyJson.orEmpty().contains("\"decision\":\"approve\""))
         assertTrue(server.requests.any { it.method == "GET" && it.url.endsWith("/suppliers/sup-1/statement") })
 
         server.requests.filter { it.method in listOf("POST", "PATCH", "PUT") }.forEach(::assertMutatingHeaders)
@@ -878,7 +879,7 @@ class P2pInventoryCloudScreenB3RobolectricTest {
 
         val voidReq = server.requests.firstOrNull { it.method == "POST" && it.url.endsWith("/supplier-invoices/sinv-1/status") }
         assertNotNull(voidReq)
-        assertTrue(voidReq?.body.orEmpty().contains("\"action\":\"void\""))
+        assertTrue(voidReq?.bodyJson.orEmpty().contains("\"action\":\"void\""))
         assertTrue(server.requests.any { it.method == "POST" && it.url.endsWith("/supplier-invoices/sinv-1/approve-override") })
         assertTrue(server.requests.any { it.method == "POST" && it.url.endsWith("/supplier-invoices/sinv-1/post") })
         server.requests.filter { it.method in listOf("POST", "PUT") }.forEach(::assertMutatingHeaders)
@@ -1019,7 +1020,7 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         waitForTag("p2p_palloc_preview_text")
         val previewReq = server.requests.firstOrNull { it.method == "POST" && it.url.endsWith("/payable-allocations/preview") }
         assertNotNull(previewReq)
-        assertTrue(previewReq?.body.orEmpty().contains("\"party_link_id\":\"sup-1\""))
+        assertTrue(previewReq?.bodyJson.orEmpty().contains("\"party_link_id\":\"sup-1\""))
 
         // Mismatch invoices excluded from allocation inputs
         assertTrue(composeRule.onAllNodesWithTag("p2p_palloc_amount_sinv-other-party", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
@@ -1039,7 +1040,7 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         waitForTag("p2p_palloc_card_palloc-1")
 
         val createPayReq = server.requests.firstOrNull { it.method == "POST" && it.url.endsWith("/payments") }
-        assertTrue(createPayReq?.body.orEmpty().contains("\"bank_account_id\":\"bank-1\""))
+        assertTrue(createPayReq?.bodyJson.orEmpty().contains("\"bank_account_id\":\"bank-1\""))
         server.requests.filter { it.method == "POST" }.forEach(::assertMutatingHeaders)
     }
 
@@ -1171,7 +1172,7 @@ class P2pInventoryCloudScreenB3RobolectricTest {
             switchVm.loadWorkspace(cloudCompanyA, "ae-a", "uid-owner-a", AppLaunchMode.CLOUD, cloudEntityA)
         }.also { trackedJobs += it }
 
-        val compB = cloudCompanyA.copy(id = "comp-cloud-b", nameEn = "Entity Beta", baseCurrencyCode = "EUR", cloudWorkspaceId = "ws-b")
+        val compB = cloudCompanyA.copy(id = "comp-cloud-b", legalNameEn = "Entity Beta", baseCurrencyCode = "EUR", cloudWorkspaceId = "ws-b")
         val freshRes = switchVm.loadWorkspace(compB, "ae-b", "uid-owner-b", AppLaunchMode.CLOUD, cloudEntityB)
         assertTrue(freshRes.isSuccess)
         assertEquals("ae-b", switchVm.uiState.value.activeEntityId)

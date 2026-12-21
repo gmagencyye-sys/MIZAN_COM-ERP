@@ -2357,3 +2357,27 @@
   - `2a7cba9887e8ef1a344a5e9165a9e5d5b97a01fe6ddca4abc43b27ab1cfdeab6`  `app/src/main/java/com/example/ui/screens/P2pInventoryCloudScreen.kt`
   - `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`  `app/schemas/com.example.data.local.MizanDatabase/8.json`
 - **Verdict:** **RUN 91 SURGICAL COMPILE FIX COMPLETE LOCALLY — STOP FOR MANUAL SYNCHRONIZATION & GITHUB CI**.
+
+
+---
+
+## 2026-12-21 — Run 92 Surgical Android Test Compile Fix (`P2pInventoryCloudScreenB3RobolectricTest` Only — Base `64e888f1480328d0d02d08c628e9c146e8c582dc`, Run 91 `50898616767`)
+- **Modified Scope (2 files only):**
+  1. `app/src/test/java/com/example/P2pInventoryCloudScreenB3RobolectricTest.kt` (`1256` L / `88908` B)
+  2. `MIZAN_EXECUTION_PROGRESS.md` *(root, `Append-Only`)*
+- **Untouched / Strictly Preserved:** All production files under `app/src/main/`, `Wave2b2AndroidCloudUxTest.kt`, `app/build.gradle.kts`, `backend-core/`, `web-app/`, `e2e/`, `.github/`, `docs/`, `Room v8` (`8.json` = `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`). Zero `git commit / push / PR / deploy`.
+- **Fixes Applied (`file:line`):**
+  1. **`CompanyEntity` constructor & `.copy(...)` (`CoreLedgerEntities.kt:8–26`):**
+     - `P2pInventoryCloudScreenB3RobolectricTest.kt:154–163`: Replaced `nameAr` → `legalNameAr`, `nameEn` → `legalNameEn`, `countryCode` → `country`, and added required `taxNumber = "300000000000003"`.
+     - `P2pInventoryCloudScreenB3RobolectricTest.kt:1175` *(previously `1174`)*: Replaced `nameEn` → `legalNameEn` inside `cloudCompanyA.copy(...)`.
+  2. **`RestHttpRequest.bodyJson` (`MizanBackendRestClient.kt:55–60`):**
+     - Replaced `.body` → `.bodyJson` (preserving `.orEmpty()`) across all `9` occurrences at lines `359, 403, 505, 740, 743, 746, 882, 1023, 1043` *(previously `358, 402, 504, 739, 742, 745, 881, 1022, 1042`)*.
+  3. **Proactive Signature & Robolectric Audit:** Verified 1:1 parameter/type parity for `ActiveCloudEntityState`, `CompanyEntity`, `MizanUiState`, `MizanStrings`, `MizanTheme`, `InventoryRouteHost`, `P2pInventoryCloudScreen`, `P2pInventoryCloudViewModel`, `CloudBatchesExpiryScreen`, `CloudBatchesNotificationsViewModel`, `MizanBackendRestClient`, `RestHttpRequest`, `RestHttpResponse`, `RestHttpTransport`, and all `9` `@Test` + `assert*` signatures.
+- **Verification Classification:**
+  - **LOCAL VERIFIED (Static Python Audit — EXIT 0):** Kotlin delimiter/string/comment balance `BALANCED_OK`; `0` `.body` hits (`9` `.bodyJson` hits); `0` `nameAr/nameEn/countryCode` hits; `9` `@Test` methods, `@After tearDown()`, `ShadowLooper.idleMainLooper()`, `waitUntil(timeoutMillis = 5_000)`, `0` `waitForIdle()`, `0` `Timeout`, `0` `Float/Double`; all `37` `testTag`s matched against `app/src/main/java`; `Room v8 8.json` SHA-256 unchanged (`c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`); `AGENTS.md`, `GEMINI.md`, and `app/MIZAN_EXECUTION_PROGRESS.md` absent.
+  - **BLOCKED LOCALLY — PENDING GITHUB CI:** `./gradlew :app:compileDebugUnitTestKotlin :app:testDebugUnitTest` (`JDK` / `Android SDK` absent in `/app/applet`).
+  - **NOT VERIFIED:** GitHub Actions CI Android/PG16/PG17, Browser E2E, Staging/Production, and `DEVICE VERIFIED`.
+- **SHA-256 Checksums:**
+  - `68e7b16506d8188ed37a26d9406bbe7ba929ed3f9b06cb74a2dd576328ea9a69`  `app/src/test/java/com/example/P2pInventoryCloudScreenB3RobolectricTest.kt`
+  - `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`  `app/schemas/com.example.data.local.MizanDatabase/8.json`
+- **Verdict:** **RUN 92 SURGICAL TEST COMPILE FIX COMPLETE LOCALLY — STOP FOR MANUAL SYNCHRONIZATION & GITHUB CI**.
