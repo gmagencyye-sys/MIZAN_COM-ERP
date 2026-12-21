@@ -1,5 +1,9 @@
 package com.example
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
@@ -34,7 +38,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -323,10 +329,10 @@ class P2pInventoryCloudScreenB3RobolectricTest {
                     """.trimIndent()
                     RestHttpResponse(200, """{"ok":true,"resource_id":"sup-1","operation_state":"SERVER_ACCEPTED","data":{"id":"sup-1","document_number":"SUP-01","replayed":false}}""")
                 }
-                req.method == "POST" && req.url.contains("/suppliers/") && req.url.endsWith("/bank-change-requests") -> {
+                req.method == "POST" && req.url.contains("/suppliers/") && req.url.endsWith("/remittance-change-requests") -> {
                     RestHttpResponse(201, """{"ok":true,"resource_id":"bank-req-1","operation_state":"SERVER_ACCEPTED","data":{"id":"bank-req-1","document_number":"BNKREQ-1","replayed":false}}""")
                 }
-                req.method == "POST" && req.url.contains("/supplier-bank-change-requests/") && req.url.endsWith("/review") -> {
+                req.method == "POST" && req.url.contains("/suppliers/remittance-change-requests/") && req.url.endsWith("/review") -> {
                     RestHttpResponse(200, """{"ok":true,"resource_id":"bank-req-1","operation_state":"SERVER_ACCEPTED","data":{"id":"bank-req-1","document_number":"BNKREQ-1","replayed":false}}""")
                 }
 
@@ -341,7 +347,7 @@ class P2pInventoryCloudScreenB3RobolectricTest {
                 req.method == "POST" && req.url.contains("/goods-receipts/") && req.url.endsWith("/inspect") -> {
                     RestHttpResponse(200, """{"ok":true,"resource_id":"gr-1","operation_state":"SERVER_ACCEPTED","data":{"id":"gr-1","document_number":"GR-2026-001","replayed":false}}""")
                 }
-                req.method == "POST" && req.url.contains("/goods-receipts/") && req.url.endsWith("/quarantine-decision") -> {
+                req.method == "POST" && req.url.contains("/goods-receipts/") && req.url.endsWith("/decide") -> {
                     RestHttpResponse(200, """{"ok":true,"resource_id":"gr-1","operation_state":"SERVER_ACCEPTED","data":{"id":"gr-1","document_number":"GR-2026-001","replayed":false}}""")
                 }
                 req.method == "POST" && req.url.contains("/goods-receipts/") && req.url.endsWith("/post") -> {
@@ -356,7 +362,9 @@ class P2pInventoryCloudScreenB3RobolectricTest {
 
                 // --- Tab 2 Mutations ---
                 req.method == "PUT" && req.url.endsWith("/matching-tolerances") -> {
-                    tolerancesJson = req.bodyJson.orEmpty()
+                    tolerancesJson = """
+                        {"configured":true,"qty_tolerance_bps":250,"price_tolerance_bps":150,"tax_tolerance_minor":"50","require_maker_checker_above_minor":"10000","block_payment_on_hold":true,"allow_unallocated_supplier_advance":false}
+                    """.trimIndent()
                     RestHttpResponse(200, """{"ok":true,"resource_id":"tol-1","operation_state":"SERVER_ACCEPTED","data":{"id":"tol-1","replayed":false}}""")
                 }
                 req.method == "POST" && req.url.endsWith("/supplier-invoices") -> {
@@ -372,7 +380,7 @@ class P2pInventoryCloudScreenB3RobolectricTest {
                     """.trimIndent()
                     RestHttpResponse(200, """{"ok":true,"resource_id":"sinv-1","operation_state":"SERVER_ACCEPTED","data":{"id":"sinv-1","document_number":"PINV-2026-001","replayed":false}}""")
                 }
-                req.method == "POST" && req.url.contains("/supplier-invoices/") && req.url.endsWith("/approve-override") -> {
+                req.method == "POST" && req.url.contains("/supplier-invoices/") && req.url.endsWith("/approve") -> {
                     supplierInvoicesJson = """
                         [{"id":"sinv-1","document_number":"PINV-2026-001","status":"draft","workflow_status":"draft","match_status":"override_approved","issue_date":"2026-03-06","party_link_id":"sup-1","supplier_name":"Al-Futtaim Steel","currency_code":"SAR","grand_total_minor":"150000","outstanding_minor":"150000","version":3}]
                     """.trimIndent()
@@ -384,7 +392,7 @@ class P2pInventoryCloudScreenB3RobolectricTest {
                     """.trimIndent()
                     RestHttpResponse(200, """{"ok":true,"resource_id":"sinv-1","operation_state":"CLOUD_POSTED","data":{"id":"sinv-1","document_number":"PINV-2026-001","replayed":false}}""")
                 }
-                req.method == "POST" && req.url.contains("/supplier-invoices/") && req.url.endsWith("/status") -> {
+                req.method == "POST" && req.url.contains("/supplier-invoices/") && req.url.endsWith("/status-action") -> {
                     supplierInvoicesJson = """
                         [{"id":"sinv-1","document_number":"PINV-2026-001","status":"posted","workflow_status":"voided","match_status":"override_approved","issue_date":"2026-03-06","party_link_id":"sup-1","supplier_name":"Al-Futtaim Steel","currency_code":"SAR","grand_total_minor":"0","outstanding_minor":"0","version":5}]
                     """.trimIndent()
@@ -558,9 +566,46 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         }
     }
 
+    private fun awaitIdle(
+        vm: P2pInventoryCloudViewModel,
+        predicate: (com.example.ui.viewmodel.P2pInventoryCloudUiState) -> Boolean = { true }
+    ) {
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            ShadowLooper.idleMainLooper()
+            val st = vm.uiState.value
+            !st.isLoading && !st.isSubmitting && predicate(st)
+        }
+    }
+
+    private fun awaitWorkspaceReady(
+        vm: P2pInventoryCloudViewModel,
+        server: FakeP2pServer,
+        expectedSupplierTag: String = "p2p_supplier_card_SUP-01"
+    ) {
+        waitForTag("p2p_suppliers_list")
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            ShadowLooper.idleMainLooper()
+            val st = vm.uiState.value
+            !st.isLoading && (st.suppliers.isNotEmpty() || st.errorMessage != null)
+        }
+        val st = vm.uiState.value
+        assertTrue(
+            "Workspace load failed before $expectedSupplierTag: code=${st.errorCode}, msg=${st.errorMessage}, requests=${server.requests.joinToString { "${it.method}:${it.url}" }}",
+            st.errorMessage == null && st.suppliers.isNotEmpty()
+        )
+        scrollAndAssertVisible("p2p_suppliers_list", expectedSupplierTag)
+    }
+
+    private fun scrollAndAssertVisible(listTag: String, targetTag: String) {
+        composeRule.onNodeWithTag(listTag, useUnmergedTree = true).performScrollToNode(hasTestTag(targetTag))
+        ShadowLooper.idleMainLooper()
+        composeRule.onNodeWithTag(targetTag, useUnmergedTree = true).assertIsDisplayed()
+    }
+
     private fun scrollAndClickInList(listTag: String, targetTag: String) {
-        composeRule.onNodeWithTag(listTag).performScrollToNode(hasTestTag(targetTag))
+        composeRule.onNodeWithTag(listTag, useUnmergedTree = true).performScrollToNode(hasTestTag(targetTag))
         composeRule.onNodeWithTag(targetTag, useUnmergedTree = true).performClick()
+        ShadowLooper.idleMainLooper()
     }
 
     private fun selectTab(tabTag: String, expectedListTag: String) {
@@ -570,15 +615,17 @@ class P2pInventoryCloudScreenB3RobolectricTest {
 
     private fun selectDropdownOption(listTag: String?, pickerTag: String, optionSubstring: String) {
         if (listTag != null) {
-            composeRule.onNodeWithTag(listTag).performScrollToNode(hasTestTag(pickerTag))
+            composeRule.onNodeWithTag(listTag, useUnmergedTree = true).performScrollToNode(hasTestTag(pickerTag))
         } else {
             composeRule.onNodeWithTag(pickerTag, useUnmergedTree = true).performScrollTo()
         }
+        val initialCount = composeRule.onAllNodesWithText(optionSubstring, substring = true, useUnmergedTree = true)
+            .fetchSemanticsNodes().size
         composeRule.onNodeWithTag(pickerTag, useUnmergedTree = true).performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()
             composeRule.onAllNodesWithText(optionSubstring, substring = true, useUnmergedTree = true)
-                .fetchSemanticsNodes().isNotEmpty()
+                .fetchSemanticsNodes().size > initialCount
         }
         val nodes = composeRule.onAllNodesWithText(optionSubstring, substring = true, useUnmergedTree = true)
         val count = nodes.fetchSemanticsNodes().size
@@ -621,56 +668,59 @@ class P2pInventoryCloudScreenB3RobolectricTest {
     fun inventoryRouteHost_routesValidCloudToP2pScreen_andIsolatesLocalDemoAndInvalidCloud() {
         val server = trackServer(FakeP2pServer(permissionsJson = allP2pPermissionsJson))
         val vmCloud = trackVm(P2pInventoryCloudViewModel(server.buildClient()))
+        var hostSlot by mutableStateOf(0)
+        var hostState by mutableStateOf(
+            MizanUiState(
+                isArabic = false,
+                launchMode = AppLaunchMode.CLOUD,
+                activeCloudEntity = cloudEntityA,
+                activeCompany = cloudCompanyA
+            )
+        )
+        var hostUid by mutableStateOf("uid-owner-a")
+        var hostVm by mutableStateOf(vmCloud)
+
         composeRule.setContent {
             MizanTheme(isArabic = false) {
-                InventoryRouteHost(
-                    state = MizanUiState(
-                        isArabic = false,
-                        launchMode = AppLaunchMode.CLOUD,
-                        activeCloudEntity = cloudEntityA,
-                        activeCompany = cloudCompanyA
-                    ),
-                    strings = MizanStrings(isArabic = false),
-                    currentFirebaseUid = "uid-owner-a",
-                    p2pInventoryCloudViewModel = vmCloud,
-                    onCreateItem = { _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
-                    onAdjustStock = { _, _, _, _, _, _, _, _, _ -> },
-                    onTransferStock = { _, _, _, _, _, _ -> },
-                    onSaveUom = { _, _, _, _, _, _, _ -> }
-                )
-            }
-        }
-        waitForTag("p2p_cloud_workspace")
-        assertTrue(composeRule.onAllNodesWithTag("inventory_screen", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
-        assertTrue(server.requests.any { it.method == "GET" && it.url.endsWith("/entities/ae-a/context") })
-
-        val scenarios = listOf(
-            Triple(AppLaunchMode.LOCAL, cloudEntityA, "uid-owner-a"),
-            Triple(AppLaunchMode.DEMO, cloudEntityA, "uid-owner-a"),
-            Triple(AppLaunchMode.CLOUD, cloudEntityA, ""),
-            Triple(AppLaunchMode.CLOUD, cloudEntityA, "uid-other-user")
-        )
-        scenarios.forEach { (mode, entity, uid) ->
-            val isoServer = trackServer(FakeP2pServer(permissionsJson = allP2pPermissionsJson))
-            val isoVm = trackVm(P2pInventoryCloudViewModel(isoServer.buildClient()))
-            composeRule.setContent {
-                MizanTheme(isArabic = false) {
+                key(hostSlot) {
                     InventoryRouteHost(
-                        state = MizanUiState(
-                            isArabic = false,
-                            launchMode = mode,
-                            activeCloudEntity = entity,
-                            activeCompany = cloudCompanyA.copy(isDemo = mode == AppLaunchMode.DEMO)
-                        ),
+                        state = hostState,
                         strings = MizanStrings(isArabic = false),
-                        currentFirebaseUid = uid,
-                        p2pInventoryCloudViewModel = isoVm,
+                        currentFirebaseUid = hostUid,
+                        p2pInventoryCloudViewModel = hostVm,
                         onCreateItem = { _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
                         onAdjustStock = { _, _, _, _, _, _, _, _, _ -> },
                         onTransferStock = { _, _, _, _, _, _ -> },
                         onSaveUom = { _, _, _, _, _, _, _ -> }
                     )
                 }
+            }
+        }
+        waitForTag("p2p_cloud_workspace")
+        awaitWorkspaceReady(vmCloud, server)
+        assertTrue(composeRule.onAllNodesWithTag("inventory_screen", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(server.requests.any { it.method == "GET" && it.url.endsWith("/entities/ae-a/context") })
+
+        val scenarios = listOf(
+            Triple(AppLaunchMode.LOCAL, cloudEntityA, "uid-owner-a"),
+            Triple(AppLaunchMode.DEMO, cloudEntityA, "uid-owner-a"),
+            Triple(AppLaunchMode.CLOUD, ActiveCloudEntityState(), "uid-owner-a"),
+            Triple(AppLaunchMode.CLOUD, cloudEntityA, ""),
+            Triple(AppLaunchMode.CLOUD, cloudEntityA, "uid-other-user")
+        )
+        scenarios.forEach { (mode, entity, uid) ->
+            val isoServer = trackServer(FakeP2pServer(permissionsJson = allP2pPermissionsJson))
+            val isoVm = trackVm(P2pInventoryCloudViewModel(isoServer.buildClient()))
+            composeRule.runOnUiThread {
+                hostState = MizanUiState(
+                    isArabic = false,
+                    launchMode = mode,
+                    activeCloudEntity = entity,
+                    activeCompany = cloudCompanyA.copy(isDemo = mode == AppLaunchMode.DEMO)
+                )
+                hostUid = uid
+                hostVm = isoVm
+                hostSlot += 1
             }
             waitForTag("inventory_screen")
             assertTrue(composeRule.onAllNodesWithTag("p2p_cloud_workspace", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
@@ -685,16 +735,17 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         val server = trackServer(FakeP2pServer(permissionsJson = allP2pPermissionsJson))
         val vm = trackVm(P2pInventoryCloudViewModel(server.buildClient()))
         setP2pContent(vm)
-        waitForTag("p2p_supplier_card_SUP-01")
+        awaitWorkspaceReady(vm, server)
 
         // Create supplier
         scrollAndClickInList("p2p_suppliers_list", "p2p_toggle_new_supplier")
-        composeRule.onNodeWithTag("p2p_suppliers_list").performScrollToNode(hasTestTag("p2p_sup_code_input"))
+        composeRule.onNodeWithTag("p2p_suppliers_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_sup_code_input"))
         composeRule.onNodeWithTag("p2p_sup_code_input", useUnmergedTree = true).performTextReplacement("SUP-02")
-        composeRule.onNodeWithTag("p2p_suppliers_list").performScrollToNode(hasTestTag("p2p_sup_name_input"))
+        composeRule.onNodeWithTag("p2p_suppliers_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_sup_name_input"))
         composeRule.onNodeWithTag("p2p_sup_name_input", useUnmergedTree = true).performTextReplacement("Gulf Cables Ltd")
         scrollAndClickInList("p2p_suppliers_list", "p2p_sup_save_btn")
-        waitForTag("p2p_supplier_card_SUP-02")
+        awaitIdle(vm) { it.suppliers.any { sup -> sup.code == "SUP-02" } }
+        scrollAndAssertVisible("p2p_suppliers_list", "p2p_supplier_card_SUP-02")
 
         // Update supplier (PATCH with expected_version)
         scrollAndClickInList("p2p_suppliers_list", "p2p_sup_edit_btn_SUP-01")
@@ -702,6 +753,7 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         composeRule.onNodeWithTag("p2p_edit_sup_name_input", useUnmergedTree = true).performScrollTo().performTextReplacement("Al-Futtaim Updated")
         composeRule.onNodeWithTag("p2p_edit_sup_save_btn", useUnmergedTree = true).performClick()
         waitUntilTagGone("p2p_edit_supplier_dialog")
+        awaitIdle(vm) { it.suppliers.any { sup -> sup.displayName == "Al-Futtaim Updated" } }
 
         // Lifecycle transition
         scrollAndClickInList("p2p_suppliers_list", "p2p_sup_lifecycle_btn_SUP-01")
@@ -710,6 +762,7 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         composeRule.onNodeWithTag("p2p_sup_lifecycle_reason_input", useUnmergedTree = true).performScrollTo().performTextReplacement("Audit hold")
         composeRule.onNodeWithTag("p2p_sup_lifecycle_confirm_btn", useUnmergedTree = true).performClick()
         waitUntilTagGone("p2p_sup_lifecycle_dialog")
+        awaitIdle(vm) { it.suppliers.any { sup -> sup.supplierStatus == "suspended" } }
 
         // Bank change request
         scrollAndClickInList("p2p_suppliers_list", "p2p_sup_bank_btn_SUP-01")
@@ -721,15 +774,17 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         composeRule.onNodeWithTag("p2p_bank_reason_input", useUnmergedTree = true).performScrollTo().performTextReplacement("Account migration")
         composeRule.onNodeWithTag("p2p_bank_change_submit_btn", useUnmergedTree = true).performClick()
         waitUntilTagGone("p2p_bank_change_dialog")
+        awaitIdle(vm)
 
         // Bank change approval review
-        composeRule.onNodeWithTag("p2p_suppliers_list").performScrollToNode(hasTestTag("p2p_bank_review_req_id_input"))
+        composeRule.onNodeWithTag("p2p_suppliers_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_bank_review_req_id_input"))
         composeRule.onNodeWithTag("p2p_bank_review_req_id_input", useUnmergedTree = true).performTextReplacement("bank-req-1")
         scrollAndClickInList("p2p_suppliers_list", "p2p_bank_approve_btn")
         composeRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()
-            server.requests.any { it.method == "POST" && it.url.endsWith("/supplier-bank-change-requests/bank-req-1/review") }
+            server.requests.any { it.method == "POST" && it.url.endsWith("/suppliers/remittance-change-requests/bank-req-1/review") }
         }
+        awaitIdle(vm)
 
         // Supplier statement dialog
         scrollAndClickInList("p2p_suppliers_list", "p2p_sup_stmt_btn_SUP-01")
@@ -741,7 +796,8 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         val lifecycleReq = server.requests.firstOrNull { it.method == "POST" && it.url.endsWith("/suppliers/sup-1/lifecycle") }
         assertNotNull(lifecycleReq)
         assertTrue(lifecycleReq?.bodyJson.orEmpty().contains("\"target_status\":\"suspended\""))
-        val bankReviewReq = server.requests.firstOrNull { it.method == "POST" && it.url.endsWith("/supplier-bank-change-requests/bank-req-1/review") }
+        assertTrue(server.requests.any { it.method == "POST" && it.url.endsWith("/suppliers/sup-1/remittance-change-requests") })
+        val bankReviewReq = server.requests.firstOrNull { it.method == "POST" && it.url.endsWith("/suppliers/remittance-change-requests/bank-req-1/review") }
         assertNotNull(bankReviewReq)
         assertTrue(bankReviewReq?.bodyJson.orEmpty().contains("\"decision\":\"approve\""))
         assertTrue(server.requests.any { it.method == "GET" && it.url.endsWith("/suppliers/sup-1/statement") })
@@ -755,20 +811,21 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         val server = trackServer(FakeP2pServer(permissionsJson = allP2pPermissionsJson))
         val vm = trackVm(P2pInventoryCloudViewModel(server.buildClient()))
         setP2pContent(vm)
-        waitForTag("p2p_supplier_card_SUP-01")
+        awaitWorkspaceReady(vm, server)
 
         selectTab("p2p_tab_receipts", "p2p_receipts_list")
         scrollAndClickInList("p2p_receipts_list", "p2p_toggle_new_gr")
-        composeRule.onNodeWithTag("p2p_receipts_list").performScrollToNode(hasTestTag("p2p_gr_date_input"))
+        composeRule.onNodeWithTag("p2p_receipts_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_gr_date_input"))
         composeRule.onNodeWithTag("p2p_gr_date_input", useUnmergedTree = true).performTextReplacement("2026-03-05")
-        composeRule.onNodeWithTag("p2p_receipts_list").performScrollToNode(hasTestTag("p2p_gr_qty_input"))
+        composeRule.onNodeWithTag("p2p_receipts_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_gr_qty_input"))
         composeRule.onNodeWithTag("p2p_gr_qty_input", useUnmergedTree = true).performTextReplacement("100")
-        composeRule.onNodeWithTag("p2p_receipts_list").performScrollToNode(hasTestTag("p2p_gr_cost_input"))
+        composeRule.onNodeWithTag("p2p_receipts_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_gr_cost_input"))
         composeRule.onNodeWithTag("p2p_gr_cost_input", useUnmergedTree = true).performTextReplacement("1500")
-        composeRule.onNodeWithTag("p2p_receipts_list").performScrollToNode(hasTestTag("p2p_gr_po_input"))
+        composeRule.onNodeWithTag("p2p_receipts_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_gr_po_input"))
         composeRule.onNodeWithTag("p2p_gr_po_input", useUnmergedTree = true).performTextReplacement("PO-889")
         scrollAndClickInList("p2p_receipts_list", "p2p_gr_create_btn")
-        waitForTag("p2p_doc_card_gr-1")
+        awaitIdle(vm) { it.goodsReceipts.any { gr -> gr.id == "gr-1" } }
+        scrollAndAssertVisible("p2p_receipts_list", "p2p_doc_card_gr-1")
 
         // Inspect QC
         scrollAndClickInList("p2p_receipts_list", "p2p_gr_inspect_btn_gr-1")
@@ -778,6 +835,7 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         composeRule.onNodeWithTag("p2p_gr_inspect_reason_input", useUnmergedTree = true).performScrollTo().performTextReplacement("Scratch defect")
         composeRule.onNodeWithTag("p2p_gr_inspect_submit_btn", useUnmergedTree = true).performClick()
         waitUntilTagGone("p2p_gr_inspect_dialog")
+        awaitIdle(vm)
 
         // Quarantine Decision
         scrollAndClickInList("p2p_receipts_list", "p2p_gr_decide_btn_gr-1")
@@ -785,6 +843,7 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         composeRule.onNodeWithTag("p2p_gr_decide_notes_input", useUnmergedTree = true).performScrollTo().performTextReplacement("QA accepted")
         composeRule.onNodeWithTag("p2p_gr_decide_submit_btn", useUnmergedTree = true).performClick()
         waitUntilTagGone("p2p_gr_decide_dialog")
+        awaitIdle(vm)
 
         // Cancel post confirm dialog -> zero POST /post
         scrollAndClickInList("p2p_receipts_list", "p2p_gr_post_btn_gr-1")
@@ -796,7 +855,8 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         // Confirm post -> POST /post + reverse button appears
         scrollAndClickInList("p2p_receipts_list", "p2p_gr_post_btn_gr-1")
         confirmPendingDialog()
-        waitForTag("p2p_gr_reverse_btn_gr-1")
+        awaitIdle(vm) { it.goodsReceipts.any { gr -> gr.id == "gr-1" && gr.status == "posted" } }
+        scrollAndAssertVisible("p2p_receipts_list", "p2p_gr_reverse_btn_gr-1")
 
         // Reverse GR
         scrollAndClickInList("p2p_receipts_list", "p2p_gr_reverse_btn_gr-1")
@@ -805,9 +865,10 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         composeRule.onNodeWithTag("p2p_gr_reverse_reason_input", useUnmergedTree = true).performScrollTo().performTextReplacement("Damaged batch")
         composeRule.onNodeWithTag("p2p_gr_reverse_submit_btn", useUnmergedTree = true).performClick()
         waitUntilTagGone("p2p_gr_reverse_dialog")
+        awaitIdle(vm)
 
         assertTrue(server.requests.any { it.method == "POST" && it.url.endsWith("/goods-receipts/gr-1/inspect") })
-        assertTrue(server.requests.any { it.method == "POST" && it.url.endsWith("/goods-receipts/gr-1/quarantine-decision") })
+        assertTrue(server.requests.any { it.method == "POST" && it.url.endsWith("/goods-receipts/gr-1/decide") })
         assertEquals(1, server.requests.count { it.method == "POST" && it.url.endsWith("/goods-receipts/gr-1/post") })
         assertTrue(server.requests.any { it.method == "POST" && it.url.endsWith("/goods-receipts/gr-1/reverse") })
         server.requests.filter { it.method == "POST" }.forEach(::assertMutatingHeaders)
@@ -823,52 +884,57 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         }
         val vm = trackVm(P2pInventoryCloudViewModel(server.buildClient()))
         setP2pContent(vm)
-        waitForTag("p2p_supplier_card_SUP-01")
+        awaitWorkspaceReady(vm, server)
 
         selectTab("p2p_tab_invoices", "p2p_invoices_list")
 
         // Matching tolerances PUT
         scrollAndClickInList("p2p_invoices_list", "p2p_toggle_tolerances")
-        composeRule.onNodeWithTag("p2p_invoices_list").performScrollToNode(hasTestTag("p2p_tol_qty_bps_input"))
+        composeRule.onNodeWithTag("p2p_invoices_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_tol_qty_bps_input"))
         composeRule.onNodeWithTag("p2p_tol_qty_bps_input", useUnmergedTree = true).performTextReplacement("250")
         scrollAndClickInList("p2p_invoices_list", "p2p_tol_save_btn")
         composeRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()
             server.requests.any { it.method == "PUT" && it.url.endsWith("/matching-tolerances") }
         }
+        awaitIdle(vm)
 
         // Create supplier invoice linked to GR line
         scrollAndClickInList("p2p_invoices_list", "p2p_toggle_new_sinv")
         selectDropdownOption("p2p_invoices_list", "p2p_sinv_gr_line_picker", "GR-2026-001")
-        composeRule.onNodeWithTag("p2p_invoices_list").performScrollToNode(hasTestTag("p2p_sinv_ref_input"))
+        composeRule.onNodeWithTag("p2p_invoices_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_sinv_ref_input"))
         composeRule.onNodeWithTag("p2p_sinv_ref_input", useUnmergedTree = true).performTextReplacement("VEND-INV-77")
-        composeRule.onNodeWithTag("p2p_invoices_list").performScrollToNode(hasTestTag("p2p_sinv_issue_date_input"))
+        composeRule.onNodeWithTag("p2p_invoices_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_sinv_issue_date_input"))
         composeRule.onNodeWithTag("p2p_sinv_issue_date_input", useUnmergedTree = true).performTextReplacement("2026-03-06")
-        composeRule.onNodeWithTag("p2p_invoices_list").performScrollToNode(hasTestTag("p2p_sinv_due_date_input"))
+        composeRule.onNodeWithTag("p2p_invoices_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_sinv_due_date_input"))
         composeRule.onNodeWithTag("p2p_sinv_due_date_input", useUnmergedTree = true).performTextReplacement("2026-03-31")
-        composeRule.onNodeWithTag("p2p_invoices_list").performScrollToNode(hasTestTag("p2p_sinv_desc_input"))
+        composeRule.onNodeWithTag("p2p_invoices_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_sinv_desc_input"))
         composeRule.onNodeWithTag("p2p_sinv_desc_input", useUnmergedTree = true).performTextReplacement("Galvanized Coil")
-        composeRule.onNodeWithTag("p2p_invoices_list").performScrollToNode(hasTestTag("p2p_sinv_qty_input"))
+        composeRule.onNodeWithTag("p2p_invoices_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_sinv_qty_input"))
         composeRule.onNodeWithTag("p2p_sinv_qty_input", useUnmergedTree = true).performTextReplacement("100")
-        composeRule.onNodeWithTag("p2p_invoices_list").performScrollToNode(hasTestTag("p2p_sinv_cost_input"))
+        composeRule.onNodeWithTag("p2p_invoices_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_sinv_cost_input"))
         composeRule.onNodeWithTag("p2p_sinv_cost_input", useUnmergedTree = true).performTextReplacement("1500")
         scrollAndClickInList("p2p_invoices_list", "p2p_sinv_create_btn")
-        waitForTag("p2p_doc_card_sinv-1")
+        awaitIdle(vm) { it.supplierInvoices.any { inv -> inv.id == "sinv-1" } }
+        scrollAndAssertVisible("p2p_invoices_list", "p2p_doc_card_sinv-1")
 
         // Match 3-way -> exception_blocked -> Approve Override -> Post -> Void
         scrollAndClickInList("p2p_invoices_list", "p2p_sinv_match_btn_sinv-1")
-        waitForTag("p2p_sinv_approve_btn_sinv-1")
+        awaitIdle(vm) { it.supplierInvoices.any { inv -> inv.id == "sinv-1" && inv.extraBadge == "exception_blocked" } }
+        scrollAndAssertVisible("p2p_invoices_list", "p2p_sinv_approve_btn_sinv-1")
 
         scrollAndClickInList("p2p_invoices_list", "p2p_sinv_approve_btn_sinv-1")
         waitForTag("p2p_sinv_override_dialog")
         composeRule.onNodeWithTag("p2p_sinv_override_note_input", useUnmergedTree = true).performScrollTo().performTextReplacement("Price variance approved")
         composeRule.onNodeWithTag("p2p_sinv_override_submit_btn", useUnmergedTree = true).performClick()
         waitUntilTagGone("p2p_sinv_override_dialog")
-        waitForTag("p2p_sinv_post_btn_sinv-1")
+        awaitIdle(vm) { it.supplierInvoices.any { inv -> inv.id == "sinv-1" && inv.extraBadge == "override_approved" } }
+        scrollAndAssertVisible("p2p_invoices_list", "p2p_sinv_post_btn_sinv-1")
 
         scrollAndClickInList("p2p_invoices_list", "p2p_sinv_post_btn_sinv-1")
         confirmPendingDialog()
-        waitForTag("p2p_sinv_void_btn_sinv-1")
+        awaitIdle(vm) { it.supplierInvoices.any { inv -> inv.id == "sinv-1" && inv.status == "posted" } }
+        scrollAndAssertVisible("p2p_invoices_list", "p2p_sinv_void_btn_sinv-1")
 
         scrollAndClickInList("p2p_invoices_list", "p2p_sinv_void_btn_sinv-1")
         waitForTag("p2p_sinv_void_dialog")
@@ -876,11 +942,12 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         composeRule.onNodeWithTag("p2p_sinv_status_reason_input", useUnmergedTree = true).performScrollTo().performTextReplacement("Duplicate billing")
         composeRule.onNodeWithTag("p2p_sinv_status_submit_btn", useUnmergedTree = true).performClick()
         waitUntilTagGone("p2p_sinv_void_dialog")
+        awaitIdle(vm)
 
-        val voidReq = server.requests.firstOrNull { it.method == "POST" && it.url.endsWith("/supplier-invoices/sinv-1/status") }
+        val voidReq = server.requests.firstOrNull { it.method == "POST" && it.url.endsWith("/supplier-invoices/sinv-1/status-action") }
         assertNotNull(voidReq)
         assertTrue(voidReq?.bodyJson.orEmpty().contains("\"action\":\"void\""))
-        assertTrue(server.requests.any { it.method == "POST" && it.url.endsWith("/supplier-invoices/sinv-1/approve-override") })
+        assertTrue(server.requests.any { it.method == "POST" && it.url.endsWith("/supplier-invoices/sinv-1/approve") })
         assertTrue(server.requests.any { it.method == "POST" && it.url.endsWith("/supplier-invoices/sinv-1/post") })
         server.requests.filter { it.method in listOf("POST", "PUT") }.forEach(::assertMutatingHeaders)
     }
@@ -898,48 +965,53 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         }
         val vm = trackVm(P2pInventoryCloudViewModel(server.buildClient()))
         setP2pContent(vm)
-        waitForTag("p2p_supplier_card_SUP-01")
+        awaitWorkspaceReady(vm, server)
 
         selectTab("p2p_tab_returns", "p2p_returns_list")
         scrollAndClickInList("p2p_returns_list", "p2p_toggle_new_pret")
 
         // Guard 1: remainingReturnableQtyScaled == 0 blocks POST
         selectDropdownOption("p2p_returns_list", "p2p_pret_gr_picker", "GR-ZERO")
-        composeRule.onNodeWithTag("p2p_returns_list").performScrollToNode(hasTestTag("p2p_pret_date_input"))
+        composeRule.onNodeWithTag("p2p_returns_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_pret_date_input"))
         composeRule.onNodeWithTag("p2p_pret_date_input", useUnmergedTree = true).performTextReplacement("2026-03-07")
-        composeRule.onNodeWithTag("p2p_returns_list").performScrollToNode(hasTestTag("p2p_pret_qty_input"))
+        composeRule.onNodeWithTag("p2p_returns_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_pret_qty_input"))
         composeRule.onNodeWithTag("p2p_pret_qty_input", useUnmergedTree = true).performTextReplacement("10")
-        composeRule.onNodeWithTag("p2p_returns_list").performScrollToNode(hasTestTag("p2p_pret_reason_input"))
+        composeRule.onNodeWithTag("p2p_returns_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_pret_reason_input"))
         composeRule.onNodeWithTag("p2p_pret_reason_input", useUnmergedTree = true).performTextReplacement("Defective edges")
         scrollAndClickInList("p2p_returns_list", "p2p_pret_create_btn")
-        waitForTag("p2p_pret_form_error")
+        scrollAndAssertVisible("p2p_returns_list", "p2p_pret_form_error")
         assertEquals(0, server.requests.count { it.method == "POST" && it.url.endsWith("/purchase-returns") })
 
         // Guard 2: requestedQty > remaining (250 > 200) blocks POST
         selectDropdownOption("p2p_returns_list", "p2p_pret_gr_picker", "GR-2026-001")
-        composeRule.onNodeWithTag("p2p_returns_list").performScrollToNode(hasTestTag("p2p_pret_qty_input"))
+        composeRule.onNodeWithTag("p2p_returns_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_pret_qty_input"))
         composeRule.onNodeWithTag("p2p_pret_qty_input", useUnmergedTree = true).performTextReplacement("250")
         scrollAndClickInList("p2p_returns_list", "p2p_pret_create_btn")
-        waitForTag("p2p_pret_form_error")
+        scrollAndAssertVisible("p2p_returns_list", "p2p_pret_form_error")
         assertEquals(0, server.requests.count { it.method == "POST" && it.url.endsWith("/purchase-returns") })
 
         // Valid return creation + full lifecycle transitions + post
-        composeRule.onNodeWithTag("p2p_returns_list").performScrollToNode(hasTestTag("p2p_pret_qty_input"))
+        composeRule.onNodeWithTag("p2p_returns_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_pret_qty_input"))
         composeRule.onNodeWithTag("p2p_pret_qty_input", useUnmergedTree = true).performTextReplacement("100")
         scrollAndClickInList("p2p_returns_list", "p2p_pret_create_btn")
-        waitForTag("p2p_pret_request_btn_pret-1")
+        awaitIdle(vm) { it.purchaseReturns.any { pr -> pr.id == "pret-1" && pr.workflowStatus == "draft" } }
+        scrollAndAssertVisible("p2p_returns_list", "p2p_pret_request_btn_pret-1")
 
         scrollAndClickInList("p2p_returns_list", "p2p_pret_request_btn_pret-1")
-        waitForTag("p2p_pret_approve_btn_pret-1")
+        awaitIdle(vm) { it.purchaseReturns.any { pr -> pr.id == "pret-1" && pr.workflowStatus == "requested" } }
+        scrollAndAssertVisible("p2p_returns_list", "p2p_pret_approve_btn_pret-1")
 
         scrollAndClickInList("p2p_returns_list", "p2p_pret_approve_btn_pret-1")
-        waitForTag("p2p_pret_dispatch_btn_pret-1")
+        awaitIdle(vm) { it.purchaseReturns.any { pr -> pr.id == "pret-1" && pr.workflowStatus == "approved" } }
+        scrollAndAssertVisible("p2p_returns_list", "p2p_pret_dispatch_btn_pret-1")
 
         scrollAndClickInList("p2p_returns_list", "p2p_pret_dispatch_btn_pret-1")
-        waitForTag("p2p_pret_receive_btn_pret-1")
+        awaitIdle(vm) { it.purchaseReturns.any { pr -> pr.id == "pret-1" && pr.workflowStatus == "dispatched" } }
+        scrollAndAssertVisible("p2p_returns_list", "p2p_pret_receive_btn_pret-1")
 
         scrollAndClickInList("p2p_returns_list", "p2p_pret_receive_btn_pret-1")
-        waitForTag("p2p_pret_post_btn_pret-1")
+        awaitIdle(vm) { it.purchaseReturns.any { pr -> pr.id == "pret-1" && pr.workflowStatus == "received" } }
+        scrollAndAssertVisible("p2p_returns_list", "p2p_pret_post_btn_pret-1")
 
         scrollAndClickInList("p2p_returns_list", "p2p_pret_post_btn_pret-1")
         confirmPendingDialog()
@@ -947,17 +1019,19 @@ class P2pInventoryCloudScreenB3RobolectricTest {
             ShadowLooper.idleMainLooper()
             server.requests.any { it.method == "POST" && it.url.endsWith("/purchase-returns/pret-1/post") }
         }
+        awaitIdle(vm) { it.purchaseReturns.any { pr -> pr.id == "pret-1" && pr.status == "posted" } }
 
         // Supplier Debit Note (/supplier-debit-notes only)
         scrollAndClickInList("p2p_returns_list", "p2p_toggle_new_sdn")
-        composeRule.onNodeWithTag("p2p_returns_list").performScrollToNode(hasTestTag("p2p_sdn_date_input"))
+        composeRule.onNodeWithTag("p2p_returns_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_sdn_date_input"))
         composeRule.onNodeWithTag("p2p_sdn_date_input", useUnmergedTree = true).performTextReplacement("2026-03-08")
-        composeRule.onNodeWithTag("p2p_returns_list").performScrollToNode(hasTestTag("p2p_sdn_amount_input"))
+        composeRule.onNodeWithTag("p2p_returns_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_sdn_amount_input"))
         composeRule.onNodeWithTag("p2p_sdn_amount_input", useUnmergedTree = true).performTextReplacement("2500")
-        composeRule.onNodeWithTag("p2p_returns_list").performScrollToNode(hasTestTag("p2p_sdn_reason_input"))
+        composeRule.onNodeWithTag("p2p_returns_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_sdn_reason_input"))
         composeRule.onNodeWithTag("p2p_sdn_reason_input", useUnmergedTree = true).performTextReplacement("Price variance claim")
         scrollAndClickInList("p2p_returns_list", "p2p_sdn_create_btn")
-        waitForTag("p2p_doc_card_sdn-1")
+        awaitIdle(vm) { it.debitNotes.any { sdn -> sdn.id == "sdn-1" } }
+        scrollAndAssertVisible("p2p_returns_list", "p2p_doc_card_sdn-1")
 
         assertEquals(4, server.requests.count { it.method == "POST" && it.url.endsWith("/purchase-returns/pret-1/transition") })
         assertTrue(server.requests.any { it.method == "POST" && it.url.endsWith("/api/v1/entities/ae-a/supplier-debit-notes") })
@@ -968,21 +1042,13 @@ class P2pInventoryCloudScreenB3RobolectricTest {
     // 6. Tab 4 Payments & Payable Allocations: canonical allocation.apply gate, payment flow, FIFO preview, fail-closed match
     @Test
     fun tab4PaymentsAndPayableAllocations_enforcesCanonicalPermissionPartyCurrencyOverAllocationAndFifoPreview() {
-        // Part A: allocation.create alone NEVER enables payable allocation actions
         val blockedServer = trackServer(FakeP2pServer(permissionsJson = """["allocation.create","allocation.read","payment.create","payment.post","approval.approve"]""")).apply {
             paymentsJson = """
                 [{"id":"spay-1","document_number":"SPAY-2026-001","status":"posted","workflow_status":"posted","payment_date":"2026-03-09","party_link_id":"sup-1","supplier_name":"Al-Futtaim Steel","amount_minor":"10000","allocated_minor":"0","unallocated_minor":"10000","currency_code":"SAR","payment_method":"bank_transfer","version":1}]
             """.trimIndent()
         }
         val blockedVm = trackVm(P2pInventoryCloudViewModel(blockedServer.buildClient()))
-        setP2pContent(blockedVm)
-        waitForTag("p2p_supplier_card_SUP-01")
-        selectTab("p2p_tab_payments", "p2p_payments_list")
-        composeRule.onNodeWithTag("p2p_payments_list").performScrollToNode(hasTestTag("p2p_palloc_permission_notice"))
-        composeRule.onNodeWithTag("p2p_palloc_permission_notice", useUnmergedTree = true).assertIsDisplayed()
-        assertTrue(composeRule.onAllNodesWithTag("p2p_palloc_apply_btn", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
 
-        // Part B: Full payment lifecycle, FIFO preview, party/currency exclusion, over-allocation block, valid apply
         val server = trackServer(FakeP2pServer(permissionsJson = allP2pPermissionsJson)).apply {
             supplierInvoicesJson = """
                 [
@@ -993,51 +1059,86 @@ class P2pInventoryCloudScreenB3RobolectricTest {
             """.trimIndent()
         }
         val vm = trackVm(P2pInventoryCloudViewModel(server.buildClient()))
-        setP2pContent(vm)
-        waitForTag("p2p_supplier_card_SUP-01")
+
+        var activeSlot by mutableStateOf(0)
+        var activeVm by mutableStateOf(blockedVm)
+        composeRule.setContent {
+            MizanTheme(isArabic = false) {
+                key(activeSlot) {
+                    P2pInventoryCloudScreen(
+                        company = cloudCompanyA,
+                        accountingEntityId = "ae-a",
+                        userUid = "uid-owner-a",
+                        isArabic = false,
+                        viewModel = activeVm,
+                        launchMode = AppLaunchMode.CLOUD,
+                        activeCloudEntity = cloudEntityA
+                    )
+                }
+            }
+        }
+
+        // Part A: allocation.create alone NEVER enables payable allocation actions
+        awaitWorkspaceReady(blockedVm, blockedServer)
+        selectTab("p2p_tab_payments", "p2p_payments_list")
+        scrollAndAssertVisible("p2p_payments_list", "p2p_palloc_permission_notice")
+        assertTrue(composeRule.onAllNodesWithTag("p2p_palloc_apply_btn", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+
+        // Part B: Full payment lifecycle, FIFO preview, party/currency exclusion, over-allocation block, valid apply
+        composeRule.runOnUiThread {
+            activeVm = vm
+            activeSlot = 1
+        }
+        awaitWorkspaceReady(vm, server)
         selectTab("p2p_tab_payments", "p2p_payments_list")
 
         // Create payment
         scrollAndClickInList("p2p_payments_list", "p2p_toggle_new_payment")
-        composeRule.onNodeWithTag("p2p_payments_list").performScrollToNode(hasTestTag("p2p_spay_date_input"))
+        composeRule.onNodeWithTag("p2p_payments_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_spay_date_input"))
         composeRule.onNodeWithTag("p2p_spay_date_input", useUnmergedTree = true).performTextReplacement("2026-03-09")
-        composeRule.onNodeWithTag("p2p_payments_list").performScrollToNode(hasTestTag("p2p_spay_amount_input"))
+        composeRule.onNodeWithTag("p2p_payments_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_spay_amount_input"))
         composeRule.onNodeWithTag("p2p_spay_amount_input", useUnmergedTree = true).performTextReplacement("10000")
-        composeRule.onNodeWithTag("p2p_payments_list").performScrollToNode(hasTestTag("p2p_spay_ref_input"))
+        composeRule.onNodeWithTag("p2p_payments_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_spay_ref_input"))
         composeRule.onNodeWithTag("p2p_spay_ref_input", useUnmergedTree = true).performTextReplacement("WIRE-991")
         scrollAndClickInList("p2p_payments_list", "p2p_spay_create_btn")
-        waitForTag("p2p_spay_approve_btn_spay-1")
+        awaitIdle(vm) { it.payments.any { p -> p.id == "spay-1" && p.workflowStatus == "draft" } }
+        scrollAndAssertVisible("p2p_payments_list", "p2p_spay_approve_btn_spay-1")
 
         // Approve & Post payment
         scrollAndClickInList("p2p_payments_list", "p2p_spay_approve_btn_spay-1")
-        waitForTag("p2p_spay_post_btn_spay-1")
+        awaitIdle(vm) { it.payments.any { p -> p.id == "spay-1" && p.workflowStatus == "approved" } }
+        scrollAndAssertVisible("p2p_payments_list", "p2p_spay_post_btn_spay-1")
+
         scrollAndClickInList("p2p_payments_list", "p2p_spay_post_btn_spay-1")
         confirmPendingDialog()
-        waitForTag("p2p_spay_preview_btn_spay-1")
+        awaitIdle(vm) { it.payments.any { p -> p.id == "spay-1" && p.status == "posted" } }
+        scrollAndAssertVisible("p2p_payments_list", "p2p_spay_preview_btn_spay-1")
 
         // FIFO Preview uses real party_link_id
         scrollAndClickInList("p2p_payments_list", "p2p_spay_preview_btn_spay-1")
-        waitForTag("p2p_palloc_preview_text")
+        awaitIdle(vm) { it.payableAllocationPreviewText != null }
+        scrollAndAssertVisible("p2p_payments_list", "p2p_palloc_preview_text")
         val previewReq = server.requests.firstOrNull { it.method == "POST" && it.url.endsWith("/payable-allocations/preview") }
         assertNotNull(previewReq)
         assertTrue(previewReq?.bodyJson.orEmpty().contains("\"party_link_id\":\"sup-1\""))
 
         // Mismatch invoices excluded from allocation inputs
+        composeRule.onNodeWithTag("p2p_payments_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_palloc_amount_sinv-open"))
         assertTrue(composeRule.onAllNodesWithTag("p2p_palloc_amount_sinv-other-party", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodesWithTag("p2p_palloc_amount_sinv-usd", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
 
         // Over-allocation blocked locally (99999 > 8000 open) -> zero POST /payable-allocations
-        composeRule.onNodeWithTag("p2p_payments_list").performScrollToNode(hasTestTag("p2p_palloc_amount_sinv-open"))
         composeRule.onNodeWithTag("p2p_palloc_amount_sinv-open", useUnmergedTree = true).performTextReplacement("99999")
         scrollAndClickInList("p2p_payments_list", "p2p_palloc_apply_btn")
-        waitForTag("p2p_palloc_form_error")
+        scrollAndAssertVisible("p2p_payments_list", "p2p_palloc_form_error")
         assertEquals(0, server.requests.count { it.method == "POST" && it.url.endsWith("/payable-allocations") })
 
         // Valid allocation -> POST /payable-allocations & renders card
-        composeRule.onNodeWithTag("p2p_payments_list").performScrollToNode(hasTestTag("p2p_palloc_amount_sinv-open"))
+        composeRule.onNodeWithTag("p2p_payments_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_palloc_amount_sinv-open"))
         composeRule.onNodeWithTag("p2p_palloc_amount_sinv-open", useUnmergedTree = true).performTextReplacement("5000")
         scrollAndClickInList("p2p_payments_list", "p2p_palloc_apply_btn")
-        waitForTag("p2p_palloc_card_palloc-1")
+        awaitIdle(vm) { it.payableAllocations.any { a -> a.id == "palloc-1" } }
+        scrollAndAssertVisible("p2p_payments_list", "p2p_palloc_card_palloc-1")
 
         val createPayReq = server.requests.firstOrNull { it.method == "POST" && it.url.endsWith("/payments") }
         assertTrue(createPayReq?.bodyJson.orEmpty().contains("\"bank_account_id\":\"bank-1\""))
@@ -1051,47 +1152,50 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         val vm = trackVm(P2pInventoryCloudViewModel(server.buildClient()))
         // Pass blank accountingEntityId so screen must resolve effectiveEntityId from cloudEntityA
         setP2pContent(vm, accountingEntityId = "")
-        waitForTag("p2p_supplier_card_SUP-01")
+        awaitWorkspaceReady(vm, server)
 
         // Tab 5: Transfers
         selectTab("p2p_tab_transfers", "p2p_transfers_list")
         scrollAndClickInList("p2p_transfers_list", "p2p_toggle_new_transfer")
         // Same warehouse validation (wh-1 -> wh-1) blocks POST
         selectDropdownOption("p2p_transfers_list", "p2p_tr_to_wh_picker", "WH-1")
-        composeRule.onNodeWithTag("p2p_transfers_list").performScrollToNode(hasTestTag("p2p_tr_date_input"))
+        composeRule.onNodeWithTag("p2p_transfers_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_tr_date_input"))
         composeRule.onNodeWithTag("p2p_tr_date_input", useUnmergedTree = true).performTextReplacement("2026-03-10")
-        composeRule.onNodeWithTag("p2p_transfers_list").performScrollToNode(hasTestTag("p2p_tr_qty_input"))
+        composeRule.onNodeWithTag("p2p_transfers_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_tr_qty_input"))
         composeRule.onNodeWithTag("p2p_tr_qty_input", useUnmergedTree = true).performTextReplacement("100")
         scrollAndClickInList("p2p_transfers_list", "p2p_tr_create_btn")
-        waitForTag("p2p_tr_form_error")
+        scrollAndAssertVisible("p2p_transfers_list", "p2p_tr_form_error")
         assertEquals(0, server.requests.count { it.method == "POST" && it.url.endsWith("/transfers") })
 
         // Distinct warehouse WH-2 -> create, approve, dispatch, receive
         selectDropdownOption("p2p_transfers_list", "p2p_tr_to_wh_picker", "WH-2")
         scrollAndClickInList("p2p_transfers_list", "p2p_tr_create_btn")
-        waitForTag("p2p_tr_approve_btn_tr-1")
+        awaitIdle(vm) { it.transfers.any { tr -> tr.id == "tr-1" && tr.workflowStatus == "draft" } }
+        scrollAndAssertVisible("p2p_transfers_list", "p2p_tr_approve_btn_tr-1")
 
         scrollAndClickInList("p2p_transfers_list", "p2p_tr_approve_btn_tr-1")
-        confirmPendingDialog()
-        waitForTag("p2p_tr_dispatch_btn_tr-1")
+        awaitIdle(vm) { it.transfers.any { tr -> tr.id == "tr-1" && tr.workflowStatus == "approved" } }
+        scrollAndAssertVisible("p2p_transfers_list", "p2p_tr_dispatch_btn_tr-1")
 
         scrollAndClickInList("p2p_transfers_list", "p2p_tr_dispatch_btn_tr-1")
-        confirmPendingDialog()
-        waitForTag("p2p_tr_receive_btn_tr-1")
+        awaitIdle(vm) { it.transfers.any { tr -> tr.id == "tr-1" && tr.workflowStatus == "in_transit" } }
+        scrollAndAssertVisible("p2p_transfers_list", "p2p_tr_receive_btn_tr-1")
 
         scrollAndClickInList("p2p_transfers_list", "p2p_tr_receive_btn_tr-1")
         waitForTag("p2p_tr_receive_dialog")
         composeRule.onNodeWithTag("p2p_tr_receive_qty_input", useUnmergedTree = true).performScrollTo().performTextReplacement("100")
         composeRule.onNodeWithTag("p2p_tr_receive_submit_btn", useUnmergedTree = true).performClick()
         waitUntilTagGone("p2p_tr_receive_dialog")
+        awaitIdle(vm) { it.transfers.any { tr -> tr.id == "tr-1" && tr.workflowStatus == "received" } }
 
         // Tab 6: Stock Counts & Adjustments
         selectTab("p2p_tab_counts", "p2p_counts_list")
         scrollAndClickInList("p2p_counts_list", "p2p_toggle_new_count")
-        composeRule.onNodeWithTag("p2p_counts_list").performScrollToNode(hasTestTag("p2p_cnt_date_input"))
+        composeRule.onNodeWithTag("p2p_counts_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_cnt_date_input"))
         composeRule.onNodeWithTag("p2p_cnt_date_input", useUnmergedTree = true).performTextReplacement("2026-03-11")
         scrollAndClickInList("p2p_counts_list", "p2p_cnt_create_btn")
-        waitForTag("p2p_cnt_record_btn_cnt-1")
+        awaitIdle(vm) { it.counts.any { c -> c.id == "cnt-1" && c.workflowStatus == "planned" } }
+        scrollAndAssertVisible("p2p_counts_list", "p2p_cnt_record_btn_cnt-1")
 
         // Record count line
         scrollAndClickInList("p2p_counts_list", "p2p_cnt_record_btn_cnt-1")
@@ -1099,35 +1203,42 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         composeRule.onNodeWithTag("p2p_cnt_qty_input", useUnmergedTree = true).performScrollTo().performTextReplacement("95")
         composeRule.onNodeWithTag("p2p_cnt_record_submit_btn", useUnmergedTree = true).performClick()
         waitUntilTagGone("p2p_cnt_record_dialog")
-        waitForTag("p2p_cnt_review_btn_cnt-1")
+        awaitIdle(vm) { it.counts.any { c -> c.id == "cnt-1" && c.workflowStatus == "counting" } }
+        scrollAndAssertVisible("p2p_counts_list", "p2p_cnt_review_btn_cnt-1")
 
         // Review -> Require Recount -> Record Recount -> Review -> Approve -> Post
         scrollAndClickInList("p2p_counts_list", "p2p_cnt_review_btn_cnt-1")
-        waitForTag("p2p_cnt_recount_btn_cnt-1")
+        awaitIdle(vm) { it.counts.any { c -> c.id == "cnt-1" && c.workflowStatus == "reviewed" } }
+        scrollAndAssertVisible("p2p_counts_list", "p2p_cnt_recount_btn_cnt-1")
 
         scrollAndClickInList("p2p_counts_list", "p2p_cnt_recount_btn_cnt-1")
-        waitForTag("p2p_cnt_record_btn_cnt-1")
+        awaitIdle(vm) { it.counts.any { c -> c.id == "cnt-1" && c.workflowStatus == "recount_required" } }
+        scrollAndAssertVisible("p2p_counts_list", "p2p_cnt_record_btn_cnt-1")
 
         scrollAndClickInList("p2p_counts_list", "p2p_cnt_record_btn_cnt-1")
         waitForTag("p2p_cnt_record_dialog")
         composeRule.onNodeWithTag("p2p_cnt_qty_input", useUnmergedTree = true).performScrollTo().performTextReplacement("95")
         composeRule.onNodeWithTag("p2p_cnt_record_submit_btn", useUnmergedTree = true).performClick()
         waitUntilTagGone("p2p_cnt_record_dialog")
-        waitForTag("p2p_cnt_review_btn_cnt-1")
+        awaitIdle(vm) { it.counts.any { c -> c.id == "cnt-1" && c.workflowStatus == "counting" } }
+        scrollAndAssertVisible("p2p_counts_list", "p2p_cnt_review_btn_cnt-1")
 
         scrollAndClickInList("p2p_counts_list", "p2p_cnt_review_btn_cnt-1")
-        waitForTag("p2p_cnt_approve_btn_cnt-1")
+        awaitIdle(vm) { it.counts.any { c -> c.id == "cnt-1" && c.workflowStatus == "reviewed" } }
+        scrollAndAssertVisible("p2p_counts_list", "p2p_cnt_approve_btn_cnt-1")
 
         scrollAndClickInList("p2p_counts_list", "p2p_cnt_approve_btn_cnt-1")
-        waitForTag("p2p_cnt_post_btn_cnt-1")
+        awaitIdle(vm) { it.counts.any { c -> c.id == "cnt-1" && c.workflowStatus == "approved" } }
+        scrollAndAssertVisible("p2p_counts_list", "p2p_cnt_post_btn_cnt-1")
 
         scrollAndClickInList("p2p_counts_list", "p2p_cnt_post_btn_cnt-1")
         confirmPendingDialog()
+        awaitIdle(vm) { it.counts.any { c -> c.id == "cnt-1" && c.status == "posted" } }
 
         // Direct Stock Adjustment (Append-Only)
-        composeRule.onNodeWithTag("p2p_counts_list").performScrollToNode(hasTestTag("p2p_adj_delta_input"))
+        composeRule.onNodeWithTag("p2p_counts_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_adj_delta_input"))
         composeRule.onNodeWithTag("p2p_adj_delta_input", useUnmergedTree = true).performTextReplacement("-5")
-        composeRule.onNodeWithTag("p2p_counts_list").performScrollToNode(hasTestTag("p2p_adj_reason_input"))
+        composeRule.onNodeWithTag("p2p_counts_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_adj_reason_input"))
         composeRule.onNodeWithTag("p2p_adj_reason_input", useUnmergedTree = true).performTextReplacement("Damaged unit")
         scrollAndClickInList("p2p_counts_list", "p2p_adj_post_btn")
         confirmPendingDialog()
@@ -1135,6 +1246,7 @@ class P2pInventoryCloudScreenB3RobolectricTest {
             ShadowLooper.idleMainLooper()
             server.requests.any { it.method == "POST" && it.url.endsWith("/api/v1/entities/ae-a/adjustments") }
         }
+        awaitIdle(vm)
 
         assertTrue(server.requests.any { it.method == "POST" && it.url.endsWith("/api/v1/entities/ae-a/counts") })
         assertTrue(server.requests.any { it.method == "POST" && it.url.endsWith("/api/v1/entities/ae-a/counts/cnt-1/post") })
@@ -1145,18 +1257,44 @@ class P2pInventoryCloudScreenB3RobolectricTest {
     // 8. Cost masking, HTTP 401/403/409/422 banners, entity switch wipe + stale-response rejection, RTL/LTR, Room v8 SHA-256
     @Test
     fun rbacCostMasking_http401403409422Errors_entitySwitchWipe_rtlLtr_andRoomV8Frozen() = runBlocking {
-        // Part A: Cost masking & visible valuation
+        // Single setContent shared across Part A/B (maskedVm, LTR) and Part D (rtlVm, RTL)
         val maskedServer = trackServer(FakeP2pServer(permissionsJson = allP2pPermissionsJson, costVisible = false))
         val maskedVm = trackVm(P2pInventoryCloudViewModel(maskedServer.buildClient()))
-        setP2pContent(maskedVm)
-        waitForTag("p2p_supplier_card_SUP-01")
+        val rtlServer = trackServer(FakeP2pServer(permissionsJson = allP2pPermissionsJson))
+        val rtlVm = trackVm(P2pInventoryCloudViewModel(rtlServer.buildClient()))
+
+        var activeSlot by mutableStateOf(0)
+        var activeVm by mutableStateOf(maskedVm)
+        var activeArabic by mutableStateOf(false)
+        composeRule.setContent {
+            MizanTheme(isArabic = activeArabic) {
+                key(activeSlot) {
+                    P2pInventoryCloudScreen(
+                        company = cloudCompanyA,
+                        accountingEntityId = "ae-a",
+                        userUid = "uid-owner-a",
+                        isArabic = activeArabic,
+                        viewModel = activeVm,
+                        launchMode = AppLaunchMode.CLOUD,
+                        activeCloudEntity = cloudEntityA
+                    )
+                }
+            }
+        }
+
+        // Part A: Cost masking & visible valuation
+        awaitWorkspaceReady(maskedVm, maskedServer)
         selectTab("p2p_tab_valuation", "p2p_valuation_list")
-        waitForTag("p2p_cost_masked_notice")
+        scrollAndAssertVisible("p2p_valuation_list", "p2p_cost_masked_notice")
 
         // Part B: Structured HTTP 401 / 403 / 409 / 422 banners
         listOf(401, 403, 409, 422).forEach { status ->
             maskedServer.forcedErrorStatus.set(status)
             composeRule.onNodeWithTag("p2p_cloud_refresh_btn", useUnmergedTree = true).performClick()
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                ShadowLooper.idleMainLooper()
+                !maskedVm.uiState.value.isLoading && maskedVm.uiState.value.errorCode == "ERR_$status"
+            }
             waitForTag("p2p_cloud_error_banner")
             assertEquals("ERR_$status", maskedVm.uiState.value.errorCode)
         }
@@ -1172,6 +1310,12 @@ class P2pInventoryCloudScreenB3RobolectricTest {
             switchVm.loadWorkspace(cloudCompanyA, "ae-a", "uid-owner-a", AppLaunchMode.CLOUD, cloudEntityA)
         }.also { trackedJobs += it }
 
+        withTimeout(5_000) {
+            while (!switchServer.requests.any { it.method == "GET" && it.url.endsWith("/entities/ae-a/context") }) {
+                delay(10)
+            }
+        }
+
         val compB = cloudCompanyA.copy(id = "comp-cloud-b", legalNameEn = "Entity Beta", baseCurrencyCode = "EUR", cloudWorkspaceId = "ws-b")
         val freshRes = switchVm.loadWorkspace(compB, "ae-b", "uid-owner-b", AppLaunchMode.CLOUD, cloudEntityB)
         assertTrue(freshRes.isSuccess)
@@ -1184,11 +1328,13 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         assertEquals("EUR", switchVm.uiState.value.entityContext?.baseCurrency?.code)
 
         // Part D: RTL Arabic rendering retains stable testTags
-        val rtlServer = trackServer(FakeP2pServer(permissionsJson = allP2pPermissionsJson))
-        val rtlVm = trackVm(P2pInventoryCloudViewModel(rtlServer.buildClient()))
-        setP2pContent(rtlVm, isArabic = true)
+        composeRule.runOnUiThread {
+            activeVm = rtlVm
+            activeArabic = true
+            activeSlot = 1
+        }
         waitForTag("p2p_cloud_workspace")
-        waitForTag("p2p_supplier_card_SUP-01")
+        awaitWorkspaceReady(rtlVm, rtlServer)
         composeRule.onNodeWithTag("p2p_tab_valuation", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
 
         // Part E: Room v8 schema 8.json SHA-256 remains frozen
@@ -1222,7 +1368,8 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         waitForTag("cloud_batches_screen")
         composeRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()
-            server.requests.any { it.method == "GET" && it.url.endsWith("/api/v1/entities/ae-a/batches") }
+            server.requests.any { it.method == "GET" && it.url.endsWith("/api/v1/entities/ae-a/batches") } &&
+                !batchVm.uiState.value.isLoading
         }
 
         // Open BarcodeScannerDialog via Scan button -> enter manual barcode with slash & space -> confirm
@@ -1232,7 +1379,11 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         composeRule.onNodeWithTag("barcode_manual_submit_btn", useUnmergedTree = true).performClick()
         waitUntilTagGone("barcode_manual_input")
 
-        waitForTag("cloud_barcode_lookup_card")
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            ShadowLooper.idleMainLooper()
+            !batchVm.uiState.value.isLoading && batchVm.uiState.value.lookupResult != null
+        }
+        composeRule.onNodeWithTag("cloud_barcode_lookup_card", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         assertTrue(server.requests.any { it.method == "GET" && it.url.endsWith("/api/v1/entities/ae-a/items/by-barcode/628%2FABC%2099") })
 
         // HID / IME search action on cloud_barcode_search_input
@@ -1240,13 +1391,18 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         composeRule.onNodeWithTag("cloud_barcode_search_input", useUnmergedTree = true).performImeAction()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()
-            server.requests.any { it.method == "GET" && it.url.endsWith("/api/v1/entities/ae-a/items/by-barcode/777111") }
+            !batchVm.uiState.value.isLoading &&
+                server.requests.any { it.method == "GET" && it.url.endsWith("/api/v1/entities/ae-a/items/by-barcode/777111") }
         }
 
         // 403 RBAC failure clears lookup card and displays error banner
         composeRule.onNodeWithTag("cloud_barcode_search_input", useUnmergedTree = true).performScrollTo().performTextReplacement("FORBIDDEN403")
         composeRule.onNodeWithTag("cloud_barcode_search_input", useUnmergedTree = true).performImeAction()
-        waitForTag("cloud_batches_error_banner")
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            ShadowLooper.idleMainLooper()
+            !batchVm.uiState.value.isLoading && batchVm.uiState.value.errorCode == "FORBIDDEN"
+        }
+        composeRule.onNodeWithTag("cloud_batches_error_banner", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         assertTrue(composeRule.onAllNodesWithTag("cloud_barcode_lookup_card", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
 
         // Zero inventory/batch mutating requests

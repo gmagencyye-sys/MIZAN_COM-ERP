@@ -2381,3 +2381,32 @@
   - `68e7b16506d8188ed37a26d9406bbe7ba929ed3f9b06cb74a2dd576328ea9a69`  `app/src/test/java/com/example/P2pInventoryCloudScreenB3RobolectricTest.kt`
   - `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`  `app/schemas/com.example.data.local.MizanDatabase/8.json`
 - **Verdict:** **RUN 92 SURGICAL TEST COMPILE FIX COMPLETE LOCALLY — STOP FOR MANUAL SYNCHRONIZATION & GITHUB CI**.
+
+
+---
+
+## 2026-12-21 — Run 93 Surgical Robolectric Runtime Fix + Full-Body Dry-Run Audit (`P2pInventoryCloudScreenB3RobolectricTest` Only — Base `cf673c5106c0c5fe237517e5973b40a843928119`, Run 92 `50902434380`)
+- **Modified Scope (2 files only):**
+  1. `app/src/test/java/com/example/P2pInventoryCloudScreenB3RobolectricTest.kt` (`1412` L / `98842` B)
+  2. `MIZAN_EXECUTION_PROGRESS.md` *(root, `Append-Only`)*
+- **Untouched / Strictly Preserved:** Zero production files modified (`P2pInventoryCloudScreen.kt`, `P2pInventoryCloudViewModel.kt`, `MizanBackendRestClient.kt`, `CloudBatchesExpiryScreen.kt`, `BarcodeScannerDialog.kt`, `MizanAppRoot.kt` verified completely clean); `Wave2b2AndroidCloudUxTest.kt`, `O2cCloudScreenB2RobolectricTest.kt`, `app/build.gradle.kts`, `backend-core/`, `web-app/`, `e2e/`, `.github/`, `docs/`, `Room v8` (`8.json` = `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`). Zero `git commit / push / PR / deploy`.
+- **Root Causes Fixed (`8/8` Run 92 Failures) + Proactive Run-94 Fixes (`file:line`):**
+  1. **Viewport/LazyColumn Offscreen Card Timeout (`Tests 2, 3, 4, 5, 7, 8`):** On Robolectric `320×470dp`, `p2p_suppliers_list` renders the toggle/form + bank-review card above `p2p_supplier_card_SUP-01`, pushing the card out of composition until scrolled. Added `awaitIdle(vm)` + `awaitWorkspaceReady(vm, server)` + `scrollAndAssertVisible(listTag, targetTag)` (`performScrollToNode` + `ShadowLooper.idleMainLooper()` + `assertIsDisplayed()`), and replaced offscreen `waitForTag(...)` calls inside `LazyColumn`s across Tests 2–8.
+  2. **Duplicate `setContent` per `@Test` (`Tests 1, 6, 8`):**
+     - `Test #1` (`inventoryRouteHost_...`): Refactored `5` separate `composeRule.setContent` calls into a single `setContent` driven by `mutableStateOf` + `key(hostSlot)` + `runOnUiThread` (with `ActiveCloudEntityState()` empty-entity coverage and `awaitWorkspaceReady`).
+     - `Test #6` (`tab4PaymentsAndPayableAllocations_...`): Refactored `2` `setContent` calls (`blockedVm` and `vm`) into a single `setContent` with `activeSlot`/`activeVm` + `key(activeSlot)`.
+     - `Test #8` (`rbacCostMasking_...` — previously masked by the `:1152` timeout): Refactored `2` `setContent` calls (`maskedVm` and `rtlVm`) into a single `setContent` with `activeSlot`/`activeVm`/`activeArabic` + `key(activeSlot)`.
+  3. **Proactive Contract & Interaction Parity Fixes (`FakeP2pServer` + Tests 2–9):**
+     - Aligned 4 stale URLs in `FakeP2pServer` and test assertions to `MizanBackendRestClient.kt`: `/remittance-change-requests` (`:1195`), `/suppliers/remittance-change-requests/.../review` (`:1212`), `/goods-receipts/.../decide` (`:1293`), `/supplier-invoices/.../approve` (`:1387`), and `/supplier-invoices/.../status-action` (`:1425`); fixed `PUT /matching-tolerances` mock storage to save flat tolerances JSON rather than raw command envelope.
+     - Fixed `selectDropdownOption` to record `initialCount` BEFORE opening the menu and wait for `size > initialCount` so pre-existing `"WH-1"` text in `p2p_tr_from_wh_picker` never short-circuits `p2p_tr_to_wh_picker`.
+     - Removed 2 invalid `confirmPendingDialog()` calls after `p2p_tr_approve_btn_tr-1` and `p2p_tr_dispatch_btn_tr-1` in Test #7 (both execute directly without `pendingConfirm`), while verifying all 6 true `pendingConfirm` flows (`p2p_gr_post_btn_`, `p2p_sinv_post_btn_`, `p2p_pret_post_btn_`, `p2p_spay_post_btn_`, `p2p_cnt_post_btn_`, `p2p_adj_post_btn`).
+     - Added deterministic `withTimeout(5_000)` gate wait before switching `ae-a` → `ae-b` in Test #8 Part C, and explicit state/scroll readiness checks in Test #8 Part B (`401/403/409/422`) and Test #9 (`CloudBatchesExpiryScreen` + `BarcodeScannerDialog`).
+- **Verification Classification:**
+  - **LOCAL VERIFIED (Static Python Audit — EXIT 0):** Kotlin delimiter/string/comment balance `BALANCED_OK`; `9` `@Test` methods each with `1` `setContent`/`setP2pContent` (`0` duplicates); `0` missing `testTag`s against `app/src/main/java`; `0` stale URLs; `0` `.body` on `RestHttpRequest`; `0` invalid `CompanyEntity` fields; `0` `waitForIdle()`, `0` `Timeout`, `0` `Float/Double`; `100%` `useUnmergedTree = true` consistency; `Room v8 8.json` SHA-256 unchanged (`c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`); `AGENTS.md`, `GEMINI.md`, and `app/MIZAN_EXECUTION_PROGRESS.md` absent.
+  - **BLOCKED LOCALLY — PENDING GITHUB CI:** `./gradlew :app:testDebugUnitTest` / Robolectric execution (`JDK` / `Android SDK` absent in `/app/applet`).
+  - **NOT VERIFIED:** GitHub Actions CI Android/PG16/PG17, Browser E2E, Staging/Production, and `DEVICE VERIFIED`.
+- **SHA-256 Checksums:**
+  - `ac9df9dc99cd8594a4f60849f1fada02942f74b974504e74d64eac6e062e7e7e`  `app/src/test/java/com/example/P2pInventoryCloudScreenB3RobolectricTest.kt`
+  - `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`  `app/schemas/com.example.data.local.MizanDatabase/8.json`
+- **Verdict:** **RUN 93 SURGICAL ROBOLECTRIC RUNTIME FIX & FULL-BODY DRY-RUN AUDIT COMPLETE LOCALLY — STOP FOR MANUAL SYNCHRONIZATION & GITHUB CI**.
+
