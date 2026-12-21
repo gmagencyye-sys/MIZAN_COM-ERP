@@ -2307,3 +2307,32 @@
 - **Verdict:** **RUN 89 B2 SURGICAL FIX COMPLETE LOCALLY — STOP FOR MANUAL SYNCHRONIZATION & GITHUB CI (`18/18` TARGET)**.
 
 
+---
+
+## 2026-12-21 — Batch B3: P2P & Inventory Cloud Completion (Android Native Only — Base `e7d355bef666e26fdd769525c36aa1fdfbd73ecb`)
+- **Modified / Created Scope (7 files total, `<= 15` limit):**
+  1. `app/src/main/java/com/example/ui/viewmodel/P2pInventoryCloudViewModel.kt` *(modified — `1221` L)*
+  2. `app/src/main/java/com/example/ui/screens/P2pInventoryCloudScreen.kt` *(modified — `3990` L)*
+  3. `app/src/main/java/com/example/ui/MizanAppRoot.kt` *(modified — `1745` L)*
+  4. `app/src/main/java/com/example/ui/screens/InventoryScreen.kt` *(modified — `971` L)*
+  5. `app/src/test/java/com/example/Wave2b2AndroidCloudUxTest.kt` *(modified — `514` L)*
+  6. `app/src/test/java/com/example/P2pInventoryCloudScreenB3RobolectricTest.kt` *(created — `1255` L)*
+  7. `MIZAN_EXECUTION_PROGRESS.md` *(Append-Only)*
+- **Untouched / Strictly Preserved:** `CloudBatchesExpiryScreen.kt`, `CloudBatchesNotificationsViewModel.kt`, `BarcodeScannerDialog.kt`, `MizanBackendRestClient.kt`, `MizanP2pRestContracts.kt`, `Batch2P2pInventoryAndroidTest.kt`, `app/build.gradle.kts`, `backend-core/`, `web-app/`, `e2e/`, `.github/`, `docs/`, `Room v8` (`8.json` = `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`). Zero `git commit / push / PR / deploy`.
+- **Implemented Changes:**
+  1. **`P2pInventoryCloudViewModel.kt` & `P2pInventoryCloudScreen.kt`:** Completed all `36` public `*Online` ViewModel operations across Tabs 0–6 (supplier PATCH with `expected_version`, lifecycle, bank change request & review, statement dialog; GR create/inspect/quarantine/post/reverse; matching tolerances PUT, invoice create/match/override/post/dispute/void; purchase return quantity guards `remaining > 0 && qty <= remaining`, full transitions, post, and `/supplier-debit-notes`; supplier payments, matching-currency treasury accounts, canonical `allocation.apply` gate, fail-closed party & currency invoice matching, over-allocation block, FIFO preview, apply; stock transfer same-warehouse guard, approve/dispatch/receive/cancel; stock counts create/record lines/review/recount/approve/post, append-only stock adjustments), with compact `LazyColumn` form items for `320x470dp` Robolectric viewports, `BigInteger` validation (zero `Float`/`Double`), canonical RBAC gating (`25` permissions validated against `CANONICAL_PERMISSIONS_187`), conditional `if (res.isSuccess) refreshWorkspace()`, and stale-response guards.
+  2. **`MizanAppRoot.kt` & `InventoryScreen.kt`:** Added `isCloudInventoryRouteActive` + `InventoryRouteHost` routing valid `CLOUD` sessions directly to `P2pInventoryCloudScreen` and keeping `LOCAL`/`DEMO`/invalid `CLOUD` on `InventoryScreen(p2pCloudViewModel = null)` with `canOpenP2pCloudWorkspace` guarding `btn_open_p2p_cloud_workspace` and banner actions.
+  3. **Tests (`Wave2b2AndroidCloudUxTest.kt` + `P2pInventoryCloudScreenB3RobolectricTest.kt`):** Added ViewModel barcode lookup isolation/encoding/RBAC/read-only test and `9`-test Robolectric Compose suite covering `InventoryRouteHost`, all P2P tabs 0–7, cost masking, HTTP `401/403/409/422` banners, entity switch stale-response rejection, RTL/LTR, `8.json` SHA-256, and `CloudBatchesExpiryScreen` + `BarcodeScannerDialog` + HID IME lookup.
+- **Verification Classification:**
+  - **LOCAL VERIFIED (Static Python Audit — EXIT 0):** Delimiter/string/comment balance PASS on all `6` Kotlin files; zero `Float`/`Double` in P2P code/tests; zero `waitForIdle()` and zero `org.junit.rules.Timeout` in `P2pInventoryCloudScreenB3RobolectricTest.kt`; all `164` referenced `testTag`s matched against screen sources; all `25` RBAC permissions verified against `CANONICAL_PERMISSIONS_187`; all `36` public `*Online` methods linked in `P2pInventoryCloudScreen.kt`; `Room v8 8.json` SHA-256 unchanged (`c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`); `AGENTS.md`, `GEMINI.md`, and `app/MIZAN_EXECUTION_PROGRESS.md` absent.
+  - **BLOCKED LOCALLY — PENDING GITHUB CI:** `./gradlew :app:assembleDebug :app:testDebugUnitTest` (`JDK` / `Android SDK` absent in `/app/applet`).
+  - **NOT VERIFIED:** GitHub Actions CI PG16/PG17, Browser E2E, Staging/Production, and `DEVICE VERIFIED`.
+- **SHA-256 Checksums:**
+  - `897778b7dddbefe2453ff1ce76dbcb31645c1d05827dbd8c3ea4a00e7f2f0e08`  `app/src/main/java/com/example/ui/viewmodel/P2pInventoryCloudViewModel.kt`
+  - `0d026f39cb0365433ac60f935113fe982964d84bf99d7a53e7e46f0dc238c29d`  `app/src/main/java/com/example/ui/screens/P2pInventoryCloudScreen.kt`
+  - `c43fea08bb8a704eaf1e3d0e78926d0299b7072c7f2cc51f162b5bd2f4c93237`  `app/src/main/java/com/example/ui/MizanAppRoot.kt`
+  - `9771b14a099e847a459664f86fadc177eb4b5956acd62f0ceaee042caf4a66c2`  `app/src/main/java/com/example/ui/screens/InventoryScreen.kt`
+  - `382e52268d6a1dc53a494fcaf959e48ff49691f4496cf91333e72a76564490fd`  `app/src/test/java/com/example/Wave2b2AndroidCloudUxTest.kt`
+  - `50538ce8202c09fc94745c8a4a858b4e2f7e46d2c1ee31953bc6653a009afe2b`  `app/src/test/java/com/example/P2pInventoryCloudScreenB3RobolectricTest.kt`
+  - `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`  `app/schemas/com.example.data.local.MizanDatabase/8.json`
+- **Verdict:** **BATCH B3 COMPLETE LOCALLY — STOP FOR MANUAL SYNCHRONIZATION & GITHUB CI**.

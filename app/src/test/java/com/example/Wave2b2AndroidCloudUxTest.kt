@@ -299,6 +299,80 @@ class Wave2b2AndroidCloudUxTest {
     }
 
     @Test
+    fun lookupBarcode_enforcesEntityIsolation_rbacErrors_encoding_andZeroStockWrites() = runBlocking {
+        val captured = mutableListOf<RestHttpRequest>()
+        val client = buildClient(
+            object : RestHttpTransport {
+                override suspend fun execute(request: RestHttpRequest): RestHttpResponse {
+                    captured.add(request)
+                    return when {
+                        request.method == "GET" && request.url.contains("/entities/$aeA/items/by-barcode/") -> RestHttpResponse(
+                            200,
+                            """{"ok":true,"data":{"barcode":{"id":"bc-a","accounting_entity_id":"$aeA","item_id":"$itemA","barcode":"628/ABC 99","barcode_format":"CODE128","is_primary":true,"package_name":"Box 6","uom_id":null,"conversion_numerator":"6","conversion_denominator":"1","unit_price_minor":"1500","unit_cost_minor":"1000","is_active":true,"created_at_utc":"2026-06-01T00:00:00Z"},"item":{"id":"$itemA","accounting_entity_id":"$aeA","sku":"SKU-A","name":"Item A","uom_id":"u-1","valuation_method":"WAVG","track_batches":true,"track_expiry":true,"expiry_policy":"WARN","min_stock_scaled":"500","is_active":true}}}"""
+                        )
+                        request.method == "GET" && request.url.contains("/entities/$aeB/items/by-barcode/MISSING404") -> RestHttpResponse(
+                            404,
+                            """{"error":{"code":"NOT_FOUND_OR_FORBIDDEN","message":"Barcode not found in entity B."}}"""
+                        )
+                        request.method == "GET" && request.url.contains("/entities/$aeB/items/by-barcode/FORBIDDEN403") -> RestHttpResponse(
+                            403,
+                            """{"error":{"code":"FORBIDDEN","message":"Missing inventory.read permission."}}"""
+                        )
+                        request.method == "GET" && request.url.contains("/entities/$aeB/items/by-barcode/") -> RestHttpResponse(
+                            200,
+                            """{"ok":true,"data":{"barcode":{"id":"bc-b","accounting_entity_id":"$aeB","item_id":"item-b","barcode":"777111","barcode_format":"EAN13","is_primary":true,"package_name":null,"uom_id":null,"conversion_numerator":"1","conversion_denominator":"1","unit_price_minor":"900","unit_cost_minor":"600","is_active":true,"created_at_utc":"2026-06-01T00:00:00Z"},"item":{"id":"item-b","accounting_entity_id":"$aeB","sku":"SKU-B","name":"Item B","uom_id":"u-2","valuation_method":"FIFO","track_batches":false,"track_expiry":false,"expiry_policy":"ALLOW","min_stock_scaled":"0","is_active":true}}}"""
+                        )
+                        else -> RestHttpResponse(404, """{"error":{"code":"NOT_FOUND","message":"Not found"}}""")
+                    }
+                }
+            }
+        )
+        val vm = CloudBatchesNotificationsViewModel(client)
+
+        // Blank UID fails closed with zero HTTP calls
+        val blankUidRes = vm.lookupBarcode("", aeA, "628123")
+        assertTrue(blankUidRes.isFailure)
+        assertEquals("UNAUTHENTICATED_UID", vm.uiState.value.errorCode)
+        assertEquals(0, captured.size)
+
+        // Blank barcode fails closed with zero HTTP calls
+        val blankBarcodeRes = vm.lookupBarcode("uid-op", aeA, "   ")
+        assertTrue(blankBarcodeRes.isFailure)
+        assertEquals(0, captured.size)
+
+        // Trimmed & percent-encoded lookup against entity A
+        val resA = vm.lookupBarcode("uid-op", aeA, "  628/ABC 99  ")
+        assertTrue(resA.isSuccess)
+        assertTrue(captured.last().url.endsWith("/api/v1/entities/$aeA/items/by-barcode/628%2FABC%2099"))
+        assertEquals(aeA, vm.uiState.value.lookupResult?.item?.accountingEntityId)
+        assertEquals("SKU-A", vm.uiState.value.lookupResult?.item?.sku)
+
+        // Entity B lookup is strictly scoped to aeB and updates state cleanly
+        val resB = vm.lookupBarcode("uid-op", aeB, "777111")
+        assertTrue(resB.isSuccess)
+        assertTrue(captured.last().url.endsWith("/api/v1/entities/$aeB/items/by-barcode/777111"))
+        assertEquals(aeB, vm.uiState.value.lookupResult?.item?.accountingEntityId)
+        assertEquals("SKU-B", vm.uiState.value.lookupResult?.item?.sku)
+
+        // 403 RBAC failure surfaces structured error and clears previous lookupResult
+        val err403 = vm.lookupBarcode("uid-op", aeB, "FORBIDDEN403")
+        assertTrue(err403.isFailure)
+        assertNull(vm.uiState.value.lookupResult)
+        assertEquals("FORBIDDEN", vm.uiState.value.errorCode)
+        assertTrue(vm.uiState.value.errorMessage.orEmpty().contains("inventory.read"))
+
+        // 404 Not Found surfaces structured error and keeps lookupResult null
+        val err404 = vm.lookupBarcode("uid-op", aeB, "MISSING404")
+        assertTrue(err404.isFailure)
+        assertNull(vm.uiState.value.lookupResult)
+        assertEquals("NOT_FOUND_OR_FORBIDDEN", vm.uiState.value.errorCode)
+
+        // Strictly read-only: ZERO stock/batch POST/PUT/PATCH/DELETE calls
+        assertTrue(captured.isNotEmpty())
+        assertTrue(captured.all { it.method == "GET" })
+    }
+
+    @Test
     fun notifications_keepsSecurityAlertAndInAppLocked_whenGlobalDisabled_andTracksUnread() = runBlocking {
         var lastPutBody: String? = null
         val client = buildClient(

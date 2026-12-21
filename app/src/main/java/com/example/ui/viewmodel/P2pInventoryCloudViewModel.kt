@@ -56,6 +56,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -76,8 +77,129 @@ data class RestRefOption(
     val secondaryId: String? = null
 )
 
+data class P2pSupplierDetailMeta(
+    val id: String,
+    val version: Int,
+    val phone: String?,
+    val email: String?,
+    val addressText: String?,
+    val paymentTermsDays: Int,
+    val notes: String?
+)
+
+data class P2pGoodsReceiptLineDetail(
+    val id: String,
+    val itemId: String,
+    val sku: String,
+    val itemName: String,
+    val uomId: String,
+    val receivedQtyScaled: String,
+    val acceptedQtyScaled: String,
+    val rejectedQtyScaled: String,
+    val remainingInvoiceableQtyScaled: String,
+    val remainingReturnableQtyScaled: String,
+    val unitScale: Int,
+    val unitCostMinor: String
+)
+
+data class P2pGoodsReceiptMeta(
+    val id: String,
+    val partyLinkId: String,
+    val warehouseId: String,
+    val currencyCode: String,
+    val version: Int,
+    val lines: List<P2pGoodsReceiptLineDetail>
+)
+
+data class P2pSupplierInvoiceMeta(
+    val id: String,
+    val partyLinkId: String,
+    val currencyCode: String,
+    val grandTotalMinor: String,
+    val outstandingMinor: String,
+    val matchStatus: String,
+    val version: Int
+)
+
+data class P2pPaymentMeta(
+    val id: String,
+    val partyLinkId: String?,
+    val currencyCode: String,
+    val amountMinor: String,
+    val allocatedMinor: String,
+    val unallocatedMinor: String,
+    val paymentMethod: String,
+    val version: Int
+)
+
+data class P2pPayableAllocationItem(
+    val id: String,
+    val paymentId: String,
+    val paymentDocNumber: String,
+    val supplierInvoiceId: String,
+    val invoiceDocNumber: String,
+    val allocatedMinor: String,
+    val currencyCode: String
+)
+
+data class P2pTransferLineDetail(
+    val id: String,
+    val itemId: String,
+    val sku: String,
+    val itemName: String,
+    val requestedQtyScaled: String,
+    val dispatchedQtyScaled: String,
+    val receivedQtyScaled: String
+)
+
+data class P2pTransferMeta(
+    val id: String,
+    val fromWarehouseId: String,
+    val toWarehouseId: String,
+    val version: Int,
+    val lines: List<P2pTransferLineDetail>
+)
+
+data class P2pCountLineDetail(
+    val id: String,
+    val itemId: String,
+    val sku: String,
+    val itemName: String,
+    val expectedQtyScaled: String,
+    val countedQtyScaled: String,
+    val varianceQtyScaled: String
+)
+
+data class P2pCountMeta(
+    val id: String,
+    val warehouseId: String,
+    val snapshotStale: Boolean,
+    val version: Int,
+    val lines: List<P2pCountLineDetail>
+)
+
+data class P2pMatchingTolerancesState(
+    val configured: Boolean,
+    val qtyToleranceBps: Int?,
+    val priceToleranceBps: Int?,
+    val taxToleranceMinor: String?,
+    val requireMakerCheckerAboveMinor: String?,
+    val blockPaymentOnHold: Boolean,
+    val allowUnallocatedSupplierAdvance: Boolean
+)
+
+data class P2pTreasuryAccountOption(
+    val id: String,
+    val code: String,
+    val name: String,
+    val currencyCode: String,
+    val isBank: Boolean,
+    val status: String
+)
+
 data class P2pInventoryCloudUiState(
     val isLoading: Boolean = false,
+    val isSubmitting: Boolean = false,
     val activeEntityId: String? = null,
     val entityContext: RestEntityContext? = null,
     val warehouses: List<RestRefOption> = emptyList(),
@@ -97,7 +219,17 @@ data class P2pInventoryCloudUiState(
     val reconciliation: RestSubledgerReconciliationReport? = null,
     val lastOutcome: RestCommandOutcome? = null,
     val errorCode: String? = null,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val supplierMetaById: Map<String, P2pSupplierDetailMeta> = emptyMap(),
+    val goodsReceiptMetaById: Map<String, P2pGoodsReceiptMeta> = emptyMap(),
+    val supplierInvoiceMetaById: Map<String, P2pSupplierInvoiceMeta> = emptyMap(),
+    val paymentMetaById: Map<String, P2pPaymentMeta> = emptyMap(),
+    val payableAllocations: List<P2pPayableAllocationItem> = emptyList(),
+    val transferMetaById: Map<String, P2pTransferMeta> = emptyMap(),
+    val countMetaById: Map<String, P2pCountMeta> = emptyMap(),
+    val matchingTolerances: P2pMatchingTolerancesState? = null,
+    val cashAccounts: List<P2pTreasuryAccountOption> = emptyList(),
+    val bankAccounts: List<P2pTreasuryAccountOption> = emptyList()
 ) {
     fun hasPermission(permissionKey: String): Boolean {
         val ctx = entityContext ?: return false
@@ -241,6 +373,10 @@ class P2pInventoryCloudViewModel(
             val cntRaw = restClient.listStockCounts(effectiveEntityId)
             val valRaw = restClient.getInventoryValuation(effectiveEntityId)
             val recon = restClient.getSubledgerReconciliation(effectiveEntityId, strict = false)
+            val tolerancesRaw = safeOptionalFetch<JsonObject?>(null) { restClient.getMatchingTolerances(effectiveEntityId) }
+            val pallocRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listPayableAllocations(effectiveEntityId) }
+            val cashAccountsRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listCashAccounts(effectiveEntityId) }
+            val bankAccountsRaw = safeOptionalFetch(JsonArray(emptyList())) { restClient.listBankAccounts(effectiveEntityId) }
 
             if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != effectiveEntityId) {
                 throw CancellationException("Stale P2P response ignored after session or entity switch.")
@@ -265,7 +401,17 @@ class P2pInventoryCloudViewModel(
                     valuation = parseValuation(valRaw),
                     reconciliation = recon,
                     errorCode = null,
-                    errorMessage = null
+                    errorMessage = null,
+                    supplierMetaById = parseSupplierMeta(suppliersRaw),
+                    goodsReceiptMetaById = parseGoodsReceiptMeta(grRaw, baseCurr),
+                    supplierInvoiceMetaById = parseSupplierInvoiceMeta(sinvRaw, baseCurr),
+                    paymentMetaById = parsePaymentMeta(payRaw, baseCurr),
+                    payableAllocations = parsePayableAllocations(pallocRaw, baseCurr),
+                    transferMetaById = parseTransferMeta(trRaw),
+                    countMetaById = parseCountMeta(cntRaw),
+                    matchingTolerances = tolerancesRaw?.let { parseMatchingTolerances(it) },
+                    cashAccounts = parseTreasuryAccounts(cashAccountsRaw, isBank = false),
+                    bankAccounts = parseTreasuryAccounts(bankAccountsRaw, isBank = true)
                 )
             }
             ctx
@@ -743,7 +889,17 @@ class P2pInventoryCloudViewModel(
         activeCloudEntity: ActiveCloudEntityState? = sessionCloudEntity,
         block: suspend (AndroidExecutionMode) -> RestCommandOutcome
     ): Result<RestCommandOutcome> {
-        _uiState.update { it.copy(isLoading = true, errorCode = null, errorMessage = null) }
+        val generation = currentGeneration
+        if (launchMode == AppLaunchMode.CLOUD && activeCloudEntity != null && !currentUid.isNullOrBlank() && activeCloudEntity.ownerUid != currentUid) {
+            val ex = MizanBackendClientException(
+                code = "UNAUTHENTICATED_UID",
+                httpStatus = 401,
+                message = "Cloud entity owner UID does not match active user session."
+            )
+            _uiState.update { it.copy(isSubmitting = false, errorCode = ex.code, errorMessage = ex.message) }
+            return Result.failure(ex)
+        }
+        _uiState.update { it.copy(isSubmitting = true, errorCode = null, errorMessage = null) }
         return runCatching {
             val mode = MizanBackendRestClient.resolveCloudMode(
                 company = company,
@@ -752,9 +908,12 @@ class P2pInventoryCloudViewModel(
                 isExplicitOnlineAction = isExplicitOnlineAction
             )
             val outcome = block(mode)
+            if (currentGeneration != generation) {
+                throw CancellationException("Stale P2P mutation ignored after entity or session switch.")
+            }
             _uiState.update {
                 it.copy(
-                    isLoading = false,
+                    isSubmitting = false,
                     lastOutcome = outcome,
                     errorCode = null,
                     errorMessage = null
@@ -763,10 +922,11 @@ class P2pInventoryCloudViewModel(
             outcome
         }.onFailure { err ->
             if (err is CancellationException) throw err
+            if (currentGeneration != generation) return@onFailure
             val apiErr = err as? MizanBackendClientException
             _uiState.update {
                 it.copy(
-                    isLoading = false,
+                    isSubmitting = false,
                     errorCode = apiErr?.code ?: "P2P_COMMAND_FAILED",
                     errorMessage = apiErr?.message ?: (err.message ?: "P2P cloud command failed.")
                 )
@@ -868,6 +1028,186 @@ class P2pInventoryCloudViewModel(
             layerCount = layersCount
         )
     }
+
+    private fun JsonObject.intVal(key: String, default: Int = 0): Int =
+        this[key]?.takeIf { it !is JsonNull }?.jsonPrimitive?.intOrNull ?: default
+
+    private fun JsonObject.boolVal(key: String, default: Boolean = false): Boolean =
+        this[key]?.takeIf { it !is JsonNull }?.jsonPrimitive?.booleanOrNull ?: default
+
+    private fun parseSupplierMeta(arr: JsonArray): Map<String, P2pSupplierDetailMeta> =
+        arr.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val id = obj.str("id") ?: return@mapNotNull null
+            id to P2pSupplierDetailMeta(
+                id = id,
+                version = obj.intVal("version", 1).coerceAtLeast(1),
+                phone = obj.str("phone"),
+                email = obj.str("email"),
+                addressText = obj.str("address_text"),
+                paymentTermsDays = obj.intVal("payment_terms_days", 0),
+                notes = obj.str("notes")
+            )
+        }.toMap()
+
+    private fun parseGoodsReceiptMeta(arr: JsonArray, fallbackCurrency: String): Map<String, P2pGoodsReceiptMeta> =
+        arr.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val id = obj.str("id") ?: return@mapNotNull null
+            val lines = obj["lines"]?.takeIf { it !is JsonNull }?.jsonArray?.mapNotNull { lineEl ->
+                val l = lineEl as? JsonObject ?: return@mapNotNull null
+                val lineId = l.str("id") ?: return@mapNotNull null
+                P2pGoodsReceiptLineDetail(
+                    id = lineId,
+                    itemId = l.str("item_id").orEmpty(),
+                    sku = l.str("sku").orEmpty(),
+                    itemName = l.str("item_name").orEmpty(),
+                    uomId = l.str("uom_id").orEmpty(),
+                    receivedQtyScaled = l.str("received_qty_scaled") ?: "0",
+                    acceptedQtyScaled = l.str("accepted_qty_scaled") ?: "0",
+                    rejectedQtyScaled = l.str("rejected_qty_scaled") ?: "0",
+                    remainingInvoiceableQtyScaled = l.str("remaining_invoiceable_qty_scaled") ?: l.str("accepted_qty_scaled") ?: "0",
+                    remainingReturnableQtyScaled = l.str("remaining_returnable_qty_scaled") ?: l.str("accepted_qty_scaled") ?: "0",
+                    unitScale = l.intVal("unit_scale", 2),
+                    unitCostMinor = l.str("unit_cost_minor") ?: "0"
+                )
+            }.orEmpty()
+            id to P2pGoodsReceiptMeta(
+                id = id,
+                partyLinkId = obj.str("party_link_id").orEmpty(),
+                warehouseId = obj.str("warehouse_id").orEmpty(),
+                currencyCode = obj.str("currency_code") ?: fallbackCurrency,
+                version = obj.intVal("version", 1).coerceAtLeast(1),
+                lines = lines
+            )
+        }.toMap()
+
+    private fun parseSupplierInvoiceMeta(arr: JsonArray, fallbackCurrency: String): Map<String, P2pSupplierInvoiceMeta> =
+        arr.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val id = obj.str("id") ?: return@mapNotNull null
+            val grand = obj.str("grand_total_minor") ?: "0"
+            id to P2pSupplierInvoiceMeta(
+                id = id,
+                partyLinkId = obj.str("party_link_id").orEmpty(),
+                currencyCode = obj.str("currency_code") ?: fallbackCurrency,
+                grandTotalMinor = grand,
+                outstandingMinor = obj.str("outstanding_minor") ?: grand,
+                matchStatus = obj.str("match_status") ?: "unmatched",
+                version = obj.intVal("version", 1).coerceAtLeast(1)
+            )
+        }.toMap()
+
+    private fun parsePaymentMeta(arr: JsonArray, fallbackCurrency: String): Map<String, P2pPaymentMeta> =
+        arr.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val id = obj.str("id") ?: return@mapNotNull null
+            val amount = obj.str("amount_minor") ?: "0"
+            id to P2pPaymentMeta(
+                id = id,
+                partyLinkId = obj.str("party_link_id"),
+                currencyCode = obj.str("currency_code") ?: fallbackCurrency,
+                amountMinor = amount,
+                allocatedMinor = obj.str("allocated_minor") ?: "0",
+                unallocatedMinor = obj.str("unallocated_minor") ?: amount,
+                paymentMethod = obj.str("payment_method") ?: "cash",
+                version = obj.intVal("version", 1).coerceAtLeast(1)
+            )
+        }.toMap()
+
+    private fun parsePayableAllocations(arr: JsonArray, fallbackCurrency: String): List<P2pPayableAllocationItem> =
+        arr.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val id = obj.str("id") ?: return@mapNotNull null
+            P2pPayableAllocationItem(
+                id = id,
+                paymentId = obj.str("payment_id").orEmpty(),
+                paymentDocNumber = obj.str("payment_document_number") ?: obj.str("payment_id")?.take(8).orEmpty(),
+                supplierInvoiceId = obj.str("supplier_invoice_id").orEmpty(),
+                invoiceDocNumber = obj.str("invoice_document_number") ?: obj.str("supplier_invoice_id")?.take(8).orEmpty(),
+                allocatedMinor = obj.str("allocated_minor") ?: "0",
+                currencyCode = obj.str("currency_code") ?: fallbackCurrency
+            )
+        }
+
+    private fun parseTransferMeta(arr: JsonArray): Map<String, P2pTransferMeta> =
+        arr.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val id = obj.str("id") ?: return@mapNotNull null
+            val lines = obj["lines"]?.takeIf { it !is JsonNull }?.jsonArray?.mapNotNull { lineEl ->
+                val l = lineEl as? JsonObject ?: return@mapNotNull null
+                val lineId = l.str("id") ?: return@mapNotNull null
+                P2pTransferLineDetail(
+                    id = lineId,
+                    itemId = l.str("item_id").orEmpty(),
+                    sku = l.str("sku").orEmpty(),
+                    itemName = l.str("item_name").orEmpty(),
+                    requestedQtyScaled = l.str("requested_qty_scaled") ?: "0",
+                    dispatchedQtyScaled = l.str("dispatched_qty_scaled") ?: "0",
+                    receivedQtyScaled = l.str("received_qty_scaled") ?: "0"
+                )
+            }.orEmpty()
+            id to P2pTransferMeta(
+                id = id,
+                fromWarehouseId = obj.str("from_warehouse_id").orEmpty(),
+                toWarehouseId = obj.str("to_warehouse_id").orEmpty(),
+                version = obj.intVal("version", 1).coerceAtLeast(1),
+                lines = lines
+            )
+        }.toMap()
+
+    private fun parseCountMeta(arr: JsonArray): Map<String, P2pCountMeta> =
+        arr.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val id = obj.str("id") ?: return@mapNotNull null
+            val lines = obj["lines"]?.takeIf { it !is JsonNull }?.jsonArray?.mapNotNull { lineEl ->
+                val l = lineEl as? JsonObject ?: return@mapNotNull null
+                val lineId = l.str("id") ?: return@mapNotNull null
+                P2pCountLineDetail(
+                    id = lineId,
+                    itemId = l.str("item_id").orEmpty(),
+                    sku = l.str("sku").orEmpty(),
+                    itemName = l.str("item_name").orEmpty(),
+                    expectedQtyScaled = l.str("expected_qty_scaled") ?: "0",
+                    countedQtyScaled = l.str("counted_qty_scaled") ?: "0",
+                    varianceQtyScaled = l.str("variance_qty_scaled") ?: "0"
+                )
+            }.orEmpty()
+            id to P2pCountMeta(
+                id = id,
+                warehouseId = obj.str("warehouse_id").orEmpty(),
+                snapshotStale = obj.boolVal("snapshot_stale", false),
+                version = obj.intVal("version", 1).coerceAtLeast(1),
+                lines = lines
+            )
+        }.toMap()
+
+    private fun parseMatchingTolerances(obj: JsonObject): P2pMatchingTolerancesState? {
+        if (obj.isEmpty()) return null
+        return P2pMatchingTolerancesState(
+            configured = obj.boolVal("configured", false),
+            qtyToleranceBps = obj["qty_tolerance_bps"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.intOrNull,
+            priceToleranceBps = obj["price_tolerance_bps"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.intOrNull,
+            taxToleranceMinor = obj.str("tax_tolerance_minor"),
+            requireMakerCheckerAboveMinor = obj.str("require_maker_checker_above_minor"),
+            blockPaymentOnHold = obj.boolVal("block_payment_on_hold", true),
+            allowUnallocatedSupplierAdvance = obj.boolVal("allow_unallocated_supplier_advance", false)
+        )
+    }
+
+    private fun parseTreasuryAccounts(arr: JsonArray, isBank: Boolean): List<P2pTreasuryAccountOption> =
+        arr.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val id = obj.str("id") ?: return@mapNotNull null
+            P2pTreasuryAccountOption(
+                id = id,
+                code = obj.str("code").orEmpty(),
+                name = obj.str("name").orEmpty(),
+                currencyCode = obj.str("currency_code").orEmpty(),
+                isBank = isBank,
+                status = obj.str("status") ?: "active"
+            )
+        }
 
     class Factory(
         private val restClient: MizanBackendRestClient

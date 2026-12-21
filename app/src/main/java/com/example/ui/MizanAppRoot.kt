@@ -117,6 +117,7 @@ import com.example.data.cloud.signOutFromGoogle
 import com.example.data.prefs.ActiveCloudEntityState
 import com.example.data.prefs.AppLaunchMode
 import com.example.data.repository.SyncBadgeStatus
+import com.example.domain.model.ValuationMethod
 import com.example.domain.monetization.QuotaActionType
 import com.example.domain.security.MizanRole
 import com.example.domain.security.RbacEngine
@@ -145,6 +146,7 @@ import com.example.ui.screens.LedgerScreen
 import com.example.ui.screens.LocalPinLockScreen
 import com.example.ui.screens.MizanWelcomeScreen
 import com.example.ui.screens.O2cCloudScreen
+import com.example.ui.screens.P2pInventoryCloudScreen
 import com.example.ui.screens.PlansAndSubscriptionScreen
 import com.example.ui.screens.PosScreen
 import com.example.ui.screens.QuickCurrencyExchangeScreen
@@ -159,6 +161,10 @@ import com.example.ui.screens.TreasuryAssetsScreen
 import com.example.ui.theme.LocalMizanSemanticColors
 import com.example.ui.theme.MizanTheme
 import com.example.ui.viewmodel.CloudSyncUiState
+import com.example.ui.viewmodel.DataImportViewModel
+import com.example.ui.viewmodel.InventoryAndGovernanceViewModel
+import com.example.ui.viewmodel.MizanUiState
+import com.example.ui.viewmodel.P2pInventoryCloudViewModel
 import com.example.ui.viewmodel.TeamInvitesUiState
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -1142,9 +1148,11 @@ fun MizanAppRoot(
                                         }
                                     }
                                     composable<InventoryRoute> {
-                                        InventoryScreen(
+                                        InventoryRouteHost(
                                             state = state,
                                             strings = strings,
+                                            currentFirebaseUid = currentFirebaseUid,
+                                            p2pInventoryCloudViewModel = p2pInventoryCloudViewModel,
                                             onCreateItem = { sku, bc, nA, nE, cat, vm, uom, cost, price, reord, invAcc, cogsAcc, revAcc, onDone ->
                                                 monetizationViewModel.guardAction(QuotaActionType.ADD_ITEM, consumeOnAllow = false) {
                                                     viewModel.createInventoryItem(sku, bc, nA, nE, cat, vm, uom, cost, price, reord, invAcc, cogsAcc, revAcc, onDone)
@@ -1154,9 +1162,7 @@ fun MizanAppRoot(
                                             onTransferStock = viewModel::transferStock,
                                             onSaveUom = viewModel::saveUnitOfMeasure,
                                             governanceViewModel = inventoryGovernanceViewModel,
-                                            dataImportViewModel = dataImportViewModel,
-                                            p2pCloudViewModel = p2pInventoryCloudViewModel,
-                                            userUid = currentFirebaseUid
+                                            dataImportViewModel = dataImportViewModel
                                         )
                                     }
                                     composable<RentalsRoute> {
@@ -1688,3 +1694,52 @@ fun MizanAppRoot(
     }
     }
 }
+
+internal fun isCloudInventoryRouteActive(
+    launchMode: AppLaunchMode,
+    activeCloudEntity: ActiveCloudEntityState,
+    currentFirebaseUid: String
+): Boolean = launchMode == AppLaunchMode.CLOUD &&
+    activeCloudEntity.isValid &&
+    currentFirebaseUid.isNotBlank() &&
+    activeCloudEntity.ownerUid == currentFirebaseUid
+
+@Composable
+internal fun InventoryRouteHost(
+    state: MizanUiState,
+    strings: MizanStrings,
+    currentFirebaseUid: String,
+    p2pInventoryCloudViewModel: P2pInventoryCloudViewModel,
+    onCreateItem: (String, String, String, String, String, ValuationMethod, String, Long, Long, Long, String, String, String, () -> Unit) -> Unit,
+    onAdjustStock: (String, String, String, String, Long, Long, String, String, () -> Unit) -> Unit,
+    onTransferStock: (String, String, String, String, Long, () -> Unit) -> Unit,
+    onSaveUom: (String, String, String, String, Long, Long, () -> Unit) -> Unit,
+    governanceViewModel: InventoryAndGovernanceViewModel? = null,
+    dataImportViewModel: DataImportViewModel? = null
+) {
+    if (isCloudInventoryRouteActive(state.launchMode, state.activeCloudEntity, currentFirebaseUid)) {
+        P2pInventoryCloudScreen(
+            company = state.activeCompany,
+            accountingEntityId = state.activeCloudEntity.accountingEntityId,
+            userUid = currentFirebaseUid,
+            isArabic = state.isArabic,
+            viewModel = p2pInventoryCloudViewModel,
+            launchMode = state.launchMode,
+            activeCloudEntity = state.activeCloudEntity
+        )
+    } else {
+        InventoryScreen(
+            state = state,
+            strings = strings,
+            onCreateItem = onCreateItem,
+            onAdjustStock = onAdjustStock,
+            onTransferStock = onTransferStock,
+            onSaveUom = onSaveUom,
+            governanceViewModel = governanceViewModel,
+            dataImportViewModel = dataImportViewModel,
+            p2pCloudViewModel = null,
+            userUid = currentFirebaseUid
+        )
+    }
+}
+

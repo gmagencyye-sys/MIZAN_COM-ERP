@@ -172,7 +172,13 @@ fun InventoryScreen(
                 Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text(strings.uomTab, maxLines = 1) }, modifier = Modifier.testTag("tab_uoms"))
             }
 
-            if (p2pCloudViewModel != null) {
+            val canOpenP2pCloudWorkspace = isCloudMode &&
+                p2pCloudViewModel != null &&
+                userUid.isNotBlank() &&
+                state.activeCloudEntity.isValid &&
+                state.activeCloudEntity.ownerUid == userUid
+
+            if (canOpenP2pCloudWorkspace) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -194,12 +200,12 @@ fun InventoryScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                     customMessageAr = "تم تعطيل تعديل الأصناف والمستودعات والتسويات المحلية في الوضع السحابي. استخدم شاشة المشتريات والمخزون السحابي (PostgreSQL REST).",
                     customMessageEn = "Local Room inventory/warehouse writes are disabled in Cloud mode. Use Cloud P2P & Inventory (PostgreSQL REST).",
-                    actionLabel = if (p2pCloudViewModel != null) strings.pick("فتح المخزون السحابي (PostgreSQL)", "Open Cloud P2P & Inventory") else null,
-                    onAction = if (p2pCloudViewModel != null) ({ showP2pCloudWorkspace = true }) else null
+                    actionLabel = if (canOpenP2pCloudWorkspace) strings.pick("فتح المخزون السحابي (PostgreSQL)", "Open Cloud P2P & Inventory") else null,
+                    onAction = if (canOpenP2pCloudWorkspace) ({ showP2pCloudWorkspace = true }) else null
                 )
             }
 
-            if (showP2pCloudWorkspace && p2pCloudViewModel != null) {
+            if (showP2pCloudWorkspace && canOpenP2pCloudWorkspace && p2pCloudViewModel != null) {
                 Dialog(onDismissRequest = { showP2pCloudWorkspace = false }) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -207,7 +213,7 @@ fun InventoryScreen(
                     ) {
                         P2pInventoryCloudScreen(
                             company = state.activeCompany,
-                            accountingEntityId = if (isCloudMode) state.activeCloudEntity.accountingEntityId else "",
+                            accountingEntityId = state.activeCloudEntity.accountingEntityId,
                             userUid = userUid,
                             isArabic = state.isArabic,
                             viewModel = p2pCloudViewModel,
