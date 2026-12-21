@@ -2410,3 +2410,25 @@
   - `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`  `app/schemas/com.example.data.local.MizanDatabase/8.json`
 - **Verdict:** **RUN 93 SURGICAL ROBOLECTRIC RUNTIME FIX & FULL-BODY DRY-RUN AUDIT COMPLETE LOCALLY — STOP FOR MANUAL SYNCHRONIZATION & GITHUB CI**.
 
+
+---
+
+## 2026-12-21 — Run 94 Final B3 Robolectric Surgical Fix (`P2pInventoryCloudScreenB3RobolectricTest` Only — Base `f8337306f09b733510b525d5a44a617567aea466`, Run 93 `50906483145`)
+- **Modified Scope (2 files only):**
+  1. `app/src/test/java/com/example/P2pInventoryCloudScreenB3RobolectricTest.kt` (`1446` L / `101304` B)
+  2. `MIZAN_EXECUTION_PROGRESS.md` *(root, `Append-Only`)*
+- **Untouched / Strictly Preserved:** Zero production files modified (`P2pInventoryCloudScreen.kt`, `P2pInventoryCloudViewModel.kt`, `MizanBackendRestClient.kt` verified clean); `Wave2b2AndroidCloudUxTest.kt`, `O2cCloudScreenB2RobolectricTest.kt`, `app/build.gradle.kts`, `backend-core/`, `web-app/`, `e2e/`, `.github/`, `docs/`, `Room v8` (`8.json` = `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`). Zero `git commit / push / PR / deploy`.
+- **Root Causes Fixed (`3/3` Run 93 Failures):**
+  1. **Failure #1 (`:1197` — `tab5TransfersAndTab6CountsAdjustments_...` / `awaitIdle` at `:573`):** Cross-audit of `P2pInventoryCloudScreen.kt` (`:2771–2824`, `:3668–3762`), `MizanBackendRestClient.kt` (`:1674–1691`, `:1712–1730`), and `P2pInventoryCloudViewModel.kt` (`:373–415`, `:817–844`, `:984–1014`) confirmed Tab 5 `receive` matches contract 1:1 while Tab 6 `p2p_count_form` places all 4 controls (`p2p_cnt_wh_picker`, `p2p_cnt_period_picker`, `p2p_cnt_date_input`, `p2p_cnt_create_btn`) inside one `~306dp` `LazyColumn` `item` in a viewport reduced to `~282dp` by `p2p_cloud_outcome_banner` (`state.lastOutcome != null`), leaving `p2p_cnt_create_btn` clipped below the `LazyColumn` bounds after `performScrollToNode` so `performClick()` silently missed without throwing. Added `.performScrollTo()` after `performScrollToNode(...)` in `scrollAndClickInList` and `scrollAndAssertVisible` (and on `p2p_cnt_date_input`, `p2p_adj_delta_input`, `p2p_adj_reason_input`), added full diagnostic state + request output in `awaitIdle`, and verified all subsequent Tab 6 line-record/review/recount/approve/post/adjustment steps against `P2pInventoryCloudScreen.kt:2828–3046` & `:3809–3904`.
+  2. **Failure #2 (`:1326` — `rbacCostMasking_...` `CancellationException` on `staleJob.await()`):** Added `kotlinx.coroutines.CancellationException` import and wrapped `staleJob.await()` in `withTimeout(5_000) { try { staleJob.await(); false } catch (_: CancellationException) { true } }`, asserting cancellation and verifying `ae-b` / `EUR` isolation.
+  3. **Failure #3 (`:1145` — `tab4PaymentsAndPayableAllocations_...` `Idempotency-Key` on `/payable-allocations/preview`):** Excluded read-only `POST .../payable-allocations/preview` from `assertMutatingHeaders` while strictly enforcing `Idempotency-Key` and 64-hex `X-Request-Hash` on all mutating `POST` calls (`/payments`, `/payable-allocations`), and asserted zero server/UI balance mutation after preview.
+- **Verification Classification:**
+  - **LOCAL VERIFIED (Static Python Audit — EXIT 0):** Kotlin delimiter/string/comment balance `BALANCED_OK`; `9` `@Test` methods each with `1` `setContent`/`setP2pContent` (`0` duplicates); `0` missing `testTag`s against `app/src/main/java`; `@After tearDown()`, `ShadowLooper.idleMainLooper()`, `waitUntil(timeoutMillis = 5_000)` (`14`), `0` `waitForIdle()`, `0` `Timeout`, `0` `Float/Double`; `Room v8 8.json` SHA-256 unchanged (`c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`); `AGENTS.md`, `GEMINI.md`, and `app/MIZAN_EXECUTION_PROGRESS.md` absent.
+  - **BLOCKED LOCALLY — PENDING GITHUB CI:** `./gradlew :app:testDebugUnitTest` (`JDK` / `Android SDK` absent in `/app/applet`).
+  - **NOT VERIFIED:** GitHub Actions CI Android/PG16/PG17, Browser E2E, Staging/Production, and `DEVICE VERIFIED`.
+- **SHA-256 Checksums:**
+  - `65d515f9980903e67581e40ebf1cb3aa433e852a060ab987b5dcc0ca46f449d9`  `app/src/test/java/com/example/P2pInventoryCloudScreenB3RobolectricTest.kt`
+  - `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`  `app/schemas/com.example.data.local.MizanDatabase/8.json`
+- **Verdict:** **RUN 94 FINAL B3 ROBOLECTRIC SURGICAL FIX COMPLETE LOCALLY — STOP FOR MANUAL SYNCHRONIZATION & GITHUB CI**.
+
+

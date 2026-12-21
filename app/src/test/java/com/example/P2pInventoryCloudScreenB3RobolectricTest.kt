@@ -34,6 +34,7 @@ import com.example.ui.theme.MizanTheme
 import com.example.ui.viewmodel.CloudBatchesNotificationsViewModel
 import com.example.ui.viewmodel.MizanUiState
 import com.example.ui.viewmodel.P2pInventoryCloudViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -568,12 +569,24 @@ class P2pInventoryCloudScreenB3RobolectricTest {
 
     private fun awaitIdle(
         vm: P2pInventoryCloudViewModel,
+        server: FakeP2pServer? = null,
         predicate: (com.example.ui.viewmodel.P2pInventoryCloudUiState) -> Boolean = { true }
     ) {
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            ShadowLooper.idleMainLooper()
+        try {
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                ShadowLooper.idleMainLooper()
+                val st = vm.uiState.value
+                !st.isLoading && !st.isSubmitting && predicate(st)
+            }
+        } catch (t: Throwable) {
             val st = vm.uiState.value
-            !st.isLoading && !st.isSubmitting && predicate(st)
+            val transfersSummary = st.transfers.joinToString { "${it.id}:${it.workflowStatus}:${it.status}" }
+            val countsSummary = st.counts.joinToString { "${it.id}:${it.workflowStatus}:${it.status}" }
+            val recentReqs = server?.requests?.takeLast(8)?.joinToString { "${it.method}:${it.url}" } ?: "n/a"
+            throw AssertionError(
+                "awaitIdle failed: isLoading=${st.isLoading}, isSubmitting=${st.isSubmitting}, errorCode=${st.errorCode}, errorMessage=${st.errorMessage}, transfers=[$transfersSummary], counts=[$countsSummary], recentRequests=[$recentReqs]",
+                t
+            )
         }
     }
 
@@ -598,13 +611,14 @@ class P2pInventoryCloudScreenB3RobolectricTest {
 
     private fun scrollAndAssertVisible(listTag: String, targetTag: String) {
         composeRule.onNodeWithTag(listTag, useUnmergedTree = true).performScrollToNode(hasTestTag(targetTag))
+        composeRule.onNodeWithTag(targetTag, useUnmergedTree = true).performScrollTo()
         ShadowLooper.idleMainLooper()
         composeRule.onNodeWithTag(targetTag, useUnmergedTree = true).assertIsDisplayed()
     }
 
     private fun scrollAndClickInList(listTag: String, targetTag: String) {
         composeRule.onNodeWithTag(listTag, useUnmergedTree = true).performScrollToNode(hasTestTag(targetTag))
-        composeRule.onNodeWithTag(targetTag, useUnmergedTree = true).performClick()
+        composeRule.onNodeWithTag(targetTag, useUnmergedTree = true).performScrollTo().performClick()
         ShadowLooper.idleMainLooper()
     }
 
@@ -1116,11 +1130,19 @@ class P2pInventoryCloudScreenB3RobolectricTest {
 
         // FIFO Preview uses real party_link_id
         scrollAndClickInList("p2p_payments_list", "p2p_spay_preview_btn_spay-1")
-        awaitIdle(vm) { it.payableAllocationPreviewText != null }
+        awaitIdle(vm, server) { it.payableAllocationPreviewText != null }
         scrollAndAssertVisible("p2p_payments_list", "p2p_palloc_preview_text")
         val previewReq = server.requests.firstOrNull { it.method == "POST" && it.url.endsWith("/payable-allocations/preview") }
         assertNotNull(previewReq)
         assertTrue(previewReq?.bodyJson.orEmpty().contains("\"party_link_id\":\"sup-1\""))
+        assertEquals("Bearer firebase-live-token-b3-test", previewReq?.headers?.get("Authorization"))
+        assertTrue(previewReq?.headers?.get("Idempotency-Key") == null)
+        assertTrue(previewReq?.headers?.get("X-Request-Hash") == null)
+        // Preview is non-mutating: server allocations and payment balances remain untouched
+        assertEquals("[]", server.payableAllocationsJson)
+        assertTrue(vm.uiState.value.payableAllocations.isEmpty())
+        assertEquals("0", vm.uiState.value.paymentMetaById["spay-1"]?.allocatedMinor)
+        assertEquals("10000", vm.uiState.value.paymentMetaById["spay-1"]?.unallocatedMinor)
 
         // Mismatch invoices excluded from allocation inputs
         composeRule.onNodeWithTag("p2p_payments_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_palloc_amount_sinv-open"))
@@ -1128,21 +1150,24 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         assertTrue(composeRule.onAllNodesWithTag("p2p_palloc_amount_sinv-usd", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
 
         // Over-allocation blocked locally (99999 > 8000 open) -> zero POST /payable-allocations
-        composeRule.onNodeWithTag("p2p_palloc_amount_sinv-open", useUnmergedTree = true).performTextReplacement("99999")
+        composeRule.onNodeWithTag("p2p_palloc_amount_sinv-open", useUnmergedTree = true).performScrollTo().performTextReplacement("99999")
         scrollAndClickInList("p2p_payments_list", "p2p_palloc_apply_btn")
         scrollAndAssertVisible("p2p_payments_list", "p2p_palloc_form_error")
         assertEquals(0, server.requests.count { it.method == "POST" && it.url.endsWith("/payable-allocations") })
 
         // Valid allocation -> POST /payable-allocations & renders card
         composeRule.onNodeWithTag("p2p_payments_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_palloc_amount_sinv-open"))
-        composeRule.onNodeWithTag("p2p_palloc_amount_sinv-open", useUnmergedTree = true).performTextReplacement("5000")
+        composeRule.onNodeWithTag("p2p_palloc_amount_sinv-open", useUnmergedTree = true).performScrollTo().performTextReplacement("5000")
         scrollAndClickInList("p2p_payments_list", "p2p_palloc_apply_btn")
-        awaitIdle(vm) { it.payableAllocations.any { a -> a.id == "palloc-1" } }
+        awaitIdle(vm, server) { it.payableAllocations.any { a -> a.id == "palloc-1" } }
         scrollAndAssertVisible("p2p_payments_list", "p2p_palloc_card_palloc-1")
 
         val createPayReq = server.requests.firstOrNull { it.method == "POST" && it.url.endsWith("/payments") }
         assertTrue(createPayReq?.bodyJson.orEmpty().contains("\"bank_account_id\":\"bank-1\""))
-        server.requests.filter { it.method == "POST" }.forEach(::assertMutatingHeaders)
+        val mutatingPosts = server.requests.filter { it.method == "POST" && !it.url.endsWith("/payable-allocations/preview") }
+        assertTrue(mutatingPosts.any { it.url.endsWith("/payments") })
+        assertTrue(mutatingPosts.any { it.url.endsWith("/payable-allocations") })
+        mutatingPosts.forEach(::assertMutatingHeaders)
     }
 
     // 7. Tab 5 Transfers & Tab 6 Counts/Adjustments: full lifecycle & effectiveEntityId resolution
@@ -1170,15 +1195,15 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         // Distinct warehouse WH-2 -> create, approve, dispatch, receive
         selectDropdownOption("p2p_transfers_list", "p2p_tr_to_wh_picker", "WH-2")
         scrollAndClickInList("p2p_transfers_list", "p2p_tr_create_btn")
-        awaitIdle(vm) { it.transfers.any { tr -> tr.id == "tr-1" && tr.workflowStatus == "draft" } }
+        awaitIdle(vm, server) { it.transfers.any { tr -> tr.id == "tr-1" && tr.workflowStatus == "draft" } }
         scrollAndAssertVisible("p2p_transfers_list", "p2p_tr_approve_btn_tr-1")
 
         scrollAndClickInList("p2p_transfers_list", "p2p_tr_approve_btn_tr-1")
-        awaitIdle(vm) { it.transfers.any { tr -> tr.id == "tr-1" && tr.workflowStatus == "approved" } }
+        awaitIdle(vm, server) { it.transfers.any { tr -> tr.id == "tr-1" && tr.workflowStatus == "approved" } }
         scrollAndAssertVisible("p2p_transfers_list", "p2p_tr_dispatch_btn_tr-1")
 
         scrollAndClickInList("p2p_transfers_list", "p2p_tr_dispatch_btn_tr-1")
-        awaitIdle(vm) { it.transfers.any { tr -> tr.id == "tr-1" && tr.workflowStatus == "in_transit" } }
+        awaitIdle(vm, server) { it.transfers.any { tr -> tr.id == "tr-1" && tr.workflowStatus == "in_transit" } }
         scrollAndAssertVisible("p2p_transfers_list", "p2p_tr_receive_btn_tr-1")
 
         scrollAndClickInList("p2p_transfers_list", "p2p_tr_receive_btn_tr-1")
@@ -1186,15 +1211,16 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         composeRule.onNodeWithTag("p2p_tr_receive_qty_input", useUnmergedTree = true).performScrollTo().performTextReplacement("100")
         composeRule.onNodeWithTag("p2p_tr_receive_submit_btn", useUnmergedTree = true).performClick()
         waitUntilTagGone("p2p_tr_receive_dialog")
-        awaitIdle(vm) { it.transfers.any { tr -> tr.id == "tr-1" && tr.workflowStatus == "received" } }
+        awaitIdle(vm, server) { it.transfers.any { tr -> tr.id == "tr-1" && tr.workflowStatus == "received" } }
+        assertTrue(server.requests.any { it.method == "POST" && it.url.endsWith("/api/v1/entities/ae-a/transfers/tr-1/receive") })
 
         // Tab 6: Stock Counts & Adjustments
         selectTab("p2p_tab_counts", "p2p_counts_list")
         scrollAndClickInList("p2p_counts_list", "p2p_toggle_new_count")
         composeRule.onNodeWithTag("p2p_counts_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_cnt_date_input"))
-        composeRule.onNodeWithTag("p2p_cnt_date_input", useUnmergedTree = true).performTextReplacement("2026-03-11")
+        composeRule.onNodeWithTag("p2p_cnt_date_input", useUnmergedTree = true).performScrollTo().performTextReplacement("2026-03-11")
         scrollAndClickInList("p2p_counts_list", "p2p_cnt_create_btn")
-        awaitIdle(vm) { it.counts.any { c -> c.id == "cnt-1" && c.workflowStatus == "planned" } }
+        awaitIdle(vm, server) { it.counts.any { c -> c.id == "cnt-1" && c.workflowStatus == "planned" } }
         scrollAndAssertVisible("p2p_counts_list", "p2p_cnt_record_btn_cnt-1")
 
         // Record count line
@@ -1203,16 +1229,16 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         composeRule.onNodeWithTag("p2p_cnt_qty_input", useUnmergedTree = true).performScrollTo().performTextReplacement("95")
         composeRule.onNodeWithTag("p2p_cnt_record_submit_btn", useUnmergedTree = true).performClick()
         waitUntilTagGone("p2p_cnt_record_dialog")
-        awaitIdle(vm) { it.counts.any { c -> c.id == "cnt-1" && c.workflowStatus == "counting" } }
+        awaitIdle(vm, server) { it.counts.any { c -> c.id == "cnt-1" && c.workflowStatus == "counting" } }
         scrollAndAssertVisible("p2p_counts_list", "p2p_cnt_review_btn_cnt-1")
 
         // Review -> Require Recount -> Record Recount -> Review -> Approve -> Post
         scrollAndClickInList("p2p_counts_list", "p2p_cnt_review_btn_cnt-1")
-        awaitIdle(vm) { it.counts.any { c -> c.id == "cnt-1" && c.workflowStatus == "reviewed" } }
+        awaitIdle(vm, server) { it.counts.any { c -> c.id == "cnt-1" && c.workflowStatus == "reviewed" } }
         scrollAndAssertVisible("p2p_counts_list", "p2p_cnt_recount_btn_cnt-1")
 
         scrollAndClickInList("p2p_counts_list", "p2p_cnt_recount_btn_cnt-1")
-        awaitIdle(vm) { it.counts.any { c -> c.id == "cnt-1" && c.workflowStatus == "recount_required" } }
+        awaitIdle(vm, server) { it.counts.any { c -> c.id == "cnt-1" && c.workflowStatus == "recount_required" } }
         scrollAndAssertVisible("p2p_counts_list", "p2p_cnt_record_btn_cnt-1")
 
         scrollAndClickInList("p2p_counts_list", "p2p_cnt_record_btn_cnt-1")
@@ -1220,33 +1246,33 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         composeRule.onNodeWithTag("p2p_cnt_qty_input", useUnmergedTree = true).performScrollTo().performTextReplacement("95")
         composeRule.onNodeWithTag("p2p_cnt_record_submit_btn", useUnmergedTree = true).performClick()
         waitUntilTagGone("p2p_cnt_record_dialog")
-        awaitIdle(vm) { it.counts.any { c -> c.id == "cnt-1" && c.workflowStatus == "counting" } }
+        awaitIdle(vm, server) { it.counts.any { c -> c.id == "cnt-1" && c.workflowStatus == "counting" } }
         scrollAndAssertVisible("p2p_counts_list", "p2p_cnt_review_btn_cnt-1")
 
         scrollAndClickInList("p2p_counts_list", "p2p_cnt_review_btn_cnt-1")
-        awaitIdle(vm) { it.counts.any { c -> c.id == "cnt-1" && c.workflowStatus == "reviewed" } }
+        awaitIdle(vm, server) { it.counts.any { c -> c.id == "cnt-1" && c.workflowStatus == "reviewed" } }
         scrollAndAssertVisible("p2p_counts_list", "p2p_cnt_approve_btn_cnt-1")
 
         scrollAndClickInList("p2p_counts_list", "p2p_cnt_approve_btn_cnt-1")
-        awaitIdle(vm) { it.counts.any { c -> c.id == "cnt-1" && c.workflowStatus == "approved" } }
+        awaitIdle(vm, server) { it.counts.any { c -> c.id == "cnt-1" && c.workflowStatus == "approved" } }
         scrollAndAssertVisible("p2p_counts_list", "p2p_cnt_post_btn_cnt-1")
 
         scrollAndClickInList("p2p_counts_list", "p2p_cnt_post_btn_cnt-1")
         confirmPendingDialog()
-        awaitIdle(vm) { it.counts.any { c -> c.id == "cnt-1" && c.status == "posted" } }
+        awaitIdle(vm, server) { it.counts.any { c -> c.id == "cnt-1" && c.status == "posted" } }
 
         // Direct Stock Adjustment (Append-Only)
         composeRule.onNodeWithTag("p2p_counts_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_adj_delta_input"))
-        composeRule.onNodeWithTag("p2p_adj_delta_input", useUnmergedTree = true).performTextReplacement("-5")
+        composeRule.onNodeWithTag("p2p_adj_delta_input", useUnmergedTree = true).performScrollTo().performTextReplacement("-5")
         composeRule.onNodeWithTag("p2p_counts_list", useUnmergedTree = true).performScrollToNode(hasTestTag("p2p_adj_reason_input"))
-        composeRule.onNodeWithTag("p2p_adj_reason_input", useUnmergedTree = true).performTextReplacement("Damaged unit")
+        composeRule.onNodeWithTag("p2p_adj_reason_input", useUnmergedTree = true).performScrollTo().performTextReplacement("Damaged unit")
         scrollAndClickInList("p2p_counts_list", "p2p_adj_post_btn")
         confirmPendingDialog()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()
             server.requests.any { it.method == "POST" && it.url.endsWith("/api/v1/entities/ae-a/adjustments") }
         }
-        awaitIdle(vm)
+        awaitIdle(vm, server)
 
         assertTrue(server.requests.any { it.method == "POST" && it.url.endsWith("/api/v1/entities/ae-a/counts") })
         assertTrue(server.requests.any { it.method == "POST" && it.url.endsWith("/api/v1/entities/ae-a/counts/cnt-1/post") })
@@ -1323,7 +1349,15 @@ class P2pInventoryCloudScreenB3RobolectricTest {
         assertEquals("EUR", switchVm.uiState.value.entityContext?.baseCurrency?.code)
 
         slowGateA.complete(Unit)
-        staleJob.await()
+        val staleCancelled = withTimeout(5_000) {
+            try {
+                staleJob.await()
+                false
+            } catch (_: CancellationException) {
+                true
+            }
+        }
+        assertTrue("Stale ae-a workspace load must be cancelled after entity switch", staleCancelled)
         assertEquals("ae-b", switchVm.uiState.value.activeEntityId)
         assertEquals("EUR", switchVm.uiState.value.entityContext?.baseCurrency?.code)
 
