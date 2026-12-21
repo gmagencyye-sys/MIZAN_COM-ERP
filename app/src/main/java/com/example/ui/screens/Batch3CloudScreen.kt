@@ -166,19 +166,14 @@ fun Batch3CloudScreen(
     val effectiveEntityId = accountingEntityId.trim().ifBlank {
         if (launchMode == AppLaunchMode.CLOUD) activeCloudEntity?.accountingEntityId?.trim().orEmpty() else ""
     }
-    val isCloudEligible = when (launchMode) {
-        AppLaunchMode.CLOUD ->
-            activeCloudEntity?.isValid == true &&
-                effectiveEntityId.isNotBlank() &&
-                cleanUid.isNotBlank() &&
-                activeCloudEntity.ownerUid.trim() == cleanUid &&
-                activeCloudEntity.accountingEntityId.trim() == effectiveEntityId
-        AppLaunchMode.LOCAL, AppLaunchMode.DEMO -> false
-        AppLaunchMode.UNCONFIGURED ->
-            activeCompany != null &&
-                effectiveEntityId.isNotBlank() &&
-                cleanUid.isNotBlank()
-    }
+    val isCloudEligible =
+        launchMode == AppLaunchMode.CLOUD &&
+            cleanUid.isNotBlank() &&
+            activeCloudEntity != null &&
+            activeCloudEntity.isValid &&
+            activeCloudEntity.accountingEntityId.trim().isNotBlank() &&
+            activeCloudEntity.ownerUid.trim() == cleanUid &&
+            activeCloudEntity.accountingEntityId.trim() == effectiveEntityId
 
     val refreshWorkspace: () -> Unit = {
         viewModel.setCloudContext(launchMode, activeCloudEntity)

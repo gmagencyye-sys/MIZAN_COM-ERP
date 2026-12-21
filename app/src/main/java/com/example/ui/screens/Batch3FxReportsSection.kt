@@ -613,6 +613,20 @@ internal fun Batch3ReportsSection(
         else -> state.hasPermission("report.financial.read")
     }
 
+    val trimmedAsOf = asOfDate.trim()
+    val hasValidPeriod = selectedPeriodId.isNotBlank()
+    val hasValidAsOfDate = trimmedAsOf.isNotBlank() && isBatch3IsoDate(trimmedAsOf)
+    val trimmedAccountUuid = accountUuid.trim()
+    val hasValidAccountUuid = trimmedAccountUuid.isBlank() || isBatch3Uuid(trimmedAccountUuid)
+    val hasRequiredReportScope = when (selectedReportType) {
+        "balance_sheet", "trial_balance" ->
+            (hasValidPeriod || hasValidAsOfDate) && (trimmedAsOf.isBlank() || hasValidAsOfDate)
+        "general_ledger" ->
+            hasValidPeriod && hasValidAccountUuid
+        else ->
+            hasValidPeriod
+    }
+
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.testTag("b3_reports_list")
@@ -655,20 +669,40 @@ internal fun Batch3ReportsSection(
                         modifier = Modifier.fillMaxWidth().testTag("b3_rep_account_input")
                     )
                 }
+                if (!hasRequiredReportScope) {
+                    Text(
+                        text = when (selectedReportType) {
+                            "balance_sheet", "trial_balance" ->
+                                if (isArabic) "اختر فترة مالية صراحةً أو أدخل تاريخ كما في صالح (YYYY-MM-DD) لتفعيل تحميل التقرير وتصدير CSV."
+                                else "Select a fiscal period explicitly or enter a valid as-of date (YYYY-MM-DD) to enable report loading and CSV export."
+                            else ->
+                                if (isArabic) "اختر فترة مالية صراحةً لتفعيل تحميل هذا التقرير وتصدير CSV."
+                                else "Select a fiscal period explicitly to enable loading and CSV export for this report."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("b3_rep_scope_hint")
+                    )
+                }
                 if (canReadSelectedReport) {
                     OutlinedButton(
-                        enabled = !isBusy,
+                        enabled = !isBusy && hasRequiredReportScope,
                         onClick = {
                             when {
-                                asOfDate.isNotBlank() && !isBatch3IsoDate(asOfDate) ->
+                                trimmedAsOf.isNotBlank() && !isBatch3IsoDate(trimmedAsOf) ->
                                     onValidationError(if (isArabic) "تاريخ التقرير غير صالح." else "Invalid as-of date.")
-                                selectedReportType == "general_ledger" && accountUuid.isNotBlank() && !isBatch3Uuid(accountUuid) ->
+                                selectedReportType == "general_ledger" && trimmedAccountUuid.isNotBlank() && !isBatch3Uuid(trimmedAccountUuid) ->
                                     onValidationError(if (isArabic) "معرّف الحساب UUID غير صالح." else "Invalid account UUID.")
+                                !hasRequiredReportScope ->
+                                    onValidationError(
+                                        if (isArabic) "اختر فترة مالية أو تاريخ YYYY-MM-DD صالح أولاً."
+                                        else "Select a fiscal period or enter a valid YYYY-MM-DD date first."
+                                    )
                                 else -> onLoadReport(
                                     selectedReportType,
                                     selectedPeriodId.ifBlank { null },
-                                    asOfDate.trim().ifBlank { null },
-                                    accountUuid.trim().ifBlank { null }
+                                    trimmedAsOf.ifBlank { null },
+                                    trimmedAccountUuid.ifBlank { null }
                                 )
                             }
                         },
@@ -677,20 +711,25 @@ internal fun Batch3ReportsSection(
                 }
                 if (state.hasPermission("export.csv")) {
                     Button(
-                        enabled = !isBusy,
+                        enabled = !isBusy && hasRequiredReportScope,
                         onClick = {
                             when {
-                                asOfDate.isNotBlank() && !isBatch3IsoDate(asOfDate) ->
+                                trimmedAsOf.isNotBlank() && !isBatch3IsoDate(trimmedAsOf) ->
                                     onValidationError(if (isArabic) "تاريخ التقرير غير صالح." else "Invalid as-of date.")
-                                selectedReportType == "general_ledger" && accountUuid.isNotBlank() && !isBatch3Uuid(accountUuid) ->
+                                selectedReportType == "general_ledger" && trimmedAccountUuid.isNotBlank() && !isBatch3Uuid(trimmedAccountUuid) ->
                                     onValidationError(if (isArabic) "معرّف الحساب UUID غير صالح." else "Invalid account UUID.")
+                                !hasRequiredReportScope ->
+                                    onValidationError(
+                                        if (isArabic) "اختر فترة مالية أو تاريخ YYYY-MM-DD صالح أولاً."
+                                        else "Select a fiscal period or enter a valid YYYY-MM-DD date first."
+                                    )
                                 else -> onExportCsv(
                                     RestFinancialReportExportCsvPayload(
                                         report_type = selectedReportType,
                                         locale = if (isArabic) "ar" else "en",
                                         fiscal_period_id = selectedPeriodId.ifBlank { null },
-                                        as_of_date = asOfDate.trim().ifBlank { null },
-                                        account_id = accountUuid.trim().ifBlank { null }
+                                        as_of_date = trimmedAsOf.ifBlank { null },
+                                        account_id = trimmedAccountUuid.ifBlank { null }
                                     )
                                 )
                             }

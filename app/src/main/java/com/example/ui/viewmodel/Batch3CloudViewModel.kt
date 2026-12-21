@@ -203,37 +203,13 @@ class Batch3CloudViewModel(
         val effectiveEntityId = accountingEntityId.trim().ifBlank {
             if (launchMode == AppLaunchMode.CLOUD) activeCloudEntity?.accountingEntityId?.trim().orEmpty() else ""
         }
-        if (effectiveEntityId.isBlank()) {
-            val ex = MizanBackendClientException(
-                code = "CLOUD_ENTITY_CONTEXT_REQUIRED",
-                httpStatus = 409,
-                message = "Valid accountingEntityId is required to load Cloud Batch 3."
-            )
-            _uiState.update { it.copy(isLoading = false, isSubmitting = false, errorCode = ex.code, errorMessage = ex.message) }
-            return Result.failure(ex)
-        }
-        if (launchMode == AppLaunchMode.CLOUD) {
-            if (activeCloudEntity == null || !activeCloudEntity.isValid ||
-                activeCloudEntity.accountingEntityId.trim() != effectiveEntityId
-            ) {
-                val ex = MizanBackendClientException(
-                    code = "CLOUD_ENTITY_CONTEXT_REQUIRED",
-                    httpStatus = 409,
-                    message = "Active cloud accounting entity does not match target entity."
-                )
-                _uiState.update { it.copy(isLoading = false, isSubmitting = false, errorCode = ex.code, errorMessage = ex.message) }
-                return Result.failure(ex)
-            }
-            if (activeCloudEntity.ownerUid.trim() != cleanUid) {
+        val guardError = validateOwnerAndEntityGuard(effectiveEntityId, cleanUid, launchMode, activeCloudEntity)
+        if (guardError != null) {
+            if (guardError.code == "UNAUTHENTICATED_UID") {
                 clearOnEntitySwitchOrSignOut()
-                val ex = MizanBackendClientException(
-                    code = "UNAUTHENTICATED_UID",
-                    httpStatus = 401,
-                    message = "Cloud entity owner UID does not match active user session."
-                )
-                _uiState.update { it.copy(isLoading = false, isSubmitting = false, errorCode = ex.code, errorMessage = ex.message) }
-                return Result.failure(ex)
             }
+            _uiState.update { it.copy(isLoading = false, isSubmitting = false, errorCode = guardError.code, errorMessage = guardError.message) }
+            return Result.failure(guardError)
         }
         val mode = runCatching {
             MizanBackendRestClient.resolveCloudMode(company, launchMode, activeCloudEntity, isExplicitOnlineAction = true)
@@ -357,16 +333,28 @@ class Batch3CloudViewModel(
         launchMode: AppLaunchMode = sessionLaunchMode,
         activeCloudEntity: ActiveCloudEntityState? = sessionCloudEntity
     ) {
-        if (uid.trim().isBlank()) {
+        val cleanUid = uid.trim()
+        if (cleanUid.isBlank()) {
             clearOnEntitySwitchOrSignOut()
             _uiState.update { it.copy(isLoading = false, isSubmitting = false, errorCode = "UNAUTHENTICATED_UID", errorMessage = "Firebase UID is required. Fail-closed.") }
+            return
+        }
+        val effectiveEntityId = accountingEntityId.trim().ifBlank {
+            if (launchMode == AppLaunchMode.CLOUD) activeCloudEntity?.accountingEntityId?.trim().orEmpty() else ""
+        }
+        val guardError = validateOwnerAndEntityGuard(effectiveEntityId, cleanUid, launchMode, activeCloudEntity)
+        if (guardError != null) {
+            if (guardError.code == "UNAUTHENTICATED_UID") {
+                clearOnEntitySwitchOrSignOut()
+            }
+            _uiState.update { it.copy(isLoading = false, isSubmitting = false, errorCode = guardError.code, errorMessage = guardError.message) }
             return
         }
         sessionLaunchMode = launchMode
         sessionCloudEntity = activeCloudEntity
         inFlightJob?.cancel()
         inFlightJob = viewModelScope.launch {
-            loadWorkspace(company, accountingEntityId, uid, launchMode, activeCloudEntity)
+            loadWorkspace(company, accountingEntityId, cleanUid, launchMode, activeCloudEntity)
         }
     }
 
@@ -920,6 +908,50 @@ class Batch3CloudViewModel(
         }
     }
 
+    private fun validateOwnerAndEntityGuard(
+        cleanEntityId: String,
+        cleanUid: String?,
+        launchMode: AppLaunchMode,
+        activeCloudEntity: ActiveCloudEntityState?
+    ): MizanBackendClientException? {
+        if (cleanEntityId.isBlank()) {
+            return MizanBackendClientException(
+                code = "CLOUD_ENTITY_CONTEXT_REQUIRED",
+                httpStatus = 409,
+                message = "Valid accountingEntityId is required."
+            )
+        }
+        val requiresEntityBinding = launchMode == AppLaunchMode.CLOUD ||
+            (launchMode == AppLaunchMode.UNCONFIGURED && activeCloudEntity != null)
+        if (requiresEntityBinding) {
+            if (activeCloudEntity == null ||
+                activeCloudEntity.accountingEntityId.trim() != cleanEntityId
+            ) {
+                return MizanBackendClientException(
+                    code = "CLOUD_ENTITY_CONTEXT_REQUIRED",
+                    httpStatus = 409,
+                    message = "Active cloud accounting entity does not match target entity."
+                )
+            }
+            val entityOwnerUid = activeCloudEntity.ownerUid.trim()
+            if (cleanUid.isNullOrBlank() || entityOwnerUid.isBlank() || entityOwnerUid != cleanUid) {
+                return MizanBackendClientException(
+                    code = "UNAUTHENTICATED_UID",
+                    httpStatus = 401,
+                    message = "Cloud entity owner UID does not match active user session."
+                )
+            }
+            if (!activeCloudEntity.isValid) {
+                return MizanBackendClientException(
+                    code = "CLOUD_ENTITY_CONTEXT_REQUIRED",
+                    httpStatus = 409,
+                    message = "Active cloud accounting entity does not match target entity."
+                )
+            }
+        }
+        return null
+    }
+
     private fun validateCloudReadContext(
         company: CompanyEntity?,
         accountingEntityId: String,
@@ -928,16 +960,9 @@ class Batch3CloudViewModel(
         standaloneMessage: String
     ): Throwable? {
         val cleanEntityId = accountingEntityId.trim()
-        if (cleanEntityId.isBlank()) {
-            return MizanBackendClientException("CLOUD_ENTITY_CONTEXT_REQUIRED", 409, "Valid accountingEntityId is required.")
-        }
-        if (launchMode == AppLaunchMode.CLOUD) {
-            if (activeCloudEntity == null || !activeCloudEntity.isValid || activeCloudEntity.accountingEntityId.trim() != cleanEntityId) {
-                return MizanBackendClientException("CLOUD_ENTITY_CONTEXT_REQUIRED", 409, "Active cloud accounting entity does not match target entity.")
-            }
-            if (currentUid.isNullOrBlank() || activeCloudEntity.ownerUid.trim() != currentUid) {
-                return MizanBackendClientException("UNAUTHENTICATED_UID", 401, "Cloud entity owner UID does not match active user session.")
-            }
+        val guardError = validateOwnerAndEntityGuard(cleanEntityId, currentUid, launchMode, activeCloudEntity)
+        if (guardError != null) {
+            return guardError
         }
         if (currentAccountingEntityId != null && currentAccountingEntityId != cleanEntityId) {
             return MizanBackendClientException("CLOUD_ENTITY_CONTEXT_REQUIRED", 409, "Active accounting entity changed; reload workspace before querying.")
@@ -960,22 +985,13 @@ class Batch3CloudViewModel(
         block: suspend (AndroidExecutionMode) -> RestCommandOutcome
     ): Result<RestCommandOutcome> {
         val cleanEntityId = accountingEntityId.trim()
-        if (cleanEntityId.isBlank()) {
-            val ex = MizanBackendClientException("CLOUD_ENTITY_CONTEXT_REQUIRED", 409, "Valid accountingEntityId is required.")
-            _uiState.update { it.copy(isSubmitting = false, errorCode = ex.code, errorMessage = ex.message) }
-            return Result.failure(ex)
-        }
-        if (launchMode == AppLaunchMode.CLOUD) {
-            if (activeCloudEntity == null || !activeCloudEntity.isValid || activeCloudEntity.accountingEntityId.trim() != cleanEntityId) {
-                val ex = MizanBackendClientException("CLOUD_ENTITY_CONTEXT_REQUIRED", 409, "Active cloud accounting entity does not match target entity.")
-                _uiState.update { it.copy(isSubmitting = false, errorCode = ex.code, errorMessage = ex.message) }
-                return Result.failure(ex)
+        val guardError = validateOwnerAndEntityGuard(cleanEntityId, currentUid, launchMode, activeCloudEntity)
+        if (guardError != null) {
+            if (guardError.code == "UNAUTHENTICATED_UID") {
+                clearOnEntitySwitchOrSignOut()
             }
-            if (currentUid.isNullOrBlank() || activeCloudEntity.ownerUid.trim() != currentUid) {
-                val ex = MizanBackendClientException("UNAUTHENTICATED_UID", 401, "Cloud entity owner UID does not match active user session.")
-                _uiState.update { it.copy(isSubmitting = false, errorCode = ex.code, errorMessage = ex.message) }
-                return Result.failure(ex)
-            }
+            _uiState.update { it.copy(isSubmitting = false, errorCode = guardError.code, errorMessage = guardError.message) }
+            return Result.failure(guardError)
         }
         if (currentAccountingEntityId != null && currentAccountingEntityId != cleanEntityId) {
             val ex = MizanBackendClientException("CLOUD_ENTITY_CONTEXT_REQUIRED", 409, "Active accounting entity changed; reload workspace before executing command.")

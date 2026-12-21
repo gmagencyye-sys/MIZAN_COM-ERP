@@ -262,6 +262,62 @@ class Batch3CloudViewModelB4Test {
         assertTrue(mismatchCmd.isFailure)
         assertEquals("CLOUD_ENTITY_CONTEXT_REQUIRED", vm.uiState.value.errorCode)
         assertEquals(0, transport.requests.size)
+
+        // 5. UNCONFIGURED mode with blank ownerUid fails closed with zero calls
+        val unconfBlankOwner = vm.loadWorkspace(
+            cloudCompany,
+            entityA.accountingEntityId,
+            "uid-alpha",
+            AppLaunchMode.UNCONFIGURED,
+            entityA.copy(ownerUid = "")
+        )
+        assertTrue(unconfBlankOwner.isFailure)
+        assertEquals("UNAUTHENTICATED_UID", vm.uiState.value.errorCode)
+        assertEquals(0, transport.requests.size)
+
+        // 6. UNCONFIGURED mode with mismatched ownerUid fails closed with zero calls
+        val unconfMismatchOwner = vm.loadWorkspace(
+            cloudCompany,
+            entityA.accountingEntityId,
+            "uid-alpha",
+            AppLaunchMode.UNCONFIGURED,
+            entityA.copy(ownerUid = "uid-other")
+        )
+        assertTrue(unconfMismatchOwner.isFailure)
+        assertEquals("UNAUTHENTICATED_UID", vm.uiState.value.errorCode)
+        assertEquals(0, transport.requests.size)
+
+        // 7. UNCONFIGURED reports, CSV export, and mutation fail closed when activeCloudEntity ownerUid mismatches
+        vm.setCloudContext(AppLaunchMode.UNCONFIGURED, entityA.copy(ownerUid = "uid-other"))
+        val unconfRep = vm.loadFinancialReportSummaryOnline(
+            cloudCompany,
+            entityA.accountingEntityId,
+            "trial_balance",
+            "per-1",
+            launchMode = AppLaunchMode.UNCONFIGURED,
+            activeCloudEntity = entityA.copy(ownerUid = "uid-other")
+        )
+        assertTrue(unconfRep.isFailure)
+        assertTrue(unconfRep.exceptionOrNull()?.message?.contains("owner UID") == true)
+
+        val unconfCsv = vm.exportFinancialReportCsvOnline(
+            cloudCompany,
+            entityA.accountingEntityId,
+            RestFinancialReportExportCsvPayload("trial_balance", "en", fiscal_period_id = "per-1"),
+            launchMode = AppLaunchMode.UNCONFIGURED,
+            activeCloudEntity = entityA.copy(ownerUid = "uid-other")
+        )
+        assertTrue(unconfCsv.isFailure)
+        assertTrue(unconfCsv.exceptionOrNull()?.message?.contains("owner UID") == true)
+
+        val unconfCmd = vm.createCashAccountOnline(
+            cloudCompany,
+            entityA.accountingEntityId,
+            RestCreateCashAccountPayload("CSH-8", "Cash", "acc-1", "SAR")
+        )
+        assertTrue(unconfCmd.isFailure)
+        assertEquals("UNAUTHENTICATED_UID", vm.uiState.value.errorCode)
+        assertEquals(0, transport.requests.size)
     }
 
     @Test

@@ -2495,3 +2495,36 @@
   - `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`  `app/schemas/com.example.data.local.MizanDatabase/8.json`
 - **Verdict:** **RUN 97 SURGICAL TEST COMPILE FIX COMPLETE LOCALLY — STOP FOR MANUAL SYNCHRONIZATION & GITHUB CI**.
 
+## Run 98 — Batch B4-P1 Final Surgical Closure (Both P1 Gaps Closed Locally)
+
+- **Base Commit:** `949c76a2dc445babdfd05e896af140cbeb47bd7c` (Run 97: `50919945636` — `9/9` CI passed, all Android tests & `Room v8` verified).
+- **Modified Scope (6 files only):**
+  1. `app/src/main/java/com/example/ui/screens/Batch3FxReportsSection.kt` (`797` L — lines `:616–628`, `:671–723`)
+  2. `app/src/main/java/com/example/ui/screens/Batch3CloudScreen.kt` (`525` L — lines `:169–176`)
+  3. `app/src/main/java/com/example/ui/viewmodel/Batch3CloudViewModel.kt` (`1108` L — lines `:206–213`, `:359–378`, `:919–995`)
+  4. `app/src/test/java/com/example/Batch3CloudViewModelB4Test.kt` (`481` L — lines `:266–320`)
+  5. `app/src/test/java/com/example/Batch3CloudScreenB4RobolectricTest.kt` (`1010` L — lines `:10–11`, `:460–475`, `:878–905`)
+  6. `MIZAN_EXECUTION_PROGRESS.md` *(root, `Append-Only`)*
+- **Untouched / Strictly Preserved:** `Batch3CloudAndroidTest.kt`, `MizanAppRoot.kt`, `MizanBackendRestClient.kt`, `Batch3TreasuryBankSection.kt`, `Batch3ExpensesAssetsSection.kt`, `app/build.gradle.kts`, `backend-core/`, `web-app/`, `e2e/`, `.github/`, `docs/`, `Room v8` (`app/schemas/com.example.data.local.MizanDatabase/8.json` = `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`). `debug.keystore.base64` untouched/unread. Zero `git commit / push / PR / deploy`.
+- **P1 Gaps Closed (`2/2`):**
+  1. **Gap P1-1 — Report empty period/date (`CON-13` Fail-Closed):**
+     - `Batch3FxReportsSection.kt`: Added strict `hasRequiredReportScope` (`balance_sheet` / `trial_balance`: explicit `selectedPeriodId` or valid ISO `YYYY-MM-DD` `asOfDate`, rejecting invalid non-blank `asOfDate`; `general_ledger`: explicit `selectedPeriodId` + valid optional UUID; `income_statement` / `cash_flow`: explicit `selectedPeriodId`). Both `b3_rep_load_btn` and `b3_rep_csv_btn` are disabled when `!hasRequiredReportScope`, guarded defensively inside `onClick`, and accompanied by `b3_rep_scope_hint` guidance text (zero hardcoded default date).
+  2. **Gap P1-2 — `ownerUid` guard in `UNCONFIGURED` path:**
+     - `Batch3CloudScreen.kt:169–176`: Restricted `isCloudEligible` strictly to `launchMode == AppLaunchMode.CLOUD && cleanUid.isNotBlank() && activeCloudEntity != null && activeCloudEntity.isValid && activeCloudEntity.accountingEntityId.trim().isNotBlank() && activeCloudEntity.ownerUid.trim() == cleanUid && activeCloudEntity.accountingEntityId.trim() == effectiveEntityId` (so `UNCONFIGURED`, null `activeCloudEntity`, or `ownerUid` mismatch all show `batch3_isolated_banner` with zero network calls).
+     - `Batch3CloudViewModel.kt`: Unified `validateOwnerAndEntityGuard` across `loadWorkspace`, `launchRefresh`, `validateCloudReadContext` (covers detail, preview, report summary, CSV export), and `executeOnline` (all 33 mutating commands). Enforces fail-closed `CLOUD_ENTITY_CONTEXT_REQUIRED (409)` for null/mismatched/invalid entity and `UNAUTHENTICATED_UID (401)` for blank/mismatched `ownerUid` on both `CLOUD` and `UNCONFIGURED` when `activeCloudEntity != null`, ordered so Case 4 (`entityB` mismatch) returns `CLOUD_ENTITY_CONTEXT_REQUIRED` and Cases 5–7 (`UNCONFIGURED` blank/mismatched `ownerUid`) return `UNAUTHENTICATED_UID` while preserving 100% compatibility with legacy `Batch3CloudAndroidTest.kt` default-arg calls (`UNCONFIGURED`, `activeCloudEntity = null`).
+- **Tests Updated:**
+  - `Batch3CloudViewModelB4Test.kt`: Extended Test #1 (`runTest`, `0` `runBlocking`) with cases 5–7 asserting `UNCONFIGURED` blank/mismatched `ownerUid` fails closed with zero network calls across `loadWorkspace`, `loadFinancialReportSummaryOnline`, `exportFinancialReportCsvOnline`, and `createCashAccountOnline`.
+  - `Batch3CloudScreenB4RobolectricTest.kt`: Extended Test #1 (`UNCONFIGURED` mismatched `ownerUid` & `null` `activeCloudEntity` stay isolated with `0` requests) and Test #4 (Tab 5 `b3_rep_scope_hint` visible, `b3_rep_load_btn` & `b3_rep_csv_btn` `assertIsNotEnabled()` when empty, `assertIsEnabled()` on valid ISO `as-of` date, disabled again when cleared, `assertIsEnabled()` on explicit period selection). Kept `5` `@Test`, `5` `setContent`, `0` `waitForIdle()`.
+- **Verification Classification:**
+  - **LOCAL VERIFIED (Static Python Audit — EXIT 0):** All `5` `.kt` files `BALANCED_OK`, `0` `Float/Double`, `0` `runBlocking`, `0` unused imports; `0` `LazyListScope` `@Composable` hits; Robolectric `@Test=5`, `setContent=5`, `waitForIdle=0`, `Timeout=0`, `@Ignore=0`, `27/27` `useUnmergedTree = true`, `0` unmatched `b3_*`/`batch3_*` tags (`b3_rep_scope_hint` verified in prod & test); `loadWorkspace` signature & `Batch3CloudAndroidTest` (`8` calls) preserved; `Room v8 8.json` SHA-256 unchanged; `AGENTS.md`, `GEMINI.md`, and `app/MIZAN_EXECUTION_PROGRESS.md` absent.
+  - **BLOCKED LOCALLY — PENDING GITHUB CI:** `./gradlew :app:compileDebugKotlin :app:compileDebugUnitTestKotlin :app:testDebugUnitTest` (`JDK / Android SDK` absent in `/app/applet`).
+  - **NOT VERIFIED:** GitHub Actions CI (`Android / PG16 / PG17`), Browser E2E, Staging/Production, and `DEVICE VERIFIED`.
+- **SHA-256 Checksums (Kotlin + Room v8):**
+  - `acd95996ca4dface40eb4a6a95e117c61be9aeeefedea28d640444194a492b2f`  `app/src/main/java/com/example/ui/screens/Batch3FxReportsSection.kt`
+  - `d99033ec3ea0d0491eefb713a11e692f48424a35fca8aaba6eec45149535071c`  `app/src/main/java/com/example/ui/screens/Batch3CloudScreen.kt`
+  - `2e8df79c00853b8ce8d4c24ab3ef117f2e94d9172983c038f9befd7ecbc678c0`  `app/src/main/java/com/example/ui/viewmodel/Batch3CloudViewModel.kt`
+  - `7a5291c2f6e33cc1772239697fd222958559412edc46c37a7e0aecdb04921876`  `app/src/test/java/com/example/Batch3CloudViewModelB4Test.kt`
+  - `010b8c491284ee36a767ff05a3414d2c9f9219761a0fba87c1cf8e64926f010d`  `app/src/test/java/com/example/Batch3CloudScreenB4RobolectricTest.kt`
+  - `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`  `app/schemas/com.example.data.local.MizanDatabase/8.json`
+- **Verdict:** **RUN 98 (BATCH B4-P1) COMPLETE LOCALLY — STOP FOR MANUAL SYNCHRONIZATION & GITHUB CI**.
+

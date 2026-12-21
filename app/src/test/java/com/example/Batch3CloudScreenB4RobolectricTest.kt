@@ -7,6 +7,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -457,6 +459,23 @@ class Batch3CloudScreenB4RobolectricTest {
         ShadowLooper.idleMainLooper()
         waitForTag("batch3_isolated_banner")
         assertEquals(0, server.requests.size)
+
+        // UNCONFIGURED mode with mismatched ownerUid stays isolated (fail-closed)
+        launchMode = AppLaunchMode.UNCONFIGURED
+        activeEntity = entityA.copy(ownerUid = "uid-other")
+        entityId = "ae-a"
+        uid = "uid-owner-a"
+        ShadowLooper.idleMainLooper()
+        waitForTag("batch3_isolated_banner")
+        assertEquals(0, server.requests.size)
+
+        // UNCONFIGURED mode with null activeCloudEntity stays isolated (fail-closed)
+        activeEntity = null
+        entityId = "ae-a"
+        uid = "uid-owner-a"
+        ShadowLooper.idleMainLooper()
+        waitForTag("batch3_isolated_banner")
+        assertEquals(0, server.requests.size)
     }
 
     @Test
@@ -857,7 +876,35 @@ class Batch3CloudScreenB4RobolectricTest {
         // Tab 5: Reports & Safe CSV Export + Native ACTION_SEND Share
         val repList = "b3_reports_list"
         selectTab(5, repList)
+
+        // Empty period and empty as-of date MUST keep Load Report and Export CSV disabled (zero requests)
+        val emptyScopeReqCount = server.requests.size
+        waitForTagInList(repList, "b3_rep_scope_hint")
+        waitForTagInList(repList, "b3_rep_load_btn")
+        composeRule.onNodeWithTag("b3_rep_load_btn", useUnmergedTree = true).assertIsNotEnabled()
+        waitForTagInList(repList, "b3_rep_csv_btn")
+        composeRule.onNodeWithTag("b3_rep_csv_btn", useUnmergedTree = true).assertIsNotEnabled()
+        assertEquals(emptyScopeReqCount, server.requests.size)
+
+        // Valid ISO as-of date re-enables both buttons; clearing disables them again
+        scrollTagAndType(repList, "b3_rep_asof_input", "2026-05-31")
+        waitForTagInList(repList, "b3_rep_load_btn")
+        composeRule.onNodeWithTag("b3_rep_load_btn", useUnmergedTree = true).assertIsEnabled()
+        waitForTagInList(repList, "b3_rep_csv_btn")
+        composeRule.onNodeWithTag("b3_rep_csv_btn", useUnmergedTree = true).assertIsEnabled()
+
+        scrollTagAndType(repList, "b3_rep_asof_input", "")
+        waitForTagInList(repList, "b3_rep_load_btn")
+        composeRule.onNodeWithTag("b3_rep_load_btn", useUnmergedTree = true).assertIsNotEnabled()
+        waitForTagInList(repList, "b3_rep_csv_btn")
+        composeRule.onNodeWithTag("b3_rep_csv_btn", useUnmergedTree = true).assertIsNotEnabled()
+
+        // Explicit fiscal period selection re-enables both buttons
         selectDropdownOption(repList, "b3_rep_period_picker", "2026-05")
+        waitForTagInList(repList, "b3_rep_load_btn")
+        composeRule.onNodeWithTag("b3_rep_load_btn", useUnmergedTree = true).assertIsEnabled()
+        waitForTagInList(repList, "b3_rep_csv_btn")
+        composeRule.onNodeWithTag("b3_rep_csv_btn", useUnmergedTree = true).assertIsEnabled()
         scrollTagAndClick(repList, "b3_rep_load_btn")
         awaitVmIdle(vm)
         waitForTagInList(repList, "b3_rep_summary_card")
