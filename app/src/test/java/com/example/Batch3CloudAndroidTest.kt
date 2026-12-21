@@ -44,6 +44,8 @@ import com.example.data.cloud.RestTransitionFixedAssetStatusPayload
 import com.example.data.cloud.RestTransitionFxRevaluationBatchPayload
 import com.example.data.cloud.RestUnmatchBankStatementPayload
 import com.example.data.local.entity.CompanyEntity
+import com.example.data.prefs.ActiveCloudEntityState
+import com.example.data.prefs.AppLaunchMode
 import com.example.ui.viewmodel.Batch3CloudViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -250,8 +252,23 @@ class Batch3CloudAndroidTest {
         assertTrue(localCsvRes.isFailure)
         assertEquals(0, captured.size)
 
-        // 2. Cloud company loads full Batch 3 workspace
-        val loadRes = vm.loadWorkspace(cloudCompany, "ae-b3", "test-uid")
+        // 2. Cloud company loads full Batch 3 workspace with explicit CLOUD context
+        val cloudEntityB3 = ActiveCloudEntityState(
+            workspaceId = "ws-b3",
+            accountingEntityId = "ae-b3",
+            entityName = "Al-Mizan Cloud Batch 3",
+            baseCurrencyCode = "SAR",
+            entityProfileMode = "SMALL_BUSINESS",
+            roleCode = "owner",
+            ownerUid = "test-uid"
+        )
+        val loadRes = vm.loadWorkspace(
+            cloudCompany,
+            "ae-b3",
+            "test-uid",
+            launchMode = AppLaunchMode.CLOUD,
+            activeCloudEntity = cloudEntityB3
+        )
         assertTrue(loadRes.isSuccess)
         assertEquals("SAR", vm.uiState.value.entityContext?.baseCurrency?.code)
         assertEquals(1, vm.uiState.value.cashAccounts.size)
@@ -460,13 +477,23 @@ class Batch3CloudAndroidTest {
         assertEquals(0, totalCalls)
 
         // 2. UID switch from A to B on the SAME entity with separate deferreds & entry signals
+        val entityUidA = ActiveCloudEntityState(
+            workspaceId = "ae-A",
+            accountingEntityId = "ae-A",
+            entityName = "Company A",
+            baseCurrencyCode = "SAR",
+            entityProfileMode = "SMALL_BUSINESS",
+            roleCode = "owner",
+            ownerUid = "uid-user-A"
+        )
+        val entityUidB = entityUidA.copy(ownerUid = "uid-user-B")
         val jobA = launch {
-            vm.loadWorkspace(companyA, "ae-A", "uid-user-A")
+            vm.loadWorkspace(companyA, "ae-A", "uid-user-A", AppLaunchMode.CLOUD, entityUidA)
         }
         transportASignal.await() // Proves request A entered transport
 
         val jobB = launch {
-            vm.loadWorkspace(companyA, "ae-A", "uid-user-B")
+            vm.loadWorkspace(companyA, "ae-A", "uid-user-B", AppLaunchMode.CLOUD, entityUidB)
         }
         transportBSignal.await() // Proves request B entered transport
 
@@ -563,10 +590,20 @@ class Batch3CloudAndroidTest {
                 isDemo = false
             )
 
-            vm.launchRefresh(companyA, "ae-A", "uid-user-A")
+            val entityRefA = ActiveCloudEntityState(
+                workspaceId = "ae-A",
+                accountingEntityId = "ae-A",
+                entityName = "Company A",
+                baseCurrencyCode = "SAR",
+                entityProfileMode = "SMALL_BUSINESS",
+                roleCode = "owner",
+                ownerUid = "uid-user-A"
+            )
+            val entityRefB = entityRefA.copy(ownerUid = "uid-user-B")
+            vm.launchRefresh(companyA, "ae-A", "uid-user-A", AppLaunchMode.CLOUD, entityRefA)
             transportASignal.await()
 
-            vm.launchRefresh(companyA, "ae-A", "uid-user-B")
+            vm.launchRefresh(companyA, "ae-A", "uid-user-B", AppLaunchMode.CLOUD, entityRefB)
             jobACancelledSignal.await()
             transportBSignal.await()
 
@@ -650,15 +687,34 @@ class Batch3CloudAndroidTest {
             isDemo = false
         )
 
+        val tenantEntityA = ActiveCloudEntityState(
+            workspaceId = "ae-A",
+            accountingEntityId = "ae-A",
+            entityName = "Company A",
+            baseCurrencyCode = "SAR",
+            entityProfileMode = "SMALL_BUSINESS",
+            roleCode = "owner",
+            ownerUid = "uid-user"
+        )
+        val tenantEntityB = ActiveCloudEntityState(
+            workspaceId = "ae-B",
+            accountingEntityId = "ae-B",
+            entityName = "Company B",
+            baseCurrencyCode = "SAR",
+            entityProfileMode = "SMALL_BUSINESS",
+            roleCode = "owner",
+            ownerUid = "uid-user"
+        )
+
         // Start Tenant A request
         val jobTenantA = launch {
-            vm.loadWorkspace(companyA, "ae-A", "uid-user")
+            vm.loadWorkspace(companyA, "ae-A", "uid-user", AppLaunchMode.CLOUD, tenantEntityA)
         }
         transportTenantASignal.await() // Wait for Tenant A to arrive in transport
 
         // Start Tenant B request (bumps generation & updates active entity to ae-B)
         val jobTenantB = launch {
-            vm.loadWorkspace(companyB, "ae-B", "uid-user")
+            vm.loadWorkspace(companyB, "ae-B", "uid-user", AppLaunchMode.CLOUD, tenantEntityB)
         }
         transportTenantBSignal.await() // Wait for Tenant B to arrive in transport
 

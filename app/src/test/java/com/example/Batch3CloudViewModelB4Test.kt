@@ -318,6 +318,69 @@ class Batch3CloudViewModelB4Test {
         assertTrue(unconfCmd.isFailure)
         assertEquals("UNAUTHENTICATED_UID", vm.uiState.value.errorCode)
         assertEquals(0, transport.requests.size)
+
+        // 8. UNCONFIGURED + cloud-linked company + null activeCloudEntity blocks ALL operations with zero calls
+        vm.setCloudContext(AppLaunchMode.UNCONFIGURED, null)
+        val unconfNullLoad = vm.loadWorkspace(cloudCompany, entityA.accountingEntityId, "uid-alpha", AppLaunchMode.UNCONFIGURED, null)
+        assertTrue(unconfNullLoad.isFailure)
+        assertEquals("CLOUD_ENTITY_CONTEXT_REQUIRED", vm.uiState.value.errorCode)
+
+        vm.launchRefresh(cloudCompany, entityA.accountingEntityId, "uid-alpha", AppLaunchMode.UNCONFIGURED, null)
+        assertFalse(vm.uiState.value.isLoading)
+        assertEquals("CLOUD_ENTITY_CONTEXT_REQUIRED", vm.uiState.value.errorCode)
+
+        val unconfNullRep = vm.loadFinancialReportSummaryOnline(
+            cloudCompany,
+            entityA.accountingEntityId,
+            "trial_balance",
+            "per-1",
+            launchMode = AppLaunchMode.UNCONFIGURED,
+            activeCloudEntity = null
+        )
+        assertTrue(unconfNullRep.isFailure)
+        assertTrue(unconfNullRep.exceptionOrNull()?.message?.contains("entity", ignoreCase = true) == true)
+
+        val unconfNullCsv = vm.exportFinancialReportCsvOnline(
+            cloudCompany,
+            entityA.accountingEntityId,
+            RestFinancialReportExportCsvPayload("trial_balance", "en", fiscal_period_id = "per-1"),
+            launchMode = AppLaunchMode.UNCONFIGURED,
+            activeCloudEntity = null
+        )
+        assertTrue(unconfNullCsv.isFailure)
+        assertTrue(unconfNullCsv.exceptionOrNull()?.message?.contains("entity", ignoreCase = true) == true)
+
+        val unconfNullCmd = vm.createCashAccountOnline(
+            cloudCompany,
+            entityA.accountingEntityId,
+            RestCreateCashAccountPayload("CSH-7", "Cash", "acc-1", "SAR")
+        )
+        assertTrue(unconfNullCmd.isFailure)
+        assertEquals("CLOUD_ENTITY_CONTEXT_REQUIRED", vm.uiState.value.errorCode)
+        assertEquals(0, transport.requests.size)
+
+        // 9. Blank accountingEntityId and invalid activeCloudEntity (blank workspaceId) fail closed with zero calls
+        val blankEntityRes = vm.loadWorkspace(cloudCompany, "", "uid-alpha", AppLaunchMode.UNCONFIGURED, entityA)
+        assertTrue(blankEntityRes.isFailure)
+        assertEquals("CLOUD_ENTITY_CONTEXT_REQUIRED", vm.uiState.value.errorCode)
+
+        val invalidWorkspaceEntity = entityA.copy(workspaceId = "")
+        val invalidEntityRes = vm.loadWorkspace(
+            cloudCompany,
+            entityA.accountingEntityId,
+            "uid-alpha",
+            AppLaunchMode.CLOUD,
+            invalidWorkspaceEntity
+        )
+        assertTrue(invalidEntityRes.isFailure)
+        assertEquals("CLOUD_ENTITY_CONTEXT_REQUIRED", vm.uiState.value.errorCode)
+        assertEquals(0, transport.requests.size)
+
+        // 10. Local company in UNCONFIGURED with null activeCloudEntity MUST still return ERR_STANDALONE_ISOLATED
+        val localUnconfRes = vm.loadWorkspace(localCompany, entityA.accountingEntityId, "uid-alpha", AppLaunchMode.UNCONFIGURED, null)
+        assertTrue(localUnconfRes.isFailure)
+        assertEquals(MizanBackendRestClient.ERR_STANDALONE_ISOLATED, vm.uiState.value.errorCode)
+        assertEquals(0, transport.requests.size)
     }
 
     @Test

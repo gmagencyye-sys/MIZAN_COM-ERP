@@ -203,7 +203,7 @@ class Batch3CloudViewModel(
         val effectiveEntityId = accountingEntityId.trim().ifBlank {
             if (launchMode == AppLaunchMode.CLOUD) activeCloudEntity?.accountingEntityId?.trim().orEmpty() else ""
         }
-        val guardError = validateOwnerAndEntityGuard(effectiveEntityId, cleanUid, launchMode, activeCloudEntity)
+        val guardError = validateOwnerAndEntityGuard(company, effectiveEntityId, cleanUid, launchMode, activeCloudEntity)
         if (guardError != null) {
             if (guardError.code == "UNAUTHENTICATED_UID") {
                 clearOnEntitySwitchOrSignOut()
@@ -342,7 +342,7 @@ class Batch3CloudViewModel(
         val effectiveEntityId = accountingEntityId.trim().ifBlank {
             if (launchMode == AppLaunchMode.CLOUD) activeCloudEntity?.accountingEntityId?.trim().orEmpty() else ""
         }
-        val guardError = validateOwnerAndEntityGuard(effectiveEntityId, cleanUid, launchMode, activeCloudEntity)
+        val guardError = validateOwnerAndEntityGuard(company, effectiveEntityId, cleanUid, launchMode, activeCloudEntity)
         if (guardError != null) {
             if (guardError.code == "UNAUTHENTICATED_UID") {
                 clearOnEntitySwitchOrSignOut()
@@ -909,11 +909,27 @@ class Batch3CloudViewModel(
     }
 
     private fun validateOwnerAndEntityGuard(
+        company: CompanyEntity?,
         cleanEntityId: String,
         cleanUid: String?,
         launchMode: AppLaunchMode,
-        activeCloudEntity: ActiveCloudEntityState?
+        activeCloudEntity: ActiveCloudEntityState?,
+        standaloneMessage: String = "Standalone local company is strictly isolated from Cloud PostgreSQL Batch 3."
     ): MizanBackendClientException? {
+        if (launchMode == AppLaunchMode.LOCAL || launchMode == AppLaunchMode.DEMO) {
+            return MizanBackendClientException(
+                code = MizanBackendRestClient.ERR_STANDALONE_ISOLATED,
+                httpStatus = 409,
+                message = standaloneMessage
+            )
+        }
+        if (launchMode != AppLaunchMode.CLOUD && (company == null || company.isDemo || company.cloudWorkspaceId.isNullOrBlank())) {
+            return MizanBackendClientException(
+                code = MizanBackendRestClient.ERR_STANDALONE_ISOLATED,
+                httpStatus = 409,
+                message = standaloneMessage
+            )
+        }
         if (cleanEntityId.isBlank()) {
             return MizanBackendClientException(
                 code = "CLOUD_ENTITY_CONTEXT_REQUIRED",
@@ -921,33 +937,29 @@ class Batch3CloudViewModel(
                 message = "Valid accountingEntityId is required."
             )
         }
-        val requiresEntityBinding = launchMode == AppLaunchMode.CLOUD ||
-            (launchMode == AppLaunchMode.UNCONFIGURED && activeCloudEntity != null)
-        if (requiresEntityBinding) {
-            if (activeCloudEntity == null ||
-                activeCloudEntity.accountingEntityId.trim() != cleanEntityId
-            ) {
-                return MizanBackendClientException(
-                    code = "CLOUD_ENTITY_CONTEXT_REQUIRED",
-                    httpStatus = 409,
-                    message = "Active cloud accounting entity does not match target entity."
-                )
-            }
-            val entityOwnerUid = activeCloudEntity.ownerUid.trim()
-            if (cleanUid.isNullOrBlank() || entityOwnerUid.isBlank() || entityOwnerUid != cleanUid) {
-                return MizanBackendClientException(
-                    code = "UNAUTHENTICATED_UID",
-                    httpStatus = 401,
-                    message = "Cloud entity owner UID does not match active user session."
-                )
-            }
-            if (!activeCloudEntity.isValid) {
-                return MizanBackendClientException(
-                    code = "CLOUD_ENTITY_CONTEXT_REQUIRED",
-                    httpStatus = 409,
-                    message = "Active cloud accounting entity does not match target entity."
-                )
-            }
+        if (activeCloudEntity == null ||
+            activeCloudEntity.accountingEntityId.trim() != cleanEntityId
+        ) {
+            return MizanBackendClientException(
+                code = "CLOUD_ENTITY_CONTEXT_REQUIRED",
+                httpStatus = 409,
+                message = "Active cloud accounting entity does not match target entity."
+            )
+        }
+        val entityOwnerUid = activeCloudEntity.ownerUid.trim()
+        if (cleanUid.isNullOrBlank() || entityOwnerUid.isBlank() || entityOwnerUid != cleanUid) {
+            return MizanBackendClientException(
+                code = "UNAUTHENTICATED_UID",
+                httpStatus = 401,
+                message = "Cloud entity owner UID does not match active user session."
+            )
+        }
+        if (!activeCloudEntity.isValid) {
+            return MizanBackendClientException(
+                code = "CLOUD_ENTITY_CONTEXT_REQUIRED",
+                httpStatus = 409,
+                message = "Active cloud accounting entity does not match target entity."
+            )
         }
         return null
     }
@@ -960,7 +972,7 @@ class Batch3CloudViewModel(
         standaloneMessage: String
     ): Throwable? {
         val cleanEntityId = accountingEntityId.trim()
-        val guardError = validateOwnerAndEntityGuard(cleanEntityId, currentUid, launchMode, activeCloudEntity)
+        val guardError = validateOwnerAndEntityGuard(company, cleanEntityId, currentUid, launchMode, activeCloudEntity, standaloneMessage)
         if (guardError != null) {
             return guardError
         }
@@ -985,7 +997,7 @@ class Batch3CloudViewModel(
         block: suspend (AndroidExecutionMode) -> RestCommandOutcome
     ): Result<RestCommandOutcome> {
         val cleanEntityId = accountingEntityId.trim()
-        val guardError = validateOwnerAndEntityGuard(cleanEntityId, currentUid, launchMode, activeCloudEntity)
+        val guardError = validateOwnerAndEntityGuard(company, cleanEntityId, currentUid, launchMode, activeCloudEntity)
         if (guardError != null) {
             if (guardError.code == "UNAUTHENTICATED_UID") {
                 clearOnEntitySwitchOrSignOut()

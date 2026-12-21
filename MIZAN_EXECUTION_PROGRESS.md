@@ -2528,3 +2528,33 @@
   - `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`  `app/schemas/com.example.data.local.MizanDatabase/8.json`
 - **Verdict:** **RUN 98 (BATCH B4-P1) COMPLETE LOCALLY — STOP FOR MANUAL SYNCHRONIZATION & GITHUB CI**.
 
+## Run 99 — Final B4 Surgical Closure (`UNCONFIGURED + null activeCloudEntity` Fail-Closed)
+
+- **Base Commit:** `6a8ea8435f15d58a155a8d4d6a5c88a4a4b25034` (Run 98: `50922540368` — `9/9` CI, `172/172` Android XML, `Room v8` frozen).
+- **Modified Scope (4 files only):**
+  1. `app/src/main/java/com/example/ui/viewmodel/Batch3CloudViewModel.kt` (`1120` L — lines `:206`, `:344`, `:909–984`)
+  2. `app/src/test/java/com/example/Batch3CloudAndroidTest.kt` (`770` L — lines `:47–48`, `:252–268`, `:461–478`, `:562–575`, `:648–677`)
+  3. `app/src/test/java/com/example/Batch3CloudViewModelB4Test.kt` (`544` L — lines `:322–384`)
+  4. `MIZAN_EXECUTION_PROGRESS.md` *(root, `Append-Only`)*
+- **Untouched / Strictly Preserved:** `Batch3CloudScreen.kt`, `Batch3CloudScreenB4RobolectricTest.kt`, `Batch3FxReportsSection.kt`, `BatchACloudCoreClosureTest.kt`, `MizanAppRoot.kt`, `MizanBackendRestClient.kt`, `app/build.gradle.kts`, `backend-core/`, `web-app/`, `e2e/`, `.github/`, `docs/`, `Room v8` (`app/schemas/com.example.data.local.MizanDatabase/8.json` = `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`). `debug.keystore.base64` untouched/unread. Zero `git commit / push / PR / deploy`, and `Batch C1` NOT started.
+- **Proactive Caller Scan (Before Editing):**
+  - Scanned all of `app/src/main/` and `app/src/test/` for `Batch3CloudViewModel` / `batch3CloudViewModel` / `b3Vm`.
+  - Confirmed `BatchACloudCoreClosureTest.kt` (`:687`, `:739`) already passes explicit `AppLaunchMode.CLOUD` + `ActiveCloudEntityState`; `Batch3CloudScreenB4RobolectricTest.kt` routes through `Batch3CloudScreen`; `MizanAppRoot.kt` delegates to `HrExpensesScreen`/`ReportsScreen`/`TreasuryAssetsScreen`. Zero unexpected legacy callers outside `Batch3CloudAndroidTest.kt` and `Batch3CloudViewModelB4Test.kt`.
+- **Surgical Changes Applied:**
+  1. `Batch3CloudViewModel.kt`: Updated `validateOwnerAndEntityGuard(company, cleanEntityId, cleanUid, launchMode, activeCloudEntity, standaloneMessage)` and all 4 call sites (`loadWorkspace`, `launchRefresh`, `validateCloudReadContext`, `executeOnline`) so:
+     - `LOCAL` / `DEMO` modes and non-cloud companies (`company == null || isDemo || cloudWorkspaceId.isNullOrBlank()`) when `launchMode != CLOUD` return `ERR_STANDALONE_ISOLATED (409)` FIRST with zero network calls.
+     - Cloud-linked companies in `UNCONFIGURED` (including `activeCloudEntity == null`) and all `CLOUD` calls strictly require non-blank `accountingEntityId`, non-null `activeCloudEntity` matching `accountingEntityId`, non-blank matching `ownerUid == cleanUid` (`UNAUTHENTICATED_UID`, `401`), and `activeCloudEntity.isValid` (`CLOUD_ENTITY_CONTEXT_REQUIRED`, `409`).
+     - Preserved all public method signatures and default arguments.
+  2. `Batch3CloudAndroidTest.kt`: Upgraded all 4 cloud-company tests (`loadWorkspace` / `launchRefresh`) to pass explicit `AppLaunchMode.CLOUD` and valid `ActiveCloudEntityState` matching `ownerUid` and `accountingEntityId`; preserved local company isolation (`ERR_STANDALONE_ISOLATED`) and blank-UID (`UNAUTHENTICATED_UID`) checks unchanged.
+  3. `Batch3CloudViewModelB4Test.kt`: Added cases 8–10 (`runTest`, `0` `runBlocking`) proving `UNCONFIGURED + cloudCompany + null activeCloudEntity` blocks `loadWorkspace`, `launchRefresh`, `loadFinancialReportSummaryOnline`, `exportFinancialReportCsvOnline`, and `createCashAccountOnline` with `0` network calls; blank `accountingEntityId` and blank `workspaceId` fail closed; and `localCompany` in `UNCONFIGURED` still returns `ERR_STANDALONE_ISOLATED`.
+- **Verification Classification:**
+  - **LOCAL VERIFIED (Static Python Audit — EXIT 0):** All `3` `.kt` files `BALANCED_OK`, `0` `Float/Double`, `0` unused imports, `0` `.body` on `RestHttpRequest`; `Batch3CloudViewModelB4Test.kt` `runBlocking = 0`; `loadWorkspace`/`launchRefresh` default signatures preserved; all `10` `Batch3CloudAndroidTest.kt` calls audited (`CLOUD` explicit on all cloud flows); `Room v8 8.json` SHA-256 unchanged; `AGENTS.md`, `GEMINI.md`, and `app/MIZAN_EXECUTION_PROGRESS.md` absent.
+  - **BLOCKED LOCALLY — PENDING GITHUB CI:** `./gradlew :app:compileDebugKotlin :app:compileDebugUnitTestKotlin :app:testDebugUnitTest` (`JDK / Android SDK` absent in `/app/applet`).
+  - **NOT VERIFIED:** GitHub Actions CI (`Android / PG16 / PG17`), Browser E2E, Staging/Production, and `DEVICE VERIFIED`.
+- **SHA-256 Checksums (Kotlin + Room v8):**
+  - `0279139466519f678e0aa46022d5423fd5133beb7ffbabf24f43052f4f15b72a`  `app/src/main/java/com/example/ui/viewmodel/Batch3CloudViewModel.kt`
+  - `744c315cb094bd8f08355ec0c003b5a16c0901d165ea5a28668e2d2cefc4b140`  `app/src/test/java/com/example/Batch3CloudAndroidTest.kt`
+  - `c07f36152f0ab0237115e9d2bc28ddacff87427fcf3e85b75bfa27901225a98b`  `app/src/test/java/com/example/Batch3CloudViewModelB4Test.kt`
+  - `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`  `app/schemas/com.example.data.local.MizanDatabase/8.json`
+- **Verdict:** **RUN 99 FINAL B4 SURGICAL CLOSURE COMPLETE LOCALLY — STOP FOR MANUAL SYNCHRONIZATION & GITHUB CI**.
+
