@@ -2286,3 +2286,24 @@
   - `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`  `app/schemas/com.example.data.local.MizanDatabase/8.json`
 - **Verdict:** **RUN 88 B2 TEST REPAIR COMPLETE LOCALLY — STOP FOR MANUAL SYNCHRONIZATION & GITHUB CI**.
 
+---
+
+## 2026-12-21 — Run 89 B2 Surgical Fix Only (Base `77aecef4a7058554566557f75c3752d4e77ca503`, Run 88 `50879756278` — `17/18`)
+- **Modified Scope (2 files only):** `app/src/test/java/com/example/O2cCloudScreenB2RobolectricTest.kt` and root `MIZAN_EXECUTION_PROGRESS.md` (`Append-Only`). `O2cCloudScreen.kt` verified clean (`0` UI edits needed). Zero edits to `O2cCloudViewModel.kt`, `MizanBackendRestClient.kt`, `backend-core/`, `web-app/`, `e2e/`, `.github/`, `Room v8 / 8.json`, `docs/`, or archives; zero `git commit / push / PR / deploy`.
+- **Root Cause Diagnosed (`file:line`):**
+  - **Data path verified clean:** `FakeO2cServer.onAllocationsApplied` (`O2cCloudScreenB2RobolectricTest.kt:563–573`) updates `allocationsJson` (`alloc-1`, `7500`), `cashReceiptsJson` (`rcpt-1`, `unallocated_minor: 2500`), and `salesInvoicesJson` (`inv-1`, `outstanding_minor: 15500`); `O2cCloudViewModel.applyAllocationsOnline` (`O2cCloudViewModel.kt:643–661, 728–826`) refreshes allocations, receipts, invoices, and reconciliation, and `parseAllocations` (`992–1010`) maps `alloc-1` cleanly.
+  - **Remaining 1/18 Failure (`O2cCloudScreenB2RobolectricTest.kt:600–609` + `O2cCloudScreen.kt:3215–3273`):** `o2c_cloud_allocation_card_alloc-1` sits below `o2c_cloud_apply_allocations_btn` and the `"Existing Cloud Allocations"` header inside `LazyColumn("o2c_cloud_allocations_list")`, so on Robolectric's `320x470dp` viewport it remained offscreen and uncomposed in Semantics while `LazyColumn` stayed scrolled to `o2c_cloud_apply_allocations_btn` (`:597`). Additionally, `:600–603` stopped waiting as soon as `POST /allocations` landed in `server.requests` before the follow-up refresh completed, and `:609` called `waitForTag("o2c_cloud_allocation_card_alloc-1")` without scrolling `LazyColumn` down.
+- **Fix Applied (`O2cCloudScreenB2RobolectricTest.kt:600–621`):**
+  1. Expanded bounded `waitUntil(timeoutMillis = 5_000)` with `ShadowLooper.idleMainLooper()` to await `POST /allocations`, `!isSubmitting && !isLoading`, `allocations.any { it.id == "alloc-1" && it.allocatedMinor == "7500" }`, `rcpt-1` `unallocatedMinor == "2500"`, and `inv-1` `outstandingMinor == "15500"`.
+  2. Scrolled `o2c_cloud_allocations_list` via `performScrollToNode(hasTestTag("o2c_cloud_allocation_card_alloc-1"))`, asserted `assertIsDisplayed()`, and asserted `"75.00 SAR"` via `assertDescendantTextContains` (`useUnmergedTree = true`, matching `Card`'s `Surface(mergeDescendants = false)`).
+  3. Scrolled back to `o2c_cloud_alloc_available_balance` to assert `"25.00 SAR"` alongside exact `"2500"` / `"15500"` minor-unit balance assertions. Zero `waitForIdle()`.
+- **Verification Classification:**
+  - **LOCAL VERIFIED (Static Python Audit):** Kotlin delimiter/string balance PASS (`O2cCloudScreenB2RobolectricTest.kt` `1176` L / `68415` B; `O2cCloudScreen.kt` `3487` L / `223703` B); zero `waitForIdle()`, zero `org.junit.rules.Timeout`, bounded `waitUntil(timeoutMillis = 5_000)` with `ShadowLooper.idleMainLooper()`; `65` `testTag`s verified against `O2cCloudScreen.kt`; `Room v8 8.json` SHA-256 unchanged (`c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`); `AGENTS.md`, `GEMINI.md`, and `app/MIZAN_EXECUTION_PROGRESS.md` absent.
+  - **BLOCKED LOCALLY — PENDING GITHUB CI:** `./gradlew` / Robolectric execution (`JDK` / `Android SDK` absent in `/app/applet`).
+- **SHA-256 Checksums:**
+  - `7ee82ca64c64425d9c362d995ec0fc4dd86c7b428a4eb003a87c3892e8823d73`  `app/src/test/java/com/example/O2cCloudScreenB2RobolectricTest.kt`
+  - `723f4f27c1d26cd1dac310ea3d3ed6583f8fc5d5ffcb3e1cb6cfc4c65b854664`  `app/src/main/java/com/example/ui/screens/O2cCloudScreen.kt` *(unmodified from Run 88)*
+  - `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`  `app/schemas/com.example.data.local.MizanDatabase/8.json`
+- **Verdict:** **RUN 89 B2 SURGICAL FIX COMPLETE LOCALLY — STOP FOR MANUAL SYNCHRONIZATION & GITHUB CI (`18/18` TARGET)**.
+
+

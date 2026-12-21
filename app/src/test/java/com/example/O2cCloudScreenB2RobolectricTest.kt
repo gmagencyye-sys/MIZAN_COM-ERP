@@ -599,14 +599,25 @@ class O2cCloudScreenB2RobolectricTest {
 
         composeRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()
-            server.requests.any { it.method == "POST" && it.url.endsWith("/allocations") }
+            server.requests.any { it.method == "POST" && it.url.endsWith("/allocations") } &&
+                !vm.uiState.value.isSubmitting &&
+                !vm.uiState.value.isLoading &&
+                vm.uiState.value.allocations.any { it.id == "alloc-1" && it.allocatedMinor == "7500" } &&
+                vm.uiState.value.cashReceipts.firstOrNull { it.id == "rcpt-1" }?.unallocatedMinor == "2500" &&
+                vm.uiState.value.salesInvoices.firstOrNull { it.id == "inv-1" }?.outstandingMinor == "15500"
         }
         val allocReq = server.requests.first { it.method == "POST" && it.url.endsWith("/allocations") }
         assertMutatingHeaders(allocReq)
         assertTrue(allocReq.bodyJson!!.contains("\"cash_receipt_id\":\"rcpt-1\""))
         assertTrue(allocReq.bodyJson!!.contains("\"allocated_minor\":\"7500\""))
 
-        waitForTag("o2c_cloud_allocation_card_alloc-1")
+        composeRule.onNodeWithTag("o2c_cloud_allocations_list").performScrollToNode(hasTestTag("o2c_cloud_allocation_card_alloc-1"))
+        composeRule.onNodeWithTag("o2c_cloud_allocation_card_alloc-1").assertIsDisplayed()
+        assertDescendantTextContains("o2c_cloud_allocation_card_alloc-1", "75.00 SAR")
+
+        composeRule.onNodeWithTag("o2c_cloud_allocations_list").performScrollToNode(hasTestTag("o2c_cloud_alloc_available_balance"))
+        composeRule.onNodeWithTag("o2c_cloud_alloc_available_balance").assertTextContains("25.00 SAR", substring = true)
+
         assertEquals("2500", vm.uiState.value.cashReceipts.first().unallocatedMinor)
         assertEquals("15500", vm.uiState.value.salesInvoices.first().outstandingMinor)
     }
