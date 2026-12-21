@@ -1,50 +1,57 @@
 # MIZANCOM ERP360 — AI Studio Handoff Brief
 
-> **ملف إقلاع سريع لمهام `/app/applet`.** اقرأه أولاً قبل أي مهمة، مع `docs/EXTERNAL_TRUTH_SNAPSHOT.json` و`docs/MIZANCOM_ERP360_LIVING_SPEC.md`. لا تخلط بين التخطيط والتقرير الخارجي والحالة الحية.
+> ملف إقلاع سريع لمهام `/app/applet` يُقرأ مع `docs/EXTERNAL_TRUTH_SNAPSHOT.json` و`docs/MIZANCOM_ERP360_LIVING_SPEC.md`.
 
-## 1. الهوية والخط الأساسي المعتمد
+## 1. المستودع والفرع والمرجع
 - **المستودع / الفرع:** `gmagencyye-sys/MIZAN_COM-ERP` / `main`
-- **الالتزام المرجعي (HEAD):** `64b0fcb536a232d12f7a374ba005a6b4dc4f5756` (`2026-12-21T01:24:04Z`)
-- **المسارات النشطة حصراً:** `app/`, `web-app/`, `backend-core/`, `e2e/`, `.github/workflows/`
-- **بوابة الإغلاق الأخيرة:** `STAGING-P0-0021-RAILWAY-DEPLOY` = **`ACCEPTED`** | **`active_p0_count = 0`**
-- **GitHub Actions Run 82 (`50707225284`):** **`9/9` Jobs PASS** (`backend_pg16`, `backend_pg17` [107 unit + 49 PG + `b0_two_connection=PASS`], `android_room_v8`, `firestore_rules_emulator` [7/7], `web_app_pwa` [69/69], `web_o2c_browser_e2e`, `web_p2p_inventory_browser_e2e`, `web_batch3_browser_e2e`, `backend_docker_verify` [21 migrations, non-root, sha256 match]).
+- **Code/CI/Staging Baseline:** `64b0fcb536a232d12f7a374ba005a6b4dc4f5756` (Run 82 — `9/9 PASS`)
+- **آخر Commit توثيقي:** `9e8ae3f05d54837f6172272f87725df7882e2f72`
+- الـ `HEAD` الفعلي يُقرأ من GitHub فقط لغياب `.git` محلياً داخل `/app/applet`.
 
-## 2. الأرقام الذهبية الحية (Baseline)
-- **PostgreSQL migrations:** `21` (`0001..0021` — آخر ترحيل `0021_batch_b0_fefo_inventory_integrity.sql`, SHA-256: `350cfbba76ad3ee0c3e6bff5dfdc21ce8a645edc31dc701f53c03f7f87a9c5f9`).
-- **Neon Staging (`empty-cake-50699040` / PG `17.12`):** `21` ترحيلاً، `122` جدول `FORCE RLS`، `item_batch_movements` محمي بـ `ENABLE+FORCE RLS` ومُشغّلين `Append-Only`، `DELETE/TRUNCATE/BYPASSRLS = false` لـ `mizan_app` و`mizan_internal`.
-- **Railway Staging (`mizan-backend-staging`):** deployment `3d1cb8ef-0513-490c-999a-807fd071e7eb` `SUCCESS` مطابق لـ `main`، `1/1` replica، `GET /api/v1/health` HTTP `200` (`2026-12-21T02:04:37.832Z`).
-- **RBAC / OpenAPI:** `CANONICAL_PERMISSIONS_187` (`187` مفتاحاً) | OpenAPI `3.1.0`: `166` paths / `214` operations.
-- **Web V1.0 Manifest:** `33` وحدة في `web-app/src/domain/modulesCatalog.ts`.
-- **Room v8 المجمد (`8.json`):** `63` كياناً، SHA-256: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
+## 2. الدفعة القادمة وهدفها المحدد
+- **`Batch B2`** (معلّقة على موافقة المالك الصريحة بعد إغلاق بوابة التوثيق).
+- **الهدف:** Android Native O2C Cloud UI — Part 2: مرتجعات المبيعات (`M12`)، سندات القبض (`M28`)، والتخصيصات (`M30`) فوق `O2cCloudViewModel` عبر `REST /api/v1` ← `PostgreSQL` بلا أي كتابة في `Room`، مع اختبارات `Robolectric`.
 
-## 3. المرجعية المعمارية والأقفال الثابتة (`ADR-023`)
-- **Dual-Native:** Android (`Kotlin/Compose/M3/Room`) + Web (`React/TS/Vite/PWA`) + Backend (`Node/Hono/REST /api/v1/Zod/OpenAPI 3.1/Drizzle/PG`). يُمنع `WebView` أو تكرار الترحيل بالعملاء.
-- **الدقة المالية والحياد (`CON-13`):** صفر `FLOAT/REAL/DOUBLE/Number`؛ مبالغ `BIGINT/BigInt`، أسعار صرف `NUMERIC(18,6)`، كميات صحيحة/كسور صحيحة. لا عملة افتراضية مفروضة؛ العملة/الدولة/الضريبة اختيارات صريحة ومستقلة.
-- **المخزون والتكلفة (`OD-FEFO-01`):** `FEFO` تشغيلي و`FIFO/WAVG` محاسبي (`COGS`). `O2C` و`Transfer Dispatch` تفعّلان `expiry_policy='BLOCK'`؛ بينما `Purchase Return` و`Negative Count/Adjustment` تسمحان بصرف المنتهي (`enforceExpiryBlock: false`).
-- **العزل والأمان:** `workspaceId ≠ accountingEntityId` دائماً؛ `CLOUD` لا يكتب مالياً في `Room`؛ الويب `Online-Only` (`CON-02`)؛ `Firestore` مقفل عن الكتابة المالية (`CON-10`)؛ `ServerAiGateway` خادمي بوضع `Fail-Closed (503)` (`CON-07`).
+## 3. قرارات المالك المعتمدة
+- **`ADR-023` (مجمّد):** `Dual-Native` (`Kotlin/Compose/M3/Room v8` + `React/TS/Vite/PWA` + `Node/Hono/REST /api/v1/Zod/OpenAPI 3.1/Drizzle/PG`) بلا `WebView` أو تكرار ترحيل بالعملاء.
+- **الأقفال `CON-01..CON-15` كاملة:** `CON-01` (هرمية `Workspace→AE→LegalEntity→Site`)، **`CON-02`** (Web `Online-Only`)، `CON-03` (نطاق `V1.0..V2.0`)، `CON-04/08/09/12` (قيود المحاسبة والحوكمة والأمان المعتمدة)، `CON-05` (حراس المستودعات)، **`CON-06`** (منع `git commit/push/deploy` والأسرار)، **`CON-07`** (`ServerAiGateway` خادمي `Fail-Closed 503` ومنع الترحيل الآلي بالذكاء)، **`CON-10`** (قفل `Firestore` عن الكتابة المالية)، **`CON-11`** (تجميد `Room v8`)، **`CON-13`** (الحياد العالمي بلا عملة افتراضية مفروضة)، **`CON-14`** (تثبيت بصمة `8.json`)، **`CON-15`** (الترحيلات الأمامية وتطابق العقود).
+- **`OD-FEFO-01`:** `O2C` و`Transfer Dispatch` تفعّلان `expiry_policy='BLOCK'`؛ `Purchase Return` و`Negative Count/Adjustment` تسمحان بالمنتهي (`enforceExpiryBlock: false`).
 
-## 4. تحذير صدق الأدلة (Evidence Honesty)
-- `docs/EXTERNAL_TRUTH_SNAPSHOT.json` (`SHA-256: 9b4f14af884cfb9f46ebc42d43c5f39880633d477365bf602fa7cdf2eef0b18c`) هو المرجع الإمبيريقي الوحيد للحالة الخارجية (`Run 82`, `Neon`, `Railway`).
-- **ممنوع** نسخ شارات `v1.0.2` التاريخية (`🟢`) كدليل تكافؤ حالي. افصل دائماً بين: `LIVE_VERIFIED`، `TEST_VERIFIED`، `INTEGRATION_VERIFIED`، `SECURITY_VERIFIED`، `BUILD_VERIFIED`، `CODE_PRESENT`، `REPORTED`، `NOT_VERIFIED`، `BLOCKED`.
-- `README.md` (`7` migrations / `15` paths) و`metadata.json` قديمان — لا تعتمدهما كمصدر أرقام حالي.
+## 4. الملفات والمسارات المسموح بفحصها/تعديلها في `Batch B2`
+- `app/src/main/`، `app/src/test/`، و`MIZAN_EXECUTION_PROGRESS.md` (`Append-Only`).
 
-## 5. التحفظات (`P1`) وغير المتحقق منه (`NOT_VERIFIED`)
-- **حماية فرع `main`:** `protected=false`، `required_checks_enforced=false` (`BLOCKED_OPTIONAL`).
-- **اختبار Batch B0 (`P1`):** (1) حاجز التزامن في `batch-b0-fefo-inventory-integrity.test.ts` يعترض `inventory_fifo_layers ... FOR UPDATE` قبل `item_batches ... FOR UPDATE`؛ (2) حارس `DATABASE_URL` يستخدم `denylist` regex ويحتاج تقوية لاحقة إلى `allowlist` صريحة.
-- **غير متحقق منه (`NOT_VERIFIED`):** قواعد Firebase الحية وHosting وتسجيل تطبيق Android (المتحقق Emulator `7/7` فقط)، جاهزية أسرار GitHub، الجهاز الفيزيائي Android (`DEVICE_VERIFIED`)، الطابعة الحرارية `ESC/POS`، وعدّاد اختبارات Robolectric التفصيلي (`test_counts: null`).
+## 5. المسارات والملفات المحظورة
+- `8.json`، `MizanDatabase.kt`، `ADR_023`، الترحيلات `0001..0021`، `docs/EXTERNAL_TRUTH_SNAPSHOT.json` (للقراءة فقط)، `company-accounting`، وإنشاء `AGENTS.md` أو `GEMINI.md`.
+- **استبعاد الأرشيف من البحث والتنفيذ:** `aistudio-web/`، `public/assets/aistudio/`، `.aistudio/`.
 
-## 6. قواعد الاستبعاد والممنوعات الصارمة
-- **استبعاد الأرشيف من البحث الروتيني:** تجاهل `aistudio-web/` و`public/assets/aistudio/` و`.aistudio/` في `grep` وعمليات التنفيذ إلا بطلب صريح.
-- **ممنوع بدون أمر مالك صريح:** `git commit/push/PR/deploy`، تعديل `Room v8`/`8.json`/`MizanDatabase.kt` أو `0001..0020` أو `ADR-023` أو `CANONICAL_PERMISSIONS_187`، لمس `company-accounting`، إنشاء `AGENTS.md`/`GEMINI.md`، أو حفظ أسرار.
+## 6. الثوابت المعمارية والأرقام الذهبية الحية
+- `21` ترحيلاً (`0001..0021`) | `122` جدول `FORCE RLS` | `187` صلاحية (`CANONICAL_PERMISSIONS_187`).
+- OpenAPI `3.1.0`: `166` paths / `214` operations | بيان Web V1.0: `33` وحدة | CI: `9 Jobs`.
+- `Room v8` (`8.json`, `63` كياناً): `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
+- صفر أرقام عائمة (`BIGINT/BigInt` و`NUMERIC(18,6)` و`num/den`)؛ `workspaceId ≠ accountingEntityId` دائماً.
 
-## 7. التعارضات المفتوحة (بانتظار المالك — لا تحسمها)
-- `Cloud SQL` في نص `ADR-023` مقابل `Neon/Railway` في Staging.
-- `CONF-08` (`OD-2026-12-13-03/04` نص مصدري مبتور)؛ `TD-06` (مصير مسودات Android أوفلاين)؛ `CONF-03/AUD-09` (`minor_unit_scale` / `QTY_SCALE`).
-- تحديث `README.md`/`metadata.json` وفارق ملف `c8ae41b6` المذكور في `MIZAN_REFERENCE_AUTHORITY_REGISTER.md` ضمن دفعة توثيق مستقبلية.
+## 7. آخر نتيجة تنفيذ محلية معلنة (`REPORTED`)
+- **`REPORTED`:** تأسيس الملفات المرجعية الثلاثة داخل `docs/` (`JSON_OK`، `BYTE_EXACT_MATCH`، `60/60` صفاً لـ `M01..M60`، و`33/33` لبيان الويب) وتحديث `MIZAN_EXECUTION_PROGRESS.md`.
+- **قاعدة صدق:** تقارير Gemini المحلية بوسم `REPORTED` لا تُثبت وحدها `CI` أو `Staging` أو الجهاز الفعلي.
 
-## 8. خريطة المراجع والخطوة التالية
-- **المراجع الثلاثة المعتمدة في `docs/`:**
-  1. `docs/EXTERNAL_TRUTH_SNAPSHOT.json` — الحقيقة الخارجية الحية (مجمّد بايت-لبايت).
-  2. `docs/AI_STUDIO_HANDOFF_BRIEF.md` — هذا الموجز السريع.
-  3. `docs/MIZANCOM_ERP360_LIVING_SPEC.md` — المواصفة الحية ومصفوفة `M01..M60` وبيان الـ `33` وحدة.
-- **الخطوة التنفيذية التالية الواحدة (بانتظار موافقة المالك بعد مراجعة التوثيق):** فتح **`Batch B2`** (Android Native O2C Cloud UI — Part 2: مرتجعات المبيعات، سندات القبض، التخصيصات + اختبارات Robolectric).
+## 8. الأدلة الخارجية المرجعية (`docs/EXTERNAL_TRUTH_SNAPSHOT.json`)
+- البوابة `STAGING-P0-0021-RAILWAY-DEPLOY`: **`ACCEPTED`** | **`active_p0_count = 0`**.
+- **`EV-001`** (`TEST_VERIFIED`): Run 82 (`50707225284`) `9/9 PASS`.
+- **`EV-002`** (`LIVE_VERIFIED`): Neon PG `17.12` — `0021` (`sha256: 350cfbba76ad3ee0c3e6bff5dfdc21ce8a645edc31dc701f53c03f7f87a9c5f9`)، مطابقة `20/20` السابقة.
+- **`EV-003`** (`SECURITY_VERIFIED`): `122` `FORCE RLS` + `item_batch_movements` (`ENABLE+FORCE RLS` ومُشغّلين `Append-Only`).
+- **`EV-004`** (`SECURITY_VERIFIED`): `DELETE/TRUNCATE/BYPASSRLS = false` لـ `mizan_app` و`mizan_internal`.
+- **`EV-005`/`EV-006`** (`LIVE_VERIFIED`): Railway `3d1cb8ef-0513-490c-999a-807fd071e7eb` `SUCCESS` مطابق لـ `64b0fcb5`، `1/1` replica، و`GET /api/v1/health` HTTP `200`.
+- **`EV-007`** (`LIVE_VERIFIED`): `branches/main` `protected=false`، فرض فحوص الحالة `off`.
+- **ممنوع** تحويل أي تقرير محلي إلى `LIVE_VERIFIED`.
+
+## 9. شروط قبول الدفعة والاختبارات المطلوبة
+- لـ `Batch B2`: صفر كتابة في `Room` بوضع `CLOUD`؛ تمرير `accountingEntityId` و`userUid` الحقيقيين؛ حماية Coroutines وRTL/LTR؛ فحص استاتيكي صارم لـ Kotlin محلياً.
+- **بوابة GitHub CI المطلوبة:** نجاح `9/9` (`:app:assembleDebug` + `Robolectric` + ثبات بصمة `8.json` + عدم كسر `backend_pg16/17` و`web_app_pwa` و`E2E` و`docker`).
+
+## 10. العوائق والتحفّظات المفتوحة
+- **`P1`:** حماية فرع `main` غير مفعّلة (`BLOCKED_OPTIONAL`)؛ تحفّظا اختبار تزامن `Batch B0` (حاجز يعترض `inventory_fifo_layers` قبل `item_batches`، وحارس `DATABASE_URL` بصيغة `denylist` لا `allowlist`).
+- **`NOT_VERIFIED`:** `Firebase` الحي / Hosting / تسجيل تطبيق Android (المتحقق Emulator `7/7`)، أسرار GitHub، الجهاز الفيزيائي `DEVICE_VERIFIED`، الطابعة الحرارية، وعدّاد `Robolectric` (`test_counts: null`).
+- **نقص بيئي محلي:** غياب `JDK` و`psql` و`Chromium` و`.git` داخل `/app/applet`.
+
+## 11. الخطوة التالية الوحيدة
+- إغلاق بوابة التوثيق للمزامنة اليدوية، ثم انتظار قرار المالك الصريح لفتح **`Batch B2`**.
