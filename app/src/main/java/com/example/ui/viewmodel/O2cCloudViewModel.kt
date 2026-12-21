@@ -80,6 +80,18 @@ data class O2cCloudWarehouseSummary(
     val allowNegativeStock: Boolean
 )
 
+data class O2cCloudSalesInvoiceLineSummary(
+    val id: String,
+    val itemId: String? = null,
+    val warehouseId: String? = null,
+    val description: String = "",
+    val quantityScaled: String = "0",
+    val unitScale: Int? = null,
+    val returnedQuantityScaled: String? = null,
+    val unitPriceMinor: String = "0",
+    val taxRateBps: Int? = null
+)
+
 data class O2cCloudSalesInvoiceSummary(
     val id: String,
     val documentNumber: String,
@@ -95,18 +107,88 @@ data class O2cCloudSalesInvoiceSummary(
     val taxTotalMinor: String,
     val grandTotalMinor: String,
     val outstandingMinor: String,
-    val lineCount: Int
+    val lineCount: Int,
+    val lines: List<O2cCloudSalesInvoiceLineSummary> = emptyList()
+)
+
+data class O2cCloudSalesReturnSummary(
+    val id: String,
+    val documentNumber: String,
+    val status: String,
+    val salesInvoiceId: String,
+    val invoiceDocumentNumber: String? = null,
+    val partyId: String = "",
+    val customerName: String? = null,
+    val fiscalPeriodId: String = "",
+    val returnDate: String = "",
+    val reason: String = "",
+    val currencyCode: String = "",
+    val subtotalMinor: String? = null,
+    val taxTotalMinor: String? = null,
+    val grandTotalMinor: String? = null,
+    val lineCount: Int = 0
+)
+
+data class O2cCloudCashReceiptSummary(
+    val id: String,
+    val documentNumber: String,
+    val status: String,
+    val partyId: String,
+    val customerName: String? = null,
+    val fiscalPeriodId: String = "",
+    val receiptDate: String = "",
+    val currencyCode: String = "",
+    val exchangeRate: String? = null,
+    val amountMinor: String = "0",
+    val allocatedMinor: String? = null,
+    val unallocatedMinor: String? = null,
+    val cashAccountId: String? = null,
+    val bankAccountId: String? = null,
+    val reference: String? = null,
+    val notes: String? = null
+)
+
+data class O2cCloudAllocationSummary(
+    val id: String,
+    val cashReceiptId: String,
+    val salesInvoiceId: String,
+    val allocatedMinor: String,
+    val currencyCode: String? = null,
+    val receiptDocumentNumber: String? = null,
+    val invoiceDocumentNumber: String? = null,
+    val createdAt: String? = null,
+    val status: String? = null
+)
+
+data class O2cCloudTreasuryAccountSummary(
+    val id: String,
+    val code: String,
+    val name: String,
+    val status: String,
+    val currencyCode: String,
+    val currentBalanceMinor: String? = null,
+    val accountType: String // "cash" or "bank"
 )
 
 data class O2cCloudUiState(
     val isLoading: Boolean = false,
     val isSubmitting: Boolean = false,
+    val isLoadingInvoiceDetail: Boolean = false,
     val activeEntityId: String? = null,
     val entityContext: RestEntityContext? = null,
     val customers: List<O2cCloudCustomerSummary> = emptyList(),
     val items: List<O2cCloudItemSummary> = emptyList(),
     val warehouses: List<O2cCloudWarehouseSummary> = emptyList(),
     val salesInvoices: List<O2cCloudSalesInvoiceSummary> = emptyList(),
+    val salesReturns: List<O2cCloudSalesReturnSummary> = emptyList(),
+    val cashReceipts: List<O2cCloudCashReceiptSummary> = emptyList(),
+    val allocations: List<O2cCloudAllocationSummary> = emptyList(),
+    val cashAccounts: List<O2cCloudTreasuryAccountSummary> = emptyList(),
+    val bankAccounts: List<O2cCloudTreasuryAccountSummary> = emptyList(),
+    val invoiceLinesById: Map<String, List<O2cCloudSalesInvoiceLineSummary>> = emptyMap(),
+    val treasuryAccountsError: String? = null,
+    val invoiceDetailError: String? = null,
+    val refreshWarning: String? = null,
     val openFiscalPeriods: List<RestFiscalPeriodInfo> = emptyList(),
     val customersCount: Int = 0,
     val itemsCount: Int = 0,
@@ -173,6 +255,16 @@ class O2cCloudViewModel(
             _uiState.update { it.copy(isLoading = false, errorCode = ex.code, errorMessage = ex.message) }
             return Result.failure(ex)
         }
+        if (launchMode == AppLaunchMode.CLOUD && (activeCloudEntity == null || !activeCloudEntity.isValid || activeCloudEntity.ownerUid != uid)) {
+            clearOnEntitySwitchOrSignOut()
+            val ex = MizanBackendClientException(
+                code = "CLOUD_ENTITY_OWNER_MISMATCH",
+                httpStatus = 403,
+                message = "Active cloud accounting entity does not belong to the current signed-in user."
+            )
+            _uiState.update { it.copy(isLoading = false, errorCode = ex.code, errorMessage = ex.message) }
+            return Result.failure(ex)
+        }
         val mode = runCatching {
             MizanBackendRestClient.resolveCloudMode(company, launchMode, activeCloudEntity, isExplicitOnlineAction = true)
         }.getOrElse { err ->
@@ -208,7 +300,16 @@ class O2cCloudViewModel(
         currentUid = uid
         currentAccountingEntityId = targetEntityId
 
-        _uiState.update { it.copy(isLoading = true, activeEntityId = targetEntityId, errorCode = null, errorMessage = null) }
+        _uiState.update {
+            it.copy(
+                isLoading = true,
+                activeEntityId = targetEntityId,
+                errorCode = null,
+                errorMessage = null,
+                refreshWarning = null,
+                invoiceDetailError = null
+            )
+        }
 
         return runCatching {
             val ctx = restClient.getEntityContext(targetEntityId)
@@ -224,6 +325,33 @@ class O2cCloudViewModel(
             val allocs = restClient.listAllocations(targetEntityId)
             val recon = restClient.getSubledgerReconciliation(targetEntityId, strict = false)
 
+            // Treasury accounts are fetched defensively because some O2C-only roles may not hold treasury read permissions.
+            val treasuryWarnings = mutableListOf<String>()
+            val cashAccountsRaw = try {
+                restClient.listCashAccounts(targetEntityId)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (apiErr: MizanBackendClientException) {
+                if (apiErr.httpStatus == 401) throw apiErr
+                treasuryWarnings += "Cash accounts unavailable (${apiErr.code}: HTTP ${apiErr.httpStatus})"
+                JsonArray(emptyList())
+            } catch (err: Throwable) {
+                treasuryWarnings += "Cash accounts unavailable (${err.message ?: "error"})"
+                JsonArray(emptyList())
+            }
+            val bankAccountsRaw = try {
+                restClient.listBankAccounts(targetEntityId)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (apiErr: MizanBackendClientException) {
+                if (apiErr.httpStatus == 401) throw apiErr
+                treasuryWarnings += "Bank accounts unavailable (${apiErr.code}: HTTP ${apiErr.httpStatus})"
+                JsonArray(emptyList())
+            } catch (err: Throwable) {
+                treasuryWarnings += "Bank accounts unavailable (${err.message ?: "error"})"
+                JsonArray(emptyList())
+            }
+
             // Race condition barrier: verify generation, UID, and entity match exactly
             if (currentGeneration != generation || currentUid != uid || currentAccountingEntityId != targetEntityId) {
                 throw CancellationException("Stale O2C response ignored after session or entity switch.")
@@ -233,10 +361,19 @@ class O2cCloudViewModel(
             val parsedItems = parseItems(items)
             val parsedWarehouses = parseWarehouses(warehouses)
             val parsedInvoices = parseSalesInvoices(invoices)
+            val parsedReturns = parseSalesReturns(returns)
+            val parsedReceipts = parseCashReceipts(receipts)
+            val parsedAllocations = parseAllocations(allocs)
+            val parsedCashAccounts = parseTreasuryAccounts(cashAccountsRaw, "cash")
+            val parsedBankAccounts = parseTreasuryAccounts(bankAccountsRaw, "bank")
+            val embeddedLinesById = parsedInvoices
+                .filter { it.lines.isNotEmpty() }
+                .associate { it.id to it.lines }
             val openPeriods = ctx.fiscalPeriods.filter { it.status == "open" }
 
-            _uiState.update {
-                it.copy(
+            _uiState.update { cur ->
+                val mergedLines = cur.invoiceLinesById.filterKeys { id -> parsedInvoices.any { it.id == id } } + embeddedLinesById
+                cur.copy(
                     isLoading = false,
                     isSubmitting = false,
                     activeEntityId = targetEntityId,
@@ -245,14 +382,22 @@ class O2cCloudViewModel(
                     items = parsedItems,
                     warehouses = parsedWarehouses,
                     salesInvoices = parsedInvoices,
+                    salesReturns = parsedReturns,
+                    cashReceipts = parsedReceipts,
+                    allocations = parsedAllocations,
+                    cashAccounts = parsedCashAccounts,
+                    bankAccounts = parsedBankAccounts,
+                    invoiceLinesById = mergedLines,
+                    treasuryAccountsError = treasuryWarnings.takeIf { w -> w.isNotEmpty() }?.joinToString(" | "),
+                    refreshWarning = null,
                     openFiscalPeriods = openPeriods,
                     customersCount = parsedCustomers.size,
                     itemsCount = parsedItems.size,
                     warehousesCount = parsedWarehouses.size,
                     salesInvoicesCount = parsedInvoices.size,
-                    salesReturnsCount = returns.size,
-                    cashReceiptsCount = receipts.size,
-                    allocationsCount = allocs.size,
+                    salesReturnsCount = parsedReturns.size,
+                    cashReceiptsCount = parsedReceipts.size,
+                    allocationsCount = parsedAllocations.size,
                     reconciliation = recon,
                     errorCode = null,
                     errorMessage = null
@@ -357,6 +502,69 @@ class O2cCloudViewModel(
         restClient.postSalesInvoice(accountingEntityId, invoiceId, mode, idempotencyKey)
     }
 
+    suspend fun loadSalesInvoiceDetailOnline(
+        company: CompanyEntity?,
+        accountingEntityId: String,
+        invoiceId: String,
+        uid: String,
+        launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
+        activeCloudEntity: ActiveCloudEntityState? = null
+    ): Result<List<O2cCloudSalesInvoiceLineSummary>> {
+        val cleanEntityId = accountingEntityId.trim()
+        val cleanInvoiceId = invoiceId.trim()
+        if (uid.isBlank()) {
+            return Result.failure(MizanBackendClientException("UNAUTHENTICATED_UID", 401, "Firebase UID is required."))
+        }
+        if (cleanEntityId.isBlank() || cleanInvoiceId.isBlank()) {
+            return Result.failure(MizanBackendClientException("INVALID_INVOICE_REQUEST", 422, "Valid accountingEntityId and invoiceId are required."))
+        }
+        if (launchMode == AppLaunchMode.CLOUD && (activeCloudEntity == null || !activeCloudEntity.isValid || activeCloudEntity.ownerUid != uid)) {
+            return Result.failure(MizanBackendClientException("CLOUD_ENTITY_OWNER_MISMATCH", 403, "Active cloud entity does not belong to current user."))
+        }
+        val mode = runCatching {
+            MizanBackendRestClient.resolveCloudMode(company, launchMode, activeCloudEntity, isExplicitOnlineAction = true)
+        }.getOrElse { return Result.failure(it) }
+        if (mode != AndroidExecutionMode.CLOUD_LINKED_ONLINE_CENTRAL) {
+            return Result.failure(MizanBackendClientException(MizanBackendRestClient.ERR_STANDALONE_ISOLATED, 409, "Standalone local mode cannot fetch cloud invoice details."))
+        }
+        val guardGeneration = currentGeneration
+        val guardUid = currentUid
+        _uiState.update { it.copy(isLoadingInvoiceDetail = true, invoiceDetailError = null) }
+        return runCatching {
+            val detail = restClient.getSalesInvoice(cleanEntityId, cleanInvoiceId)
+            val linesArr = detail["lines"] as? JsonArray ?: JsonArray(emptyList())
+            val parsedLines = parseSalesInvoiceLines(linesArr)
+            if (currentGeneration != guardGeneration ||
+                (guardUid != null && currentUid != guardUid) ||
+                (currentAccountingEntityId != null && currentAccountingEntityId != cleanEntityId)
+            ) {
+                throw CancellationException("Stale invoice detail response ignored.")
+            }
+            _uiState.update { cur ->
+                cur.copy(
+                    isLoadingInvoiceDetail = false,
+                    invoiceLinesById = cur.invoiceLinesById + (cleanInvoiceId to parsedLines),
+                    invoiceDetailError = if (parsedLines.isEmpty()) {
+                        "Invoice detail returned no selectable lines with line IDs from server."
+                    } else null
+                )
+            }
+            parsedLines
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
+            if (currentGeneration != guardGeneration || (guardUid != null && currentUid != guardUid)) {
+                return@onFailure
+            }
+            val apiErr = err as? MizanBackendClientException
+            _uiState.update {
+                it.copy(
+                    isLoadingInvoiceDetail = false,
+                    invoiceDetailError = "${apiErr?.code ?: "INVOICE_DETAIL_FAILED"}: ${apiErr?.message ?: err.message}"
+                )
+            }
+        }
+    }
+
     suspend fun createSalesReturnDraftOnline(
         company: CompanyEntity?,
         accountingEntityId: String,
@@ -364,7 +572,13 @@ class O2cCloudViewModel(
         idempotencyKey: String = "and-sret-${UUID.randomUUID()}",
         launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
         activeCloudEntity: ActiveCloudEntityState? = null
-    ): Result<RestCommandOutcome> = executeOnline(company, launchMode = launchMode, activeCloudEntity = activeCloudEntity) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(
+        company = company,
+        launchMode = launchMode,
+        activeCloudEntity = activeCloudEntity,
+        afterSuccessEntityId = accountingEntityId,
+        refreshSalesReturns = true
+    ) { mode ->
         restClient.createSalesReturnDraft(accountingEntityId, mode, idempotencyKey, payload)
     }
 
@@ -372,10 +586,20 @@ class O2cCloudViewModel(
         company: CompanyEntity?,
         accountingEntityId: String,
         returnId: String,
+        isExplicitOnlineAction: Boolean = true,
         idempotencyKey: String = "and-sret-post-${UUID.randomUUID()}",
         launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
         activeCloudEntity: ActiveCloudEntityState? = null
-    ): Result<RestCommandOutcome> = executeOnline(company, launchMode = launchMode, activeCloudEntity = activeCloudEntity) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(
+        company = company,
+        isExplicitOnlineAction = isExplicitOnlineAction,
+        launchMode = launchMode,
+        activeCloudEntity = activeCloudEntity,
+        afterSuccessEntityId = accountingEntityId,
+        refreshSalesReturns = true,
+        refreshSalesInvoices = true,
+        refreshReconciliation = true
+    ) { mode ->
         restClient.postSalesReturn(accountingEntityId, returnId, mode, idempotencyKey)
     }
 
@@ -386,7 +610,13 @@ class O2cCloudViewModel(
         idempotencyKey: String = "and-cr-${UUID.randomUUID()}",
         launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
         activeCloudEntity: ActiveCloudEntityState? = null
-    ): Result<RestCommandOutcome> = executeOnline(company, launchMode = launchMode, activeCloudEntity = activeCloudEntity) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(
+        company = company,
+        launchMode = launchMode,
+        activeCloudEntity = activeCloudEntity,
+        afterSuccessEntityId = accountingEntityId,
+        refreshCashReceipts = true
+    ) { mode ->
         restClient.createCashReceiptDraft(accountingEntityId, mode, idempotencyKey, payload)
     }
 
@@ -394,10 +624,19 @@ class O2cCloudViewModel(
         company: CompanyEntity?,
         accountingEntityId: String,
         draftId: String,
+        isExplicitOnlineAction: Boolean = true,
         idempotencyKey: String = "and-cr-post-${UUID.randomUUID()}",
         launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
         activeCloudEntity: ActiveCloudEntityState? = null
-    ): Result<RestCommandOutcome> = executeOnline(company, launchMode = launchMode, activeCloudEntity = activeCloudEntity) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(
+        company = company,
+        isExplicitOnlineAction = isExplicitOnlineAction,
+        launchMode = launchMode,
+        activeCloudEntity = activeCloudEntity,
+        afterSuccessEntityId = accountingEntityId,
+        refreshCashReceipts = true,
+        refreshReconciliation = true
+    ) { mode ->
         restClient.postCashReceipt(accountingEntityId, draftId, mode, idempotencyKey)
     }
 
@@ -408,7 +647,16 @@ class O2cCloudViewModel(
         idempotencyKey: String = "and-alloc-${UUID.randomUUID()}",
         launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
         activeCloudEntity: ActiveCloudEntityState? = null
-    ): Result<RestCommandOutcome> = executeOnline(company, launchMode = launchMode, activeCloudEntity = activeCloudEntity) { mode ->
+    ): Result<RestCommandOutcome> = executeOnline(
+        company = company,
+        launchMode = launchMode,
+        activeCloudEntity = activeCloudEntity,
+        afterSuccessEntityId = accountingEntityId,
+        refreshAllocations = true,
+        refreshCashReceipts = true,
+        refreshSalesInvoices = true,
+        refreshReconciliation = true
+    ) { mode ->
         restClient.applyAllocations(accountingEntityId, mode, idempotencyKey, payload)
     }
 
@@ -439,14 +687,24 @@ class O2cCloudViewModel(
         refreshCustomers: Boolean = false,
         refreshWarehouses: Boolean = false,
         refreshSalesInvoices: Boolean = false,
+        refreshSalesReturns: Boolean = false,
+        refreshCashReceipts: Boolean = false,
+        refreshAllocations: Boolean = false,
         refreshReconciliation: Boolean = false,
         block: suspend (AndroidExecutionMode) -> RestCommandOutcome
     ): Result<RestCommandOutcome> {
         val guardGeneration = currentGeneration
         val guardUid = currentUid
         val targetEntityId = afterSuccessEntityId?.trim().orEmpty()
-        _uiState.update { it.copy(isLoading = true, isSubmitting = true, errorCode = null, errorMessage = null) }
+        _uiState.update { it.copy(isLoading = true, isSubmitting = true, errorCode = null, errorMessage = null, refreshWarning = null) }
         return runCatching {
+            if (launchMode == AppLaunchMode.CLOUD && (activeCloudEntity == null || !activeCloudEntity.isValid || (guardUid != null && activeCloudEntity.ownerUid != guardUid))) {
+                throw MizanBackendClientException(
+                    code = "CLOUD_ENTITY_OWNER_MISMATCH",
+                    httpStatus = 403,
+                    message = "Active cloud accounting entity does not belong to the current signed-in user."
+                )
+            }
             val mode = MizanBackendRestClient.resolveCloudMode(
                 company = company,
                 launchMode = launchMode,
@@ -454,23 +712,33 @@ class O2cCloudViewModel(
                 isExplicitOnlineAction = isExplicitOnlineAction
             )
             val outcome = block(mode)
+            if (guardUid != null &&
+                (currentGeneration != guardGeneration ||
+                    currentUid != guardUid ||
+                    (targetEntityId.isNotBlank() && currentAccountingEntityId != targetEntityId))
+            ) {
+                throw CancellationException("Stale O2C mutation response ignored after session or entity switch.")
+            }
             if (targetEntityId.isNotBlank() &&
                 guardUid != null &&
                 currentGeneration == guardGeneration &&
                 currentUid == guardUid &&
                 currentAccountingEntityId == targetEntityId
             ) {
-                refreshSelectedListsSilently(
+                refreshSelectedListsAfterSuccess(
                     targetEntityId = targetEntityId,
                     guardGeneration = guardGeneration,
                     guardUid = guardUid,
                     refreshCustomers = refreshCustomers,
                     refreshWarehouses = refreshWarehouses,
                     refreshSalesInvoices = refreshSalesInvoices,
+                    refreshSalesReturns = refreshSalesReturns,
+                    refreshCashReceipts = refreshCashReceipts,
+                    refreshAllocations = refreshAllocations,
                     refreshReconciliation = refreshReconciliation
                 )
             }
-            if (guardUid == null || currentGeneration == guardGeneration) {
+            if (guardUid == null || (currentGeneration == guardGeneration && currentUid == guardUid)) {
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -484,7 +752,7 @@ class O2cCloudViewModel(
             outcome
         }.onFailure { err ->
             if (err is CancellationException) throw err
-            if (guardUid != null && currentGeneration != guardGeneration) {
+            if (guardUid != null && (currentGeneration != guardGeneration || currentUid != guardUid)) {
                 return@onFailure
             }
             val apiErr = err as? MizanBackendClientException
@@ -499,20 +767,33 @@ class O2cCloudViewModel(
         }
     }
 
-    private suspend fun refreshSelectedListsSilently(
+    private suspend fun refreshSelectedListsAfterSuccess(
         targetEntityId: String,
         guardGeneration: Long,
         guardUid: String,
         refreshCustomers: Boolean,
         refreshWarehouses: Boolean,
         refreshSalesInvoices: Boolean,
+        refreshSalesReturns: Boolean,
+        refreshCashReceipts: Boolean,
+        refreshAllocations: Boolean,
         refreshReconciliation: Boolean
     ) {
-        if (!refreshCustomers && !refreshWarehouses && !refreshSalesInvoices && !refreshReconciliation) return
+        if (!refreshCustomers &&
+            !refreshWarehouses &&
+            !refreshSalesInvoices &&
+            !refreshSalesReturns &&
+            !refreshCashReceipts &&
+            !refreshAllocations &&
+            !refreshReconciliation
+        ) return
         try {
             val updatedCustomers = if (refreshCustomers) parseCustomers(restClient.listCustomers(targetEntityId)) else null
             val updatedWarehouses = if (refreshWarehouses) parseWarehouses(restClient.listWarehouses(targetEntityId)) else null
             val updatedInvoices = if (refreshSalesInvoices) parseSalesInvoices(restClient.listSalesInvoices(targetEntityId)) else null
+            val updatedReturns = if (refreshSalesReturns) parseSalesReturns(restClient.listSalesReturns(targetEntityId)) else null
+            val updatedReceipts = if (refreshCashReceipts) parseCashReceipts(restClient.listCashReceipts(targetEntityId)) else null
+            val updatedAllocs = if (refreshAllocations) parseAllocations(restClient.listAllocations(targetEntityId)) else null
             val updatedRecon = if (refreshReconciliation) {
                 restClient.getSubledgerReconciliation(targetEntityId, strict = false)
             } else null
@@ -521,6 +802,10 @@ class O2cCloudViewModel(
                 return
             }
             _uiState.update { cur ->
+                val embeddedLines = updatedInvoices
+                    ?.filter { it.lines.isNotEmpty() }
+                    ?.associate { it.id to it.lines }
+                    .orEmpty()
                 cur.copy(
                     customers = updatedCustomers ?: cur.customers,
                     customersCount = updatedCustomers?.size ?: cur.customersCount,
@@ -528,13 +813,31 @@ class O2cCloudViewModel(
                     warehousesCount = updatedWarehouses?.size ?: cur.warehousesCount,
                     salesInvoices = updatedInvoices ?: cur.salesInvoices,
                     salesInvoicesCount = updatedInvoices?.size ?: cur.salesInvoicesCount,
-                    reconciliation = updatedRecon ?: cur.reconciliation
+                    salesReturns = updatedReturns ?: cur.salesReturns,
+                    salesReturnsCount = updatedReturns?.size ?: cur.salesReturnsCount,
+                    cashReceipts = updatedReceipts ?: cur.cashReceipts,
+                    cashReceiptsCount = updatedReceipts?.size ?: cur.cashReceiptsCount,
+                    allocations = updatedAllocs ?: cur.allocations,
+                    allocationsCount = updatedAllocs?.size ?: cur.allocationsCount,
+                    invoiceLinesById = if (embeddedLines.isNotEmpty()) cur.invoiceLinesById + embeddedLines else cur.invoiceLinesById,
+                    reconciliation = updatedRecon ?: cur.reconciliation,
+                    refreshWarning = null
                 )
             }
         } catch (ce: CancellationException) {
             throw ce
-        } catch (_: Throwable) {
-            // Preserve successful mutation outcome; user can manually refresh if follow-up GET transiently fails.
+        } catch (err: Throwable) {
+            if (currentGeneration != guardGeneration || currentUid != guardUid || currentAccountingEntityId != targetEntityId) {
+                return
+            }
+            val apiErr = err as? MizanBackendClientException
+            val detail = "${apiErr?.code ?: "REFRESH_FAILED"}: ${apiErr?.message ?: (err.message ?: "Follow-up GET failed")}"
+            // Preserve successful mutation outcome while warning honestly that lists could not be refreshed.
+            _uiState.update { cur ->
+                cur.copy(
+                    refreshWarning = "Command succeeded on server, but list refresh failed ($detail). Tap Refresh before retrying."
+                )
+            }
         }
     }
 
@@ -590,12 +893,32 @@ class O2cCloudViewModel(
             )
         }
 
+    private fun parseSalesInvoiceLines(array: JsonArray): List<O2cCloudSalesInvoiceLineSummary> =
+        array.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val id = obj.optString("id").ifBlank { obj.optString("sales_invoice_line_id") }
+            if (id.isBlank()) return@mapNotNull null
+            O2cCloudSalesInvoiceLineSummary(
+                id = id,
+                itemId = obj.optStringOrNull("item_id"),
+                warehouseId = obj.optStringOrNull("warehouse_id"),
+                description = obj.optString("description"),
+                quantityScaled = obj.optString("quantity_scaled").ifBlank { "0" },
+                unitScale = obj.optIntOrNull("unit_scale"),
+                returnedQuantityScaled = obj.optStringOrNull("returned_quantity_scaled"),
+                unitPriceMinor = obj.optString("unit_price_minor").ifBlank { "0" },
+                taxRateBps = obj.optIntOrNull("tax_rate_bps")
+            )
+        }
+
     private fun parseSalesInvoices(array: JsonArray): List<O2cCloudSalesInvoiceSummary> =
         array.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
             val id = obj.optString("id")
             if (id.isBlank()) return@mapNotNull null
-            val linesCount = (obj["lines"] as? JsonArray)?.size ?: 0
+            val linesArray = obj["lines"] as? JsonArray
+            val parsedLines = linesArray?.let { parseSalesInvoiceLines(it) }.orEmpty()
+            val linesCount = linesArray?.size ?: 0
             O2cCloudSalesInvoiceSummary(
                 id = id,
                 documentNumber = obj.optString("document_number").ifBlank { id.take(8) },
@@ -611,7 +934,94 @@ class O2cCloudViewModel(
                 taxTotalMinor = obj.optString("tax_total_minor").ifBlank { "0" },
                 grandTotalMinor = obj.optString("grand_total_minor").ifBlank { "0" },
                 outstandingMinor = obj.optString("outstanding_minor").ifBlank { "0" },
+                lineCount = linesCount,
+                lines = parsedLines
+            )
+        }
+
+    private fun parseSalesReturns(array: JsonArray): List<O2cCloudSalesReturnSummary> =
+        array.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val id = obj.optString("id")
+            if (id.isBlank()) return@mapNotNull null
+            val linesCount = (obj["lines"] as? JsonArray)?.size ?: 0
+            O2cCloudSalesReturnSummary(
+                id = id,
+                documentNumber = obj.optString("document_number").ifBlank { id.take(8) },
+                status = obj.optString("status").ifBlank { "draft" },
+                salesInvoiceId = obj.optString("sales_invoice_id"),
+                invoiceDocumentNumber = obj.optStringOrNull("invoice_document_number"),
+                partyId = obj.optString("party_id"),
+                customerName = obj.optStringOrNull("customer_name"),
+                fiscalPeriodId = obj.optString("fiscal_period_id"),
+                returnDate = obj.optString("return_date"),
+                reason = obj.optString("reason"),
+                currencyCode = obj.optString("currency_code"),
+                subtotalMinor = obj.optStringOrNull("subtotal_minor"),
+                taxTotalMinor = obj.optStringOrNull("tax_total_minor"),
+                grandTotalMinor = obj.optStringOrNull("grand_total_minor") ?: obj.optStringOrNull("total_minor"),
                 lineCount = linesCount
+            )
+        }
+
+    private fun parseCashReceipts(array: JsonArray): List<O2cCloudCashReceiptSummary> =
+        array.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val id = obj.optString("id")
+            if (id.isBlank()) return@mapNotNull null
+            O2cCloudCashReceiptSummary(
+                id = id,
+                documentNumber = obj.optString("document_number").ifBlank { id.take(8) },
+                status = obj.optString("status").ifBlank { "draft" },
+                partyId = obj.optString("party_id"),
+                customerName = obj.optStringOrNull("customer_name"),
+                fiscalPeriodId = obj.optString("fiscal_period_id"),
+                receiptDate = obj.optString("receipt_date"),
+                currencyCode = obj.optString("currency_code"),
+                exchangeRate = obj.optStringOrNull("exchange_rate"),
+                amountMinor = obj.optString("amount_minor").ifBlank { "0" },
+                allocatedMinor = obj.optStringOrNull("allocated_minor"),
+                unallocatedMinor = obj.optStringOrNull("unallocated_minor"),
+                cashAccountId = obj.optStringOrNull("cash_account_id"),
+                bankAccountId = obj.optStringOrNull("bank_account_id"),
+                reference = obj.optStringOrNull("reference"),
+                notes = obj.optStringOrNull("notes")
+            )
+        }
+
+    private fun parseAllocations(array: JsonArray): List<O2cCloudAllocationSummary> =
+        array.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val id = obj.optString("id").ifBlank { obj.optString("allocation_id") }
+            if (id.isBlank()) return@mapNotNull null
+            O2cCloudAllocationSummary(
+                id = id,
+                cashReceiptId = obj.optString("cash_receipt_id"),
+                salesInvoiceId = obj.optString("sales_invoice_id"),
+                allocatedMinor = obj.optString("allocated_minor").ifBlank { "0" },
+                currencyCode = obj.optStringOrNull("currency_code"),
+                receiptDocumentNumber = obj.optStringOrNull("receipt_document_number"),
+                invoiceDocumentNumber = obj.optStringOrNull("invoice_document_number"),
+                createdAt = obj.optStringOrNull("created_at_utc")
+                    ?: obj.optStringOrNull("allocated_at")
+                    ?: obj.optStringOrNull("created_at"),
+                status = obj.optStringOrNull("status")
+            )
+        }
+
+    private fun parseTreasuryAccounts(array: JsonArray, accountType: String): List<O2cCloudTreasuryAccountSummary> =
+        array.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val id = obj.optString("id")
+            if (id.isBlank()) return@mapNotNull null
+            O2cCloudTreasuryAccountSummary(
+                id = id,
+                code = obj.optString("code"),
+                name = obj.optString("name").ifBlank { id.take(8) },
+                status = obj.optString("status").ifBlank { "active" },
+                currencyCode = obj.optString("currency_code"),
+                currentBalanceMinor = obj.optStringOrNull("current_balance_minor"),
+                accountType = accountType
             )
         }
 
