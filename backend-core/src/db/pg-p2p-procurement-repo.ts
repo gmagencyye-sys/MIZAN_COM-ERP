@@ -41,6 +41,13 @@ import {
   type PgTxClient,
 } from "./pg-p2p-helpers.js";
 import { createPgP2pInventoryMethods } from "./pg-p2p-inventory-repo.js";
+import {
+  buildAutoLotNumber,
+  consumeBatchesFefoInTx,
+  receiveBatchInTx,
+  reverseGoodsReceiptBatchInTx,
+  shouldUseBatchEngineInTx,
+} from "./pg-batch-fefo-helper.js";
 import { withTenantAppTransaction, type PgSessionRunner } from "./pg-repository.js";
 
 async function computeSupplierOpenSummaryInTx(
@@ -1051,6 +1058,10 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
                   rejection_reason: (l["rejection_reason"] as string | null) ?? null,
                   stock_movement_id: (l["stock_movement_id"] as string | null) ?? null,
                   fifo_layer_id: (l["fifo_layer_id"] as string | null) ?? null,
+                  lot_number: (l["lot_number"] as string | null) ?? null,
+                  production_date: l["production_date"] ? normalizeDate(l["production_date"]) : null,
+                  expiry_date: l["expiry_date"] ? normalizeDate(l["expiry_date"]) : null,
+                  item_batch_id: (l["item_batch_id"] as string | null) ?? null,
                 };
                 if (showCost) {
                   lineObj["unit_cost_minor"] = String(l["unit_cost_minor"]);
@@ -1186,13 +1197,24 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
               baseCurr.minorUnitScale
             );
 
+            if (l.production_date && l.expiry_date && l.expiry_date < l.production_date) {
+              throw new MizanApiError(
+                "VALIDATION_FAILED",
+                "expiry_date must be greater than or equal to production_date."
+              );
+            }
+            const lotNumber = l.lot_number?.trim() || null;
+            const productionDate = l.production_date ?? null;
+            const expiryDate = l.expiry_date ?? null;
+
             const lineId = randomUUID();
             await tx.query(
               `INSERT INTO public.goods_receipt_lines (
                  id, accounting_entity_id, goods_receipt_id, line_no, item_id, uom_id, unit_scale,
                  received_qty_scaled, accepted_qty_scaled, rejected_qty_scaled, quarantine_qty_scaled,
-                 unit_cost_minor, base_unit_cost_minor, accepted_value_base_minor
-               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,0,0,0,$9,$10,0)`,
+                 unit_cost_minor, base_unit_cost_minor, accepted_value_base_minor,
+                 lot_number, production_date, expiry_date
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,0,0,0,$9,$10,0,$11,$12::date,$13::date)`,
               [
                 lineId,
                 aeId,
@@ -1204,6 +1226,9 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
                 l.received_qty_scaled,
                 unitCostMinor.toString(),
                 baseUnitCost.toString(),
+                lotNumber,
+                productionDate,
+                expiryDate,
               ]
             );
             linesOut.push({
@@ -1218,6 +1243,10 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
               quarantine_qty_scaled: "0",
               unit_cost_minor: unitCostMinor.toString(),
               base_unit_cost_minor: baseUnitCost.toString(),
+              lot_number: lotNumber,
+              production_date: productionDate,
+              expiry_date: expiryDate,
+              item_batch_id: null,
             });
           }
 
@@ -1520,12 +1549,17 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
 
           const linesRes = await tx.query<{
             id: string;
+            line_no: number;
             item_id: string;
             unit_scale: number;
             accepted_qty_scaled: string;
             base_unit_cost_minor: string;
+            lot_number: string | null;
+            production_date: unknown;
+            expiry_date: unknown;
           }>(
-            `SELECT id, item_id, unit_scale, accepted_qty_scaled::text, base_unit_cost_minor::text
+            `SELECT id, line_no, item_id, unit_scale, accepted_qty_scaled::text, base_unit_cost_minor::text,
+                    lot_number, production_date, expiry_date
              FROM public.goods_receipt_lines
              WHERE accounting_entity_id = $1 AND goods_receipt_id = $2
              ORDER BY line_no ASC
@@ -1536,7 +1570,14 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
           const docNum = String(cur["document_number"]);
           const whId = String(cur["warehouse_id"]);
           let totalAcceptedBase = 0n;
-          const lineLinks: { lineId: string; movId: string; layerId: string; valBase: bigint }[] = [];
+          const lineLinks: {
+            lineId: string;
+            movId: string;
+            layerId: string;
+            valBase: bigint;
+            batchId: string | null;
+            lotNumber: string | null;
+          }[] = [];
 
           // Compute exact value & prepare JE FIRST so stock_movements can carry journal_entry_id
           const acceptedLines = linesRes.rows.filter((l) => BigInt(l.accepted_qty_scaled) > 0n);
@@ -1596,16 +1637,62 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
               actorName: ctx.actor.display_name,
               nowUtcIso,
             });
-            lineLinks.push({ lineId: l.id, movId: added.movementId, layerId: added.layerId, valBase: added.totalCostBaseMinor });
+
+            const prodDate = l.production_date ? normalizeDate(l.production_date) : null;
+            const expDate = l.expiry_date ? normalizeDate(l.expiry_date) : null;
+            const batchPolicy = await shouldUseBatchEngineInTx(tx, {
+              aeId,
+              itemId: l.item_id,
+              warehouseId: whId,
+              hasExplicitBatchHint: Boolean(l.lot_number || prodDate || expDate),
+            });
+            let batchId: string | null = null;
+            let lotNumber: string | null = l.lot_number ?? null;
+            if (batchPolicy.enabled) {
+              const resolvedLot = l.lot_number?.trim() || buildAutoLotNumber(docNum, Number(l.line_no));
+              const recBatch = await receiveBatchInTx(tx, {
+                aeId,
+                itemId: l.item_id,
+                warehouseId: whId,
+                lotNumber: resolvedLot,
+                productionDate: prodDate,
+                expiryDate: expDate,
+                receivedDate: receiptDate,
+                quantityScaled: BigInt(l.accepted_qty_scaled),
+                unitScale: Number(l.unit_scale),
+                supplierPartyId: cur["party_link_id"] ? String(cur["party_link_id"]) : null,
+                documentType: "GOODS_RECEIPT",
+                documentId: receiptId,
+                documentLineId: l.id,
+                stockMovementId: added.movementId,
+                actorUserId: ctx.actor.user_id,
+                nowUtcIso,
+              });
+              batchId = recBatch.batchId;
+              lotNumber = recBatch.lotNumber;
+            }
+
+            lineLinks.push({
+              lineId: l.id,
+              movId: added.movementId,
+              layerId: added.layerId,
+              valBase: added.totalCostBaseMinor,
+              batchId,
+              lotNumber,
+            });
           }
 
-          // Link stock_movement_id & fifo_layer_id on lines WHILE parent is still draft!
+          // Link stock_movement_id, fifo_layer_id & item_batch_id on lines WHILE parent is still draft!
           for (const lk of lineLinks) {
             await tx.query(
               `UPDATE public.goods_receipt_lines
-               SET stock_movement_id = $3, fifo_layer_id = $4, accepted_value_base_minor = $5
+               SET stock_movement_id = $3,
+                   fifo_layer_id = $4,
+                   accepted_value_base_minor = $5,
+                   item_batch_id = COALESCE($6::uuid, item_batch_id),
+                   lot_number = COALESCE($7::text, lot_number)
                WHERE accounting_entity_id = $1 AND id = $2`,
-              [aeId, lk.lineId, lk.movId, lk.layerId, lk.valBase.toString()]
+              [aeId, lk.lineId, lk.movId, lk.layerId, lk.valBase.toString(), lk.batchId, lk.lotNumber]
             );
           }
 
@@ -1723,10 +1810,13 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             unit_cost_minor: string;
             base_unit_cost_minor: string;
             fifo_layer_id: string | null;
+            item_batch_id: string | null;
+            lot_number: string | null;
             valuation_method: "fifo" | "wavg";
           }>(
             `SELECT grl.id, grl.item_id, grl.uom_id, grl.unit_scale, grl.accepted_qty_scaled::text,
-                    grl.unit_cost_minor::text, grl.base_unit_cost_minor::text, grl.fifo_layer_id, i.valuation_method
+                    grl.unit_cost_minor::text, grl.base_unit_cost_minor::text, grl.fifo_layer_id,
+                    grl.item_batch_id, grl.lot_number, i.valuation_method
              FROM public.goods_receipt_lines grl
              JOIN public.items i ON i.accounting_entity_id = grl.accounting_entity_id AND i.id = grl.item_id
              WHERE grl.accounting_entity_id = $1 AND grl.goods_receipt_id = $2`,
@@ -1749,13 +1839,15 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
               preferredLayerId: l.fifo_layer_id,
               nowUtcIso,
             });
+            const movId = randomUUID();
             await tx.query(
               `INSERT INTO public.stock_movements (
-                 accounting_entity_id, document_number, item_id, warehouse_id, movement_type,
+                 id, accounting_entity_id, document_number, item_id, warehouse_id, movement_type,
                  quantity_scaled, unit_scale, unit_cost_minor, total_cost_minor, journal_entry_id,
                  created_by_user_id, created_by_name, created_at_utc
-               ) VALUES ($1,$2,$3,$4,'return_out',$5,$6,$7,$8,NULL,$9,$10,$11)`,
+               ) VALUES ($1,$2,$3,$4,$5,'return_out',$6,$7,$8,$9,NULL,$10,$11,$12)`,
               [
+                movId,
                 aeId,
                 revDocNum,
                 l.item_id,
@@ -1775,6 +1867,20 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
               itemId: l.item_id,
               onHandDeltaScaled: -qty,
               reservedDeltaScaled: 0n,
+              nowUtcIso,
+            });
+            await reverseGoodsReceiptBatchInTx(tx, {
+              aeId,
+              reversalId: revId,
+              origReceiptLineId: l.id,
+              itemId: l.item_id,
+              warehouseId: whId,
+              itemBatchId: l.item_batch_id,
+              lotNumber: l.lot_number,
+              acceptedQtyScaled: qty,
+              unitScale: Number(l.unit_scale),
+              stockMovementId: movId,
+              actorUserId: ctx.actor.user_id,
               nowUtcIso,
             });
             totalRevCost = safeAdd(totalRevCost, consumed.totalCostMinor);
@@ -3266,6 +3372,8 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
                 tax_amount_minor: String(l["tax_amount_minor"]),
                 is_tax_recoverable: Boolean(l["is_tax_recoverable"]),
                 stock_movement_id: (l["stock_movement_id"] as string | null) ?? null,
+                item_batch_id: (l["item_batch_id"] as string | null) ?? null,
+                lot_number: (l["lot_number"] as string | null) ?? null,
               })),
             });
           }
@@ -3306,6 +3414,8 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             siLineId: string | null;
             itemId: string;
             warehouseId: string;
+            itemBatchId: string | null;
+            lotNumber: string | null;
             qtyScaled: bigint;
             unitScale: number;
             unitCostMinor: bigint;
@@ -3319,16 +3429,21 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             const qty = BigInt(l.quantity_scaled);
             let unitCost = 0n;
             let unitScale = l.unit_scale;
+            let grlBatchId: string | null = null;
+            let grlLotNumber: string | null = null;
 
             if (l.goods_receipt_line_id) {
               const grlRes = await tx.query<{
                 accepted_qty_scaled: string;
                 unit_cost_minor: string;
                 unit_scale: number;
+                item_batch_id: string | null;
+                lot_number: string | null;
                 gr_status: string;
                 gr_party_link_id: string;
               }>(
                 `SELECT grl.accepted_qty_scaled::text, grl.unit_cost_minor::text, grl.unit_scale,
+                        grl.item_batch_id, grl.lot_number,
                         gr.status AS gr_status, gr.party_link_id AS gr_party_link_id
                  FROM public.goods_receipt_lines grl
                  JOIN public.goods_receipts gr
@@ -3369,6 +3484,8 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
               }
               unitCost = BigInt(grl.unit_cost_minor);
               unitScale = Number(grl.unit_scale);
+              grlBatchId = grl.item_batch_id;
+              grlLotNumber = grl.lot_number;
             } else {
               // Fallback to latest active layer unit cost if unlinked
               const layRes = await tx.query<{ unit_cost_minor: string; unit_scale: number }>(
@@ -3393,12 +3510,17 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             else nonRecTaxTotal = safeAdd(nonRecTaxTotal, taxAmt);
             grandTotalMinor = safeAdd(grandTotalMinor, safeAdd(lineNet, taxAmt));
 
+            const resolvedBatchId = l.item_batch_id ?? grlBatchId ?? null;
+            const resolvedLotNumber = l.lot_number?.trim() || (l.item_batch_id ? null : grlLotNumber) || null;
+
             preparedLines.push({
               lineNo: i + 1,
               grLineId: l.goods_receipt_line_id ?? null,
               siLineId: l.supplier_invoice_line_id ?? null,
               itemId: l.item_id,
               warehouseId: l.warehouse_id,
+              itemBatchId: resolvedBatchId,
+              lotNumber: resolvedLotNumber,
               qtyScaled: qty,
               unitScale,
               unitCostMinor: unitCost,
@@ -3471,9 +3593,10 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             await tx.query(
               `INSERT INTO public.purchase_return_lines (
                  accounting_entity_id, purchase_return_id, line_no, goods_receipt_line_id,
-                 supplier_invoice_line_id, item_id, warehouse_id, quantity_scaled, unit_scale,
-                 unit_cost_minor, line_total_minor, tax_amount_minor, is_tax_recoverable
-               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+                 supplier_invoice_line_id, item_id, warehouse_id, item_batch_id, lot_number,
+                 quantity_scaled, unit_scale, unit_cost_minor, line_total_minor, tax_amount_minor,
+                 is_tax_recoverable
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
               [
                 aeId,
                 returnId,
@@ -3482,6 +3605,8 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
                 pl.siLineId,
                 pl.itemId,
                 pl.warehouseId,
+                pl.itemBatchId,
+                pl.lotNumber,
                 pl.qtyScaled.toString(),
                 pl.unitScale,
                 pl.unitCostMinor.toString(),
@@ -3618,6 +3743,8 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             goods_receipt_line_id: string | null;
             item_id: string;
             warehouse_id: string;
+            item_batch_id: string | null;
+            lot_number: string | null;
             quantity_scaled: string;
             unit_scale: number;
             tax_amount_minor: string;
@@ -3625,6 +3752,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             valuation_method: "fifo" | "wavg";
           }>(
             `SELECT prl.id, prl.goods_receipt_line_id, prl.item_id, prl.warehouse_id,
+                    prl.item_batch_id, prl.lot_number,
                     prl.quantity_scaled::text, prl.unit_scale, prl.tax_amount_minor::text,
                     prl.is_tax_recoverable, i.valuation_method
              FROM public.purchase_return_lines prl
@@ -3642,11 +3770,18 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
           for (const l of linesRes.rows) {
             const qty = BigInt(l.quantity_scaled);
             let preferredLayerId: string | null = null;
+            let grlBatchId: string | null = null;
+            let grlLotNumber: string | null = null;
 
             // Concurrency-safe remaining accepted qty check on goods_receipt_lines
             if (l.goods_receipt_line_id) {
-              const grlRes = await tx.query<{ accepted_qty_scaled: string; fifo_layer_id: string | null }>(
-                `SELECT accepted_qty_scaled::text, fifo_layer_id
+              const grlRes = await tx.query<{
+                accepted_qty_scaled: string;
+                fifo_layer_id: string | null;
+                item_batch_id: string | null;
+                lot_number: string | null;
+              }>(
+                `SELECT accepted_qty_scaled::text, fifo_layer_id, item_batch_id, lot_number
                  FROM public.goods_receipt_lines
                  WHERE accounting_entity_id = $1 AND id = $2
                  FOR UPDATE`,
@@ -3674,6 +3809,8 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
                 );
               }
               preferredLayerId = grl.fifo_layer_id;
+              grlBatchId = grl.item_batch_id;
+              grlLotNumber = grl.lot_number;
             }
 
             const consumed = await consumeInventoryCostLayersInTx(tx, {
@@ -3719,11 +3856,56 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
               nowUtcIso,
             });
 
+            const prefBatchId = l.item_batch_id ?? grlBatchId ?? null;
+            const prefLotNumber = l.lot_number ?? (l.item_batch_id ? null : grlLotNumber) ?? null;
+            const batchPolicy = await shouldUseBatchEngineInTx(tx, {
+              aeId,
+              itemId: l.item_id,
+              warehouseId: l.warehouse_id,
+              hasExplicitBatchHint: Boolean(prefBatchId || prefLotNumber),
+            });
+            let resolvedBatchId: string | null = prefBatchId;
+            let resolvedLotNumber: string | null = prefLotNumber;
+            if (batchPolicy.enabled) {
+              const batchRes = await consumeBatchesFefoInTx(tx, {
+                aeId,
+                itemId: l.item_id,
+                warehouseId: l.warehouse_id,
+                quantityScaled: qty,
+                unitScale: Number(l.unit_scale),
+                asOfDate: returnDate,
+                expiryPolicy: batchPolicy.expiryPolicy,
+                enforceExpiryBlock: false,
+                preferredBatchId: prefBatchId,
+                preferredLotNumber: prefLotNumber,
+                documentType: "PURCHASE_RETURN",
+                documentId: returnId,
+                documentLineId: l.id,
+                stockMovementId: movId,
+                actorUserId: ctx.actor.user_id,
+                nowUtcIso,
+              });
+              resolvedBatchId = batchRes.primaryBatchId ?? resolvedBatchId;
+              resolvedLotNumber = batchRes.primaryLotNumber ?? resolvedLotNumber;
+            }
+
             await tx.query(
               `UPDATE public.purchase_return_lines
-               SET stock_movement_id = $3, unit_cost_minor = $4, line_total_minor = $5
+               SET stock_movement_id = $3,
+                   unit_cost_minor = $4,
+                   line_total_minor = $5,
+                   item_batch_id = COALESCE($6::uuid, item_batch_id),
+                   lot_number = COALESCE($7::text, lot_number)
                WHERE accounting_entity_id = $1 AND id = $2`,
-              [aeId, l.id, movId, consumed.effectiveUnitCostMinor.toString(), consumed.totalCostMinor.toString()]
+              [
+                aeId,
+                l.id,
+                movId,
+                consumed.effectiveUnitCostMinor.toString(),
+                consumed.totalCostMinor.toString(),
+                resolvedBatchId,
+                resolvedLotNumber,
+              ]
             );
 
             totalInvCostBase = safeAdd(totalInvCostBase, consumed.totalCostMinor);

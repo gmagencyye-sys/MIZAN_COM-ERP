@@ -906,3 +906,34 @@ export const notifications = pgTable(
   (t) => [unique("uq_notifications_principal_dedupe").on(t.principalId, t.dedupeKey)]
 );
 
+export const itemBatchMovements = pgTable(
+  "item_batch_movements",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    itemBatchId: uuid("item_batch_id")
+      .notNull()
+      .references(() => itemBatches.id),
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => items.id),
+    warehouseId: uuid("warehouse_id").notNull(),
+    stockMovementId: uuid("stock_movement_id"),
+    documentType: text("document_type").notNull(),
+    documentId: uuid("document_id").notNull(),
+    documentLineId: uuid("document_line_id"),
+    movementDirection: text("movement_direction").notNull(),
+    quantityScaled: bigint("quantity_scaled", { mode: "bigint" }).notNull(),
+    unitScale: smallint("unit_scale").notNull().default(2),
+    batchBalanceAfterScaled: bigint("batch_balance_after_scaled", { mode: "bigint" }).notNull(),
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => principals.id),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_item_batch_movements_ae_id").on(t.accountingEntityId, t.id)]
+);
+
+

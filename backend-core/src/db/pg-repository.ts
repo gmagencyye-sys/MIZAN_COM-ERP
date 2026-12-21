@@ -1148,6 +1148,8 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
             readonly lineNo: number;
             readonly itemId: string | null;
             readonly warehouseId: string | null;
+            readonly itemBatchId: string | null;
+            readonly lotNumber: string | null;
             readonly description: string;
             readonly quantityScaled: bigint;
             readonly unitScale: number;
@@ -1219,6 +1221,8 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
               lineNo: i + 1,
               itemId,
               warehouseId,
+              itemBatchId: line.item_batch_id ?? null,
+              lotNumber: line.lot_number?.trim() || null,
               description: line.description.trim(),
               quantityScaled: qtyScaled,
               unitScale: line.unit_scale,
@@ -1301,16 +1305,19 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
           for (const line of computedLines) {
             await tx.query(
               `INSERT INTO public.sales_invoice_lines (
-                 accounting_entity_id, sales_invoice_id, line_no, item_id, warehouse_id, description,
+                 accounting_entity_id, sales_invoice_id, line_no, item_id, warehouse_id,
+                 item_batch_id, lot_number, description,
                  quantity_scaled, unit_scale, unit_price_minor, line_gross_minor,
                  tax_rate_bps, tax_amount_minor, unit_cost_minor, line_cost_minor
-               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
               [
                 aeId,
                 invoiceId,
                 line.lineNo,
                 line.itemId,
                 line.warehouseId,
+                line.itemBatchId,
+                line.lotNumber,
                 line.description,
                 line.quantityScaled.toString(),
                 line.unitScale,

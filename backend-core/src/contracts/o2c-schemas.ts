@@ -278,6 +278,8 @@ export const UpdateSalesInvoiceDraftPayloadSchema = z.strictObject({
       z.strictObject({
         item_id: z.string().uuid().optional(),
         warehouse_id: z.string().uuid().optional(),
+        item_batch_id: z.string().uuid().nullable().optional(),
+        lot_number: z.string().trim().min(1).max(128).nullable().optional(),
         description: z.string().min(1).max(300),
         quantity_scaled: PositiveBigIntMinorStringSchema,
         unit_scale: z.number().int().min(0).max(6).default(2),
@@ -308,6 +310,8 @@ export const SalesInvoiceLineDetailSchema = z.strictObject({
   line_no: z.number().int().min(1),
   item_id: z.string().uuid().nullable(),
   warehouse_id: z.string().uuid().nullable(),
+  item_batch_id: z.string().uuid().nullable().optional(),
+  lot_number: z.string().nullable().optional(),
   description: z.string(),
   quantity_scaled: PositiveBigIntMinorStringSchema,
   unit_scale: z.number().int().min(0).max(6),
@@ -358,6 +362,8 @@ export const SalesReturnLineInputSchema = z.strictObject({
   sales_invoice_line_id: z.string().uuid(),
   quantity_scaled: PositiveBigIntMinorStringSchema,
   warehouse_id: z.string().uuid().optional(),
+  item_batch_id: z.string().uuid().nullable().optional(),
+  lot_number: z.string().trim().min(1).max(128).nullable().optional(),
 });
 
 export const CreateSalesReturnPayloadSchema = z.strictObject({
@@ -405,6 +411,8 @@ export const SalesReturnOutputSchema = z.strictObject({
       line_no: z.number().int().min(1),
       item_id: z.string().uuid().nullable(),
       warehouse_id: z.string().uuid().nullable(),
+      item_batch_id: z.string().uuid().nullable().optional(),
+      lot_number: z.string().nullable().optional(),
       description: z.string(),
       quantity_scaled: PositiveBigIntMinorStringSchema,
       unit_scale: z.number().int().min(0).max(6),

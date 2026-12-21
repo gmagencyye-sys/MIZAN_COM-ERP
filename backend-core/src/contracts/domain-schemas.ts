@@ -116,6 +116,8 @@ export const JournalEntryOutputSchema = z.strictObject({
 export const SalesInvoiceLineInputSchema = z.strictObject({
   item_id: z.string().uuid().optional(),
   warehouse_id: z.string().uuid().optional(),
+  item_batch_id: z.string().uuid().nullable().optional(),
+  lot_number: z.string().trim().min(1).max(128).nullable().optional(),
   description: z.string().min(1).max(300),
   quantity_scaled: PositiveBigIntMinorStringSchema,
   unit_scale: z.number().int().min(0).max(6).default(2),

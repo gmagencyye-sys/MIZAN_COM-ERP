@@ -149,6 +149,9 @@ export const GoodsReceiptLineInputSchema = z.strictObject({
   uom_id: z.string().uuid(),
   received_qty_scaled: PositiveScaledQtyStringSchema,
   unit_cost_minor: BigIntMinorStringSchema,
+  lot_number: z.string().trim().min(1).max(128).nullable().optional(),
+  production_date: IsoDateSchema.nullable().optional(),
+  expiry_date: IsoDateSchema.nullable().optional(),
   notes: z.string().max(300).nullable().optional(),
 });
 
@@ -274,6 +277,8 @@ export const PurchaseReturnLineInputSchema = z.strictObject({
   supplier_invoice_line_id: z.string().uuid().nullable().optional(),
   item_id: z.string().uuid(),
   warehouse_id: z.string().uuid(),
+  item_batch_id: z.string().uuid().nullable().optional(),
+  lot_number: z.string().trim().min(1).max(128).nullable().optional(),
   quantity_scaled: PositiveScaledQtyStringSchema,
   unit_scale: z.number().int().min(0).max(6).default(2),
   tax_amount_minor: BigIntMinorStringSchema.default("0"),
@@ -383,6 +388,8 @@ export const StockTransferLineInputSchema = z.strictObject({
   item_id: z.string().uuid(),
   uom_id: z.string().uuid(),
   requested_qty_scaled: PositiveScaledQtyStringSchema,
+  item_batch_id: z.string().uuid().nullable().optional(),
+  lot_number: z.string().trim().min(1).max(128).nullable().optional(),
 });
 
 export const CreateStockTransferPayloadSchema = z.strictObject({
@@ -483,6 +490,10 @@ export const CreateStockAdjustmentPayloadSchema = z.strictObject({
         item_id: z.string().uuid(),
         quantity_delta_scaled: SignedScaledQtyStringSchema,
         unit_cost_minor: BigIntMinorStringSchema.optional(),
+        item_batch_id: z.string().uuid().nullable().optional(),
+        lot_number: z.string().trim().min(1).max(128).nullable().optional(),
+        production_date: IsoDateSchema.nullable().optional(),
+        expiry_date: IsoDateSchema.nullable().optional(),
         reason: z.string().trim().max(500).nullable().optional(),
       })
     )

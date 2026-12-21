@@ -2117,3 +2117,55 @@
   - `156ab25a437770f60db763e5f01839b7dbdc16eb4c14a9296a10d0d30bb8db78`  `app/src/main/java/com/example/data/cloud/MizanBackendRestClient.kt`
   - `cafd513e159618d93db30078c3ba95a649c1d89f363ee7f69249a64af1e62435`  `app/src/main/java/com/example/ui/screens/O2cCloudScreen.kt`
 - **Closure Status:** Ready for Owner manual sync and GitHub Actions CI Run 80 verification (expecting existing `136/136` Android tests passing).
+
+
+---
+
+## Batch B0 (Backend P0 Closure: Atomic FEFO / `item_batches` Transactional Integration + `STOCK_LOW` Fix) — LOCAL VERIFIED (PGlite / Node) / PENDING GITHUB CI (PG16/17)
+
+- **Baseline:** Post-Run 80 on `main` inside `/app/applet` (`Room v8` frozen).
+- **Locked Scope Preserved:** Edited/created strictly within `backend-core/` + Append-Only `MIZAN_EXECUTION_PROGRESS.md`. Zero edits to `app/`, `web-app/`, `e2e/`, `.github/workflows/`, `firestore.rules`, `package.json`, `package-lock.json`, `0001..0020`, `CANONICAL_PERMISSIONS_187`, `ERROR_CATALOG`, or `8.json`. Zero `git commit`/`push`/`deploy`.
+- **Changes Applied:**
+  1. **Forward-Only Migration `0021` & Drizzle Schema:** Added `0021_batch_b0_fefo_inventory_integrity.sql` (revokes `DELETE/TRUNCATE` on `item_batches`, adds FEFO index `idx_item_batches_ae_wh_item_fefo`, creates Table #122 `item_batch_movements` with `ENABLE + FORCE ROW LEVEL SECURITY` and append-only triggers, adds nullable batch columns & composite FKs across `goods_receipt_lines`, `sales_invoice_lines`, `sales_return_lines`, `purchase_return_lines`, `stock_transfer_lines` [+ `dispatched_batches_json`], `stock_adjustment_lines`) and appended `itemBatchMovements` in `schema.ts`.
+  2. **Atomic FEFO Batch Engine (`pg-batch-fefo-helper.ts`):** Implemented transactional FEFO lot consumption (`expiry_date ASC NULLS LAST, received_date ASC, id ASC`), `items.expiry_policy = 'BLOCK'` (`409 STOCK_UNAVAILABLE` with `conflict_reason`/`error_subcode: "BATCH_EXPIRED_BLOCKED"`), `WARN` (`batch.expiry_warning` effect), `ALLOW`, deterministic GRN auto-lot reception & reversal guard (`409 BATCH_ALREADY_CONSUMED`), deterministic sales-return lot restoration (reactivating `DEPLETED -> ACTIVE`), lot-preserving multi-warehouse transfer dispatch/receive/discrepancy, stock count/adjustment batch sync, and 100% non-batch backward compatibility — while preserving `FIFO/WAVG` (`inventory_fifo_layers`) untouched for GL COGS (`v_reconciliation_inventory.variance_minor === 0`).
+  3. **Contracts, OpenAPI 3.1 & Repositories:** Updated `domain-schemas.ts`, `o2c-schemas.ts`, `p2p-schemas.ts`; regenerated `openapi/mizan-v2.openapi.json`; wired `pg-repository.ts`, `pg-o2c-repository.ts`, `pg-p2p-procurement-repo.ts`, `pg-p2p-inventory-repo.ts`; fixed `STOCK_LOW` in `pg-wave2b-repository.ts` (`evaluateAlerts`) to sum `public.warehouse_stock.on_hand_qty_scaled`.
+  4. **PostgreSQL + HTTP E2E Suite & Audit Counters:** Added `test-pg/batch-b0-fefo-inventory-integrity.test.ts` (`T1..T7`) and updated migration/RLS counters (`20 -> 21`, `121 -> 122`) across existing static/PG tests.
+- **Verification Results (`LOCAL VERIFIED` vs `PENDING GITHUB CI`):**
+  - `npm --prefix backend-core run sql:audit`: **EXIT 0** (`21` migrations verified, `0` float types).
+  - `npm --prefix backend-core run openapi:generate`: **EXIT 0** (OpenAPI 3.1.0 validated).
+  - `npm --prefix backend-core run typecheck`: **EXIT 0**.
+  - `npm --prefix backend-core run build`: **EXIT 0**.
+  - `npm --prefix backend-core run test`: **EXIT 0** (`107/107 PASS`, `21` suites, `0` fail).
+  - `npm --prefix backend-core run test:pg`: **EXIT 0** (`48` tests / `14` suites: `47 PASS`, `0 FAIL`, `1 SKIPPED` [`batch3-treasury-assets-fx-period.test.ts:1182` real TCP PostgreSQL `DATABASE_URL` test skipped under embedded PGlite]).
+  - `npm --prefix web-app run typecheck && test`: **EXIT 0** (`69/69 PASS`).
+  - `node --check e2e/*.mjs`: **EXIT 0**.
+  - `Room v8 / 8.json` SHA-256: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (**EXACT MATCH / UNCHANGED**). `AGENTS.md` / `GEMINI.md`: absent.
+  - **PostgreSQL 16/17 CI (`mizan-ci-postgres-and-android.yml`) & Live Cloud SQL / Real Device:** **`NOT VERIFIED LOCALLY — PENDING GITHUB CI`**.
+- **Created / Modified File SHA-256 Checksums:**
+  - `350cfbba76ad3ee0c3e6bff5dfdc21ce8a645edc31dc701f53c03f7f87a9c5f9`  `backend-core/src/db/migrations/0021_batch_b0_fefo_inventory_integrity.sql`
+  - `cd27b4e4a45e381172c2d717a628163afe569fcf916005d04c02848a783fad8f`  `backend-core/src/db/pg-batch-fefo-helper.ts`
+  - `9f3be3b851a389d919166841ef1cde8b6e5fbdb5d27634b3d7c25b988405e556`  `backend-core/src/db/schema.ts`
+  - `83d28eeed6343c0a6a3436c344cc420dbfbd50316ed372eaf4a854b5b7c52a58`  `backend-core/src/contracts/domain-schemas.ts`
+  - `4a6409e1d9849fc78298522753f0f0bac5513fe5a2cc0d8f07699dafc0964947`  `backend-core/src/contracts/o2c-schemas.ts`
+  - `9c8a739e5ba8f6be962e4a365bf1113099461630f5b377e62d0f46dfaa9880b0`  `backend-core/src/contracts/p2p-schemas.ts`
+  - `cb4eda0be49f9ccfea036bd20378f4ad13a2b48e6f9c31f835cce40dd4848bda`  `backend-core/openapi/mizan-v2.openapi.json`
+  - `92c549b1ca076dda34f4e55f648f7cbf9f271f8d4c42d429056d4b1e7960fb1f`  `backend-core/src/db/pg-repository.ts`
+  - `c23c2e20950317f976084531864cc3e50a30fd8f0ea88240c7a97d1bcc8663ff`  `backend-core/src/db/pg-o2c-repository.ts`
+  - `11d2b08951bc807e457978c0a8ce3681e00b16ca048273ae6ba855437a57c53f`  `backend-core/src/db/pg-p2p-procurement-repo.ts`
+  - `ef79e9d0612a5887c7becacbcf19f831e14e23cc1a6d1059e75cefd0822005b5`  `backend-core/src/db/pg-p2p-inventory-repo.ts`
+  - `24c4bf08ce6569de9b57558af9fcc2c3588a83a77f438fa19efbc30ea748a342`  `backend-core/src/db/pg-wave2b-repository.ts`
+  - `628eb2fd51442349e294bfd2bb4da7ff3654bf325b7563f4295d242db099394d`  `backend-core/test-pg/batch-b0-fefo-inventory-integrity.test.ts`
+  - `c317f3d9ed32b8f35d429e26b626fa30d747b65cbd735ff0f6b7eaf1319ddc9e`  `backend-core/test/sql-and-drizzle-static-audit.test.ts`
+  - `4105c1a1c9c4ea094aeece3f53b06b2ab65d320dae9ec137e219d4b6b0f6dbe4`  `backend-core/test-pg/batch3-treasury-assets-fx-period.test.ts`
+  - `369f6085d4847fc40cd34ad4c3c3bd123862bdd60b4b994a11ac681348bccfb0`  `backend-core/test-pg/m45-final-acceptance-and-recovery.test.ts`
+  - `64193c24629c2475b648ce73cda8f8ce74cee3be6d27519606e3888fdee6a3a0`  `backend-core/test-pg/p0-accounting-integrity-0010.test.ts`
+  - `8dac4e6aa51b8811fd214f9f87323fefca8cd8b64b83354491b86306c5eae421`  `backend-core/test-pg/p0-child-line-integrity-0011.test.ts`
+  - `5d4aeb695fd55892316281a46f5316b291151e239c32d7f7a51e7f09bcc34214`  `backend-core/test-pg/p0-final-accounting-lockdown-0012.test.ts`
+  - `ce27901d7c2be153a56ac9ba17f14a537fe2be78e0b1927c51b048666f9d39ce`  `backend-core/test-pg/p1-o2c-e2e-acceptance.test.ts`
+  - `8b9f27b93c7e8c2e266b0beebd8c334bd1bb60ae3a3145d1105cb88578b75486`  `backend-core/test-pg/p1-o2c-gap-closure.test.ts`
+  - `463b0ba7b665e3b540263bfb25246bc03bd3c153a0598b0466ee1e223131ce23`  `backend-core/test-pg/p2p-and-inventory.test.ts`
+  - `d6881a5c8cd774ffa97d98ca51613fbf6b554b6dde24b00cc7d9e6e0b80dc8ca`  `backend-core/test-pg/postgres-live-rls-and-adversarial.test.ts`
+  - `74e3a1efbf04de265c97882bf51bcf9d88c0f15efaabc7ebf04e96134a68cb22`  `backend-core/test-pg/wave2a-onboarding-and-invitations.test.ts`
+  - `8d52464f2155d50cb135687b0bf04b43697c034df8514301e67257a51b59f439`  `backend-core/test-pg/wave2b-barcodes-batches-notifications.test.ts`
+  - `248d6f4994a56e9261af0eb4767a2de7c8008dfc22b2f9a2797f209ef5a6df6a`  `backend-core/test-pg/wave3-v1-operational-closure.test.ts`
+

@@ -1432,14 +1432,14 @@ export function createPgWave2bPersistencePort(runner: PgSessionRunner): MizanWav
               total_stock_scaled: string;
             }>(
               `SELECT i.id AS item_id, i.sku, i.name, i.min_stock_scaled::text,
-                      COALESCE(SUM(b.quantity_on_hand_scaled), 0)::text AS total_stock_scaled
+                      COALESCE(SUM(ws.on_hand_qty_scaled), 0)::text AS total_stock_scaled
                FROM public.items i
-               LEFT JOIN public.item_batches b
-                 ON b.accounting_entity_id = i.accounting_entity_id AND b.item_id = i.id AND b.status = 'ACTIVE'
+               LEFT JOIN public.warehouse_stock ws
+                 ON ws.accounting_entity_id = i.accounting_entity_id AND ws.item_id = i.id
                WHERE i.accounting_entity_id = $1
                  AND i.min_stock_scaled > 0
                GROUP BY i.id, i.sku, i.name, i.min_stock_scaled
-               HAVING COALESCE(SUM(b.quantity_on_hand_scaled), 0) < i.min_stock_scaled`,
+               HAVING COALESCE(SUM(ws.on_hand_qty_scaled), 0) < i.min_stock_scaled`,
               [aeId]
             );
 

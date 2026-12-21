@@ -38,6 +38,12 @@ import {
   formatDocumentNumber,
 } from "./persistence-port.js";
 import type { SqlExecutor } from "./pg-migrator.js";
+import {
+  consumeBatchesFefoInTx,
+  restoreSalesReturnBatchesInTx,
+  shouldUseBatchEngineInTx,
+  type ExpiryWarningEffect,
+} from "./pg-batch-fefo-helper.js";
 import { withTenantAppTransaction, type PgSessionRunner } from "./pg-repository.js";
 
 type PgQueryRunner = PgSessionRunner;
@@ -564,6 +570,8 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
         line_no: Number(l["line_no"]),
         item_id: l["item_id"] ? String(l["item_id"]) : null,
         warehouse_id: l["warehouse_id"] ? String(l["warehouse_id"]) : null,
+        item_batch_id: l["item_batch_id"] ? String(l["item_batch_id"]) : null,
+        lot_number: l["lot_number"] ? String(l["lot_number"]) : null,
         description: String(l["description"]),
         quantity_scaled: String(l["quantity_scaled"]),
         unit_scale: Number(l["unit_scale"]),
@@ -681,6 +689,8 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
         line_no: Number(l["line_no"]),
         item_id: l["item_id"] ? String(l["item_id"]) : null,
         warehouse_id: l["warehouse_id"] ? String(l["warehouse_id"]) : null,
+        item_batch_id: l["item_batch_id"] ? String(l["item_batch_id"]) : null,
+        lot_number: l["lot_number"] ? String(l["lot_number"]) : null,
         description: String(l["description"]),
         quantity_scaled: String(l["quantity_scaled"]),
         unit_scale: Number(l["unit_scale"]),
@@ -2174,15 +2184,18 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
               await tx.query(
                 `INSERT INTO public.sales_invoice_lines (
                    accounting_entity_id, sales_invoice_id, line_no, item_id, warehouse_id,
-                   description, quantity_scaled, unit_scale, unit_price_minor, line_gross_minor,
+                   item_batch_id, lot_number, description, quantity_scaled, unit_scale,
+                   unit_price_minor, line_gross_minor,
                    tax_rate_bps, tax_amount_minor, unit_cost_minor, line_cost_minor
-                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
                 [
                   aeId,
                   invoiceId,
                   i + 1,
                   line.item_id ?? null,
                   line.warehouse_id ?? null,
+                  line.item_batch_id ?? null,
+                  line.lot_number?.trim() || null,
                   line.description.trim(),
                   qtyScaled.toString(),
                   line.unit_scale,
@@ -2525,11 +2538,13 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
             throw new MizanApiError("VALIDATION_FAILED", "Cannot post sales invoice with zero lines.");
           }
 
-          // Process stock consumption (FIFO / WAVG) & compute exact line COGS
+          // Process stock consumption (FIFO / WAVG + atomic FEFO batches) & compute exact line COGS
           let totalCostBaseMinor = 0n;
           const revenueByAccount = new Map<string, bigint>();
           const cogsByAccount = new Map<string, bigint>();
           const inventoryByAccount = new Map<string, bigint>();
+          const batchEffects: Record<string, unknown>[] = [];
+          const expiryWarnings: ExpiryWarningEffect[] = [];
 
           for (const line of linesRes.rows) {
             const lineId = String(line["id"]);
@@ -2643,13 +2658,15 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
                     : 0n;
 
                 // Record immutable stock movement (issue -> negative quantity_scaled)
+                const movId = randomUUID();
                 await tx.query(
                   `INSERT INTO public.stock_movements (
-                     accounting_entity_id, document_number, item_id, warehouse_id, movement_type,
+                     id, accounting_entity_id, document_number, item_id, warehouse_id, movement_type,
                      quantity_scaled, unit_scale, unit_cost_minor, total_cost_minor,
                      created_by_user_id, created_by_name, created_at_utc
-                   ) VALUES ($1,$2,$3,$4,'issue',$5,$6,$7,$8,$9,$10,$11)`,
+                   ) VALUES ($1,$2,$3,$4,$5,'issue',$6,$7,$8,$9,$10,$11,$12)`,
                   [
+                    movId,
                     aeId,
                     docNum,
                     itemId,
@@ -2663,6 +2680,45 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
                     nowUtcIso,
                   ]
                 );
+
+                // Atomic FEFO batch consumption (runs for batch-tracked items, explicit batch hints, or existing batches)
+                let resolvedBatchId = line["item_batch_id"] ? String(line["item_batch_id"]) : null;
+                let resolvedLotNumber = line["lot_number"] ? String(line["lot_number"]) : null;
+                const batchPolicy = await shouldUseBatchEngineInTx(tx, {
+                  aeId,
+                  itemId,
+                  warehouseId,
+                  hasExplicitBatchHint: Boolean(resolvedBatchId || resolvedLotNumber),
+                });
+                if (batchPolicy.enabled) {
+                  const batchRes = await consumeBatchesFefoInTx(tx, {
+                    aeId,
+                    itemId,
+                    warehouseId,
+                    quantityScaled: qtyScaled,
+                    unitScale,
+                    asOfDate: issueDate,
+                    expiryPolicy: batchPolicy.expiryPolicy,
+                    enforceExpiryBlock: true,
+                    preferredBatchId: resolvedBatchId,
+                    preferredLotNumber: resolvedLotNumber,
+                    documentType: "SALES_INVOICE",
+                    documentId: invoiceId,
+                    documentLineId: lineId,
+                    stockMovementId: movId,
+                    actorUserId: ctx.actor.user_id,
+                    nowUtcIso,
+                  });
+                  resolvedBatchId = batchRes.primaryBatchId ?? resolvedBatchId;
+                  resolvedLotNumber = batchRes.primaryLotNumber ?? resolvedLotNumber;
+                  batchEffects.push({
+                    type: "batch.fefo_consumed",
+                    item_id: itemId,
+                    line_id: lineId,
+                    slices: batchRes.slices,
+                  });
+                  expiryWarnings.push(...batchRes.expiryWarnings);
+                }
 
                 // Update warehouse_stock projection (UPDATE first so BEFORE INSERT non-negative trigger does not reject valid deduction)
                 const wsUpd = await tx.query(
@@ -2680,12 +2736,15 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
                   );
                 }
 
-                // Persist exact consumed cost on the invoice line BEFORE status flips to 'posted'
+                // Persist exact consumed cost & batch link on the invoice line BEFORE status flips to 'posted'
                 await tx.query(
                   `UPDATE public.sales_invoice_lines
-                   SET unit_cost_minor = $3, line_cost_minor = $4
+                   SET unit_cost_minor = $3,
+                       line_cost_minor = $4,
+                       item_batch_id = COALESCE(item_batch_id, $5),
+                       lot_number = COALESCE(lot_number, $6)
                    WHERE accounting_entity_id = $1 AND id = $2`,
-                  [aeId, lineId, effUnitCost.toString(), lineConsumedCost.toString()]
+                  [aeId, lineId, effUnitCost.toString(), lineConsumedCost.toString(), resolvedBatchId, resolvedLotNumber]
                 );
 
                 if (lineConsumedCost > 0n) {
@@ -2850,6 +2909,8 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
             effects: [
               { type: "sales_invoice.posted", resource_id: invoiceId },
               { type: "journal_entry.posted", resource_id: journalEntryId },
+              ...batchEffects,
+              ...expiryWarnings,
             ],
             meta,
           };
@@ -2946,6 +3007,8 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
             origLineId: string;
             itemId: string | null;
             warehouseId: string | null;
+            itemBatchId: string | null;
+            lotNumber: string | null;
             description: string;
             qtyScaled: bigint;
             unitScale: number;
@@ -3006,6 +3069,8 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
               origLineId: rl.sales_invoice_line_id,
               itemId: orig["item_id"] ? String(orig["item_id"]) : null,
               warehouseId: rl.warehouse_id ?? (orig["warehouse_id"] ? String(orig["warehouse_id"]) : null),
+              itemBatchId: rl.item_batch_id ?? null,
+              lotNumber: rl.lot_number?.trim() || null,
               description: String(orig["description"]),
               qtyScaled: reqQty,
               unitScale,
@@ -3088,10 +3153,11 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
             await tx.query(
               `INSERT INTO public.sales_return_lines (
                  accounting_entity_id, sales_return_id, sales_invoice_line_id, line_no,
-                 item_id, warehouse_id, description, quantity_scaled, unit_scale,
+                 item_id, warehouse_id, item_batch_id, lot_number,
+                 description, quantity_scaled, unit_scale,
                  unit_price_minor, unit_cost_minor, line_cost_minor, line_gross_minor,
                  tax_rate_bps, tax_amount_minor
-               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
               [
                 aeId,
                 returnId,
@@ -3099,6 +3165,8 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
                 pl.lineNo,
                 pl.itemId,
                 pl.warehouseId,
+                pl.itemBatchId,
+                pl.lotNumber,
                 pl.description,
                 pl.qtyScaled.toString(),
                 pl.unitScale,
@@ -3213,10 +3281,11 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
               await tx.query(
                 `INSERT INTO public.sales_return_lines (
                    accounting_entity_id, sales_return_id, sales_invoice_line_id, line_no,
-                   item_id, warehouse_id, description, quantity_scaled, unit_scale,
+                   item_id, warehouse_id, item_batch_id, lot_number,
+                   description, quantity_scaled, unit_scale,
                    unit_price_minor, unit_cost_minor, line_cost_minor, line_gross_minor,
                    tax_rate_bps, tax_amount_minor
-                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
                 [
                   aeId,
                   returnId,
@@ -3224,6 +3293,8 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
                   i + 1,
                   orig["item_id"] ? String(orig["item_id"]) : null,
                   rl.warehouse_id ?? (orig["warehouse_id"] ? String(orig["warehouse_id"]) : null),
+                  rl.item_batch_id ?? null,
+                  rl.lot_number?.trim() || null,
                   String(orig["description"]),
                   reqQty.toString(),
                   unitScale,
@@ -3497,6 +3568,33 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
                                  updated_at_utc = EXCLUDED.updated_at_utc`,
                   [aeId, whId, itemId, reqQty.toString(), nowUtcIso]
                 );
+
+                // Restore exact originally issued item batches (reactivating DEPLETED -> ACTIVE) BEFORE header flips to 'posted'
+                const restoredBatches = await restoreSalesReturnBatchesInTx(tx, {
+                  aeId,
+                  returnId,
+                  returnLineId: String(rl["id"]),
+                  origInvoiceLineId: origLineId,
+                  itemId,
+                  targetWarehouseId: whId,
+                  quantityScaled: reqQty,
+                  unitScale,
+                  returnDate,
+                  preferredBatchId: rl["item_batch_id"] ? String(rl["item_batch_id"]) : null,
+                  preferredLotNumber: rl["lot_number"] ? String(rl["lot_number"]) : null,
+                  stockMovementId: moveId,
+                  actorUserId: ctx.actor.user_id,
+                  nowUtcIso,
+                });
+                if (restoredBatches.primaryBatchId || restoredBatches.primaryLotNumber) {
+                  await tx.query(
+                    `UPDATE public.sales_return_lines
+                     SET item_batch_id = COALESCE(item_batch_id, $3),
+                         lot_number = COALESCE(lot_number, $4)
+                     WHERE accounting_entity_id = $1 AND id = $2`,
+                    [aeId, String(rl["id"]), restoredBatches.primaryBatchId, restoredBatches.primaryLotNumber]
+                  );
+                }
 
                 if (restoredCost > 0n) {
                   totalRestoredCostBase = safeAdd(totalRestoredCostBase, restoredCost);

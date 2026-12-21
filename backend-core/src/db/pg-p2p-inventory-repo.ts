@@ -28,6 +28,13 @@ import {
   type ConsumedCostSlice,
   type P2pPostingLineInput,
 } from "./pg-p2p-helpers.js";
+import {
+  buildAutoLotNumber,
+  consumeBatchesFefoInTx,
+  receiveBatchInTx,
+  shouldUseBatchEngineInTx,
+  type DispatchedBatchSlice,
+} from "./pg-batch-fefo-helper.js";
 import { withTenantAppTransaction, type PgSessionRunner } from "./pg-repository.js";
 
 type InventoryPortMethods = Pick<
@@ -112,6 +119,11 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
                   received_qty_scaled: String(l["received_qty_scaled"]),
                   discrepancy_qty_scaled: String(l["discrepancy_qty_scaled"]),
                   discrepancy_reason: (l["discrepancy_reason"] as string | null) ?? null,
+                  item_batch_id: (l["item_batch_id"] as string | null) ?? null,
+                  lot_number: (l["lot_number"] as string | null) ?? null,
+                  dispatched_batches: Array.isArray(l["dispatched_batches_json"])
+                    ? l["dispatched_batches_json"]
+                    : [],
                 };
                 if (showCost) {
                   baseLine["total_dispatched_cost_minor"] = String(l["total_dispatched_cost_minor"]);
@@ -208,13 +220,27 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
               throw new MizanApiError("VALIDATION_FAILED", "Transfer line UOM must match item configured UOM.");
             }
 
+            const lotNumber = l.lot_number?.trim() || null;
+            const itemBatchId = l.item_batch_id ?? null;
+
             const lineId = randomUUID();
             await tx.query(
               `INSERT INTO public.stock_transfer_lines (
                  id, accounting_entity_id, stock_transfer_id, line_no, item_id, uom_id,
-                 unit_scale, requested_qty_scaled
-               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-              [lineId, aeId, transferId, i + 1, l.item_id, l.uom_id, Number(item.unit_scale), l.requested_qty_scaled]
+                 unit_scale, requested_qty_scaled, item_batch_id, lot_number
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+              [
+                lineId,
+                aeId,
+                transferId,
+                i + 1,
+                l.item_id,
+                l.uom_id,
+                Number(item.unit_scale),
+                l.requested_qty_scaled,
+                itemBatchId,
+                lotNumber,
+              ]
             );
             insertedLines.push({
               id: lineId,
@@ -226,6 +252,9 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
               dispatched_qty_scaled: "0",
               received_qty_scaled: "0",
               discrepancy_qty_scaled: "0",
+              item_batch_id: itemBatchId,
+              lot_number: lotNumber,
+              dispatched_batches: [],
             });
           }
 
@@ -425,9 +454,12 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
             item_id: string;
             unit_scale: number;
             requested_qty_scaled: string;
+            item_batch_id: string | null;
+            lot_number: string | null;
             valuation_method: "fifo" | "wavg";
           }>(
-            `SELECT stl.id, stl.item_id, stl.unit_scale, stl.requested_qty_scaled::text, i.valuation_method
+            `SELECT stl.id, stl.item_id, stl.unit_scale, stl.requested_qty_scaled::text,
+                    stl.item_batch_id, stl.lot_number, i.valuation_method
              FROM public.stock_transfer_lines stl
              JOIN public.items i ON i.accounting_entity_id = stl.accounting_entity_id AND i.id = stl.item_id
              WHERE stl.accounting_entity_id = $1 AND stl.stock_transfer_id = $2
@@ -443,6 +475,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
             }
           }
 
+          const transferDate = normalizeDate(cur["transfer_date"]);
           let totalDispatchedCost = 0n;
           for (const line of linesRes.rows) {
             const reqQty = BigInt(line.requested_qty_scaled);
@@ -478,13 +511,15 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
             });
 
             // Record Append-Only transfer_out movement (zero GL impact: total entity inventory conserved!)
+            const movId = randomUUID();
             await tx.query(
               `INSERT INTO public.stock_movements (
-                 accounting_entity_id, document_number, item_id, warehouse_id, movement_type,
+                 id, accounting_entity_id, document_number, item_id, warehouse_id, movement_type,
                  quantity_scaled, unit_scale, unit_cost_minor, total_cost_minor, journal_entry_id,
                  created_by_user_id, created_by_name, created_at_utc
-               ) VALUES ($1,$2,$3,$4,'transfer_out',$5,$6,$7,$8,NULL,$9,$10,$11)`,
+               ) VALUES ($1,$2,$3,$4,$5,'transfer_out',$6,$7,$8,$9,NULL,$10,$11,$12)`,
               [
+                movId,
                 aeId,
                 docNum,
                 line.item_id,
@@ -508,25 +543,56 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
               nowUtcIso,
             });
 
-            // Park dispatched cost layers in temporary in-transit valuation on the source warehouse?
-            // WAIT: v_reconciliation_inventory sums inventory_fifo_layers!
-            // While stock is in_transit (after dispatch, before receive), total GL inventory_control has NOT changed!
-            // So to preserve v_reconciliation_inventory variance === 0 EVEN WHILE IN_TRANSIT, we hold an
-            // in-transit layer on the destination warehouse OR keep a dedicated in-transit layer?
-            // Better: hold the exact slices on `to_warehouse_id` only upon receive, OR wait:
-            // If we check reconciliation AFTER receive completes, layers are in destination warehouse!
-            // What if someone checks reconciliation WHILE in_transit? Let's keep the value conserved on the
-            // destination warehouse? NO — if not yet received, destination warehouse shouldn't show available stock!
-            // Let's keep source `inventory_fifo_layers` intact? No, source stock is already dispatched!
-            // Wait: if we insert the exact dispatched slices into `inventory_fifo_layers` on `from_warehouse_id` with
-            // `source_movement_id`? No, that would make them consumable again!
-            // Let's check: when all dispatched qty is received (or shortage written off on close), all slices move to
-            // `to_warehouse_id` so total valuation in `inventory_fifo_layers` === GL `inventory_control` with 0 variance!
+            const batchPolicy = await shouldUseBatchEngineInTx(tx, {
+              aeId,
+              itemId: line.item_id,
+              warehouseId: fromWhId,
+              hasExplicitBatchHint: Boolean(line.item_batch_id || line.lot_number),
+            });
+            let dispatchedBatchSlices: DispatchedBatchSlice[] = [];
+            let resolvedBatchId: string | null = line.item_batch_id;
+            let resolvedLotNumber: string | null = line.lot_number;
+            if (batchPolicy.enabled) {
+              const batchRes = await consumeBatchesFefoInTx(tx, {
+                aeId,
+                itemId: line.item_id,
+                warehouseId: fromWhId,
+                quantityScaled: dispatchQty,
+                unitScale: Number(line.unit_scale),
+                asOfDate: transferDate,
+                expiryPolicy: batchPolicy.expiryPolicy,
+                enforceExpiryBlock: true,
+                preferredBatchId: line.item_batch_id,
+                preferredLotNumber: line.lot_number,
+                documentType: "STOCK_TRANSFER_OUT",
+                documentId: transferId,
+                documentLineId: line.id,
+                stockMovementId: movId,
+                actorUserId: ctx.actor.user_id,
+                nowUtcIso,
+              });
+              dispatchedBatchSlices = batchRes.slices.map((s) => ({
+                batch_id: s.batch_id,
+                lot_number: s.lot_number,
+                production_date: s.production_date,
+                received_date: s.received_date,
+                expiry_date: s.expiry_date,
+                supplier_party_id: s.supplier_party_id,
+                unit_scale: s.unit_scale,
+                quantity_scaled: s.quantity_scaled,
+              }));
+              resolvedBatchId = resolvedBatchId ?? batchRes.primaryBatchId;
+              resolvedLotNumber = resolvedLotNumber ?? batchRes.primaryLotNumber;
+            }
+
             await tx.query(
               `UPDATE public.stock_transfer_lines
                SET dispatched_qty_scaled = $3,
                    total_dispatched_cost_minor = $4,
-                   dispatched_cost_layers_json = $5::jsonb
+                   dispatched_cost_layers_json = $5::jsonb,
+                   dispatched_batches_json = $6::jsonb,
+                   item_batch_id = COALESCE(item_batch_id, $7::uuid),
+                   lot_number = COALESCE(lot_number, $8::text)
                WHERE accounting_entity_id = $1 AND id = $2`,
               [
                 aeId,
@@ -534,6 +600,9 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
                 dispatchQty.toString(),
                 consumed.totalCostMinor.toString(),
                 JSON.stringify(consumed.consumedSlices),
+                JSON.stringify(dispatchedBatchSlices),
+                resolvedBatchId,
+                resolvedLotNumber,
               ]
             );
             totalDispatchedCost = safeAdd(totalDispatchedCost, consumed.totalCostMinor);
@@ -638,10 +707,11 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
             total_dispatched_cost_minor: string;
             total_received_cost_minor: string;
             dispatched_cost_layers_json: ConsumedCostSlice[];
+            dispatched_batches_json: DispatchedBatchSlice[];
           }>(
             `SELECT id, item_id, unit_scale, dispatched_qty_scaled::text, received_qty_scaled::text,
                     discrepancy_qty_scaled::text, total_dispatched_cost_minor::text, total_received_cost_minor::text,
-                    dispatched_cost_layers_json
+                    dispatched_cost_layers_json, dispatched_batches_json
              FROM public.stock_transfer_lines
              WHERE accounting_entity_id = $1 AND stock_transfer_id = $2
              ORDER BY line_no ASC
@@ -691,6 +761,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
               : [];
             let qtyToAllocate = receiveNow;
             let lineReceivedCostNow = 0n;
+            let lastTransferInMovementId: string | null = null;
 
             while (qtyToAllocate > 0n && remainingSlices.length > 0) {
               const head = remainingSlices[0]!;
@@ -714,6 +785,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
                 actorName: ctx.actor.display_name,
                 nowUtcIso,
               });
+              lastTransferInMovementId = added.movementId;
               lineReceivedCostNow = safeAdd(lineReceivedCostNow, added.totalCostBaseMinor);
 
               if (remSliceQty === 0n) {
@@ -728,6 +800,65 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
                 };
               }
               qtyToAllocate -= take;
+            }
+
+            // Receive matching dispatched lots into destination warehouse (preserving lot, dates, supplier)
+            const remainingBatchSlices: DispatchedBatchSlice[] = Array.isArray(line.dispatched_batches_json)
+              ? [...line.dispatched_batches_json]
+              : [];
+            let batchQtyToReceive = receiveNow;
+            while (batchQtyToReceive > 0n && remainingBatchSlices.length > 0) {
+              const head = remainingBatchSlices[0]!;
+              const sliceQty = BigInt(head.quantity_scaled);
+              const take = sliceQty >= batchQtyToReceive ? batchQtyToReceive : sliceQty;
+              const remSliceQty = sliceQty - take;
+
+              await receiveBatchInTx(tx, {
+                aeId,
+                itemId: line.item_id,
+                warehouseId: toWhId,
+                lotNumber: head.lot_number,
+                productionDate: head.production_date,
+                expiryDate: head.expiry_date,
+                receivedDate: head.received_date,
+                quantityScaled: take,
+                unitScale: Number(head.unit_scale),
+                supplierPartyId: head.supplier_party_id,
+                documentType: "STOCK_TRANSFER_IN",
+                documentId: transferId,
+                documentLineId: line.id,
+                stockMovementId: lastTransferInMovementId,
+                actorUserId: ctx.actor.user_id,
+                nowUtcIso,
+              });
+
+              if (remSliceQty === 0n) {
+                remainingBatchSlices.shift();
+              } else {
+                remainingBatchSlices[0] = {
+                  ...head,
+                  quantity_scaled: remSliceQty.toString(),
+                };
+              }
+              batchQtyToReceive -= take;
+            }
+
+            // Drop discrepancy quantities from remaining batch slices
+            let batchDiscToDrop = discrepancyNow;
+            while (batchDiscToDrop > 0n && remainingBatchSlices.length > 0) {
+              const head = remainingBatchSlices[0]!;
+              const sliceQty = BigInt(head.quantity_scaled);
+              const take = sliceQty >= batchDiscToDrop ? batchDiscToDrop : sliceQty;
+              const remSliceQty = sliceQty - take;
+              if (remSliceQty === 0n) {
+                remainingBatchSlices.shift();
+              } else {
+                remainingBatchSlices[0] = {
+                  ...head,
+                  quantity_scaled: remSliceQty.toString(),
+                };
+              }
+              batchDiscToDrop -= take;
             }
 
             // If discrepancy is recorded, consume discrepancy slices from remainingSlices and accumulate shrinkage cost
@@ -767,7 +898,8 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
                    discrepancy_qty_scaled = $4,
                    total_received_cost_minor = $5,
                    dispatched_cost_layers_json = $6::jsonb,
-                   discrepancy_reason = COALESCE($7, discrepancy_reason)
+                   discrepancy_reason = COALESCE($7, discrepancy_reason),
+                   dispatched_batches_json = $8::jsonb
                WHERE accounting_entity_id = $1 AND id = $2`,
               [
                 aeId,
@@ -777,6 +909,7 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
                 newReceivedCost.toString(),
                 JSON.stringify(remainingSlices),
                 reqLine.discrepancy_reason ?? null,
+                JSON.stringify(remainingBatchSlices),
               ]
             );
             totalReceivedThisCallCost = safeAdd(totalReceivedThisCallCost, lineReceivedCostNow);
@@ -1699,6 +1832,8 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
           const adjLineInserts: {
             lineNo: number;
             itemId: string;
+            itemBatchId: string | null;
+            lotNumber: string | null;
             deltaQty: bigint;
             unitScale: number;
             unitCost: bigint;
@@ -1728,6 +1863,33 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
                 actorName: ctx.actor.display_name,
                 nowUtcIso,
               });
+              const batchPolicy = await shouldUseBatchEngineInTx(tx, {
+                aeId,
+                itemId: l.item_id,
+                warehouseId: whId,
+                hasExplicitBatchHint: false,
+              });
+              let itemBatchId: string | null = null;
+              let lotNumber: string | null = null;
+              if (batchPolicy.enabled) {
+                const recBatch = await receiveBatchInTx(tx, {
+                  aeId,
+                  itemId: l.item_id,
+                  warehouseId: whId,
+                  lotNumber: buildAutoLotNumber(adjDocNum, idx + 1),
+                  receivedDate: countDate,
+                  quantityScaled: deltaQty,
+                  unitScale,
+                  documentType: "STOCK_COUNT",
+                  documentId: countId,
+                  documentLineId: l.id,
+                  stockMovementId: added.movementId,
+                  actorUserId: ctx.actor.user_id,
+                  nowUtcIso,
+                });
+                itemBatchId = recBatch.batchId;
+                lotNumber = recBatch.lotNumber;
+              }
               totalNetVarianceMinor = safeAdd(totalNetVarianceMinor, added.totalCostBaseMinor);
               if (added.totalCostBaseMinor > 0n) {
                 postingLines.push(
@@ -1752,6 +1914,8 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
               adjLineInserts.push({
                 lineNo: idx + 1,
                 itemId: l.item_id,
+                itemBatchId,
+                lotNumber,
                 deltaQty,
                 unitScale,
                 unitCost,
@@ -1800,6 +1964,34 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
                 reservedDeltaScaled: 0n,
                 nowUtcIso,
               });
+              const batchPolicy = await shouldUseBatchEngineInTx(tx, {
+                aeId,
+                itemId: l.item_id,
+                warehouseId: whId,
+                hasExplicitBatchHint: false,
+              });
+              let itemBatchId: string | null = null;
+              let lotNumber: string | null = null;
+              if (batchPolicy.enabled) {
+                const batchRes = await consumeBatchesFefoInTx(tx, {
+                  aeId,
+                  itemId: l.item_id,
+                  warehouseId: whId,
+                  quantityScaled: shrinkQty,
+                  unitScale,
+                  asOfDate: countDate,
+                  expiryPolicy: batchPolicy.expiryPolicy,
+                  enforceExpiryBlock: false,
+                  documentType: "STOCK_COUNT",
+                  documentId: countId,
+                  documentLineId: l.id,
+                  stockMovementId: movId,
+                  actorUserId: ctx.actor.user_id,
+                  nowUtcIso,
+                });
+                itemBatchId = batchRes.primaryBatchId;
+                lotNumber = batchRes.primaryLotNumber;
+              }
               totalNetVarianceMinor = safeSubtract(totalNetVarianceMinor, consumed.totalCostMinor);
               if (consumed.totalCostMinor > 0n) {
                 postingLines.push(
@@ -1824,6 +2016,8 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
               adjLineInserts.push({
                 lineNo: idx + 1,
                 itemId: l.item_id,
+                itemBatchId,
+                lotNumber,
                 deltaQty,
                 unitScale,
                 unitCost: consumed.effectiveUnitCostMinor,
@@ -1896,14 +2090,17 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
               await tx.query(
                 `INSERT INTO public.stock_adjustment_lines (
                    accounting_entity_id, stock_adjustment_id, line_no, item_id,
+                   item_batch_id, lot_number,
                    quantity_delta_scaled, unit_scale, unit_cost_minor, total_cost_minor,
                    stock_movement_id, reason
-                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
                 [
                   aeId,
                   adjId,
                   al.lineNo,
                   al.itemId,
+                  al.itemBatchId,
+                  al.lotNumber,
                   al.deltaQty.toString(),
                   al.unitScale,
                   al.unitCost.toString(),
@@ -2026,6 +2223,10 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
           const lineRows: {
             lineNo: number;
             itemId: string;
+            itemBatchId: string | null;
+            lotNumber: string | null;
+            productionDate: string | null;
+            expiryDate: string | null;
             deltaQty: bigint;
             unitScale: number;
             unitCost: bigint;
@@ -2037,6 +2238,12 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
 
           for (let i = 0; i < payload.lines.length; i++) {
             const l = payload.lines[i]!;
+            if (l.production_date && l.expiry_date && l.expiry_date < l.production_date) {
+              throw new MizanApiError(
+                "VALIDATION_FAILED",
+                "expiry_date must be greater than or equal to production_date."
+              );
+            }
             const itemRes = await tx.query<{ id: string; valuation_method: "fifo" | "wavg"; unit_scale: number }>(
               `SELECT i.id, i.valuation_method, u.unit_scale
                FROM public.items i
@@ -2067,6 +2274,37 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
                 actorName: ctx.actor.display_name,
                 nowUtcIso,
               });
+              const batchPolicy = await shouldUseBatchEngineInTx(tx, {
+                aeId,
+                itemId: l.item_id,
+                warehouseId: payload.warehouse_id,
+                hasExplicitBatchHint: Boolean(l.lot_number || l.production_date || l.expiry_date),
+              });
+              let itemBatchId: string | null = null;
+              let lotNumber: string | null = l.lot_number?.trim() || null;
+              const productionDate = l.production_date ?? null;
+              const expiryDate = l.expiry_date ?? null;
+              if (batchPolicy.enabled) {
+                const resolvedLot = lotNumber || buildAutoLotNumber(adjDocNum, i + 1);
+                const recBatch = await receiveBatchInTx(tx, {
+                  aeId,
+                  itemId: l.item_id,
+                  warehouseId: payload.warehouse_id,
+                  lotNumber: resolvedLot,
+                  productionDate,
+                  expiryDate,
+                  receivedDate: payload.adjustment_date,
+                  quantityScaled: deltaQty,
+                  unitScale,
+                  documentType: "STOCK_ADJUSTMENT",
+                  documentId: adjId,
+                  stockMovementId: added.movementId,
+                  actorUserId: ctx.actor.user_id,
+                  nowUtcIso,
+                });
+                itemBatchId = recBatch.batchId;
+                lotNumber = recBatch.lotNumber;
+              }
               totalVariance = safeAdd(totalVariance, added.totalCostBaseMinor);
               if (added.totalCostBaseMinor > 0n) {
                 postingLines.push(
@@ -2091,6 +2329,10 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
               lineRows.push({
                 lineNo: i + 1,
                 itemId: l.item_id,
+                itemBatchId,
+                lotNumber,
+                productionDate,
+                expiryDate,
                 deltaQty,
                 unitScale,
                 unitCost,
@@ -2140,6 +2382,35 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
                 reservedDeltaScaled: 0n,
                 nowUtcIso,
               });
+              const batchPolicy = await shouldUseBatchEngineInTx(tx, {
+                aeId,
+                itemId: l.item_id,
+                warehouseId: payload.warehouse_id,
+                hasExplicitBatchHint: Boolean(l.item_batch_id || l.lot_number),
+              });
+              let itemBatchId: string | null = l.item_batch_id ?? null;
+              let lotNumber: string | null = l.lot_number?.trim() || null;
+              if (batchPolicy.enabled) {
+                const batchRes = await consumeBatchesFefoInTx(tx, {
+                  aeId,
+                  itemId: l.item_id,
+                  warehouseId: payload.warehouse_id,
+                  quantityScaled: shrink,
+                  unitScale,
+                  asOfDate: payload.adjustment_date,
+                  expiryPolicy: batchPolicy.expiryPolicy,
+                  enforceExpiryBlock: false,
+                  preferredBatchId: itemBatchId,
+                  preferredLotNumber: lotNumber,
+                  documentType: "STOCK_ADJUSTMENT",
+                  documentId: adjId,
+                  stockMovementId: movId,
+                  actorUserId: ctx.actor.user_id,
+                  nowUtcIso,
+                });
+                itemBatchId = batchRes.primaryBatchId ?? itemBatchId;
+                lotNumber = batchRes.primaryLotNumber ?? lotNumber;
+              }
               totalVariance = safeSubtract(totalVariance, consumed.totalCostMinor);
               if (consumed.totalCostMinor > 0n) {
                 postingLines.push(
@@ -2164,6 +2435,10 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
               lineRows.push({
                 lineNo: i + 1,
                 itemId: l.item_id,
+                itemBatchId,
+                lotNumber,
+                productionDate: null,
+                expiryDate: null,
                 deltaQty,
                 unitScale,
                 unitCost: consumed.effectiveUnitCostMinor,
@@ -2233,14 +2508,19 @@ export function createPgP2pInventoryMethods(runner: PgSessionRunner): InventoryP
             await tx.query(
               `INSERT INTO public.stock_adjustment_lines (
                  accounting_entity_id, stock_adjustment_id, line_no, item_id,
+                 item_batch_id, lot_number, production_date, expiry_date,
                  quantity_delta_scaled, unit_scale, unit_cost_minor, total_cost_minor,
                  stock_movement_id, reason
-               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7::date,$8::date,$9,$10,$11,$12,$13,$14)`,
               [
                 aeId,
                 adjId,
                 lr.lineNo,
                 lr.itemId,
+                lr.itemBatchId,
+                lr.lotNumber,
+                lr.productionDate,
+                lr.expiryDate,
                 lr.deltaQty.toString(),
                 lr.unitScale,
                 lr.unitCost.toString(),
