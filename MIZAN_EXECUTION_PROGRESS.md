@@ -2836,3 +2836,22 @@
 
 
 
+
+
+---
+
+## Run 110 — C2 Part 2 Final UI Recovery (4 Failing Robolectric Tests → Target 235/235)
+- **Base Commit:** `8383a151cd36c2e6033fe0ca6100b78a1e9c223a` (Run 109 CI `50962312268`: `8/9 FAILURE` | `assembleDebug` PASS | `Room v8` MATCH | `public/assets/aistudio/` UNCHANGED | Android XML 35 suites: `235` total, `231` passed, `4` failed, `0` skipped).
+- **Root Causes Confirmed & Resolved (`O2cReceivablesCloudScreenC2Part2RobolectricTest.kt` only — 0 production files changed):**
+  - **Root Cause A (Tests 1–4):** `pumpUntilTag(resultTag)` ran on below-the-fold `LazyColumn` result cards *before* calling `performScrollToNode(...)`. In the constrained Robolectric viewport, the filter/input card fills item 0, so uncomposed lazy items never appear in semantics until scrolled. Replaced with `awaitCondition` (waits on ViewModel loading/data state with full error + request diagnostics) followed by `scrollAndAssertDisplayed(listTag, itemTag)`.
+  - **Root Cause B (Test 2):** `FakeC2Server` matched `req.url.contains("/statement?")` while `MizanBackendRestClient.kt:1649-1650` omits `?` when `fromDate`/`toDate` are blank, returning HTTP 404. Updated `FakeC2Server` to match `/receivables`, `/statement`, and `/reports/aging` without requiring trailing `?`.
+  - **Root Cause C (Test 2):** Customer dropdown selection (`Alpha Store`) had no wait before click or confirmation that the picker updated and enabled `o2c_cloud_load_statement_btn`. Added explicit pre-click wait, picker ancestor assertion, and `assertIsEnabled()` before clicking load.
+  - **Root Cause D (Test 4):** `hasAnyAncestor(hasTestTag("o2c_cloud_idempotency_status"))` failed because `o2c_cloud_idempotency_status` is placed directly on the `Text` node (`O2cReceivablesCloudComponents.kt:942-947`). Changed to `onNodeWithTag("o2c_cloud_idempotency_status", useUnmergedTree = true).assertIsDisplayed().assertTextContains("HTTP 200", substring = true)`.
+- **Strict Scope (`3` files modified only, within 4-file cap):**
+  1. `app/src/test/java/com/example/O2cReceivablesCloudScreenC2Part2RobolectricTest.kt`
+  2. `docs/EXTERNAL_TRUTH_SNAPSHOT.json` (`<= 24 KiB`)
+  3. `MIZAN_EXECUTION_PROGRESS.md` (Append-Only)
+- **Evidence Status:**
+  - `LOCAL VERIFIED (Python 3 Static Gate)`: pending verification output below.
+  - `Gradle / kotlinc / Android CI`: `BLOCKED LOCALLY — PENDING GITHUB CI`.
+  - `Run 110 CI / Device / Staging / Production`: `NOT_VERIFIED`.

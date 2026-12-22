@@ -214,9 +214,9 @@ class O2cReceivablesCloudScreenC2Part2RobolectricTest {
                 req.method == "GET" && req.url.endsWith("/allocations") -> RestHttpResponse(200, """{"ok":true,"data":[]}""")
                 req.method == "GET" && req.url.endsWith("/cash-accounts") -> RestHttpResponse(200, """{"ok":true,"data":[]}""")
                 req.method == "GET" && req.url.endsWith("/bank-accounts") -> RestHttpResponse(200, """{"ok":true,"data":[]}""")
-                req.method == "GET" && req.url.contains("/receivables?") -> RestHttpResponse(200, """{"ok":true,"data":$receivablesJson}""")
-                req.method == "GET" && req.url.contains("/statement?") -> RestHttpResponse(200, """{"ok":true,"data":$statementJson}""")
-                req.method == "GET" && req.url.contains("/reports/aging?") -> RestHttpResponse(200, """{"ok":true,"data":$arAgingJson}""")
+                req.method == "GET" && req.url.contains("/receivables") -> RestHttpResponse(200, """{"ok":true,"data":$receivablesJson}""")
+                req.method == "GET" && req.url.contains("/statement") -> RestHttpResponse(200, """{"ok":true,"data":$statementJson}""")
+                req.method == "GET" && req.url.contains("/reports/aging") -> RestHttpResponse(200, """{"ok":true,"data":$arAgingJson}""")
                 req.method == "GET" && req.url.contains("/idempotency/key-999") -> RestHttpResponse(
                     200,
                     """{"ok":true,"idempotency_key":"key-999","record":{"data":{"id":"rec-999","document_number":"DOC-999"}}}"""
@@ -247,6 +247,35 @@ class O2cReceivablesCloudScreenC2Part2RobolectricTest {
         }
     }
 
+    private fun awaitCondition(
+        description: String,
+        vm: O2cCloudViewModel,
+        server: FakeC2Server,
+        limitMillis: Long = 5_000L,
+        condition: () -> Boolean
+    ) {
+        val result = runCatching {
+            composeRule.waitUntil(timeoutMillis = limitMillis) {
+                ShadowLooper.idleMainLooper()
+                condition()
+            }
+        }
+        if (result.isFailure) {
+            val s = vm.uiState.value
+            val reqs = server.requests.joinToString("; ") { "${it.method} ${it.url}" }
+            throw AssertionError(
+                "Timed out after ${limitMillis}ms waiting for [$description]. " +
+                    "errorCode=${s.errorCode}, errorMessage=${s.errorMessage}, " +
+                    "isReceivablesLoading=${s.isReceivablesLoading}, receivablesError=${s.receivablesError}, receivablesCount=${s.receivablesReport?.items?.size}, " +
+                    "isStatementLoading=${s.isStatementLoading}, statementError=${s.statementError}, stmtCurrencies=${s.customerStatementReport?.currencies?.size}, " +
+                    "isArAgingLoading=${s.isArAgingLoading}, arAgingError=${s.arAgingError}, hasArAging=${s.arAgingReport != null}, " +
+                    "isIdempotencyLoading=${s.isIdempotencyLoading}, idempotencyError=${s.idempotencyLookupError}, hasIdempotency=${s.idempotencyLookup != null}. " +
+                    "Requests=[$reqs]",
+                result.exceptionOrNull()
+            )
+        }
+    }
+
     private fun waitForInitialLoad() {
         pumpUntilTag("o2c_cloud_customer_card_CUST-01")
     }
@@ -255,6 +284,12 @@ class O2cReceivablesCloudScreenC2Part2RobolectricTest {
         pumpUntilTag(tag)
         composeRule.onNodeWithTag(tag).performScrollTo().performClick()
         ShadowLooper.idleMainLooper()
+    }
+
+    private fun scrollAndAssertDisplayed(listTag: String, itemTag: String) {
+        composeRule.onNodeWithTag(listTag).performScrollToNode(hasTestTag(itemTag))
+        ShadowLooper.idleMainLooper()
+        composeRule.onNodeWithTag(itemTag).assertIsDisplayed()
     }
 
     @Test
@@ -278,16 +313,19 @@ class O2cReceivablesCloudScreenC2Part2RobolectricTest {
         waitForInitialLoad()
         selectTab("o2c_cloud_tab_receivables")
 
-        pumpUntilTag("o2c_cloud_load_receivables_btn")
+        pumpUntilTag("o2c_cloud_receivables_section")
         composeRule.onNodeWithTag("o2c_cloud_receivables_section")
             .performScrollToNode(hasTestTag("o2c_cloud_load_receivables_btn"))
         composeRule.onNodeWithTag("o2c_cloud_load_receivables_btn").performClick()
         ShadowLooper.idleMainLooper()
 
-        pumpUntilTag("o2c_cloud_receivable_card_INV-2026-001")
-        composeRule.onNodeWithTag("o2c_cloud_receivables_section")
-            .performScrollToNode(hasTestTag("o2c_cloud_receivable_card_INV-2026-001"))
-        composeRule.onNodeWithTag("o2c_cloud_receivable_card_INV-2026-001").assertIsDisplayed()
+        awaitCondition("receivablesReport loaded", vm, server) {
+            !vm.uiState.value.isReceivablesLoading &&
+                vm.uiState.value.receivablesReport?.items?.isNotEmpty() == true
+        }
+        assertTrue(server.requests.any { it.method == "GET" && it.url.contains("/receivables") })
+
+        scrollAndAssertDisplayed("o2c_cloud_receivables_section", "o2c_cloud_receivable_card_INV-2026-001")
         composeRule.onNode(
             hasText("INV-2026-001", substring = true) and hasAnyAncestor(hasTestTag("o2c_cloud_receivable_card_INV-2026-001")),
             useUnmergedTree = true
@@ -319,25 +357,38 @@ class O2cReceivablesCloudScreenC2Part2RobolectricTest {
         composeRule.onNodeWithTag("o2c_cloud_subtab_statement").performClick()
         ShadowLooper.idleMainLooper()
 
-        pumpUntilTag("o2c_cloud_statement_customer_picker")
+        pumpUntilTag("o2c_cloud_customer_statement_section")
         composeRule.onNodeWithTag("o2c_cloud_customer_statement_section")
             .performScrollToNode(hasTestTag("o2c_cloud_statement_customer_picker"))
         composeRule.onNodeWithTag("o2c_cloud_statement_customer_picker").performClick()
         ShadowLooper.idleMainLooper()
 
+        awaitCondition("Alpha Store dropdown option visible", vm, server) {
+            composeRule.onAllNodesWithText("Alpha Store", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Alpha Store", substring = true).performClick()
         ShadowLooper.idleMainLooper()
 
-        pumpUntilTag("o2c_cloud_load_statement_btn")
+        awaitCondition("Alpha Store selected in picker", vm, server) {
+            composeRule.onAllNodes(
+                hasText("Alpha Store", substring = true) and hasAnyAncestor(hasTestTag("o2c_cloud_statement_customer_picker")),
+                useUnmergedTree = true
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+
         composeRule.onNodeWithTag("o2c_cloud_customer_statement_section")
             .performScrollToNode(hasTestTag("o2c_cloud_load_statement_btn"))
-        composeRule.onNodeWithTag("o2c_cloud_load_statement_btn").performClick()
+        composeRule.onNodeWithTag("o2c_cloud_load_statement_btn").assertIsEnabled().performClick()
         ShadowLooper.idleMainLooper()
 
-        pumpUntilTag("o2c_cloud_statement_currency_SAR")
-        composeRule.onNodeWithTag("o2c_cloud_customer_statement_section")
-            .performScrollToNode(hasTestTag("o2c_cloud_statement_currency_SAR"))
-        composeRule.onNodeWithTag("o2c_cloud_statement_currency_SAR").assertIsDisplayed()
+        awaitCondition("customerStatementReport loaded", vm, server) {
+            !vm.uiState.value.isStatementLoading &&
+                vm.uiState.value.customerStatementReport?.currencies?.isNotEmpty() == true
+        }
+        assertTrue(server.requests.any { it.method == "GET" && it.url.contains("/statement") })
+
+        scrollAndAssertDisplayed("o2c_cloud_customer_statement_section", "o2c_cloud_statement_currency_SAR")
         composeRule.onNode(
             hasText("SAR", substring = true) and hasAnyAncestor(hasTestTag("o2c_cloud_statement_currency_SAR")),
             useUnmergedTree = true
@@ -369,25 +420,25 @@ class O2cReceivablesCloudScreenC2Part2RobolectricTest {
         composeRule.onNodeWithTag("o2c_cloud_subtab_aging").performClick()
         ShadowLooper.idleMainLooper()
 
-        pumpUntilTag("o2c_cloud_load_ar_aging_btn")
+        pumpUntilTag("o2c_cloud_ar_aging_section")
         composeRule.onNodeWithTag("o2c_cloud_ar_aging_section")
             .performScrollToNode(hasTestTag("o2c_cloud_load_ar_aging_btn"))
         composeRule.onNodeWithTag("o2c_cloud_load_ar_aging_btn").performClick()
         ShadowLooper.idleMainLooper()
 
-        pumpUntilTag("o2c_cloud_ar_aging_recon_status")
-        composeRule.onNodeWithTag("o2c_cloud_ar_aging_section")
-            .performScrollToNode(hasTestTag("o2c_cloud_ar_aging_recon_status"))
-        composeRule.onNodeWithTag("o2c_cloud_ar_aging_recon_status").assertIsDisplayed()
+        awaitCondition("arAgingReport loaded", vm, server) {
+            !vm.uiState.value.isArAgingLoading &&
+                vm.uiState.value.arAgingReport != null
+        }
+        assertTrue(server.requests.any { it.method == "GET" && it.url.contains("/reports/aging") })
+
+        scrollAndAssertDisplayed("o2c_cloud_ar_aging_section", "o2c_cloud_ar_aging_recon_status")
         composeRule.onNode(
             hasText("RECONCILED", substring = true) and hasAnyAncestor(hasTestTag("o2c_cloud_ar_aging_recon_status")),
             useUnmergedTree = true
         ).assertIsDisplayed()
 
-        pumpUntilTag("o2c_cloud_ar_aging_buckets_SAR")
-        composeRule.onNodeWithTag("o2c_cloud_ar_aging_section")
-            .performScrollToNode(hasTestTag("o2c_cloud_ar_aging_buckets_SAR"))
-        composeRule.onNodeWithTag("o2c_cloud_ar_aging_buckets_SAR").assertIsDisplayed()
+        scrollAndAssertDisplayed("o2c_cloud_ar_aging_section", "o2c_cloud_ar_aging_buckets_SAR")
     }
 
     @Test
@@ -415,27 +466,27 @@ class O2cReceivablesCloudScreenC2Part2RobolectricTest {
         composeRule.onNodeWithTag("o2c_cloud_subtab_idempotency").performClick()
         ShadowLooper.idleMainLooper()
 
-        pumpUntilTag("o2c_cloud_idempotency_key_input")
+        pumpUntilTag("o2c_cloud_idempotency_section")
         composeRule.onNodeWithTag("o2c_cloud_idempotency_section")
             .performScrollToNode(hasTestTag("o2c_cloud_idempotency_key_input"))
         composeRule.onNodeWithTag("o2c_cloud_idempotency_key_input").performTextInput("key-999")
         ShadowLooper.idleMainLooper()
 
-        pumpUntilTag("o2c_cloud_lookup_idempotency_btn")
         composeRule.onNodeWithTag("o2c_cloud_idempotency_section")
             .performScrollToNode(hasTestTag("o2c_cloud_lookup_idempotency_btn"))
-        composeRule.onNodeWithTag("o2c_cloud_lookup_idempotency_btn").performClick()
+        composeRule.onNodeWithTag("o2c_cloud_lookup_idempotency_btn").assertIsEnabled().performClick()
         ShadowLooper.idleMainLooper()
 
-        pumpUntilTag("o2c_cloud_idempotency_result")
-        composeRule.onNodeWithTag("o2c_cloud_idempotency_section")
-            .performScrollToNode(hasTestTag("o2c_cloud_idempotency_result"))
-        composeRule.onNodeWithTag("o2c_cloud_idempotency_result").assertIsDisplayed()
-        composeRule.onNodeWithTag("o2c_cloud_idempotency_status").assertIsDisplayed()
-        composeRule.onNode(
-            hasText("HTTP 200", substring = true) and hasAnyAncestor(hasTestTag("o2c_cloud_idempotency_status")),
-            useUnmergedTree = true
-        ).assertIsDisplayed()
+        awaitCondition("idempotencyLookup loaded", vm, server) {
+            !vm.uiState.value.isIdempotencyLoading &&
+                vm.uiState.value.idempotencyLookup != null
+        }
+        assertTrue(server.requests.any { it.method == "GET" && it.url.contains("/idempotency/key-999") })
+
+        scrollAndAssertDisplayed("o2c_cloud_idempotency_section", "o2c_cloud_idempotency_result")
+        composeRule.onNodeWithTag("o2c_cloud_idempotency_status", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertTextContains("HTTP 200", substring = true)
     }
 
     @Test
