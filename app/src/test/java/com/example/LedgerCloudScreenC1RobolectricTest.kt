@@ -181,7 +181,7 @@ class LedgerCloudScreenC1RobolectricTest {
         val server = FakeLedgerServer()
         val vm = newVm(server)
         composeRule.setContent {
-            MizanTheme(isArabic = false, isDarkTheme = false) {
+            MizanTheme(isArabic = false, darkTheme = false) {
                 LedgerCloudScreen(
                     ledgerCloudViewModel = vm,
                     userUid = "uid-other-user",
@@ -202,7 +202,7 @@ class LedgerCloudScreenC1RobolectricTest {
         val server = FakeLedgerServer()
         val vm = newVm(server)
         composeRule.setContent {
-            MizanTheme(isArabic = false, isDarkTheme = false) {
+            MizanTheme(isArabic = false, darkTheme = false) {
                 LedgerCloudScreen(vm, "uid-owner-a", AppLaunchMode.CLOUD, entityA, isArabic = false, activeCompany = companyA)
             }
         }
@@ -233,7 +233,7 @@ class LedgerCloudScreenC1RobolectricTest {
         val server = FakeLedgerServer(permissionsJson = READ_ONLY_PERMS)
         val vm = newVm(server)
         composeRule.setContent {
-            MizanTheme(isArabic = false, isDarkTheme = false) {
+            MizanTheme(isArabic = false, darkTheme = false) {
                 LedgerCloudScreen(vm, "uid-owner-a", AppLaunchMode.CLOUD, entityA, isArabic = false, activeCompany = companyA)
             }
         }
@@ -258,7 +258,7 @@ class LedgerCloudScreenC1RobolectricTest {
         val server = FakeLedgerServer()
         val vm = newVm(server)
         composeRule.setContent {
-            MizanTheme(isArabic = false, isDarkTheme = false) {
+            MizanTheme(isArabic = false, darkTheme = false) {
                 LedgerCloudScreen(vm, "uid-owner-a", AppLaunchMode.CLOUD, entityA, isArabic = false, activeCompany = companyA)
             }
         }
@@ -283,7 +283,7 @@ class LedgerCloudScreenC1RobolectricTest {
         var activeEntity by mutableStateOf(entityA)
         var isArabic by mutableStateOf(true)
         composeRule.setContent {
-            MizanTheme(isArabic = isArabic, isDarkTheme = false) {
+            MizanTheme(isArabic = isArabic, darkTheme = false) {
                 key(activeEntity.accountingEntityId, isArabic) {
                     LedgerCloudScreen(vm, "uid-owner-a", AppLaunchMode.CLOUD, activeEntity, isArabic = isArabic, activeCompany = companyA)
                 }

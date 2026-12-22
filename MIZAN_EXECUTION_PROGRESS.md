@@ -2591,3 +2591,21 @@
   - `cab9d2a70e588f01f10dd0d2d7628784d98eca34f58061aadfe3fca9aa5a61f8`  `app/src/test/java/com/example/LedgerCloudScreenC1RobolectricTest.kt`
   - `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`  `app/schemas/com.example.data.local.MizanDatabase/8.json`
 - **Verdict:** **BATCH C1 COMPLETE LOCALLY — STOP FOR MANUAL SYNCHRONIZATION & GITHUB CI**.
+
+
+---
+
+## Run 101 — Surgical Android Test Compile Fix (Batch C1 — `MizanTheme` Named Argument)
+- **Base Commit:** `6b5fdd556f4c0f727728e7432dfab55d8438b977` (Run 100: `50930507908` — `8/9` Jobs passed; Android `:app:compileDebugKotlin`, `:app:assembleDebug`, and `Room v8` succeeded; `:app:compileDebugUnitTestKotlin` failed exclusively on `isDarkTheme` named argument in `LedgerCloudScreenC1RobolectricTest.kt`).
+- **Root Cause:** `app/src/main/java/com/example/ui/theme/Theme.kt:10–14` declares `fun MizanTheme(darkTheme: Boolean = false, isArabic: Boolean = true, content: @Composable () -> Unit)`; the 5 calls in `LedgerCloudScreenC1RobolectricTest.kt` passed `isDarkTheme = false`.
+- **Files Modified (strictly 2 files):**
+  1. `app/src/test/java/com/example/LedgerCloudScreenC1RobolectricTest.kt`: Replaced `isDarkTheme = false` with `darkTheme = false` at lines `184`, `205`, `236`, `261`, `286` only. Zero changes to `MizanTheme`, `LedgerCloudScreen`, `testTag`s, RTL/theme behavior, or test logic.
+  2. `MIZAN_EXECUTION_PROGRESS.md` (this `Append-Only` entry).
+- **Verification Classification:**
+  - **LOCAL VERIFIED (Static Python Audit — EXIT 0):** `BALANCE: BALANCED_OK`; `THEME_PARAMS: ['content', 'darkTheme', 'isArabic']`; `isDarkTheme_COUNT: 0`; `MizanTheme_CALLS: 5` (`darkTheme = false` at `184, 205, 236, 261, 286`); `BAD_THEME_ARGS: []`; `@Test=5`, `setContent=5`, `waitForIdle=0`, `runBlocking=0`, `ShadowLooper.idleMainLooper()=3`, `waitUntil(timeoutMillis = 5_000)=3`; `Room v8 8.json` SHA-256 unchanged (`c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`).
+  - **BLOCKED LOCALLY — PENDING GITHUB CI:** `:app:compileDebugUnitTestKotlin` and `:app:testDebugUnitTest` (no `JDK / Android SDK` in `/app/applet`; no Android test pass claimed locally).
+  - **Open Independent Review Items (out of Run 101 scope, deferred to post-green-CI C1 P1 closure):** `O2cCloudViewModel.createItemOnline` empty UOM/account list guard and C1 negative reversal test coverage.
+- **SHA-256 Checksums:**
+  - `5f767ba1e881edc972d783326d0bad9f6f6e8d4b45a6986103e57a53757c565a`  `app/src/test/java/com/example/LedgerCloudScreenC1RobolectricTest.kt`
+  - `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`  `app/schemas/com.example.data.local.MizanDatabase/8.json`
+- **Verdict:** **RUN 101 SURGICAL TEST FIX COMPLETE LOCALLY — STOP FOR MANUAL SYNCHRONIZATION & GITHUB CI**.
