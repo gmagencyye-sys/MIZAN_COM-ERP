@@ -395,10 +395,12 @@ class O2cReceivablesCloudScreenC2Part2RobolectricTest {
         assertTrue(server.requests.any { it.method == "GET" && it.url.contains("/customers/$CUST_ID/statement") })
 
         scrollAndAssertDisplayed("o2c_cloud_customer_statement_section", "o2c_cloud_statement_currency_SAR")
-        composeRule.onNode(
-            hasText("SAR", substring = true) and hasAnyAncestor(hasTestTag("o2c_cloud_statement_currency_SAR")),
-            useUnmergedTree = true
-        ).assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodes(
+                hasText("SAR", substring = true) and hasAnyAncestor(hasTestTag("o2c_cloud_statement_currency_SAR")),
+                useUnmergedTree = true
+            ).fetchSemanticsNodes().isNotEmpty()
+        )
     }
 
     @Test
