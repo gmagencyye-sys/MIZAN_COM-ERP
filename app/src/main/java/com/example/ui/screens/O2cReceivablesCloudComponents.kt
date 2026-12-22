@@ -24,7 +24,7 @@ import com.example.ui.components.MizanDropdownField
 import com.example.ui.components.MizanEmptyState
 import com.example.ui.components.MizanStatusBadge
 import com.example.ui.theme.MizanMonoNumericStyle
-import com.example.ui.theme.MizanTheme
+import com.example.ui.theme.LocalMizanSemanticColors
 import com.example.ui.viewmodel.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -71,7 +71,7 @@ fun O2cReceivablesAndReportsSection(
     isArabic: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val semantic = MizanTheme.semanticTokens
+    val semantic = LocalMizanSemanticColors.current
     fun pick(ar: String, en: String): String = if (isArabic) ar else en
 
     var subTab by remember { mutableIntStateOf(0) }
@@ -187,7 +187,7 @@ private fun O2cReceivablesSubSection(
     scope: CoroutineScope,
     pick: (String, String) -> String
 ) {
-    val semantic = MizanTheme.semanticTokens
+    val semantic = LocalMizanSemanticColors.current
     var asOfDate by remember { mutableStateOf("") }
     var selectedPartyId by remember { mutableStateOf("") }
 
@@ -592,7 +592,7 @@ private fun O2cArAgingSubSection(
     scope: CoroutineScope,
     pick: (String, String) -> String
 ) {
-    val semantic = MizanTheme.semanticTokens
+    val semantic = LocalMizanSemanticColors.current
     var asOfDate by remember { mutableStateOf("") }
     var selectedPartyId by remember { mutableStateOf("") }
 
@@ -844,7 +844,7 @@ private fun O2cIdempotencySubSection(
     scope: CoroutineScope,
     pick: (String, String) -> String
 ) {
-    val semantic = MizanTheme.semanticTokens
+    val semantic = LocalMizanSemanticColors.current
     var idempotencyKeyInput by remember { mutableStateOf("") }
 
     LazyColumn(

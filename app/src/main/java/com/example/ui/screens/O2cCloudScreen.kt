@@ -3320,7 +3320,7 @@ fun O2cCloudScreen(
             // =========================================================================
             // TAB 5: RECEIPT ALLOCATIONS (M30)
             // =========================================================================
-            else -> {
+            5 -> {
                 val eligibleReceipts = state.cashReceipts.filter { rcpt ->
                     rcpt.status.equals("posted", ignoreCase = true) &&
                         computeReceiptRemainingMinor(rcpt, state.allocations) > BigInteger.ZERO
@@ -3675,6 +3675,7 @@ fun O2cCloudScreen(
                     .weight(1f)
                     .fillMaxWidth()
             )
+            else -> Unit
         }
     }
 

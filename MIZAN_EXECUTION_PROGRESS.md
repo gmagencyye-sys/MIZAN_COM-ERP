@@ -2777,3 +2777,32 @@
   - `Gradle / kotlinc / JUnit / Robolectric (27 new tests)`: `BLOCKED LOCALLY — PENDING GITHUB CI`.
   - `Run 107 CI / Device / Staging`: `NOT_VERIFIED`.
 
+---
+
+## Run 108 — Surgical Kotlin Compilation Recovery (C2 Part 2)
+- **Base Commit:** `76d92c0f91cc6730794ff3d843115176dbc0119d` (Run 107 CI `50953181704`: `8/9 FAILURE` — Android failed at `:app:compileDebugKotlin` on 4 Kotlin syntax/reference errors before tests or APK could run; `Room v8` checksum matched).
+- **Strict Scope (`5` files modified only):**
+  1. `app/src/main/java/com/example/ui/screens/O2cCloudScreen.kt` (lines `:3323, 3678`): Fixed when branch ordering so Tab 5 allocations branch is explicitly `5 -> {` and Tab 6 is `6 -> O2cReceivablesAndReportsSection(...)` with `else -> Unit` as the final branch.
+  2. `app/src/main/java/com/example/ui/screens/O2cReceivablesCloudComponents.kt` (lines `:27, 74, 190, 595, 847`): Replaced unresolved `MizanTheme.semanticTokens` with standard `LocalMizanSemanticColors.current` and imported `com.example.ui.theme.LocalMizanSemanticColors`.
+  3. `app/src/main/java/com/example/ui/viewmodel/O2cCloudViewModel.kt` (lines `:30-39, 360, 1848-1853`): Added missing imports for `RestCustomerLifecyclePayload`, `RestWarehouseLifecyclePayload`, `Json`, `jsonObject`; instantiated `jsonParser = Json { ignoreUnknownKeys = true }`; added explicit typing `val root: JsonObject?` in `parseIdempotencyLookup`.
+  4. `docs/EXTERNAL_TRUTH_SNAPSHOT.json`: Updated to Schema v1.0 recording Run 107 failure facts, head commit `76d92c0f...`, and C2 Part 2 fix status `FIX_PREPARED_PENDING_RUN108_CI` (`size <= 24 KiB`).
+  5. `MIZAN_EXECUTION_PROGRESS.md`: Appended this Run 108 record (Append-Only).
+- **Proactive Verification of 3 C2 Part 2 Test Suites (`READ-ONLY`):**
+  - `MizanBackendRestClientC2Part2Test.kt`: 7 tests, verified zero `.body` (uses `.bodyJson`), all client methods and signatures match.
+  - `O2cCloudViewModelC2Part2Test.kt`: 14 tests, verified `runTest` only, self-contained `FakeO2cTransport`, all ViewModel signatures match.
+  - `O2cReceivablesCloudScreenC2Part2RobolectricTest.kt`: 6 tests, verified `darkTheme = false`, `pumpUntilTag` with `ShadowLooper.idleMainLooper()`, all 18 testTags confirmed present in source code, zero `waitForIdle()`, zero `runBlocking`.
+  - Result: 0 compilation or reference defects in the 3 test suites.
+- **Untouched:** `backend-core/`, `web-app/`, `e2e/`, `.github/`, `app/schemas/com.example.data.local.MizanDatabase/8.json`, Gradle, test files, `public/assets/aistudio/`.
+- **Invariants Verified:**
+  - Frozen `Room v8` (`8.json`) SHA-256: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (`MATCH=True`).
+  - Zero `Float`/`Double` for financial amounts (all integer strings / BigInteger / Long).
+  - Zero `MizanTheme.semanticTokens`.
+  - Zero `else` before when branches.
+  - Zero composables directly inside `LazyListScope` outside `item {}` / `items {}`.
+  - Zero `git commit / push / branch / PR / deploy`.
+- **Evidence Status:**
+  - `LOCAL VERIFIED (Python 3 Static Gate)`: `PASS`.
+  - `Gradle / kotlinc / Android CI`: `BLOCKED LOCALLY — PENDING GITHUB CI`.
+  - `Run 108 CI / Device / Staging`: `NOT_VERIFIED`.
+
+

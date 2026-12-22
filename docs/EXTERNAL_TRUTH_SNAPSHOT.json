@@ -2,14 +2,14 @@
   "schema_version": "1.0",
   "project": "MIZANCOM ERP360",
   "snapshot_type": "EXTERNAL_TRUTH",
-  "generated_at_utc": "2026-12-22T02:10:00Z",
+  "generated_at_utc": "2026-12-22T02:45:00Z",
   "repository": {
     "name": "gmagencyye-sys/MIZAN_COM-ERP",
     "branch": "main",
-    "observed_head_commit": "91e3126a6675bda00ff2f480df1072dc1355a5a8",
-    "head_commit": "91e3126a6675bda00ff2f480df1072dc1355a5a8",
+    "observed_head_commit": "76d92c0f91cc6730794ff3d843115176dbc0119d",
+    "head_commit": "76d92c0f91cc6730794ff3d843115176dbc0119d",
     "last_successful_verified_commit": "91e3126a6675bda00ff2f480df1072dc1355a5a8",
-    "commit_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/commit/91e3126a6675bda00ff2f480df1072dc1355a5a8",
+    "commit_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/commit/76d92c0f91cc6730794ff3d843115176dbc0119d",
     "branch_protected": false
   },
   "last_successful_workflow": {
@@ -29,38 +29,37 @@
     "room_v8_sha256_match": true
   },
   "latest_workflow": {
-    "run_number": 106,
-    "run_id": 50945288104,
-    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/50945288104",
-    "head_sha": "91e3126a6675bda00ff2f480df1072dc1355a5a8",
+    "run_number": 107,
+    "run_id": 50953181704,
+    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/50953181704",
+    "head_sha": "76d92c0f91cc6730794ff3d843115176dbc0119d",
     "status": "completed",
-    "conclusion": "success",
+    "conclusion": "failure",
     "jobs_total": 9,
-    "jobs_success": 9,
-    "jobs_failure": 0,
+    "jobs_success": 8,
+    "jobs_failure": 1,
     "android": {
-      "compile_unit_test_kotlin": "PASS",
-      "assemble_debug_apk": "PASS",
+      "compile_kotlin": "FAILED_AT_compileDebugKotlin",
+      "compile_unit_test_kotlin": "SKIPPED",
+      "assemble_debug_apk": "SKIPPED",
       "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
       "room_v8_sha256_match": true,
-      "tests_total": 209,
-      "tests_passed": 209,
-      "tests_failed": 0,
-      "tests_skipped": 0,
-      "c2_part_1_breakdown": {
-        "GovernanceCloudViewModelC2Test": {"passed": 10, "failed": 0, "total": 10},
-        "ApprovalsCloudScreenC2RobolectricTest": {"passed": 6, "failed": 0, "total": 6},
-        "AuditEventsCloudScreenC2RobolectricTest": {"passed": 5, "failed": 0, "total": 5}
-      }
+      "tests_total": null,
+      "tests_passed": null,
+      "tests_failed": null,
+      "tests_skipped": null,
+      "failure_reason": "compileDebugKotlin failed on 4 Kotlin syntax/reference errors in O2cCloudScreen, O2cReceivablesCloudComponents, and O2cCloudViewModel"
     }
   },
-  "c2_part_1": {
-    "production_build": "BUILD_VERIFIED",
-    "unit_test_compile": "BUILD_VERIFIED",
-    "approvals_ui_robolectric": "TEST_VERIFIED_6_OF_6",
-    "audit_ui_robolectric": "TEST_VERIFIED_5_OF_5",
-    "governance_viewmodel_tests": "TEST_VERIFIED_10_OF_10",
-    "run106_ci": "CI_VERIFIED_9_OF_9",
+  "c2_part_2": {
+    "status": "FIX_PREPARED_PENDING_RUN108_CI",
+    "run107_errors_resolved": [
+      "O2cCloudScreen.kt:3323 — when branch ordering fixed (tab 5 as index 5, tab 6 as index 6, else as final branch)",
+      "O2cReceivablesCloudComponents.kt:74,190,595,847 — replaced unresolved MizanTheme.semanticTokens with LocalMizanSemanticColors.current",
+      "O2cCloudViewModel.kt:658,695,896 — imported RestCustomerLifecyclePayload and RestWarehouseLifecyclePayload",
+      "O2cCloudViewModel.kt:1848 — imported Json/jsonObject and typed jsonParser for parseIdempotencyLookup"
+    ],
+    "proactive_tests_check": "3_SUITES_27_TESTS_CLEAN",
     "staging": "NOT_VERIFIED",
     "physical_device": "NOT_VERIFIED",
     "production": "NOT_VERIFIED"
@@ -74,16 +73,14 @@
     "build_verified": [
       "RUN106_COMPILE_DEBUG_UNIT_TEST_KOTLIN",
       "RUN106_ASSEMBLE_DEBUG_APK",
-      "ROOM_V8_SHA256_MATCH"
+      "ROOM_V8_SHA256_MATCH",
+      "RUN108_PYTHON3_STATIC_GATE_PASS"
     ],
     "test_verified": [
-      "RUN106_GITHUB_ACTIONS_9_OF_9_ANDROID_209_OF_209",
-      "RUN106_GOVERNANCE_VIEWMODEL_10_OF_10",
-      "RUN106_APPROVALS_UI_ROBOLECTRIC_6_OF_6",
-      "RUN106_AUDIT_UI_ROBOLECTRIC_5_OF_5"
+      "RUN106_GITHUB_ACTIONS_9_OF_9_ANDROID_209_OF_209"
     ],
     "not_verified": [
-      "RUN107_CI",
+      "RUN108_CI",
       "C2_PART_2_CLOSURE",
       "STAGING",
       "PHYSICAL_DEVICE",

@@ -27,12 +27,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.example.data.cloud.RestCustomerLifecyclePayload
+import com.example.data.cloud.RestWarehouseLifecyclePayload
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
 import java.util.UUID
 
 /**
@@ -358,6 +362,8 @@ data class O2cCloudUiState(
 class O2cCloudViewModel(
     private val restClient: MizanBackendRestClient
 ) : ViewModel() {
+
+    private val jsonParser = Json { ignoreUnknownKeys = true }
 
     private val _uiState = MutableStateFlow(O2cCloudUiState())
     val uiState: StateFlow<O2cCloudUiState> = _uiState.asStateFlow()
@@ -1845,11 +1851,11 @@ class O2cCloudViewModel(
     }
 
     private fun parseIdempotencyLookup(key: String, statusCode: Int, body: String): O2cIdempotencyLookupSummary {
-        val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
-        val record = root?.get("record") as? JsonObject
-        val data = record?.get("data") as? JsonObject
-        val docNum = data?.optStringOrNull("document_number")
-        val resId = data?.optStringOrNull("id") ?: data?.optStringOrNull("sales_invoice_id")
+        val root: JsonObject? = runCatching { jsonParser.parseToJsonElement(body).jsonObject }.getOrNull()
+        val record: JsonObject? = root?.get("record") as? JsonObject
+        val data: JsonObject? = record?.get("data") as? JsonObject
+        val docNum: String? = data?.optStringOrNull("document_number")
+        val resId: String? = data?.optStringOrNull("id") ?: data?.optStringOrNull("sales_invoice_id")
         return O2cIdempotencyLookupSummary(
             idempotencyKey = key,
             statusCode = statusCode,
