@@ -16,11 +16,11 @@ function ratioPermille(value: bigint, max: bigint): number {
 
 function formatMoneySafe(
   minor: bigint | null,
-  scale: number,
+  scale: number | null,
   currencyCode: string | null
 ): string {
   if (minor === null) return "0";
-  if (!currencyCode) return minor.toString();
+  if (scale === null || !currencyCode) return minor.toString();
   try {
     return formatMinorBigInt(minor, scale, currencyCode);
   } catch {

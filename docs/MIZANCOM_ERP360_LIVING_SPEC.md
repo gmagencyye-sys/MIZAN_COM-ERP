@@ -1,6 +1,6 @@
 # MIZANCOM ERP360 — Living Spec & Module Parity Reference
 
-> **وثيقة مرجعية حيّة مضغوطة** مبنية على الواقع الحي في `/app/applet` وعلى لقطة الحقيقة الخارجية `docs/EXTERNAL_TRUTH_SNAPSHOT.json` (Commit `64b0fcb536a232d12f7a374ba005a6b4dc4f5756` — Run 82: `9/9 PASS` — `active_p0_count = 0`).
+> **وثيقة مرجعية حيّة مضغوطة** مبنية على الواقع الحي في `/app/applet` وعلى لقطة الحقيقة الخارجية `docs/EXTERNAL_TRUTH_SNAPSHOT.json` (Commit `9814b64d6c89bb689f93e8fa8c3f0025d5e10965` — Run 112: `9/9 PASS` | Android `235/235` | `active_p0_count = 0`) + تنفيذ **`C3-A`** المحلي (`PENDING_MANUAL_SYNC`).
 
 ---
 
@@ -49,7 +49,7 @@
 | `M09` | أوامر البيع | `CODE_PRESENT` (Local `trade_orders`) | `NOT_VERIFIED` (بطاقة فقط) | `BLOCKED` (مؤجل `V1.1`) | `CODE_PRESENT` (`0009` DDL+RLS) | `0009` | مؤجل `V1.1` |
 | `M10` | فواتير المبيعات | `BUILD_VERIFIED` (`O2cCloudScreen` — B1) | `INTEGRATION_VERIFIED` (`O2cWorkspaceView`) | `TEST_VERIFIED` (`/sales-invoices/*`) | `LIVE_VERIFIED` (`0004,0013,0021`) | `EV-001,002` | `DEVICE_VERIFIED` معلق |
 | `M11` | تسليم المبيعات والصرف | `BUILD_VERIFIED` (ضمن B1 `O2cCloudScreen`) | `INTEGRATION_VERIFIED` (O2C + `BarcodeBatchesView`) | `TEST_VERIFIED` (FIFO/WAVG+FEFO `BLOCK`) | `LIVE_VERIFIED` (`0013,0021`) | `EV-001,002` | تحفظ `P1` بحاجز اختبار التزامن |
-| `M12` | مرتجعات المبيعات | `CODE_PRESENT` (Local; Cloud بانتظار `B2`) | `INTEGRATION_VERIFIED` (`O2cWorkspaceView`) | `TEST_VERIFIED` (`/sales-returns`) | `LIVE_VERIFIED` (`0013,0021`) | `EV-001,002` | **هدف `Batch B2` القادم في Android Cloud** |
+| `M12` | مرتجعات المبيعات | `TEST_VERIFIED` (`O2cCloudScreen` — B2 `18/18`) | `INTEGRATION_VERIFIED` (`O2cWorkspaceView`) | `TEST_VERIFIED` (`/sales-returns`) | `LIVE_VERIFIED` (`0013,0021`) | `Run 112`, `0013` | `DEVICE_VERIFIED` معلق |
 | `M13` | طلبات الشراء | `CODE_PRESENT` (Local `trade_orders`) | `NOT_VERIFIED` (بطاقة فقط) | `BLOCKED` (مؤجل `V1.1`) | `CODE_PRESENT` (`0009`) | `0009` | مؤجل `V1.1` |
 | `M14` | أوامر الشراء | `CODE_PRESENT` (Local `trade_orders`) | `NOT_VERIFIED` (بطاقة فقط) | `BLOCKED` (مؤجل `V1.1`) | `CODE_PRESENT` (`0009` DDL+RLS) | `0009` | مؤجل `V1.1` |
 | `M15` | استلام البضائع (GRN) | `BUILD_VERIFIED` (`P2pInventoryCloudScreen`) | `INTEGRATION_VERIFIED` (`P2pInventoryWorkspaceView`) | `TEST_VERIFIED` (`/goods-receipts/*`) | `LIVE_VERIFIED` (`0014,0021`) | `EV-001,002` | `DEVICE_VERIFIED` معلق |
@@ -65,10 +65,10 @@
 | `M25` | الصناديق النقدية | `BUILD_VERIFIED` (`Batch3CloudScreen`) | `INTEGRATION_VERIFIED` (`TreasuryBankReconView`) | `TEST_VERIFIED` (`/cash-accounts`) | `LIVE_VERIFIED` (`0015`) | `EV-001` | `DEVICE_VERIFIED` معلق |
 | `M26` | تحويلات الخزينة والعملات | `BUILD_VERIFIED` (`Batch3CloudScreen`) | `INTEGRATION_VERIFIED` (`FxRatesRevalView`, Treasury) | `TEST_VERIFIED` (`/treasury-transfers/*`) | `LIVE_VERIFIED` (`0015`) | `EV-001` | `DEVICE_VERIFIED` معلق |
 | `M27` | الحسابات البنكية | `BUILD_VERIFIED` (`Batch3CloudScreen`) | `INTEGRATION_VERIFIED` (`TreasuryBankReconView`) | `TEST_VERIFIED` (`/bank-accounts`) | `LIVE_VERIFIED` (`0015`) | `EV-001` | `DEVICE_VERIFIED` معلق |
-| `M28` | سندات القبض والصرف | `CODE_PRESENT` (Local; Cloud P2P فقط، O2C=`B2`) | `INTEGRATION_VERIFIED` (O2C + P2P) | `TEST_VERIFIED` (`/cash-receipts`, `/payments`) | `LIVE_VERIFIED` (`0013,0014`) | `EV-001` | **القبض هدف `Batch B2` في Android Cloud** |
+| `M28` | سندات القبض والصرف | `TEST_VERIFIED` (O2C `B2` + P2P Cloud) | `INTEGRATION_VERIFIED` (O2C + P2P) | `TEST_VERIFIED` (`/cash-receipts`, `/payments`) | `LIVE_VERIFIED` (`0013,0014`) | `Run 112` | `DEVICE_VERIFIED` معلق |
 | `M29` | التسوية البنكية | `BUILD_VERIFIED` (`Batch3CloudScreen`) | `INTEGRATION_VERIFIED` (`TreasuryBankReconView`) | `TEST_VERIFIED` (`/bank-reconciliations/*`) | `LIVE_VERIFIED` (`0015`) | `EV-001` | `DEVICE_VERIFIED` معلق |
-| `M30` | تخصيص المدفوعات | `CODE_PRESENT` (Local; O2C Cloud بانتظار `B2`) | `INTEGRATION_VERIFIED` (ضمن O2C/P2P) | `TEST_VERIFIED` (`/allocations`, `/payable-allocations`) | `LIVE_VERIFIED` (`0013,0014`) | `EV-001` | **هدف `Batch B2`** (مغطى وظيفياً خارج الـ33) |
-| `M31` | الذمم والأعمار (AR/AP) | `CODE_PRESENT` (Local + جزئي Cloud) | `INTEGRATION_VERIFIED` (O2C/P2P + `ReconciliationView`) | `TEST_VERIFIED` (`/receivables`, `/payables`) | `LIVE_VERIFIED` (`0013,0014`) | `EV-001` | مغطى وظيفياً خارج الـ33 |
+| `M30` | تخصيص المدفوعات | `TEST_VERIFIED` (`O2cCloudScreen` — B2) | `INTEGRATION_VERIFIED` (ضمن O2C/P2P) | `TEST_VERIFIED` (`/allocations`, `/payable-allocations`) | `LIVE_VERIFIED` (`0013,0014`) | `Run 112` | مغطى وظيفياً خارج الـ33 |
+| `M31` | الذمم والأعمار (AR/AP) | `TEST_VERIFIED` (`O2cReceivablesCloudComponents` — C2 Part 2) | `INTEGRATION_VERIFIED` (O2C/P2P + `ReconciliationView`) | `TEST_VERIFIED` (`/receivables`, `/customer-statement`, `/aging`) | `LIVE_VERIFIED` (`0013,0014`) | `Run 112` (`26/26`) | مغطى وظيفياً خارج الـ33 |
 | `M32` | الأصول الثابتة | `BUILD_VERIFIED` (`Batch3CloudScreen`) | `INTEGRATION_VERIFIED` (`FixedAssetsView`) | `TEST_VERIFIED` (`/fixed-assets/*`) | `LIVE_VERIFIED` (`0015`) | `EV-001` | `DEVICE_VERIFIED` معلق |
 | `M33` | الإهلاك | `BUILD_VERIFIED` (`Batch3CloudScreen`) | `INTEGRATION_VERIFIED` (`FixedAssetsView`) | `TEST_VERIFIED` (`/depreciation-runs/*`) | `LIVE_VERIFIED` (`0015`) | `EV-001` | `DEVICE_VERIFIED` معلق |
 | `M34` | المصروفات التشغيلية | `BUILD_VERIFIED` (`Batch3CloudScreen`) | `INTEGRATION_VERIFIED` (`ExpenseClaimsView`) | `TEST_VERIFIED` (`/expenses/*`) | `LIVE_VERIFIED` (`0015`) | `EV-001` | `DEVICE_VERIFIED` معلق |
@@ -82,17 +82,17 @@
 | `M42` | التصنيع وBOM | `NOT_VERIFIED` | `NOT_VERIFIED` | `BLOCKED` (مؤجل `V2.0`) | `CODE_PRESENT` (`0009`) | `0009` | مؤجل `V2.0` |
 | `M43` | الحجوزات | `NOT_VERIFIED` | `NOT_VERIFIED` | `BLOCKED` (مؤجل `V2.0`) | `CODE_PRESENT` (`0009`) | `0009` | مؤجل `V2.0` |
 | `M44` | التأجير والتمليك | `CODE_PRESENT` (Local `rental_*`) | `NOT_VERIFIED` | `BLOCKED` (مؤجل `V1.2`) | `CODE_PRESENT` (`0009`) | `0009` | مؤجل `V1.2` |
-| `M45` | الاعتمادات (Maker-Checker) | `CODE_PRESENT` (Local + ضمن شاشات Cloud) | `TEST_VERIFIED` (`ApprovalsInboxView`) | `TEST_VERIFIED` (`/approvals*`) | `LIVE_VERIFIED` (`0004`) | `EV-001` | صندوق موحد كامل في `V1.2` |
+| `M45` | الاعتمادات (Maker-Checker) | `TEST_VERIFIED` (`GovernanceCloudScreen` — C2 Part 1) | `TEST_VERIFIED` (`ApprovalsInboxView`) | `TEST_VERIFIED` (`/approvals*`) | `LIVE_VERIFIED` (`0004`) | `Run 112` (`21/21`) | صندوق موحد كامل في `V1.2` |
 | `M46` | مسارات العمل الديناميكية | `NOT_VERIFIED` | `NOT_VERIFIED` | `BLOCKED` (مؤجل `V2.0`) | `CODE_PRESENT` (`0009`) | `0009` | مؤجل `V2.0` |
 | `M47` | الفروع والمواقع | `CODE_PRESENT` (Local `branches`; Cloud تأسيس) | `CODE_PRESENT` (`SiteSelector` / Onboarding) | `TEST_VERIFIED` (`main_site_id` بـ`0017`) | `LIVE_VERIFIED` (`0001,0017`) | `EV-001` | CRUD متعدد الفروع `V1.1` |
-| `M48` | الأدوار والصلاحيات والفريق | `BUILD_VERIFIED` (`CloudOnboarding`, `CloudTeam`) | `TEST_VERIFIED` (`GovernanceRbacView`, `TeamInvitationsView`) | `TEST_VERIFIED` (`permissions.ts` `187`) | `LIVE_VERIFIED` (`0001,0016..18`) | `EV-001` | اختبار Firebase live `NOT_VERIFIED` |
-| `M49` | المرفقات والأرشيف | `CODE_PRESENT` (Local attachments) | `CODE_PRESENT` (الهوية/الشعار) | `CODE_PRESENT` (`media_assets`) | `LIVE_VERIFIED` (`0007,0009`) | `0007,0009` | المرفقات المستندية العامة `V1.1` |
+| `M48` | الأدوار والصلاحيات والفريق | `BUILD_VERIFIED` (`CloudOnboarding`, `CloudTeam`) | `TEST_VERIFIED` (`GovernanceRbacView`, `OperationalModuleView` v1-manifest) | `TEST_VERIFIED` (`permissions.ts` `187`) | `LIVE_VERIFIED` (`0001,0016..18`) | `EV-001` | اختبار Firebase live `NOT_VERIFIED` |
+| `M49` | المرفقات والأرشيف | `CODE_PRESENT` (Local attachments) | `CODE_PRESENT` (`mizanApiClient` media avatar/logo) | `TEST_VERIFIED` (`media_assets` + OpenAPI 3.1 `C3-A`) | `LIVE_VERIFIED` (`0007,0009`) | `0007,0009` | المرفقات المستندية العامة `V1.1` |
 | `M50` | مركز المستندات والتسلسل | `CODE_PRESENT` (Local counters) | `INTEGRATION_VERIFIED` (أرقام خادمية) | `TEST_VERIFIED` (`document_sequence_counters`) | `LIVE_VERIFIED` (`0002`) | `EV-001` | قوالب مخصصة `V1.1` |
 | `M51` | الإشعارات والتنبيهات | `BUILD_VERIFIED` (`CloudNotificationsScreen`) | `TEST_VERIFIED` (`NotificationsCenterView`) | `TEST_VERIFIED` (`/me/notifications*`) | `LIVE_VERIFIED` (`0019..21`) | `EV-001,002` | Email/Push خارجي `Fail-Closed` |
 | `M52` | التقارير المالية وميزان المراجعة | `BUILD_VERIFIED` (`Batch3CloudScreen` + Local) | `INTEGRATION_VERIFIED` (`FinancialReportsView`, `OverviewView`) | `TEST_VERIFIED` (`trial-balance`, P&L, BS) | `LIVE_VERIFIED` (`0005,0015`) | `EV-001` | `DEVICE_VERIFIED` معلق |
 | `M53` | التكاملات الخارجية | `NOT_VERIFIED` | `NOT_VERIFIED` | `BLOCKED` (`Fail-Closed 503`) | `NOT_VERIFIED` | — | مؤجل `V2.0` |
 | `M54` | إدارة API وWebhooks | `NOT_VERIFIED` | `NOT_VERIFIED` | `BLOCKED` (مؤجل `V2.0`) | `NOT_VERIFIED` | — | OpenAPI داخلي فقط `166/214` |
-| `M55` | سجل التدقيق والامتثال | `CODE_PRESENT` (Local `audit_logs`) | `INTEGRATION_VERIFIED` (`GovernanceRbacView`) | `TEST_VERIFIED` (`/audit-events`) | `LIVE_VERIFIED` (`0002`) | `EV-001` | واجهة استعراض Cloud مستقلة محدودة |
+| `M55` | سجل التدقيق والامتثال | `TEST_VERIFIED` (`GovernanceCloudScreen` — C2 Part 1) | `INTEGRATION_VERIFIED` (`GovernanceRbacView`) | `TEST_VERIFIED` (`/audit-events`) | `LIVE_VERIFIED` (`0002`) | `Run 112` (`21/21`) | `DEVICE_VERIFIED` معلق |
 | `M56` | النسخ الاحتياطي والاستعادة | `CODE_PRESENT` (Local `.mizanbak`) | `PROHIBITED` (Online-Only بالمتصفح) | `CODE_PRESENT` (مفاتيح `RBAC` فقط) | `NOT_VERIFIED` | — | النسخ السحابي الخادمي مؤجل |
 | `M57` | المزامنة والأوفلاين | `CODE_PRESENT` (مقفول بـ`TD-06`) | `PROHIBITED` (`CON-02` Online-Only) | `TEST_VERIFIED` (`Idempotency-Key`) | `LIVE_VERIFIED` | `EV-001` | `TD-06` مفتوح لحسم المالك |
 | `M58` | التصدير الآمن CSV/PDF | `CODE_PRESENT` (Local PDF/CSV) | `TEST_VERIFIED` (`csvSanitizer.ts`) | `TEST_VERIFIED` (تقارير Batch3) | — | Run 82 (`69/69`) | توحيد قوالب PDF `V1.1` |
@@ -109,7 +109,7 @@
 | `P0` | `4` | `M01, M02, M03, M55` | `JournalLedgerView`, `ChartOfAccountsView`, `PeriodCloseView`, `GovernanceRbacView` | جزئي عبر `Batch3Cloud` و`Onboarding` | `CODE_PRESENT` (`Room v8`) | `TEST_VERIFIED` |
 | `P1` | `6` | `M45, M48, M52, M56, M57, M58` | `ApprovalsInboxView`, `GovernanceRbacView`, `FinancialReportsView`, `csvSanitizer` (`M56/M57` بطاقات/ضوابط) | `M48/M52` `BUILD_VERIFIED`؛ `M56` محلي فقط | `CODE_PRESENT` | `M45/M48/M52/M57` `TEST_VERIFIED` |
 | `P2A` | `9` | `M04, M05, M06, M18, M19, M20, M21, M22, M23` | `O2cWorkspaceView`, `P2pInventoryWorkspaceView`, `BarcodeBatchesView` | `BUILD_VERIFIED` (`O2c B1` + `P2p` + `Batches`) | `CODE_PRESENT` | `TEST_VERIFIED` |
-| `P2B` | `11` | `M10, M11, M12, M15, M16, M17, M25, M26, M27, M28, M29` | `O2cWorkspaceView`, `P2pInventoryWorkspaceView`, `DebitNoteView`, `TreasuryBankReconView` | كلها مبنية عدا **`M12` وقبض `M28`** (`Batch B2`) | `CODE_PRESENT` | `TEST_VERIFIED` |
+| `P2B` | `11` | `M10, M11, M12, M15, M16, M17, M25, M26, M27, M28, M29` | `O2cWorkspaceView`, `P2pInventoryWorkspaceView`, `DebitNoteView`, `TreasuryBankReconView` | `TEST_VERIFIED` (`B2` + `C2 Part 2`، والباقي `BUILD_VERIFIED`) | `CODE_PRESENT` | `TEST_VERIFIED` |
 | `P2C` | `3` | `M32, M33, M34` | `FixedAssetsView`, `ExpenseClaimsView` | `BUILD_VERIFIED` (`Batch3CloudScreen`) | `CODE_PRESENT` | `TEST_VERIFIED` |
 
 *(خارج الـ 33 وتوجد كشاشات نشطة في Wave 2B: `M51` — `NotificationsCenterView` / `CloudNotificationsScreen`.)*
@@ -141,9 +141,10 @@
 | `HISTORICAL` | مرجع أرشيفي غير حاكم |
 | `PROHIBITED` | محظور دستورياً (`ADR-023` / `CON-*`) |
 
-- **Run 82 (`50707225284`, `2026-12-21`):** `9/9 PASS` — PG16/17 (`107` unit + `49` PG + `b0_two_connection=PASS`)، Android (`assembleDebug` + `Robolectric` PASS، `test_counts: null`)، Rules Emulator (`7/7`)، Web PWA (`69/69`)، Playwright (`o2c`, `p2p`, `batch3` PASS)، Docker (`21` migrations، non-root، sha256 match).
-- **Neon / Railway Staging:** `LIVE_VERIFIED` (`GET /api/v1/health` HTTP `200`, `2026-12-21T02:04:37.832Z`).
-- **`NOT_VERIFIED`:** Firebase live rules / Hosting / Android app registration، أسرار GitHub، الجهاز الفيزيائي `DEVICE_VERIFIED`، والطابعة الحرارية.
+- **Run 112 (`51151618916`, `9814b64d6c89bb689f93e8fa8c3f0025d5e10965`, `2026-12-22`):** `9/9 PASS` — Android (`assembleDebug` + `35 suites / 235/235 PASS`، `0 failed`, `0 skipped`، يشمل `B2 18/18`، `C1 16/16`، `C2 Part 1 21/21`، `C2 Part 2 26/26`: `7 REST + 14 ViewModel + 5 UI Robolectric`، وثبات `8.json`)، مع `PG16/17`, `Rules Emulator`, `Web PWA`, `Playwright E2E`, `Docker`.
+- **C3-A (`LOCAL_VERIFIED — PENDING_MANUAL_SYNC`):** إغلاق `CON-13` في الويب، الربط الحي لشاشات `BarcodeBatches/DebitNote/OperationalModule`، `Google Sign-In` و`Password Reset` وتصلب Workbox `/api/*` `NetworkOnly`، إكمال OpenAPI 3.1 + عميل الوسائط، وتوحيد الهوية إلى `MIZANCOM ERP360`.
+- **Neon / Railway Staging (موروث من `Run 82`):** `LIVE_VERIFIED` (`GET /api/v1/health` HTTP `200`).
+- **`NOT_VERIFIED`:** `C3-A` في CI/E2E/Staging، Firebase live rules / Hosting، أسرار GitHub، الجهاز الفيزيائي `DEVICE_VERIFIED`، والطابعة الحرارية.
 
 ---
 
@@ -156,8 +157,8 @@
 ---
 
 ## 9. داخل النطاق مقابل خارج النطاق
-- **داخل النطاق المنفّذ/المتحقق:** `V1.0` الأساسي + `Wave 2A/2B` + `Batch B0` (`0021`) + `Batch B1/B1-Correction` (O2C Part 1 على Android Cloud).
-- **خارج النطاق حالياً (مؤجل أو محظور):** `V1.1` (`M08, M09, M13, M14, M24, M35, M47 CRUD, M49/M50/M59/M60` الكاملة)، `V1.2` (`M36..M40, M44, M45 dynamic`)، `V2.0` (`M07, M41..M43, M46, M53, M54`)، `Room v9 / SQLCipher`، `company-accounting`، والمجلدات الأرشيفية.
+- **داخل النطاق المنفّذ/المتحقق:** `V1.0` الأساسي + `Wave 2A/2B` + `Batch B0` (`0021`) + `Batch B1/B2` + `Batch C1` + `Batch C2 Part 1 & Part 2` (مكتمل `235/235` في `Run 112`) + `C3-A` (محلي بانتظار Sync).
+- **خارج النطاق حالياً (مؤجل أو محظور):** `C3-B` (تنظيف `CON-13` في Backend Zod وAndroid Kotlin)، `V1.1` (`M08, M09, M13, M14, M24, M35, M47 CRUD, M49/M50/M59/M60` الكاملة)، `V1.2` (`M36..M40, M44, M45 dynamic`)، `V2.0` (`M07, M41..M43, M46, M53, M54`)، `Room v9 / SQLCipher`، `company-accounting`، والمجلدات الأرشيفية.
 
 ---
 
@@ -165,7 +166,7 @@
 1. **مزوّد قاعدة البيانات السحابية:** نص `ADR-023` يذكر `Cloud SQL` بينما Staging الفعلي يعمل على `Neon + Railway`.
 2. **`CONF-08`:** غموض/بتر نصّي في القرارين `OD-2026-12-13-03/04` بمصادر الحوكمة القديمة.
 3. **`TD-06` (`CON-02`):** مصير مسودات Android أوفلاين (`OFFLINE_DRAFT`) وسياسة المزامنة المستقبلية.
-4. **`CONF-03 / AUD-09`:** توحيد افتراضات `minor_unit_scale` و`QTY_SCALE` عبر جميع المسارات والواجهات.
-5. **تقادم التوثيق الترحيبي:** `README.md` (`7` migrations / `15` paths / `Batch 8`) و`metadata.json` بحاجة لتحديث في دفعة توثيق منفصلة.
+4. **`CONF-03 / AUD-09` (`C3-B`):** توحيد افتراضات `minor_unit_scale` و`QTY_SCALE` في Backend Zod وAndroid Kotlin.
+5. **توحيد الهوية الترحيبية (محسوم في `C3-A`):** جرى توحيد `README.md` و`metadata.json` و`index.html` و`vite.config.ts` و`i18n.ts` و`strings.xml` إلى `MIZANCOM ERP360`.
 6. **تحفظات `P1` وضوابط GitHub:** فرع `main` غير محمي (`protected=false`, `BLOCKED_OPTIONAL`)؛ حاجز التزامن في اختبار `Batch B0` يعترض `inventory_fifo_layers` قبل `item_batches`؛ حارس `DATABASE_URL` في الاختبار يستخدم `denylist` regex لا `allowlist`.
 7. **فارق الأرشيف:** `MIZAN_REFERENCE_AUTHORITY_REGISTER.md` يذكر `MIZAN_ALL_REQUESTED_CONTENTS_SINGLE_FILE_AR_c8ae41b6.md` غير الموجود حالياً في `public/assets/aistudio/` مقابل وجود 4 ملفات أحدث (`v1.0.1` + 3 ملفات `Paste_December_15_*`).

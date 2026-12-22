@@ -1,49 +1,45 @@
-# ميزان ERP — MIZAN ERP
+# ميزان كوم ERP360 — MIZANCOM ERP360
 
-منصة محاسبة وإدارة موارد مؤسسية عالمية محايدة (`Global-Neutral ERP`) مبنية على القيد المزدوج الصارم (`Double-Entry Accounting`) والدفتر غير القابل للتعديل (`Append-Only Ledger`) وبحسابات مالية خالية تماماً من الفواصل العائمة (`BIGINT / Long / BigDecimal` فقط).
+منصة محاسبة وإدارة موارد مؤسسية عالمية محايدة (`Global-Neutral ERP`) مبنية على القيد المزدوج الصارم (`Double-Entry Accounting`)، الدفتر غير القابل للتعديل (`Append-Only Ledger`)، والدقة المالية الصفرية للفواصل العائمة (`BIGINT / BigInt / Long` للمبالغ، و`NUMERIC(18,6)` لأسعار الصرف، والكسور الصحيحة للكميات).
 
 تعتمد المنصة المعمارية الثنائية الأصلية الموحّدة المعتمدة في **[`ADR-023`](docs/v2_migration/ADR_023_DUAL_NATIVE_UNIFIED_ARCHITECTURE.md)**:
-- **عميل Android الأصلي (`app/`):** `Kotlin + Jetpack Compose + Material 3 + Room v8` (`63` جدولاً مجمّداً، `15` مشغل SQLite) بوضعين منفصلين تماماً (`Standalone Local Mode` و`Cloud-Linked Mode`).
-- **منصة الويب المستقلة (مجدولة في `Batch 8`):** `React + TypeScript + Vite + PWA` بنمط `Online-Only` صارم وعربية `RTL` أصلية مع تبديل فوري إلى الإنجليزية `LTR`.
-- **النواة الخلفية الموحّدة (`backend-core/`):** `Node.js + TypeScript + REST (/api/v1) + Zod + OpenAPI 3.1 + Drizzle ORM + PostgreSQL` (`7` ترحيلات SQL أمامية تضم `32` جدولاً منها `24` جدولاً بـ `ENABLE/FORCE RLS`، و`15` مسار OpenAPI).
-- **المصادقة والذكاء الاصطناعي:** `Firebase Authentication` كهوية موحدة (مع حظر `Firestore` كدفتر مالي وفق `CON-10`) + `Gemini` عبر الخادم حصراً خلف `AiPrivacySanitizer` وبحظر مطلق للترحيل المالي التلقائي (`CON-07`).
+- **عميل Android الأصلي (`app/`):** `Kotlin + Jetpack Compose + Material 3 + Room v8` (`63` جدولاً مجمّداً ببصمة `8.json`) بوضعين منفصلين تماماً (`STANDALONE_LOCAL` المستقل و`CLOUD` المتصل بالخادم بلا كتابة مالية محلية في `Room`).
+- **تطبيق الويب المستقل (`web-app/`):** `React + TypeScript + Vite + PWA` بنمط `Online-Only` صارم (`/api/*` عبر `NetworkOnly` وبلا دفتر مالي محلي) وعربية `RTL` أصلية مع تبديل فوري إلى الإنجليزية `LTR`.
+- **النواة الخلفية الموحدة (`backend-core/`):** `Node.js + TypeScript + Hono + REST (/api/v1) + Zod + OpenAPI 3.1 + Drizzle ORM + PostgreSQL` (`21` ترحيلاً أمامياً `0001..0021`، `122` جدولاً بـ `ENABLE/FORCE RLS`، `187` صلاحية في `CANONICAL_PERMISSIONS_187`، و`166` مساراً / `214` عملية في OpenAPI 3.1).
+- **المصادقة والذكاء الاصطناعي:** `Firebase Authentication` للهوية فقط (مع حظر `Firestore` عن الكتابة المالية وفق `CON-10`) + بوابة `Gemini` خادمية حصراً بوضع `Fail-Closed (503)` ومنع الترحيل المالي التلقائي (`CON-07`).
 
 ---
 
-## بوابة الوثائق الموحّدة والحوكمة (`Single Source of Truth`)
-
-تُعدّ الوثائق التالية المرجع الرسمي الوحيد والنشط للمشروع (مع حفظ جميع الوثائق التاريخية والأرشيفات المرفقة كما هي دون تعديل):
+## بوابة الوثائق الحية والحوكمة
 
 | الوثيقة | الدور الحصري |
 |---|---|
-| **[المواصفة التشغيلية الموحدة العليا (`MIZAN_MASTER_SPEC_V2_0_UNIFIED.md`)](docs/unified_spec/MIZAN_MASTER_SPEC_V2_0_UNIFIED.md)** | المواصفة التشغيلية الوحيدة للوحدات والضوابط المحاسبية والأمنية وتكامل الجهاز والوسائط |
-| **[القرار المعماري الأعلى النشط (`ADR-023`)](docs/v2_migration/ADR_023_DUAL_NATIVE_UNIFIED_ARCHITECTURE.md)** | المرجعية المعمارية العليا النافذة (نسخ `ADR-022`) |
-| **[سجل حالة المشروع والأدلة (`PROJECT_MASTER_STATUS.md`)](docs/PROJECT_MASTER_STATUS.md)** | لوحة الحقائق والأرقام المستخرجة من الملفات الفعلية بتصنيفات الصدق الدليلي المشدّدة |
-| **[سجل السلطات المرجعية (`MIZAN_REFERENCE_AUTHORITY_REGISTER.md`)](docs/governance/MIZAN_REFERENCE_AUTHORITY_REGISTER.md)** | الجرد الجنائي الكامل لـ `54` ملفاً توثيقياً ومرجعياً وبصمات `SHA-256` وإثبات `8` أزواج مكررة |
-| **[سجل التعارضات والملاحظات المفتوحة (`MIZAN_REFERENCE_CONFLICT_REGISTER.md`)](docs/governance/MIZAN_REFERENCE_CONFLICT_REGISTER.md)** | سجل البنود المفتوحة (`TD-06`, `AUD-08..10`, `CONF-05..09`) والتعارضات المحسومة |
-| **[خطة التنفيذ الموحدة (`MIZAN_UNIFIED_EXECUTION_PLAN.md`)](docs/governance/MIZAN_UNIFIED_EXECUTION_PLAN.md)** | خارطة الدفعات المنجزة محلياً (`Phase 0` و`Batches 1..5`) والدفعات القادمة المحكومة ببوابات المالك (`Batches 6..11`) |
-| **[فهرس خطط AI Studio (`MIZAN_AISTUDIO_PLANS_INDEX.md`)](docs/governance/MIZAN_AISTUDIO_PLANS_INDEX.md)** | أرشيف الخطط السبع السابقة دون حذفها أو تعديلها |
-| **[مصفوفة التقاطع وحفظ الميزات (`MASTER_CROSSWALK_AND_FEATURE_INVENTORY.md`)](docs/v2_migration/MASTER_CROSSWALK_AND_FEATURE_INVENTORY.md)** | تقاطع كيانات `Room v8` الـ `63` وجداول `PostgreSQL` والوحدات الـ `60` ومتطلبات الإثراء المرجعية |
-| **[المتجهات المحاسبية الذهبية الـ 22 (`GOLDEN_ACCOUNTING_VECTORS_22.json`)](docs/v2_migration/GOLDEN_ACCOUNTING_VECTORS_22.json)** | حزمة التكافؤ الحسابي المحمية (صفر فواصل عائمة) |
+| **[ملف الإقلاع السريع (`docs/AI_STUDIO_HANDOFF_BRIEF.md`)](docs/AI_STUDIO_HANDOFF_BRIEF.md)** | ملخص التشغيل السريع ونطاق المهام وحدود الأدلة |
+| **[لقطة الحقيقة الخارجية (`docs/EXTERNAL_TRUTH_SNAPSHOT.json`)](docs/EXTERNAL_TRUTH_SNAPSHOT.json)** | سجل حالة GitHub CI (`Run 112` `9/9 PASS` على `9814b64d`، `235/235` Android) |
+| **[المواصفة الحية (`docs/MIZANCOM_ERP360_LIVING_SPEC.md`)](docs/MIZANCOM_ERP360_LIVING_SPEC.md)** | مصفوفة الوحدات `M01..M60` وبيان الـ `33` وحدة للويب `V1.0` |
+| **[القرار المعماري الأعلى (`ADR-023`)](docs/v2_migration/ADR_023_DUAL_NATIVE_UNIFIED_ARCHITECTURE.md)** | الدستور المعماري المجمّد (`Dual-Native`) |
+| **[المواصفة الموحدة العليا (`MIZAN_MASTER_SPEC_V2_0_UNIFIED.md`)](docs/unified_spec/MIZAN_MASTER_SPEC_V2_0_UNIFIED.md)** | الضوابط المحاسبية والأمنية التفصيلية والوسائط |
 
 ---
 
-## أوامر البناء والتحقق المحلية
+## أوامر التحقق والبناء المحلية
 
-> **ملاحظة صدق دليلي:** تشغيل الأوامر أدناه يثبت الحالة المحلية فقط؛ بينما تبقى حالة `GitHub Actions CI`، التطبيق على `Cloud SQL` الحي (`CON-06`)، والاختبار على جهاز أندرويد فيزيائي (`DEVICE VERIFIED`) خاضعة لتحقق مستقل كما هو مفصّل في [`docs/PROJECT_MASTER_STATUS.md`](docs/PROJECT_MASTER_STATUS.md).
+> **ملاحظة صدق دليلي:** الأوامر المحلية تثبت الحالة على الجهاز المحلي فقط؛ بينما تبقى بوابات `GitHub Actions CI (PG16/17 + Android + Web E2E)` و`Staging` و`DEVICE_VERIFIED` خاضعة للتحقق المستقل.
 
 ```bash
-# 1. تطبيق Android (Kotlin + Jetpack Compose + Room v8)
-./gradlew :app:assembleDebug
-./gradlew :app:testDebugUnitTest
+# 1. تطبيق الويب (web-app: React + TypeScript + Vite PWA)
+npm --prefix web-app run typecheck
+npm --prefix web-app run test
+npm --prefix web-app run build
 
 # 2. النواة الخلفية الموحدة (backend-core: Node.js + TypeScript)
 npm --prefix backend-core run typecheck
 npm --prefix backend-core run build
 npm --prefix backend-core run sql:audit
-npm --prefix backend-core test
+npm --prefix backend-core run openapi:generate
+npm --prefix backend-core run test
 npm --prefix backend-core run test:pg
 
-# 3. قواعد أمان Firestore (عند توفر Firebase Emulator)
-node --test firestore.test.js
+# 3. تطبيق Android (يتطلب JDK + Android SDK في CI أو محلياً)
+./gradlew :app:assembleDebug :app:testDebugUnitTest
 ```

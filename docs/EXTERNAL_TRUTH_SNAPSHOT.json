@@ -2,74 +2,80 @@
   "schema_version": "1.0",
   "project": "MIZANCOM ERP360",
   "snapshot_type": "EXTERNAL_TRUTH",
-  "generated_at_utc": "2026-12-22T19:13:00Z",
+  "generated_at_utc": "2026-12-22T20:45:00Z",
   "repository": {
     "name": "gmagencyye-sys/MIZAN_COM-ERP",
     "branch": "main",
-    "observed_head_commit": "78bd1cf2668d7327eb63a16ab7c4f814d1069027",
-    "head_commit": "78bd1cf2668d7327eb63a16ab7c4f814d1069027",
-    "last_successful_verified_commit": "91e3126a6675bda00ff2f480df1072dc1355a5a8",
-    "commit_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/commit/78bd1cf2668d7327eb63a16ab7c4f814d1069027",
+    "observed_head_commit": "9814b64d6c89bb689f93e8fa8c3f0025d5e10965",
+    "head_commit": "9814b64d6c89bb689f93e8fa8c3f0025d5e10965",
+    "last_successful_verified_commit": "9814b64d6c89bb689f93e8fa8c3f0025d5e10965",
+    "commit_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/commit/9814b64d6c89bb689f93e8fa8c3f0025d5e10965",
     "branch_protected": false
   },
   "last_successful_workflow": {
-    "run_number": 106,
-    "run_id": 50945288104,
-    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/50945288104",
-    "head_sha": "91e3126a6675bda00ff2f480df1072dc1355a5a8",
+    "run_number": 112,
+    "run_id": 51151618916,
+    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51151618916",
+    "head_sha": "9814b64d6c89bb689f93e8fa8c3f0025d5e10965",
     "conclusion": "success",
     "jobs_total": 9,
     "jobs_success": 9,
     "jobs_failure": 0,
-    "android_tests_total": 209,
-    "android_tests_passed": 209,
+    "android_tests_total": 235,
+    "android_tests_passed": 235,
     "android_tests_failed": 0,
     "android_tests_skipped": 0,
     "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
     "room_v8_sha256_match": true
   },
   "latest_workflow": {
-    "run_number": 110,
-    "run_id": 50965698871,
-    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/50965698871",
-    "head_sha": "78bd1cf2668d7327eb63a16ab7c4f814d1069027",
+    "run_number": 112,
+    "run_id": 51151618916,
+    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51151618916",
+    "head_sha": "9814b64d6c89bb689f93e8fa8c3f0025d5e10965",
     "status": "completed",
-    "conclusion": "failure",
+    "conclusion": "success",
     "jobs_total": 9,
-    "jobs_success": 8,
-    "jobs_failure": 1,
+    "jobs_success": 9,
+    "jobs_failure": 0,
     "android": {
       "assemble_debug_apk": "PASS",
       "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
       "room_v8_sha256_match": true,
       "xml_suites_total": 35,
       "tests_total": 235,
-      "tests_passed": 232,
-      "tests_failed": 3,
+      "tests_passed": 235,
+      "tests_failed": 0,
       "tests_skipped": 0,
       "c2_part_2_breakdown": {
-        "rest_contract_tests": {"passed": 7, "failed": 0, "total": 7},
-        "viewmodel_tests": {"passed": 14, "failed": 0, "total": 14},
-        "ui_robolectric_tests": {"passed": 2, "failed": 3, "total": 5},
+        "rest_contract_tests": { "passed": 7, "failed": 0, "total": 7 },
+        "viewmodel_tests": { "passed": 14, "failed": 0, "total": 14 },
+        "ui_robolectric_tests": { "passed": 5, "failed": 0, "total": 5 },
         "total_c2_part_2": 26
       },
-      "failed_tests": [
-        "testTabReceivablesDisplaysReceivablesCards",
-        "testCustomerStatementDisplaysMultiCurrencyCards",
-        "testArAgingDisplaysReconciliationStatusAndBuckets"
-      ],
-      "failure_root_cause": "Filter Card item 0 in Receivables/Statement/AR Aging (~216dp: two 64dp input/dropdown rows + 48dp button + 40dp padding/gaps) exceeds the ~180-200dp LazyColumn viewport on 320x470dp, clipping the load Button at the bottom edge so performScrollToNode stops at item 0 top and performClick silently misses clipped bounds (0 GET requests, !isLoading, no error); Idempotency passed because its shorter ~170-188dp card kept the button center inside the viewport"
+      "failed_tests": []
     }
   },
   "c2_part_2": {
-    "status": "RECOVERY_PREPARED_PENDING_RUN111_CI",
+    "status": "CI_VERIFIED_26_OF_26_RUN112",
     "tests_count_corrected": 26,
     "tests_count_breakdown": "7 REST + 14 ViewModel + 5 UI Robolectric = 26",
-    "passed_c2_part_2": 23,
-    "root_cause_resolved": "Extracted o2c_cloud_load_receivables_btn, o2c_cloud_load_statement_btn, and o2c_cloud_load_ar_aging_btn into dedicated LazyColumn item {} entries below each filter Card in O2cReceivablesCloudComponents.kt, added scrollAssertEnabledAndClick (performScrollToNode + performScrollTo + assertIsDisplayed + assertIsEnabled + performClick), enforced explicit GET arrival assertions including customerId and ledger_type=ar, and asserted all 5 AR aging buckets",
+    "passed_c2_part_2": 26,
     "staging": "NOT_VERIFIED",
     "physical_device": "NOT_VERIFIED",
     "production": "NOT_VERIFIED"
+  },
+  "c3_a_local_status": {
+    "status": "PENDING_MANUAL_SYNC",
+    "base_commit": "9814b64d6c89bb689f93e8fa8c3f0025d5e10965",
+    "workstreams": [
+      "WEB_CON13_FAIL_CLOSED_SCALE",
+      "WEB_LIVE_SERVER_WIRING_BARCODES_DEBITNOTE_V1MANIFEST",
+      "WEB_FIREBASE_GOOGLE_AND_RESET_PLUS_WORKBOX_NETWORKONLY",
+      "MEDIA_OPENAPI_3_1_AND_WEB_CLIENT",
+      "UNIFIED_BRANDING_AND_RUN112_DOCS_RECONCILIATION"
+    ],
+    "ci_e2e_staging_status": "NOT_VERIFIED"
   },
   "security": {
     "proven_p0_count": 0,
@@ -80,19 +86,18 @@
   },
   "evidence_boundary": {
     "build_verified": [
-      "RUN110_ASSEMBLE_DEBUG_APK_PASS",
-      "ROOM_V8_SHA256_MATCH",
-      "RUN111_PYTHON3_STATIC_GATE_PASS"
+      "RUN112_ASSEMBLE_DEBUG_APK_PASS",
+      "ROOM_V8_SHA256_MATCH"
     ],
     "test_verified": [
-      "RUN110_ANDROID_XML_232_OF_235_PASS",
+      "RUN112_CI_9_OF_9_SUCCESS",
+      "RUN112_ANDROID_XML_235_OF_235_PASS",
       "C2_PART_2_REST_7_OF_7_PASS",
       "C2_PART_2_VIEWMODEL_14_OF_14_PASS",
-      "C2_PART_2_ROBOLECTRIC_2_OF_5_PASS"
+      "C2_PART_2_ROBOLECTRIC_5_OF_5_PASS"
     ],
     "not_verified": [
-      "RUN111_CI",
-      "C2_PART_2_CLOSURE",
+      "C3_A_CI_AND_BROWSER_E2E",
       "STAGING",
       "PHYSICAL_DEVICE",
       "PRODUCTION"

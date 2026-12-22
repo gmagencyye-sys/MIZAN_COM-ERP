@@ -2876,3 +2876,24 @@
   - `LOCAL VERIFIED (Python 3 Static Gate)`: `PASS` (see closing output).
   - `Gradle / kotlinc / Android CI`: `BLOCKED LOCALLY — PENDING GITHUB CI`.
   - `Run 111 CI / Device / Staging / Production`: `NOT_VERIFIED`.
+
+---
+
+## Run 112 Reconciliation & Batch C3-A — Master Merged Execution (`LOCAL_VERIFIED — PENDING_MANUAL_SYNC`)
+- **Base Commit (`Run 112` — `9/9 SUCCESS`):** `9814b64d6c89bb689f93e8fa8c3f0025d5e10965` (`run_id: 51151618916` | Android XML 35 suites: `235/235 PASS`, `0 failed`, `0 skipped` | C2 Part 2: `26/26` (`7 REST + 14 ViewModel + 5 UI Robolectric`) | `Room v8` MATCH: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` | `public/assets/aistudio/` UNCHANGED).
+- **Five Workstreams Executed (`C3-A`):**
+  1. **Web `CON-13` Fail-Closed Scale Hardening:** Eliminated `?? 2`, hardcoded `scale=2`, `/ 100n`, and synthetic `minor_unit_scale: 2` across `web-app/src/` (`App.tsx`, `executiveMetrics.ts`, `ExecutiveChartsPanel.tsx`, `OverviewView.tsx`, `Batch3Shared.tsx`, `FxRatesRevalView.tsx`, `FixedAssetsView.tsx`, `TreasuryBankReconView.tsx`, `FinancialReportsView.tsx`, `ChartOfAccountsView.tsx`, `O2cWorkspaceView.tsx`, `BarcodeBatchesView.tsx`). Missing scale/UOM context now fails closed before submit. *(Backend Zod `.default(2)` & Kotlin fallback parsers remain scoped for `C3-B`.)*
+  2. **Live Server Wiring (`BarcodeBatchesView`, `DebitNoteView`, `OperationalModuleView`, `App.tsx`):** Wired `uoms` + `suppliers` into `BarcodeBatchesView`; replaced raw UUID text inputs in `DebitNoteView` with server-populated `<select>` dropdowns (`suppliers`, `supplierInvoices`, `ledgerAccounts`); added live `GET /api/v1/entities/:aeId/modules/v1-manifest` (`getV1ModuleManifest`) RBAC status badges in `OperationalModuleView` while preserving backward-compatible fallback catalog and `idempotency-lookup-form`.
+  3. **Firebase Auth + Workbox Online-Only Hardening:** Exported `signInWithFirebaseGoogle` (`GoogleAuthProvider` + `signInWithPopup` + anonymous rejection) and `sendFirebasePasswordReset` (`sendPasswordResetEmail`) in `firebaseAuth.ts`, wired controls (`auth-google-btn`, `auth-forgot-password-btn`, `auth-reset-submit-btn`, `auth-reset-notice`) in `OverviewView.tsx` & `App.tsx`, and hardened `vite.config.ts` Workbox `runtimeCaching` (`/api/` -> `NetworkOnly` across origins).
+  4. **Media OpenAPI 3.1 + Web Media Client:** Completed `requestBody` and `200` `content` schemas on `/profile/avatar`, `/entities/{ae_id}/logo`, and `/entities/{ae_id}/media-assets/{asset_id}` in `backend-core/src/contracts/openapi-generator.ts`, regenerated `backend-core/openapi/mizan-v2.openapi.json` (`166` paths / `214` operations), and implemented `getProfileAvatar`, `uploadProfileAvatar`, `uploadEntityLogo`, `getPrivateMediaAsset` in `mizanApiClient.ts`.
+  5. **Unified Commercial Branding & Docs Reconciliation (`Run 112`):** Unified visible branding to `MIZANCOM ERP360` / `ميزان كوم ERP360` across `web-app/index.html`, `web-app/vite.config.ts`, `web-app/src/domain/i18n.ts`, `FinancialReportsView.tsx`, `app/src/main/res/values/strings.xml` (`app_name` only), `metadata.json`, and `README.md`; reconciled `docs/EXTERNAL_TRUTH_SNAPSHOT.json`, `docs/AI_STUDIO_HANDOFF_BRIEF.md`, and `docs/MIZANCOM_ERP360_LIVING_SPEC.md` against `Run 112`.
+- **Verification Results (`LOCAL VERIFIED` vs `NOT VERIFIED`):**
+  - `npm --prefix backend-core run sql:audit`: `EXIT 0`
+  - `npm --prefix backend-core run openapi:generate`: `EXIT 0`
+  - `npm --prefix backend-core run typecheck && build && test`: `EXIT 0` (`107/107 PASS`, `21 suites`, `0 failed`, `0 skipped`)
+  - `npm --prefix web-app run typecheck && test && build`: `EXIT 0` (`74/74 PASS`, `0 failed`, `0 skipped`; PWA `dist/sw.js` `NetworkOnly` verified)
+  - `node --check e2e/o2c-browser-e2e.mjs e2e/p2p-browser-e2e.mjs`: `EXIT 0`
+  - `Room v8` (`8.json`) `SHA-256`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (`MATCH`)
+  - `Android Gradle / JDK`: `BLOCKED LOCALLY — PENDING GITHUB CI`
+  - `C3-A CI (Run 113) / Playwright Browser E2E / Staging / Production / DEVICE_VERIFIED`: `NOT_VERIFIED`
+

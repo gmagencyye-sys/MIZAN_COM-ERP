@@ -29,7 +29,9 @@ import {
 import {
   getFirebaseBearerIdToken,
   isFirebaseConfigured,
+  sendFirebasePasswordReset,
   signInWithFirebaseEmail,
+  signInWithFirebaseGoogle,
   signUpWithFirebaseEmail,
   signOutFirebaseSession,
   subscribeFirebaseAuthState,
@@ -299,6 +301,68 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleSignInGoogle = async () => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const snapshot = await signInWithFirebaseGoogle();
+      setAuthSession(snapshot);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : "Google authentication failed");
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSendPasswordReset = async (
+    email: string
+  ): Promise<{ ok: boolean; message: string }> => {
+    const trimmed = email.trim();
+    if (!trimmed || !trimmed.includes("@")) {
+      return {
+        ok: false,
+        message:
+          locale === "ar"
+            ? "أدخل بريداً إلكترونياً صالحاً لإرسال رابط إعادة التعيين."
+            : "Enter a valid email address to receive a password reset link.",
+      };
+    }
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await sendFirebasePasswordReset(trimmed);
+      return {
+        ok: true,
+        message:
+          locale === "ar"
+            ? "إذا كان البريد الإلكتروني مسجلاً فسيتم إرسال رابط إعادة تعيين كلمة المرور إليه."
+            : "If an account exists for that email address, a password reset link has been sent.",
+      };
+    } catch (err) {
+      const code = (err as { code?: string } | undefined)?.code ?? "";
+      if (code === "auth/user-not-found") {
+        return {
+          ok: true,
+          message:
+            locale === "ar"
+              ? "إذا كان البريد الإلكتروني مسجلاً فسيتم إرسال رابط إعادة تعيين كلمة المرور إليه."
+              : "If an account exists for that email address, a password reset link has been sent.",
+        };
+      }
+      return {
+        ok: false,
+        message:
+          err instanceof Error
+            ? err.message
+            : locale === "ar"
+              ? "تعذر إرسال رابط إعادة تعيين كلمة المرور."
+              : "Failed to send password reset email.",
+      };
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
   const loadWorkspaces = useCallback(async () => {
     if (!authSession.signedIn || !isOnline) return;
     try {
@@ -314,7 +378,7 @@ export const App: React.FC = () => {
             accountingEntityId: firstEntity.accounting_entity_id,
             accountingEntityName: firstEntity.legal_name,
             currencyCode: firstEntity.base_currency_code,
-            currencyScale: 2,
+            currencyScale: null,
           });
         }
       }
@@ -334,7 +398,7 @@ export const App: React.FC = () => {
         accountingEntityId: ent.accounting_entity_id,
         accountingEntityName: ent.legal_name,
         currencyCode: ent.base_currency_code,
-        currencyScale: 2,
+        currencyScale: null,
       });
     }
   };
@@ -830,6 +894,8 @@ export const App: React.FC = () => {
           onUpdateConfig={handleUpdateConfig}
           onSignInEmail={handleSignInEmail}
           onSignUpEmail={handleSignUpEmail}
+          onSignInGoogle={handleSignInGoogle}
+          onSendPasswordReset={handleSendPasswordReset}
           onSignOut={handleWipeSession}
           onTriggerSync={() => {
             void handleSyncFromBackend();
@@ -951,6 +1017,9 @@ export const App: React.FC = () => {
               dict={dict}
               isOnline={isOnline}
               tenantContext={tenantContext}
+              suppliers={p2pData.suppliers}
+              supplierInvoices={p2pData.supplierInvoices}
+              ledgerAccounts={entityContext?.ledger_accounts ?? []}
               onPostDebitNote={async (payload) => {
                 try {
                   const res = await apiClient.postDebitNote(
@@ -1246,7 +1315,13 @@ export const App: React.FC = () => {
           apiClient={apiClient}
           accountingEntityId={tenantContext.accountingEntityId}
           items={o2cData.items}
+          uoms={o2cData.uoms.length > 0 ? o2cData.uoms : (entityContext?.uoms ?? [])}
           warehouses={o2cData.warehouses}
+          suppliers={p2pData.suppliers.map((s) => ({
+            id: s.id,
+            code: s.code,
+            name: s.display_name,
+          }))}
         />
       )}
 
@@ -1268,6 +1343,8 @@ export const App: React.FC = () => {
           dict={dict}
           section={activeSection}
           isOnline={isOnline}
+          accountingEntityId={tenantContext.accountingEntityId}
+          apiClient={apiClient}
           onLookupIdempotency={async (key) => {
             try {
               const res = await apiClient.checkIdempotencyKey(

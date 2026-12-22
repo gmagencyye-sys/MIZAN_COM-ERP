@@ -1,6 +1,6 @@
 {
-  "name": "Mizan — ميزان",
-  "description": "نظام محاسبي وERP متكامل متعدد العملات يعمل دون إنترنت بقيد مزدوج صارم وقاعدة بيانات Room محلية.",
+  "name": "MIZANCOM ERP360 — ميزان كوم ERP360",
+  "description": "منصة MIZANCOM ERP360 الموحّدة لإدارة الأعمال والمحاسبة المتعددة العملات وفق معمارية ADR-023 (Android Native + Web Online-Only PWA + Unified Backend PostgreSQL).",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

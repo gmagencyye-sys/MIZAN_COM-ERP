@@ -14,10 +14,38 @@ export interface BarcodeBatchesViewProps {
   readonly isOnline: boolean;
   readonly apiClient: MizanWebApiClient;
   readonly accountingEntityId: string;
-  readonly items?: readonly { id: string; sku: string; name: string }[];
+  readonly items?: readonly {
+    readonly id: string;
+    readonly sku: string;
+    readonly name: string;
+    readonly uom_id?: string;
+    readonly unit_scale?: number;
+  }[];
+  readonly uoms?: readonly {
+    readonly id: string;
+    readonly code: string;
+    readonly name: string;
+    readonly unit_scale: number;
+  }[];
   readonly warehouses?: readonly { id: string; code: string; name: string }[];
   readonly suppliers?: readonly { id: string; code?: string | null; name: string }[];
   readonly initialSubTab?: "scanner" | "register" | "batches" | "fefo";
+}
+
+function formatScaledQty(rawScaled: string, scale: number | null): string {
+  const trimmed = rawScaled.trim();
+  if (!/^-?\d+$/.test(trimmed)) return rawScaled;
+  const qty = BigInt(trimmed);
+  if (scale === null || !Number.isInteger(scale) || scale < 0 || scale > 6) {
+    return qty.toString();
+  }
+  if (scale === 0) return qty.toString();
+  const sign = qty < 0n ? "-" : "";
+  const abs = qty < 0n ? -qty : qty;
+  const factor = 10n ** BigInt(scale);
+  const whole = abs / factor;
+  const frac = (abs % factor).toString().padStart(scale, "0");
+  return `${sign}${whole.toString()}.${frac}`;
 }
 
 export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
@@ -27,6 +55,7 @@ export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
   apiClient,
   accountingEntityId,
   items = [],
+  uoms = [],
   warehouses = [],
   suppliers = [],
   initialSubTab = "scanner",
@@ -58,7 +87,8 @@ export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
   const [batchItemId, setBatchItemId] = useState("");
   const [batchWarehouseId, setBatchWarehouseId] = useState("");
   const [batchLotNumber, setBatchLotNumber] = useState("");
-  const [batchQtyScaled, setBatchQtyScaled] = useState("10000"); // 100.00
+  const [batchQtyScaled, setBatchQtyScaled] = useState("");
+  const [batchUnitScaleOverride, setBatchUnitScaleOverride] = useState("");
   const [batchProductionDate, setBatchProductionDate] = useState("");
   const [batchReceivedDate, setBatchReceivedDate] = useState("2026-03-01");
   const [batchExpiryDate, setBatchExpiryDate] = useState("2026-12-31");
@@ -71,11 +101,31 @@ export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
 
   // FEFO preview
   const [fefoItemId, setFefoItemId] = useState("");
-  const [fefoReqQty, setFefoReqQty] = useState("5000"); // 50.00
+  const [fefoReqQty, setFefoReqQty] = useState("");
   const [fefoDate, setFefoDate] = useState("2026-03-15");
   const [fefoResult, setFefoResult] = useState<FefoAllocatePreviewResult | null>(null);
   const [fefoBusy, setFefoBusy] = useState(false);
   const [fefoError, setFefoError] = useState<string | null>(null);
+
+  const resolveItemUnitScale = useCallback(
+    (itemId: string): number | null => {
+      const picked = items.find((it) => it.id === itemId);
+      if (!picked) return null;
+      if (typeof picked.unit_scale === "number") return picked.unit_scale;
+      if (picked.uom_id) {
+        const matchedUom = uoms.find((u) => u.id === picked.uom_id);
+        if (matchedUom) return matchedUom.unit_scale;
+      }
+      return null;
+    },
+    [items, uoms]
+  );
+
+  const resolvedBatchScale =
+    batchUnitScaleOverride !== ""
+      ? Number(batchUnitScaleOverride)
+      : resolveItemUnitScale(batchItemId);
+  const resolvedFefoScale = resolveItemUnitScale(fefoItemId);
 
   const loadBatches = useCallback(async () => {
     if (!accountingEntityId || !isOnline) return;
@@ -154,8 +204,16 @@ export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
 
   const handleCreateBatch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!batchItemId || !batchWarehouseId || !batchLotNumber.trim()) {
-      setBatchError(isAr ? "يرجى ملء جميع الحقول المطلوبة." : "Item, warehouse, and lot number required.");
+    if (!batchItemId || !batchWarehouseId || !batchLotNumber.trim() || !batchQtyScaled.trim()) {
+      setBatchError(isAr ? "يرجى ملء جميع الحقول المطلوبة." : "Item, warehouse, lot number, and quantity are required.");
+      return;
+    }
+    if (resolvedBatchScale === null || !Number.isInteger(resolvedBatchScale) || resolvedBatchScale < 0 || resolvedBatchScale > 6) {
+      setBatchError(
+        isAr
+          ? "يرجى اختيار صنف مرتبط بوحدة قياس أو تحديد مقياس الوحدة (0..6) قبل إنشاء الدفعة."
+          : "Select an item with a UOM scale or specify unit scale (0..6) before creating a batch."
+      );
       return;
     }
     const prodDate = batchProductionDate.trim() || null;
@@ -176,7 +234,8 @@ export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
         item_id: batchItemId,
         warehouse_id: batchWarehouseId,
         lot_number: batchLotNumber.trim(),
-        quantity_on_hand_scaled: batchQtyScaled,
+        quantity_on_hand_scaled: batchQtyScaled.trim(),
+        unit_scale: resolvedBatchScale,
         production_date: prodDate,
         received_date: batchReceivedDate,
         expiry_date: expDate,
@@ -608,18 +667,52 @@ export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                    {isAr ? "الكمية المتاحة (بالوحدات المصغّرة scale=2)" : "Quantity (Scale 2)"}
+                    {resolvedBatchScale !== null
+                      ? isAr
+                        ? `الكمية المتاحة (مضاعف 10^${resolvedBatchScale})`
+                        : `Quantity (10^${resolvedBatchScale} scaled)`
+                      : isAr
+                        ? "الكمية المتاحة (وحدات مقيسة)"
+                        : "Quantity (Scaled Units)"}
                   </label>
                   <input
                     type="text"
+                    required
+                    dir="ltr"
+                    inputMode="numeric"
                     value={batchQtyScaled}
                     onChange={(e) => setBatchQtyScaled(e.target.value)}
-                    placeholder="10000 = 100.00"
+                    placeholder={isAr ? "مثال: 1000" : "e.g. 1000"}
                     className="w-full px-2.5 py-1.5 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 font-mono"
                   />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    {isAr ? "مقياس وحدة الصنف" : "Unit Scale"}
+                  </label>
+                  <select
+                    data-testid="batch-unit-scale-select"
+                    value={
+                      batchUnitScaleOverride !== ""
+                        ? batchUnitScaleOverride
+                        : resolvedBatchScale !== null
+                          ? String(resolvedBatchScale)
+                          : ""
+                    }
+                    onChange={(e) => setBatchUnitScaleOverride(e.target.value)}
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 font-mono"
+                  >
+                    <option value="">{isAr ? "— من الصنف / اختر —" : "— From Item / Select —"}</option>
+                    {[0, 1, 2, 3, 4, 5, 6].map((sc) => (
+                      <option key={sc} value={sc}>
+                        10^{sc}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>
@@ -769,8 +862,12 @@ export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
                             {b.status}
                           </span>
                         </td>
-                        <td className="py-2 px-3 font-mono">
-                          {(BigInt(b.quantity_on_hand_scaled) / 100n).toString()}
+                        <td dir="ltr" className="py-2 px-3 font-mono tabular-nums">
+                          {formatScaledQty(
+                            b.quantity_on_hand_scaled,
+                            resolveItemUnitScale(b.item_id) ??
+                              (typeof b.unit_scale === "number" ? b.unit_scale : null)
+                          )}
                         </td>
                         <td className="py-2 px-3 text-slate-600 dark:text-slate-400">{b.production_date || "—"}</td>
                         <td className="py-2 px-3 text-slate-600 dark:text-slate-400">{b.expiry_date || "—"}</td>
@@ -841,13 +938,22 @@ export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  {isAr ? "الكمية المطلوبة (scale=2)" : "Requested Quantity (Scale 2)"}
+                  {resolvedFefoScale !== null
+                    ? isAr
+                      ? `الكمية المطلوبة (مضاعف 10^${resolvedFefoScale})`
+                      : `Requested Quantity (10^${resolvedFefoScale} scaled)`
+                    : isAr
+                      ? "الكمية المطلوبة (وحدات مقيسة)"
+                      : "Requested Quantity (Scaled Units)"}
                 </label>
                 <input
                   type="text"
+                  required
+                  dir="ltr"
+                  inputMode="numeric"
                   value={fefoReqQty}
                   onChange={(e) => setFefoReqQty(e.target.value)}
-                  placeholder="5000 = 50.00"
+                  placeholder={isAr ? "مثال: 500" : "e.g. 500"}
                   className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 font-mono"
                 />
               </div>
@@ -912,9 +1018,11 @@ export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
                         <tr key={a.batch_id} className={a.is_expired ? "bg-rose-50/50 dark:bg-rose-950/20" : ""}>
                           <td className="py-2 px-3 font-mono font-medium">{a.lot_number}</td>
                           <td className="py-2 px-3 text-slate-600 dark:text-slate-400">{a.expiry_date || "—"}</td>
-                          <td className="py-2 px-3 font-mono">{(BigInt(a.available_quantity_scaled) / 100n).toString()}</td>
-                          <td className="py-2 px-3 font-mono font-bold text-teal-700 dark:text-teal-300">
-                            {(BigInt(a.allocated_quantity_scaled) / 100n).toString()}
+                          <td dir="ltr" className="py-2 px-3 font-mono tabular-nums">
+                            {formatScaledQty(a.available_quantity_scaled, resolvedFefoScale)}
+                          </td>
+                          <td dir="ltr" className="py-2 px-3 font-mono tabular-nums font-bold text-teal-700 dark:text-teal-300">
+                            {formatScaledQty(a.allocated_quantity_scaled, resolvedFefoScale)}
                           </td>
                           <td className="py-2 px-3">
                             {a.warning ? (

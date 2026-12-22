@@ -15,8 +15,8 @@ export default defineConfig({
       },
       manifest: {
         id: "/",
-        name: "MIZAN ERP — Enterprise Financial System",
-        short_name: "MIZAN ERP",
+        name: "MIZANCOM ERP360 — ميزان كوم ERP360",
+        short_name: "MIZANCOM ERP360",
         description:
           "Online-Only multi-entity double-entry ERP web workspace aligned with ADR-023.",
         theme_color: "#155E59",
@@ -56,7 +56,7 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
           {
-            urlPattern: /^\/api\/.*$/i,
+            urlPattern: ({ url }) => url.pathname.startsWith("/api/"),
             handler: "NetworkOnly",
           },
         ],

@@ -95,7 +95,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
   const aeId = tenantContext.accountingEntityId.trim();
   const hasContext = Boolean(aeId);
   const baseCurrency = entityContext?.base_currency?.code ?? tenantContext.currencyCode ?? "";
-  const baseScale = entityContext?.base_currency?.minor_unit_scale ?? tenantContext.currencyScale ?? 2;
+  const baseScale = entityContext?.base_currency?.minor_unit_scale ?? tenantContext.currencyScale ?? null;
   const openPeriods = useMemo(
     () => (entityContext?.fiscal_periods ?? []).filter((p) => p.status === "open"),
     [entityContext]

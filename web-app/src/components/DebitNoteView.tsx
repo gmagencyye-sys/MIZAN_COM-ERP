@@ -1,5 +1,10 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { FileCheck2, Send } from "lucide-react";
+import type {
+  EntityContextData,
+  P2pSupplier,
+  P2pSupplierInvoice,
+} from "../api/mizanApiClient";
 import type { Dictionary, LocaleCode } from "../domain/i18n";
 import { validatePureFinancialDebitNotePayload } from "../domain/monetary";
 import type { ActiveTenantContext } from "../domain/onlineOnlyGuard";
@@ -9,6 +14,9 @@ interface DebitNoteViewProps {
   readonly dict: Dictionary;
   readonly isOnline: boolean;
   readonly tenantContext: ActiveTenantContext;
+  readonly suppliers?: readonly P2pSupplier[];
+  readonly supplierInvoices?: readonly P2pSupplierInvoice[];
+  readonly ledgerAccounts?: EntityContextData["ledger_accounts"];
   readonly onPostDebitNote: (payload: Record<string, unknown>) => Promise<string>;
 }
 
@@ -17,8 +25,12 @@ export const DebitNoteView: React.FC<DebitNoteViewProps> = ({
   dict,
   isOnline,
   tenantContext,
+  suppliers = [],
+  supplierInvoices = [],
+  ledgerAccounts = [],
   onPostDebitNote,
 }) => {
+  const isAr = locale === "ar";
   const [partyLinkId, setPartyLinkId] = useState("");
   const [supplierInvoiceId, setSupplierInvoiceId] = useState("");
   const [apAccountId, setApAccountId] = useState("");
@@ -29,12 +41,46 @@ export const DebitNoteView: React.FC<DebitNoteViewProps> = ({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const activeSuppliers = useMemo(
+    () => suppliers.filter((s) => s.is_active !== false && s.supplier_status !== "closed"),
+    [suppliers]
+  );
+
+  const filteredInvoices = useMemo(
+    () =>
+      partyLinkId
+        ? supplierInvoices.filter((inv) => inv.party_link_id === partyLinkId)
+        : supplierInvoices,
+    [partyLinkId, supplierInvoices]
+  );
+
+  const apAccounts = useMemo(
+    () =>
+      ledgerAccounts.filter(
+        (acc) => acc.is_postable && acc.account_class === "liability"
+      ),
+    [ledgerAccounts]
+  );
+
+  const offsetAccounts = useMemo(
+    () => ledgerAccounts.filter((acc) => acc.is_postable && acc.id !== apAccountId),
+    [apAccountId, ledgerAccounts]
+  );
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isOnline) return;
 
     if (!tenantContext.currencyCode) {
       setStatusMessage("ENTITY_BASE_CURRENCY_REQUIRED: Sync /context before posting.");
+      return;
+    }
+    if (!partyLinkId || !apAccountId || !offsetAccountId) {
+      setStatusMessage(
+        isAr
+          ? "يرجى اختيار المورد وحساب الذمم الدائنة وحساب التسوية المقابل."
+          : "Select supplier, AP control account, and offset account before posting."
+      );
       return;
     }
 
@@ -87,38 +133,67 @@ export const DebitNoteView: React.FC<DebitNoteViewProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                {locale === "ar" ? "معرّف المورد (party_link_id UUID)" : "Supplier Party Link UUID"}
+                {isAr ? "المورد *" : "Supplier *"}
               </label>
-              <input
-                type="text"
-                dir="ltr"
+              <select
+                data-testid="debit-note-supplier-select"
                 required
                 value={partyLinkId}
-                onChange={(e) => setPartyLinkId(e.target.value)}
-                placeholder="UUID"
-                className="w-full px-3 py-2 text-xs font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              />
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setPartyLinkId(nextId);
+                  setSupplierInvoiceId("");
+                  const picked = activeSuppliers.find((s) => s.id === nextId);
+                  if (picked) {
+                    const defaultAp = picked.ap_account_id || picked.control_account_id;
+                    if (defaultAp && apAccounts.some((a) => a.id === defaultAp)) {
+                      setApAccountId(defaultAp);
+                    }
+                  }
+                }}
+                className="w-full min-h-[44px] px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+              >
+                <option value="">
+                  {activeSuppliers.length > 0
+                    ? isAr
+                      ? "— اختر المورد —"
+                      : "— Select Supplier —"
+                    : isAr
+                      ? "— لا يوجد موردون محمّلون —"
+                      : "— No Suppliers Loaded —"}
+                </option>
+                {activeSuppliers.map((sup) => (
+                  <option key={sup.id} value={sup.id}>
+                    {sup.code} — {sup.display_name}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>
               <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                {locale === "ar"
-                  ? "معرّف فاتورة المورد (اختياري)"
-                  : "Supplier Invoice UUID (Optional)"}
+                {isAr ? "فاتورة المورد المرجعية (اختياري)" : "Reference Supplier Invoice (Optional)"}
               </label>
-              <input
-                type="text"
-                dir="ltr"
+              <select
+                data-testid="debit-note-invoice-select"
                 value={supplierInvoiceId}
                 onChange={(e) => setSupplierInvoiceId(e.target.value)}
-                placeholder="UUID"
-                className="w-full px-3 py-2 text-xs font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              />
+                className="w-full min-h-[44px] px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+              >
+                <option value="">
+                  {isAr ? "— بدون ربط بفاتورة محددة —" : "— Unlinked (Supplier-Level) —"}
+                </option>
+                {filteredInvoices.map((inv) => (
+                  <option key={inv.id} value={inv.id}>
+                    {inv.document_number} ({inv.currency_code} · {inv.issue_date})
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>
               <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                {locale === "ar" ? "تاريخ الإشعار" : "Issue Date"}
+                {isAr ? "تاريخ الإشعار" : "Issue Date"}
               </label>
               <input
                 type="date"
@@ -126,45 +201,69 @@ export const DebitNoteView: React.FC<DebitNoteViewProps> = ({
                 required
                 value={issueDate}
                 onChange={(e) => setIssueDate(e.target.value)}
-                className="w-full px-3 py-2 text-xs font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                className="w-full min-h-[44px] px-3 py-2 text-xs font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
               />
             </div>
 
             <div>
               <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                {locale === "ar" ? "حساب الذمم الدائنة (ap_account_id)" : "AP Control Account UUID"}
+                {isAr ? "حساب الذمم الدائنة (AP Control) *" : "AP Control Account *"}
               </label>
-              <input
-                type="text"
-                dir="ltr"
+              <select
+                data-testid="debit-note-ap-account-select"
                 required
                 value={apAccountId}
                 onChange={(e) => setApAccountId(e.target.value)}
-                placeholder="UUID"
-                className="w-full px-3 py-2 text-xs font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              />
+                className="w-full min-h-[44px] px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+              >
+                <option value="">
+                  {apAccounts.length > 0
+                    ? isAr
+                      ? "— اختر حساب الذمم الدائنة —"
+                      : "— Select AP Account —"
+                    : isAr
+                      ? "— لا توجد حسابات التزامات مرحّلة —"
+                      : "— Sync Context for Accounts —"}
+                </option>
+                {apAccounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.code} — {acc.name}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>
               <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                {locale === "ar"
-                  ? "حساب التسوية المقابل (offset_account_id)"
-                  : "Offset Account UUID"}
+                {isAr ? "حساب التسوية المقابل *" : "Offset Account *"}
               </label>
-              <input
-                type="text"
-                dir="ltr"
+              <select
+                data-testid="debit-note-offset-account-select"
                 required
                 value={offsetAccountId}
                 onChange={(e) => setOffsetAccountId(e.target.value)}
-                placeholder="UUID"
-                className="w-full px-3 py-2 text-xs font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-              />
+                className="w-full min-h-[44px] px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+              >
+                <option value="">
+                  {offsetAccounts.length > 0
+                    ? isAr
+                      ? "— اختر الحساب المقابل —"
+                      : "— Select Offset Account —"
+                    : isAr
+                      ? "— لا توجد حسابات متاحة —"
+                      : "— Sync Context for Accounts —"}
+                </option>
+                {offsetAccounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.code} — {acc.name} ({acc.account_class})
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>
               <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                {locale === "ar"
+                {isAr
                   ? `المبلغ بالوحدات الصغرى (${tenantContext.currencyCode ?? "—"})`
                   : `Amount in Minor Units (${tenantContext.currencyCode ?? "—"})`}
               </label>
@@ -176,14 +275,14 @@ export const DebitNoteView: React.FC<DebitNoteViewProps> = ({
                 value={amountMinor}
                 onChange={(e) => setAmountMinor(e.target.value)}
                 placeholder="15000"
-                className="w-full px-3 py-2 text-xs font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                className="w-full min-h-[44px] px-3 py-2 text-xs font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
               />
             </div>
           </div>
 
           <div>
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-              {locale === "ar" ? "سبب إشعار المدين المالي" : "Financial Adjustment Reason"}
+              {isAr ? "سبب إشعار المدين المالي" : "Financial Adjustment Reason"}
             </label>
             <input
               type="text"
@@ -193,11 +292,11 @@ export const DebitNoteView: React.FC<DebitNoteViewProps> = ({
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder={
-                locale === "ar"
+                isAr
                   ? "خصم تجاري لاحق / تسوية فروقات أسعار بدون حركة مخزنية"
                   : "Post-invoice commercial rebate / price adjustment (no inventory movement)"
               }
-              className="w-full px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+              className="w-full min-h-[44px] px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
             />
           </div>
 
@@ -205,7 +304,7 @@ export const DebitNoteView: React.FC<DebitNoteViewProps> = ({
             <button
               type="submit"
               disabled={!isOnline || submitting}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-medium whitespace-nowrap"
+              className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-medium whitespace-nowrap"
             >
               <Send className="w-3.5 h-3.5" />
               <span>{dict.postDebitNoteBtn}</span>

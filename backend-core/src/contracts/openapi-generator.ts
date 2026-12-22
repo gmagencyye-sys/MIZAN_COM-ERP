@@ -594,6 +594,11 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           responses: {
             "200": {
               description: "Private profile avatar binary (image/jpeg, image/png, or image/webp) with X-Content-Type-Options: nosniff and Cache-Control: private, no-store",
+              content: {
+                "image/jpeg": { schema: { type: "string", format: "binary" } },
+                "image/png": { schema: { type: "string", format: "binary" } },
+                "image/webp": { schema: { type: "string", format: "binary" } },
+              },
             },
             ...standardErrorResponses,
           },
@@ -601,8 +606,23 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
         put: {
           operationId: "uploadProfileAvatar",
           summary: "Upload authenticated user's own profile avatar (OD-2026-12-13-04: JPEG/PNG/WEBP <= 5 MiB, magic-byte verified)",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/UploadMediaImageRequest" },
+              },
+            },
+          },
           responses: {
-            "200": { description: "Profile avatar stored privately with verified metadata" },
+            "200": {
+              description: "Profile avatar stored privately with verified metadata",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/MediaAssetResponseEnvelope" },
+                },
+              },
+            },
             ...standardErrorResponses,
           },
         },
@@ -612,8 +632,23 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           operationId: "uploadEntityLogo",
           summary: "Upload company/accounting entity/site logo (OD-2026-12-13-04: Owner/Admin entity.logo.write only)",
           parameters: [aeIdParam],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/UploadEntityLogoRequest" },
+              },
+            },
+          },
           responses: {
-            "200": { description: "Entity logo stored privately under FORCE RLS" },
+            "200": {
+              description: "Entity logo stored privately under FORCE RLS",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/MediaAssetResponseEnvelope" },
+                },
+              },
+            },
             ...standardErrorResponses,
           },
         },
@@ -627,7 +662,14 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
             { name: "asset_id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
           ],
           responses: {
-            "200": { description: "Authorized private media asset returned" },
+            "200": {
+              description: "Authorized private media asset returned",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/MediaAssetWithContentResponseEnvelope" },
+                },
+              },
+            },
             ...standardErrorResponses,
           },
         },
@@ -3339,6 +3381,90 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
                 channel_results: { type: "object" },
               },
             },
+            meta: { $ref: "#/components/schemas/ResponseMeta" },
+          },
+        },
+        UploadMediaImageRequest: {
+          type: "object",
+          additionalProperties: false,
+          required: ["mime_type", "content_base64"],
+          properties: {
+            mime_type: { type: "string", enum: ["image/jpeg", "image/png", "image/webp"] },
+            content_base64: { type: "string", minLength: 16, maxLength: 7000000 },
+            sha256_hex: { type: "string", pattern: "^[a-fA-F0-9]{64}$" },
+            width_px: { type: "integer", minimum: 1, maximum: 8192 },
+            height_px: { type: "integer", minimum: 1, maximum: 8192 },
+          },
+        },
+        UploadEntityLogoRequest: {
+          type: "object",
+          additionalProperties: false,
+          required: ["mime_type", "content_base64"],
+          properties: {
+            target_scope: {
+              type: "string",
+              enum: ["entity_logo", "legal_entity_logo", "site_logo"],
+              default: "entity_logo",
+            },
+            site_id: { type: "string", format: "uuid" },
+            mime_type: { type: "string", enum: ["image/jpeg", "image/png", "image/webp"] },
+            content_base64: { type: "string", minLength: 16, maxLength: 7000000 },
+            sha256_hex: { type: "string", pattern: "^[a-fA-F0-9]{64}$" },
+            width_px: { type: "integer", minimum: 1, maximum: 8192 },
+            height_px: { type: "integer", minimum: 1, maximum: 8192 },
+          },
+        },
+        MediaAssetOutput: {
+          type: "object",
+          additionalProperties: false,
+          required: [
+            "id",
+            "scope_type",
+            "accounting_entity_id",
+            "owner_principal_id",
+            "mime_type",
+            "size_bytes",
+            "sha256_hex",
+            "width_px",
+            "height_px",
+            "private_download_path",
+            "created_at_utc",
+          ],
+          properties: {
+            id: { type: "string", format: "uuid" },
+            scope_type: {
+              type: "string",
+              enum: ["user_avatar", "entity_logo", "legal_entity_logo", "site_logo"],
+            },
+            accounting_entity_id: { type: ["string", "null"], format: "uuid" },
+            owner_principal_id: { type: "string", format: "uuid" },
+            mime_type: { type: "string", enum: ["image/jpeg", "image/png", "image/webp"] },
+            size_bytes: { type: "integer", minimum: 1, maximum: 5242880 },
+            sha256_hex: { type: "string", pattern: "^[a-f0-9]{64}$" },
+            width_px: { type: ["integer", "null"] },
+            height_px: { type: ["integer", "null"] },
+            private_download_path: { type: "string", pattern: "^/api/v1/" },
+            created_at_utc: { type: "string", format: "date-time" },
+          },
+        },
+        MediaAssetResponseEnvelope: {
+          type: "object",
+          additionalProperties: false,
+          required: ["ok", "data", "meta"],
+          properties: {
+            ok: { type: "boolean", const: true },
+            data: { $ref: "#/components/schemas/MediaAssetOutput" },
+            meta: { $ref: "#/components/schemas/ResponseMeta" },
+          },
+        },
+        MediaAssetWithContentResponseEnvelope: {
+          type: "object",
+          additionalProperties: false,
+          required: ["ok", "data", "content_base64", "meta"],
+          properties: {
+            ok: { type: "boolean", const: true },
+            data: { $ref: "#/components/schemas/MediaAssetOutput" },
+            content_base64: { type: ["string", "null"] },
             meta: { $ref: "#/components/schemas/ResponseMeta" },
           },
         },

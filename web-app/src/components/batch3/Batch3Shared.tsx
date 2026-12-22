@@ -42,10 +42,10 @@ export function resolveCurrencyScale(
   entityContext: EntityContextData | null,
   tenantContext: ActiveTenantContext,
   currencyCode: string
-): number {
+): number | null {
   const found = entityContext?.currencies.find((c) => c.code === currencyCode);
   if (found) return found.minor_unit_scale;
-  return tenantContext.currencyScale ?? entityContext?.base_currency?.minor_unit_scale ?? 2;
+  return tenantContext.currencyScale ?? entityContext?.base_currency?.minor_unit_scale ?? null;
 }
 
 export function resolveDefaultPeriodDate(

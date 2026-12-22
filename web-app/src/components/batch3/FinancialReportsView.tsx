@@ -57,7 +57,7 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
 
   const aeId = tenantContext.accountingEntityId.trim();
   const baseCurrency = entityContext?.base_currency?.code ?? tenantContext.currencyCode ?? "";
-  const baseScale = entityContext?.base_currency?.minor_unit_scale ?? tenantContext.currencyScale ?? 2;
+  const baseScale = entityContext?.base_currency?.minor_unit_scale ?? tenantContext.currencyScale ?? null;
   const periods = entityContext?.fiscal_periods ?? [];
   const defaultPeriod = periods.find((p) => p.id === tenantContext.fiscalPeriodId) ?? periods[0];
 
@@ -194,7 +194,7 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
 
         <div className="print-only print-header">
           <div className="font-bold text-base">
-            {entityContext?.accounting_entity_name || tenantContext.accountingEntityName || "MIZAN ERP"}
+            {entityContext?.accounting_entity_name || tenantContext.accountingEntityName || "MIZANCOM ERP360"}
           </div>
           <div className="text-xs">
             {reportTab.replace(/_/g, " ").toUpperCase()} |{" "}

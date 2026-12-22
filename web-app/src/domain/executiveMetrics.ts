@@ -12,7 +12,7 @@ import type {
 
 export interface ExecutiveKpiSnapshot {
   readonly currencyCode: string | null;
-  readonly currencyScale: number;
+  readonly currencyScale: number | null;
   readonly postedSalesTotalMinor: bigint;
   readonly openReceivablesMinor: bigint;
   readonly postedSalesCount: number;
@@ -41,7 +41,7 @@ export interface DocumentStatusBreakdown {
 
 export interface ExecutiveAnalyticsSnapshot {
   readonly baseCurrencyCode: string | null;
-  readonly baseScale: number;
+  readonly baseScale: number | null;
   readonly hasMultiCurrency: boolean;
   readonly distinctCurrencies: readonly string[];
   readonly salesByCurrency: readonly CurrencyTotalEntry[];
@@ -110,7 +110,7 @@ export function computeExecutiveKpis(params: {
   readonly itemsCount: number;
 }): ExecutiveKpiSnapshot {
   const baseCurrency = params.currencyCode?.trim().toUpperCase() || null;
-  const scale = params.currencyScale ?? 2;
+  const scale = params.currencyScale ?? null;
 
   let postedSalesTotalMinor = 0n;
   let openReceivablesMinor = 0n;

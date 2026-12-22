@@ -95,7 +95,7 @@ interface DraftInvoiceLineForm {
   warehouse_id: string;
   description: string;
   quantity_scaled: string;
-  unit_scale: number;
+  unit_scale: number | null;
   unit_price_minor: string;
   tax_rate_bps: number;
 }
@@ -137,11 +137,11 @@ function estimateInvoiceTotalsMinor(lines: readonly DraftInvoiceLineForm[]): {
   for (const line of lines) {
     const qty = safePositiveBigInt(line.quantity_scaled);
     const price = line.unit_price_minor.trim() === "" ? 0n : safePositiveBigInt(line.unit_price_minor);
-    if (qty === null || price === null) {
+    if (qty === null || price === null || line.unit_scale === null) {
       hasInvalidNumber = true;
       continue;
     }
-    const scaleFactor = 10n ** BigInt(Math.max(0, Math.min(6, line.unit_scale || 0)));
+    const scaleFactor = 10n ** BigInt(Math.max(0, Math.min(6, line.unit_scale)));
     const lineSub = (qty * price) / scaleFactor;
     const rateBps = BigInt(Math.max(0, Math.round(line.tax_rate_bps || 0)));
     const lineTax = (lineSub * rateBps) / 10000n;
@@ -253,7 +253,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
       warehouse_id: "",
       description: "",
       quantity_scaled: "100",
-      unit_scale: 2,
+      unit_scale: null,
       unit_price_minor: "",
       tax_rate_bps: 0,
     },
@@ -1494,12 +1494,22 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
             onSubmit={(e) => {
               e.preventDefault();
               if (!baseCurrencyCode || !openPeriodId) return;
+              if (invLines.some((l) => l.unit_scale === null)) {
+                setFeedback({
+                  kind: "error",
+                  text:
+                    locale === "ar"
+                      ? "يرجى تحديد الصنف أو مقياس وحدة القياس لكل سطر قبل الحفظ."
+                      : "Select an item or unit scale for every line before saving.",
+                });
+                return;
+              }
               const mappedLines = invLines.map((l) => ({
                 ...(l.item_id ? { item_id: l.item_id } : {}),
                 ...(l.warehouse_id ? { warehouse_id: l.warehouse_id } : {}),
                 description: l.description.trim(),
                 quantity_scaled: l.quantity_scaled.trim(),
-                unit_scale: l.unit_scale,
+                unit_scale: l.unit_scale as number,
                 unit_price_minor: l.unit_price_minor.trim(),
                 tax_rate_bps: l.tax_rate_bps,
               }));
@@ -1543,7 +1553,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                         warehouse_id: "",
                         description: "",
                         quantity_scaled: "100",
-                        unit_scale: 2,
+                        unit_scale: null,
                         unit_price_minor: "",
                         tax_rate_bps: 0,
                       },
@@ -1694,13 +1704,19 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               {invLines.map((line, idx) => (
                 <div
                   key={idx}
-                  className="grid grid-cols-1 md:grid-cols-7 gap-2 p-2.5 rounded border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50"
+                  className="grid grid-cols-1 md:grid-cols-8 gap-2 p-2.5 rounded border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50"
                 >
                   <select
                     data-testid={`inv-line-item-select-${idx}`}
                     value={line.item_id}
                     onChange={(e) => {
                       const picked = data.items.find((i) => i.id === e.target.value);
+                      const pickedUomScale = picked
+                        ? (picked.unit_scale ??
+                            data.uoms.find((u) => u.id === picked.uom_id)?.unit_scale ??
+                            entityContext?.uoms.find((u) => u.id === picked.uom_id)?.unit_scale ??
+                            null)
+                        : null;
                       setInvLines((prev) =>
                         prev.map((l, i) =>
                           i === idx
@@ -1709,7 +1725,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                                 item_id: e.target.value,
                                 description: picked ? picked.name : l.description,
                                 unit_price_minor: picked ? picked.default_unit_price_minor : l.unit_price_minor,
-                                unit_scale: picked?.unit_scale ?? l.unit_scale,
+                                unit_scale: picked ? pickedUomScale : l.unit_scale,
                               }
                             : l
                         )
@@ -1773,6 +1789,44 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                     placeholder={locale === "ar" ? "الكمية (مضاعفة)" : "Qty Scaled"}
                     className="px-2 py-1.5 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   />
+                  <select
+                    data-testid={`inv-line-unit-scale-select-${idx}`}
+                    aria-label={locale === "ar" ? "مقياس الوحدة" : "Unit Scale"}
+                    value={line.unit_scale === null ? "" : String(line.unit_scale)}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setInvLines((prev) =>
+                        prev.map((l, i) =>
+                          i === idx
+                            ? { ...l, unit_scale: raw === "" ? null : Number(raw) }
+                            : l
+                        )
+                      );
+                    }}
+                    className="px-2 py-1.5 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  >
+                    <option value="">{locale === "ar" ? "المقياس *" : "Scale *"}</option>
+                    {Array.from(
+                      new Map(
+                        (data.uoms.length > 0 ? data.uoms : entityContext?.uoms ?? []).map((u) => [
+                          u.unit_scale,
+                          u,
+                        ])
+                      ).values()
+                    ).map((u) => (
+                      <option key={u.id} value={u.unit_scale}>
+                        {u.code} (10^{u.unit_scale})
+                      </option>
+                    ))}
+                    {line.unit_scale !== null &&
+                      !(data.uoms.length > 0 ? data.uoms : entityContext?.uoms ?? []).some(
+                        (u) => u.unit_scale === line.unit_scale
+                      ) && (
+                        <option value={line.unit_scale}>
+                          10^{line.unit_scale}
+                        </option>
+                      )}
+                  </select>
                   <input
                     type="text"
                     data-testid={`inv-line-price-input-${idx}`}
@@ -1876,7 +1930,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                       warehouse_id: "",
                       description: "",
                       quantity_scaled: "100",
-                      unit_scale: 2,
+                      unit_scale: null,
                       unit_price_minor: "",
                       tax_rate_bps: 0,
                     },

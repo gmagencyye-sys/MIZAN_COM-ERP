@@ -106,7 +106,9 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
   const effCurrency = currencyCode || baseCurrency;
   const availableCurrencies =
     entityContext?.currencies ??
-    (baseCurrency ? [{ code: baseCurrency, name: baseCurrency, minor_unit_scale: 2, is_base: true }] : []);
+    (baseCurrency && tenantContext.currencyScale !== null
+      ? [{ code: baseCurrency, name: baseCurrency, minor_unit_scale: tenantContext.currencyScale, is_base: true }]
+      : []);
 
   const createErrors = useMemo(() => {
     const errs: { code?: string; name?: string; currency?: string } = {};

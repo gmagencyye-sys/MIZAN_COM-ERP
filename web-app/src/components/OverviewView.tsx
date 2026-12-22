@@ -84,6 +84,8 @@ interface OverviewViewProps {
   }) => void;
   readonly onSignInEmail: (email: string, password: string) => Promise<void>;
   readonly onSignUpEmail?: (email: string, password: string) => Promise<void>;
+  readonly onSignInGoogle?: () => Promise<void>;
+  readonly onSendPasswordReset?: (email: string) => Promise<{ ok: boolean; message: string }>;
   readonly onSignOut: () => Promise<void>;
   readonly onTriggerSync: () => void;
   readonly onNavigateSection: (section: WorkspaceSectionId) => void;
@@ -115,6 +117,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   lastSyncedAtUtc = null,
   onSignInEmail,
   onSignUpEmail,
+  onSignInGoogle,
+  onSendPasswordReset,
   onSignOut,
   onTriggerSync,
   onNavigateSection,
@@ -122,6 +126,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 }) => {
   const isAr = locale === "ar";
   const [isSignUp, setIsSignUp] = useState(false);
+  const [isResetMode, setIsResetMode] = useState(false);
+  const [resetNotice, setResetNotice] = useState<{ ok: boolean; message: string } | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [useRoleFocus, setUseRoleFocus] = useState(true);
@@ -218,7 +224,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
   const formatKpiMoney = (minor: bigint | null): string => {
     if (minor === null) return "0";
-    if (!kpis.currencyCode) {
+    if (!kpis.currencyCode || kpis.currencyScale === null) {
       return minor === 0n ? "0" : minor.toString();
     }
     return formatMinorBigInt(minor, kpis.currencyScale, kpis.currencyCode);
@@ -490,6 +496,80 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   <span>{isAr ? "فتح الإعدادات" : "Open Settings"}</span>
                 </button>
               </div>
+            ) : isResetMode ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!onSendPasswordReset) return;
+                  void onSendPasswordReset(email).then((res) => setResetNotice(res));
+                }}
+                className="space-y-4"
+              >
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="mizan-auth-reset-email"
+                    className="block text-sm font-semibold text-slate-800 dark:text-slate-200"
+                  >
+                    {isAr ? "البريد الإلكتروني لاستعادة كلمة المرور" : "Account Email Address"}
+                  </label>
+                  <input
+                    id="mizan-auth-reset-email"
+                    type="email"
+                    data-testid="auth-email-input"
+                    dir="ltr"
+                    required
+                    autoComplete="username"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="name@company.com"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
+                  />
+                </div>
+
+                {resetNotice && (
+                  <div
+                    role="status"
+                    data-testid="auth-reset-notice"
+                    className={`p-3 rounded-md border text-sm break-words ${
+                      resetNotice.ok
+                        ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200"
+                        : "bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200"
+                    }`}
+                  >
+                    {resetNotice.message}
+                  </div>
+                )}
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
+                  <button
+                    type="submit"
+                    data-testid="auth-reset-submit-btn"
+                    disabled={authBusy || !isOnline || !onSendPasswordReset}
+                    className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-50 text-white text-sm font-semibold transition-colors"
+                  >
+                    <span>
+                      {authBusy
+                        ? isAr
+                          ? "جارٍ الإرسال..."
+                          : "Sending..."
+                        : isAr
+                          ? "إرسال رابط إعادة التعيين"
+                          : "Send Reset Link"}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsResetMode(false);
+                      setResetNotice(null);
+                    }}
+                    className="min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center text-sm text-[#155E59] hover:underline dark:text-teal-400 font-medium"
+                  >
+                    {isAr ? "العودة لتسجيل الدخول" : "Back to Sign In"}
+                  </button>
+                </div>
+              </form>
             ) : (
               <form
                 onSubmit={(e) => {
@@ -524,12 +604,27 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <label
-                    htmlFor="mizan-auth-password"
-                    className="block text-sm font-semibold text-slate-800 dark:text-slate-200"
-                  >
-                    {isAr ? "كلمة المرور" : "Password"}
-                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="mizan-auth-password"
+                      className="block text-sm font-semibold text-slate-800 dark:text-slate-200"
+                    >
+                      {isAr ? "كلمة المرور" : "Password"}
+                    </label>
+                    {!isSignUp && onSendPasswordReset && (
+                      <button
+                        type="button"
+                        data-testid="auth-forgot-password-btn"
+                        onClick={() => {
+                          setIsResetMode(true);
+                          setResetNotice(null);
+                        }}
+                        className="min-h-[36px] text-xs font-medium text-[#155E59] hover:underline dark:text-teal-400"
+                      >
+                        {isAr ? "نسيت كلمة المرور؟" : "Forgot password?"}
+                      </button>
+                    )}
+                  </div>
                   <input
                     id="mizan-auth-password"
                     type="password"
@@ -554,23 +649,39 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 )}
 
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
-                  <button
-                    type="submit"
-                    data-testid="auth-submit-btn"
-                    disabled={authBusy}
-                    className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-50 text-white text-sm font-semibold transition-colors"
-                  >
-                    <LogIn className="w-4 h-4" />
-                    <span>
-                      {authBusy
-                        ? isAr
-                          ? "جارٍ التحقق..."
-                          : "Please wait..."
-                        : isSignUp
-                          ? dict.signUpTitle
-                          : dict.signInTitle}
-                    </span>
-                  </button>
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                    <button
+                      type="submit"
+                      data-testid="auth-submit-btn"
+                      disabled={authBusy}
+                      className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-50 text-white text-sm font-semibold transition-colors"
+                    >
+                      <LogIn className="w-4 h-4" />
+                      <span>
+                        {authBusy
+                          ? isAr
+                            ? "جارٍ التحقق..."
+                            : "Please wait..."
+                          : isSignUp
+                            ? dict.signUpTitle
+                            : dict.signInTitle}
+                      </span>
+                    </button>
+
+                    {onSignInGoogle && (
+                      <button
+                        type="button"
+                        data-testid="auth-google-btn"
+                        disabled={authBusy || !isOnline}
+                        onClick={() => {
+                          void onSignInGoogle();
+                        }}
+                        className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 text-slate-800 dark:text-slate-100 text-sm font-semibold transition-colors"
+                      >
+                        <span>{isAr ? "الدخول بحساب Google" : "Sign in with Google"}</span>
+                      </button>
+                    )}
+                  </div>
 
                   <button
                     type="button"

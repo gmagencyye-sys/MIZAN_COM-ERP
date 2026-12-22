@@ -3476,6 +3476,99 @@ export class MizanWebApiClient {
       { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: false }
     );
   }
+
+  // --- Phase 2-D: Live V1.0 33-Module RBAC Manifest ---
+  getV1ModuleManifest(aeId: string) {
+    return this.requestJson<V1ModuleManifestResponse>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/modules/v1-manifest`
+    );
+  }
+
+  // --- OD-2026-12-13-04: Private Profile Avatar & Entity Media Assets ---
+  async getProfileAvatar(): Promise<ApiHttpResult<ProfileAvatarBinary>> {
+    this.assertConfigured();
+    assertOnlineForFinancialOperation(this.isOnline());
+    const response = await this.executeWithAuthRetry(
+      `${this.baseUrl}/api/v1/profile/avatar`,
+      "GET",
+      { Accept: "image/jpeg, image/png, image/webp, application/json" }
+    );
+    if (!response.ok) {
+      const parsed = await response.json().catch(() => undefined);
+      return {
+        ok: false,
+        status: response.status,
+        errorCode:
+          (parsed as { error?: { code?: string } } | undefined)?.error?.code ??
+          `HTTP_${response.status}`,
+        errorMessage:
+          (parsed as { error?: { message?: string } } | undefined)?.error?.message ??
+          response.statusText,
+      };
+    }
+    const blob = await response.blob();
+    const mimeType =
+      response.headers.get("content-type")?.split(";")[0]?.trim() ||
+      blob.type ||
+      "application/octet-stream";
+    return {
+      ok: true,
+      status: response.status,
+      data: { blob, mimeType },
+    };
+  }
+
+  uploadProfileAvatar(payload: UploadMediaImagePayload) {
+    return this.requestJson<MediaAssetOutput>("PUT", "/api/v1/profile/avatar", {
+      payload,
+      wrapCommandEnvelope: false,
+    });
+  }
+
+  uploadEntityLogo(aeId: string, payload: UploadEntityLogoPayload) {
+    return this.requestJson<MediaAssetOutput>(
+      "PUT",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/logo`,
+      { accountingEntityId: aeId, payload, wrapCommandEnvelope: false }
+    );
+  }
+
+  async getPrivateMediaAsset(
+    aeId: string,
+    assetId: string
+  ): Promise<ApiHttpResult<PrivateMediaAssetResult>> {
+    this.assertConfigured();
+    assertOnlineForFinancialOperation(this.isOnline());
+    const response = await this.executeWithAuthRetry(
+      `${this.baseUrl}/api/v1/entities/${encodeURIComponent(aeId)}/media-assets/${encodeURIComponent(assetId)}`,
+      "GET",
+      {}
+    );
+    const parsed = (await response.json().catch(() => undefined)) as
+      | {
+          readonly data?: MediaAssetOutput;
+          readonly content_base64?: string | null;
+          readonly error?: { readonly code?: string; readonly message?: string };
+        }
+      | undefined;
+    if (!response.ok || !parsed?.data) {
+      return {
+        ok: false,
+        status: response.status,
+        errorCode: parsed?.error?.code ?? `HTTP_${response.status}`,
+        errorMessage: parsed?.error?.message ?? response.statusText,
+      };
+    }
+    return {
+      ok: true,
+      status: response.status,
+      data: {
+        asset: parsed.data,
+        content_base64: parsed.content_base64 ?? null,
+      },
+    };
+  }
 }
 
 export type EntityProfileMode = "PERSONAL" | "SMALL_BUSINESS" | "ENTERPRISE";
@@ -3986,4 +4079,58 @@ export interface Wave3ApprovalsListResponse {
   readonly items: readonly Wave3ApprovalItem[];
 }
 
+export interface V1ModuleManifestItem {
+  readonly code: string;
+  readonly priority: string;
+  readonly nameEn: string;
+  readonly nameAr: string;
+  readonly canonicalPath: string;
+  readonly requiredReadPermission: string;
+  readonly accessible: boolean;
+}
 
+export interface V1ModuleManifestResponse {
+  readonly accounting_entity_id: string;
+  readonly actor_role: string;
+  readonly module_count: number;
+  readonly modules: readonly V1ModuleManifestItem[];
+}
+
+export type AllowedMediaMimeType = "image/jpeg" | "image/png" | "image/webp";
+
+export interface UploadMediaImagePayload {
+  readonly mime_type: AllowedMediaMimeType;
+  readonly content_base64: string;
+  readonly sha256_hex?: string;
+  readonly width_px?: number;
+  readonly height_px?: number;
+}
+
+export interface UploadEntityLogoPayload extends UploadMediaImagePayload {
+  readonly target_scope?: "entity_logo" | "legal_entity_logo" | "site_logo";
+  readonly site_id?: string;
+}
+
+export interface MediaAssetOutput {
+  readonly id: string;
+  readonly scope_type: "user_avatar" | "entity_logo" | "legal_entity_logo" | "site_logo";
+  readonly accounting_entity_id: string | null;
+  readonly owner_principal_id: string;
+  readonly mime_type: AllowedMediaMimeType;
+  readonly size_bytes: number;
+  readonly sha256_hex: string;
+  readonly width_px: number | null;
+  readonly height_px: number | null;
+  readonly private_download_path: string;
+  readonly created_at_utc: string;
+}
+
+export interface ProfileAvatarBinary {
+  readonly blob: Blob;
+  readonly mimeType: string;
+}
+
+export interface PrivateMediaAssetResult {
+  readonly asset: MediaAssetOutput;
+  readonly content_base64: string | null;
+}

@@ -3,10 +3,13 @@ import {
   connectAuthEmulator,
   createUserWithEmailAndPassword,
   getAuth,
+  GoogleAuthProvider,
   inMemoryPersistence,
   onAuthStateChanged,
+  sendPasswordResetEmail,
   setPersistence,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut,
   type Auth,
   type User,
@@ -213,6 +216,31 @@ export async function signUpWithFirebaseEmail(
   const auth = await ensureAuthInstance(envSource);
   const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
   return toSnapshot(true, credential.user);
+}
+
+export async function signInWithFirebaseGoogle(
+  envSource?: Record<string, string | undefined>
+): Promise<AuthSessionSnapshot> {
+  const auth = await ensureAuthInstance(envSource);
+  const provider = new GoogleAuthProvider();
+  const credential = await signInWithPopup(auth, provider);
+  if (credential.user.isAnonymous) {
+    await signOut(auth);
+    throw new Error("ANONYMOUS_AUTH_FORBIDDEN");
+  }
+  return toSnapshot(true, credential.user);
+}
+
+export async function sendFirebasePasswordReset(
+  email: string,
+  envSource?: Record<string, string | undefined>
+): Promise<void> {
+  const trimmed = email.trim();
+  if (!trimmed || !trimmed.includes("@")) {
+    throw new Error("INVALID_EMAIL");
+  }
+  const auth = await ensureAuthInstance(envSource);
+  await sendPasswordResetEmail(auth, trimmed);
 }
 
 export async function signOutFirebaseSession(): Promise<void> {
