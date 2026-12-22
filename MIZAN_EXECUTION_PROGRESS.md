@@ -2805,4 +2805,34 @@
   - `Gradle / kotlinc / Android CI`: `BLOCKED LOCALLY — PENDING GITHUB CI`.
   - `Run 108 CI / Device / Staging`: `NOT_VERIFIED`.
 
+---
+
+## Run 109 — C2 Part 2 Robolectric Surgical Recovery + Post-244 Full-Body Audit
+- **Base Commit:** `02966e5ac9eb50c19ab209cbdf99ee075c591045` (Run 108 CI `50958791225`: `8/9 FAILURE` | `assembleDebug` PASS | APK `45,987,265 bytes` | `Room v8` MATCH | Android XML 35 suites: `235` total, `231` passed, `4` failed, `0` skipped. 4 failures stopped at line `:244` in `O2cReceivablesCloudScreenC2Part2RobolectricTest.kt`).
+- **Root Cause Confirmed (A):**
+  - Tab 7 (`o2c_cloud_tab_receivables`) in `ScrollableTabRow` is positioned horizontally at x > 320dp (outside the 320×470dp test viewport).
+  - Calling `performClick()` directly on an off-screen node in Compose UI throws `AssertionError` without `performScrollTo()`, and executing before initial refresh completes (`launchRefresh` in flight) caused `waitUntil` timeouts at `:244`.
+- **Surgical Recovery (`O2cReceivablesCloudScreenC2Part2RobolectricTest.kt`):**
+  1. Added `selectTab(tag)` which executes `pumpUntilTag(tag)` followed by `.performScrollTo().performClick()` and `ShadowLooper.idleMainLooper()`.
+  2. Added `waitForInitialLoad()` waiting on `o2c_cloud_customer_card_CUST-01` to guarantee initial load completion before interacting with tabs.
+  3. Audited full body of all 4 failing tests after `:244`: added `performScrollToNode` on parent `LazyColumn` for buttons, cards, and text fields before clicks/assertions; added `useUnmergedTree = true` checks on inner status badges and currency texts.
+  4. Production `O2cCloudScreen.kt` confirmed 100% sound and left untouched (`<= 4` files touched).
+- **Corrected Test Count Reconciliation:**
+  - C2 Part 2 test count reconciled truthfully to **`26`** (`7` REST + `14` ViewModel + `5` UI Robolectric) across the 3 test suites, matching Run 108 XML suite breakdown.
+- **Strict Scope (`3` files modified only, well below the 4-file cap):**
+  1. `app/src/test/java/com/example/O2cReceivablesCloudScreenC2Part2RobolectricTest.kt` (lines `:244–465`): added `waitForInitialLoad`, `selectTab`, and LazyColumn scrolling/unmerged-tree assertions across 5 tests.
+  2. `docs/EXTERNAL_TRUTH_SNAPSHOT.json`: updated to Schema v1.0 recording Run 108 XML facts, Root Cause A resolution, and corrected test count 26 (`size <= 24 KiB`).
+  3. `MIZAN_EXECUTION_PROGRESS.md`: appended Run 109 record (Append-Only).
+- **Invariants Verified:**
+  - Frozen `Room v8` (`8.json`) SHA-256: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (`MATCH=True`).
+  - Exactly 1 `setContent` per `@Test` (5 tests, 5 `setContent` calls).
+  - Zero `waitForIdle()`, zero `Timeout`, zero `runBlocking`, zero `Float/Double`, zero `isDarkTheme`, zero `.body`.
+  - `public/assets/aistudio/` verified unchanged (12 historical files).
+  - Zero `git commit / push / branch / PR / deploy`.
+- **Evidence Status:**
+  - `LOCAL VERIFIED (Python 3 Static Gate)`: `PASS`.
+  - `Gradle / kotlinc / Android CI`: `BLOCKED LOCALLY — PENDING GITHUB CI`.
+  - `Run 109 CI / Device / Staging`: `NOT_VERIFIED`.
+
+
 

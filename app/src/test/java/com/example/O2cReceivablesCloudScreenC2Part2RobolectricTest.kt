@@ -247,6 +247,16 @@ class O2cReceivablesCloudScreenC2Part2RobolectricTest {
         }
     }
 
+    private fun waitForInitialLoad() {
+        pumpUntilTag("o2c_cloud_customer_card_CUST-01")
+    }
+
+    private fun selectTab(tag: String) {
+        pumpUntilTag(tag)
+        composeRule.onNodeWithTag(tag).performScrollTo().performClick()
+        ShadowLooper.idleMainLooper()
+    }
+
     @Test
     fun testTabReceivablesDisplaysReceivablesCards() {
         val server = FakeC2Server()
@@ -265,14 +275,23 @@ class O2cReceivablesCloudScreenC2Part2RobolectricTest {
             }
         }
 
-        pumpUntilTag("o2c_cloud_tab_receivables")
-        composeRule.onNodeWithTag("o2c_cloud_tab_receivables").performClick()
+        waitForInitialLoad()
+        selectTab("o2c_cloud_tab_receivables")
 
         pumpUntilTag("o2c_cloud_load_receivables_btn")
+        composeRule.onNodeWithTag("o2c_cloud_receivables_section")
+            .performScrollToNode(hasTestTag("o2c_cloud_load_receivables_btn"))
         composeRule.onNodeWithTag("o2c_cloud_load_receivables_btn").performClick()
+        ShadowLooper.idleMainLooper()
 
         pumpUntilTag("o2c_cloud_receivable_card_INV-2026-001")
+        composeRule.onNodeWithTag("o2c_cloud_receivables_section")
+            .performScrollToNode(hasTestTag("o2c_cloud_receivable_card_INV-2026-001"))
         composeRule.onNodeWithTag("o2c_cloud_receivable_card_INV-2026-001").assertIsDisplayed()
+        composeRule.onNode(
+            hasText("INV-2026-001", substring = true) and hasAnyAncestor(hasTestTag("o2c_cloud_receivable_card_INV-2026-001")),
+            useUnmergedTree = true
+        ).assertIsDisplayed()
     }
 
     @Test
@@ -293,23 +312,36 @@ class O2cReceivablesCloudScreenC2Part2RobolectricTest {
             }
         }
 
-        pumpUntilTag("o2c_cloud_tab_receivables")
-        composeRule.onNodeWithTag("o2c_cloud_tab_receivables").performClick()
+        waitForInitialLoad()
+        selectTab("o2c_cloud_tab_receivables")
 
         pumpUntilTag("o2c_cloud_subtab_statement")
         composeRule.onNodeWithTag("o2c_cloud_subtab_statement").performClick()
+        ShadowLooper.idleMainLooper()
 
         pumpUntilTag("o2c_cloud_statement_customer_picker")
+        composeRule.onNodeWithTag("o2c_cloud_customer_statement_section")
+            .performScrollToNode(hasTestTag("o2c_cloud_statement_customer_picker"))
         composeRule.onNodeWithTag("o2c_cloud_statement_customer_picker").performClick()
-        // Wait for customer option and select it
         ShadowLooper.idleMainLooper()
+
         composeRule.onNodeWithText("Alpha Store", substring = true).performClick()
+        ShadowLooper.idleMainLooper()
 
         pumpUntilTag("o2c_cloud_load_statement_btn")
+        composeRule.onNodeWithTag("o2c_cloud_customer_statement_section")
+            .performScrollToNode(hasTestTag("o2c_cloud_load_statement_btn"))
         composeRule.onNodeWithTag("o2c_cloud_load_statement_btn").performClick()
+        ShadowLooper.idleMainLooper()
 
         pumpUntilTag("o2c_cloud_statement_currency_SAR")
+        composeRule.onNodeWithTag("o2c_cloud_customer_statement_section")
+            .performScrollToNode(hasTestTag("o2c_cloud_statement_currency_SAR"))
         composeRule.onNodeWithTag("o2c_cloud_statement_currency_SAR").assertIsDisplayed()
+        composeRule.onNode(
+            hasText("SAR", substring = true) and hasAnyAncestor(hasTestTag("o2c_cloud_statement_currency_SAR")),
+            useUnmergedTree = true
+        ).assertIsDisplayed()
     }
 
     @Test
@@ -330,17 +362,31 @@ class O2cReceivablesCloudScreenC2Part2RobolectricTest {
             }
         }
 
-        pumpUntilTag("o2c_cloud_tab_receivables")
-        composeRule.onNodeWithTag("o2c_cloud_tab_receivables").performClick()
+        waitForInitialLoad()
+        selectTab("o2c_cloud_tab_receivables")
 
         pumpUntilTag("o2c_cloud_subtab_aging")
         composeRule.onNodeWithTag("o2c_cloud_subtab_aging").performClick()
+        ShadowLooper.idleMainLooper()
 
         pumpUntilTag("o2c_cloud_load_ar_aging_btn")
+        composeRule.onNodeWithTag("o2c_cloud_ar_aging_section")
+            .performScrollToNode(hasTestTag("o2c_cloud_load_ar_aging_btn"))
         composeRule.onNodeWithTag("o2c_cloud_load_ar_aging_btn").performClick()
+        ShadowLooper.idleMainLooper()
 
         pumpUntilTag("o2c_cloud_ar_aging_recon_status")
+        composeRule.onNodeWithTag("o2c_cloud_ar_aging_section")
+            .performScrollToNode(hasTestTag("o2c_cloud_ar_aging_recon_status"))
         composeRule.onNodeWithTag("o2c_cloud_ar_aging_recon_status").assertIsDisplayed()
+        composeRule.onNode(
+            hasText("RECONCILED", substring = true) and hasAnyAncestor(hasTestTag("o2c_cloud_ar_aging_recon_status")),
+            useUnmergedTree = true
+        ).assertIsDisplayed()
+
+        pumpUntilTag("o2c_cloud_ar_aging_buckets_SAR")
+        composeRule.onNodeWithTag("o2c_cloud_ar_aging_section")
+            .performScrollToNode(hasTestTag("o2c_cloud_ar_aging_buckets_SAR"))
         composeRule.onNodeWithTag("o2c_cloud_ar_aging_buckets_SAR").assertIsDisplayed()
     }
 
@@ -362,21 +408,34 @@ class O2cReceivablesCloudScreenC2Part2RobolectricTest {
             }
         }
 
-        pumpUntilTag("o2c_cloud_tab_receivables")
-        composeRule.onNodeWithTag("o2c_cloud_tab_receivables").performClick()
+        waitForInitialLoad()
+        selectTab("o2c_cloud_tab_receivables")
 
         pumpUntilTag("o2c_cloud_subtab_idempotency")
         composeRule.onNodeWithTag("o2c_cloud_subtab_idempotency").performClick()
+        ShadowLooper.idleMainLooper()
 
         pumpUntilTag("o2c_cloud_idempotency_key_input")
+        composeRule.onNodeWithTag("o2c_cloud_idempotency_section")
+            .performScrollToNode(hasTestTag("o2c_cloud_idempotency_key_input"))
         composeRule.onNodeWithTag("o2c_cloud_idempotency_key_input").performTextInput("key-999")
+        ShadowLooper.idleMainLooper()
 
         pumpUntilTag("o2c_cloud_lookup_idempotency_btn")
+        composeRule.onNodeWithTag("o2c_cloud_idempotency_section")
+            .performScrollToNode(hasTestTag("o2c_cloud_lookup_idempotency_btn"))
         composeRule.onNodeWithTag("o2c_cloud_lookup_idempotency_btn").performClick()
+        ShadowLooper.idleMainLooper()
 
         pumpUntilTag("o2c_cloud_idempotency_result")
+        composeRule.onNodeWithTag("o2c_cloud_idempotency_section")
+            .performScrollToNode(hasTestTag("o2c_cloud_idempotency_result"))
         composeRule.onNodeWithTag("o2c_cloud_idempotency_result").assertIsDisplayed()
         composeRule.onNodeWithTag("o2c_cloud_idempotency_status").assertIsDisplayed()
+        composeRule.onNode(
+            hasText("HTTP 200", substring = true) and hasAnyAncestor(hasTestTag("o2c_cloud_idempotency_status")),
+            useUnmergedTree = true
+        ).assertIsDisplayed()
     }
 
     @Test
@@ -397,7 +456,7 @@ class O2cReceivablesCloudScreenC2Part2RobolectricTest {
             }
         }
 
-        pumpUntilTag("o2c_cloud_customer_card_CUST-01")
+        waitForInitialLoad()
         composeRule.onNodeWithTag("o2c_cloud_customer_card_CUST-01").assertIsDisplayed()
         composeRule.onNodeWithTag("o2c_cloud_customer_archive_btn_CUST-01").assertIsDisplayed()
     }
