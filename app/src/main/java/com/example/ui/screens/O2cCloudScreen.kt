@@ -207,6 +207,12 @@ fun O2cCloudScreen(
     // Canonical allocation permission key only (fail-closed; backend remains authoritative with HTTP 403).
     val canApplyAllocation = state.hasPermission("allocation.apply")
 
+    // C2 Part 2 permissions
+    val canUpdateCustomer = state.hasPermission("party_link.update")
+    val canActivateWarehouse = state.hasPermission("warehouse.activate")
+    val canSuspendWarehouse = state.hasPermission("warehouse.suspend")
+    val canCloseWarehouse = state.hasPermission("warehouse.close")
+
     val validUomOptions = remember(state.uoms) {
         state.uoms
             .filter { it.unitScale != null && it.unitScale in 0..6 }
@@ -704,6 +710,12 @@ fun O2cCloudScreen(
                 text = { Text("${pick("تخصيص المقبوضات", "Allocations")} (${state.allocations.size})", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 modifier = Modifier.testTag("o2c_cloud_tab_allocations")
             )
+            Tab(
+                selected = selectedTab == 6,
+                onClick = { selectedTab = 6 },
+                text = { Text(pick("المستحقات والتقارير", "Receivables & Reports"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                modifier = Modifier.testTag("o2c_cloud_tab_receivables")
+            )
         }
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -960,6 +972,53 @@ fun O2cCloudScreen(
                                     style = MizanMonoNumericStyle.copy(fontSize = 11.sp),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+
+                                if (canUpdateCustomer) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End
+                                    ) {
+                                        if (cust.isActive) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        o2cCloudViewModel.archiveCustomerOnline(
+                                                            company = activeCompany,
+                                                            accountingEntityId = effectiveEntityId,
+                                                            customerId = cust.id,
+                                                            expectedVersion = cust.version,
+                                                            launchMode = launchMode,
+                                                            activeCloudEntity = activeCloudEntity
+                                                        )
+                                                    }
+                                                },
+                                                enabled = !isBusy,
+                                                modifier = Modifier.testTag("o2c_cloud_customer_archive_btn_${cust.code ?: cust.id}")
+                                            ) {
+                                                Text(pick("أرشفة", "Archive"), style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        } else {
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        o2cCloudViewModel.activateCustomerOnline(
+                                                            company = activeCompany,
+                                                            accountingEntityId = effectiveEntityId,
+                                                            customerId = cust.id,
+                                                            expectedVersion = cust.version,
+                                                            launchMode = launchMode,
+                                                            activeCloudEntity = activeCloudEntity
+                                                        )
+                                                    }
+                                                },
+                                                enabled = !isBusy,
+                                                modifier = Modifier.testTag("o2c_cloud_customer_activate_btn_${cust.code ?: cust.id}")
+                                            ) {
+                                                Text(pick("تنشيط", "Activate"), style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1137,30 +1196,148 @@ fun O2cCloudScreen(
                                 .fillMaxWidth()
                                 .testTag("o2c_cloud_warehouse_card_${wh.code}")
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("${wh.code} — ${wh.name}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                    Text(
-                                        text = if (wh.allowNegativeStock) {
-                                            pick("يسمح بالمخزون السالب", "Allows negative stock")
-                                        } else {
-                                            pick("منع المخزون السالب", "Negative stock blocked")
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("${wh.code} — ${wh.name}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = if (wh.allowNegativeStock) {
+                                                pick("يسمح بالمخزون السالب", "Allows negative stock")
+                                            } else {
+                                                pick("منع المخزون السالب", "Negative stock blocked")
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    MizanStatusBadge(
+                                        label = wh.status.uppercase(),
+                                        containerColor = if (wh.status == "active") semantic.positiveContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                        contentColor = if (wh.status == "active") semantic.positive else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                MizanStatusBadge(
-                                    label = wh.status.uppercase(),
-                                    containerColor = if (wh.status == "active") semantic.positiveContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                    contentColor = if (wh.status == "active") semantic.positive else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (wh.status.equals("active", ignoreCase = true)) {
+                                        if (canSuspendWarehouse) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        o2cCloudViewModel.transitionWarehouseLifecycleOnline(
+                                                            company = activeCompany,
+                                                            accountingEntityId = effectiveEntityId,
+                                                            warehouseId = wh.id,
+                                                            targetStatus = "suspended",
+                                                            expectedVersion = wh.version,
+                                                            launchMode = launchMode,
+                                                            activeCloudEntity = activeCloudEntity
+                                                        )
+                                                    }
+                                                },
+                                                enabled = !isBusy,
+                                                modifier = Modifier.testTag("o2c_cloud_warehouse_suspend_btn_${wh.code}")
+                                            ) {
+                                                Text(pick("تعليق", "Suspend"), style = MaterialTheme.typography.labelSmall)
+                                            }
+                                            Spacer(Modifier.width(6.dp))
+                                        }
+                                        if (canCloseWarehouse) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        o2cCloudViewModel.transitionWarehouseLifecycleOnline(
+                                                            company = activeCompany,
+                                                            accountingEntityId = effectiveEntityId,
+                                                            warehouseId = wh.id,
+                                                            targetStatus = "closed",
+                                                            expectedVersion = wh.version,
+                                                            launchMode = launchMode,
+                                                            activeCloudEntity = activeCloudEntity
+                                                        )
+                                                    }
+                                                },
+                                                enabled = !isBusy,
+                                                modifier = Modifier.testTag("o2c_cloud_warehouse_close_btn_${wh.code}")
+                                            ) {
+                                                Text(pick("إغلاق", "Close"), style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                    } else if (wh.status.equals("suspended", ignoreCase = true)) {
+                                        if (canActivateWarehouse) {
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        o2cCloudViewModel.transitionWarehouseLifecycleOnline(
+                                                            company = activeCompany,
+                                                            accountingEntityId = effectiveEntityId,
+                                                            warehouseId = wh.id,
+                                                            targetStatus = "active",
+                                                            expectedVersion = wh.version,
+                                                            launchMode = launchMode,
+                                                            activeCloudEntity = activeCloudEntity
+                                                        )
+                                                    }
+                                                },
+                                                enabled = !isBusy,
+                                                modifier = Modifier.testTag("o2c_cloud_warehouse_activate_btn_${wh.code}")
+                                            ) {
+                                                Text(pick("تنشيط", "Activate"), style = MaterialTheme.typography.labelSmall)
+                                            }
+                                            Spacer(Modifier.width(6.dp))
+                                        }
+                                        if (canCloseWarehouse) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        o2cCloudViewModel.transitionWarehouseLifecycleOnline(
+                                                            company = activeCompany,
+                                                            accountingEntityId = effectiveEntityId,
+                                                            warehouseId = wh.id,
+                                                            targetStatus = "closed",
+                                                            expectedVersion = wh.version,
+                                                            launchMode = launchMode,
+                                                            activeCloudEntity = activeCloudEntity
+                                                        )
+                                                    }
+                                                },
+                                                enabled = !isBusy,
+                                                modifier = Modifier.testTag("o2c_cloud_warehouse_close_btn_${wh.code}")
+                                            ) {
+                                                Text(pick("إغلاق", "Close"), style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                    } else if (wh.status.equals("closed", ignoreCase = true)) {
+                                        if (canActivateWarehouse) {
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        o2cCloudViewModel.transitionWarehouseLifecycleOnline(
+                                                            company = activeCompany,
+                                                            accountingEntityId = effectiveEntityId,
+                                                            warehouseId = wh.id,
+                                                            targetStatus = "active",
+                                                            expectedVersion = wh.version,
+                                                            launchMode = launchMode,
+                                                            activeCloudEntity = activeCloudEntity
+                                                        )
+                                                    }
+                                                },
+                                                enabled = !isBusy,
+                                                modifier = Modifier.testTag("o2c_cloud_warehouse_activate_btn_${wh.code}")
+                                            ) {
+                                                Text(pick("إعادة تنشيط", "Reactivate"), style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1524,7 +1701,7 @@ fun O2cCloudScreen(
                                         (line.warehouseId.isNullOrBlank() || line.warehouseId !in activeWarehouseIds)
                                 }
 
-                                val customerOptions = state.customers.map { c ->
+                                val customerOptions = state.customers.filter { it.isActive }.map { c ->
                                     c.id to "${c.code?.let { "$it — " } ?: ""}${c.displayName}"
                                 }
                                 val periodOptions = state.openFiscalPeriods.map { p ->
@@ -2757,7 +2934,7 @@ fun O2cCloudScreen(
                                             style = MaterialTheme.typography.labelLarge,
                                             color = MaterialTheme.colorScheme.primary
                                         )
-                                        val customerOptions = state.customers.map { c ->
+                                        val customerOptions = state.customers.filter { it.isActive }.map { c ->
                                             c.id to "${c.code?.let { "$it — " } ?: ""}${c.displayName}"
                                         }
                                         MizanDropdownField(
@@ -3481,6 +3658,23 @@ fun O2cCloudScreen(
                     }
                 }
             }
+
+            // =========================================================================
+            // TAB 6: RECEIVABLES, STATEMENT, AGING & IDEMPOTENCY RECOVERY
+            // =========================================================================
+            6 -> O2cReceivablesAndReportsSection(
+                state = state,
+                o2cCloudViewModel = o2cCloudViewModel,
+                activeCompany = activeCompany,
+                effectiveEntityId = effectiveEntityId,
+                launchMode = launchMode,
+                activeCloudEntity = activeCloudEntity,
+                scope = scope,
+                isArabic = isArabic,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            )
         }
     }
 

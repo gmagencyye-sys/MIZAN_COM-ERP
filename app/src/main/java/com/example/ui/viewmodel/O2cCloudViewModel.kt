@@ -56,7 +56,8 @@ data class O2cCloudCustomerSummary(
     val email: String?,
     val creditLimitMinor: String,
     val paymentTermsDays: Int,
-    val isActive: Boolean
+    val isActive: Boolean,
+    val version: Int? = null
 )
 
 data class O2cCloudItemSummary(
@@ -77,7 +78,115 @@ data class O2cCloudWarehouseSummary(
     val code: String,
     val name: String,
     val status: String,
-    val allowNegativeStock: Boolean
+    val allowNegativeStock: Boolean,
+    val version: Int? = null
+)
+
+// --- C2 Part 2: Receivables, Customer Statement & AR Aging Reports Models ---
+
+data class O2cReceivableItemSummary(
+    val salesInvoiceId: String,
+    val documentNumber: String,
+    val partyLinkId: String,
+    val customerCode: String?,
+    val customerName: String,
+    val issueDate: String,
+    val dueDate: String,
+    val currencyCode: String,
+    val invoicedMinor: String,
+    val returnedMinor: String,
+    val allocatedMinor: String,
+    val outstandingMinor: String,
+    val status: String
+)
+
+data class O2cReceivablesReportState(
+    val asOfDate: String = "",
+    val totalCount: Int = 0,
+    val items: List<O2cReceivableItemSummary> = emptyList()
+)
+
+data class O2cCustomerStatementLineSummary(
+    val date: String,
+    val documentType: String,
+    val documentId: String,
+    val documentNumber: String,
+    val reference: String?,
+    val currencyCode: String,
+    val debitMinor: String,
+    val creditMinor: String,
+    val runningBalanceMinor: String
+)
+
+data class O2cCustomerStatementCurrencySection(
+    val currencyCode: String,
+    val openingBalanceMinor: String,
+    val closingBalanceMinor: String,
+    val totalDebitMinor: String,
+    val totalCreditMinor: String,
+    val lines: List<O2cCustomerStatementLineSummary> = emptyList()
+)
+
+data class O2cCustomerStatementReportState(
+    val customerId: String = "",
+    val customerCode: String? = null,
+    val customerName: String = "",
+    val fromDate: String = "",
+    val toDate: String = "",
+    val currencies: List<O2cCustomerStatementCurrencySection> = emptyList()
+)
+
+data class O2cArAgingBuckets(
+    val current: String,
+    val days1To30: String,
+    val days31To60: String,
+    val days61To90: String,
+    val days91Plus: String
+)
+
+data class O2cArAgingCurrencyReconciliation(
+    val currencyCode: String,
+    val controlAccountId: String?,
+    val controlAccountCode: String?,
+    val subledgerBalanceMinor: String,
+    val glControlBalanceMinor: String?,
+    val varianceMinor: String?,
+    val status: String,
+    val buckets: O2cArAgingBuckets
+)
+
+data class O2cArAgingItemSummary(
+    val documentId: String,
+    val documentNumber: String,
+    val partyLinkId: String,
+    val partyCode: String?,
+    val partyName: String,
+    val issueDate: String,
+    val dueDate: String,
+    val currencyCode: String,
+    val invoicedMinor: String,
+    val adjustedMinor: String,
+    val allocatedMinor: String,
+    val outstandingMinor: String,
+    val daysPastDue: Int,
+    val agingBucket: String
+)
+
+data class O2cArAgingReportState(
+    val asOfDate: String = "",
+    val totalCount: Int = 0,
+    val reconciliationStatus: String = "",
+    val byCurrency: List<O2cArAgingCurrencyReconciliation> = emptyList(),
+    val items: List<O2cArAgingItemSummary> = emptyList()
+)
+
+data class O2cIdempotencyLookupSummary(
+    val idempotencyKey: String,
+    val statusCode: Int,
+    val isSuccess: Boolean,
+    val resourceId: String? = null,
+    val documentNumber: String? = null,
+    val responseBodyJson: String = ""
 )
 
 data class O2cCloudSalesInvoiceLineSummary(
@@ -223,7 +332,24 @@ data class O2cCloudUiState(
     val reconciliation: RestSubledgerReconciliationReport? = null,
     val lastOutcome: RestCommandOutcome? = null,
     val errorCode: String? = null,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+
+    // C2 Part 2: Receivables, Statement, AR Aging & Idempotency Recovery State
+    val receivablesReport: O2cReceivablesReportState? = null,
+    val isReceivablesLoading: Boolean = false,
+    val receivablesError: String? = null,
+
+    val customerStatementReport: O2cCustomerStatementReportState? = null,
+    val isStatementLoading: Boolean = false,
+    val statementError: String? = null,
+
+    val arAgingReport: O2cArAgingReportState? = null,
+    val isArAgingLoading: Boolean = false,
+    val arAgingError: String? = null,
+
+    val idempotencyLookup: O2cIdempotencyLookupSummary? = null,
+    val isIdempotencyLoading: Boolean = false,
+    val idempotencyLookupError: String? = null
 ) {
     fun hasPermission(permission: String): Boolean =
         entityContext?.actorPermissions?.contains(permission) == true
@@ -497,6 +623,80 @@ class O2cCloudViewModel(
         restClient.createCustomer(accountingEntityId, mode, idempotencyKey, payload)
     }
 
+    suspend fun activateCustomerOnline(
+        company: CompanyEntity?,
+        accountingEntityId: String,
+        customerId: String,
+        expectedVersion: Int?,
+        reason: String? = null,
+        idempotencyKey: String = "and-cust-act-${UUID.randomUUID()}",
+        launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
+        activeCloudEntity: ActiveCloudEntityState? = null
+    ): Result<RestCommandOutcome> {
+        if (expectedVersion == null) {
+            val ex = MizanBackendClientException(
+                code = "STALE_VERSION",
+                httpStatus = 409,
+                message = "Customer version is required for lifecycle mutation (fail-closed, CON-13)."
+            )
+            _uiState.update { it.copy(errorCode = ex.code, errorMessage = ex.message) }
+            return Result.failure(ex)
+        }
+        return executeOnline(
+            company = company,
+            launchMode = launchMode,
+            activeCloudEntity = activeCloudEntity,
+            afterSuccessEntityId = accountingEntityId,
+            refreshCustomers = true
+        ) { mode ->
+            restClient.activateCustomer(
+                accountingEntityId = accountingEntityId,
+                customerId = customerId,
+                executionMode = mode,
+                idempotencyKey = idempotencyKey,
+                expectedVersion = expectedVersion,
+                payload = RestCustomerLifecyclePayload(reason = reason)
+            )
+        }
+    }
+
+    suspend fun archiveCustomerOnline(
+        company: CompanyEntity?,
+        accountingEntityId: String,
+        customerId: String,
+        expectedVersion: Int?,
+        reason: String? = null,
+        idempotencyKey: String = "and-cust-arc-${UUID.randomUUID()}",
+        launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
+        activeCloudEntity: ActiveCloudEntityState? = null
+    ): Result<RestCommandOutcome> {
+        if (expectedVersion == null) {
+            val ex = MizanBackendClientException(
+                code = "STALE_VERSION",
+                httpStatus = 409,
+                message = "Customer version is required for lifecycle mutation (fail-closed, CON-13)."
+            )
+            _uiState.update { it.copy(errorCode = ex.code, errorMessage = ex.message) }
+            return Result.failure(ex)
+        }
+        return executeOnline(
+            company = company,
+            launchMode = launchMode,
+            activeCloudEntity = activeCloudEntity,
+            afterSuccessEntityId = accountingEntityId,
+            refreshCustomers = true
+        ) { mode ->
+            restClient.archiveCustomer(
+                accountingEntityId = accountingEntityId,
+                customerId = customerId,
+                executionMode = mode,
+                idempotencyKey = idempotencyKey,
+                expectedVersion = expectedVersion,
+                payload = RestCustomerLifecyclePayload(reason = reason)
+            )
+        }
+    }
+
     suspend fun createItemOnline(
         company: CompanyEntity?,
         accountingEntityId: String,
@@ -648,6 +848,57 @@ class O2cCloudViewModel(
         refreshWarehouses = true
     ) { mode ->
         restClient.createWarehouse(accountingEntityId, mode, idempotencyKey, payload)
+    }
+
+    suspend fun transitionWarehouseLifecycleOnline(
+        company: CompanyEntity?,
+        accountingEntityId: String,
+        warehouseId: String,
+        targetStatus: String,
+        expectedVersion: Int?,
+        reason: String? = null,
+        idempotencyKey: String = "and-wh-lc-${UUID.randomUUID()}",
+        launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
+        activeCloudEntity: ActiveCloudEntityState? = null
+    ): Result<RestCommandOutcome> {
+        if (expectedVersion == null) {
+            val ex = MizanBackendClientException(
+                code = "STALE_VERSION",
+                httpStatus = 409,
+                message = "Warehouse version is required for lifecycle transition (fail-closed, CON-13)."
+            )
+            _uiState.update { it.copy(errorCode = ex.code, errorMessage = ex.message) }
+            return Result.failure(ex)
+        }
+        val cleanStatus = targetStatus.trim().lowercase()
+        if (cleanStatus !in setOf("active", "suspended", "closed")) {
+            val ex = MizanBackendClientException(
+                code = "INVALID_WAREHOUSE_TARGET_STATUS",
+                httpStatus = 422,
+                message = "target_status must be 'active', 'suspended', or 'closed' (strictly NO archived)."
+            )
+            _uiState.update { it.copy(errorCode = ex.code, errorMessage = ex.message) }
+            return Result.failure(ex)
+        }
+        return executeOnline(
+            company = company,
+            launchMode = launchMode,
+            activeCloudEntity = activeCloudEntity,
+            afterSuccessEntityId = accountingEntityId,
+            refreshWarehouses = true
+        ) { mode ->
+            restClient.transitionWarehouseLifecycle(
+                accountingEntityId = accountingEntityId,
+                warehouseId = warehouseId,
+                executionMode = mode,
+                idempotencyKey = idempotencyKey,
+                expectedVersion = expectedVersion,
+                payload = RestWarehouseLifecyclePayload(
+                    target_status = cleanStatus,
+                    reason = reason
+                )
+            )
+        }
     }
 
     suspend fun createSalesInvoiceDraftOnline(
@@ -843,6 +1094,213 @@ class O2cCloudViewModel(
         refreshReconciliation = true
     ) { mode ->
         restClient.applyAllocations(accountingEntityId, mode, idempotencyKey, payload)
+    }
+
+    suspend fun loadReceivablesOnline(
+        company: CompanyEntity?,
+        accountingEntityId: String,
+        asOfDate: String? = null,
+        partyLinkId: String? = null,
+        limit: Int = 50,
+        offset: Int = 0,
+        launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
+        activeCloudEntity: ActiveCloudEntityState? = null
+    ): Result<O2cReceivablesReportState> {
+        val mode = runCatching {
+            MizanBackendRestClient.resolveCloudMode(company, launchMode, activeCloudEntity, isExplicitOnlineAction = true)
+        }.getOrElse { err ->
+            val apiErr = err as? MizanBackendClientException
+            val code = apiErr?.code ?: "CLOUD_ENTITY_CONTEXT_REQUIRED"
+            val msg = apiErr?.message ?: (err.message ?: "Failed to resolve cloud mode.")
+            _uiState.update { it.copy(isReceivablesLoading = false, receivablesError = msg, errorCode = code, errorMessage = msg) }
+            return Result.failure(err)
+        }
+        if (mode != AndroidExecutionMode.CLOUD_LINKED_ONLINE_CENTRAL) {
+            val ex = MizanBackendClientException(
+                code = MizanBackendRestClient.ERR_STANDALONE_ISOLATED,
+                httpStatus = 409,
+                message = "Standalone local mode cannot query cloud receivables report."
+            )
+            _uiState.update { it.copy(isReceivablesLoading = false, receivablesError = ex.message, errorCode = ex.code, errorMessage = ex.message) }
+            return Result.failure(ex)
+        }
+        _uiState.update { it.copy(isReceivablesLoading = true, receivablesError = null) }
+        return runCatching {
+            val raw = restClient.listReceivables(
+                accountingEntityId = accountingEntityId,
+                asOfDate = asOfDate,
+                partyLinkId = partyLinkId,
+                limit = limit,
+                offset = offset
+            )
+            val parsed = parseReceivablesReport(raw)
+            _uiState.update { it.copy(isReceivablesLoading = false, receivablesReport = parsed, receivablesError = null) }
+            parsed
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
+            val apiErr = err as? MizanBackendClientException
+            val code = apiErr?.code ?: "RECEIVABLES_LOAD_FAILED"
+            val msg = apiErr?.message ?: (err.message ?: "Failed to load receivables report.")
+            _uiState.update { it.copy(isReceivablesLoading = false, receivablesError = msg, errorCode = code, errorMessage = msg) }
+        }
+    }
+
+    suspend fun loadCustomerStatementOnline(
+        company: CompanyEntity?,
+        accountingEntityId: String,
+        customerId: String,
+        fromDate: String? = null,
+        toDate: String? = null,
+        launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
+        activeCloudEntity: ActiveCloudEntityState? = null
+    ): Result<O2cCustomerStatementReportState> {
+        val mode = runCatching {
+            MizanBackendRestClient.resolveCloudMode(company, launchMode, activeCloudEntity, isExplicitOnlineAction = true)
+        }.getOrElse { err ->
+            val apiErr = err as? MizanBackendClientException
+            val code = apiErr?.code ?: "CLOUD_ENTITY_CONTEXT_REQUIRED"
+            val msg = apiErr?.message ?: (err.message ?: "Failed to resolve cloud mode.")
+            _uiState.update { it.copy(isStatementLoading = false, statementError = msg, errorCode = code, errorMessage = msg) }
+            return Result.failure(err)
+        }
+        if (mode != AndroidExecutionMode.CLOUD_LINKED_ONLINE_CENTRAL) {
+            val ex = MizanBackendClientException(
+                code = MizanBackendRestClient.ERR_STANDALONE_ISOLATED,
+                httpStatus = 409,
+                message = "Standalone local mode cannot query cloud customer statement."
+            )
+            _uiState.update { it.copy(isStatementLoading = false, statementError = ex.message, errorCode = ex.code, errorMessage = ex.message) }
+            return Result.failure(ex)
+        }
+        if (!fromDate.isNullOrBlank() && !toDate.isNullOrBlank() && fromDate > toDate) {
+            val ex = MizanBackendClientException(
+                code = "INVALID_DATE_RANGE",
+                httpStatus = 422,
+                message = "fromDate must be less than or equal to toDate."
+            )
+            _uiState.update { it.copy(isStatementLoading = false, statementError = ex.message, errorCode = ex.code, errorMessage = ex.message) }
+            return Result.failure(ex)
+        }
+        _uiState.update { it.copy(isStatementLoading = true, statementError = null) }
+        return runCatching {
+            val raw = restClient.getCustomerStatement(
+                accountingEntityId = accountingEntityId,
+                customerId = customerId,
+                fromDate = fromDate,
+                toDate = toDate
+            )
+            val parsed = parseCustomerStatementReport(raw)
+            _uiState.update { it.copy(isStatementLoading = false, customerStatementReport = parsed, statementError = null) }
+            parsed
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
+            val apiErr = err as? MizanBackendClientException
+            val code = apiErr?.code ?: "STATEMENT_LOAD_FAILED"
+            val msg = apiErr?.message ?: (err.message ?: "Failed to load customer statement.")
+            _uiState.update { it.copy(isStatementLoading = false, statementError = msg, errorCode = code, errorMessage = msg) }
+        }
+    }
+
+    suspend fun loadArAgingOnline(
+        company: CompanyEntity?,
+        accountingEntityId: String,
+        asOfDate: String? = null,
+        partyLinkId: String? = null,
+        limit: Int = 50,
+        offset: Int = 0,
+        launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
+        activeCloudEntity: ActiveCloudEntityState? = null
+    ): Result<O2cArAgingReportState> {
+        val mode = runCatching {
+            MizanBackendRestClient.resolveCloudMode(company, launchMode, activeCloudEntity, isExplicitOnlineAction = true)
+        }.getOrElse { err ->
+            val apiErr = err as? MizanBackendClientException
+            val code = apiErr?.code ?: "CLOUD_ENTITY_CONTEXT_REQUIRED"
+            val msg = apiErr?.message ?: (err.message ?: "Failed to resolve cloud mode.")
+            _uiState.update { it.copy(isArAgingLoading = false, arAgingError = msg, errorCode = code, errorMessage = msg) }
+            return Result.failure(err)
+        }
+        if (mode != AndroidExecutionMode.CLOUD_LINKED_ONLINE_CENTRAL) {
+            val ex = MizanBackendClientException(
+                code = MizanBackendRestClient.ERR_STANDALONE_ISOLATED,
+                httpStatus = 409,
+                message = "Standalone local mode cannot query cloud AR aging report."
+            )
+            _uiState.update { it.copy(isArAgingLoading = false, arAgingError = ex.message, errorCode = ex.code, errorMessage = ex.message) }
+            return Result.failure(ex)
+        }
+        _uiState.update { it.copy(isArAgingLoading = true, arAgingError = null) }
+        return runCatching {
+            val raw = restClient.getArAgingReport(
+                accountingEntityId = accountingEntityId,
+                asOfDate = asOfDate,
+                partyLinkId = partyLinkId,
+                limit = limit,
+                offset = offset
+            )
+            val parsed = parseArAgingReport(raw)
+            _uiState.update { it.copy(isArAgingLoading = false, arAgingReport = parsed, arAgingError = null) }
+            parsed
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
+            val apiErr = err as? MizanBackendClientException
+            val code = apiErr?.code ?: "AR_AGING_LOAD_FAILED"
+            val msg = apiErr?.message ?: (err.message ?: "Failed to load AR aging report.")
+            _uiState.update { it.copy(isArAgingLoading = false, arAgingError = msg, errorCode = code, errorMessage = msg) }
+        }
+    }
+
+    suspend fun lookupIdempotencyOnline(
+        company: CompanyEntity?,
+        accountingEntityId: String,
+        idempotencyKey: String,
+        launchMode: AppLaunchMode = AppLaunchMode.UNCONFIGURED,
+        activeCloudEntity: ActiveCloudEntityState? = null
+    ): Result<O2cIdempotencyLookupSummary> {
+        val cleanKey = idempotencyKey.trim()
+        if (cleanKey.isBlank()) {
+            val ex = MizanBackendClientException(
+                code = "INVALID_IDEMPOTENCY_KEY",
+                httpStatus = 400,
+                message = "Idempotency key must not be blank."
+            )
+            _uiState.update { it.copy(isIdempotencyLoading = false, idempotencyLookupError = ex.message, errorCode = ex.code, errorMessage = ex.message) }
+            return Result.failure(ex)
+        }
+        val mode = runCatching {
+            MizanBackendRestClient.resolveCloudMode(company, launchMode, activeCloudEntity, isExplicitOnlineAction = true)
+        }.getOrElse { err ->
+            val apiErr = err as? MizanBackendClientException
+            val code = apiErr?.code ?: "CLOUD_ENTITY_CONTEXT_REQUIRED"
+            val msg = apiErr?.message ?: (err.message ?: "Failed to resolve cloud mode.")
+            _uiState.update { it.copy(isIdempotencyLoading = false, idempotencyLookupError = msg, errorCode = code, errorMessage = msg) }
+            return Result.failure(err)
+        }
+        if (mode != AndroidExecutionMode.CLOUD_LINKED_ONLINE_CENTRAL) {
+            val ex = MizanBackendClientException(
+                code = MizanBackendRestClient.ERR_STANDALONE_ISOLATED,
+                httpStatus = 409,
+                message = "Standalone local mode cannot query cloud idempotency status."
+            )
+            _uiState.update { it.copy(isIdempotencyLoading = false, idempotencyLookupError = ex.message, errorCode = ex.code, errorMessage = ex.message) }
+            return Result.failure(ex)
+        }
+        _uiState.update { it.copy(isIdempotencyLoading = true, idempotencyLookupError = null) }
+        return runCatching {
+            val response = restClient.lookupIdempotencyStatus(accountingEntityId, cleanKey)
+            if (response.statusCode !in 200..299) {
+                throw restClient.parseApiError(response)
+            }
+            val parsed = parseIdempotencyLookup(cleanKey, response.statusCode, response.body)
+            _uiState.update { it.copy(isIdempotencyLoading = false, idempotencyLookup = parsed, idempotencyLookupError = null) }
+            parsed
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
+            val apiErr = err as? MizanBackendClientException
+            val code = apiErr?.code ?: "IDEMPOTENCY_LOOKUP_FAILED"
+            val msg = apiErr?.message ?: (err.message ?: "Failed to lookup idempotency record.")
+            _uiState.update { it.copy(isIdempotencyLoading = false, idempotencyLookupError = msg, errorCode = code, errorMessage = msg) }
+        }
     }
 
     fun launchRefresh(
@@ -1048,7 +1506,8 @@ class O2cCloudViewModel(
                 email = obj.optStringOrNull("email"),
                 creditLimitMinor = obj.optString("credit_limit_minor").ifBlank { "0" },
                 paymentTermsDays = obj.optIntOrNull("payment_terms_days") ?: 0,
-                isActive = obj.optBool("is_active") ?: true
+                isActive = obj.optBool("is_active") ?: true,
+                version = obj.optIntOrNull("version")
             )
         }
 
@@ -1111,7 +1570,8 @@ class O2cCloudViewModel(
                 code = obj.optString("code"),
                 name = obj.optString("name").ifBlank { id.take(8) },
                 status = obj.optString("status").ifBlank { "active" },
-                allowNegativeStock = obj.optBool("allow_negative_stock") ?: false
+                allowNegativeStock = obj.optBool("allow_negative_stock") ?: false,
+                version = obj.optIntOrNull("version")
             )
         }
 
@@ -1246,6 +1706,159 @@ class O2cCloudViewModel(
                 accountType = accountType
             )
         }
+
+    private fun parseReceivablesReport(data: JsonObject): O2cReceivablesReportState {
+        val asOfDate = data.optString("as_of_date")
+        val totalCount = data.optIntOrNull("total_count") ?: 0
+        val itemsArray = data["items"] as? JsonArray ?: JsonArray(emptyList())
+        val items = itemsArray.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val salesInvoiceId = obj.optString("sales_invoice_id")
+            if (salesInvoiceId.isBlank()) return@mapNotNull null
+            O2cReceivableItemSummary(
+                salesInvoiceId = salesInvoiceId,
+                documentNumber = obj.optString("document_number").ifBlank { salesInvoiceId.take(8) },
+                partyLinkId = obj.optString("party_link_id"),
+                customerCode = obj.optStringOrNull("customer_code"),
+                customerName = obj.optString("customer_name").ifBlank { obj.optString("party_link_id").take(8) },
+                issueDate = obj.optString("issue_date"),
+                dueDate = obj.optString("due_date"),
+                currencyCode = obj.optString("currency_code"),
+                invoicedMinor = obj.optString("invoiced_minor").ifBlank { "0" },
+                returnedMinor = obj.optString("returned_minor").ifBlank { "0" },
+                allocatedMinor = obj.optString("allocated_minor").ifBlank { "0" },
+                outstandingMinor = obj.optString("outstanding_minor").ifBlank { "0" },
+                status = obj.optString("status").ifBlank { "open" }
+            )
+        }
+        return O2cReceivablesReportState(
+            asOfDate = asOfDate,
+            totalCount = totalCount,
+            items = items
+        )
+    }
+
+    private fun parseCustomerStatementReport(data: JsonObject): O2cCustomerStatementReportState {
+        val customerId = data.optString("customer_id")
+        val customerCode = data.optStringOrNull("customer_code")
+        val customerName = data.optString("customer_name")
+        val fromDate = data.optString("from_date")
+        val toDate = data.optString("to_date")
+        val curArray = data["currencies"] as? JsonArray ?: JsonArray(emptyList())
+        val currencies = curArray.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val code = obj.optString("currency_code")
+            if (code.isBlank()) return@mapNotNull null
+            val linesArray = obj["lines"] as? JsonArray ?: JsonArray(emptyList())
+            val lines = linesArray.mapNotNull { lineEl ->
+                val lineObj = lineEl as? JsonObject ?: return@mapNotNull null
+                val docId = lineObj.optString("document_id")
+                if (docId.isBlank()) return@mapNotNull null
+                O2cCustomerStatementLineSummary(
+                    date = lineObj.optString("date"),
+                    documentType = lineObj.optString("document_type"),
+                    documentId = docId,
+                    documentNumber = lineObj.optString("document_number").ifBlank { docId.take(8) },
+                    reference = lineObj.optStringOrNull("reference"),
+                    currencyCode = lineObj.optString("currency_code").ifBlank { code },
+                    debitMinor = lineObj.optString("debit_minor").ifBlank { "0" },
+                    creditMinor = lineObj.optString("credit_minor").ifBlank { "0" },
+                    runningBalanceMinor = lineObj.optString("running_balance_minor").ifBlank { "0" }
+                )
+            }
+            O2cCustomerStatementCurrencySection(
+                currencyCode = code,
+                openingBalanceMinor = obj.optString("opening_balance_minor").ifBlank { "0" },
+                closingBalanceMinor = obj.optString("closing_balance_minor").ifBlank { "0" },
+                totalDebitMinor = obj.optString("total_debit_minor").ifBlank { "0" },
+                totalCreditMinor = obj.optString("total_credit_minor").ifBlank { "0" },
+                lines = lines
+            )
+        }
+        return O2cCustomerStatementReportState(
+            customerId = customerId,
+            customerCode = customerCode,
+            customerName = customerName,
+            fromDate = fromDate,
+            toDate = toDate,
+            currencies = currencies
+        )
+    }
+
+    private fun parseArAgingReport(data: JsonObject): O2cArAgingReportState {
+        val asOfDate = data.optString("as_of_date")
+        val totalCount = data.optIntOrNull("total_count") ?: 0
+        val reconStatus = data.optString("reconciliation_status")
+        val byCurArray = data["by_currency"] as? JsonArray ?: JsonArray(emptyList())
+        val byCurrency = byCurArray.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val code = obj.optString("currency_code")
+            if (code.isBlank()) return@mapNotNull null
+            val bucketsObj = obj["buckets"] as? JsonObject ?: JsonObject(emptyMap())
+            val buckets = O2cArAgingBuckets(
+                current = bucketsObj.optString("current").ifBlank { "0" },
+                days1To30 = bucketsObj.optString("days_1_30").ifBlank { "0" },
+                days31To60 = bucketsObj.optString("days_31_60").ifBlank { "0" },
+                days61To90 = bucketsObj.optString("days_61_90").ifBlank { "0" },
+                days91Plus = bucketsObj.optString("days_91_plus").ifBlank { "0" }
+            )
+            O2cArAgingCurrencyReconciliation(
+                currencyCode = code,
+                controlAccountId = obj.optStringOrNull("control_account_id"),
+                controlAccountCode = obj.optStringOrNull("control_account_code"),
+                subledgerBalanceMinor = obj.optString("subledger_balance_minor").ifBlank { "0" },
+                glControlBalanceMinor = obj.optStringOrNull("gl_control_balance_minor"),
+                varianceMinor = obj.optStringOrNull("variance_minor"),
+                status = obj.optString("status").ifBlank { "UNKNOWN" },
+                buckets = buckets
+            )
+        }
+        val itemsArray = data["items"] as? JsonArray ?: JsonArray(emptyList())
+        val items = itemsArray.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val docId = obj.optString("document_id")
+            if (docId.isBlank()) return@mapNotNull null
+            O2cArAgingItemSummary(
+                documentId = docId,
+                documentNumber = obj.optString("document_number").ifBlank { docId.take(8) },
+                partyLinkId = obj.optString("party_link_id"),
+                partyCode = obj.optStringOrNull("party_code"),
+                partyName = obj.optString("party_name").ifBlank { obj.optString("party_link_id").take(8) },
+                issueDate = obj.optString("issue_date"),
+                dueDate = obj.optString("due_date"),
+                currencyCode = obj.optString("currency_code"),
+                invoicedMinor = obj.optString("invoiced_minor").ifBlank { "0" },
+                adjustedMinor = obj.optString("adjusted_minor").ifBlank { "0" },
+                allocatedMinor = obj.optString("allocated_minor").ifBlank { "0" },
+                outstandingMinor = obj.optString("outstanding_minor").ifBlank { "0" },
+                daysPastDue = obj.optIntOrNull("days_past_due") ?: 0,
+                agingBucket = obj.optString("aging_bucket").ifBlank { "current" }
+            )
+        }
+        return O2cArAgingReportState(
+            asOfDate = asOfDate,
+            totalCount = totalCount,
+            reconciliationStatus = reconStatus,
+            byCurrency = byCurrency,
+            items = items
+        )
+    }
+
+    private fun parseIdempotencyLookup(key: String, statusCode: Int, body: String): O2cIdempotencyLookupSummary {
+        val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
+        val record = root?.get("record") as? JsonObject
+        val data = record?.get("data") as? JsonObject
+        val docNum = data?.optStringOrNull("document_number")
+        val resId = data?.optStringOrNull("id") ?: data?.optStringOrNull("sales_invoice_id")
+        return O2cIdempotencyLookupSummary(
+            idempotencyKey = key,
+            statusCode = statusCode,
+            isSuccess = statusCode in 200..299,
+            resourceId = resId,
+            documentNumber = docNum,
+            responseBodyJson = body
+        )
+    }
 
     private fun JsonObject.optStringOrNull(key: String): String? =
         (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }

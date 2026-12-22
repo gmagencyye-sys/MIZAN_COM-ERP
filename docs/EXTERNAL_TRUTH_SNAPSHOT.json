@@ -2,62 +2,55 @@
   "schema_version": "1.0",
   "project": "MIZANCOM ERP360",
   "snapshot_type": "EXTERNAL_TRUTH",
-  "generated_at_utc": "2026-12-22T01:28:05Z",
+  "generated_at_utc": "2026-12-22T02:10:00Z",
   "repository": {
     "name": "gmagencyye-sys/MIZAN_COM-ERP",
     "branch": "main",
-    "observed_head_commit": "3bd4caaa90b987c505558ec3eff7c06136aa22ea",
-    "head_commit": "3bd4caaa90b987c505558ec3eff7c06136aa22ea",
-    "last_successful_verified_commit": "805c11f2ce8ffd0838ca8d9024236ef0392aee43",
-    "commit_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/commit/3bd4caaa90b987c505558ec3eff7c06136aa22ea",
+    "observed_head_commit": "91e3126a6675bda00ff2f480df1072dc1355a5a8",
+    "head_commit": "91e3126a6675bda00ff2f480df1072dc1355a5a8",
+    "last_successful_verified_commit": "91e3126a6675bda00ff2f480df1072dc1355a5a8",
+    "commit_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/commit/91e3126a6675bda00ff2f480df1072dc1355a5a8",
     "branch_protected": false
   },
   "last_successful_workflow": {
-    "run_number": 103,
-    "run_id": 50937493360,
-    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/50937493360",
-    "head_sha": "805c11f2ce8ffd0838ca8d9024236ef0392aee43",
+    "run_number": 106,
+    "run_id": 50945288104,
+    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/50945288104",
+    "head_sha": "91e3126a6675bda00ff2f480df1072dc1355a5a8",
     "conclusion": "success",
     "jobs_total": 9,
     "jobs_success": 9,
     "jobs_failure": 0,
-    "android_tests_total": 188,
-    "android_tests_passed": 188,
+    "android_tests_total": 209,
+    "android_tests_passed": 209,
     "android_tests_failed": 0,
     "android_tests_skipped": 0,
     "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
     "room_v8_sha256_match": true
   },
   "latest_workflow": {
-    "run_number": 105,
-    "run_id": 50942710307,
-    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/50942710307",
-    "head_sha": "3bd4caaa90b987c505558ec3eff7c06136aa22ea",
+    "run_number": 106,
+    "run_id": 50945288104,
+    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/50945288104",
+    "head_sha": "91e3126a6675bda00ff2f480df1072dc1355a5a8",
     "status": "completed",
-    "conclusion": "failure",
+    "conclusion": "success",
     "jobs_total": 9,
-    "jobs_success": 8,
-    "jobs_failure": 1,
-    "failed_job": "android_room_v8",
+    "jobs_success": 9,
+    "jobs_failure": 0,
     "android": {
       "compile_unit_test_kotlin": "PASS",
       "assemble_debug_apk": "PASS",
       "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
       "room_v8_sha256_match": true,
       "tests_total": 209,
-      "tests_passed": 208,
-      "tests_failed": 1,
+      "tests_passed": 209,
+      "tests_failed": 0,
       "tests_skipped": 0,
       "c2_part_1_breakdown": {
-        "GovernanceCloudViewModelC2Test": {"passed": 9, "failed": 1, "total": 10},
+        "GovernanceCloudViewModelC2Test": {"passed": 10, "failed": 0, "total": 10},
         "ApprovalsCloudScreenC2RobolectricTest": {"passed": 6, "failed": 0, "total": 6},
         "AuditEventsCloudScreenC2RobolectricTest": {"passed": 5, "failed": 0, "total": 5}
-      },
-      "failure": {
-        "file": "app/src/test/java/com/example/GovernanceCloudViewModelC2Test.kt",
-        "line": 531,
-        "test": "strictIsolationEntitySwitchWipingAndStaleMutationFencing",
-        "cause": "Compared guardErrorCode against literal \"ERR_STANDALONE_ISOLATED\" instead of MizanBackendRestClient.ERR_STANDALONE_ISOLATED (\"STANDALONE_LOCAL_LEDGER_ISOLATED\")."
       }
     }
   },
@@ -66,8 +59,8 @@
     "unit_test_compile": "BUILD_VERIFIED",
     "approvals_ui_robolectric": "TEST_VERIFIED_6_OF_6",
     "audit_ui_robolectric": "TEST_VERIFIED_5_OF_5",
-    "governance_viewmodel_tests": "FAILED_9_OF_10_AT_RUN105",
-    "run106_ci": "NOT_VERIFIED",
+    "governance_viewmodel_tests": "TEST_VERIFIED_10_OF_10",
+    "run106_ci": "CI_VERIFIED_9_OF_9",
     "staging": "NOT_VERIFIED",
     "physical_device": "NOT_VERIFIED",
     "production": "NOT_VERIFIED"
@@ -79,18 +72,19 @@
   },
   "evidence_boundary": {
     "build_verified": [
-      "RUN105_COMPILE_DEBUG_UNIT_TEST_KOTLIN",
-      "RUN105_ASSEMBLE_DEBUG_APK",
+      "RUN106_COMPILE_DEBUG_UNIT_TEST_KOTLIN",
+      "RUN106_ASSEMBLE_DEBUG_APK",
       "ROOM_V8_SHA256_MATCH"
     ],
     "test_verified": [
-      "RUN103_GITHUB_ACTIONS_9_OF_9_ANDROID_188_OF_188",
-      "RUN105_APPROVALS_UI_ROBOLECTRIC_6_OF_6",
-      "RUN105_AUDIT_UI_ROBOLECTRIC_5_OF_5"
+      "RUN106_GITHUB_ACTIONS_9_OF_9_ANDROID_209_OF_209",
+      "RUN106_GOVERNANCE_VIEWMODEL_10_OF_10",
+      "RUN106_APPROVALS_UI_ROBOLECTRIC_6_OF_6",
+      "RUN106_AUDIT_UI_ROBOLECTRIC_5_OF_5"
     ],
     "not_verified": [
-      "RUN106_CI",
-      "C2_PART_1_CLOSURE",
+      "RUN107_CI",
+      "C2_PART_2_CLOSURE",
       "STAGING",
       "PHYSICAL_DEVICE",
       "PRODUCTION"

@@ -2746,3 +2746,34 @@
   - `LOCAL VERIFIED (Python3 Static Gate)`: `PASS`.
   - `Gradle / kotlinc / JUnit / Robolectric`: `BLOCKED LOCALLY — PENDING GITHUB CI`.
   - `Run 106 CI / C2 Part 1 Closure / Staging / Physical Device / Production`: `NOT_VERIFIED`.
+
+---
+
+## Run 107 — Batch C2 Part 2/2: Android O2C Lifecycle, Receivables, Statement, AR Aging & Idempotency Recovery
+- **Base Commit:** `91e3126a6675bda00ff2f480df1072dc1355a5a8` (Run 106 CI `50945288104`: `9/9 SUCCESS` — Android `209/209` tests passed across 32 XML suites; Room v8 `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` matched).
+- **Scope (`9` files total, strictly under the 10-file cap):**
+  1. `app/src/main/java/com/example/data/cloud/MizanBackendRestClient.kt`: SHA-256 `0ab3667f2a40ed43d2552637ed561dff8e5e68512b5d2b4747a2978019b768b7` (added `RestCustomerLifecyclePayload`, `RestWarehouseLifecyclePayload`, `activateCustomer`, `archiveCustomer`, `transitionWarehouseLifecycle`, `listReceivables`, `getCustomerStatement`, `getArAgingReport`, internal `parseApiError`).
+  2. `app/src/main/java/com/example/ui/viewmodel/O2cCloudViewModel.kt`: SHA-256 `15e6caa220febbae3f1ac39fe32d805d05c02c6fe168fd782d5dd3002dcacd31` (added `version: Int? = null` to summaries with fail-closed check, report data models, uiState fields, `activateCustomerOnline`, `archiveCustomerOnline`, `transitionWarehouseLifecycleOnline` with strictly active/suspended/closed, `loadReceivablesOnline`, `loadCustomerStatementOnline` with multi-currency separation, `loadArAgingOnline`, `lookupIdempotencyOnline`, full cache wipe on entity switch).
+  3. `app/src/main/java/com/example/ui/screens/O2cReceivablesCloudComponents.kt`: SHA-256 `2bb6dbeacc6bcd90381cd2cbdc41a59b5896329af1797d024b7673c08432bd6f` (created components with sub-tabs for Receivables, Customer Statement with multi-currency separation, AR Aging with reconciliation status and buckets, Idempotency Recovery, zero Float/Double, zero Composable directly in LazyListScope).
+  4. `app/src/main/java/com/example/ui/screens/O2cCloudScreen.kt`: SHA-256 `9d1ca781a4c4e1198792d5c9c6e8d5be017402029236906efe1f33e65bf75e59` (added Tab 6 in ScrollableTabRow, customer activate/archive buttons, warehouse lifecycle actions, active-customer filtering for new invoices and receipts).
+  5. `app/src/test/java/com/example/MizanBackendRestClientC2Part2Test.kt`: SHA-256 `c1c983b50fd2c35f13896d8d0e3a83b965f473e6c5d151def547e070816474d3` (7 unit tests covering all new REST methods with query params, headers, and payloads).
+  6. `app/src/test/java/com/example/O2cCloudViewModelC2Part2Test.kt`: SHA-256 `4d1225e7266e7d225ccd05040d450b6de7a6e11aee9158ae5852a51a81bc3b68` (14 pure ViewModel unit tests using runTest, zero runBlocking, testing idempotency lookup, isolation constants, receivables, statement, aging, customer activate/archive, warehouse lifecycle, fail-closed version checks, session cache wipe).
+  7. `app/src/test/java/com/example/O2cReceivablesCloudScreenC2Part2RobolectricTest.kt`: SHA-256 `0113fef1827be02c4c754fd7c0bda3388a182ea32d8bf54fd40ebda97eabcaca` (6 Robolectric UI tests: 1 setContent per @Test, MizanTheme(darkTheme = false), pumpUntilTag, zero Float/Double).
+  8. `docs/EXTERNAL_TRUTH_SNAPSHOT.json`: SHA-256 `712170da919a25ddc401ecef32f6f2f5cb5d55bbf392cf06ccb5931ea7cb47a9` (updated to Schema v1.0 recording Run 106 CI 50945288104 9/9 PASS, Android 209/209 PASS, 3,221 B <= 24 KiB).
+  9. `MIZAN_EXECUTION_PROGRESS.md`: Append-Only update.
+- **Untouched:** `backend-core/`, `web-app/`, `e2e/`, CI workflows, Gradle, `Room v8` (fingerprint `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` strictly preserved).
+- **Invariants Verified:**
+  - Zero `Float`/`Double` for financial amounts (all `String` / `BigInteger` / `Long`).
+  - Zero `runBlocking` in new ViewModel tests (all using `runTest`).
+  - Zero `isDarkTheme=` (all using `darkTheme = false`).
+  - Zero `waitForIdle()` (all using bounded loop with `ShadowLooper.idleMainLooper()`).
+  - Zero literal `"ERR_STANDALONE_ISOLATED"` (all referencing `MizanBackendRestClient.ERR_STANDALONE_ISOLATED`).
+  - Zero composables directly inside `LazyListScope` outside `item {}` / `items {}`.
+  - Zero git commit / push / branch / PR / deploy.
+  - Bracket balance: 100% verified across all 7 Kotlin files.
+  - Total new unit & Robolectric tests: 27 tests (7 + 14 + 6).
+- **Evidence Status:**
+  - `LOCAL VERIFIED (Python 3 Static Gate)`: `PASS`.
+  - `Gradle / kotlinc / JUnit / Robolectric (27 new tests)`: `BLOCKED LOCALLY — PENDING GITHUB CI`.
+  - `Run 107 CI / Device / Staging`: `NOT_VERIFIED`.
+

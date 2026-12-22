@@ -372,6 +372,11 @@ data class RestUpdateCustomerPayload(
 )
 
 @Serializable
+data class RestCustomerLifecyclePayload(
+    val reason: String? = null
+)
+
+@Serializable
 data class RestCreateUomPayload(
     val code: String,
     val name: String,
@@ -398,6 +403,12 @@ data class RestCreateWarehousePayload(
     val site_id: String? = null,
     val status: String = "active",
     val allow_negative_stock: Boolean = false
+)
+
+@Serializable
+data class RestWarehouseLifecyclePayload(
+    val target_status: String,
+    val reason: String? = null
 )
 
 @Serializable
@@ -1335,6 +1346,44 @@ class MizanBackendRestClient(
         expectedVersion = expectedVersion
     )
 
+    suspend fun activateCustomer(
+        accountingEntityId: String,
+        customerId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        expectedVersion: Int,
+        payload: RestCustomerLifecyclePayload = RestCustomerLifecyclePayload(),
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/customers/$customerId/activate",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId,
+        expectedVersion = expectedVersion
+    )
+
+    suspend fun archiveCustomer(
+        accountingEntityId: String,
+        customerId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        expectedVersion: Int,
+        payload: RestCustomerLifecyclePayload = RestCustomerLifecyclePayload(),
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/customers/$customerId/archive",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId,
+        expectedVersion = expectedVersion
+    )
+
     suspend fun createUom(
         accountingEntityId: String,
         executionMode: AndroidExecutionMode,
@@ -1389,6 +1438,25 @@ class MizanBackendRestClient(
         idempotencyKey = idempotencyKey,
         payload = payload,
         commandId = commandId
+    )
+
+    suspend fun transitionWarehouseLifecycle(
+        accountingEntityId: String,
+        warehouseId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        expectedVersion: Int,
+        payload: RestWarehouseLifecyclePayload,
+        commandId: String = UUID.randomUUID().toString()
+    ): RestCommandOutcome = executeSignedCommand(
+        method = "POST",
+        accountingEntityId = accountingEntityId,
+        path = "/api/v1/entities/$accountingEntityId/warehouses/$warehouseId/lifecycle",
+        executionMode = executionMode,
+        idempotencyKey = idempotencyKey,
+        payload = payload,
+        commandId = commandId,
+        expectedVersion = expectedVersion
     )
 
     suspend fun listSalesInvoices(accountingEntityId: String, status: String? = null): JsonArray {
@@ -1554,6 +1622,47 @@ class MizanBackendRestClient(
         payload = payload,
         commandId = commandId
     )
+
+    suspend fun listReceivables(
+        accountingEntityId: String,
+        asOfDate: String? = null,
+        partyLinkId: String? = null,
+        limit: Int = 50,
+        offset: Int = 0
+    ): JsonObject {
+        val qParams = mutableListOf("limit=$limit", "offset=$offset")
+        if (!asOfDate.isNullOrBlank()) qParams.add("as_of_date=${asOfDate.trim()}")
+        if (!partyLinkId.isNullOrBlank()) qParams.add("party_link_id=${partyLinkId.trim()}")
+        val qs = "?${qParams.joinToString("&")}"
+        return executeGet("/api/v1/entities/$accountingEntityId/receivables$qs")["data"]?.jsonObject ?: JsonObject(emptyMap())
+    }
+
+    suspend fun getCustomerStatement(
+        accountingEntityId: String,
+        customerId: String,
+        fromDate: String? = null,
+        toDate: String? = null
+    ): JsonObject {
+        val qParams = mutableListOf<String>()
+        if (!fromDate.isNullOrBlank()) qParams.add("from_date=${fromDate.trim()}")
+        if (!toDate.isNullOrBlank()) qParams.add("to_date=${toDate.trim()}")
+        val qs = if (qParams.isNotEmpty()) "?${qParams.joinToString("&")}" else ""
+        return executeGet("/api/v1/entities/$accountingEntityId/customers/$customerId/statement$qs")["data"]?.jsonObject ?: JsonObject(emptyMap())
+    }
+
+    suspend fun getArAgingReport(
+        accountingEntityId: String,
+        asOfDate: String? = null,
+        partyLinkId: String? = null,
+        limit: Int = 50,
+        offset: Int = 0
+    ): JsonObject {
+        val qParams = mutableListOf("ledger_type=ar", "limit=$limit", "offset=$offset")
+        if (!asOfDate.isNullOrBlank()) qParams.add("as_of_date=${asOfDate.trim()}")
+        if (!partyLinkId.isNullOrBlank()) qParams.add("party_link_id=${partyLinkId.trim()}")
+        val qs = "?${qParams.joinToString("&")}"
+        return executeGet("/api/v1/entities/$accountingEntityId/reports/aging$qs")["data"]?.jsonObject ?: JsonObject(emptyMap())
+    }
 
     // --- Batch 2 V1.0 P2P & Inventory Operations (Online PostgreSQL Only; O2C & /debit-notes untouched) ---
 
@@ -3023,7 +3132,7 @@ class MizanBackendRestClient(
         return response.statusCode to root
     }
 
-    private fun parseApiError(response: RestHttpResponse): MizanBackendClientException {
+    internal fun parseApiError(response: RestHttpResponse): MizanBackendClientException {
         val parsed: JsonObject? = runCatching { json.parseToJsonElement(response.body).jsonObject }.getOrNull()
         val errObj = parsed?.get("error")?.takeIf { it !is JsonNull && it is JsonObject }?.jsonObject
         val detailsObj = errObj?.get("details")?.takeIf { it !is JsonNull && it is JsonObject }?.jsonObject
