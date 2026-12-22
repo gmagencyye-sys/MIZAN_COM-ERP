@@ -43,9 +43,20 @@ export function resolveCurrencyScale(
   tenantContext: ActiveTenantContext,
   currencyCode: string
 ): number | null {
-  const found = entityContext?.currencies.find((c) => c.code === currencyCode);
+  const target = currencyCode.trim().toUpperCase();
+  if (!target) return null;
+  const found = entityContext?.currencies.find(
+    (c) => c.code.trim().toUpperCase() === target
+  );
   if (found) return found.minor_unit_scale;
-  return tenantContext.currencyScale ?? entityContext?.base_currency?.minor_unit_scale ?? null;
+  const baseCode =
+    entityContext?.base_currency?.code?.trim().toUpperCase() ||
+    tenantContext.currencyCode?.trim().toUpperCase() ||
+    null;
+  if (baseCode && target === baseCode) {
+    return entityContext?.base_currency?.minor_unit_scale ?? tenantContext.currencyScale ?? null;
+  }
+  return null;
 }
 
 export function resolveDefaultPeriodDate(

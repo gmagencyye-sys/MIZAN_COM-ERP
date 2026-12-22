@@ -1,6 +1,6 @@
 # MIZANCOM ERP360 — Living Spec & Module Parity Reference
 
-> **وثيقة مرجعية حيّة مضغوطة** مبنية على الواقع الحي في `/app/applet` وعلى لقطة الحقيقة الخارجية `docs/EXTERNAL_TRUTH_SNAPSHOT.json` (Commit `9814b64d6c89bb689f93e8fa8c3f0025d5e10965` — Run 112: `9/9 PASS` | Android `235/235` | `active_p0_count = 0`) + تنفيذ **`C3-A`** المحلي (`PENDING_MANUAL_SYNC`).
+> **وثيقة مرجعية حيّة مضغوطة** مبنية على الواقع الحي في `/app/applet` وعلى لقطة الحقيقة الخارجية `docs/EXTERNAL_TRUTH_SNAPSHOT.json` (Commit `ebdcf818d848fd127bd91afd6c9bf87583fefea6` — Run 113: `9/9 PASS` | Android `235/235` | Web `74/74` | Backend `107/107` | `active_p0_count = 0`) + تصحيح **`Run 114`** الجراحي المحلي (`CON-13` UOM/Tax/CurrencyScale + `e2e/o2c-browser-e2e.mjs` — `PENDING_MANUAL_SYNC`).
 
 ---
 
@@ -141,10 +141,10 @@
 | `HISTORICAL` | مرجع أرشيفي غير حاكم |
 | `PROHIBITED` | محظور دستورياً (`ADR-023` / `CON-*`) |
 
-- **Run 112 (`51151618916`, `9814b64d6c89bb689f93e8fa8c3f0025d5e10965`, `2026-12-22`):** `9/9 PASS` — Android (`assembleDebug` + `35 suites / 235/235 PASS`، `0 failed`, `0 skipped`، يشمل `B2 18/18`، `C1 16/16`، `C2 Part 1 21/21`، `C2 Part 2 26/26`: `7 REST + 14 ViewModel + 5 UI Robolectric`، وثبات `8.json`)، مع `PG16/17`, `Rules Emulator`, `Web PWA`, `Playwright E2E`, `Docker`.
-- **C3-A (`LOCAL_VERIFIED — PENDING_MANUAL_SYNC`):** إغلاق `CON-13` في الويب، الربط الحي لشاشات `BarcodeBatches/DebitNote/OperationalModule`، `Google Sign-In` و`Password Reset` وتصلب Workbox `/api/*` `NetworkOnly`، إكمال OpenAPI 3.1 + عميل الوسائط، وتوحيد الهوية إلى `MIZANCOM ERP360`.
-- **Neon / Railway Staging (موروث من `Run 82`):** `LIVE_VERIFIED` (`GET /api/v1/health` HTTP `200`).
-- **`NOT_VERIFIED`:** `C3-A` في CI/E2E/Staging، Firebase live rules / Hosting، أسرار GitHub، الجهاز الفيزيائي `DEVICE_VERIFIED`، والطابعة الحرارية.
+- **Run 113 (`51174440348`, `ebdcf818d848fd127bd91afd6c9bf87583fefea6`, `2026-12-22`):** `9/9 PASS` (`C3-A` مدمج عبر CI) — Android (`assembleDebug` + `35 suites / 235/235 PASS`، `0 failed`, `0 skipped`، وثبات `8.json`), Web (`74/74 PASS` + PWA), Backend (`107/107 PASS` + `PG16/17`), `Rules Emulator`, `Playwright E2E`, `Docker`.
+- **التصحيح الجراحي لما بعد `Run 113` (`LOCAL_VERIFIED — PENDING_RUN114`):** إغلاق افتراضات `uomScale=2` و`tax_rate_bps=0` في `O2cWorkspaceView.tsx` وتضييق `resolveCurrencyScale` في `Batch3Shared.tsx` للعملة الأساسية فقط وتحديث `e2e/o2c-browser-e2e.mjs` لاختيار `"0"` صراحةً.
+- **Neon / Railway Staging على `SHA` الحالي (`ebdcf818`):** `NOT_VERIFIED` (آخر تحقق حي يعود إلى `Run 82`).
+- **`NOT_VERIFIED`:** بوابة `Run 114` في CI و`Playwright E2E`، Staging على `HEAD`، مزوّد `Google Sign-In` الحقيقي، النسخ الاحتياطي والاستعادة E2E، الجهاز الفيزيائي `DEVICE_VERIFIED`، والإنتاج.
 
 ---
 
@@ -157,7 +157,7 @@
 ---
 
 ## 9. داخل النطاق مقابل خارج النطاق
-- **داخل النطاق المنفّذ/المتحقق:** `V1.0` الأساسي + `Wave 2A/2B` + `Batch B0` (`0021`) + `Batch B1/B2` + `Batch C1` + `Batch C2 Part 1 & Part 2` (مكتمل `235/235` في `Run 112`) + `C3-A` (محلي بانتظار Sync).
+- **داخل النطاق المنفّذ/المتحقق:** `V1.0` الأساسي + `Wave 2A/2B` + `Batch B0` (`0021`) + `Batch B1/B2` + `Batch C1` + `Batch C2 Part 1 & Part 2` (`235/235`) + `C3-A` (مُتحقق عبر `Run 113`) + تصحيح `CON-13` الجراحي المحلي (`PENDING_RUN114`).
 - **خارج النطاق حالياً (مؤجل أو محظور):** `C3-B` (تنظيف `CON-13` في Backend Zod وAndroid Kotlin)، `V1.1` (`M08, M09, M13, M14, M24, M35, M47 CRUD, M49/M50/M59/M60` الكاملة)، `V1.2` (`M36..M40, M44, M45 dynamic`)، `V2.0` (`M07, M41..M43, M46, M53, M54`)، `Room v9 / SQLCipher`، `company-accounting`، والمجلدات الأرشيفية.
 
 ---

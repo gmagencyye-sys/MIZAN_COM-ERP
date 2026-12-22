@@ -2,21 +2,21 @@
   "schema_version": "1.0",
   "project": "MIZANCOM ERP360",
   "snapshot_type": "EXTERNAL_TRUTH",
-  "generated_at_utc": "2026-12-22T20:45:00Z",
+  "generated_at_utc": "2026-12-22T21:40:00Z",
   "repository": {
     "name": "gmagencyye-sys/MIZAN_COM-ERP",
     "branch": "main",
-    "observed_head_commit": "9814b64d6c89bb689f93e8fa8c3f0025d5e10965",
-    "head_commit": "9814b64d6c89bb689f93e8fa8c3f0025d5e10965",
-    "last_successful_verified_commit": "9814b64d6c89bb689f93e8fa8c3f0025d5e10965",
-    "commit_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/commit/9814b64d6c89bb689f93e8fa8c3f0025d5e10965",
+    "observed_head_commit": "ebdcf818d848fd127bd91afd6c9bf87583fefea6",
+    "head_commit": "ebdcf818d848fd127bd91afd6c9bf87583fefea6",
+    "last_successful_verified_commit": "ebdcf818d848fd127bd91afd6c9bf87583fefea6",
+    "commit_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/commit/ebdcf818d848fd127bd91afd6c9bf87583fefea6",
     "branch_protected": false
   },
   "last_successful_workflow": {
-    "run_number": 112,
-    "run_id": 51151618916,
-    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51151618916",
-    "head_sha": "9814b64d6c89bb689f93e8fa8c3f0025d5e10965",
+    "run_number": 113,
+    "run_id": 51174440348,
+    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51174440348",
+    "head_sha": "ebdcf818d848fd127bd91afd6c9bf87583fefea6",
     "conclusion": "success",
     "jobs_total": 9,
     "jobs_success": 9,
@@ -25,14 +25,18 @@
     "android_tests_passed": 235,
     "android_tests_failed": 0,
     "android_tests_skipped": 0,
+    "web_tests_total": 74,
+    "web_tests_passed": 74,
+    "backend_tests_total": 107,
+    "backend_tests_passed": 107,
     "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
     "room_v8_sha256_match": true
   },
   "latest_workflow": {
-    "run_number": 112,
-    "run_id": 51151618916,
-    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51151618916",
-    "head_sha": "9814b64d6c89bb689f93e8fa8c3f0025d5e10965",
+    "run_number": 113,
+    "run_id": 51174440348,
+    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51174440348",
+    "head_sha": "ebdcf818d848fd127bd91afd6c9bf87583fefea6",
     "status": "completed",
     "conclusion": "success",
     "jobs_total": 9,
@@ -46,36 +50,18 @@
       "tests_total": 235,
       "tests_passed": 235,
       "tests_failed": 0,
-      "tests_skipped": 0,
-      "c2_part_2_breakdown": {
-        "rest_contract_tests": { "passed": 7, "failed": 0, "total": 7 },
-        "viewmodel_tests": { "passed": 14, "failed": 0, "total": 14 },
-        "ui_robolectric_tests": { "passed": 5, "failed": 0, "total": 5 },
-        "total_c2_part_2": 26
-      },
-      "failed_tests": []
+      "tests_skipped": 0
     }
   },
-  "c2_part_2": {
-    "status": "CI_VERIFIED_26_OF_26_RUN112",
-    "tests_count_corrected": 26,
-    "tests_count_breakdown": "7 REST + 14 ViewModel + 5 UI Robolectric = 26",
-    "passed_c2_part_2": 26,
-    "staging": "NOT_VERIFIED",
-    "physical_device": "NOT_VERIFIED",
-    "production": "NOT_VERIFIED"
-  },
-  "c3_a_local_status": {
-    "status": "PENDING_MANUAL_SYNC",
-    "base_commit": "9814b64d6c89bb689f93e8fa8c3f0025d5e10965",
-    "workstreams": [
-      "WEB_CON13_FAIL_CLOSED_SCALE",
-      "WEB_LIVE_SERVER_WIRING_BARCODES_DEBITNOTE_V1MANIFEST",
-      "WEB_FIREBASE_GOOGLE_AND_RESET_PLUS_WORKBOX_NETWORKONLY",
-      "MEDIA_OPENAPI_3_1_AND_WEB_CLIENT",
-      "UNIFIED_BRANDING_AND_RUN112_DOCS_RECONCILIATION"
-    ],
-    "ci_e2e_staging_status": "NOT_VERIFIED"
+  "c3_a": {
+    "status": "CI_VERIFIED_WITH_LOCAL_CON13_CLOSURE_PENDING_RUN114",
+    "run_113_verified_commit": "ebdcf818d848fd127bd91afd6c9bf87583fefea6",
+    "local_surgical_closure_pending_sync": [
+      "O2C_UOM_SCALE_EXPLICIT_NULL_INITIAL",
+      "O2C_INVOICE_LINE_TAX_FAIL_CLOSED_NULL_AND_EXPLICIT_0PCT",
+      "BATCH3_RESOLVE_CURRENCY_SCALE_BASE_ONLY_FOREIGN_FAIL_CLOSED",
+      "E2E_O2C_EXPLICIT_TAX_SELECT_OPTION_0"
+    ]
   },
   "security": {
     "proven_p0_count": 0,
@@ -86,19 +72,20 @@
   },
   "evidence_boundary": {
     "build_verified": [
-      "RUN112_ASSEMBLE_DEBUG_APK_PASS",
+      "RUN113_ASSEMBLE_DEBUG_APK_PASS",
       "ROOM_V8_SHA256_MATCH"
     ],
     "test_verified": [
-      "RUN112_CI_9_OF_9_SUCCESS",
-      "RUN112_ANDROID_XML_235_OF_235_PASS",
-      "C2_PART_2_REST_7_OF_7_PASS",
-      "C2_PART_2_VIEWMODEL_14_OF_14_PASS",
-      "C2_PART_2_ROBOLECTRIC_5_OF_5_PASS"
+      "RUN113_CI_9_OF_9_SUCCESS",
+      "RUN113_ANDROID_XML_235_OF_235_PASS",
+      "RUN113_WEB_74_OF_74_PASS",
+      "RUN113_BACKEND_107_OF_107_PASS"
     ],
     "not_verified": [
-      "C3_A_CI_AND_BROWSER_E2E",
-      "STAGING",
+      "RUN114_SURGICAL_CLOSURE_CI_AND_E2E",
+      "STAGING_AT_HEAD_SHA",
+      "REAL_GOOGLE_SIGNIN_PROVIDER",
+      "BACKUP_AND_RESTORE_E2E",
       "PHYSICAL_DEVICE",
       "PRODUCTION"
     ]

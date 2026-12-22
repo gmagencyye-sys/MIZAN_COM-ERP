@@ -707,6 +707,7 @@ async function main() {
     await page.fill('[data-testid="inv-line-desc-input-0"]', "Solar Battery E2E Lot 1");
     await page.fill('[data-testid="inv-line-qty-input-0"]', "200");
     await page.fill('[data-testid="inv-line-price-input-0"]', "5000");
+    await page.selectOption('[data-testid="inv-line-tax-select-0"]', "0");
     await waitApiMutation("/sales-invoices", 201, () => page.click('[data-testid="inv-submit-btn"]'));
     await page.waitForSelector('[data-testid="o2c-feedback-success"]');
 
@@ -802,6 +803,7 @@ async function main() {
       await page.fill('[data-testid="inv-line-desc-input-0"]', desc);
       await page.fill('[data-testid="inv-line-qty-input-0"]', qtyScaled);
       await page.fill('[data-testid="inv-line-price-input-0"]', "5000");
+      await page.selectOption('[data-testid="inv-line-tax-select-0"]', "0");
       await waitApiMutation("/sales-invoices", 201, () => page.click('[data-testid="inv-submit-btn"]'));
       await page.waitForSelector('[data-testid="o2c-feedback-success"]');
 

@@ -2897,3 +2897,27 @@
   - `Android Gradle / JDK`: `BLOCKED LOCALLY — PENDING GITHUB CI`
   - `C3-A CI (Run 113) / Playwright Browser E2E / Staging / Production / DEVICE_VERIFIED`: `NOT_VERIFIED`
 
+---
+
+## Run 113 Reconciliation & Run 114 Surgical Closure (Post-C3-A CON-13 Fail-Closed Hardening)
+- **Baseline Verified Commit (`Run 113`):** `ebdcf818d848fd127bd91afd6c9bf87583fefea6` (Workflow Run `51174440348` — `9/9 SUCCESS` | Android `235/235 PASS` | Web `74/74 PASS` | Backend `107/107 PASS` | `Room v8` MATCH)
+- **Target State:** `PENDING_RUN114` (`PENDING_MANUAL_SYNC`)
+- **Scope & Changes Implemented (`LOCAL VERIFIED`):**
+  1. **`O2cWorkspaceView.tsx` (UOM Scale + Invoice Tax `CON-13` Fail-Closed):**
+     - Removed `useState(2)` from UOM creation form; initialized `uomScale` to `null` with blank initial `<option value="">`, explicit choices `0..6`, reset to `null` on submit, and blocked submit when unselected.
+     - Changed `DraftInvoiceLineForm.tax_rate_bps` to `number | null`, initialized/reset/added lines as `null` (zero implicit `0%`). Rendered blank `<option value="">` first, then active `/context` `tax_rates`, then separate explicit `"0"` option (`بلا ضريبة / معفى (0%)` / `No Tax / Exempt (0%)`) on `data-testid="inv-line-tax-select-${idx}"`.
+     - Blocked invoice submission when any line has `tax_rate_bps === null`; updated `estimateInvoiceTotalsMinor` + `PrePostingReviewCard` to return `taxMinor: null` / `grandTotalMinor: null` (`hasMissingTax: true`) and render warning placeholders instead of `0.00`.
+  2. **`Batch3Shared.tsx` (`resolveCurrencyScale` Base-Currency Guard):**
+     - Checked `entityContext?.currencies` first (trimmed case-insensitive match), restricted `tenantContext.currencyScale` fallback strictly to matching base currency (`entityContext?.base_currency?.code`), and returned `null` for any unlisted foreign currency.
+  3. **`e2e/o2c-browser-e2e.mjs` (E2E Protection Fix):**
+     - Verified line `625` already explicitly selected `uom-scale-select = "2"`; added explicit `await page.selectOption('[data-testid="inv-line-tax-select-0"]', "0");` on Invoice #1 and inside `createAndPostInvoice` helper (preserved all existing `data-testid`s and verified `batch3-browser-e2e.mjs` uses direct API payloads).
+  4. **`web-app/test/c3a-hardening-and-wiring.test.ts` (Regression Coverage):**
+     - Added Run 114 test covering all 7 scenarios (UOM unselected, tax unselected, explicit `0%`, active VAT `1500` bps, base currency `SAR -> 2`, known foreign `KWD -> 3`, unknown foreign `JPY -> null`).
+  5. **Truth Docs Reconciled:** Updated `docs/EXTERNAL_TRUTH_SNAPSHOT.json` (`3,172` bytes), `docs/AI_STUDIO_HANDOFF_BRIEF.md` (`54` lines / `6,438` bytes / 11 sections), and `docs/MIZANCOM_ERP360_LIVING_SPEC.md` (`Run 113` verified + `PENDING_RUN114` local closure).
+- **Verification Results (`LOCAL VERIFIED` vs `NOT_VERIFIED`):**
+  - `npm --prefix backend-core run typecheck && test && build && sql:audit`: `EXIT 0` (`107/107 PASS`, `21 suites`, `0 failed`, `0 skipped`, `21` SQL migrations)
+  - `npm --prefix web-app run typecheck && test && build`: `EXIT 0` (`75/75 PASS`, `0 failed`, `0 skipped`; `vite build` + PWA `sw.js` OK)
+  - `node --check e2e/o2c-browser-e2e.mjs`: `EXIT 0`
+  - `Room v8` (`app/schemas/com.example.data.local.MizanDatabase/8.json`) `SHA-256`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (`MATCH`)
+  - `Android Gradle / JDK`: `BLOCKED LOCALLY — PENDING GITHUB CI`
+  - `Run 114 CI / Playwright Browser E2E / Staging on SHA / Real Google Sign-In / Backup & Restore E2E / Physical Device / Production`: `NOT_VERIFIED`

@@ -90,14 +90,14 @@ interface FeedbackBanner {
   readonly text: string;
 }
 
-interface DraftInvoiceLineForm {
+export interface DraftInvoiceLineForm {
   item_id: string;
   warehouse_id: string;
   description: string;
   quantity_scaled: string;
   unit_scale: number | null;
   unit_price_minor: string;
-  tax_rate_bps: number;
+  tax_rate_bps: number | null;
 }
 
 function formatMoneySafe(
@@ -125,15 +125,17 @@ function safePositiveBigInt(raw: string): bigint | null {
   }
 }
 
-function estimateInvoiceTotalsMinor(lines: readonly DraftInvoiceLineForm[]): {
+export function estimateInvoiceTotalsMinor(lines: readonly DraftInvoiceLineForm[]): {
   subtotalMinor: bigint;
-  taxMinor: bigint;
-  grandTotalMinor: bigint;
+  taxMinor: bigint | null;
+  grandTotalMinor: bigint | null;
   hasInvalidNumber: boolean;
+  hasMissingTax: boolean;
 } {
   let subtotalMinor = 0n;
   let taxMinor = 0n;
   let hasInvalidNumber = false;
+  let hasMissingTax = false;
   for (const line of lines) {
     const qty = safePositiveBigInt(line.quantity_scaled);
     const price = line.unit_price_minor.trim() === "" ? 0n : safePositiveBigInt(line.unit_price_minor);
@@ -143,16 +145,34 @@ function estimateInvoiceTotalsMinor(lines: readonly DraftInvoiceLineForm[]): {
     }
     const scaleFactor = 10n ** BigInt(Math.max(0, Math.min(6, line.unit_scale)));
     const lineSub = (qty * price) / scaleFactor;
-    const rateBps = BigInt(Math.max(0, Math.round(line.tax_rate_bps || 0)));
-    const lineTax = (lineSub * rateBps) / 10000n;
     subtotalMinor += lineSub;
+    if (
+      line.tax_rate_bps === null ||
+      !Number.isFinite(line.tax_rate_bps) ||
+      line.tax_rate_bps < 0
+    ) {
+      hasMissingTax = true;
+      continue;
+    }
+    const rateBps = BigInt(Math.round(line.tax_rate_bps));
+    const lineTax = (lineSub * rateBps) / 10000n;
     taxMinor += lineTax;
+  }
+  if (hasMissingTax || hasInvalidNumber) {
+    return {
+      subtotalMinor,
+      taxMinor: null,
+      grandTotalMinor: null,
+      hasInvalidNumber,
+      hasMissingTax,
+    };
   }
   return {
     subtotalMinor,
     taxMinor,
     grandTotalMinor: subtotalMinor + taxMinor,
     hasInvalidNumber,
+    hasMissingTax,
   };
 }
 
@@ -227,7 +247,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
   // UOM / Item / Warehouse forms
   const [uomCode, setUomCode] = useState("");
   const [uomName, setUomName] = useState("");
-  const [uomScale, setUomScale] = useState(2);
+  const [uomScale, setUomScale] = useState<number | null>(null);
 
   const [itemSku, setItemSku] = useState("");
   const [itemName, setItemName] = useState("");
@@ -255,7 +275,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
       quantity_scaled: "100",
       unit_scale: null,
       unit_price_minor: "",
-      tax_rate_bps: 0,
+      tax_rate_bps: null,
     },
   ]);
   const [selectedInvoiceDetail, setSelectedInvoiceDetail] = useState<O2cSalesInvoice | null>(null);
@@ -965,18 +985,35 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
           <form
             onSubmit={(e) => {
               e.preventDefault();
+              if (
+                uomScale === null ||
+                !Number.isInteger(uomScale) ||
+                uomScale < 0 ||
+                uomScale > 6
+              ) {
+                setFeedback({
+                  kind: "error",
+                  text:
+                    locale === "ar"
+                      ? "يرجى اختيار مقياس وحدة القياس (0..6) صراحةً قبل الحفظ."
+                      : "Select a unit scale (0..6) explicitly before saving.",
+                });
+                return;
+              }
+              const explicitScale = uomScale;
               void runMutation(
                 () =>
                   apiClient.createUom(aeId, {
                     code: uomCode.trim(),
                     name: uomName.trim(),
-                    unit_scale: uomScale,
+                    unit_scale: explicitScale,
                   }),
                 "تمت إضافة وحدة القياس بنجاح.",
                 "UOM created.",
                 () => {
                   setUomCode("");
                   setUomName("");
+                  setUomScale(null);
                 }
               );
             }}
@@ -1006,11 +1043,18 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
               />
               <select
                 data-testid="uom-scale-select"
-                value={uomScale}
-                onChange={(e) => setUomScale(Number(e.target.value))}
+                required
+                aria-label={locale === "ar" ? "مقياس الوحدة" : "Unit Scale"}
+                value={uomScale === null ? "" : String(uomScale)}
+                onChange={(e) =>
+                  setUomScale(e.target.value === "" ? null : Number(e.target.value))
+                }
                 className="px-3 py-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
               >
-                {[0, 2, 3, 4].map((s) => (
+                <option value="">
+                  {locale === "ar" ? "— اختر المقياس (0..6) * —" : "— Select Scale (0..6) * —"}
+                </option>
+                {[0, 1, 2, 3, 4, 5, 6].map((s) => (
                   <option key={s} value={s}>
                     scale {s}
                   </option>
@@ -1504,6 +1548,16 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                 });
                 return;
               }
+              if (invLines.some((l) => l.tax_rate_bps === null)) {
+                setFeedback({
+                  kind: "error",
+                  text:
+                    locale === "ar"
+                      ? "يرجى اختيار معدل الضريبة (أو «بلا ضريبة / معفى 0%») لكل سطر قبل الحفظ."
+                      : "Select a tax rate (or «No Tax / Exempt (0%)») for every line before saving.",
+                });
+                return;
+              }
               const mappedLines = invLines.map((l) => ({
                 ...(l.item_id ? { item_id: l.item_id } : {}),
                 ...(l.warehouse_id ? { warehouse_id: l.warehouse_id } : {}),
@@ -1511,7 +1565,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                 quantity_scaled: l.quantity_scaled.trim(),
                 unit_scale: l.unit_scale as number,
                 unit_price_minor: l.unit_price_minor.trim(),
-                tax_rate_bps: l.tax_rate_bps,
+                tax_rate_bps: l.tax_rate_bps as number,
               }));
 
               if (editingInvoiceId) {
@@ -1555,7 +1609,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                         quantity_scaled: "100",
                         unit_scale: null,
                         unit_price_minor: "",
-                        tax_rate_bps: 0,
+                        tax_rate_bps: null,
                       },
                     ]);
                   }
@@ -1843,15 +1897,25 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                     className="px-2 py-1.5 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   />
                   <select
-                    value={line.tax_rate_bps}
-                    onChange={(e) =>
+                    data-testid={`inv-line-tax-select-${idx}`}
+                    required
+                    aria-label={locale === "ar" ? "الضريبة" : "Tax Rate"}
+                    value={line.tax_rate_bps === null ? "" : String(line.tax_rate_bps)}
+                    onChange={(e) => {
+                      const raw = e.target.value;
                       setInvLines((prev) =>
-                        prev.map((l, i) => (i === idx ? { ...l, tax_rate_bps: Number(e.target.value) } : l))
-                      )
-                    }
+                        prev.map((l, i) =>
+                          i === idx
+                            ? { ...l, tax_rate_bps: raw === "" ? null : Number(raw) }
+                            : l
+                        )
+                      );
+                    }}
                     className="px-2 py-1.5 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   >
-                    <option value={0}>{locale === "ar" ? "بدون ضريبة (0%)" : "No Tax (0%)"}</option>
+                    <option value="">
+                      {locale === "ar" ? "— اختر الضريبة * —" : "— Select Tax * —"}
+                    </option>
                     {(entityContext?.tax_rates ?? [])
                       .filter((t) => t.is_active)
                       .map((t) => (
@@ -1859,6 +1923,9 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                           {t.code} ({(t.rate_bps / 100).toFixed(2)}%)
                         </option>
                       ))}
+                    <option value="0">
+                      {locale === "ar" ? "بلا ضريبة / معفى (0%)" : "No Tax / Exempt (0%)"}
+                    </option>
                   </select>
                   <div className="flex items-center justify-end">
                     {invLines.length > 1 && (
@@ -1883,7 +1950,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                 <PrePostingReviewCard
                   testId="o2c-invoice-review-summary"
                   title={locale === "ar" ? "ملخص الفاتورة قبل الحفظ" : "Invoice Summary Before Saving"}
-                  tone={est.hasInvalidNumber ? "warning" : "neutral"}
+                  tone={est.hasInvalidNumber || est.hasMissingTax ? "warning" : "neutral"}
                   items={[
                     {
                       label: locale === "ar" ? "العميل" : "Customer",
@@ -1900,14 +1967,30 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                     },
                     {
                       label: locale === "ar" ? "الضريبة التقديرية" : "Estimated Tax",
-                      value: formatMoneySafe(est.taxMinor, baseCurrencyScale, baseCurrencyCode),
-                      ltr: true,
+                      value:
+                        est.taxMinor === null
+                          ? locale === "ar"
+                            ? "— (اختر الضريبة)"
+                            : "— (Select Tax)"
+                          : formatMoneySafe(est.taxMinor, baseCurrencyScale, baseCurrencyCode),
+                      tone: est.taxMinor === null ? "warning" : "default",
+                      ltr: est.taxMinor !== null,
                     },
                     {
                       label: locale === "ar" ? "الإجمالي التقديري" : "Estimated Total",
-                      value: formatMoneySafe(est.grandTotalMinor, baseCurrencyScale, baseCurrencyCode),
-                      tone: est.grandTotalMinor > 0n ? "success" : "default",
-                      ltr: true,
+                      value:
+                        est.grandTotalMinor === null
+                          ? locale === "ar"
+                            ? "— (غير مكتمل)"
+                            : "— (Incomplete)"
+                          : formatMoneySafe(est.grandTotalMinor, baseCurrencyScale, baseCurrencyCode),
+                      tone:
+                        est.grandTotalMinor === null
+                          ? "warning"
+                          : est.grandTotalMinor > 0n
+                            ? "success"
+                            : "default",
+                      ltr: est.grandTotalMinor !== null,
                     },
                   ]}
                   note={
@@ -1932,7 +2015,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                       quantity_scaled: "100",
                       unit_scale: null,
                       unit_price_minor: "",
-                      tax_rate_bps: 0,
+                      tax_rate_bps: null,
                     },
                   ])
                 }

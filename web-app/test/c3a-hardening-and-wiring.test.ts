@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { MizanWebApiClient } from "../src/api/mizanApiClient";
+import { MizanWebApiClient, type EntityContextData } from "../src/api/mizanApiClient";
 import * as firebaseAuth from "../src/auth/firebaseAuth";
 import {
   computeExecutiveAnalytics,
@@ -19,6 +19,11 @@ import { BarcodeBatchesView } from "../src/components/inventory/BarcodeBatchesVi
 import { DebitNoteView } from "../src/components/DebitNoteView";
 import { OperationalModuleView } from "../src/components/OperationalModuleView";
 import { OverviewView } from "../src/components/OverviewView";
+import {
+  EMPTY_O2C_BUNDLE,
+  O2cWorkspaceView,
+  estimateInvoiceTotalsMinor,
+} from "../src/components/o2c/O2cWorkspaceView";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const webAppRoot = path.resolve(__dirname, "..");
@@ -478,4 +483,172 @@ test("C3-A Workstream E: Unified MIZANCOM ERP360 commercial branding", () => {
     "utf8"
   );
   assert.ok(androidStrings.includes('<string name="app_name">MIZANCOM ERP360 — ميزان كوم ERP360</string>'));
+});
+
+test("Run 114 Surgical Closure: O2C UOM scale, fail-closed tax_rate_bps (null/0%/active), and resolveCurrencyScale foreign isolation", () => {
+  const o2cSrc = fs.readFileSync(
+    path.join(webAppRoot, "src/components/o2c/O2cWorkspaceView.tsx"),
+    "utf8"
+  );
+  assert.ok(!o2cSrc.includes("useState(2)"), "uomScale must not default to 2");
+  assert.ok(!o2cSrc.includes("tax_rate_bps: 0"), "tax_rate_bps must not default or reset to 0");
+
+  const sampleEntityCtx: EntityContextData = {
+    accounting_entity_id: dummyTenantCtx.accountingEntityId,
+    accounting_entity_name: "Run 114 Test Entity",
+    workspace_id: "11111111-1111-4111-8111-111111111111",
+    legal_entity_id: null,
+    legal_entity_name: null,
+    country_code: "SA",
+    base_currency: {
+      code: "SAR",
+      name: "Saudi Riyal",
+      minor_unit_scale: 2,
+    },
+    currencies: [
+      { code: "SAR", name: "Saudi Riyal", minor_unit_scale: 2, is_base: true },
+      { code: "KWD", name: "Kuwaiti Dinar", minor_unit_scale: 3, is_base: false },
+    ],
+    sites: [],
+    fiscal_periods: [
+      {
+        id: dummyTenantCtx.fiscalPeriodId,
+        period_code: "2026-04",
+        start_date: "2026-04-01",
+        end_date: "2026-04-30",
+        status: "open",
+      },
+    ],
+    tax_rates: [
+      {
+        id: "99999999-9999-4999-8999-999999999999",
+        code: "VAT-15",
+        name: "Saudi VAT 15%",
+        rate_bps: 1500,
+        country_code: "SA",
+        is_zatca_applicable: true,
+        is_active: true,
+      },
+    ],
+    ledger_accounts: [],
+    cash_accounts: [],
+    bank_accounts: [],
+    uoms: [],
+    posting_maps: {},
+    actor: {
+      user_id: "user-run114",
+      username: "owner",
+      display_name: "Run 114 Owner",
+      role_code: "owner",
+      permissions: ["uom.create", "sales_invoice.create", "sales_invoice.update"],
+    },
+  };
+
+  // 1) UOM scale without selection: empty initial option + 0..6 choices + no preselected scale 2
+  const catalogHtml = renderToStaticMarkup(
+    React.createElement(O2cWorkspaceView, {
+      locale: "en",
+      isOnline: true,
+      tenantContext: dummyTenantCtx,
+      entityContext: sampleEntityCtx,
+      apiClient: dummyClient,
+      data: EMPTY_O2C_BUNDLE,
+      isLoading: false,
+      onRefreshAll: async () => {},
+      requestedTab: { tab: "catalog", nonce: 1 },
+    })
+  );
+  assert.ok(catalogHtml.includes('data-testid="uom-scale-select"'));
+  assert.ok(catalogHtml.includes('<option value="" selected="">'));
+  for (const s of [0, 1, 2, 3, 4, 5, 6]) {
+    assert.ok(catalogHtml.includes(`value="${s}"`), `Missing UOM scale option ${s}`);
+  }
+  assert.ok(!catalogHtml.includes('<option value="2" selected="">'));
+
+  // 2) Tax without selection: SSR renders blank first -> active rates -> explicit 0%; estimator fails closed
+  const invoicesHtml = renderToStaticMarkup(
+    React.createElement(O2cWorkspaceView, {
+      locale: "en",
+      isOnline: true,
+      tenantContext: dummyTenantCtx,
+      entityContext: sampleEntityCtx,
+      apiClient: dummyClient,
+      data: EMPTY_O2C_BUNDLE,
+      isLoading: false,
+      onRefreshAll: async () => {},
+      requestedTab: { tab: "invoices", nonce: 2 },
+    })
+  );
+  assert.ok(invoicesHtml.includes('data-testid="inv-line-tax-select-0"'));
+  const taxSelectIdx = invoicesHtml.indexOf('data-testid="inv-line-tax-select-0"');
+  const taxSelectSlice = invoicesHtml.slice(taxSelectIdx, taxSelectIdx + 900);
+  const blankOptPos = taxSelectSlice.indexOf('<option value="" selected="">');
+  const vatOptPos = taxSelectSlice.indexOf('value="1500"');
+  const zeroOptPos = taxSelectSlice.indexOf('value="0"');
+  assert.ok(blankOptPos > 0 && vatOptPos > blankOptPos && zeroOptPos > vatOptPos);
+  assert.ok(invoicesHtml.includes("— (Select Tax)"));
+  assert.ok(invoicesHtml.includes("— (Incomplete)"));
+
+  const missingTaxEst = estimateInvoiceTotalsMinor([
+    {
+      item_id: "",
+      warehouse_id: "",
+      description: "Service A",
+      quantity_scaled: "200",
+      unit_scale: 2,
+      unit_price_minor: "5000",
+      tax_rate_bps: null,
+    },
+  ]);
+  assert.equal(missingTaxEst.hasMissingTax, true);
+  assert.equal(missingTaxEst.taxMinor, null);
+  assert.equal(missingTaxEst.grandTotalMinor, null);
+
+  // 3) Explicit 0% selection
+  const explicitZeroTaxEst = estimateInvoiceTotalsMinor([
+    {
+      item_id: "",
+      warehouse_id: "",
+      description: "Zero Rated Supply",
+      quantity_scaled: "200",
+      unit_scale: 2,
+      unit_price_minor: "5000",
+      tax_rate_bps: 0,
+    },
+  ]);
+  assert.equal(explicitZeroTaxEst.hasMissingTax, false);
+  assert.equal(explicitZeroTaxEst.hasInvalidNumber, false);
+  assert.equal(explicitZeroTaxEst.subtotalMinor, 10000n);
+  assert.equal(explicitZeroTaxEst.taxMinor, 0n);
+  assert.equal(explicitZeroTaxEst.grandTotalMinor, 10000n);
+
+  // 4) Actual active tax rate (1500 bps = 15%)
+  const activeTaxEst = estimateInvoiceTotalsMinor([
+    {
+      item_id: "",
+      warehouse_id: "",
+      description: "Taxable Supply",
+      quantity_scaled: "200",
+      unit_scale: 2,
+      unit_price_minor: "5000",
+      tax_rate_bps: 1500,
+    },
+  ]);
+  assert.equal(activeTaxEst.hasMissingTax, false);
+  assert.equal(activeTaxEst.hasInvalidNumber, false);
+  assert.equal(activeTaxEst.subtotalMinor, 10000n);
+  assert.equal(activeTaxEst.taxMinor, 1500n);
+  assert.equal(activeTaxEst.grandTotalMinor, 11500n);
+
+  // 5) resolveCurrencyScale: base currency, known foreign currency, and unknown foreign currency
+  assert.equal(resolveCurrencyScale(sampleEntityCtx, dummyTenantCtx, "SAR"), 2);
+  assert.equal(resolveCurrencyScale(sampleEntityCtx, dummyTenantCtx, "KWD"), 3);
+  assert.equal(resolveCurrencyScale(sampleEntityCtx, dummyTenantCtx, "JPY"), null);
+
+  const entityWithoutCurrencies: EntityContextData = {
+    ...sampleEntityCtx,
+    currencies: [],
+  };
+  assert.equal(resolveCurrencyScale(entityWithoutCurrencies, dummyTenantCtx, "SAR"), 2);
+  assert.equal(resolveCurrencyScale(entityWithoutCurrencies, dummyTenantCtx, "EUR"), null);
 });
