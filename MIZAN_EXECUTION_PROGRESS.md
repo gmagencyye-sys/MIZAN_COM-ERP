@@ -2855,3 +2855,24 @@
   - `LOCAL VERIFIED (Python 3 Static Gate)`: pending verification output below.
   - `Gradle / kotlinc / Android CI`: `BLOCKED LOCALLY — PENDING GITHUB CI`.
   - `Run 110 CI / Device / Staging / Production`: `NOT_VERIFIED`.
+
+
+---
+
+## Run 111 — C2 Part 2 Final Fix (3 Silent-Click Robolectric Tests → Target 235/235)
+- **Base Commit:** `78bd1cf2668d7327eb63a16ab7c4f814d1069027` (Run 110 CI `50965698871`: `8/9 FAILURE` | `assembleDebug` PASS | `Room v8` MATCH | `public/assets/aistudio/` UNCHANGED | Android XML 35 suites: `235` total, `232` passed, `3` failed, `0` skipped; C2 Part 2: `23/26` — REST `7/7`, VM `14/14`, UI `2/5`).
+- **Root Cause Proven (Silent-Click Comparison vs Passing `Idempotency` Test):**
+  - **Permissions / `enabled` / `onClick` / `scope` / `ViewModel`:** Identical across all 4 subsections (`sales_invoice.read`, `party_link.statement.read`, `report.aging.read`, `entity.read` all granted in `ALL_PERMISSIONS`; shared `scope` from `O2cCloudScreen.kt:142->3672`; zero silent return paths in `O2cCloudViewModel.kt:1105-1310`).
+  - **Layout Height / `LazyColumn` Clipping (`O2cReceivablesCloudComponents.kt:220-267`, `:399-456`, `:625-672` vs `:871-915`):**
+    - On Robolectric `320×470dp`, `O2cCloudScreen` chrome (`vertical=10.dp*2` + `o2c_cloud_status_bar` `~130dp` + `ScrollableTabRow` `48dp` + `TabRow` `48dp` + 3 `Spacer(8.dp)`) leaves `~180–200dp` for the subsection `LazyColumn`.
+    - In the 3 failing subsections (`Receivables`, `Statement`, `AR Aging`), `item 0` contains **two `~64dp` input/dropdown rows + a `48dp` load `Button` + `40dp` padding/gaps = `~216dp`**, clipping the button at the bottom edge. `performScrollToNode(...)` aligns `item 0` top to `y = 0` (no-op), so `performClick()` silently misses the clipped bounds (`0` GET requests, `!isLoading`, no error).
+    - In the passing `Idempotency` subsection (`:871-915`), `item 0` contains only a short title `Text` (`~18–36dp`) + one `64dp` `OutlinedTextField` + `48dp` `Button` = `~170–188dp`, keeping the button center inside the viewport.
+- **Surgical Fixes (`4` files exact cap):**
+  1. `app/src/main/java/com/example/ui/screens/O2cReceivablesCloudComponents.kt`: moved `o2c_cloud_load_receivables_btn`, `o2c_cloud_load_statement_btn`, and `o2c_cloud_load_ar_aging_btn` out of their `~216dp` filter `Card` items into dedicated `item {}` blocks directly beneath each filter card.
+  2. `app/src/test/java/com/example/O2cReceivablesCloudScreenC2Part2RobolectricTest.kt`: added `scrollAssertEnabledAndClick` (`performScrollToNode` + `performScrollTo` + `assertIsDisplayed` + `assertIsEnabled` + `performClick`) for Tests 1–3, enforced explicit `GET` arrival assertions (including `/customers/$CUST_ID/statement` and `/reports/aging` with `ledger_type=ar`), and checked all 5 AR aging bucket labels (`جاري`, `1–30d`, `31–60d`, `61–90d`, `91d+`). Tests 4 & 5 left unchanged.
+  3. `docs/EXTERNAL_TRUTH_SNAPSHOT.json`: updated to Schema `v1.0` (`<= 24 KiB`) with Run 110 CI facts (`232/235`, `3` failed, C2 Part 2 `23/26`) and status `RECOVERY_PREPARED_PENDING_RUN111_CI`.
+  4. `MIZAN_EXECUTION_PROGRESS.md`: appended Run 111 record (Append-Only).
+- **Evidence Status:**
+  - `LOCAL VERIFIED (Python 3 Static Gate)`: `PASS` (see closing output).
+  - `Gradle / kotlinc / Android CI`: `BLOCKED LOCALLY — PENDING GITHUB CI`.
+  - `Run 111 CI / Device / Staging / Production`: `NOT_VERIFIED`.

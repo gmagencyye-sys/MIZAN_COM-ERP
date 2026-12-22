@@ -240,29 +240,31 @@ private fun O2cReceivablesSubSection(
                             onSelect = { selectedPartyId = it },
                             modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_receivables_party_picker")
                         )
-                        Button(
-                            onClick = {
-                                scope.launch {
-                                    o2cCloudViewModel.loadReceivablesOnline(
-                                        company = activeCompany,
-                                        accountingEntityId = effectiveEntityId,
-                                        asOfDate = asOfDate.trim().ifBlank { null },
-                                        partyLinkId = selectedPartyId.trim().ifBlank { null },
-                                        launchMode = launchMode,
-                                        activeCloudEntity = activeCloudEntity
-                                    )
-                                }
-                            },
-                            enabled = !state.isReceivablesLoading,
-                            modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_load_receivables_btn")
-                        ) {
-                            if (state.isReceivablesLoading) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                Spacer(Modifier.width(8.dp))
-                            }
-                            Text(pick("تحميل المستحقات من الخادم", "Load Receivables"))
-                        }
                     }
+                }
+            }
+            item {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            o2cCloudViewModel.loadReceivablesOnline(
+                                company = activeCompany,
+                                accountingEntityId = effectiveEntityId,
+                                asOfDate = asOfDate.trim().ifBlank { null },
+                                partyLinkId = selectedPartyId.trim().ifBlank { null },
+                                launchMode = launchMode,
+                                activeCloudEntity = activeCloudEntity
+                            )
+                        }
+                    },
+                    enabled = !state.isReceivablesLoading,
+                    modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_load_receivables_btn")
+                ) {
+                    if (state.isReceivablesLoading) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(pick("تحميل المستحقات من الخادم", "Load Receivables"))
                 }
             }
 
@@ -426,32 +428,34 @@ private fun O2cCustomerStatementSubSection(
                                 modifier = Modifier.weight(1f).testTag("o2c_cloud_statement_to_input")
                             )
                         }
-                        Button(
-                            onClick = {
-                                if (selectedCustomerId.isNotBlank()) {
-                                    scope.launch {
-                                        o2cCloudViewModel.loadCustomerStatementOnline(
-                                            company = activeCompany,
-                                            accountingEntityId = effectiveEntityId,
-                                            customerId = selectedCustomerId,
-                                            fromDate = fromDate.trim().ifBlank { null },
-                                            toDate = toDate.trim().ifBlank { null },
-                                            launchMode = launchMode,
-                                            activeCloudEntity = activeCloudEntity
-                                        )
-                                    }
-                                }
-                            },
-                            enabled = selectedCustomerId.isNotBlank() && !state.isStatementLoading,
-                            modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_load_statement_btn")
-                        ) {
-                            if (state.isStatementLoading) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                Spacer(Modifier.width(8.dp))
-                            }
-                            Text(pick("عرض كشف الحساب", "Load Customer Statement"))
-                        }
                     }
+                }
+            }
+            item {
+                Button(
+                    onClick = {
+                        if (selectedCustomerId.isNotBlank()) {
+                            scope.launch {
+                                o2cCloudViewModel.loadCustomerStatementOnline(
+                                    company = activeCompany,
+                                    accountingEntityId = effectiveEntityId,
+                                    customerId = selectedCustomerId,
+                                    fromDate = fromDate.trim().ifBlank { null },
+                                    toDate = toDate.trim().ifBlank { null },
+                                    launchMode = launchMode,
+                                    activeCloudEntity = activeCloudEntity
+                                )
+                            }
+                        }
+                    },
+                    enabled = selectedCustomerId.isNotBlank() && !state.isStatementLoading,
+                    modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_load_statement_btn")
+                ) {
+                    if (state.isStatementLoading) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(pick("عرض كشف الحساب", "Load Customer Statement"))
                 }
             }
 
@@ -645,29 +649,31 @@ private fun O2cArAgingSubSection(
                             onSelect = { selectedPartyId = it },
                             modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_aging_party_picker")
                         )
-                        Button(
-                            onClick = {
-                                scope.launch {
-                                    o2cCloudViewModel.loadArAgingOnline(
-                                        company = activeCompany,
-                                        accountingEntityId = effectiveEntityId,
-                                        asOfDate = asOfDate.trim().ifBlank { null },
-                                        partyLinkId = selectedPartyId.trim().ifBlank { null },
-                                        launchMode = launchMode,
-                                        activeCloudEntity = activeCloudEntity
-                                    )
-                                }
-                            },
-                            enabled = !state.isArAgingLoading,
-                            modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_load_ar_aging_btn")
-                        ) {
-                            if (state.isArAgingLoading) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                Spacer(Modifier.width(8.dp))
-                            }
-                            Text(pick("تحميل تقرير أعمار الديون", "Load AR Aging Report"))
-                        }
                     }
+                }
+            }
+            item {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            o2cCloudViewModel.loadArAgingOnline(
+                                company = activeCompany,
+                                accountingEntityId = effectiveEntityId,
+                                asOfDate = asOfDate.trim().ifBlank { null },
+                                partyLinkId = selectedPartyId.trim().ifBlank { null },
+                                launchMode = launchMode,
+                                activeCloudEntity = activeCloudEntity
+                            )
+                        }
+                    },
+                    enabled = !state.isArAgingLoading,
+                    modifier = Modifier.fillMaxWidth().testTag("o2c_cloud_load_ar_aging_btn")
+                ) {
+                    if (state.isArAgingLoading) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(pick("تحميل تقرير أعمار الديون", "Load AR Aging Report"))
                 }
             }
 
