@@ -1,18 +1,79 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/*
+ * MIZANCOM ERP360 — Red & Gold Enterprise Design System
+ * Tailwind v4 @theme remapping preserves clean semantic utility classes across
+ * locked feature workspaces while upgrading the entire app to Imperial Burgundy
+ * (#881C2D) & Sovereign Gold (#F2C14E) with WCAG 2.2 AA verified contrast.
+ */
+@theme {
+  --color-teal-50: #fcebef;
+  --color-teal-100: #f9d5de;
+  --color-teal-200: #f3abc0;
+  --color-teal-300: #ff8a9b;
+  --color-teal-400: #f06478;
+  --color-teal-500: #b52a3b;
+  --color-teal-600: #881c2d;
+  --color-teal-700: #6b1221;
+  --color-teal-800: #540d19;
+  --color-teal-900: #3d0811;
+  --color-teal-950: #28050b;
+}
+
 @layer base {
   :root {
-    --mizan-accent: #155e59;
-    --mizan-accent-hover: #0f4c48;
+    --mizan-brand-primary: #881c2d;
+    --mizan-brand-primary-hover: #6b1221;
+    --mizan-brand-crimson: #b52a3b;
+    --mizan-brand-primary-container: #fcebef;
+    --mizan-brand-on-primary: #ffffff;
+    --mizan-brand-on-container: #540d19;
+    --mizan-brand-gold: #f2c14e;
+    --mizan-brand-gold-text: #8a5e00;
+    --mizan-brand-gold-container: #fef5d6;
+    --mizan-bg: #f7f5f2;
+    --mizan-surface: #ffffff;
+    --mizan-surface-secondary: #efece7;
+    --mizan-border: #e6e2db;
+    --mizan-border-strong: #d4cfc7;
+    --mizan-text: #1d2430;
+    --mizan-text-secondary: #525c6a;
+    --mizan-accent: #881c2d;
+    --mizan-accent-hover: #6b1221;
+  }
+
+  .dark {
+    --mizan-brand-primary: #f06478;
+    --mizan-brand-primary-hover: #ff7a8c;
+    --mizan-brand-crimson: #e0485c;
+    --mizan-brand-primary-container: #5a1220;
+    --mizan-brand-on-primary: #1d070b;
+    --mizan-brand-on-container: #ffd9df;
+    --mizan-brand-gold: #f2c14e;
+    --mizan-brand-gold-text: #f2c14e;
+    --mizan-brand-gold-container: #4a3405;
+    --mizan-bg: #11161e;
+    --mizan-surface: #1a222e;
+    --mizan-surface-secondary: #222d3c;
+    --mizan-border: #293444;
+    --mizan-border-strong: #384558;
+    --mizan-text: #f4f3f1;
+    --mizan-text-secondary: #b4bcc8;
+    --mizan-accent: #f06478;
+    --mizan-accent-hover: #ff7a8c;
   }
 
   html[dir="rtl"] body {
     font-family: "IBM Plex Sans Arabic", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    background-color: var(--mizan-bg);
+    color: var(--mizan-text);
   }
 
   html[dir="ltr"] body {
     font-family: "Plus Jakarta Sans", "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
+    background-color: var(--mizan-bg);
+    color: var(--mizan-text);
   }
 
   .font-mono-tabular {
@@ -30,6 +91,22 @@
     overflow-x: clip;
   }
 
+  :where(button, a, input, select, textarea):focus-visible {
+    outline: 2px solid var(--mizan-brand-gold);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+
   @media (max-width: 767px) {
     input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
     select,
@@ -38,6 +115,55 @@
       min-height: 44px;
     }
   }
+}
+
+/*
+ * Cascade token remapping for protected feature views (O2cWorkspaceView, Batch3Shared)
+ * so they inherit Red & Gold Enterprise consistently without modifying their TSX logic.
+ */
+.bg-\[\#155E59\],
+.bg-\[\#155e59\] {
+  background-color: #881c2d !important;
+}
+
+.hover\:bg-\[\#0F4C48\]:hover,
+.hover\:bg-\[\#0f4c48\]:hover,
+.hover\:bg-\[\#114b47\]:hover,
+.hover\:bg-\[\#114d49\]:hover {
+  background-color: #6b1221 !important;
+}
+
+.text-\[\#155E59\],
+.text-\[\#155e59\] {
+  color: #881c2d !important;
+}
+
+.dark .text-\[\#155E59\],
+.dark .text-\[\#155e59\] {
+  color: #f06478 !important;
+}
+
+.border-\[\#155E59\],
+.border-\[\#155e59\],
+.hover\:border-\[\#155E59\]:hover {
+  border-color: #881c2d !important;
+}
+
+.dark .border-\[\#155E59\],
+.dark .hover\:border-\[\#155E59\]:hover {
+  border-color: #f06478 !important;
+}
+
+.fill-\[\#155E59\] {
+  fill: #881c2d !important;
+}
+
+.dark .fill-\[\#155E59\] {
+  fill: #f06478 !important;
+}
+
+.focus\:ring-\[\#155E59\]:focus {
+  --tw-ring-color: #881c2d !important;
 }
 
 .pb-safe-nav {
@@ -68,7 +194,7 @@
   }
   .print-header {
     display: block !important;
-    border-bottom: 2px solid #0f172a;
+    border-bottom: 2px solid #881c2d;
     padding-bottom: 8px;
     margin-bottom: 12px;
   }

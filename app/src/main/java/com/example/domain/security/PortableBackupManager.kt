@@ -393,7 +393,7 @@ object PortableBackupManager {
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = "application/octet-stream"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "Mizan ERP Encrypted Backup ($fileName)")
+            putExtra(Intent.EXTRA_SUBJECT, "MIZANCOM ERP360 Encrypted Backup ($fileName)")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         PortableExportResult(
@@ -493,7 +493,7 @@ object PortableBackupManager {
             passphrase = passphrase,
             exportedTarget = targetLabel,
             activeCompanyId = activeCompanyId,
-            activeCompanyNameAr = activeCompany?.legalNameAr ?: "ميزان ERP",
+            activeCompanyNameAr = activeCompany?.legalNameAr ?: "MIZANCOM ERP360",
             deviceAccountId = deviceAccountId,
             localAccount = identitySnapshot,
             licenseState = licenseState,

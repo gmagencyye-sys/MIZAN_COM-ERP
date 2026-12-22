@@ -3,7 +3,7 @@
   "version": "2.0.0-phase2h",
   "private": true,
   "type": "module",
-  "description": "MIZAN ERP Online-Only Web ERP & Installable PWA (ADR-023): React 19 + TypeScript + Vite + Tailwind CSS v4",
+  "description": "MIZANCOM ERP360 Online-Only Web ERP & Installable PWA (ADR-023): React 19 + TypeScript + Vite + Tailwind CSS v4",
   "scripts": {
     "dev": "vite --port 3000 --host 0.0.0.0",
     "typecheck": "tsc --noEmit",

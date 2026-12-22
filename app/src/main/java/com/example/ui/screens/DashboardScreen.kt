@@ -72,6 +72,7 @@ import com.example.domain.money.MoneyEngine
 import com.example.domain.security.RbacEngine
 import com.example.ui.components.FinancialBarChartItem
 import com.example.ui.components.MizanAmountText
+import com.example.ui.components.MizanBrandMark
 import com.example.ui.components.MizanFinancialBarChartCard
 import com.example.ui.components.MizanHelpTooltipIcon
 import com.example.ui.components.MizanKpiCard
@@ -79,6 +80,9 @@ import com.example.ui.components.MizanSectionHeader
 import com.example.ui.components.MizanStatusBadge
 import com.example.ui.i18n.MizanStrings
 import com.example.ui.theme.LocalMizanSemanticColors
+import com.example.ui.theme.MizanCrimsonDarkContainer
+import com.example.ui.theme.MizanCrimsonPrimary
+import com.example.ui.theme.MizanGoldAccent
 import com.example.ui.theme.MizanMonoNumericStyle
 import com.example.ui.viewmodel.MizanUiState
 
@@ -272,7 +276,7 @@ fun DashboardScreen(
                             Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                             Column {
                                 Text(
-                                    text = strings.pick("جديد على ميزان؟ تعلّم الخطوات في دقيقتين", "New to Mizan? Learn in 2 Minutes"),
+                                    text = strings.pick("جديد على MIZANCOM ERP360؟ تعلّم الخطوات في دقيقتين", "New to MIZANCOM ERP360? Learn in 2 Minutes"),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -291,11 +295,12 @@ fun DashboardScreen(
             }
         }
 
-        // 3. Editorial Hero Summary Card
+        // 3. Editorial Hero Summary Card (Red & Gold Enterprise)
         item {
             Surface(
                 shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.primary,
+                color = MizanCrimsonPrimary,
+                border = BorderStroke(1.2.dp, MizanGoldAccent.copy(alpha = 0.72f)),
                 tonalElevation = 2.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -304,8 +309,8 @@ fun DashboardScreen(
                         .background(
                             Brush.linearGradient(
                                 listOf(
-                                    MaterialTheme.colorScheme.primary,
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.86f)
+                                    MizanCrimsonPrimary,
+                                    MizanCrimsonDarkContainer
                                 )
                             )
                         )
@@ -317,26 +322,36 @@ fun DashboardScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (state.isMerchantSimpleMode) {
-                                        strings.pick("وضع التاجر المبسّط • جاهز للعمل الفوري", "Simple Merchant Mode • Ready")
-                                    } else {
-                                        strings.offlineLedgerTag
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.82f)
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                MizanBrandMark(
+                                    modifier = Modifier.size(34.dp),
+                                    onDarkSurface = true
                                 )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = state.activeCompany?.let {
-                                        if (state.isArabic) it.legalNameAr else it.legalNameEn
-                                    } ?: strings.appTitle,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (state.isMerchantSimpleMode) {
+                                            strings.pick("وضع التاجر المبسّط • جاهز للعمل الفوري", "Simple Merchant Mode • Ready")
+                                        } else {
+                                            strings.offlineLedgerTag
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MizanGoldAccent
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = state.activeCompany?.let {
+                                            if (state.isArabic) it.legalNameAr else it.legalNameEn
+                                        } ?: strings.appTitle,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = androidx.compose.ui.graphics.Color.White,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                             MizanStatusBadge(
                                 label = if (state.allCurrenciesBalanced && state.balanceSheet.isBalanced) strings.balanced else strings.unbalanced,
@@ -345,7 +360,7 @@ fun DashboardScreen(
                             )
                         }
 
-                        HorizontalDivider(color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f))
+                        HorizontalDivider(color = MizanGoldAccent.copy(alpha = 0.28f))
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -360,7 +375,7 @@ fun DashboardScreen(
                                         strings.totalAssets
                                     },
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.82f)
+                                    color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.86f)
                                 )
                                 MizanAmountText(
                                     amountMinor = if (state.isMerchantSimpleMode) totalCashBaseMinor else state.balanceSheet.totalAssetsBaseMinor,
@@ -368,7 +383,7 @@ fun DashboardScreen(
                                     minorUnitScale = baseScale,
                                     displayScale = baseDisplay,
                                     fontSize = 23.sp,
-                                    color = MaterialTheme.colorScheme.onPrimary
+                                    color = androidx.compose.ui.graphics.Color.White
                                 )
                             }
                             Column(horizontalAlignment = Alignment.End) {
@@ -379,12 +394,12 @@ fun DashboardScreen(
                                         strings.postedEntries
                                     },
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.82f)
+                                    color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.86f)
                                 )
                                 Text(
                                     text = if (state.isMerchantSimpleMode) "${state.commercial.invoices.size}" else "${state.core.journalEntries.size}",
                                     style = MizanMonoNumericStyle.copy(fontSize = 20.sp),
-                                    color = MaterialTheme.colorScheme.onPrimary
+                                    color = MizanGoldAccent
                                 )
                             }
                         }
@@ -401,8 +416,8 @@ fun DashboardScreen(
                     MizanHelpTooltipIcon(
                         termTitle = strings.pick("الإجراءات السريعة", "Quick Actions"),
                         simpleExplanation = strings.pick(
-                            "من هنا تسجّل مبيعاتك ومصروفاتك وفواتيرك بضغطة واحدة، ويقوم ميزان بترحيل القيود المحاسبية تلقائياً في الخلفية.",
-                            "Record daily sales, expenses, and invoices in one tap while Mizan automatically posts balanced ledger entries."
+                            "من هنا تسجّل مبيعاتك ومصروفاتك وفواتيرك بضغطة واحدة، ويقوم MIZANCOM ERP360 بترحيل القيود المحاسبية تلقائياً في الخلفية.",
+                            "Record daily sales, expenses, and invoices in one tap while MIZANCOM ERP360 automatically posts balanced ledger entries."
                         )
                     )
                 }
@@ -809,8 +824,8 @@ fun DashboardScreen(
                         MizanHelpTooltipIcon(
                             termTitle = strings.currencyEquilibrium,
                             simpleExplanation = strings.pick(
-                                "يضمن ميزان أن مجموع المدين يساوي مجموع الدائن لكل عملة منفردة وبعملة الأساس دون أي فواصل عائمة.",
-                                "Mizan guarantees total debits equal total credits for every single currency and base currency using exact integer minor units."
+                                "يضمن MIZANCOM ERP360 أن مجموع المدين يساوي مجموع الدائن لكل عملة منفردة وبعملة الأساس دون أي فواصل عائمة.",
+                                "MIZANCOM ERP360 guarantees total debits equal total credits for every single currency and base currency using exact integer minor units."
                             )
                         )
                     }

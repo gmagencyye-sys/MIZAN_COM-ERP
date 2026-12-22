@@ -3,7 +3,7 @@ import { ERROR_CATALOG } from "./error-catalog.js";
 import { APPROVED_NOTIFICATION_CATEGORIES } from "./wave2b-schemas.js";
 
 /**
- * MIZAN ERP — Deterministic OpenAPI 3.1.0 Specification Generator
+ * MIZANCOM ERP360 — Deterministic OpenAPI 3.1.0 Specification Generator
  *
  * Enforces CON-08 canonical paths (forbids ambiguous /receipts, /returns, /audit),
  * documents all 17 canonical error responses, Firebase Bearer authentication,
@@ -80,7 +80,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
   const doc: Record<string, unknown> = {
     openapi: "3.1.0",
     info: {
-      title: "MIZAN ERP Unified REST API (ADR-023)",
+      title: "MIZANCOM ERP360 Unified REST API (ADR-023)",
       version: "2.1.0-v1-core",
       description:
         "Authoritative REST contract shared by Android (Cloud-Linked) and Web (React/TS Online-Only) over Node.js/Hono + PostgreSQL. Enforces 187 canonical RBAC permissions (OD-2026-12-13-05), pure financial Debit Notes (AP reduction without item_id), fail-closed Subledger-to-GL reconciliation, signed 64-bit integer minor-unit strings (never floats), and server-derived DocumentAttribution metadata (OD-2026-12-13-03).",
@@ -744,7 +744,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       "/entities/{ae_id}/modules/catalog": {
         get: {
           operationId: "getFull60ModuleCatalog",
-          summary: "Full 60-module MIZAN ERP enterprise registry (V1.0 33 + V1.1 8 + V1.2 9 + V2.0 10) annotated with live RBAC access",
+          summary: "Full 60-module MIZANCOM ERP360 enterprise registry (V1.0 33 + V1.1 8 + V1.2 9 + V2.0 10) annotated with live RBAC access",
           parameters: [
             aeIdParam,
             {

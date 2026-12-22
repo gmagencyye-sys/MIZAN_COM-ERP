@@ -352,9 +352,9 @@ fun SecurityBackupScreen(
                                 OutlinedButton(
                                     onClick = {
                                         val shareText = if (state.isArabic) {
-                                            "دعوة للانضمام إلى ${state.activeCompany?.legalNameAr ?: "ميزان"} بدور ${roleObj.labelAr}.\nرمز الدعوة (استخدام واحد): ${inv.inviteCode}\nافتح تطبيق ميزان ERP واختر (الانضمام برمز دعوة موظف)."
+                                            "دعوة للانضمام إلى ${state.activeCompany?.legalNameAr ?: "MIZANCOM ERP360"} بدور ${roleObj.labelAr}.\nرمز الدعوة (استخدام واحد): ${inv.inviteCode}\nافتح تطبيق MIZANCOM ERP360 واختر (الانضمام برمز دعوة موظف)."
                                         } else {
-                                            "You are invited to ${state.activeCompany?.legalNameEn ?: "Mizan"} as ${roleObj.labelEn}. One-time Invite Code: ${inv.inviteCode}"
+                                            "You are invited to ${state.activeCompany?.legalNameEn ?: "MIZANCOM ERP360"} as ${roleObj.labelEn}. One-time Invite Code: ${inv.inviteCode}"
                                         }
                                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                             type = "text/plain"

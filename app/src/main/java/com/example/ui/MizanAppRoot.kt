@@ -125,6 +125,7 @@ import com.example.ui.components.CurrencyScaleInfo
 import com.example.ui.components.FinancialCalculatorDialog
 import com.example.ui.components.LocalMizanBaseCurrencyScale
 import com.example.ui.components.LocalMizanCurrencyScales
+import com.example.ui.components.MizanBrandMark
 import com.example.ui.components.MizanStatusBadge
 import com.example.ui.i18n.MizanStrings
 import com.example.ui.screens.AiFinancialAdvisorSheet
@@ -697,7 +698,7 @@ fun MizanAppRoot(
                     // Group 3: Plans, Support, Learning & Settings
                     NavItemSpec(PlansRoute, strings.pick("الباقات والاشتراك", "Plans & Billing"), Icons.Default.WorkspacePremium, "nav_plans", "core", 3),
                     NavItemSpec(SupportRoute, strings.pick("الدعم والملاحظات", "Support & Feedback"), Icons.Default.SupportAgent, "nav_support", "core", 3),
-                    NavItemSpec(LearningGuideRoute, strings.pick("تعلّم استخدام ميزان", "Learning Guide"), Icons.AutoMirrored.Filled.MenuBook, "nav_learning_guide", "core", 3),
+                    NavItemSpec(LearningGuideRoute, strings.pick("دليل الاستخدام المبسّط", "Learning Guide"), Icons.AutoMirrored.Filled.MenuBook, "nav_learning_guide", "core", 3),
                     NavItemSpec(SettingsRoute, strings.navSettings, Icons.Default.Settings, "nav_settings", "core", 3)
                 )
 
@@ -722,41 +723,47 @@ fun MizanAppRoot(
                             Column {
                                 TopAppBar(
                                     title = {
-                                        Column {
-                                            Text(
-                                                text = currentTitle,
-                                                style = MaterialTheme.typography.titleLarge,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            if (state.launchMode == AppLaunchMode.CLOUD && state.activeCloudEntity.isValid) {
-                                                val cloudEntity = state.activeCloudEntity
-                                                val cloudSubtitle = listOfNotNull(
-                                                    cloudEntity.entityName.ifBlank { cloudEntity.accountingEntityId },
-                                                    cloudEntity.baseCurrencyCode.takeIf { it.isNotBlank() },
-                                                    cloudEntity.roleCode.takeIf { it.isNotBlank() }
-                                                ).joinToString(" • ")
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            MizanBrandMark(modifier = Modifier.size(28.dp))
+                                            Column {
                                                 Text(
-                                                    text = cloudSubtitle,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.primary,
+                                                    text = currentTitle,
+                                                    style = MaterialTheme.typography.titleLarge,
                                                     maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.testTag("topbar_active_cloud_entity")
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
-                                            } else {
-                                                state.activeCompany?.let { co ->
-                                                    val roleLabel = state.activeUser?.let {
-                                                        val r = MizanRole.fromDb(it.role)
-                                                        if (state.isArabic) r.labelAr else r.labelEn
-                                                    } ?: ""
+                                                if (state.launchMode == AppLaunchMode.CLOUD && state.activeCloudEntity.isValid) {
+                                                    val cloudEntity = state.activeCloudEntity
+                                                    val cloudSubtitle = listOfNotNull(
+                                                        cloudEntity.entityName.ifBlank { cloudEntity.accountingEntityId },
+                                                        cloudEntity.baseCurrencyCode.takeIf { it.isNotBlank() },
+                                                        cloudEntity.roleCode.takeIf { it.isNotBlank() }
+                                                    ).joinToString(" • ")
                                                     Text(
-                                                        text = "${if (state.isArabic) co.legalNameAr else co.legalNameEn} • $roleLabel",
+                                                        text = cloudSubtitle,
                                                         style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        color = MaterialTheme.colorScheme.primary,
                                                         maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.testTag("topbar_active_cloud_entity")
                                                     )
+                                                } else {
+                                                    state.activeCompany?.let { co ->
+                                                        val roleLabel = state.activeUser?.let {
+                                                            val r = MizanRole.fromDb(it.role)
+                                                            if (state.isArabic) r.labelAr else r.labelEn
+                                                        } ?: ""
+                                                        Text(
+                                                            text = "${if (state.isArabic) co.legalNameAr else co.legalNameEn} • $roleLabel",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -864,7 +871,7 @@ fun MizanAppRoot(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.AutoMirrored.Filled.HelpOutline,
-                                                contentDescription = strings.pick("تعلّم استخدام ميزان", "Learning Guide"),
+                                                contentDescription = strings.pick("دليل الاستخدام", "Learning Guide"),
                                                 tint = MaterialTheme.colorScheme.primary
                                             )
                                         }
@@ -1564,7 +1571,7 @@ fun MizanAppRoot(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = strings.pick("وحدات ميزان المتكاملة", "Mizan Modules"),
+                                    text = strings.pick("وحدات MIZANCOM ERP360 المتكاملة", "MIZANCOM ERP360 Modules"),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 8.dp)

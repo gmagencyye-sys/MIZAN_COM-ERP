@@ -15,12 +15,12 @@ export default defineConfig({
       },
       manifest: {
         id: "/",
-        name: "MIZANCOM ERP360 — ميزان كوم ERP360",
+        name: "MIZANCOM ERP360",
         short_name: "MIZANCOM ERP360",
         description:
-          "Online-Only multi-entity double-entry ERP web workspace aligned with ADR-023.",
-        theme_color: "#155E59",
-        background_color: "#F8FAFC",
+          "MIZANCOM ERP360 — منصة موحّدة لإدارة الأعمال والموارد والعمليات وفق معمارية ADR-023.",
+        theme_color: "#881C2D",
+        background_color: "#F7F5F2",
         display: "standalone",
         orientation: "any",
         start_url: "/",

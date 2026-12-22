@@ -166,42 +166,42 @@ export const ExecutiveChartsPanel: React.FC<ExecutiveChartsPanelProps> = ({
                 : `Sales (${formatMoneySafe(salesMinor, baseScale, baseCcy)}) versus Purchases & Expenses (${formatMoneySafe(spendMinor, baseScale, baseCcy)}) bar chart`
             }
           >
-            <rect x="20" y="14" width="200" height="20" rx="4" className="fill-slate-100 dark:fill-slate-800" />
+            <rect x="20" y="14" width="200" height="20" rx="4" className="fill-[#EFECE7] dark:fill-[#222D3C]" />
             <rect
               x="20"
               y="14"
               width={salesMinor > 0n ? Math.max(4, salesBarWidth) : 0}
               height="20"
               rx="4"
-              className="fill-[#155E59] dark:fill-teal-500"
+              className="fill-[#881C2D] dark:fill-[#F06478]"
             />
-            <rect x="20" y="48" width="200" height="20" rx="4" className="fill-slate-100 dark:fill-slate-800" />
+            <rect x="20" y="48" width="200" height="20" rx="4" className="fill-[#EFECE7] dark:fill-[#222D3C]" />
             <rect
               x="20"
               y="48"
               width={spendMinor > 0n ? Math.max(4, spendBarWidth) : 0}
               height="20"
               rx="4"
-              className="fill-amber-500 dark:fill-amber-400"
+              className="fill-[#D99B1E] dark:fill-[#F2C14E]"
             />
           </svg>
 
-          <dl className="space-y-1.5 text-xs pt-1 border-t border-slate-100 dark:border-slate-800">
+          <dl className="space-y-1.5 text-xs pt-1 border-t border-[#E6E2DB] dark:border-[#293444]">
             <div className="flex items-center justify-between gap-2">
-              <dt className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
-                <span className="w-2.5 h-2.5 rounded-sm bg-[#155E59] dark:bg-teal-500 inline-block" />
+              <dt className="flex items-center gap-2 text-[#525C6A] dark:text-[#B4BCC8]">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#881C2D] dark:bg-[#F06478] inline-block" />
                 <span>{isAr ? "المبيعات المرحلة" : "Posted Sales"}</span>
               </dt>
-              <dd dir="ltr" className="font-mono-tabular font-bold text-slate-900 dark:text-white">
+              <dd dir="ltr" className="font-mono-tabular font-bold text-[#1D2430] dark:text-[#F4F3F1]">
                 {formatMoneySafe(salesMinor, baseScale, baseCcy)}
               </dd>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <dt className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
-                <span className="w-2.5 h-2.5 rounded-sm bg-amber-500 dark:bg-amber-400 inline-block" />
+              <dt className="flex items-center gap-2 text-[#525C6A] dark:text-[#B4BCC8]">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#D99B1E] dark:bg-[#F2C14E] inline-block" />
                 <span>{isAr ? "المشتريات والمصروفات" : "Purchases & Expenses"}</span>
               </dt>
-              <dd dir="ltr" className="font-mono-tabular font-bold text-slate-900 dark:text-white">
+              <dd dir="ltr" className="font-mono-tabular font-bold text-[#1D2430] dark:text-[#F4F3F1]">
                 {formatMoneySafe(spendMinor, baseScale, baseCcy)}
               </dd>
             </div>
@@ -325,7 +325,7 @@ export const ExecutiveChartsPanel: React.FC<ExecutiveChartsPanelProps> = ({
               const otherW = (group.counts.other / maxDocsTotal) * 200;
               return (
                 <g key={group.key}>
-                  <rect x="20" y={y} width="200" height="18" rx="4" className="fill-slate-100 dark:fill-slate-800" />
+                  <rect x="20" y={y} width="200" height="18" rx="4" className="fill-[#EFECE7] dark:fill-[#222D3C]" />
                   {postedW > 0 && (
                     <rect
                       x="20"
@@ -333,7 +333,7 @@ export const ExecutiveChartsPanel: React.FC<ExecutiveChartsPanelProps> = ({
                       width={postedW}
                       height="18"
                       rx="3"
-                      className="fill-[#155E59] dark:fill-teal-500"
+                      className="fill-[#881C2D] dark:fill-[#F06478]"
                     />
                   )}
                   {draftW > 0 && (
@@ -343,7 +343,7 @@ export const ExecutiveChartsPanel: React.FC<ExecutiveChartsPanelProps> = ({
                       width={draftW}
                       height="18"
                       rx="2"
-                      className="fill-amber-400 dark:fill-amber-300"
+                      className="fill-[#D99B1E] dark:fill-[#F2C14E]"
                     />
                   )}
                   {otherW > 0 && (
@@ -361,14 +361,14 @@ export const ExecutiveChartsPanel: React.FC<ExecutiveChartsPanelProps> = ({
             })}
           </svg>
 
-          <dl className="space-y-1.5 text-xs pt-1 border-t border-slate-100 dark:border-slate-800">
+          <dl className="space-y-1.5 text-xs pt-1 border-t border-[#E6E2DB] dark:border-[#293444]">
             {docGroups.map((g) => (
               <div key={g.key} className="flex items-center justify-between gap-2">
-                <dt className="text-slate-600 dark:text-slate-300">{g.label}</dt>
-                <dd className="tabular-nums font-medium text-slate-900 dark:text-white">
-                  <span className="text-[#155E59] dark:text-teal-400 font-bold">{g.counts.posted}</span>{" "}
+                <dt className="text-[#525C6A] dark:text-[#B4BCC8]">{g.label}</dt>
+                <dd className="tabular-nums font-medium text-[#1D2430] dark:text-[#F4F3F1]">
+                  <span className="text-[#881C2D] dark:text-[#F06478] font-bold">{g.counts.posted}</span>{" "}
                   {isAr ? "مرحل" : "posted"} ·{" "}
-                  <span className="text-amber-700 dark:text-amber-300 font-bold">{g.counts.draft}</span>{" "}
+                  <span className="text-[#8A5E00] dark:text-[#F2C14E] font-bold">{g.counts.draft}</span>{" "}
                   {isAr ? "مسودة" : "draft"}
                 </dd>
               </div>

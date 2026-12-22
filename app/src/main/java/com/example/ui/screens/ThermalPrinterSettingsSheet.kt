@@ -195,7 +195,7 @@ fun ThermalPrinterSettingsSheet(
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     FilledTonalButton(
                                         onClick = {
-                                            val coName = state.activeCompany?.let { if (state.isArabic) it.legalNameAr else it.legalNameEn } ?: "Mizan ERP"
+                                            val coName = state.activeCompany?.let { if (state.isArabic) it.legalNameAr else it.legalNameEn } ?: "MIZANCOM ERP360"
                                             printerViewModel.printTestPage(context, coName, p, state.isArabic)
                                         },
                                         enabled = !uiState.isBusy,

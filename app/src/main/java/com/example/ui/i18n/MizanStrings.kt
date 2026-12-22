@@ -18,12 +18,12 @@ class MizanStrings(val isArabic: Boolean) {
     val navApprovals get() = pick("الاعتمادات", "Approvals")
     val navSecurity get() = pick("الفريق والأمان", "Team & Security")
     val navBranches get() = pick("الفروع", "Branches")
-    val navGuide get() = pick("تعلّم ميزان", "Learn Mizan")
+    val navGuide get() = pick("دليل الاستخدام", "User Guide")
     val navSettings get() = pick("الإعدادات", "Settings")
     val navMore get() = pick("المزيد", "More")
 
     // Brand & Top Bar
-    val appTitle get() = pick("ميزان", "Mizan")
+    val appTitle get() = pick("MIZANCOM ERP360", "MIZANCOM ERP360")
     val offlineLedgerTag get() = pick("دفتر محاسبي موثّق ومحمي", "Protected Double-Entry Ledger")
     val cloudLedgerTag get() = pick("دفتر سحابي متزامن", "Cloud Synced Ledger")
     val demoBannerTag get() = pick("وضع تجريبي — بيانات افتراضية للاستكشاف", "Demo Mode — Isolated Sample Data")

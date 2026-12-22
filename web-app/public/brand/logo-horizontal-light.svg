@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 72" fill="none" role="img" aria-label="MIZANCOM ERP360">
+  <g transform="translate(4 4)">
+    <g stroke="#881C2D" stroke-width="4.2" stroke-linecap="round" fill="none">
+      <path d="M 9.59 26.83 A 23 23 0 0 1 27.22 9.50" />
+      <path d="M 36.78 9.50 A 23 23 0 0 1 54.41 26.83" />
+      <path d="M 54.41 37.17 A 23 23 0 0 1 36.78 54.50" />
+      <path d="M 27.22 54.50 A 23 23 0 0 1 9.59 37.17" />
+      <line x1="4.5" y1="32" x2="19.5" y2="32" />
+      <line x1="44.5" y1="32" x2="59.5" y2="32" />
+    </g>
+    <rect x="18.4" y="19" width="4.6" height="26" rx="1.4" fill="#881C2D" />
+    <rect x="41.0" y="19" width="4.6" height="26" rx="1.4" fill="#881C2D" />
+    <path d="M 20.7 21.2 L 32 31.2 L 43.3 21.2" stroke="#881C2D" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+    <circle cx="32" cy="40.5" r="4.0" fill="#F2C14E" />
+  </g>
+  <text x="82" y="34" fill="#1D2430" font-family="'Plus Jakarta Sans', 'IBM Plex Sans Arabic', system-ui, sans-serif" font-size="22" font-weight="700" letter-spacing="0.4">MIZANCOM</text>
+  <text x="218" y="34" fill="#881C2D" font-family="'Plus Jakarta Sans', 'IBM Plex Sans Arabic', system-ui, sans-serif" font-size="22" font-weight="700" letter-spacing="0.4">ERP360</text>
+  <text x="82" y="54" fill="#525C6A" font-family="'Plus Jakarta Sans', 'IBM Plex Sans Arabic', system-ui, sans-serif" font-size="11.5" font-weight="500" letter-spacing="0.8">UNIFIED ENTERPRISE ACCOUNTING</text>
+</svg>

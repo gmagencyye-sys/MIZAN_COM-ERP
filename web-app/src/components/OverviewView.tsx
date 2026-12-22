@@ -33,6 +33,7 @@ import {
   resolveRoleDashboardFocus,
 } from "../domain/executiveMetrics";
 import { ExecutiveChartsPanel } from "./ui/ExecutiveChartsPanel";
+import { MizanBrandLogo } from "./ui/MizanBrandLogo";
 import type {
   Batch3ExpenseClaim,
   EntityContextData,
@@ -355,7 +356,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         <div className="space-y-2 min-w-0">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-600 dark:text-slate-400">
             <span className="inline-flex items-center gap-1.5 font-medium text-slate-800 dark:text-slate-200">
-              <Building2 className="w-4 h-4 text-[#155E59] shrink-0" />
+              <Building2 className="w-4 h-4 text-[#881C2D] dark:text-[#F06478] shrink-0" />
               <span className="truncate max-w-xs sm:max-w-md">{entityDisplayName}</span>
             </span>
             <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
@@ -434,7 +435,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             data-testid="dashboard-refresh-btn"
             onClick={onTriggerSync}
             disabled={isSyncing || !isOnline || !authSession.signedIn}
-            className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-2 px-5 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-50 text-white text-sm font-semibold whitespace-nowrap transition-colors"
+            className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-2 px-5 py-2 rounded-md bg-[#881C2D] hover:bg-[#6B1221] disabled:opacity-50 text-white text-sm font-semibold whitespace-nowrap transition-colors"
           >
             <RefreshCw className={`w-4 h-4 ${isSyncing ? "animate-spin" : ""}`} />
             <span>{dict.connectAndRefresh}</span>
@@ -453,17 +454,30 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
       {/* Commercial Authentication Panel (Shown prominently when signed out) */}
       {!authSession.signedIn && (
-        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6 lg:p-8">
-          <div className="max-w-xl space-y-6">
+        <section className="bg-white dark:bg-[#1A222E] border border-[#E6E2DB] dark:border-[#293444] rounded-xl overflow-hidden">
+          <div className="bg-[#881C2D] dark:bg-[#5A1220] px-6 py-4 border-b-2 border-[#F2C14E] flex flex-wrap items-center justify-between gap-3">
+            <MizanBrandLogo
+              variant="horizontal"
+              size="md"
+              onDark
+              showTagline
+              tagline={dict.appSubtitle}
+            />
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#F2C14E]">
+              <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{isAr ? "اتصال محمي" : "Secure Access"}</span>
+            </span>
+          </div>
+          <div className="p-6 lg:p-8 max-w-xl space-y-6">
             <div className="flex items-start gap-3">
-              <div className="p-2.5 rounded-lg bg-teal-50 dark:bg-teal-950/50 text-[#155E59] dark:text-teal-300 shrink-0">
+              <div className="p-2.5 rounded-lg bg-[#FCEBEF] dark:bg-[#5A1220] text-[#881C2D] dark:text-[#F06478] shrink-0">
                 <Lock className="w-5 h-5" />
               </div>
               <div className="space-y-1">
-                <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                <h2 className="text-lg font-bold text-[#1D2430] dark:text-[#F4F3F1]">
                   {isSignUp ? dict.signUpTitle : dict.signInTitle}
                 </h2>
-                <p className="text-sm text-slate-600 dark:text-slate-400">
+                <p className="text-sm text-[#525C6A] dark:text-[#B4BCC8]">
                   {isAr
                     ? "سجّل الدخول بحساب العمل الخاص بك للوصول الآمن إلى بيانات منشأتك ودفاترك المحاسبية."
                     : "Sign in with your business account to securely access your company books and records."}
@@ -522,7 +536,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="name@company.com"
-                    className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#881C2D] dark:focus:ring-[#F06478]"
                   />
                 </div>
 
@@ -545,7 +559,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     type="submit"
                     data-testid="auth-reset-submit-btn"
                     disabled={authBusy || !isOnline || !onSendPasswordReset}
-                    className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-50 text-white text-sm font-semibold transition-colors"
+                    className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-md bg-[#881C2D] hover:bg-[#6B1221] disabled:opacity-50 text-white text-sm font-semibold transition-colors"
                   >
                     <span>
                       {authBusy
@@ -564,7 +578,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       setIsResetMode(false);
                       setResetNotice(null);
                     }}
-                    className="min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center text-sm text-[#155E59] hover:underline dark:text-teal-400 font-medium"
+                    className="min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center text-sm text-[#881C2D] hover:underline dark:text-[#F06478] font-medium"
                   >
                     {isAr ? "العودة لتسجيل الدخول" : "Back to Sign In"}
                   </button>
@@ -599,7 +613,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="name@company.com"
-                    className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#881C2D] dark:focus:ring-[#F06478]"
                   />
                 </div>
 
@@ -619,7 +633,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                           setIsResetMode(true);
                           setResetNotice(null);
                         }}
-                        className="min-h-[36px] text-xs font-medium text-[#155E59] hover:underline dark:text-teal-400"
+                        className="min-h-[36px] text-xs font-medium text-[#881C2D] hover:underline dark:text-[#F06478]"
                       >
                         {isAr ? "نسيت كلمة المرور؟" : "Forgot password?"}
                       </button>
@@ -635,7 +649,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder={isAr ? "أدخل كلمة المرور" : "Enter your password"}
-                    className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#881C2D] dark:focus:ring-[#F06478]"
                   />
                 </div>
 
@@ -654,7 +668,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       type="submit"
                       data-testid="auth-submit-btn"
                       disabled={authBusy}
-                      className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-50 text-white text-sm font-semibold transition-colors"
+                      className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-md bg-[#881C2D] hover:bg-[#6B1221] disabled:opacity-50 text-white text-sm font-semibold transition-colors"
                     >
                       <LogIn className="w-4 h-4" />
                       <span>
@@ -686,7 +700,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsSignUp((prev) => !prev)}
-                    className="min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center text-sm text-[#155E59] hover:underline dark:text-teal-400 font-medium"
+                    className="min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center text-sm text-[#881C2D] hover:underline dark:text-[#F06478] font-medium"
                   >
                     {isSignUp ? dict.toggleSignIn : dict.toggleSignUp}
                   </button>
@@ -734,7 +748,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </h2>
           <span
             data-testid="dashboard-role-focus-badge"
-            className="text-xs font-medium text-[#155E59] dark:text-teal-400"
+            className="text-xs font-medium text-[#881C2D] dark:text-[#F06478]"
           >
             {roleMeta.badgeLabel}
           </span>
@@ -797,12 +811,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   onClick={() => triggerQuickAction(actionKey, spec.section)}
                   className={
                     highlight
-                      ? "flex flex-col items-start gap-2 p-4 rounded-lg bg-[#155E59] hover:bg-[#0F4C48] text-white text-start transition-colors"
-                      : "flex flex-col items-start gap-2 p-4 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#155E59] dark:hover:border-teal-500 text-slate-900 dark:text-slate-100 text-start transition-colors"
+                      ? "flex flex-col items-start gap-2 p-4 rounded-lg bg-[#881C2D] hover:bg-[#6B1221] text-white text-start transition-colors border border-[#881C2D]"
+                      : "flex flex-col items-start gap-2 p-4 rounded-lg bg-white dark:bg-[#1A222E] border border-[#E6E2DB] dark:border-[#293444] hover:border-[#881C2D] dark:hover:border-[#F06478] text-[#1D2430] dark:text-[#F4F3F1] text-start transition-colors"
                   }
                 >
                   <Icon
-                    className={`w-5 h-5 shrink-0 ${highlight ? "" : "text-[#155E59] dark:text-teal-400"}`}
+                    className={`w-5 h-5 shrink-0 ${highlight ? "text-[#F2C14E]" : "text-[#881C2D] dark:text-[#F06478]"}`}
                   />
                   <span className="text-sm font-semibold">{spec.label}</span>
                 </button>
@@ -1020,7 +1034,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   <Icon
                     className={`w-5 h-5 shrink-0 mt-0.5 ${
                       item.count > 0
-                        ? "text-[#155E59] dark:text-teal-400"
+                        ? "text-[#881C2D] dark:text-[#F06478]"
                         : "text-slate-400 dark:text-slate-500"
                     }`}
                   />
@@ -1053,11 +1067,11 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         data-testid="session-security-note"
         className="flex items-start gap-2.5 px-4 py-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 text-xs text-slate-600 dark:text-slate-400"
       >
-        <Lock className="w-4 h-4 text-[#155E59] dark:text-teal-400 shrink-0 mt-0.5" aria-hidden="true" />
+        <Lock className="w-4 h-4 text-[#881C2D] dark:text-[#F06478] shrink-0 mt-0.5" aria-hidden="true" />
         <span>
           {isAr
-            ? "لحماية سرية سجلاتك المحاسبية، يعمل النظام بالاتصال المباشر دون حفظ دفاتر مالية محلياً؛ عند إعادة تحميل الصفحة يُطلب تحديث سياق المنشأة من الخادم."
-            : "To protect financial confidentiality, MIZAN operates strictly online without caching accounting ledgers locally; reloading the page refreshes entity context from the server."}
+            ? "لحماية سرية سجلاتك المحاسبية، يعمل MIZANCOM ERP360 بالاتصال المباشر دون حفظ دفاتر مالية محلياً؛ عند إعادة تحميل الصفحة يُطلب تحديث سياق المنشأة من الخادم."
+            : "To protect financial confidentiality, MIZANCOM ERP360 operates strictly online without caching accounting ledgers locally; reloading the page refreshes entity context from the server."}
         </span>
       </div>
     </div>

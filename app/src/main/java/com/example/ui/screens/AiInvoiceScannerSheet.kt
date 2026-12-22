@@ -296,7 +296,7 @@ fun AiInvoiceScannerSheet(
 
                             if (suppliers.isNotEmpty()) {
                                 MizanDropdownField(
-                                    label = strings.pick("المورد في ميزان", "Supplier in Mizan"),
+                                    label = strings.pick("المورد في MIZANCOM ERP360", "Supplier in MIZANCOM ERP360"),
                                     selectedText = suppliers.firstOrNull { it.id == selectedPartyId }
                                         ?.let { if (state.isArabic) it.nameAr else it.nameEn } ?: "-",
                                     options = suppliers,

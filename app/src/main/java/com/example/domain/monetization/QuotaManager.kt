@@ -203,8 +203,8 @@ object QuotaPolicyEngine {
                     rewardDescriptionEn = null,
                     titleAr = "انتهت المحاولات المجانية لمسح الفواتير بالذكاء الاصطناعي ($FREE_AI_TRIAL_SCANS)",
                     titleEn = "Free AI Invoice Scan Trials Exhausted ($FREE_AI_TRIAL_SCANS)",
-                    messageAr = "تم استهلاك المحاولات التجريبية الثلاث لمسح الفواتير بالذكاء الاصطناعي. قم بالترقية لباقة ميزان برو للاستخدام الكامل.",
-                    messageEn = "All 3 free AI invoice scan trials have been used. Upgrade to Mizan Pro for full access."
+                    messageAr = "تم استهلاك المحاولات التجريبية الثلاث لمسح الفواتير بالذكاء الاصطناعي. قم بالترقية لباقة MIZANCOM ERP360 Pro للاستخدام الكامل.",
+                    messageEn = "All 3 free AI invoice scan trials have been used. Upgrade to MIZANCOM ERP360 Pro for full access."
                 )
             }
 
@@ -220,8 +220,8 @@ object QuotaPolicyEngine {
                     rewardDescriptionEn = null,
                     titleAr = "انتهت استشارات المستشار المالي الذكي لهذا الشهر ($FREE_MONTHLY_AI_ADVISOR_LIMIT)",
                     titleEn = "Monthly AI Financial Advisor Quota Reached ($FREE_MONTHLY_AI_ADVISOR_LIMIT)",
-                    messageAr = "تشمل الباقة المجانية $FREE_MONTHLY_AI_ADVISOR_LIMIT تحليلات مالية ذكية شهرياً. قم بالترقية لباقة ميزان برو للحصول على استشارات مالية غير محدودة.",
-                    messageEn = "Free plan includes $FREE_MONTHLY_AI_ADVISOR_LIMIT monthly AI financial insights. Upgrade to Mizan Pro for unlimited access."
+                    messageAr = "تشمل الباقة المجانية $FREE_MONTHLY_AI_ADVISOR_LIMIT تحليلات مالية ذكية شهرياً. قم بالترقية لباقة MIZANCOM ERP360 Pro للحصول على استشارات مالية غير محدودة.",
+                    messageEn = "Free plan includes $FREE_MONTHLY_AI_ADVISOR_LIMIT monthly AI financial insights. Upgrade to MIZANCOM ERP360 Pro for unlimited access."
                 )
             }
 
@@ -273,10 +273,10 @@ object QuotaPolicyEngine {
                 rewardBonusType = null,
                 rewardDescriptionAr = null,
                 rewardDescriptionEn = null,
-                titleAr = "ميزة احترافية ضمن باقة ميزان برو",
-                titleEn = "Mizan Pro Exclusive Feature",
+                titleAr = "ميزة احترافية ضمن باقة MIZANCOM ERP360 Pro",
+                titleEn = "MIZANCOM ERP360 Pro Exclusive Feature",
                 messageAr = "هذه الميزة (تعدد الهواتف والفروع، الفواتير الدورية، الأقساط، الإيجار المنتهي بالتمليك، وربحية الأسطول) متاحة حصرياً في الباقة المدفوعة.",
-                messageEn = "Multi-phone teams, multi-branch, recurring invoices, installment plans, Lease-to-Own, and fleet profitability are included in Mizan Pro."
+                messageEn = "Multi-phone teams, multi-branch, recurring invoices, installment plans, Lease-to-Own, and fleet profitability are included in MIZANCOM ERP360 Pro."
             )
         }
     }

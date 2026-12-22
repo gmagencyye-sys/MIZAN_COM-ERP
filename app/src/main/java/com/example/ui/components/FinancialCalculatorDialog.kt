@@ -100,7 +100,7 @@ fun FinancialCalculatorDialog(
                         )
                         Column {
                             Text(
-                                text = strings.pick("آلة ميزان المالية الدقيقة", "MIZAN Exact Calculator"),
+                                text = strings.pick("حاسبة MIZANCOM ERP360 المالية الدقيقة", "MIZANCOM ERP360 Exact Calculator"),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )

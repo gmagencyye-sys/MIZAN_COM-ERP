@@ -343,7 +343,7 @@ fun RentalsScreen(
                         val tenantName = partyMap[contract.tenantPartyId]?.let { if (isArabic) it.nameAr else it.nameEn } ?: "-"
                         val assetName = assetMap[contract.assetId]?.nameAr ?: "-"
                         val intent = DocumentExporter.buildRentalWhatsAppReminderIntent(
-                            companyName = company?.legalNameAr ?: "ميزان ERP",
+                            companyName = company?.legalNameAr ?: "MIZANCOM ERP360",
                             tenantName = tenantName,
                             assetName = assetName,
                             contract = contract,

@@ -168,7 +168,7 @@ object AiFinancialSnapshotFormatter {
         )
 
         return buildString {
-            appendLine("=== Mizan ERP Live Accounting Snapshot ===")
+            appendLine("=== MIZANCOM ERP360 Live Accounting Snapshot ===")
             appendLine("Company: ${ctx.companyName}")
             appendLine("Base Currency: ${ctx.baseCurrencyCode} (scale=${ctx.minorUnitScale})")
             appendLine("Posted Journal Entries: ${ctx.postedEntriesCount}")

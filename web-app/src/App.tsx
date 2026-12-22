@@ -914,7 +914,7 @@ export const App: React.FC = () => {
               onClick={() => setLedgerSubTab("journal")}
               className={`px-3.5 py-2 rounded-md text-xs font-semibold ${
                 ledgerSubTab === "journal"
-                  ? "bg-[#155E59] text-white"
+                  ? "bg-[#881C2D] text-white"
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
               }`}
             >
@@ -926,7 +926,7 @@ export const App: React.FC = () => {
               onClick={() => setLedgerSubTab("coa")}
               className={`px-3.5 py-2 rounded-md text-xs font-semibold ${
                 ledgerSubTab === "coa"
-                  ? "bg-[#155E59] text-white"
+                  ? "bg-[#881C2D] text-white"
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
               }`}
             >
@@ -980,7 +980,7 @@ export const App: React.FC = () => {
               onClick={() => setCommercialSubTab("o2c")}
               className={`px-3.5 py-2 rounded-md text-xs font-semibold ${
                 commercialSubTab === "o2c"
-                  ? "bg-[#155E59] text-white"
+                  ? "bg-[#881C2D] text-white"
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
               }`}
             >
@@ -991,7 +991,7 @@ export const App: React.FC = () => {
               onClick={() => setCommercialSubTab("debit_note")}
               className={`px-3.5 py-2 rounded-md text-xs font-semibold ${
                 commercialSubTab === "debit_note"
-                  ? "bg-[#155E59] text-white"
+                  ? "bg-[#881C2D] text-white"
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
               }`}
             >
@@ -1080,7 +1080,7 @@ export const App: React.FC = () => {
               onClick={() => setGovernanceSubTab("rbac")}
               className={`px-3.5 py-2 rounded-md text-xs font-semibold ${
                 governanceSubTab === "rbac"
-                  ? "bg-[#155E59] text-white"
+                  ? "bg-[#881C2D] text-white"
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
               }`}
             >
@@ -1092,7 +1092,7 @@ export const App: React.FC = () => {
               onClick={() => setGovernanceSubTab("approvals")}
               className={`px-3.5 py-2 rounded-md text-xs font-semibold ${
                 governanceSubTab === "approvals"
-                  ? "bg-[#155E59] text-white"
+                  ? "bg-[#881C2D] text-white"
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
               }`}
             >
@@ -1370,7 +1370,7 @@ export const App: React.FC = () => {
               onClick={() => setSettingsSubTab("general")}
               className={`px-4 py-2 rounded-md text-sm font-semibold transition-colors ${
                 settingsSubTab === "general"
-                  ? "bg-[#155E59] text-white"
+                  ? "bg-[#881C2D] text-white"
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
               }`}
             >
@@ -1382,7 +1382,7 @@ export const App: React.FC = () => {
               onClick={() => setSettingsSubTab("diagnostics")}
               className={`px-4 py-2 rounded-md text-sm font-semibold transition-colors ${
                 settingsSubTab === "diagnostics"
-                  ? "bg-[#155E59] text-white"
+                  ? "bg-[#881C2D] text-white"
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
               }`}
             >
@@ -1446,7 +1446,7 @@ export const App: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleSelectSection("onboarding", "onboarding:wizard")}
-                    className="px-4 py-2 rounded-md text-sm font-semibold bg-[#155E59] hover:bg-[#114d49] text-white transition-colors"
+                    className="px-4 py-2 rounded-md text-sm font-semibold bg-[#881C2D] hover:bg-[#6B1221] text-white transition-colors"
                   >
                     {locale === "ar" ? "إعداد المنشأة" : "Company Setup"}
                   </button>

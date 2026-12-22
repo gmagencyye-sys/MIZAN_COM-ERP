@@ -2921,3 +2921,22 @@
   - `Room v8` (`app/schemas/com.example.data.local.MizanDatabase/8.json`) `SHA-256`: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (`MATCH`)
   - `Android Gradle / JDK`: `BLOCKED LOCALLY — PENDING GITHUB CI`
   - `Run 114 CI / Playwright Browser E2E / Staging on SHA / Real Google Sign-In / Backup & Restore E2E / Physical Device / Production`: `NOT_VERIFIED`
+
+
+---
+
+## Run 114 & Run 115 Reconciliation + Batch C3-Brand & C3-UI Unified Closure (Red & Gold Enterprise) (`LOCAL_VERIFIED — PENDING_RUN116`)
+- **Verified CI Baselines:**
+  - `Run 114` (`f1382204ccb39a7102ef7433ac5e23449fe38a66`, Run `51179410613`): `9/9 SUCCESS` | Android `235/235` | Web `75/75` | Backend `107/107` | PG16/17 `49/49` | Browser E2E `3/3` (`0.00` variance) | `Room v8` MATCH.
+  - `Run 115` (`1f7d1382376cbc71bcad8cbe0b80e78535ff9281`, Run `51181378922`): `9/9 SUCCESS` (3 visual brand exploration boards + full CI parity).
+- **Owner-Approved Direction Executed:** **Red & Gold Enterprise** (`Imperial Burgundy #881C2D`, `Sovereign Gold #F2C14E`, Dark Primary `#F06478`) with **Direction 1 (`Meridian Orbit`)** geometry and strict user-facing naming lock to **`MIZANCOM ERP360`**.
+- **Scope Implemented:**
+  1. **Brand System & Multi-Platform Assets:** `docs/brand/{brand-tokens.json, MIZANCOM_ERP360_BRAND_GUIDELINES.md, logo-*.svg, og-image.svg}`, Web SVG/PNG/OG icons (`web-app/public/favicon.svg`, `brand/*.svg`, `icons/*.png` via `generate-pwa-icons.mjs`), and Android adaptive pure `<vector>` launch icons (`ic_launcher_background/foreground/monochrome.xml`, `mipmap-anydpi-v26/`, `mipmap-{mdpi..xxxhdpi}/*.png`), removing legacy `mizan_launcher_icon_*.jpg`.
+  2. **Web UI & Theme (`C3-UI`):** Updated `web-app/src/index.css` (Tailwind v4 `@theme` Burgundy palette, CSS tokens Light/Dark, Gold `:focus-visible`, `prefers-reduced-motion`, cascade overrides preserving protected `O2cWorkspaceView.tsx` & `Batch3Shared.tsx`), created `MizanBrandLogo.tsx`, upgraded `LayoutShell.tsx`, `OverviewView.tsx`, `ExecutiveChartsPanel.tsx`, `OperationalModuleView.tsx`, `App.tsx`, `i18n.ts`, `index.html`, `vite.config.ts`, plus `c3-brand-and-ui.test.ts` (WCAG 2.2 AA math, asset integrity, AR/EN Light/Dark SSR).
+  3. **Android UI, Naming & Exports (`C3-UI`):** Updated `Color.kt`, `MizanStrings.kt`, `strings.xml`, `MizanComponents.kt` (`MizanBrandMark`), `WelcomeAndAuthScreens.kt`, `DashboardScreen.kt`, `MizanAppRoot.kt`, `LearningGuideScreen.kt`, `LearningGuideViewModel.kt`, `SubscriptionsAndSupportScreens.kt`, `SupportFeedbackViewModel.kt`, `RentalsScreen.kt`, `ReportsScreen.kt`, `ThermalPrinterSettingsSheet.kt`, `AiFinancialAdvisorSheet.kt`, `AiInvoiceScannerSheet.kt`, `SecurityBackupScreen.kt`, `FinancialCalculatorDialog.kt`, `DocumentExporter.kt` (`#881C2D` / `#FCEBEF`), `ReportPngExporter.kt`, `LightweightXlsxWriter.kt` (`FF881C2D`), `ArabicBitmapRasterizer.kt`, `PortableBackupManager.kt`, `AiFinancialDomain.kt`, `MonetizationConfig.kt`, `QuotaManager.kt`, and `CloudSyncRepository.kt` (technical identifiers & `.mizanbak` & accounting terms preserved).
+  4. **OpenAPI, Packages & Truth Docs:** Updated `openapi-generator.ts`, regenerated `mizan-v2.openapi.json` (`166` paths / `214` ops), unified `metadata.json`, `README.md`, `web-app/package.json`, `backend-core/package.json`, `docs/EXTERNAL_TRUTH_SNAPSHOT.json`, `docs/AI_STUDIO_HANDOFF_BRIEF.md`, and `docs/MIZANCOM_ERP360_LIVING_SPEC.md`.
+- **Evidence Boundary (`LOCAL_VERIFIED` vs `NOT_VERIFIED`):**
+  - Backend: `typecheck` + `test` (`107/107`) + `build` + `sql:audit` + `openapi:generate` = `EXIT 0`.
+  - Web: `typecheck` + `test` (`79/79`) + `build` (PWA `sw.js`) = `EXIT 0`.
+  - Android: Kotlin/XML/Vector/PNG/WCAG Static Compiler Guard = `PASS`; Gradle/Robolectric/CI (`Run 116`) = `BLOCKED LOCALLY — PENDING GITHUB CI`.
+  - Staging / Playwright E2E after `C3-UI` / Physical Device / Production = `NOT_VERIFIED`.

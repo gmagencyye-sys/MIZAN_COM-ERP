@@ -74,7 +74,7 @@ object ArabicBitmapRasterizer {
         profile: PrinterProfileEntity,
         isArabic: Boolean
     ): List<ThermalTicketRow> = buildList {
-        add(ThermalTicketRow(companyName.ifBlank { "ميزان ERP" }, isBold = true, isCentered = true, sizeBoostSp = 5f))
+        add(ThermalTicketRow(companyName.ifBlank { "MIZANCOM ERP360" }, isBold = true, isCentered = true, sizeBoostSp = 5f))
         if (profile.headerText.isNotBlank()) {
             add(ThermalTicketRow(profile.headerText, isCentered = true))
         }
@@ -98,7 +98,7 @@ object ArabicBitmapRasterizer {
         if (profile.footerText.isNotBlank()) {
             add(ThermalTicketRow(profile.footerText, isCentered = true))
         } else {
-            add(ThermalTicketRow(if (isArabic) "تم الاتصال والطباعة بنجاح — ميزان ERP" else "Connected & Printed — Mizan ERP", isCentered = true))
+            add(ThermalTicketRow(if (isArabic) "تم الاتصال والطباعة بنجاح — MIZANCOM ERP360" else "Connected & Printed — MIZANCOM ERP360", isCentered = true))
         }
     }
 

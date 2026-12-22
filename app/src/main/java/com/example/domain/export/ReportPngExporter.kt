@@ -47,10 +47,10 @@ object ReportPngExporter {
         val canvas = Canvas(bitmap)
 
         // Background
-        canvas.drawColor(Color.parseColor("#F5F7F6"))
+        canvas.drawColor(Color.parseColor("#F7F5F2"))
 
         // Header Banner
-        val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0F6E56") }
+        val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#881C2D") }
         canvas.drawRoundRect(RectF(36f, 36f, width - 36f, 210f), 28f, 28f, headerPaint)
 
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -59,7 +59,7 @@ object ReportPngExporter {
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val subtitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#D8F3EA")
+            color = Color.parseColor("#FBE7BE")
             textSize = 24f
             typeface = Typeface.SANS_SERIF
         }
@@ -83,7 +83,7 @@ object ReportPngExporter {
             typeface = Typeface.SANS_SERIF
         }
         val valuePaintPos = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#0F6E56")
+            color = Color.parseColor("#117A4B")
             textSize = 32f
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         }
@@ -153,13 +153,13 @@ object ReportPngExporter {
         )
 
         val bars = listOf(
-            Triple(if (isArabic) "الإيرادات" else "Revenue", abs(incomeStatement.totalRevenueBaseMinor), Color.parseColor("#0F6E56")),
-            Triple(if (isArabic) "المصروفات" else "Expenses", abs(incomeStatement.totalExpenseBaseMinor), Color.parseColor("#C6463B")),
+            Triple(if (isArabic) "الإيرادات" else "Revenue", abs(incomeStatement.totalRevenueBaseMinor), Color.parseColor("#117A4B")),
+            Triple(if (isArabic) "المصروفات" else "Expenses", abs(incomeStatement.totalExpenseBaseMinor), Color.parseColor("#881C2D")),
             Triple(if (isArabic) "الأصول" else "Assets", abs(balanceSheet.totalAssetsBaseMinor), Color.parseColor("#1A5F9C")),
-            Triple(if (isArabic) "الالتزامات" else "Liabilities", abs(balanceSheet.totalLiabilitiesBaseMinor), Color.parseColor("#B57A1A"))
+            Triple(if (isArabic) "الالتزامات" else "Liabilities", abs(balanceSheet.totalLiabilitiesBaseMinor), Color.parseColor("#C78A14"))
         )
         val maxVal = bars.maxOfOrNull { it.second }?.coerceAtLeast(1L) ?: 1L
-        val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E9EFEC") }
+        val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#EFEAE6") }
         val barLabelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#33443F")
             textSize = 21f
@@ -202,7 +202,7 @@ object ReportPngExporter {
             textSize = 22f
         }
         val rowAmtPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#0F6E56")
+            color = Color.parseColor("#881C2D")
             textSize = 22f
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         }
@@ -229,7 +229,7 @@ object ReportPngExporter {
         }
         drawTextBlock(
             canvas,
-            if (isArabic) "صادر محلياً عن ميزان ERP • تقرير بصري معتمد بتوازن القيد المزدوج" else "Generated locally by Mizan ERP • Double-Entry Verified Visual Report",
+            if (isArabic) "صادر محلياً عن MIZANCOM ERP360 • تقرير بصري معتمد بتوازن القيد المزدوج" else "Generated locally by MIZANCOM ERP360 • Double-Entry Verified Visual Report",
             64f, height - 56f, width - 128, footerPaint, isArabic
         )
 

@@ -47,6 +47,11 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
@@ -58,6 +63,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.example.domain.money.MoneyEngine
 import com.example.ui.theme.LocalMizanSemanticColors
+import com.example.ui.theme.MizanCrimsonDarkContainer
+import com.example.ui.theme.MizanCrimsonPrimary
+import com.example.ui.theme.MizanGoldAccent
 import com.example.ui.theme.MizanMonoNumericStyle
 
 data class CurrencyScaleInfo(
@@ -67,6 +75,88 @@ data class CurrencyScaleInfo(
 
 val LocalMizanCurrencyScales = staticCompositionLocalOf<Map<String, CurrencyScaleInfo>> { emptyMap() }
 val LocalMizanBaseCurrencyScale = staticCompositionLocalOf { CurrencyScaleInfo(2, 2) }
+
+/**
+ * MIZANCOM ERP360 — Meridian Orbit Brand Emblem (Red & Gold Enterprise).
+ * Drawn natively via Compose Canvas for razor-sharp rendering at every DPI.
+ */
+@Composable
+fun MizanBrandMark(
+    modifier: Modifier = Modifier.size(36.dp),
+    onDarkSurface: Boolean = false
+) {
+    val badgeBg = if (onDarkSurface) MizanCrimsonDarkContainer else MizanCrimsonPrimary
+    val goldColor = MizanGoldAccent
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val s = minOf(w, h) / 64f
+        val ox = (w - 64f * s) / 2f
+        val oy = (h - 64f * s) / 2f
+        fun px(x: Float, y: Float) = Offset(ox + x * s, oy + y * s)
+
+        // Imperial Burgundy squircle badge
+        drawRoundRect(
+            color = badgeBg,
+            topLeft = px(0f, 0f),
+            size = Size(64f * s, 64f * s),
+            cornerRadius = CornerRadius(14f * s, 14f * s)
+        )
+
+        // 360-degree segmented meridian orbit ring
+        drawCircle(
+            color = Color.White.copy(alpha = 0.22f),
+            radius = 24f * s,
+            center = px(32f, 32f),
+            style = Stroke(
+                width = 1.6f * s,
+                cap = StrokeCap.Round,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(34f * s, 10f * s), 0f)
+            )
+        )
+
+        // Horizontal Sovereign Gold equilibrium datum bars
+        drawLine(
+            color = goldColor,
+            start = px(12f, 34f),
+            end = px(17f, 34f),
+            strokeWidth = 2.5f * s,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = goldColor,
+            start = px(47f, 34f),
+            end = px(52f, 34f),
+            strokeWidth = 2.5f * s,
+            cap = StrokeCap.Round
+        )
+
+        // Geometric M structure
+        val mPath = Path().apply {
+            moveTo(ox + 19f * s, oy + 46f * s)
+            lineTo(ox + 19f * s, oy + 18f * s)
+            lineTo(ox + 32f * s, oy + 34f * s)
+            lineTo(ox + 45f * s, oy + 18f * s)
+            lineTo(ox + 45f * s, oy + 46f * s)
+        }
+        drawPath(
+            path = mPath,
+            color = Color.White,
+            style = Stroke(
+                width = 4.6f * s,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
+
+        // Centered Sovereign Gold pivot fulcrum
+        drawCircle(
+            color = goldColor,
+            radius = 3.4f * s,
+            center = px(32f, 34f)
+        )
+    }
+}
 
 /**
  * Auto-scaling tabular monospace monetary display.

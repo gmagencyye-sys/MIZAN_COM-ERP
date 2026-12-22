@@ -193,8 +193,8 @@ class SupportFeedbackViewModel(
                 _action.value = ActionState(
                     isSubmitting = false,
                     feedbackMessage = if (synced) {
-                        if (isArabic) "شكراً لك! تم إرسال ملاحظتك لفريق ميزان ERP سحابياً بنجاح."
-                        else "Thank you! Your feedback has been submitted to the Mizan ERP team."
+                        if (isArabic) "شكراً لك! تم إرسال ملاحظتك لفريق MIZANCOM ERP360 سحابياً بنجاح."
+                        else "Thank you! Your feedback has been submitted to the MIZANCOM ERP360 team."
                     } else {
                         if (isArabic) "تم حفظ ملاحظتك محلياً وستُرسل تلقائياً فور عودة الإنترنت."
                         else "Saved locally and will sync when you are back online."
@@ -224,11 +224,11 @@ class SupportFeedbackViewModel(
                     "subscription" -> "استفسار اشتراك"
                     else -> category
                 }
-                val formattedBody = if (isArabic) "[$categoryAr - ميزان ERP]\n$cleanMsg" else "[$category - Mizan ERP]\n$cleanMsg"
+                val formattedBody = if (isArabic) "[$categoryAr - MIZANCOM ERP360]\n$cleanMsg" else "[$category - MIZANCOM ERP360]\n$cleanMsg"
                 val intent = if (preferredLocalChannel == "email") {
                     buildEmailIntent(
                         emailAddress = MonetizationConfig.SUPPORT_EMAILS.first(),
-                        subject = if (isArabic) "ملاحظة مستخدم — ميزان ERP ($categoryAr)" else "Mizan ERP Feedback ($category)",
+                        subject = if (isArabic) "ملاحظة مستخدم — MIZANCOM ERP360 ($categoryAr)" else "MIZANCOM ERP360 Feedback ($category)",
                         body = formattedBody,
                         deviceAccountId = deviceId,
                         uiMode = uiModeLabel,

@@ -3,7 +3,7 @@
   "version": "2.0.0-batch4",
   "private": true,
   "type": "module",
-  "description": "MIZAN ERP Unified Backend Core (ADR-023): BigInt Accounting Engine, Zod/OpenAPI 3.1 Contracts, 187-Permission RBAC (OD-2026-12-13-05), Hono/Node Router, Drizzle ORM, Forward-Only PostgreSQL Migrations & Live PG RLS Adapter",
+  "description": "MIZANCOM ERP360 Unified Backend Core (ADR-023): BigInt Accounting Engine, Zod/OpenAPI 3.1 Contracts, 187-Permission RBAC (OD-2026-12-13-05), Hono/Node Router, Drizzle ORM, Forward-Only PostgreSQL Migrations & Live PG RLS Adapter",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "tsc && node -e \"import('node:fs').then((fs)=>fs.cpSync('src/db/migrations','dist/db/migrations',{recursive:true}))\"",

@@ -110,8 +110,8 @@ object MonetizationConfig {
         ),
         SubscriptionPlanInfo(
             tierId = "pro_monthly",
-            titleAr = "ميزان برو — شهري / سنوي",
-            titleEn = "Mizan Pro — Monthly / Yearly",
+            titleAr = "MIZANCOM ERP360 Pro — شهري / سنوي",
+            titleEn = "MIZANCOM ERP360 Pro — Monthly / Yearly",
             subtitleAr = "للمتاجر النامية والمحاسبين وشركات الإيجار",
             subtitleEn = "For growing businesses, accountants & rental fleets",
             featuresAr = listOf(

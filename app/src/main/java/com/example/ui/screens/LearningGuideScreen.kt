@@ -92,7 +92,7 @@ fun LearningGuideScreen(
                     )
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = if (isArabic) "تعلّم ميزان ببساطة (يعمل بدون إنترنت)" else "Learn Mizan (100% Offline)",
+                            text = if (isArabic) "تعلّم MIZANCOM ERP360 ببساطة (يعمل بدون إنترنت)" else "Learn MIZANCOM ERP360 (100% Offline)",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer

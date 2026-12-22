@@ -158,7 +158,7 @@ export const OperationalModuleView: React.FC<OperationalModuleViewProps> = ({
               type="submit"
               data-testid="idempotency-check-btn"
               disabled={!isOnline || loading}
-              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 rounded-md bg-[#155E59] hover:bg-[#0F4C48] disabled:opacity-40 text-white text-xs font-medium whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 rounded-md bg-[#881C2D] hover:bg-[#6B1221] disabled:opacity-40 text-white text-xs font-medium whitespace-nowrap transition-colors"
             >
               <Search className="w-3.5 h-3.5" />
               <span>{dict.checkIdempotencyBtn}</span>

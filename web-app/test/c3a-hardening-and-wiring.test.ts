@@ -462,9 +462,9 @@ test("C3-A Workstream D: Media OpenAPI 3.1 contracts & Web client binary/JSON ha
   assert.equal(privateRes.data?.content_base64, "iVBORw==");
 });
 
-test("C3-A Workstream E: Unified MIZANCOM ERP360 commercial branding", () => {
+test("C3-A Workstream E + C3-Brand: Unified MIZANCOM ERP360 commercial branding", () => {
   assert.equal(getDictionary("en").appTitle, "MIZANCOM ERP360");
-  assert.equal(getDictionary("ar").appTitle, "ميزان كوم ERP360");
+  assert.equal(getDictionary("ar").appTitle, "MIZANCOM ERP360");
 
   const indexHtml = fs.readFileSync(path.join(webAppRoot, "index.html"), "utf8");
   assert.ok(indexHtml.includes("<title>MIZANCOM ERP360"));
@@ -472,17 +472,18 @@ test("C3-A Workstream E: Unified MIZANCOM ERP360 commercial branding", () => {
   const viteSrc = fs.readFileSync(path.join(webAppRoot, "vite.config.ts"), "utf8");
   assert.ok(viteSrc.includes('name: "MIZANCOM ERP360"'));
   assert.ok(viteSrc.includes('short_name: "MIZANCOM ERP360"'));
+  assert.ok(viteSrc.includes('theme_color: "#881C2D"'));
 
   const metadata = JSON.parse(
     fs.readFileSync(path.join(repoRoot, "metadata.json"), "utf8")
   ) as { name: string };
-  assert.equal(metadata.name, "MIZANCOM ERP360 — ميزان كوم ERP360");
+  assert.equal(metadata.name, "MIZANCOM ERP360");
 
   const androidStrings = fs.readFileSync(
     path.join(repoRoot, "app/src/main/res/values/strings.xml"),
     "utf8"
   );
-  assert.ok(androidStrings.includes('<string name="app_name">MIZANCOM ERP360 — ميزان كوم ERP360</string>'));
+  assert.ok(androidStrings.includes('<string name="app_name">MIZANCOM ERP360</string>'));
 });
 
 test("Run 114 Surgical Closure: O2C UOM scale, fail-closed tax_rate_bps (null/0%/active), and resolveCurrencyScale foreign isolation", () => {

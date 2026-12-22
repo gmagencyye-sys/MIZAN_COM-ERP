@@ -77,7 +77,10 @@ import androidx.credentials.CredentialManager
 import com.example.data.cloud.launchInteractiveGoogleSignIn
 import com.example.data.prefs.AppLaunchMode
 import com.example.data.repository.BusinessSizeProfile
+import com.example.ui.components.MizanBrandMark
 import com.example.ui.theme.LocalMizanSemanticColors
+import com.example.ui.theme.MizanCrimsonPrimary
+import com.example.ui.theme.MizanGoldAccent
 import com.example.ui.viewmodel.CompanyWizardState
 import com.example.ui.viewmodel.LocalLockUiState
 import com.example.ui.viewmodel.MIZAN_CURRENCY_PRESETS
@@ -146,36 +149,18 @@ fun MizanWelcomeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(
-                                            MaterialTheme.colorScheme.primary,
-                                            MaterialTheme.colorScheme.tertiary
-                                        )
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.AccountBalance,
-                                contentDescription = "ميزان",
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
+                        MizanBrandMark(
+                            modifier = Modifier.size(46.dp)
+                        )
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = if (isArabic) "ميزان المحاسبي" else "Mizan ERP",
+                                text = "MIZANCOM ERP360",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = if (isArabic) "محاسبة ومبيعات ومخزون بدقة متناهية" else "Strict Double-Entry Business Suite",
+                                text = if (isArabic) "منصة موحّدة لإدارة الأعمال والموارد والعمليات" else "Unified Enterprise Accounting & Operations Platform",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -189,10 +174,11 @@ fun MizanWelcomeScreen(
                     }
                 }
 
-                // Hero Value Proposition Card
+                // Hero Value Proposition Card (Red & Gold Enterprise)
                 Card(
                     shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                    colors = CardDefaults.cardColors(containerColor = MizanCrimsonPrimary),
+                    border = BorderStroke(1.5.dp, MizanGoldAccent.copy(alpha = 0.72f))
                 ) {
                     Column(
                         modifier = Modifier
@@ -204,15 +190,15 @@ fun MizanWelcomeScreen(
                             text = if (isArabic) "ابدأ عملك بوضوح ومن الصفر" else "Start Clean With Your Own Business",
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = androidx.compose.ui.graphics.Color.White
                         )
                         Text(
                             text = if (isArabic)
-                                "برنامج تجاري متكامل يتكيّف مع حجم نشاطك — سواء كنت تعمل بمفردك أو تدير فروعاً وفريقاً عبر عدة هواتف، مع ضمان توازن كل ريال وحماية بياناتك."
+                                "منصة تجارية ومحاسبية متكاملة تتكيّف مع حجم نشاطك — سواء كنت تعمل بمفردك أو تدير فروعاً وفريقاً عبر عدة هواتف، مع ضمان توازن كل عملية وحماية بياناتك."
                             else
-                                "A commercial ERP that adapts to your size — solo, retail shop, or multi-branch enterprise with strict double-entry integrity.",
+                                "A unified commercial ERP that adapts to your size — solo, retail shop, or multi-branch enterprise with strict double-entry integrity.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f)
+                            color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.90f)
                         )
                     }
                 }

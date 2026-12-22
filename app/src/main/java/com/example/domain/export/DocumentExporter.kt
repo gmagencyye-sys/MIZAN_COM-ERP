@@ -114,7 +114,7 @@ object DocumentExporter {
         val monoFace = monoTypeface(context)
 
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#155E59")
+            color = Color.parseColor("#881C2D")
             textSize = 15f
             typeface = Typeface.create(arFace, Typeface.BOLD)
         }
@@ -138,8 +138,8 @@ object DocumentExporter {
             textSize = 8.2f
             typeface = monoFace
         }
-        val fillTeal = Paint().apply { color = Color.parseColor("#155E59") }
-        val zebraPaint = Paint().apply { color = Color.parseColor("#F2F7F6") }
+        val fillTeal = Paint().apply { color = Color.parseColor("#881C2D") }
+        val zebraPaint = Paint().apply { color = Color.parseColor("#FCEBEF") }
         val linePaint = Paint().apply { color = Color.parseColor("#D0D5DD"); strokeWidth = 0.8f }
 
         val rowsPerPage = 32
@@ -151,7 +151,7 @@ object DocumentExporter {
             val canvas = page.canvas
             var y = MARGIN
 
-            val title = if (isArabic) "ميزان ERP — ميزان المراجعة" else "MIZAN ERP — Trial Balance"
+            val title = if (isArabic) "MIZANCOM ERP360 — ميزان المراجعة" else "MIZANCOM ERP360 — Trial Balance"
             y += drawBidiText(canvas, title, MARGIN, y, (A4_WIDTH - MARGIN * 2).toInt(), titlePaint, isArabic) + 4f
             y += drawBidiText(canvas, companyName, MARGIN, y, (A4_WIDTH - MARGIN * 2).toInt(), subPaint, isArabic) + 8f
 
@@ -220,7 +220,7 @@ object DocumentExporter {
 
             // Page Footer
             val brandSuffix = if (includeFreeWatermark) {
-                if (isArabic) " — تم الإنشاء بواسطة ميزان ERP" else " — Generated with Mizan ERP"
+                if (isArabic) " — تم الإنشاء بواسطة MIZANCOM ERP360" else " — Generated with MIZANCOM ERP360"
             } else ""
             val footer = if (isArabic) {
                 "صفحة ${pageIndex + 1} من $totalPages$brandSuffix"
@@ -253,7 +253,7 @@ object DocumentExporter {
         val monoFace = monoTypeface(context)
 
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#155E59")
+            color = Color.parseColor("#881C2D")
             textSize = 16f
             typeface = Typeface.create(arFace, Typeface.BOLD)
         }
@@ -277,8 +277,8 @@ object DocumentExporter {
             textSize = 9f
             typeface = Typeface.create(arFace, Typeface.BOLD)
         }
-        val fillTeal = Paint().apply { color = Color.parseColor("#155E59") }
-        val boxBg = Paint().apply { color = Color.parseColor("#F2F7F6") }
+        val fillTeal = Paint().apply { color = Color.parseColor("#881C2D") }
+        val boxBg = Paint().apply { color = Color.parseColor("#FCEBEF") }
         val linePaint = Paint().apply { color = Color.parseColor("#D0D5DD"); strokeWidth = 1f }
 
         val page = pdf.startPage(PdfDocument.PageInfo.Builder(A4_WIDTH, A4_HEIGHT, 1).create())
@@ -407,7 +407,7 @@ object DocumentExporter {
 
         val hash = MoneyEngine.sha256Hex("${company.taxNumber}|${invoice.invoiceNumber}|${invoice.totalMinor}|${invoice.issueDate}").take(24)
         val brandSuffix = if (includeFreeWatermark) {
-            if (isArabic) " — تم الإنشاء بواسطة ميزان ERP" else " — Generated with Mizan ERP"
+            if (isArabic) " — تم الإنشاء بواسطة MIZANCOM ERP360" else " — Generated with MIZANCOM ERP360"
         } else ""
         drawBidiText(
             canvas,
@@ -512,7 +512,7 @@ object DocumentExporter {
         drawBidiText(canvas, "MIZAN-POS:$qrHash", pad, y, w, monoPaint, false, Layout.Alignment.ALIGN_CENTER)
         y += 14f
         val thanksLine = if (includeFreeWatermark) {
-            if (isArabic) "شكراً لتعاملكم معنا • ميزان ERP" else "Thank you • Mizan ERP"
+            if (isArabic) "شكراً لتعاملكم معنا • MIZANCOM ERP360" else "Thank you • MIZANCOM ERP360"
         } else {
             if (isArabic) "شكراً لتعاملكم معنا" else "Thank you for your business"
         }
@@ -607,7 +607,7 @@ object DocumentExporter {
         val contentWidth = (A4_WIDTH - MARGIN * 2).toInt()
 
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#155E59")
+            color = Color.parseColor("#881C2D")
             textSize = 15f
             typeface = Typeface.create(arFace, Typeface.BOLD)
         }
@@ -680,7 +680,7 @@ object DocumentExporter {
         val canvas = page.canvas
         val contentWidth = (A4_WIDTH - MARGIN * 2).toInt()
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#155E59")
+            color = Color.parseColor("#881C2D")
             textSize = 16f
             typeface = Typeface.create(arFace, Typeface.BOLD)
         }
@@ -763,7 +763,7 @@ object DocumentExporter {
         val monoFace = monoTypeface(context)
 
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#155E59")
+            color = Color.parseColor("#881C2D")
             textSize = 15.5f
             typeface = Typeface.create(arFace, Typeface.BOLD)
         }
@@ -787,8 +787,8 @@ object DocumentExporter {
             textSize = 8.8f
             typeface = Typeface.create(arFace, Typeface.BOLD)
         }
-        val fillTeal = Paint().apply { color = Color.parseColor("#155E59") }
-        val boxBg = Paint().apply { color = Color.parseColor("#F2F7F6") }
+        val fillTeal = Paint().apply { color = Color.parseColor("#881C2D") }
+        val boxBg = Paint().apply { color = Color.parseColor("#FCEBEF") }
         val linePaint = Paint().apply { color = Color.parseColor("#D0D5DD"); strokeWidth = 0.8f }
 
         val page = pdf.startPage(PdfDocument.PageInfo.Builder(A4_WIDTH, A4_HEIGHT, 1).create())
@@ -922,7 +922,7 @@ object DocumentExporter {
 
         val hash = MoneyEngine.sha256Hex("${contract.contractNumber}|${contract.rateOrTotalMinor}|${contract.startDate}").take(20)
         val brandSuffix = if (includeFreeWatermark) {
-            if (isArabic) " — تم الإنشاء بواسطة ميزان ERP" else " — Generated with Mizan ERP"
+            if (isArabic) " — تم الإنشاء بواسطة MIZANCOM ERP360" else " — Generated with MIZANCOM ERP360"
         } else ""
         drawBidiText(
             canvas,
@@ -1005,7 +1005,7 @@ object DocumentExporter {
         }
 
         val footer = if (includeFreeWatermark) {
-            if (isArabic) "شكراً لتعاملكم • ميزان ERP" else "Thank you • Mizan ERP"
+            if (isArabic) "شكراً لتعاملكم • MIZANCOM ERP360" else "Thank you • MIZANCOM ERP360"
         } else {
             if (isArabic) "شكراً لالتزامكم بالسداد" else "Thank you for your payment"
         }
@@ -1083,7 +1083,7 @@ object DocumentExporter {
         val arFace = arabicTypeface(context)
         val monoFace = monoTypeface(context)
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#155E59")
+            color = Color.parseColor("#881C2D")
             textSize = 15.5f
             typeface = Typeface.create(arFace, Typeface.BOLD)
         }
@@ -1107,8 +1107,8 @@ object DocumentExporter {
             textSize = 8.8f
             typeface = Typeface.create(arFace, Typeface.BOLD)
         }
-        val fillTeal = Paint().apply { color = Color.parseColor("#155E59") }
-        val boxBg = Paint().apply { color = Color.parseColor("#F2F7F6") }
+        val fillTeal = Paint().apply { color = Color.parseColor("#881C2D") }
+        val boxBg = Paint().apply { color = Color.parseColor("#FCEBEF") }
         val linePaint = Paint().apply { color = Color.parseColor("#D0D5DD"); strokeWidth = 0.8f }
 
         val page = pdf.startPage(PdfDocument.PageInfo.Builder(A4_WIDTH, A4_HEIGHT, 1).create())
@@ -1225,7 +1225,7 @@ object DocumentExporter {
 
         val hash = MoneyEngine.sha256Hex("${voucher.voucherNumber}|${voucher.amountMinor}|${voucher.currencyCode}|${voucher.voucherDate}").take(24)
         val brandSuffix = if (includeFreeWatermark) {
-            if (isArabic) " — تم الإنشاء بواسطة ميزان ERP" else " — Generated with Mizan ERP"
+            if (isArabic) " — تم الإنشاء بواسطة MIZANCOM ERP360" else " — Generated with MIZANCOM ERP360"
         } else ""
         drawBidiText(
             canvas,
@@ -1255,7 +1255,7 @@ object DocumentExporter {
         val arFace = arabicTypeface(context)
         val monoFace = monoTypeface(context)
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#155E59")
+            color = Color.parseColor("#881C2D")
             textSize = 15f
             typeface = Typeface.create(arFace, Typeface.BOLD)
         }
@@ -1279,8 +1279,8 @@ object DocumentExporter {
             textSize = 8.4f
             typeface = Typeface.create(arFace, Typeface.BOLD)
         }
-        val fillTeal = Paint().apply { color = Color.parseColor("#155E59") }
-        val zebraPaint = Paint().apply { color = Color.parseColor("#F2F7F6") }
+        val fillTeal = Paint().apply { color = Color.parseColor("#881C2D") }
+        val zebraPaint = Paint().apply { color = Color.parseColor("#FCEBEF") }
 
         val rowsPerPage = 28
         val chunks = if (lines.isEmpty()) listOf(emptyList()) else lines.chunked(rowsPerPage)
@@ -1345,7 +1345,7 @@ object DocumentExporter {
             }
 
             val brandSuffix = if (includeFreeWatermark) {
-                if (isArabic) " — تم الإنشاء بواسطة ميزان ERP" else " — Generated with Mizan ERP"
+                if (isArabic) " — تم الإنشاء بواسطة MIZANCOM ERP360" else " — Generated with MIZANCOM ERP360"
             } else ""
             val footer = if (isArabic) {
                 "صفحة ${pageIndex + 1} من $totalPages$brandSuffix"

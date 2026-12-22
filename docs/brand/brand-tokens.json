@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "schema_version": "1.0.0",
+  "brand": {
+    "official_name": "MIZANCOM ERP360",
+    "official_name_ar": "MIZANCOM ERP360",
+    "official_name_en": "MIZANCOM ERP360",
+    "tagline_ar": "منصة موحّدة لإدارة الأعمال والموارد والعمليات",
+    "tagline_en": "Unified Enterprise Accounting & Operations Platform",
+    "concept": "Meridian Orbit — Red & Gold Enterprise",
+    "geometry": {
+      "viewBox": "0 0 64 64",
+      "m_pillars": "Geometric M with twin vertical stems and angled central chevron",
+      "datum_line": "Horizontal equilibrium bars across 9-to-3 axis",
+      "orbit_ring": "Segmented 360-degree meridian perimeter ring",
+      "pivot_node": "Centered Sovereign Gold fulcrum dot at (32, 34)",
+      "clearspace_ratio": 0.25,
+      "min_size_px": {
+        "web_favicon": 16,
+        "ui_mark": 24,
+        "android_adaptive_safe_zone_dp": 66,
+        "android_adaptive_canvas_dp": 108
+      }
+    },
+    "forbidden_legacy_names": [
+      "MIZAN ERP",
+      "Mizan ERP",
+      "Mizan — ميزان",
+      "ميزان ERP",
+      "ميزان كوم ERP360",
+      "Mizan Accounting",
+      "Mizan Accounting Logo",
+      "ميزان المحاسبي"
+    ]
+  },
+  "palette": {
+    "light": {
+      "brand_primary": "#881C2D",
+      "brand_primary_hover": "#6B1221",
+      "brand_accent_crimson": "#B52A3B",
+      "brand_primary_container": "#FCEBEF",
+      "on_brand_primary": "#FFFFFF",
+      "on_brand_primary_container": "#540D19",
+      "gold_accent": "#F2C14E",
+      "gold_text_on_light": "#8A5E00",
+      "gold_container": "#FEF5D6",
+      "on_gold_container": "#473000",
+      "background": "#F7F5F2",
+      "surface": "#FFFFFF",
+      "surface_secondary": "#EFECE7",
+      "outline": "#D4CFC7",
+      "outline_subtle": "#E6E2DB",
+      "text_primary": "#1D2430",
+      "text_secondary": "#525C6A",
+      "semantic": {
+        "error": "#D92D20",
+        "error_container": "#FEE4E2",
+        "on_error_container": "#6B110B",
+        "success": "#117A4B",
+        "success_container": "#DCFCE7",
+        "on_success_container": "#094429",
+        "warning": "#9E4706",
+        "warning_container": "#FEF0C7",
+        "on_warning_container": "#4E2200",
+        "info": "#1D5FA7",
+        "info_container": "#EFF6FF",
+        "on_info_container": "#0D3563"
+      }
+    },
+    "dark": {
+      "brand_primary": "#F06478",
+      "brand_primary_hover": "#FF7A8C",
+      "brand_accent_crimson": "#E0485C",
+      "brand_primary_container": "#5A1220",
+      "on_brand_primary": "#1D070B",
+      "on_brand_primary_container": "#FFD9DF",
+      "gold_accent": "#F2C14E",
+      "gold_text_on_dark": "#F2C14E",
+      "gold_container": "#4A3405",
+      "on_gold_container": "#FEF5D6",
+      "background": "#11161E",
+      "surface": "#1A222E",
+      "surface_elevated": "#222D3C",
+      "outline": "#384558",
+      "outline_subtle": "#293444",
+      "text_primary": "#F4F3F1",
+      "text_secondary": "#B4BCC8",
+      "semantic": {
+        "error": "#FF6B6B",
+        "error_container": "#491616",
+        "on_error_container": "#FFD9D9",
+        "success": "#34D399",
+        "success_container": "#113626",
+        "on_success_container": "#D1FAE5",
+        "warning": "#FBBF24",
+        "warning_container": "#3F2A07",
+        "on_warning_container": "#FEF3C7",
+        "info": "#60A5FA",
+        "info_container": "#152C4E",
+        "on_info_container": "#DBEAFE"
+      }
+    }
+  },
+  "typography": {
+    "latin_display_and_ui": "Plus Jakarta Sans",
+    "arabic_display_and_ui": "IBM Plex Sans Arabic",
+    "numeric_and_code_monospace": "IBM Plex Mono",
+    "numeric_features": "tabular-nums",
+    "weights": {
+      "regular": 400,
+      "medium": 500,
+      "semibold": 600,
+      "bold": 700
+    }
+  },
+  "layout": {
+    "radius": {
+      "sm": "6px",
+      "md": "10px",
+      "lg": "16px",
+      "xl": "22px",
+      "full": "9999px"
+    },
+    "touch_target_min_px": {
+      "web_mobile": 44,
+      "android": 48
+    },
+    "elevation": {
+      "mode": "single-elevation-flat-hairline",
+      "light_border": "1px solid #E6E2DB",
+      "dark_border": "1px solid #293444"
+    }
+  },
+  "wcag_2_2_aa_verified_ratios": {
+    "light_text_primary_on_bg": 14.32,
+    "light_text_secondary_on_bg": 6.23,
+    "light_brand_primary_on_surface": 9.33,
+    "light_gold_on_brand_primary": 5.56,
+    "light_gold_text_on_surface": 5.70,
+    "dark_text_primary_on_bg": 16.36,
+    "dark_text_secondary_on_surface": 8.36,
+    "dark_brand_primary_on_surface": 5.18,
+    "dark_on_primary_on_brand_primary": 6.25,
+    "dark_gold_on_surface": 9.54
+  }
+}

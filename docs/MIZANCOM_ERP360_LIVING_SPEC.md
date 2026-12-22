@@ -1,6 +1,6 @@
 # MIZANCOM ERP360 — Living Spec & Module Parity Reference
 
-> **وثيقة مرجعية حيّة مضغوطة** مبنية على الواقع الحي في `/app/applet` وعلى لقطة الحقيقة الخارجية `docs/EXTERNAL_TRUTH_SNAPSHOT.json` (Commit `ebdcf818d848fd127bd91afd6c9bf87583fefea6` — Run 113: `9/9 PASS` | Android `235/235` | Web `74/74` | Backend `107/107` | `active_p0_count = 0`) + تصحيح **`Run 114`** الجراحي المحلي (`CON-13` UOM/Tax/CurrencyScale + `e2e/o2c-browser-e2e.mjs` — `PENDING_MANUAL_SYNC`).
+> **وثيقة مرجعية حيّة مضغوطة** مبنية على الواقع الحي في `/app/applet` وعلى لقطة الحقيقة الخارجية `docs/EXTERNAL_TRUTH_SNAPSHOT.json` (Commit `f1382204ccb39a7102ef7433ac5e23449fe38a66` Run 114: `9/9 PASS` | Android `235/235` | Web `75/75` | Backend `107/107` | Browser E2E `3/3` `0.00` variance + Commit `1f7d1382376cbc71bcad8cbe0b80e78535ff9281` Run 115: `9/9 PASS`) + إغلاق **`C3-Brand + C3-UI`** محلياً (`Red & Gold Enterprise` — `PENDING_MANUAL_SYNC`).
 
 ---
 
@@ -16,7 +16,7 @@
 1. **قرار المالك الصريح** في المهمة الحالية (عند فتح قفل افتراضي ضمن نطاق محدد).
 2. **الدستور المعماري المجمّد (`Normative`):** `docs/v2_migration/ADR_023_DUAL_NATIVE_UNIFIED_ARCHITECTURE.md` وملاحق الأقفال (`CON-01..15`).
 3. **العقود البرمجية الحية (`Contract`):** `backend-core/src/security/permissions.ts` (`187`)، `backend-core/openapi/mizan-v2.openapi.json` (`3.1.0`)، `backend-core/src/db/migrations/0001..0021*.sql`، `web-app/src/domain/modulesCatalog.ts` (`33`)، `app/schemas/.../8.json`.
-4. **الحقيقة الإمبيريقية الخارجية (`Empirical`):** `docs/EXTERNAL_TRUTH_SNAPSHOT.json` (`SHA-256: 9b4f14af884cfb9f46ebc42d43c5f39880633d477365bf602fa7cdf2eef0b18c`) — المرجع المعتمد لنتائج `Run 82` و`Neon Staging` و`Railway Staging`.
+4. **الحقيقة الإمبيريقية الخارجية (`Empirical`):** `docs/EXTERNAL_TRUTH_SNAPSHOT.json` — المرجع المعتمد لنتائج CI (`Run 114 / Run 115`) و`Neon Staging` و`Railway Staging` (`Run 82`).
 5. **سجل التنفيذ (`Append-Only`):** `MIZAN_EXECUTION_PROGRESS.md` (أثر تاريخي لا يتقدم على اللقطة الخارجية أو الشيفرة الحية).
 6. **مستندات قديمة تحتاج توحيداً لاحقاً (لا يُعتمد عليها كأرقام حية):** `README.md`، `metadata.json`، `v1.0.1/v1.0.2` (لا تُنسخ شاراتها التاريخية كدليل حالي).
 
@@ -29,6 +29,16 @@
 - **Unified Backend:** `Node.js (node:http) + TypeScript + Hono + REST /api/v1 + Zod + OpenAPI 3.1 + Drizzle + PostgreSQL`.
 - **Identity:** `Firebase Auth` للهوية فقط (تحقق خادمي + `checkRevoked` + رفض Anonymous + `email_verified` للدعوات).
 - **ممنوعات دائمة:** `WebView`، منطق ترحيل مزدوج بالعملاء، `Flutter` / `Cloudflare Workers` / `Better Auth`، الكتابة المالية في `Firestore` (`CON-10`)، الترحيل الآلي بالذكاء الاصطناعي (`CON-07`)، إنشاء `AGENTS.md`/`GEMINI.md`.
+
+---
+
+## 3ب. نظام الهوية والتصميم الموحّد (`C3-Brand + C3-UI` — Red & Gold Enterprise)
+- **الاسم الرسمي الوحيد الظاهر للمستخدم:** **`MIZANCOM ERP360`** (بالعربية والإنجليزية عبر الويب وأندرويد وPWA والتصديرات وOpenAPI، مع حظر أسماء المنتج القديمة في الواجهات والحفاظ على المعرّفات التقنية ومصطلح `ميزان المراجعة` / `الميزانية` المحاسبي).
+- **مفهوم الشعار (`Meridian Orbit`):** حرف `M` هندسي متوازن + خط اتزان أفقي + مدار 360° متقطع + نقطة محور ذهبية؛ موثق في `docs/brand/brand-tokens.json` و`docs/brand/MIZANCOM_ERP360_BRAND_GUIDELINES.md`.
+- **لوحة الألوان المعتمدة (WCAG 2.2 AA المحققة):**
+  - **الوضع النهاري (`Light`):** Primary `Imperial Burgundy` `#881C2D` (تباين `9.33:1` على الأبيض) / Hover `#6B1221` / Container `#FCEBEF`؛ Secondary `Sovereign Gold` `#F2C14E` (ونص ذهبي `#8A5E00` بتباين `5.70:1`)؛ خلفية `#F7F5F2`، سطح `#FFFFFF`، نص `#1D2430` / `#525C6A`.
+  - **الوضع الليلي (`Dark`):** Primary `#F06478` (`5.18:1` على السطح `#1A222E`) / Container `#5A1220`؛ خلفية `#11161E`، سطح `#1A222E`، ذهبي `#F2C14E` (`9.54:1` على السطح)، نص `#F4F3F1` / `#B4BCC8`.
+- **الخطوط والتنفيذ المتناسق:** `Plus Jakarta Sans` + `IBM Plex Sans Arabic` + `IBM Plex Mono` (`tabular-nums`, `dir="ltr"`)، إطارات مسطحة `1px hairline`، حد لمس `44px` للويب و`48dp` لأندرويد، أصول SVG/PNG/OG للويب، أيقونات Android Adaptive Vector (`mipmap-anydpi-v26` + `mdpi..xxxhdpi`)، وتوحيد ألوان تصديرات `PDF / PNG / XLSX`.
 
 ---
 
@@ -141,10 +151,11 @@
 | `HISTORICAL` | مرجع أرشيفي غير حاكم |
 | `PROHIBITED` | محظور دستورياً (`ADR-023` / `CON-*`) |
 
-- **Run 113 (`51174440348`, `ebdcf818d848fd127bd91afd6c9bf87583fefea6`, `2026-12-22`):** `9/9 PASS` (`C3-A` مدمج عبر CI) — Android (`assembleDebug` + `35 suites / 235/235 PASS`، `0 failed`, `0 skipped`، وثبات `8.json`), Web (`74/74 PASS` + PWA), Backend (`107/107 PASS` + `PG16/17`), `Rules Emulator`, `Playwright E2E`, `Docker`.
-- **التصحيح الجراحي لما بعد `Run 113` (`LOCAL_VERIFIED — PENDING_RUN114`):** إغلاق افتراضات `uomScale=2` و`tax_rate_bps=0` في `O2cWorkspaceView.tsx` وتضييق `resolveCurrencyScale` في `Batch3Shared.tsx` للعملة الأساسية فقط وتحديث `e2e/o2c-browser-e2e.mjs` لاختيار `"0"` صراحةً.
-- **Neon / Railway Staging على `SHA` الحالي (`ebdcf818`):** `NOT_VERIFIED` (آخر تحقق حي يعود إلى `Run 82`).
-- **`NOT_VERIFIED`:** بوابة `Run 114` في CI و`Playwright E2E`، Staging على `HEAD`، مزوّد `Google Sign-In` الحقيقي، النسخ الاحتياطي والاستعادة E2E، الجهاز الفيزيائي `DEVICE_VERIFIED`، والإنتاج.
+- **Run 114 (`51179410613`, `f1382204ccb39a7102ef7433ac5e23449fe38a66`, `2026-12-22`):** `9/9 PASS` — Android (`assembleDebug` + `35 suites / 235/235 PASS`، وثبات `8.json`)، Web (`75/75 PASS` + PWA)، Backend (`107/107 PASS` + `PG16/17 49/49 PASS`)، Browser E2E (`3/3` بتباين `0.00`).
+- **Run 115 (`51181378922`, `1f7d1382376cbc71bcad8cbe0b80e78535ff9281`, `2026-12-22`):** `9/9 PASS` (لوحات الاستكشاف البصري + ثبات كل بوابات CI).
+- **`C3-Brand + C3-UI` (`LOCAL_VERIFIED — PENDING_RUN116`):** إكمال الهوية الرسمية `MIZANCOM ERP360` ونظام التصميم **Red & Gold Enterprise** عبر العميلين والتصديرات والوثائق وOpenAPI (`Web 79/79`, `Backend 107/107`).
+- **Neon / Railway Staging على `HEAD` الحالي (`1f7d1382`):** `NOT_VERIFIED` (آخر تحقق حي يعود إلى `Run 82`).
+- **`NOT_VERIFIED`:** بوابة `Run 116` في CI و`Playwright E2E` بعد `C3-UI`، Staging على `HEAD`، مزوّد `Google Sign-In` الحقيقي، النسخ الاحتياطي والاستعادة E2E، الجهاز الفيزيائي `DEVICE_VERIFIED`، والإنتاج.
 
 ---
 
@@ -157,7 +168,7 @@
 ---
 
 ## 9. داخل النطاق مقابل خارج النطاق
-- **داخل النطاق المنفّذ/المتحقق:** `V1.0` الأساسي + `Wave 2A/2B` + `Batch B0` (`0021`) + `Batch B1/B2` + `Batch C1` + `Batch C2 Part 1 & Part 2` (`235/235`) + `C3-A` (مُتحقق عبر `Run 113`) + تصحيح `CON-13` الجراحي المحلي (`PENDING_RUN114`).
+- **داخل النطاق المنفّذ/المتحقق:** `V1.0` الأساسي + `Wave 2A/2B` + `Batch B0..C2` (`235/235`) + `C3-A` وختامه الجراحي `CON-13` (مُتحقق عبر `Run 113/114`) + لوحات `C3-Brand` (`Run 115`) + إغلاق **`C3-Brand + C3-UI`** محلياً (`PENDING_RUN116`).
 - **خارج النطاق حالياً (مؤجل أو محظور):** `C3-B` (تنظيف `CON-13` في Backend Zod وAndroid Kotlin)، `V1.1` (`M08, M09, M13, M14, M24, M35, M47 CRUD, M49/M50/M59/M60` الكاملة)، `V1.2` (`M36..M40, M44, M45 dynamic`)، `V2.0` (`M07, M41..M43, M46, M53, M54`)، `Room v9 / SQLCipher`، `company-accounting`، والمجلدات الأرشيفية.
 
 ---
@@ -167,6 +178,6 @@
 2. **`CONF-08`:** غموض/بتر نصّي في القرارين `OD-2026-12-13-03/04` بمصادر الحوكمة القديمة.
 3. **`TD-06` (`CON-02`):** مصير مسودات Android أوفلاين (`OFFLINE_DRAFT`) وسياسة المزامنة المستقبلية.
 4. **`CONF-03 / AUD-09` (`C3-B`):** توحيد افتراضات `minor_unit_scale` و`QTY_SCALE` في Backend Zod وAndroid Kotlin.
-5. **توحيد الهوية الترحيبية (محسوم في `C3-A`):** جرى توحيد `README.md` و`metadata.json` و`index.html` و`vite.config.ts` و`i18n.ts` و`strings.xml` إلى `MIZANCOM ERP360`.
+5. **توحيد الهوية والتصميم (`C3-A` + `C3-Brand + C3-UI`):** مكتمل وموحّد على `MIZANCOM ERP360` + `Red & Gold Enterprise` (`Meridian Orbit`) بانتظار تحقق CI (`Run 116`).
 6. **تحفظات `P1` وضوابط GitHub:** فرع `main` غير محمي (`protected=false`, `BLOCKED_OPTIONAL`)؛ حاجز التزامن في اختبار `Batch B0` يعترض `inventory_fifo_layers` قبل `item_batches`؛ حارس `DATABASE_URL` في الاختبار يستخدم `denylist` regex لا `allowlist`.
 7. **فارق الأرشيف:** `MIZAN_REFERENCE_AUTHORITY_REGISTER.md` يذكر `MIZAN_ALL_REQUESTED_CONTENTS_SINGLE_FILE_AR_c8ae41b6.md` غير الموجود حالياً في `public/assets/aistudio/` مقابل وجود 4 ملفات أحدث (`v1.0.1` + 3 ملفات `Paste_December_15_*`).

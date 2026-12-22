@@ -201,7 +201,7 @@ fun ReportsScreen(
         ) {
             FilledTonalButton(
                 onClick = {
-                    val companyName = state.activeCompany?.let { if (state.isArabic) it.legalNameAr else it.legalNameEn } ?: "Mizan ERP"
+                    val companyName = state.activeCompany?.let { if (state.isArabic) it.legalNameAr else it.legalNameEn } ?: "MIZANCOM ERP360"
                     val intent = if (selectedTab == 4 || selectedTab == 5) {
                         DocumentExporter.exportCashFlowAndReconPdf(
                             context, companyName, effectiveCashFlow, state.subledgerReconciliation, state.isArabic

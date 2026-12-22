@@ -149,8 +149,8 @@ export interface Dictionary {
 }
 
 const AR: Dictionary = {
-  appTitle: "ميزان كوم ERP360",
-  appSubtitle: "نظام إدارة الأعمال والمحاسبة المتكامل",
+  appTitle: "MIZANCOM ERP360",
+  appSubtitle: "منصة موحّدة لإدارة الأعمال والموارد والعمليات",
   onlineOnlyNotice: "متصل مباشرة بالخادم المركزي — بياناتك محمية ومحدّثة لحظياً",
   offlineLockTitle: "انقطع الاتصال بالشبكة — تم إيقاف الترحيل المالي مؤقتاً",
   offlineLockBody:
@@ -302,7 +302,7 @@ const AR: Dictionary = {
 
 const EN: Dictionary = {
   appTitle: "MIZANCOM ERP360",
-  appSubtitle: "Integrated Business Accounting & Operations",
+  appSubtitle: "Unified Enterprise Accounting & Operations Platform",
   onlineOnlyNotice: "Connected directly to central server — real-time protected records",
   offlineLockTitle: "Connection Lost — Financial Posting Paused",
   offlineLockBody:

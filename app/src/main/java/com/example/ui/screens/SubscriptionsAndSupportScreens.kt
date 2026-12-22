@@ -140,7 +140,7 @@ fun QuotaExceededModalDialog(
                 ) {
                     Icon(Icons.Default.WorkspacePremium, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(if (isArabic) "الترقية لباقة ميزان برو (بلا حدود)" else "Upgrade to Mizan Pro (Unlimited)")
+                    Text(if (isArabic) "الترقية لباقة MIZANCOM ERP360 Pro (بلا حدود)" else "Upgrade to MIZANCOM ERP360 Pro (Unlimited)")
                 }
             }
         },
@@ -194,7 +194,7 @@ fun PlansAndSubscriptionScreen(
                         )
                         Text(
                             text = if (snap.isPaidPlan) {
-                                if (isArabic) "اشتراك ميزان برو نشط (${snap.planTier})" else "Mizan Pro Active (${snap.planTier})"
+                                if (isArabic) "اشتراك MIZANCOM ERP360 Pro نشط (${snap.planTier})" else "MIZANCOM ERP360 Pro Active (${snap.planTier})"
                             } else {
                                 if (isArabic) "الباقة الحالية: الباقة المجانية" else "Current Plan: Free Starter"
                             },
@@ -243,7 +243,7 @@ fun PlansAndSubscriptionScreen(
                                 onClick = {
                                     copyToClipboard(
                                         context,
-                                        "Mizan Device ID",
+                                        "MIZANCOM ERP360 Device ID",
                                         uiState.deviceAccountId,
                                         if (isArabic) "تم نسخ معرّف التفعيل" else "Activation ID copied"
                                     )
@@ -476,9 +476,9 @@ fun PlansAndSubscriptionScreen(
                             onClick = {
                                 showWhatsAppChooser = false
                                 val msg = if (isArabic) {
-                                    "مرحباً فريق ميزان ERP، أرغب بتفعيل اشتراك ميزان برو.\nمعرّف التفعيل الخاص بي: ${uiState.deviceAccountId}\nسأرفق صورة إشعار الدفع الآن."
+                                    "مرحباً فريق MIZANCOM ERP360، أرغب بتفعيل اشتراك MIZANCOM ERP360 Pro.\nمعرّف التفعيل الخاص بي: ${uiState.deviceAccountId}\nسأرفق صورة إشعار الدفع الآن."
                                 } else {
-                                    "Hello Mizan ERP Team, I would like to activate Mizan Pro.\nMy Activation ID: ${uiState.deviceAccountId}"
+                                    "Hello MIZANCOM ERP360 Team, I would like to activate MIZANCOM ERP360 Pro.\nMy Activation ID: ${uiState.deviceAccountId}"
                                 }
                                 val uri = Uri.parse("https://wa.me/${phone.whatsappDigits}?text=${Uri.encode(msg)}")
                                 context.startActivity(Intent(Intent.ACTION_VIEW, uri))
@@ -564,8 +564,8 @@ fun SupportFeedbackScreen(
                         )
                     }
                     Text(
-                        text = if (isArabic) "فريق ميزان ERP معك خطوة بخطوة. تواصل معنا عبر واتساب أو الاتصال أو البريد، ولا نجمع أبداً أرصدتك أو بيانات عملائك."
-                        else "The Mizan ERP team is here to help via WhatsApp, phone, or email. We never collect financial balances or PII.",
+                        text = if (isArabic) "فريق MIZANCOM ERP360 معك خطوة بخطوة. تواصل معنا عبر واتساب أو الاتصال أو البريد، ولا نجمع أبداً أرصدتك أو بيانات عملائك."
+                        else "The MIZANCOM ERP360 team is here to help via WhatsApp, phone, or email. We never collect financial balances or PII.",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -604,7 +604,7 @@ fun SupportFeedbackScreen(
                             onClick = {
                                 val intent = supportViewModel.buildWhatsAppIntent(
                                     phone = phone,
-                                    customBody = if (isArabic) "مرحباً فريق الدعم الفني لتطبيق ميزان ERP، لدي استفسار:" else "Hello Mizan ERP Support:",
+                                    customBody = if (isArabic) "مرحباً فريق الدعم الفني لـ MIZANCOM ERP360، لدي استفسار:" else "Hello MIZANCOM ERP360 Support:",
                                     deviceAccountId = deviceAccountId,
                                     uiMode = uiMode,
                                     accountMode = accountMode,
@@ -648,8 +648,8 @@ fun SupportFeedbackScreen(
                                 onClick = {
                                     val intent = supportViewModel.buildEmailIntent(
                                         emailAddress = email,
-                                        subject = if (isArabic) "طلب دعم فني — ميزان ERP" else "Support Request — Mizan ERP",
-                                        body = if (isArabic) "مرحباً فريق ميزان،\n" else "Hello Mizan Team,\n",
+                                        subject = if (isArabic) "طلب دعم فني — MIZANCOM ERP360" else "Support Request — MIZANCOM ERP360",
+                                        body = if (isArabic) "مرحباً فريق MIZANCOM ERP360،\n" else "Hello MIZANCOM ERP360 Team,\n",
                                         deviceAccountId = deviceAccountId,
                                         uiMode = uiMode,
                                         accountMode = accountMode,
@@ -680,7 +680,7 @@ fun SupportFeedbackScreen(
                     )
                     Text(
                         text = if (uiState.isSignedInWithGoogle) {
-                            if (isArabic) "متصل بحساب جوجل: ستُرسل ملاحظتك مباشرةً إلى فريق ميزان سحابياً." else "Signed in with Google: submits directly to our team."
+                            if (isArabic) "متصل بحساب جوجل: ستُرسل ملاحظتك مباشرةً إلى فريق MIZANCOM ERP360 سحابياً." else "Signed in with Google: submits directly to our team."
                         } else {
                             if (isArabic) "حساب محلي أوفلاين: ستُحفظ ملاحظتك محلياً وتُفتح تلقائياً عبر واتساب أو البريد لإرسالها دون الحاجة لتسجيل دخول جوجل."
                             else "Local offline mode: saves locally and opens WhatsApp or Email automatically with technical diagnostics."

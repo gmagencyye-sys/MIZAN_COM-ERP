@@ -314,7 +314,7 @@ object LightweightXlsxWriter {
     /**
      * Styles index table:
      *  0 = default normal text
-     *  1 = header cell (bold white on emerald/teal #0F6E56 fill)
+     *  1 = header cell (bold white on Imperial Burgundy #881C2D fill)
      *  2 = bold text
      *  3 = numeric 2-decimal (#,##0.00)
      *  4 = numeric 2-decimal bold (#,##0.00)
@@ -337,7 +337,7 @@ object LightweightXlsxWriter {
             """<fills count="3">""" +
             """<fill><patternFill patternType="none"/></fill>""" +
             """<fill><patternFill patternType="gray125"/></fill>""" +
-            """<fill><patternFill patternType="solid"><fgColor rgb="FF0F6E56"/><bgColor indexed="64"/></patternFill></fill>""" +
+            """<fill><patternFill patternType="solid"><fgColor rgb="FF881C2D"/><bgColor indexed="64"/></patternFill></fill>""" +
             """</fills>""" +
             """<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>""" +
             """<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>""" +

@@ -90,7 +90,7 @@ fun AiFinancialAdvisorSheet(
         val lowStock = state.commercial.inventoryItems.count { it.qtyOnHandScaled <= it.reorderLevelScaled }
         val companyName = state.activeCompany?.let {
             if (state.isArabic) it.legalNameAr else it.legalNameEn
-        } ?: "Mizan ERP"
+        } ?: "MIZANCOM ERP360"
 
         FinancialAdvisorContext(
             companyName = companyName,

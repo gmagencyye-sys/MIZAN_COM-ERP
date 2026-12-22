@@ -1,6 +1,6 @@
-# ميزان كوم ERP360 — MIZANCOM ERP360
+# MIZANCOM ERP360
 
-منصة محاسبة وإدارة موارد مؤسسية عالمية محايدة (`Global-Neutral ERP`) مبنية على القيد المزدوج الصارم (`Double-Entry Accounting`)، الدفتر غير القابل للتعديل (`Append-Only Ledger`)، والدقة المالية الصفرية للفواصل العائمة (`BIGINT / BigInt / Long` للمبالغ، و`NUMERIC(18,6)` لأسعار الصرف، والكسور الصحيحة للكميات).
+منصة موحّدة لإدارة الأعمال والمحاسبة والموارد والعمليات (`Global-Neutral ERP`) مبنية على القيد المزدوج الصارم (`Double-Entry Accounting`)، الدفتر غير القابل للتعديل (`Append-Only Ledger`)، والدقة المالية الصفرية للفواصل العائمة (`BIGINT / BigInt / Long` للمبالغ، و`NUMERIC(18,6)` لأسعار الصرف، والكسور الصحيحة للكميات).
 
 تعتمد المنصة المعمارية الثنائية الأصلية الموحّدة المعتمدة في **[`ADR-023`](docs/v2_migration/ADR_023_DUAL_NATIVE_UNIFIED_ARCHITECTURE.md)**:
 - **عميل Android الأصلي (`app/`):** `Kotlin + Jetpack Compose + Material 3 + Room v8` (`63` جدولاً مجمّداً ببصمة `8.json`) بوضعين منفصلين تماماً (`STANDALONE_LOCAL` المستقل و`CLOUD` المتصل بالخادم بلا كتابة مالية محلية في `Room`).

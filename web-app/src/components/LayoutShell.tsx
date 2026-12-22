@@ -40,6 +40,7 @@ import {
 } from "../domain/modulesCatalog";
 import type { ActiveTenantContext } from "../domain/onlineOnlyGuard";
 import type { EntityContextData, MeWorkspacesResult } from "../api/mizanApiClient";
+import { MizanBrandLogo } from "./ui/MizanBrandLogo";
 
 interface LayoutShellProps {
   readonly locale: LocaleCode;
@@ -206,7 +207,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
               }
             }}
             placeholder={isAr ? "بحث سريع في القائمة..." : "Quick jump..."}
-            className="w-full min-h-[44px] lg:min-h-[38px] ps-9 pe-3 py-2 text-base sm:text-sm rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
+            className="w-full min-h-[44px] lg:min-h-[38px] ps-9 pe-3 py-2 text-base sm:text-sm rounded-md border border-[#D4CFC7] dark:border-[#384558] bg-[#F7F5F2] dark:bg-[#11161E] text-[#1D2430] dark:text-[#F4F3F1] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#881C2D] dark:focus:ring-[#F06478]"
           />
         </div>
       </div>
@@ -240,7 +241,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                     className="w-full min-h-[44px] lg:min-h-[36px] flex items-center justify-between gap-2 px-3 py-2 rounded-md text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 text-start"
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
-                      <Icon className="w-4 h-4 text-[#155E59] dark:text-teal-400 shrink-0" />
+                      <Icon className="w-4 h-4 text-[#881C2D] dark:text-[#F06478] shrink-0" />
                       <span className="truncate">{isAr ? item.labelAr : item.labelEn}</span>
                     </span>
                     <span className="text-xs text-slate-400 shrink-0 truncate max-w-[90px]">
@@ -290,21 +291,21 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                           type="button"
                           data-testid={resolvedTestId}
                           onClick={() => handleNavClick(item.section, item.subTab)}
-                          className={`w-full min-h-[44px] lg:min-h-[36px] flex items-center justify-between gap-2 px-3 py-2 rounded-md text-sm font-medium transition-colors text-start ${
+                          className={`w-full min-h-[44px] lg:min-h-[36px] flex items-center justify-between gap-2 px-3 py-2 rounded-md text-sm font-medium transition-colors text-start border-s-2 ${
                             active
-                              ? "bg-[#155E59] text-white"
-                              : "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                              ? "bg-[#881C2D] text-white border-[#F2C14E]"
+                              : "border-transparent text-[#1D2430] hover:bg-[#EFECE7] dark:text-[#F4F3F1] dark:hover:bg-[#222D3C]"
                           }`}
                         >
                           <span className="flex items-center gap-2.5 min-w-0">
-                            <Icon className="w-4 h-4 shrink-0" />
+                            <Icon className={`w-4 h-4 shrink-0 ${active ? "text-[#F2C14E]" : ""}`} />
                             <span className="truncate">{isAr ? item.labelAr : item.labelEn}</span>
                           </span>
                           {item.showUnreadBadge && unreadNotificationsCount > 0 && (
                             <span
                               dir="ltr"
                               className={`text-xs font-bold tabular-nums inline-block shrink-0 ${
-                                active ? "text-teal-100" : "text-[#155E59] dark:text-teal-400"
+                                active ? "text-[#F2C14E]" : "text-[#881C2D] dark:text-[#F06478]"
                               }`}
                             >
                               {unreadNotificationsCount > 99 ? "99+" : unreadNotificationsCount}
@@ -324,23 +325,16 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
   );
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-clip flex bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip flex bg-[#F7F5F2] text-[#1D2430] dark:bg-[#11161E] dark:text-[#F4F3F1]">
       {/* Desktop Persistent Sidebar (272px) */}
-      <aside className="no-print hidden lg:flex lg:flex-col lg:w-[272px] lg:shrink-0 border-e border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-        <div className="h-16 px-5 flex items-center gap-3 border-b border-slate-200 dark:border-slate-800">
-          <img
-            src="/favicon.svg"
-            alt={dict.appTitle}
-            className="w-8 h-8 rounded-md shrink-0"
+      <aside className="no-print hidden lg:flex lg:flex-col lg:w-[272px] lg:shrink-0 border-e border-[#E6E2DB] bg-white dark:border-[#293444] dark:bg-[#1A222E]">
+        <div className="h-16 px-5 flex items-center border-b border-[#E6E2DB] dark:border-[#293444]">
+          <MizanBrandLogo
+            variant="horizontal"
+            size="md"
+            showTagline
+            tagline={isAr ? "إدارة الأعمال والمحاسبة" : "Business ERP"}
           />
-          <div className="min-w-0">
-            <div className="text-base font-bold tracking-tight text-slate-900 dark:text-white truncate">
-              {dict.appTitle}
-            </div>
-            <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-              {isAr ? "إدارة الأعمال والمحاسبة" : "Business ERP"}
-            </div>
-          </div>
         </div>
 
         {renderSidebarNav(false)}
@@ -362,13 +356,10 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
           />
           <div
             data-testid="mobile-nav-panel"
-            className="relative z-10 w-80 max-w-[85vw] max-h-[100dvh] bg-white dark:bg-slate-900 h-full flex flex-col border-e border-slate-200 dark:border-slate-800 shadow-xl"
+            className="relative z-10 w-80 max-w-[85vw] max-h-[100dvh] bg-white dark:bg-[#1A222E] h-full flex flex-col border-e border-[#E6E2DB] dark:border-[#293444] shadow-xl"
           >
-            <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 shrink-0">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <img src="/favicon.svg" alt={dict.appTitle} className="w-7 h-7 rounded shrink-0" />
-                <span className="font-bold text-base truncate">{dict.appTitle}</span>
-              </div>
+            <div className="h-14 px-4 flex items-center justify-between border-b border-[#E6E2DB] dark:border-[#293444] shrink-0">
+              <MizanBrandLogo variant="horizontal" size="sm" />
               <button
                 type="button"
                 data-testid="mobile-nav-close-btn"
@@ -480,7 +471,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
       {/* Main Column */}
       <div className="flex-1 min-w-0 max-w-full flex flex-col">
         {/* Top Persistent Context Bar */}
-        <header className="no-print sticky top-0 z-30 h-14 sm:h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-2.5 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4 max-w-full">
+        <header className="no-print sticky top-0 z-30 h-14 sm:h-16 bg-white dark:bg-[#1A222E] border-b border-[#E6E2DB] dark:border-[#293444] px-2.5 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4 max-w-full">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <button
               type="button"
@@ -498,7 +489,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
               data-period-id={tenantContext.fiscalPeriodId || undefined}
               className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300 min-w-0 overflow-hidden"
             >
-              <Building2 className="w-4 h-4 text-[#155E59] shrink-0 hidden sm:block" />
+              <Building2 className="w-4 h-4 text-[#881C2D] dark:text-[#F06478] shrink-0 hidden sm:block" />
               <span className="font-semibold text-slate-900 dark:text-white truncate min-w-0">
                 {entityDisplayName}
               </span>
@@ -610,7 +601,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
               {unreadNotificationsCount > 0 && (
                 <span
                   dir="ltr"
-                  className="absolute -top-1 -end-1 px-1.5 min-w-[18px] text-center bg-[#155E59] text-white rounded-full text-xs font-bold leading-tight tabular-nums"
+                  className="absolute -top-1 -end-1 px-1.5 min-w-[18px] text-center bg-[#881C2D] text-white rounded-full text-xs font-bold leading-tight tabular-nums"
                 >
                   {unreadNotificationsCount > 99 ? "99+" : unreadNotificationsCount}
                 </span>
@@ -621,7 +612,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
               <button
                 type="button"
                 onClick={onInstallPwa}
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#155E59] hover:bg-[#0F4C48] text-white text-sm font-medium whitespace-nowrap shrink-0"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#881C2D] hover:bg-[#6B1221] text-white text-sm font-medium whitespace-nowrap shrink-0 transition-colors"
               >
                 <Download className="w-4 h-4" />
                 <span>{dict.installApp}</span>
@@ -738,8 +729,8 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
               onClick={btn.onClick}
               className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-md px-1 text-[11px] font-medium transition-colors ${
                 btn.active
-                  ? "text-[#155E59] dark:text-teal-300 bg-teal-50/80 dark:bg-teal-950/50 font-semibold"
-                  : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  ? "text-[#881C2D] dark:text-[#F06478] bg-[#FCEBEF] dark:bg-[#5A1220]/70 font-semibold"
+                  : "text-[#525C6A] dark:text-[#B4BCC8] hover:bg-[#EFECE7] dark:hover:bg-[#222D3C]"
               }`}
             >
               <span className="relative inline-flex">
@@ -747,7 +738,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                 {btn.badge !== undefined && btn.badge > 0 && (
                   <span
                     dir="ltr"
-                    className="absolute -top-1.5 -end-2.5 min-w-[16px] px-1 rounded-full bg-[#155E59] text-white text-[10px] font-bold leading-tight tabular-nums text-center"
+                    className="absolute -top-1.5 -end-2.5 min-w-[16px] px-1 rounded-full bg-[#881C2D] text-white text-[10px] font-bold leading-tight tabular-nums text-center"
                   >
                     {btn.badge > 99 ? "99+" : btn.badge}
                   </span>

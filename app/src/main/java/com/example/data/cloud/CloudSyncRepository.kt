@@ -67,7 +67,7 @@ class CloudSyncRepository(
             val exists = userRef.get().await().exists()
             val payload = mutableMapOf<String, Any>(
                 "uid" to uid,
-                "displayName" to (currentUser.displayName?.takeIf { it.isNotBlank() } ?: "مستخدم ميزان"),
+                "displayName" to (currentUser.displayName?.takeIf { it.isNotBlank() } ?: "مستخدم MIZANCOM ERP360"),
                 "email" to (currentUser.email ?: ""),
                 "activeWorkspaceId" to activeWorkspaceId,
                 "updatedAt" to FieldValue.serverTimestamp()
@@ -90,7 +90,7 @@ class CloudSyncRepository(
 
         fun firestoreFinancialProhibitedError(): IllegalStateException = IllegalStateException(
             "$FIRESTORE_FINANCIAL_PROHIBITED_CODE: يُمنع استخدام Firestore كدفتر مالي أو لمزامنة القيود والفواتير والسندات والعضويات (ADR-023 / CON-10). " +
-                "تتم المزامنة السحابية حصراً عبر خادم MIZAN REST / PostgreSQL الموحّد."
+                "تتم المزامنة السحابية حصراً عبر خادم MIZANCOM ERP360 REST / PostgreSQL الموحّد."
         )
     }
 
