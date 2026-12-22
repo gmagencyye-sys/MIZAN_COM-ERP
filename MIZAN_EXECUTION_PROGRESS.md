@@ -2727,3 +2727,22 @@
   - `LOCAL VERIFIED (Python3 Static Gate)`: `PASS`.
   - `Gradle / kotlinc / JUnit / Robolectric (21 new C2 tests + existing 188 tests)`: `BLOCKED LOCALLY — PENDING GITHUB CI`.
   - `C2 Part 1 Closure / Staging / Device / Production`: `NOT VERIFIED` (remains open until Run 105 receives `9/9` CI).
+
+
+---
+
+## Run 106 — C2 Part 1 Single Assertion Fix & Truth Snapshot Update
+- **Base Commit:** `3bd4caaa90b987c505558ec3eff7c06136aa22ea` (Run 105 CI `50942710307`: `8/9 FAILURE` — Android compiled production & unit tests, built APK, matched `Room v8`, and passed `208/209` tests; only `GovernanceCloudViewModelC2Test.kt:531` failed).
+- **Strict Scope (`3` files only):**
+  1. Modified `app/src/test/java/com/example/GovernanceCloudViewModelC2Test.kt` (`SHA-256: c2927be9585bfa9692495e811585beac60f2c8825fbc8be6cba62ddc5cfd9288`): replaced literal `"ERR_STANDALONE_ISOLATED"` at line `:531` with `MizanBackendRestClient.ERR_STANDALONE_ISOLATED` (`"STANDALONE_LOCAL_LEDGER_ISOLATED"`). Full-file scan confirmed zero other literal `"ERR_STANDALONE_ISOLATED"` occurrences and valid `MizanBackendRestClient` import.
+  2. Updated `docs/EXTERNAL_TRUTH_SNAPSHOT.json` (`SHA-256: 4f83b657dc233bfabacb16d613037bc4a9f781dc578d638e7a405fcda5c73d28`, `3600` B `<= 24 KiB`): Schema v1.0 recording `observed_head_commit = 3bd4caaa...` (Run 105: `8/9`, `208/209`, ViewModel `9/10`, Approvals UI `6/6`, Audit UI `5/5`, error at `:531`), `last_successful_verified_commit = 805c11f2...` (Run 103: `9/9 PASS`, `188/188`), `Room v8` match, `branch_protected = false`, and `staging`/`physical_device`/`production` = `NOT_VERIFIED`.
+  3. Appended this Run 106 record to `MIZAN_EXECUTION_PROGRESS.md` (`Append-Only`).
+- **Local Verification (Python 3 Static Gate):**
+  - `GovernanceCloudViewModelC2Test.kt`: `BALANCED_OK`, `unused=[]`, literal `"ERR_STANDALONE_ISOLATED"=0`, `const_refs=1`, `has_import=True`.
+  - `docs/EXTERNAL_TRUTH_SNAPSHOT.json`: valid JSON (`3600` B `<= 24 KiB`).
+  - `public/assets/aistudio/` snapshot files: `[]`.
+  - Frozen `Room v8` (`app/schemas/com.example.data.local.MizanDatabase/8.json`) SHA-256: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (`MATCH=True`).
+- **Evidence Status:**
+  - `LOCAL VERIFIED (Python3 Static Gate)`: `PASS`.
+  - `Gradle / kotlinc / JUnit / Robolectric`: `BLOCKED LOCALLY — PENDING GITHUB CI`.
+  - `Run 106 CI / C2 Part 1 Closure / Staging / Physical Device / Production`: `NOT_VERIFIED`.

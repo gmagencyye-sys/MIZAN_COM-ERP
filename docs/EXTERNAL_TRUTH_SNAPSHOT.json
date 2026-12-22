@@ -2,13 +2,14 @@
   "schema_version": "1.0",
   "project": "MIZANCOM ERP360",
   "snapshot_type": "EXTERNAL_TRUTH",
-  "generated_at_utc": "2026-12-22T01:11:23Z",
+  "generated_at_utc": "2026-12-22T01:28:05Z",
   "repository": {
     "name": "gmagencyye-sys/MIZAN_COM-ERP",
     "branch": "main",
-    "head_commit": "22fa4b7b02adb1b01ba0ac91043c68d3fa5fda59",
+    "observed_head_commit": "3bd4caaa90b987c505558ec3eff7c06136aa22ea",
+    "head_commit": "3bd4caaa90b987c505558ec3eff7c06136aa22ea",
     "last_successful_verified_commit": "805c11f2ce8ffd0838ca8d9024236ef0392aee43",
-    "commit_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/commit/22fa4b7b02adb1b01ba0ac91043c68d3fa5fda59",
+    "commit_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/commit/3bd4caaa90b987c505558ec3eff7c06136aa22ea",
     "branch_protected": false
   },
   "last_successful_workflow": {
@@ -20,16 +21,18 @@
     "jobs_total": 9,
     "jobs_success": 9,
     "jobs_failure": 0,
-    "android_tests_passed": 188,
     "android_tests_total": 188,
+    "android_tests_passed": 188,
+    "android_tests_failed": 0,
+    "android_tests_skipped": 0,
     "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
     "room_v8_sha256_match": true
   },
   "latest_workflow": {
-    "run_number": 104,
-    "run_id": 50940707532,
-    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/50940707532",
-    "head_sha": "22fa4b7b02adb1b01ba0ac91043c68d3fa5fda59",
+    "run_number": 105,
+    "run_id": 50942710307,
+    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/50942710307",
+    "head_sha": "3bd4caaa90b987c505558ec3eff7c06136aa22ea",
     "status": "completed",
     "conclusion": "failure",
     "jobs_total": 9,
@@ -37,67 +40,58 @@
     "jobs_failure": 1,
     "failed_job": "android_room_v8",
     "android": {
-      "compile_production_kotlin": "BUILD_VERIFIED",
-      "assemble_debug_apk": "BUILD_VERIFIED",
+      "compile_unit_test_kotlin": "PASS",
+      "assemble_debug_apk": "PASS",
       "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
       "room_v8_sha256_match": true,
-      "compile_unit_test_kotlin": "FAILURE",
-      "compile_error": {
-        "file": "app/src/test/java/com/example/GovernanceCloudViewModelC2Test.kt",
-        "line": 119,
-        "column": 52,
-        "message": "Unresolved reference: 'defaultApprovalsJson'"
+      "tests_total": 209,
+      "tests_passed": 208,
+      "tests_failed": 1,
+      "tests_skipped": 0,
+      "c2_part_1_breakdown": {
+        "GovernanceCloudViewModelC2Test": {"passed": 9, "failed": 1, "total": 10},
+        "ApprovalsCloudScreenC2RobolectricTest": {"passed": 6, "failed": 0, "total": 6},
+        "AuditEventsCloudScreenC2RobolectricTest": {"passed": 5, "failed": 0, "total": 5}
       },
-      "new_c2_tests_executed": 0,
-      "new_c2_suites_declared": {
-        "GovernanceCloudViewModelC2Test": 10,
-        "ApprovalsCloudScreenC2RobolectricTest": 6,
-        "AuditEventsCloudScreenC2RobolectricTest": 5
+      "failure": {
+        "file": "app/src/test/java/com/example/GovernanceCloudViewModelC2Test.kt",
+        "line": 531,
+        "test": "strictIsolationEntitySwitchWipingAndStaleMutationFencing",
+        "cause": "Compared guardErrorCode against literal \"ERR_STANDALONE_ISOLATED\" instead of MizanBackendRestClient.ERR_STANDALONE_ISOLATED (\"STANDALONE_LOCAL_LEDGER_ISOLATED\")."
       }
     }
   },
   "c2_part_1": {
-    "m45_cloud_approvals": "CODE_PRESENT",
-    "m55_audit_events": "CODE_PRESENT",
-    "cloud_rbac": "CODE_PRESENT",
-    "rest_viewmodel_ui_wiring": "CODE_PRESENT",
-    "android_production_build": "BUILD_VERIFIED",
-    "new_c2_tests_21": "NOT_VERIFIED",
-    "android_to_staging_postgresql": "NOT_VERIFIED",
+    "production_build": "BUILD_VERIFIED",
+    "unit_test_compile": "BUILD_VERIFIED",
+    "approvals_ui_robolectric": "TEST_VERIFIED_6_OF_6",
+    "audit_ui_robolectric": "TEST_VERIFIED_5_OF_5",
+    "governance_viewmodel_tests": "FAILED_9_OF_10_AT_RUN105",
+    "run106_ci": "NOT_VERIFIED",
+    "staging": "NOT_VERIFIED",
     "physical_device": "NOT_VERIFIED",
     "production": "NOT_VERIFIED"
-  },
-  "repository_hygiene": {
-    "run104_commit_affected_paths_count": 13,
-    "stray_run102_asset_status": "REMOVED_IN_RUN104",
-    "stray_run103_asset_path": "public/assets/aistudio/EXTERNAL_TRUTH_SNAPSHOT_Run103_C1_5933f2f2.json",
-    "stray_run103_asset_status": "DELETED_LOCALLY_IN_RUN105_PENDING_SYNC"
   },
   "security": {
     "proven_p0_count": 0,
     "p0_blocker": null,
-    "main_branch_protection": "NOT_ENABLED"
+    "branch_protection": "NOT_ENABLED"
   },
   "evidence_boundary": {
-    "code_present": [
-      "M45_CLOUD_APPROVALS",
-      "M55_AUDIT_EVENTS",
-      "CLOUD_RBAC",
-      "REST_VIEWMODEL_UI_WIRING"
-    ],
     "build_verified": [
-      "RUN104_ANDROID_PRODUCTION_COMPILE",
-      "RUN104_DEBUG_APK_BUILD",
+      "RUN105_COMPILE_DEBUG_UNIT_TEST_KOTLIN",
+      "RUN105_ASSEMBLE_DEBUG_APK",
       "ROOM_V8_SHA256_MATCH"
     ],
     "test_verified": [
-      "RUN103_GITHUB_ACTIONS_9_OF_9",
-      "RUN103_ANDROID_188_OF_188"
+      "RUN103_GITHUB_ACTIONS_9_OF_9_ANDROID_188_OF_188",
+      "RUN105_APPROVALS_UI_ROBOLECTRIC_6_OF_6",
+      "RUN105_AUDIT_UI_ROBOLECTRIC_5_OF_5"
     ],
     "not_verified": [
-      "RUN104_AND_RUN105_ANDROID_UNIT_AND_ROBOLECTRIC_CI",
-      "C2_PART_1_21_TESTS_EXECUTION",
-      "ANDROID_TO_STAGING_POSTGRESQL",
+      "RUN106_CI",
+      "C2_PART_1_CLOSURE",
+      "STAGING",
       "PHYSICAL_DEVICE",
       "PRODUCTION"
     ]

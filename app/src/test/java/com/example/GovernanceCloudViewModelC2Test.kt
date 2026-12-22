@@ -528,7 +528,7 @@ class GovernanceCloudViewModelC2Test {
 
         // LOCAL / DEMO / UNCONFIGURED / blank UID / owner mismatch
         assertTrue(vm.loadApprovalsOnline(localCompany, ENTITY_A_ID, UID_A, AppLaunchMode.LOCAL, entityA).isFailure)
-        assertEquals("ERR_STANDALONE_ISOLATED", vm.uiState.value.guardErrorCode)
+        assertEquals(MizanBackendRestClient.ERR_STANDALONE_ISOLATED, vm.uiState.value.guardErrorCode)
         assertTrue(vm.loadApprovalsOnline(cloudCompanyA, ENTITY_A_ID, UID_A, AppLaunchMode.UNCONFIGURED, null).isFailure)
         assertEquals("CLOUD_ENTITY_CONTEXT_REQUIRED", vm.uiState.value.guardErrorCode)
         assertTrue(vm.loadApprovalsOnline(cloudCompanyA, ENTITY_A_ID, "", AppLaunchMode.CLOUD, entityA).isFailure)
