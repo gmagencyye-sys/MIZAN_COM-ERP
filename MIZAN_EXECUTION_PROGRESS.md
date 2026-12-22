@@ -2639,3 +2639,32 @@
   - `LOCAL VERIFIED (Python3 Static Gate)`: `PASS` (after accounting for `@Test` inside KDoc comment).
   - `Gradle / kotlinc / Robolectric / Unit Tests`: `BLOCKED LOCALLY — PENDING GITHUB CI` (no JDK/Android SDK in `/app/applet`).
   - `CI / Staging / Device`: `NOT VERIFIED`.
+
+
+---
+
+## Run 103 — C1 CI Failure Closure (Two Proven Failures Only — Pending CI)
+
+- **Base Commit:** `2086ce41b3f537970539e5c36fbaf0915cd91e55` (Run 102 CI `50935282935`: `8/9` Jobs, Android `188 executed / 186 passed / 2 failed / 0 errors / 0 skipped`; Robolectric C1 `6/6` passed; `Room v8` unchanged).
+- **Strict Scope (4 files only — NO new files, NO backend/web/e2e/Gradle/Room/Robolectric edits):**
+  1. **Track A — `app/src/main/java/com/example/ui/viewmodel/LedgerCloudViewModel.kt`:**
+     - **Root cause:** `executeMutation` and `executeRawMutation` captured `currentGeneration` without binding `(currentUid, currentAccountingEntityId)` on a fresh ViewModel (`null`), causing `isStale()` to suppress real server `403 FORBIDDEN` (and `409`) errors.
+     - **Fix:** Added `bindSessionGeneration(uid, targetEntityId)` (matching `loadJournalEntryDetailOnline`) and called it before capturing `guardGeneration` in **both** `executeMutation` and `executeRawMutation`. If prior non-null identity differs, `clearOnEntitySwitchOrSignOut()` runs first to cancel in-flight jobs and bump `currentGeneration`; `isStale()` itself is completely untouched and strict.
+  2. **Track A — `app/src/test/java/com/example/LedgerCloudViewModelC1Test.kt`:**
+     - Strengthened `reversalBlocksMissingPermissionAndRetains403And409Errors` to assert exact `POST /reverse` count (`== 1`) on fresh-VM `403 FORBIDDEN`, `409 CONFLICT` (`DOUBLE_REVERSAL_FORBIDDEN` & `ALREADY_REVERSED`, matching `pg-repository.ts:175–176, 867–869`), `409 PERIOD_CLOSED` (matching `error-catalog.ts:53–58`), `Idempotency-Key` & 64-hex `X-Request-Hash`, zero follow-up read GETs, plus a fresh-VM `executeRawMutation` (`createAccountOnline`) `403 FORBIDDEN` retention check. Zero `runBlocking`.
+  3. **Track B — `app/src/test/java/com/example/P1O2cCanonicalHashAndRestTest.kt`:**
+     - Added explicit `GET /uoms` (`uom-1`, `unit_scale: 2`) and `GET /accounts` (`data.items` with active postable `rev-acc` (`revenue`), `inv-acc` (`asset`), `cogs-acc` (`expense`)) mock responses matching `MizanBackendRestClient` (`extractListArray` / `listAccounts`), and asserted that `loadEntityContextAndSummary` loaded all prerequisites before calling `createItemOnline`. All fail-closed checks in `O2cCloudViewModel` remain untouched.
+  4. **`MIZAN_EXECUTION_PROGRESS.md`** (`Append-Only`).
+- **Static Verification (`python3`, `GATE_STATUS=PASS`, `exit 0`):**
+  - Brace/paren/bracket balance: `BALANCED_OK` on all 3 Kotlin files.
+  - Unused imports: `[]` on all 3 Kotlin files.
+  - `Float`/`Double` in `LedgerCloudViewModel.kt`: `0`.
+  - `isStale()` intact (`True`), `bindSessionGeneration(uid, targetEntityId)` calls: `2`.
+  - `P1O2c` mock JSON valid (`True`), `extractListArray` accepts `data.items` (`True`), `C1_VM_RUNBLOCKING=0`.
+  - `LedgerCloudScreenC1RobolectricTest.kt` untouched (`ROBO_UNTOUCHED=True`).
+  - Frozen `Room v8` (`app/schemas/com.example.data.local.MizanDatabase/8.json`) SHA-256: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (`MATCH=True`).
+- **Note on Attachment:** `public/assets/aistudio/EXTERNAL_TRUTH_SNAPSHOT_Run102_C1_eaefae88.json` exists in workspace from the user's Run 102 media attachment (NOT created/modified in Run 103); exclude/remove it during manual sync if undesired.
+- **Evidence Status:**
+  - `CODE_PRESENT` / `LOCAL VERIFIED (Python3 Static Gate)`: `PASS`.
+  - `Gradle / kotlinc / Unit Tests / Robolectric`: `BLOCKED LOCALLY — PENDING GITHUB CI`.
+  - `C1 Closure / Staging / Device / Production`: `NOT VERIFIED` (C1 remains open pending Run 103 green CI and Staging verification).

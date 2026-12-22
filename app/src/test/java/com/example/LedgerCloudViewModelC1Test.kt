@@ -695,6 +695,7 @@ class LedgerCloudViewModelC1Test {
         assertEquals("FORBIDDEN", vm.uiState.value.errorCode)
         assertNull(vm.uiState.value.lastOutcome)
         assertFalse(vm.uiState.value.isSubmitting)
+        assertEquals(1, serverErrTransport.requests.count { it.method == "POST" && it.url.endsWith("/reverse") })
         assertTrue(serverErrTransport.requests.none { it.method == "GET" && it.url.contains("/journal-entries?") })
 
         // 3) Reversal of already-reversed entry / reversal-of-reversal -> 409 CONFLICT retained, Idempotency & Hash sent
@@ -714,6 +715,21 @@ class LedgerCloudViewModelC1Test {
         assertTrue(HEX_64.matches(dblReq.headers["X-Request-Hash"].orEmpty()))
         assertTrue(serverErrTransport.requests.none { it.method == "GET" && it.url.contains("/journal-entries?") })
 
+        // 3b) ALREADY_REVERSED DB constraint/trigger -> 409 CONFLICT retained
+        serverErrTransport.requests.clear()
+        serverErrTransport.reverseOverride = 409 to """{"ok":false,"error":{"code":"CONFLICT","message":"Journal entry already reversed.","details":{"conflict_reason":"ALREADY_REVERSED","sqlstate":"23505"}}}"""
+        val alreadyRev = vm.reverseJournalEntryOnline(
+            cloudCompanyA, ENTITY_A_ID, ENTRY_1_ID,
+            RestReverseJournalPayload(PERIOD_1_ID, "2026-01-12", "Already reversed attempt"),
+            UID_A, AppLaunchMode.CLOUD, entityA, idempotencyKey = "test-rev-409-alr01"
+        )
+        assertTrue(alreadyRev.isFailure)
+        assertEquals("CONFLICT", vm.uiState.value.errorCode)
+        assertNull(vm.uiState.value.lastOutcome)
+        assertFalse(vm.uiState.value.isSubmitting)
+        assertEquals(1, serverErrTransport.requests.count { it.method == "POST" && it.url.endsWith("/reverse") })
+        assertTrue(serverErrTransport.requests.none { it.method == "GET" && it.url.contains("/journal-entries?") })
+
         // 4) Closed fiscal period -> 409 PERIOD_CLOSED retained, no refresh
         serverErrTransport.requests.clear()
         serverErrTransport.reverseOverride = 409 to """{"ok":false,"error":{"code":"PERIOD_CLOSED","message":"Fiscal period is closed."}}"""
@@ -726,6 +742,7 @@ class LedgerCloudViewModelC1Test {
         assertEquals("PERIOD_CLOSED", vm.uiState.value.errorCode)
         assertNull(vm.uiState.value.lastOutcome)
         assertFalse(vm.uiState.value.isSubmitting)
+        assertEquals(1, serverErrTransport.requests.count { it.method == "POST" && it.url.endsWith("/reverse") })
         assertTrue(serverErrTransport.requests.none { it.method == "GET" && it.url.contains("/journal-entries?") })
 
         // 5) Reversal-only permission does not fire forbidden follow-up read GETs after success
@@ -742,6 +759,21 @@ class LedgerCloudViewModelC1Test {
         assertTrue(serverErrTransport.requests.none { it.method == "GET" && it.url.contains("/journal-entries?") })
         assertTrue(serverErrTransport.requests.none { it.method == "GET" && it.url.contains("/reconciliation/") })
         vm.clearOnEntitySwitchOrSignOut()
+
+        // 6) Fresh ViewModel executeRawMutation retains server 403 FORBIDDEN (no stale suppression)
+        val rawTransport = DeterministicLedgerTransport()
+        rawTransport.forcedStatus.set(403 to """{"ok":false,"error":{"code":"FORBIDDEN","message":"Account create denied."}}""")
+        val rawVm = LedgerCloudViewModel(newClient(rawTransport))
+        val rawDenied = rawVm.createAccountOnline(
+            cloudCompanyA, ENTITY_A_ID,
+            RestCreateAccountPayload("4300", "Denied Rev", "revenue", "credit", "SAR"),
+            UID_A, AppLaunchMode.CLOUD, entityA, idempotencyKey = "test-raw-403-key01"
+        )
+        assertTrue(rawDenied.isFailure)
+        assertEquals("FORBIDDEN", rawVm.uiState.value.errorCode)
+        assertFalse(rawVm.uiState.value.isSubmitting)
+        assertEquals(1, rawTransport.requests.count { it.method == "POST" && it.url.endsWith("/accounts") })
+        rawVm.clearOnEntitySwitchOrSignOut()
     }
 
     @Test

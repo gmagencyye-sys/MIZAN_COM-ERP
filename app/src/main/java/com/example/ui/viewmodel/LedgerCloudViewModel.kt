@@ -1021,6 +1021,19 @@ class LedgerCloudViewModel(
         return Result.failure(ex)
     }
 
+    private fun bindSessionGeneration(uid: String, targetEntityId: String): Long {
+        if ((currentUid != null && currentUid != uid) ||
+            (currentAccountingEntityId != null && currentAccountingEntityId != targetEntityId)
+        ) {
+            clearOnEntitySwitchOrSignOut()
+        }
+        if (currentUid == null || currentAccountingEntityId == null) {
+            currentUid = uid
+            currentAccountingEntityId = targetEntityId
+        }
+        return currentGeneration
+    }
+
     private suspend fun executeMutation(
         targetEntityId: String,
         uid: String,
@@ -1028,7 +1041,7 @@ class LedgerCloudViewModel(
         refreshAction: suspend () -> Unit,
         block: suspend () -> RestCommandOutcome
     ): Result<RestCommandOutcome> {
-        val guardGeneration = currentGeneration
+        val guardGeneration = bindSessionGeneration(uid, targetEntityId)
         _uiState.update { it.copy(isSubmitting = true, errorCode = null, errorMessage = null, lastSuccessMessage = null, refreshWarning = null) }
         return runCatching {
             val outcome = block()
@@ -1067,7 +1080,7 @@ class LedgerCloudViewModel(
         refreshAction: suspend () -> Unit,
         block: suspend () -> Pair<Int, JsonObject>
     ): Result<Pair<Int, JsonObject>> {
-        val guardGeneration = currentGeneration
+        val guardGeneration = bindSessionGeneration(uid, targetEntityId)
         _uiState.update { it.copy(isSubmitting = true, errorCode = null, errorMessage = null, lastSuccessMessage = null, refreshWarning = null) }
         return runCatching {
             val res = block()

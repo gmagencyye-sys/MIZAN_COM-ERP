@@ -171,6 +171,18 @@ class P1O2cCanonicalHashAndRestTest {
                         200,
                         """{"ok":true,"data":{"accounting_entity_id":"ae-sar","overall_status":"RECONCILED","rows":[{"subledger_code":"AR","control_account_mapped":true,"subledger_minor":"13000","gl_minor":"13000","variance_minor":"0","reconciled":true,"fail_closed_reason":null}]}}"""
                     )
+                    req.method == "GET" && req.url.endsWith("/uoms") -> RestHttpResponse(
+                        200,
+                        """{"ok":true,"data":{"accounting_entity_id":"ae-sar","items":[{"id":"uom-1","code":"PCS","name":"Pieces","unit_scale":2}]}}"""
+                    )
+                    req.method == "GET" && req.url.contains("/accounts") -> RestHttpResponse(
+                        200,
+                        """{"ok":true,"data":{"accounting_entity_id":"ae-sar","total_count":3,"limit":200,"offset":0,"items":[
+                            {"id":"rev-acc","accounting_entity_id":"ae-sar","code":"4000","name":"Sales Revenue","account_class":"revenue","normal_side":"credit","currency_code":"SAR","parent_id":null,"is_postable":true,"is_fx_position":false,"is_active":true,"has_postings":false,"version":1,"created_at_utc":"2026-01-01T00:00:00Z"},
+                            {"id":"inv-acc","accounting_entity_id":"ae-sar","code":"1300","name":"Inventory","account_class":"asset","normal_side":"debit","currency_code":"SAR","parent_id":null,"is_postable":true,"is_fx_position":false,"is_active":true,"has_postings":false,"version":1,"created_at_utc":"2026-01-01T00:00:00Z"},
+                            {"id":"cogs-acc","accounting_entity_id":"ae-sar","code":"5000","name":"COGS","account_class":"expense","normal_side":"debit","currency_code":"SAR","parent_id":null,"is_postable":true,"is_fx_position":false,"is_active":true,"has_postings":false,"version":1,"created_at_utc":"2026-01-01T00:00:00Z"}
+                        ]}}"""
+                    )
                     req.method == "GET" -> RestHttpResponse(200, """{"ok":true,"data":[]}""")
                     req.url.endsWith("/post") -> RestHttpResponse(
                         200,
@@ -216,6 +228,10 @@ class P1O2cCanonicalHashAndRestTest {
         assertTrue(ctxRes.isSuccess)
         assertEquals("SAR", vm.uiState.value.entityContext?.baseCurrency?.code)
         assertEquals("RECONCILED", vm.uiState.value.reconciliation?.overallStatus)
+        assertTrue(vm.uiState.value.uoms.any { it.id == "uom-1" && it.unitScale == 2 })
+        assertTrue(vm.uiState.value.ledgerAccounts.any { it.id == "rev-acc" && it.isActive && it.isPostable && it.accountClass == "revenue" })
+        assertTrue(vm.uiState.value.ledgerAccounts.any { it.id == "inv-acc" && it.isActive && it.isPostable })
+        assertTrue(vm.uiState.value.ledgerAccounts.any { it.id == "cogs-acc" && it.isActive && it.isPostable })
 
         // 3. Full O2C operations via client & VM send Authorization + Idempotency-Key + 64-hex X-Request-Hash
         assertTrue(vm.createCustomerOnline(cloudCompany, "ae-sar", RestCreateCustomerPayload("C-01", "Al-Noor")).isSuccess)
