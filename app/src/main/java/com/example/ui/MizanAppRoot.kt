@@ -293,6 +293,7 @@ fun MizanAppRoot(
         p2pInventoryCloudViewModel.clearOnEntitySwitchOrSignOut()
         vms.batch3Cloud.clearOnEntitySwitchOrSignOut()
         vms.ledgerCloud.clearOnEntitySwitchOrSignOut()
+        vms.governanceCloud.clearOnEntitySwitchOrSignOut()
         cloudBatchesNotificationsViewModel.clearOnEntitySwitchOrSignOut()
         if (includeOnboardingTeam) {
             cloudOnboardingTeamViewModel.clearOnEntitySwitchOrSignOut()
@@ -1369,7 +1370,9 @@ fun MizanAppRoot(
                                         ApprovalsScreen(
                                             state = state,
                                             strings = strings,
-                                            onDecideApproval = viewModel::decideApprovalRequest
+                                            onDecideApproval = viewModel::decideApprovalRequest,
+                                            governanceCloudViewModel = vms.governanceCloud,
+                                            userUid = currentFirebaseUid
                                         )
                                     }
                                     composable<SecurityBackupRoute> {
@@ -1478,7 +1481,9 @@ fun MizanAppRoot(
                                             thermalPrinterViewModel = thermalPrinterViewModel,
                                             dataImportViewModel = dataImportViewModel,
                                             onOpenCloudWorkspaces = { navigateTopLevel(CloudOnboardingRoute) },
-                                            onCloudSignOut = { signOutCloudSession() }
+                                            onCloudSignOut = { signOutCloudSession() },
+                                            governanceCloudViewModel = vms.governanceCloud,
+                                            userUid = currentFirebaseUid
                                         )
                                     }
                                     composable<CloudOnboardingRoute> {

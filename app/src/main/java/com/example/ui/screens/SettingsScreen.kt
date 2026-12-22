@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,14 +24,18 @@ import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -43,6 +49,9 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,8 +59,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -62,6 +73,7 @@ import com.example.domain.model.FiscalPeriodStatus
 import com.example.domain.model.NormalBalance
 import com.example.ui.components.CloudModeReadOnlyBanner
 import com.example.ui.components.MizanDropdownField
+import com.example.ui.components.MizanEmptyState
 import com.example.ui.components.MizanSectionHeader
 import com.example.ui.components.MizanStatusBadge
 import com.example.ui.components.ProfileAndLogoCard
@@ -69,6 +81,7 @@ import com.example.ui.i18n.MizanStrings
 import com.example.ui.theme.LocalMizanSemanticColors
 import com.example.ui.theme.MizanMonoNumericStyle
 import com.example.ui.viewmodel.DataImportViewModel
+import com.example.ui.viewmodel.GovernanceCloudViewModel
 import com.example.ui.viewmodel.MizanUiState
 import com.example.ui.viewmodel.ThermalPrinterViewModel
 import java.time.LocalDate
@@ -94,7 +107,9 @@ fun SettingsScreen(
     thermalPrinterViewModel: ThermalPrinterViewModel? = null,
     dataImportViewModel: DataImportViewModel? = null,
     onOpenCloudWorkspaces: () -> Unit = {},
-    onCloudSignOut: () -> Unit = {}
+    onCloudSignOut: () -> Unit = {},
+    governanceCloudViewModel: GovernanceCloudViewModel? = null,
+    userUid: String = ""
 ) {
     val semantic = LocalMizanSemanticColors.current
     val isCloudMode = state.launchMode == AppLaunchMode.CLOUD
@@ -121,7 +136,14 @@ fun SettingsScreen(
     ) {
         ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 12.dp) {
             tabs.forEachIndexed { idx, label ->
-                Tab(selected = selectedTab == idx, onClick = { selectedTab = idx }, text = { Text(label) })
+                Tab(
+                    selected = selectedTab == idx,
+                    onClick = { selectedTab = idx },
+                    text = { Text(label) },
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .testTag("settings_tab_$idx")
+                )
             }
         }
 
@@ -656,27 +678,50 @@ fun SettingsScreen(
 
             // 4: Immutable Audit Trail
             4 -> {
-                LazyColumn(
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(state.core.auditLogs, key = { it.id }) { log ->
-                        Card(
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    MizanStatusBadge(
-                                        label = log.action.uppercase(),
-                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                    Text(log.entityTable, style = MizanMonoNumericStyle.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (isCloudMode && governanceCloudViewModel != null) {
+                    CloudAuditEventsTab(
+                        state = state,
+                        strings = strings,
+                        viewModel = governanceCloudViewModel,
+                        userUid = userUid
+                    )
+                } else if (isCloudMode) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp)
+                            .testTag("cloud_audit_unavailable")
+                    ) {
+                        CloudModeReadOnlyBanner(
+                            isArabic = state.isArabic,
+                            customMessageAr = "سجل التدقيق السحابي غير متاح مؤقتاً؛ تم إخفاء سجلات الجهاز المحلية في الوضع السحابي.",
+                            customMessageEn = "Cloud Audit Events are unavailable; local Room logs are hidden in Cloud mode."
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.testTag("local_audit_list")
+                    ) {
+                        items(state.core.auditLogs, key = { it.id }) { log ->
+                            Card(
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        MizanStatusBadge(
+                                            label = log.action.uppercase(),
+                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                        Text(log.entityTable, style = MizanMonoNumericStyle.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Text(log.summary, style = MaterialTheme.typography.bodySmall)
+                                    Text(log.createdAt.take(19), style = MizanMonoNumericStyle.copy(fontSize = 10.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                Text(log.summary, style = MaterialTheme.typography.bodySmall)
-                                Text(log.createdAt.take(19), style = MizanMonoNumericStyle.copy(fontSize = 10.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -856,3 +901,334 @@ fun SettingsScreen(
         )
     }
 }
+
+@Composable
+private fun CloudAuditEventsTab(
+    state: MizanUiState,
+    strings: MizanStrings,
+    viewModel: GovernanceCloudViewModel,
+    userUid: String
+) {
+    val semantic = LocalMizanSemanticColors.current
+    val cloudState by viewModel.uiState.collectAsState()
+    val activeEntityId = state.activeCloudEntity.accountingEntityId
+
+    LaunchedEffect(activeEntityId, userUid) {
+        viewModel.launchLoadAuditEvents(
+            company = state.activeCompany,
+            accountingEntityId = activeEntityId,
+            uid = userUid,
+            launchMode = state.launchMode,
+            activeCloudEntity = state.activeCloudEntity,
+            limit = cloudState.auditLimit,
+            offset = 0,
+            refreshContextAndRbac = true
+        )
+    }
+
+    val canReadAudit = !cloudState.hasLoadedPermissions() || cloudState.hasPermission("audit_event.read")
+    val isForbidden = (cloudState.hasLoadedPermissions() && !canReadAudit) || cloudState.auditErrorCode == "FORBIDDEN"
+
+    LazyColumn(
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("cloud_audit_list")
+    ) {
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                modifier = Modifier.fillMaxWidth().testTag("cloud_audit_header")
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Column {
+                                Text(
+                                    text = strings.pick("سجل التدقيق السحابي (للقراءة فقط)", "Cloud Audit Events (Read-Only)"),
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    text = state.activeCloudEntity.entityName.ifBlank { activeEntityId.ifBlank { "—" } },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.launchLoadAuditEvents(
+                                    company = state.activeCompany,
+                                    accountingEntityId = activeEntityId,
+                                    uid = userUid,
+                                    launchMode = state.launchMode,
+                                    activeCloudEntity = state.activeCloudEntity,
+                                    limit = cloudState.auditLimit,
+                                    offset = cloudState.auditOffset,
+                                    refreshContextAndRbac = true
+                                )
+                            },
+                            enabled = !cloudState.isLoadingAudit,
+                            modifier = Modifier
+                                .heightIn(min = 44.dp)
+                                .testTag("cloud_audit_refresh_btn")
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(strings.pick("تحديث", "Refresh"))
+                        }
+                    }
+                    if (cloudState.hasLoadedPermissions()) {
+                        val roleLabel = cloudState.effectiveRoleCode ?: "—"
+                        val catalogInfo = cloudState.rbacCatalog?.let {
+                            " • ${it.actorPermissions.size}/${it.canonicalCount}"
+                        }.orEmpty()
+                        Text(
+                            text = "${strings.pick("الدور الفعلي", "Role")}: $roleLabel$catalogInfo",
+                            style = MizanMonoNumericStyle.copy(fontSize = 11.sp),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.testTag("cloud_audit_rbac_summary")
+                        )
+                    }
+                }
+            }
+        }
+
+        if (!cloudState.guardErrorMessage.isNullOrBlank()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = semantic.negativeContainer,
+                    border = BorderStroke(1.dp, semantic.negative.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth().testTag("cloud_audit_guard_error")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = semantic.negative)
+                        Text(
+                            text = "${cloudState.guardErrorCode ?: "GUARD"}: ${cloudState.guardErrorMessage}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = semantic.negative
+                        )
+                    }
+                }
+            }
+        }
+
+        if (cloudState.isLoadingAudit) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp)
+                        .testTag("cloud_audit_loading"),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(strings.pick("جارٍ تحميل سجل التدقيق من الخادم...", "Loading audit events from server..."))
+                }
+            }
+        } else if (isForbidden) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = semantic.warningContainer.copy(alpha = 0.65f)),
+                    border = BorderStroke(1.dp, semantic.warning.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth().testTag("cloud_audit_forbidden")
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Default.Lock, contentDescription = null, tint = semantic.warning)
+                            Text(
+                                text = strings.pick("صلاحية غير كافية", "Insufficient Permission"),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = semantic.warning
+                            )
+                        }
+                        Text(
+                            text = strings.pick(
+                                "دورك الحالي لا يملك صلاحية audit_event.read لعرض سجل التدقيق السحابي.",
+                                "Your current role lacks audit_event.read permission to view Cloud Audit Events."
+                            ),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+        } else if (!cloudState.auditErrorMessage.isNullOrBlank()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = semantic.negativeContainer,
+                    border = BorderStroke(1.dp, semantic.negative.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth().testTag("cloud_audit_error")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = semantic.negative)
+                        Text(
+                            text = "${cloudState.auditErrorCode ?: "ERROR"}: ${cloudState.auditErrorMessage}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = semantic.negative
+                        )
+                    }
+                }
+            }
+        } else if (cloudState.auditEvents.isEmpty()) {
+            item {
+                MizanEmptyState(
+                    icon = Icons.Default.Security,
+                    title = strings.pick("لا توجد أحداث تدقيق", "No audit events"),
+                    subtitle = strings.pick("لم تُسجّل أحداث تدقيق لهذه المنشأة السحابية بعد.", "No audit events recorded for this cloud entity yet."),
+                    modifier = Modifier.testTag("cloud_audit_empty")
+                )
+            }
+        } else {
+            items(cloudState.auditEvents, key = { it.id }) { ev ->
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth().testTag("cloud_audit_event_${ev.id}")
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            MizanStatusBadge(
+                                label = ev.action.uppercase(),
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = ev.entityTable,
+                                style = MizanMonoNumericStyle.copy(fontSize = 11.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (!ev.documentNumber.isNullOrBlank()) {
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Text(
+                                    text = ev.documentNumber,
+                                    style = MizanMonoNumericStyle.copy(fontSize = 12.sp),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                        Text(ev.summary, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            text = "${ev.actorName.ifBlank { ev.actorUserId.take(8) }} (${ev.actorRole})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Text(
+                                    text = ev.createdAtUtc.take(19).replace('T', ' '),
+                                    style = MizanMonoNumericStyle.copy(fontSize = 10.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (!ev.requestId.isNullOrBlank()) {
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Text(
+                                        text = "req:${ev.requestId.take(12)}",
+                                        style = MizanMonoNumericStyle.copy(fontSize = 10.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!isForbidden && (cloudState.auditTotalCount > cloudState.auditLimit || cloudState.auditOffset > 0)) {
+            item {
+                val hasPrev = cloudState.auditOffset > 0
+                val hasNext = cloudState.auditOffset + cloudState.auditEvents.size < cloudState.auditTotalCount
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .testTag("cloud_audit_pagination"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.launchLoadAuditEvents(
+                                company = state.activeCompany,
+                                accountingEntityId = activeEntityId,
+                                uid = userUid,
+                                launchMode = state.launchMode,
+                                activeCloudEntity = state.activeCloudEntity,
+                                limit = cloudState.auditLimit,
+                                offset = (cloudState.auditOffset - cloudState.auditLimit).coerceAtLeast(0),
+                                refreshContextAndRbac = false
+                            )
+                        },
+                        enabled = hasPrev && !cloudState.isLoadingAudit,
+                        modifier = Modifier.heightIn(min = 44.dp).testTag("cloud_audit_prev_btn")
+                    ) {
+                        Text(strings.pick("السابق", "Previous"))
+                    }
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        val from = if (cloudState.auditEvents.isEmpty()) 0 else cloudState.auditOffset + 1
+                        val to = cloudState.auditOffset + cloudState.auditEvents.size
+                        Text(
+                            text = "$from–$to / ${cloudState.auditTotalCount}",
+                            style = MizanMonoNumericStyle.copy(fontSize = 12.sp),
+                            modifier = Modifier.testTag("cloud_audit_page_info")
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.launchLoadAuditEvents(
+                                company = state.activeCompany,
+                                accountingEntityId = activeEntityId,
+                                uid = userUid,
+                                launchMode = state.launchMode,
+                                activeCloudEntity = state.activeCloudEntity,
+                                limit = cloudState.auditLimit,
+                                offset = cloudState.auditOffset + cloudState.auditLimit,
+                                refreshContextAndRbac = false
+                            )
+                        },
+                        enabled = hasNext && !cloudState.isLoadingAudit,
+                        modifier = Modifier.heightIn(min = 44.dp).testTag("cloud_audit_next_btn")
+                    ) {
+                        Text(strings.pick("التالي", "Next"))
+                    }
+                }
+            }
+        }
+    }
+}
+

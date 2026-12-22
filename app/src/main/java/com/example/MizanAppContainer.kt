@@ -41,6 +41,7 @@ import com.example.ui.viewmodel.CloudOnboardingTeamViewModel
 import com.example.ui.viewmodel.DailyMovementsReviewViewModel
 import com.example.ui.viewmodel.DataImportViewModel
 import com.example.ui.viewmodel.DocumentAttachmentsViewModel
+import com.example.ui.viewmodel.GovernanceCloudViewModel
 import com.example.ui.viewmodel.InventoryAndGovernanceViewModel
 import com.example.ui.viewmodel.InvoiceEditorViewModel
 import com.example.ui.viewmodel.LearningGuideViewModel
@@ -329,6 +330,10 @@ class MizanAppContainer(private val appContext: Context) {
                 owner,
                 LedgerCloudViewModel.Factory(backendRestClient)
             )[LedgerCloudViewModel::class.java],
+            governanceCloud = ViewModelProvider(
+                owner,
+                GovernanceCloudViewModel.Factory(backendRestClient)
+            )[GovernanceCloudViewModel::class.java],
             cloudOnboardingTeam = ViewModelProvider(
                 owner,
                 CloudOnboardingTeamViewModel.Factory(backendRestClient)
@@ -369,6 +374,7 @@ data class MizanViewModels(
     val p2pInventoryCloud: P2pInventoryCloudViewModel,
     val batch3Cloud: Batch3CloudViewModel,
     val ledgerCloud: LedgerCloudViewModel,
+    val governanceCloud: GovernanceCloudViewModel,
     val cloudOnboardingTeam: CloudOnboardingTeamViewModel,
     val cloudBatchesNotifications: CloudBatchesNotificationsViewModel
 )

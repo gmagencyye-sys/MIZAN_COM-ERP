@@ -1,0 +1,84 @@
+{
+  "schema_version": "1.0",
+  "project": "MIZANCOM ERP360",
+  "snapshot_type": "EXTERNAL_TRUTH",
+  "generated_at_utc": "2026-12-22T00:49:57Z",
+  "repository": {
+    "name": "gmagencyye-sys/MIZAN_COM-ERP",
+    "branch": "main",
+    "head_commit": "805c11f2ce8ffd0838ca8d9024236ef0392aee43",
+    "parent_commit": "2086ce41b3f537970539e5c36fbaf0915cd91e55",
+    "commit_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/commit/805c11f2ce8ffd0838ca8d9024236ef0392aee43",
+    "branch_protected": false
+  },
+  "workflow": {
+    "name": "MIZAN ERP — Batch 4 PostgreSQL (17 & 16) RLS + Android Room v8 Guard CI",
+    "run_number": 103,
+    "run_id": 50937493360,
+    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/50937493360",
+    "head_sha": "805c11f2ce8ffd0838ca8d9024236ef0392aee43",
+    "status": "completed",
+    "conclusion": "success",
+    "created_at_utc": "2026-12-22T00:41:41Z",
+    "completed_at_utc": "2026-12-22T00:46:50Z",
+    "jobs_total": 9,
+    "jobs_success": 9,
+    "jobs_failure": 0,
+    "jobs_skipped": 0,
+    "jobs": {
+      "android_room_v8": "success",
+      "backend_pg16_rls_concurrency": "success",
+      "backend_pg17_rls_concurrency": "success",
+      "backend_docker_runtime_fail_closed_migrator": "success",
+      "firestore_con10_rules_emulator": "success",
+      "web_pwa_online_only": "success",
+      "e2e_o2c_browser_pg16_auth_emulator": "success",
+      "e2e_p2p_inventory_browser_pg16_auth_emulator": "success",
+      "e2e_batch3_v1_closure_browser_pg16_auth_emulator": "success"
+    }
+  },
+  "android": {
+    "assemble_debug_apk": "success",
+    "test_suites": 29,
+    "tests_total": 188,
+    "tests_passed": 188,
+    "tests_failed": 0,
+    "tests_errors": 0,
+    "tests_skipped": 0,
+    "ledger_cloud_screen_c1_robolectric": {"passed": 6, "failed": 0},
+    "ledger_cloud_viewmodel_c1": {"passed": 10, "failed": 0},
+    "p1_o2c_canonical_hash_and_rest": {"passed": 2, "failed": 0},
+    "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
+    "room_v8_sha256_match": true
+  },
+  "artifacts": {
+    "android_test_reports": {"artifact_id": 17496118286, "name": "android-debug-unit-test-reports", "size_bytes": 79256},
+    "debug_apk": {"artifact_id": 17495423681, "name": "mizan-debug-apk", "size_bytes": 45721396}
+  },
+  "c1": {
+    "code_and_ci": "TEST_VERIFIED",
+    "staging_integration": "NOT_VERIFIED",
+    "device_verification": "NOT_VERIFIED",
+    "production_verification": "NOT_VERIFIED",
+    "remaining_known_gap": {
+      "id": "REST_GAP_FINANCIAL_DEBIT_NOTE_READ",
+      "severity": "P1",
+      "evidence": "backend-core/src/http/app.ts exposes POST /api/v1/entities/:aeId/debit-notes but no GET route; LedgerCloudScreen.kt:1112-1113 explicitly tells the user financial debit notes are shown via posting confirmation and journal entries, while the list is GET /supplier-debit-notes.",
+      "scope_disposition": "Do not silently expand C1 or claim the missing GET list is implemented; validate against M17 acceptance scope and carry as explicit gap unless owner approves a dedicated endpoint."
+    }
+  },
+  "repository_hygiene": {
+    "unexpected_public_asset_added_by_run103_commit": "public/assets/aistudio/EXTERNAL_TRUTH_SNAPSHOT_Run102_C1_eaefae88.json",
+    "commit_diff_evidence": "Added 118-line JSON asset under public/assets/aistudio despite no-new-public-assets rule; remove only this exact stray file in next authorized local execution.",
+    "docs_external_truth_snapshot_status": "STALE_ON_MAIN_AT_RUN103; docs/EXTERNAL_TRUTH_SNAPSHOT.json still references Run82 and head 64b0fcb536a232d12f7a374ba005a6b4dc4f5756."
+  },
+  "security": {
+    "proven_p0_count": 0,
+    "p0_blocker": null,
+    "main_branch_protection": "NOT_ENABLED"
+  },
+  "evidence_boundary": {
+    "verified": ["LIVE_VERIFIED_GITHUB_COMMIT", "TEST_VERIFIED_GITHUB_ACTIONS_9_OF_9", "BUILD_VERIFIED_ANDROID_DEBUG_APK", "TEST_VERIFIED_ANDROID_188_OF_188", "ROOM_V8_HASH_MATCH"],
+    "not_verified": ["ANDROID_TO_STAGING_END_TO_END", "NEON_RAILWAY_FIREBASE_STAGING_FOR_C1", "PHYSICAL_DEVICE", "PRODUCTION"]
+  }
+}

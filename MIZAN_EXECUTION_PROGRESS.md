@@ -2668,3 +2668,36 @@
   - `CODE_PRESENT` / `LOCAL VERIFIED (Python3 Static Gate)`: `PASS`.
   - `Gradle / kotlinc / Unit Tests / Robolectric`: `BLOCKED LOCALLY — PENDING GITHUB CI`.
   - `C1 Closure / Staging / Device / Production`: `NOT VERIFIED` (C1 remains open pending Run 103 green CI and Staging verification).
+
+
+---
+
+## Run 104 — Batch C2 Part 1/2: M45 Cloud Approvals + M55 Audit Events + Cloud RBAC (`Android Native`)
+- **Base Commit:** `805c11f2ce8ffd0838ca8d9024236ef0392aee43` (Run 103 CI `50937493360`: `9/9 PASS`, Android `188/188`).
+- **Scope (`12` files total — `1` deletion + `11` created/modified, cap `≤ 16`):**
+  - Deleted stray Run 102 public asset: `public/assets/aistudio/EXTERNAL_TRUTH_SNAPSHOT_Run102_C1_eaefae88.json`.
+  - Updated `docs/EXTERNAL_TRUTH_SNAPSHOT.json` (`SHA-256: 5933f2f2832e99196d874c3d0b6603afd0002f4969d5dccb5a691894244d81c2`, `4094` B) verbatim with owner-supplied Run 103 external truth snapshot.
+  - Modified `app/src/main/java/com/example/data/cloud/MizanBackendRestClient.kt` (`SHA-256: 958e26af2ed10a9ef3059ebe4fdef7e2c5885194b167bb17a1f760c228d674eb`): added `RestSubmitApprovalPayload`, `RestDecideApprovalPayload`, `listApprovals`, `getApprovalDetail`, `submitApprovalRequest`, `decideApproval` (`executeSignedRawJson` + canonical `MizanCanonicalRequestHashV1`), `listAuditEvents` (fail-closed on `data.events`), `getRbacCatalog` (fail-closed on `data.actor_permissions`).
+  - Created `app/src/main/java/com/example/ui/viewmodel/GovernanceCloudViewModel.kt` (`SHA-256: b56dcec6f37ebbe95d573e47589fc15aea436b57caef45e44c75df894c015a05`): strict session fencing (`bindSessionGeneration` + `isStale` + `clearOnEntitySwitchOrSignOut`), `LOCAL/DEMO/UNCONFIGURED`/UID/owner guards, RBAC checks (`approval.read/submit/approve/reject`, `audit_event.read`, `role.read`), Maker-Checker guard (`can_current_actor_decide`), `supports_reject`, min-3-char reject note, zero `Float`/`Double`, zero Room access.
+  - Modified `app/src/main/java/com/example/MizanAppContainer.kt` (`SHA-256: 2c0f70755dbebe048d1f4081a5465cc92455e797e31ae501bc5691dc0bc89d05`): wired `governanceCloud`.
+  - Modified `app/src/main/java/com/example/ui/MizanAppRoot.kt` (`SHA-256: efcc9fe2748c2aea4b642604458a0452499c24fa9a2e3eca98d433d80b2d16d9`): added `vms.governanceCloud.clearOnEntitySwitchOrSignOut()` in `wipeAllCloudViewModels`, injected `governanceCloudViewModel` + `userUid` into `ApprovalsScreen` and `SettingsScreen`.
+  - Modified `app/src/main/java/com/example/ui/screens/ApprovalsScreen.kt` (`SHA-256: 31657b0ed72078b886563209f40de60d8d4c22bf73c9922a4c63a5ad8668d976`): connected M45 Cloud Approvals Inbox in `CLOUD` mode (zero local `approvalRequests` shown), RBAC/Maker-Checker enforcement, filters, pagination, detail dialog, reject min-3-char note; `STANDALONE_LOCAL` preserved verbatim.
+  - Modified `app/src/main/java/com/example/ui/screens/SettingsScreen.kt` (`SHA-256: e63e5b017a27c8a37b55003569498b438eb2b5ee27c35170355d36941450b24e`): connected Audit Trail tab (`index 4`) to M55 read-only `/audit-events` in `CLOUD` mode (zero local `auditLogs` shown), RBAC guard, deterministic pagination, `settings_tab_$idx` tags; `STANDALONE_LOCAL` preserved verbatim.
+  - Created `app/src/test/java/com/example/GovernanceCloudViewModelC2Test.kt` (`SHA-256: effe490d24b0c39fa9b9ccbf24bd41736f33fcaee27bf6474fb301068715bdb5`, `10` tests).
+  - Created `app/src/test/java/com/example/ApprovalsCloudScreenC2RobolectricTest.kt` (`SHA-256: 5658ab781a41ada66b81326c06dc8428c46763e04385780db37c0ba2b59e9ad4`, `6` tests, `6` `setContent`).
+  - Created `app/src/test/java/com/example/AuditEventsCloudScreenC2RobolectricTest.kt` (`SHA-256: 9ae657163a23d4c8dd61edea1ba6412f3746bc664156356f979092520f146d08`, `5` tests).
+- **Local Verification (Python 3 Static Gate):**
+  - Brace/paren/bracket balance: `BALANCED_OK` on all 9 Kotlin files.
+  - `LazyListScope` direct composable violations: `0` on all 9 files.
+  - `Float`/`Double` in new/modified C2 production code: `0`.
+  - Room/local leaks in `GovernanceCloudViewModel.kt`: `[]`.
+  - `runBlocking` / `waitForIdle()` in new tests: `0` / `0`.
+  - `docs/EXTERNAL_TRUTH_SNAPSHOT.json`: valid JSON (`4094` B, Run 103 / `805c11f2...`).
+  - Stray `EXTERNAL_TRUTH_SNAPSHOT_Run102_C1_eaefae88.json` deleted (`exists=False`).
+  - Frozen `Room v8` (`app/schemas/com.example.data.local.MizanDatabase/8.json`) SHA-256: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (`MATCH=True`).
+- **Note on Attachment:** `public/assets/aistudio/EXTERNAL_TRUTH_SNAPSHOT_Run103_C1_5933f2f2.json` is present from the owner's Run 103 media attachment (not deleted in Run 104); exclude/remove it during manual sync to avoid committing a stray public asset.
+- **Evidence Status:**
+  - `LOCAL VERIFIED (Python3 Static Gate)`: `PASS`.
+  - `Gradle / kotlinc / Unit Tests / Robolectric`: `BLOCKED LOCALLY — PENDING GITHUB CI`.
+  - `Batch C2 Part 1 Closure / Staging / Device / Production`: `NOT VERIFIED`.
+  - Carried-forward gap: `REST_GAP_FINANCIAL_DEBIT_NOTE_READ` (`P1`, unchanged).

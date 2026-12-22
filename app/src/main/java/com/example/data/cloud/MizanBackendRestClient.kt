@@ -326,6 +326,22 @@ data class RestUpsertPostingMapPayload(
     val is_active: Boolean = true
 )
 
+// --- Batch C2 Part 1: M45 Maker-Checker Approvals Payloads ---
+
+@Serializable
+data class RestSubmitApprovalPayload(
+    val document_type: String,
+    val document_id: String,
+    val note: String? = null
+)
+
+@Serializable
+data class RestDecideApprovalPayload(
+    val decision: String,
+    val note: String? = null,
+    val expected_version: Int? = null
+)
+
 // --- P1 V1.0 O2C Payloads ---
 
 @Serializable
@@ -1138,6 +1154,144 @@ class MizanBackendRestClient(
 
     suspend fun listUoms(accountingEntityId: String): JsonArray =
         extractListArray(executeGet("/api/v1/entities/$accountingEntityId/uoms"), "uoms")
+
+    // --- Batch C2 Part 1: M45 Approvals, M55 Audit Events & M48 RBAC Catalog ---
+
+    suspend fun listApprovals(
+        accountingEntityId: String,
+        status: String? = null,
+        documentType: String? = null,
+        mine: Boolean = false,
+        limit: Int = 50,
+        offset: Int = 0
+    ): JsonObject {
+        val q = buildEncodedQueryString(
+            listOf(
+                "status" to status?.trim()?.takeIf { it.isNotEmpty() && it != "all" },
+                "document_type" to documentType?.trim()?.takeIf { it.isNotEmpty() && it != "all" },
+                "mine" to (if (mine) "true" else null),
+                "limit" to limit.coerceIn(1, 200).toString(),
+                "offset" to offset.coerceAtLeast(0).toString()
+            )
+        )
+        val data = extractRequiredDataObject(
+            executeGet("/api/v1/entities/$accountingEntityId/approvals$q"),
+            "approvals"
+        )
+        if (data["items"] !is JsonArray) {
+            throw MizanBackendClientException(
+                code = "INVALID_LIST_RESPONSE",
+                httpStatus = 500,
+                message = "Missing 'data.items' array in /approvals response (fail-closed)."
+            )
+        }
+        return data
+    }
+
+    suspend fun getApprovalDetail(
+        accountingEntityId: String,
+        approvalId: String
+    ): JsonObject = extractRequiredDataObject(
+        executeGet("/api/v1/entities/$accountingEntityId/approvals/${approvalId.trim()}"),
+        "approvals/${approvalId.trim()}"
+    )
+
+    suspend fun submitApprovalRequest(
+        accountingEntityId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestSubmitApprovalPayload
+    ): Pair<Int, JsonObject> {
+        assertOnlineCloudExecution(executionMode)
+        val bodyObj = JsonObject(
+            buildMap<String, JsonElement> {
+                put("document_type", JsonPrimitive(payload.document_type.trim()))
+                put("document_id", JsonPrimitive(payload.document_id.trim()))
+                payload.note?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                    put("note", JsonPrimitive(it))
+                }
+            }
+        )
+        return executeSignedRawJson(
+            method = "POST",
+            accountingEntityId = accountingEntityId,
+            path = "/api/v1/entities/$accountingEntityId/approvals/submit",
+            idempotencyKey = idempotencyKey,
+            payloadJson = bodyObj
+        )
+    }
+
+    suspend fun decideApproval(
+        accountingEntityId: String,
+        approvalId: String,
+        executionMode: AndroidExecutionMode,
+        idempotencyKey: String,
+        payload: RestDecideApprovalPayload
+    ): Pair<Int, JsonObject> {
+        assertOnlineCloudExecution(executionMode)
+        val cleanApprovalId = approvalId.trim()
+        val bodyObj = JsonObject(
+            buildMap<String, JsonElement> {
+                put("decision", JsonPrimitive(payload.decision.trim()))
+                payload.note?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                    put("note", JsonPrimitive(it))
+                }
+                payload.expected_version?.let {
+                    put("expected_version", JsonPrimitive(it))
+                }
+            }
+        )
+        return executeSignedRawJson(
+            method = "POST",
+            accountingEntityId = accountingEntityId,
+            path = "/api/v1/entities/$accountingEntityId/approvals/$cleanApprovalId/decide",
+            idempotencyKey = idempotencyKey,
+            payloadJson = bodyObj,
+            expectedVersion = payload.expected_version
+        )
+    }
+
+    suspend fun listAuditEvents(
+        accountingEntityId: String,
+        limit: Int = 50,
+        offset: Int = 0
+    ): JsonObject {
+        val q = buildEncodedQueryString(
+            listOf(
+                "limit" to limit.coerceIn(1, 200).toString(),
+                "offset" to offset.coerceAtLeast(0).toString()
+            )
+        )
+        val data = extractRequiredDataObject(
+            executeGet("/api/v1/entities/$accountingEntityId/audit-events$q"),
+            "audit-events"
+        )
+        if (data["events"] !is JsonArray) {
+            throw MizanBackendClientException(
+                code = "INVALID_LIST_RESPONSE",
+                httpStatus = 500,
+                message = "Missing 'data.events' array in /audit-events response (fail-closed)."
+            )
+        }
+        return data
+    }
+
+    suspend fun getRbacCatalog(
+        accountingEntityId: String
+    ): JsonObject {
+        val data = extractRequiredDataObject(
+            executeGet("/api/v1/entities/$accountingEntityId/rbac/catalog"),
+            "rbac/catalog"
+        )
+        if (data["actor_permissions"] !is JsonArray) {
+            throw MizanBackendClientException(
+                code = "INVALID_RESPONSE",
+                httpStatus = 500,
+                message = "Missing 'data.actor_permissions' array in /rbac/catalog response (fail-closed)."
+            )
+        }
+        return data
+    }
 
     // --- P1 V1.0 O2C Operations ---
 
