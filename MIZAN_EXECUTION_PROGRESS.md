@@ -2609,3 +2609,33 @@
   - `5f767ba1e881edc972d783326d0bad9f6f6e8d4b45a6986103e57a53757c565a`  `app/src/test/java/com/example/LedgerCloudScreenC1RobolectricTest.kt`
   - `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`  `app/schemas/com.example.data.local.MizanDatabase/8.json`
 - **Verdict:** **RUN 101 SURGICAL TEST FIX COMPLETE LOCALLY — STOP FOR MANUAL SYNCHRONIZATION & GITHUB CI**.
+
+
+---
+
+## Run 102 — Autonomous Batch C1 Final Closure (Android Local Execution, Pending CI)
+
+- **Base Commit:** `c985aa15ea4fe5f547816a4021787ea98b0797f4` (Run 101 CI `50932391286`: `8/9` Jobs, Android `181 executed / 1 failed / 0 skipped`).
+- **Scope Executed (Strict Allowlist — 5 Kotlin files + root `MIZAN_EXECUTION_PROGRESS.md` + 1 stray asset deleted):**
+  1. Deleted stray snapshot file: `public/assets/aistudio/EXTERNAL_TRUTH_SNAPSHOT_Run100_C1_ac2c15fb.json`.
+  2. `app/src/main/java/com/example/ui/viewmodel/O2cCloudViewModel.kt` — `createItemOnline` made strictly fail-closed on empty `uoms` (`UOM_OPTIONS_REQUIRED`, 422), empty `ledgerAccounts` (`ACCOUNTS_REQUIRED`, 422), `revenue_account_id` class check (`revenue`, active, postable), and non-blank optional `inventory_account_id`/`cogs_account_id` (active, postable).
+  3. `app/src/main/java/com/example/ui/viewmodel/LedgerCloudViewModel.kt` — added cancellable `viewModelScope` `detailJob` + `launchLoadJournalEntryDetail`, initialized `currentUid`/`currentAccountingEntityId` when detail is loaded before `loadWorkspace`, enforced fail-closed `detail["lines"] is JsonArray` (`INVALID_RESPONSE`, 500), added per-entry `loadingEntryDetailId` and `entryDetailErrorsById`, added `journal_entry.reverse` ViewModel guard (`FORBIDDEN`, 403, zero `POST /reverse`), and guarded `refreshAfterMutation` reads by `journal_entry.read` / `account.read` when `entityContext != null`.
+  4. `app/src/main/java/com/example/ui/screens/LedgerCloudScreen.kt` — reset local dialogs/forms/expanded state on entity/UID/mode switch in `LaunchedEffect`, dispatched detail loads via `launchLoadJournalEntryDetail`, added `testTag`s (`ledger_cloud_journal_detail_*`, `loading`, `error`, `line`), rendered per-entry detail errors with `MaterialTheme.colorScheme.error`, and prefixed `revError` with `MizanBackendClientException.code`.
+  5. `app/src/test/java/com/example/LedgerCloudViewModelC1Test.kt` — expanded from 4 to 10 pure `runTest` tests covering empty UOMs, empty accounts, missing/inactive/non-postable/non-revenue accounts, invalid optional `inventory_account_id`/`cogs_account_id`, unknown/invalid `unit_scale` UOMs, reversal missing permission (zero mutation), backend `403 FORBIDDEN`, `409 CONFLICT` (`DOUBLE_REVERSAL_FORBIDDEN`), `409 PERIOD_CLOSED`, reversal-only role follow-up read suppression, and journal detail pre-workspace load + fail-closed missing `lines`.
+  6. `app/src/test/java/com/example/LedgerCloudScreenC1RobolectricTest.kt` — added `scrollTagAndClick` helper matching B4 CI-passing pattern (fixing Run 101 `ComposeTimeoutException` caused by un-scrolled `performClick()` inside `LazyColumn` in 320x470dp viewport), verified rendered detail line `ledger_cloud_journal_detail_line_${ENTRY_1_ID}_1`, and added 6th focused Robolectric test `journalDetailErrorDisplaysPerEntryFailureHonestly` (6 `@Test` / 6 `setContent`, zero `runBlocking`, zero `waitForIdle()`).
+- **Static Verification (`python3`):**
+  - Balance: `BALANCED_OK` on all 5 Kotlin files.
+  - Unused imports: `[]` on all 5 Kotlin files.
+  - `Float`/`Double` in modified production files: `0`.
+  - Direct `@Composable` / `remember` / `MaterialTheme` inside `LazyListScope` (`LedgerCloudScreen.kt`): `0`.
+  - Test hygiene: `VM_TESTS=10`, `VM_RUNBLOCKING=0`, `ROBO_TESTS=6`, `ROBO_SETCONTENT=6`, `ROBO_RUNBLOCKING=0`, `ROBO_WAITFORIDLE=0`, `ROBO_TIMEOUT=0`.
+  - `testTag` parity (Robolectric -> `LedgerCloudScreen.kt`): `24/24` matched (`MISSING_TAGS=[]`).
+  - Stray snapshot deleted: `STRAY_EXISTS=False`.
+  - Frozen `Room v8` (`app/schemas/com.example.data.local.MizanDatabase/8.json`) SHA-256: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (`MATCH=True`).
+- **Flagged Gaps (NOT modified — outside Run 102 allowlist):**
+  - **`P1_CI_BLOCKER / TEST_COMPATIBILITY_GAP`:** `app/src/test/java/com/example/P1O2cCanonicalHashAndRestTest.kt:174, 222` mocks all `GET` responses with `{"ok":true,"data":[]}` and calls `createItemOnline` directly without loaded UOMs/accounts. With fail-closed `createItemOnline`, line 222 **will fail in CI** until the owner authorizes updating that test mock.
+  - **`REST_GAP` (existing, unchanged):** `GET /api/v1/entities/:aeId/debit-notes` (noted in UI `ledger_cloud_dn_gap_note`).
+- **Evidence Status:**
+  - `LOCAL VERIFIED (Python3 Static Gate)`: `PASS` (after accounting for `@Test` inside KDoc comment).
+  - `Gradle / kotlinc / Robolectric / Unit Tests`: `BLOCKED LOCALLY — PENDING GITHUB CI` (no JDK/Android SDK in `/app/applet`).
+  - `CI / Staging / Device`: `NOT VERIFIED`.

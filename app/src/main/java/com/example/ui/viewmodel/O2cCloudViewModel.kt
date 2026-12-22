@@ -538,25 +538,76 @@ class O2cCloudViewModel(
             return Result.failure(ex)
         }
         val curState = _uiState.value
-        if (curState.uoms.isNotEmpty()) {
-            val matchedUom = curState.uoms.firstOrNull { it.id == cleanUomId }
-            if (matchedUom == null || matchedUom.unitScale == null || matchedUom.unitScale !in 0..6) {
+        if (curState.uoms.isEmpty()) {
+            val detail = curState.uomsError?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+            val ex = MizanBackendClientException(
+                code = "UOM_OPTIONS_REQUIRED",
+                httpStatus = 422,
+                message = "Server UOM list must be loaded before creating an item (fail-closed, CON-13)$detail."
+            )
+            _uiState.update { it.copy(errorCode = ex.code, errorMessage = ex.message) }
+            return Result.failure(ex)
+        }
+        val matchedUom = curState.uoms.firstOrNull { it.id == cleanUomId }
+        if (matchedUom == null || matchedUom.unitScale == null || matchedUom.unitScale !in 0..6) {
+            val ex = MizanBackendClientException(
+                code = "INVALID_UOM_SELECTION",
+                httpStatus = 422,
+                message = "Selected UOM must exist on the server with a valid integer unit_scale (0..6)."
+            )
+            _uiState.update { it.copy(errorCode = ex.code, errorMessage = ex.message) }
+            return Result.failure(ex)
+        }
+        if (curState.ledgerAccounts.isEmpty()) {
+            val detail = curState.ledgerAccountsError?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+            val ex = MizanBackendClientException(
+                code = "ACCOUNTS_REQUIRED",
+                httpStatus = 422,
+                message = "Server chart of accounts must be loaded before creating an item (fail-closed, CON-13)$detail."
+            )
+            _uiState.update { it.copy(errorCode = ex.code, errorMessage = ex.message) }
+            return Result.failure(ex)
+        }
+        val matchedRev = curState.ledgerAccounts.firstOrNull {
+            it.id == cleanRevAccId &&
+                it.isActive &&
+                it.isPostable &&
+                it.accountClass.equals("revenue", ignoreCase = true)
+        }
+        if (matchedRev == null) {
+            val ex = MizanBackendClientException(
+                code = "INVALID_ACCOUNT_SELECTION",
+                httpStatus = 422,
+                message = "Selected revenue account must be an active postable server revenue account."
+            )
+            _uiState.update { it.copy(errorCode = ex.code, errorMessage = ex.message) }
+            return Result.failure(ex)
+        }
+        val cleanInvAccId = payload.inventory_account_id?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanInvAccId != null) {
+            val matchedInv = curState.ledgerAccounts.firstOrNull {
+                it.id == cleanInvAccId && it.isActive && it.isPostable
+            }
+            if (matchedInv == null) {
                 val ex = MizanBackendClientException(
-                    code = "INVALID_UOM_SELECTION",
+                    code = "INVALID_ACCOUNT_SELECTION",
                     httpStatus = 422,
-                    message = "Selected UOM must exist on the server with a valid integer unit_scale (0..6)."
+                    message = "Selected inventory account must be an active postable server account."
                 )
                 _uiState.update { it.copy(errorCode = ex.code, errorMessage = ex.message) }
                 return Result.failure(ex)
             }
         }
-        if (curState.ledgerAccounts.isNotEmpty()) {
-            val matchedRev = curState.ledgerAccounts.firstOrNull { it.id == cleanRevAccId && it.isActive && it.isPostable }
-            if (matchedRev == null) {
+        val cleanCogsAccId = payload.cogs_account_id?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanCogsAccId != null) {
+            val matchedCogs = curState.ledgerAccounts.firstOrNull {
+                it.id == cleanCogsAccId && it.isActive && it.isPostable
+            }
+            if (matchedCogs == null) {
                 val ex = MizanBackendClientException(
                     code = "INVALID_ACCOUNT_SELECTION",
                     httpStatus = 422,
-                    message = "Selected revenue account must be an active postable server account."
+                    message = "Selected COGS account must be an active postable server account."
                 )
                 _uiState.update { it.copy(errorCode = ex.code, errorMessage = ex.message) }
                 return Result.failure(ex)
@@ -568,8 +619,8 @@ class O2cCloudViewModel(
             uom_id = cleanUomId,
             revenue_account_id = cleanRevAccId,
             default_unit_price_minor = cleanPrice,
-            inventory_account_id = payload.inventory_account_id?.trim()?.takeIf { it.isNotEmpty() },
-            cogs_account_id = payload.cogs_account_id?.trim()?.takeIf { it.isNotEmpty() }
+            inventory_account_id = cleanInvAccId,
+            cogs_account_id = cleanCogsAccId
         )
         return executeOnline(
             company = company,

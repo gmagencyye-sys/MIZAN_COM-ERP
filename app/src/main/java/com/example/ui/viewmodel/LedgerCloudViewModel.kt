@@ -187,6 +187,7 @@ data class LedgerCloudUiState(
     val isLoading: Boolean = false,
     val isSubmitting: Boolean = false,
     val isLoadingEntryDetail: Boolean = false,
+    val loadingEntryDetailId: String? = null,
     val activeEntityId: String? = null,
     val entityContext: RestEntityContext? = null,
     val openFiscalPeriods: List<RestFiscalPeriodInfo> = emptyList(),
@@ -201,6 +202,7 @@ data class LedgerCloudUiState(
     val reconciliation: RestSubledgerReconciliationReport? = null,
     val journalEntriesError: String? = null,
     val entryDetailError: String? = null,
+    val entryDetailErrorsById: Map<String, String> = emptyMap(),
     val accountsError: String? = null,
     val postingMapsError: String? = null,
     val debitNotesError: String? = null,
@@ -224,6 +226,7 @@ class LedgerCloudViewModel(
     val uiState: StateFlow<LedgerCloudUiState> = _uiState.asStateFlow()
 
     private var inFlightJob: Job? = null
+    private var detailJob: Job? = null
     private var currentGeneration: Long = 0L
     private var currentUid: String? = null
     private var currentAccountingEntityId: String? = null
@@ -231,6 +234,8 @@ class LedgerCloudViewModel(
     fun clearOnEntitySwitchOrSignOut() {
         inFlightJob?.cancel()
         inFlightJob = null
+        detailJob?.cancel()
+        detailJob = null
         currentGeneration++
         currentUid = null
         currentAccountingEntityId = null
@@ -585,6 +590,27 @@ class LedgerCloudViewModel(
         }
     }
 
+    fun launchLoadJournalEntryDetail(
+        company: CompanyEntity?,
+        accountingEntityId: String,
+        entryId: String,
+        uid: String,
+        launchMode: AppLaunchMode,
+        activeCloudEntity: ActiveCloudEntityState?
+    ) {
+        detailJob?.cancel()
+        detailJob = viewModelScope.launch {
+            loadJournalEntryDetailOnline(
+                company = company,
+                accountingEntityId = accountingEntityId,
+                entryId = entryId,
+                uid = uid,
+                launchMode = launchMode,
+                activeCloudEntity = activeCloudEntity
+            )
+        }
+    }
+
     suspend fun loadJournalEntryDetailOnline(
         company: CompanyEntity?,
         accountingEntityId: String,
@@ -597,26 +623,59 @@ class LedgerCloudViewModel(
             validateCloudGuard(company, accountingEntityId, uid, launchMode, activeCloudEntity)
         }.getOrElse { err ->
             val apiErr = err as? MizanBackendClientException
-            _uiState.update { it.copy(entryDetailError = "${apiErr?.code ?: "CLOUD_CONTEXT_ERROR"}: ${apiErr?.message ?: err.message}") }
+            val msg = "${apiErr?.code ?: "CLOUD_CONTEXT_ERROR"}: ${apiErr?.message ?: err.message}"
+            val cleanId = entryId.trim()
+            _uiState.update { cur ->
+                cur.copy(
+                    isLoadingEntryDetail = false,
+                    loadingEntryDetailId = null,
+                    entryDetailError = msg,
+                    entryDetailErrorsById = if (cleanId.isNotBlank()) cur.entryDetailErrorsById + (cleanId to msg) else cur.entryDetailErrorsById
+                )
+            }
             return Result.failure(err)
         }
         val cleanEntryId = entryId.trim()
         if (cleanEntryId.isBlank()) {
             return Result.failure(MizanBackendClientException("INVALID_ENTRY_ID", 422, "Valid journal entry ID is required."))
         }
+        if ((currentUid != null && currentUid != uid) ||
+            (currentAccountingEntityId != null && currentAccountingEntityId != targetEntityId)
+        ) {
+            clearOnEntitySwitchOrSignOut()
+        }
+        if (currentUid == null || currentAccountingEntityId == null) {
+            currentUid = uid
+            currentAccountingEntityId = targetEntityId
+        }
         val generation = currentGeneration
-        _uiState.update { it.copy(isLoadingEntryDetail = true, entryDetailError = null) }
+        _uiState.update { cur ->
+            cur.copy(
+                isLoadingEntryDetail = true,
+                loadingEntryDetailId = cleanEntryId,
+                entryDetailError = null,
+                entryDetailErrorsById = cur.entryDetailErrorsById - cleanEntryId
+            )
+        }
         return runCatching {
             val detail = restClient.getJournalEntryDetail(targetEntityId, cleanEntryId)
-            val lines = parseJournalLines(detail["lines"] as? JsonArray ?: JsonArray(emptyList()))
+            val rawLines = detail["lines"] as? JsonArray
+                ?: throw MizanBackendClientException(
+                    code = "INVALID_RESPONSE",
+                    httpStatus = 500,
+                    message = "Journal entry detail response is missing a valid lines array."
+                )
+            val lines = parseJournalLines(rawLines)
             if (isStale(generation, uid, targetEntityId)) {
                 throw CancellationException("Stale journal entry detail ignored.")
             }
             _uiState.update { cur ->
                 cur.copy(
                     isLoadingEntryDetail = false,
+                    loadingEntryDetailId = null,
                     entryLinesById = cur.entryLinesById + (cleanEntryId to lines),
-                    entryDetailError = null
+                    entryDetailError = null,
+                    entryDetailErrorsById = cur.entryDetailErrorsById - cleanEntryId
                 )
             }
             lines
@@ -624,10 +683,13 @@ class LedgerCloudViewModel(
             if (err is CancellationException) throw err
             if (isStale(generation, uid, targetEntityId)) return@onFailure
             val apiErr = err as? MizanBackendClientException
-            _uiState.update {
-                it.copy(
+            val msg = "${apiErr?.code ?: "JOURNAL_DETAIL_FAILED"}: ${apiErr?.message ?: err.message}"
+            _uiState.update { cur ->
+                cur.copy(
                     isLoadingEntryDetail = false,
-                    entryDetailError = "${apiErr?.code ?: "JOURNAL_DETAIL_FAILED"}: ${apiErr?.message ?: err.message}"
+                    loadingEntryDetailId = null,
+                    entryDetailError = msg,
+                    entryDetailErrorsById = cur.entryDetailErrorsById + (cleanEntryId to msg)
                 )
             }
         }
@@ -649,6 +711,15 @@ class LedgerCloudViewModel(
             val apiErr = err as? MizanBackendClientException
             _uiState.update { it.copy(isSubmitting = false, errorCode = apiErr?.code ?: "CLOUD_CONTEXT_ERROR", errorMessage = apiErr?.message ?: err.message) }
             return Result.failure(err)
+        }
+        if (_uiState.value.entityContext != null && !_uiState.value.hasPermission("journal_entry.reverse")) {
+            val ex = MizanBackendClientException(
+                code = "FORBIDDEN",
+                httpStatus = 403,
+                message = "Missing required permission 'journal_entry.reverse'."
+            )
+            _uiState.update { it.copy(isSubmitting = false, errorCode = ex.code, errorMessage = ex.message) }
+            return Result.failure(ex)
         }
         if (entryId.isBlank() || payload.fiscal_period_id.isBlank()) {
             return failValidation("INVALID_REVERSAL", "Entry ID and open fiscal period are required.")
@@ -1038,13 +1109,14 @@ class LedgerCloudViewModel(
     ) {
         if (!refreshJournals && !refreshAccounts && !refreshPostingMaps && !refreshRecon) return
         try {
-            val updatedJournalsData = if (refreshJournals) {
+            val hasCtx = _uiState.value.entityContext != null
+            val updatedJournalsData = if (refreshJournals && (!hasCtx || _uiState.value.hasPermission("journal_entry.read"))) {
                 restClient.listJournalEntries(accountingEntityId = targetEntityId, limit = 100, offset = 0)
             } else null
-            val updatedAccountsData = if (refreshAccounts) {
+            val updatedAccountsData = if (refreshAccounts && (!hasCtx || _uiState.value.hasPermission("account.read"))) {
                 restClient.listAccounts(accountingEntityId = targetEntityId, includeInactive = true, limit = 200, offset = 0)
             } else null
-            val updatedMaps = if (refreshPostingMaps) {
+            val updatedMaps = if (refreshPostingMaps && (!hasCtx || _uiState.value.hasPermission("account.read"))) {
                 parsePostingMaps(restClient.listPostingMaps(targetEntityId))
             } else null
             val updatedRecon = if (refreshRecon && _uiState.value.hasPermission("report.financial.read")) {

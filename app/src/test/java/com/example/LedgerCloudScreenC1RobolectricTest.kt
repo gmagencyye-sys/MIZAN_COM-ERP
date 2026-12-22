@@ -38,7 +38,7 @@ import java.security.MessageDigest
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * Batch C1 Focused Robolectric Suite for LedgerCloudScreen (5 tests, 1 setContent per @Test).
+ * Batch C1 Focused Robolectric Suite for LedgerCloudScreen (6 tests, 1 setContent per @Test).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -87,7 +87,8 @@ class LedgerCloudScreenC1RobolectricTest {
     )
 
     private class FakeLedgerServer(
-        private val permissionsJson: String = FULL_PERMS
+        private val permissionsJson: String = FULL_PERMS,
+        private val journalDetailOverride: Pair<Int, String>? = null
     ) : RestHttpTransport {
         val requests = CopyOnWriteArrayList<RestHttpRequest>()
         override suspend fun execute(request: RestHttpRequest): RestHttpResponse {
@@ -116,15 +117,18 @@ class LedgerCloudScreenC1RobolectricTest {
                         "total_debit_base_minor":"10000","total_credit_base_minor":"10000","line_count":2,
                         "created_by_user_id":"u-1","created_by_name":"Owner","created_at_utc":"2026-01-10T09:00:00Z"}]}}"""
                 )
-                request.method == "GET" && url.endsWith("/journal-entries/$ENTRY_1_ID") -> RestHttpResponse(
-                    200,
-                    """{"ok":true,"data":{"id":"$ENTRY_1_ID","document_number":"JE-2026-0001","entry_number":"1",
-                        "fiscal_period_id":"$PERIOD_1_ID","fiscal_period_code":"2026-01","entry_date":"2026-01-10",
-                        "description":"Opening","status":"posted","reversal_of_id":null,"reversed_by_id":null,"reversed_by_document_number":null,
-                        "total_debit_base_minor":"10000","total_credit_base_minor":"10000","line_count":2,
-                        "created_by_user_id":"u-1","created_by_name":"Owner","created_at_utc":"2026-01-10T09:00:00Z",
-                        "lines":[{"id":"l1","line_no":1,"account_id":"$ACC_REV_ID","account_code":"4000","account_name":"Sales Revenue","currency_code":"$ccy","amount_minor":"10000","exchange_rate":"1.000000","base_amount_minor":"10000","memo":"Rev"}]}}"""
-                )
+                request.method == "GET" && url.endsWith("/journal-entries/$ENTRY_1_ID") -> {
+                    journalDetailOverride?.let { (code, body) -> return RestHttpResponse(code, body) }
+                    RestHttpResponse(
+                        200,
+                        """{"ok":true,"data":{"id":"$ENTRY_1_ID","document_number":"JE-2026-0001","entry_number":"1",
+                            "fiscal_period_id":"$PERIOD_1_ID","fiscal_period_code":"2026-01","entry_date":"2026-01-10",
+                            "description":"Opening","status":"posted","reversal_of_id":null,"reversed_by_id":null,"reversed_by_document_number":null,
+                            "total_debit_base_minor":"10000","total_credit_base_minor":"10000","line_count":2,
+                            "created_by_user_id":"u-1","created_by_name":"Owner","created_at_utc":"2026-01-10T09:00:00Z",
+                            "lines":[{"id":"l1","line_no":1,"account_id":"$ACC_REV_ID","account_code":"4000","account_name":"Sales Revenue","currency_code":"$ccy","amount_minor":"10000","exchange_rate":"1.000000","base_amount_minor":"10000","memo":"Rev"}]}}"""
+                    )
+                }
                 request.method == "POST" && url.endsWith("/reverse") -> RestHttpResponse(
                     201,
                     """{"ok":true,"operation_state":"CLOUD_POSTED","data":{"id":"rev-1","document_number":"JE-2026-0002","replayed":false}}"""
@@ -174,6 +178,15 @@ class LedgerCloudScreenC1RobolectricTest {
             ShadowLooper.idleMainLooper()
             composeRule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    private fun scrollTagAndClick(listTag: String, nodeTag: String) {
+        composeRule.onNodeWithTag(listTag, useUnmergedTree = true).performScrollToNode(hasTestTag(nodeTag))
+        ShadowLooper.idleMainLooper()
+        composeRule.onNodeWithTag(nodeTag, useUnmergedTree = true).performScrollTo()
+        ShadowLooper.idleMainLooper()
+        composeRule.onNodeWithTag(nodeTag, useUnmergedTree = true).performClick()
+        ShadowLooper.idleMainLooper()
     }
 
     @Test
@@ -262,18 +275,52 @@ class LedgerCloudScreenC1RobolectricTest {
                 LedgerCloudScreen(vm, "uid-owner-a", AppLaunchMode.CLOUD, entityA, isArabic = false, activeCompany = companyA)
             }
         }
-        waitForTag("ledger_cloud_journal_expand_$ENTRY_1_ID")
-        composeRule.onNodeWithTag("ledger_cloud_journal_expand_$ENTRY_1_ID", useUnmergedTree = true).performClick()
+        waitForTag("ledger_cloud_journal_card_$ENTRY_1_ID")
+        scrollTagAndClick("ledger_cloud_journal_list", "ledger_cloud_journal_expand_$ENTRY_1_ID")
         composeRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()
-            server.requests.any { it.method == "GET" && it.url.endsWith("/journal-entries/$ENTRY_1_ID") }
+            server.requests.any { it.method == "GET" && it.url.endsWith("/journal-entries/$ENTRY_1_ID") } &&
+                composeRule.onAllNodesWithTag("ledger_cloud_journal_detail_line_${ENTRY_1_ID}_1", useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("ledger_cloud_journal_reverse_btn_$ENTRY_1_ID", useUnmergedTree = true).performClick()
+        composeRule.onNodeWithTag("ledger_cloud_journal_detail_$ENTRY_1_ID", useUnmergedTree = true).performScrollTo()
+        ShadowLooper.idleMainLooper()
+        composeRule.onNodeWithTag("ledger_cloud_journal_detail_line_${ENTRY_1_ID}_1", useUnmergedTree = true).assertIsDisplayed()
+
+        scrollTagAndClick("ledger_cloud_journal_list", "ledger_cloud_journal_reverse_btn_$ENTRY_1_ID")
         waitForTag("ledger_cloud_rev_reason_input")
         composeRule.onNodeWithTag("ledger_cloud_rev_reason_input", useUnmergedTree = true).performTextReplacement("Valid reversal reason")
         composeRule.onNodeWithTag("ledger_cloud_rev_date_input", useUnmergedTree = true).performTextReplacement("2026-01-11")
+        ShadowLooper.idleMainLooper()
         // Verify confirm remains fail-closed until open fiscal period is explicitly selected
         composeRule.onNodeWithTag("ledger_cloud_rev_confirm_btn", useUnmergedTree = true).assertIsNotEnabled()
+    }
+
+    @Test
+    fun journalDetailErrorDisplaysPerEntryFailureHonestly() {
+        val server = FakeLedgerServer(
+            journalDetailOverride = 500 to """{"ok":false,"error":{"code":"INTERNAL_ERROR","message":"Ledger detail unavailable"}}"""
+        )
+        val vm = newVm(server)
+        composeRule.setContent {
+            MizanTheme(isArabic = false, darkTheme = false) {
+                LedgerCloudScreen(vm, "uid-owner-a", AppLaunchMode.CLOUD, entityA, isArabic = false, activeCompany = companyA)
+            }
+        }
+        waitForTag("ledger_cloud_journal_card_$ENTRY_1_ID")
+        scrollTagAndClick("ledger_cloud_journal_list", "ledger_cloud_journal_expand_$ENTRY_1_ID")
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            ShadowLooper.idleMainLooper()
+            server.requests.any { it.method == "GET" && it.url.endsWith("/journal-entries/$ENTRY_1_ID") } &&
+                composeRule.onAllNodesWithTag("ledger_cloud_journal_detail_error_$ENTRY_1_ID", useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("ledger_cloud_journal_detail_error_$ENTRY_1_ID", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodesWithTag("ledger_cloud_journal_detail_line_${ENTRY_1_ID}_1", useUnmergedTree = true)
+                .fetchSemanticsNodes().isEmpty()
+        )
+        assertTrue(vm.uiState.value.entryDetailErrorsById[ENTRY_1_ID]?.contains("INTERNAL_ERROR") == true)
     }
 
     @Test

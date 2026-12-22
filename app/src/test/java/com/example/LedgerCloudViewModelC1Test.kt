@@ -61,6 +61,12 @@ class LedgerCloudViewModelC1Test {
         private const val UID_A = "uid-owner-alpha"
         private const val UID_B = "uid-owner-beta"
         private val HEX_64 = Regex("^[0-9a-f]{64}$")
+        private const val FULL_PERMS_JSON = """[
+            "journal_entry.read","journal_entry.post","journal_entry.reverse",
+            "account.read","account.create","account.update","account.deactivate","account.posting_map.manage",
+            "purchase_return.read","purchase_return.post","party_link.read",
+            "report.financial.read","uom.read","item.read","item.create"
+        ]"""
     }
 
     private val testDispatcher = UnconfinedTestDispatcher()
@@ -119,6 +125,9 @@ class LedgerCloudViewModelC1Test {
             {"id":"$ACC_AP_ID","accounting_entity_id":"$ENTITY_A_ID","code":"2100","name":"AP Control","account_class":"liability","normal_side":"credit","currency_code":"SAR","parent_id":null,"is_postable":true,"is_fx_position":false,"is_active":true,"has_postings":true,"version":2,"created_at_utc":"2026-01-01T00:00:00Z"},
             {"id":"$ACC_OFFSET_ID","accounting_entity_id":"$ENTITY_A_ID","code":"5100","name":"Purchase Allowance","account_class":"expense","normal_side":"debit","currency_code":"SAR","parent_id":null,"is_postable":true,"is_fx_position":false,"is_active":true,"has_postings":false,"version":1,"created_at_utc":"2026-01-01T00:00:00Z"}
         ]"""
+        @Volatile var permissionsJson: String = FULL_PERMS_JSON
+        @Volatile var journalDetailOverride: Pair<Int, String>? = null
+        @Volatile var reverseOverride: Pair<Int, String>? = null
         @Volatile var uomsJson: String = """[
             {"id":"$UOM_1_ID","code":"PCS","name":"Pieces","unit_scale":2}
         ]"""
@@ -145,12 +154,7 @@ class LedgerCloudViewModelC1Test {
                         "base_currency":{"code":"SAR","name":"Saudi Riyal","minor_unit_scale":2,"is_base":true},
                         "currencies":[{"code":"SAR","name":"Saudi Riyal","minor_unit_scale":2,"is_base":true}],
                         "fiscal_periods":[{"id":"$PERIOD_1_ID","period_code":"2026-01","start_date":"2026-01-01","end_date":"2026-01-31","status":"open"}],
-                        "actor":{"role_code":"owner","permissions":[
-                            "journal_entry.read","journal_entry.post","journal_entry.reverse",
-                            "account.read","account.create","account.update","account.deactivate","account.posting_map.manage",
-                            "purchase_return.read","purchase_return.post","party_link.read",
-                            "report.financial.read","uom.read","item.read","item.create"
-                        ]}
+                        "actor":{"role_code":"owner","permissions":$permissionsJson}
                     }}"""
                 )
                 request.method == "GET" && url.contains("/journal-entries?") -> RestHttpResponse(
@@ -167,25 +171,31 @@ class LedgerCloudViewModelC1Test {
                         }]
                     }}"""
                 )
-                request.method == "GET" && url.endsWith("/journal-entries/$ENTRY_1_ID") -> RestHttpResponse(
-                    200,
-                    """{"ok":true,"data":{
-                        "id":"$ENTRY_1_ID","document_number":"JE-2026-0001","entry_number":"1",
-                        "fiscal_period_id":"$PERIOD_1_ID","fiscal_period_code":"2026-01",
-                        "entry_date":"2026-01-10","description":"Opening entry","status":"posted",
-                        "reversal_of_id":null,"reversed_by_id":null,"reversed_by_document_number":null,
-                        "total_debit_base_minor":"10000","total_credit_base_minor":"10000",
-                        "line_count":2,"created_by_user_id":"u-1","created_by_name":"Owner","created_at_utc":"2026-01-10T09:00:00Z",
-                        "lines":[
-                            {"id":"ln-1","line_no":1,"account_id":"$ACC_AP_ID","account_code":"2100","account_name":"AP Control","currency_code":"SAR","amount_minor":"10000","exchange_rate":"1.000000","base_amount_minor":"10000","memo":"Dr"},
-                            {"id":"ln-2","line_no":2,"account_id":"$ACC_REV_ID","account_code":"4000","account_name":"Sales Revenue","currency_code":"SAR","amount_minor":"-10000","exchange_rate":"1.000000","base_amount_minor":"-10000","memo":"Cr"}
-                        ]
-                    }}"""
-                )
-                request.method == "POST" && url.endsWith("/journal-entries/$ENTRY_1_ID/reverse") -> RestHttpResponse(
-                    201,
-                    """{"ok":true,"operation_state":"CLOUD_POSTED","data":{"id":"rev-1","document_number":"JE-2026-0002","replayed":false}}"""
-                )
+                request.method == "GET" && url.endsWith("/journal-entries/$ENTRY_1_ID") -> {
+                    journalDetailOverride?.let { (code, body) -> return RestHttpResponse(code, body) }
+                    RestHttpResponse(
+                        200,
+                        """{"ok":true,"data":{
+                            "id":"$ENTRY_1_ID","document_number":"JE-2026-0001","entry_number":"1",
+                            "fiscal_period_id":"$PERIOD_1_ID","fiscal_period_code":"2026-01",
+                            "entry_date":"2026-01-10","description":"Opening entry","status":"posted",
+                            "reversal_of_id":null,"reversed_by_id":null,"reversed_by_document_number":null,
+                            "total_debit_base_minor":"10000","total_credit_base_minor":"10000",
+                            "line_count":2,"created_by_user_id":"u-1","created_by_name":"Owner","created_at_utc":"2026-01-10T09:00:00Z",
+                            "lines":[
+                                {"id":"ln-1","line_no":1,"account_id":"$ACC_AP_ID","account_code":"2100","account_name":"AP Control","currency_code":"SAR","amount_minor":"10000","exchange_rate":"1.000000","base_amount_minor":"10000","memo":"Dr"},
+                                {"id":"ln-2","line_no":2,"account_id":"$ACC_REV_ID","account_code":"4000","account_name":"Sales Revenue","currency_code":"SAR","amount_minor":"-10000","exchange_rate":"1.000000","base_amount_minor":"-10000","memo":"Cr"}
+                            ]
+                        }}"""
+                    )
+                }
+                request.method == "POST" && url.endsWith("/journal-entries/$ENTRY_1_ID/reverse") -> {
+                    reverseOverride?.let { (code, body) -> return RestHttpResponse(code, body) }
+                    RestHttpResponse(
+                        201,
+                        """{"ok":true,"operation_state":"CLOUD_POSTED","data":{"id":"rev-1","document_number":"JE-2026-0002","replayed":false}}"""
+                    )
+                }
                 request.method == "GET" && url.contains("/accounts") -> RestHttpResponse(
                     200,
                     """{"ok":true,"data":{"accounting_entity_id":"$defaultEntityId","total_count":3,"limit":200,"offset":0,"items":$accountsJson}}"""
@@ -540,6 +550,223 @@ class LedgerCloudViewModelC1Test {
         )
         assertTrue(okRes.isSuccess)
         assertEquals(2, vm.uiState.value.items.size)
+        vm.clearOnEntitySwitchOrSignOut()
+    }
+
+    @Test
+    fun o2cCreateItemOnlineRejectsEmptyUomsListFailClosed() = runTest {
+        val transport = DeterministicLedgerTransport()
+        transport.uomsJson = "[]"
+        val vm = O2cCloudViewModel(newClient(transport))
+        assertTrue(vm.loadEntityContextAndSummary(cloudCompanyA, ENTITY_A_ID, UID_A, AppLaunchMode.CLOUD, entityA).isSuccess)
+        assertTrue(vm.uiState.value.uoms.isEmpty())
+
+        val res = vm.createItemOnline(
+            cloudCompanyA, ENTITY_A_ID,
+            RestCreateItemPayload("SKU-NO-UOM", "No UOM", "stock", UOM_1_ID, "fifo", "1000", null, null, ACC_REV_ID),
+            launchMode = AppLaunchMode.CLOUD, activeCloudEntity = entityA
+        )
+        assertTrue(res.isFailure)
+        assertEquals("UOM_OPTIONS_REQUIRED", vm.uiState.value.errorCode)
+        assertTrue(transport.requests.none { it.method == "POST" && it.url.endsWith("/items") })
+        vm.clearOnEntitySwitchOrSignOut()
+    }
+
+    @Test
+    fun o2cCreateItemOnlineRejectsEmptyAccountsListFailClosed() = runTest {
+        val transport = DeterministicLedgerTransport()
+        transport.accountsJson = "[]"
+        val vm = O2cCloudViewModel(newClient(transport))
+        assertTrue(vm.loadEntityContextAndSummary(cloudCompanyA, ENTITY_A_ID, UID_A, AppLaunchMode.CLOUD, entityA).isSuccess)
+        assertTrue(vm.uiState.value.ledgerAccounts.isEmpty())
+
+        val res = vm.createItemOnline(
+            cloudCompanyA, ENTITY_A_ID,
+            RestCreateItemPayload("SKU-NO-ACC", "No Acc", "stock", UOM_1_ID, "fifo", "1000", null, null, ACC_REV_ID),
+            launchMode = AppLaunchMode.CLOUD, activeCloudEntity = entityA
+        )
+        assertTrue(res.isFailure)
+        assertEquals("ACCOUNTS_REQUIRED", vm.uiState.value.errorCode)
+        assertTrue(transport.requests.none { it.method == "POST" && it.url.endsWith("/items") })
+        vm.clearOnEntitySwitchOrSignOut()
+    }
+
+    @Test
+    fun o2cCreateItemOnlineRejectsInvalidRevenueAndOptionalAccountsFailClosed() = runTest {
+        val transport = DeterministicLedgerTransport()
+        transport.accountsJson = """[
+            {"id":"$ACC_REV_ID","accounting_entity_id":"$ENTITY_A_ID","code":"4000","name":"Inactive Rev","account_class":"revenue","normal_side":"credit","currency_code":"SAR","parent_id":null,"is_postable":true,"is_fx_position":false,"is_active":false,"has_postings":false,"version":1,"created_at_utc":"2026-01-01T00:00:00Z"},
+            {"id":"$ACC_AP_ID","accounting_entity_id":"$ENTITY_A_ID","code":"2100","name":"AP Control","account_class":"liability","normal_side":"credit","currency_code":"SAR","parent_id":null,"is_postable":true,"is_fx_position":false,"is_active":true,"has_postings":false,"version":1,"created_at_utc":"2026-01-01T00:00:00Z"},
+            {"id":"$ACC_OFFSET_ID","accounting_entity_id":"$ENTITY_A_ID","code":"4010","name":"Group Rev","account_class":"revenue","normal_side":"credit","currency_code":"SAR","parent_id":null,"is_postable":false,"is_fx_position":false,"is_active":true,"has_postings":false,"version":1,"created_at_utc":"2026-01-01T00:00:00Z"},
+            {"id":"acc-rev-ok","accounting_entity_id":"$ENTITY_A_ID","code":"4020","name":"Valid Rev","account_class":"revenue","normal_side":"credit","currency_code":"SAR","parent_id":null,"is_postable":true,"is_fx_position":false,"is_active":true,"has_postings":false,"version":1,"created_at_utc":"2026-01-01T00:00:00Z"}
+        ]"""
+        val vm = O2cCloudViewModel(newClient(transport))
+        assertTrue(vm.loadEntityContextAndSummary(cloudCompanyA, ENTITY_A_ID, UID_A, AppLaunchMode.CLOUD, entityA).isSuccess)
+
+        listOf(
+            "acc-missing",
+            ACC_REV_ID,
+            ACC_AP_ID,
+            ACC_OFFSET_ID
+        ).forEach { badRevId ->
+            val res = vm.createItemOnline(
+                cloudCompanyA, ENTITY_A_ID,
+                RestCreateItemPayload("SKU-BAD-REV", "Bad Rev", "stock", UOM_1_ID, "fifo", "1000", null, null, badRevId),
+                launchMode = AppLaunchMode.CLOUD, activeCloudEntity = entityA
+            )
+            assertTrue("Expected failure for revenue account $badRevId", res.isFailure)
+            assertEquals("INVALID_ACCOUNT_SELECTION", vm.uiState.value.errorCode)
+        }
+
+        // Non-blank invalid optional inventory_account_id and cogs_account_id rejected
+        assertTrue(
+            vm.createItemOnline(
+                cloudCompanyA, ENTITY_A_ID,
+                RestCreateItemPayload("SKU-BAD-INV", "Bad Inv", "stock", UOM_1_ID, "fifo", "1000", ACC_REV_ID, null, "acc-rev-ok"),
+                launchMode = AppLaunchMode.CLOUD, activeCloudEntity = entityA
+            ).isFailure
+        )
+        assertEquals("INVALID_ACCOUNT_SELECTION", vm.uiState.value.errorCode)
+        assertTrue(
+            vm.createItemOnline(
+                cloudCompanyA, ENTITY_A_ID,
+                RestCreateItemPayload("SKU-BAD-COGS", "Bad COGS", "stock", UOM_1_ID, "fifo", "1000", null, "acc-cogs-missing", "acc-rev-ok"),
+                launchMode = AppLaunchMode.CLOUD, activeCloudEntity = entityA
+            ).isFailure
+        )
+        assertEquals("INVALID_ACCOUNT_SELECTION", vm.uiState.value.errorCode)
+        assertTrue(transport.requests.none { it.method == "POST" && it.url.endsWith("/items") })
+        vm.clearOnEntitySwitchOrSignOut()
+    }
+
+    @Test
+    fun o2cCreateItemOnlineRejectsInvalidUomScaleFailClosed() = runTest {
+        val transport = DeterministicLedgerTransport()
+        transport.uomsJson = """[
+            {"id":"uom-null-scale","code":"BAD1","name":"Null Scale","unit_scale":null},
+            {"id":"uom-big-scale","code":"BAD2","name":"Big Scale","unit_scale":7}
+        ]"""
+        val vm = O2cCloudViewModel(newClient(transport))
+        assertTrue(vm.loadEntityContextAndSummary(cloudCompanyA, ENTITY_A_ID, UID_A, AppLaunchMode.CLOUD, entityA).isSuccess)
+
+        listOf("uom-unknown", "uom-null-scale", "uom-big-scale").forEach { badUom ->
+            val res = vm.createItemOnline(
+                cloudCompanyA, ENTITY_A_ID,
+                RestCreateItemPayload("SKU-BAD-UOM", "Bad UOM", "stock", badUom, "fifo", "1000", null, null, ACC_REV_ID),
+                launchMode = AppLaunchMode.CLOUD, activeCloudEntity = entityA
+            )
+            assertTrue("Expected failure for uom $badUom", res.isFailure)
+            assertEquals("INVALID_UOM_SELECTION", vm.uiState.value.errorCode)
+        }
+        assertTrue(transport.requests.none { it.method == "POST" && it.url.endsWith("/items") })
+        vm.clearOnEntitySwitchOrSignOut()
+    }
+
+    @Test
+    fun reversalBlocksMissingPermissionAndRetains403And409Errors() = runTest {
+        // 1) Loaded context lacking journal_entry.reverse blocks in ViewModel with zero POST /reverse
+        val noPermTransport = DeterministicLedgerTransport()
+        noPermTransport.permissionsJson = """["journal_entry.read","account.read"]"""
+        val noPermVm = LedgerCloudViewModel(newClient(noPermTransport))
+        assertTrue(noPermVm.loadWorkspace(cloudCompanyA, ENTITY_A_ID, UID_A, AppLaunchMode.CLOUD, entityA).isSuccess)
+
+        val deniedLocal = noPermVm.reverseJournalEntryOnline(
+            cloudCompanyA, ENTITY_A_ID, ENTRY_1_ID,
+            RestReverseJournalPayload(PERIOD_1_ID, "2026-01-12", "Unauthorized reversal"),
+            UID_A, AppLaunchMode.CLOUD, entityA, idempotencyKey = "test-rev-noperm-01"
+        )
+        assertTrue(deniedLocal.isFailure)
+        assertEquals("FORBIDDEN", noPermVm.uiState.value.errorCode)
+        assertNull(noPermVm.uiState.value.lastOutcome)
+        assertFalse(noPermVm.uiState.value.isSubmitting)
+        assertTrue(noPermTransport.requests.none { it.method == "POST" && it.url.endsWith("/reverse") })
+        noPermVm.clearOnEntitySwitchOrSignOut()
+
+        // 2) Direct call without loaded context hits backend 403 FORBIDDEN -> retained, no refresh
+        val serverErrTransport = DeterministicLedgerTransport()
+        val vm = LedgerCloudViewModel(newClient(serverErrTransport))
+        serverErrTransport.reverseOverride = 403 to """{"ok":false,"error":{"code":"FORBIDDEN","message":"Missing permission."}}"""
+        val deniedServer = vm.reverseJournalEntryOnline(
+            cloudCompanyA, ENTITY_A_ID, ENTRY_1_ID,
+            RestReverseJournalPayload(PERIOD_1_ID, "2026-01-12", "Server 403 reversal"),
+            UID_A, AppLaunchMode.CLOUD, entityA, idempotencyKey = "test-rev-403-key01"
+        )
+        assertTrue(deniedServer.isFailure)
+        assertEquals("FORBIDDEN", vm.uiState.value.errorCode)
+        assertNull(vm.uiState.value.lastOutcome)
+        assertFalse(vm.uiState.value.isSubmitting)
+        assertTrue(serverErrTransport.requests.none { it.method == "GET" && it.url.contains("/journal-entries?") })
+
+        // 3) Reversal of already-reversed entry / reversal-of-reversal -> 409 CONFLICT retained, Idempotency & Hash sent
+        serverErrTransport.requests.clear()
+        serverErrTransport.reverseOverride = 409 to """{"ok":false,"error":{"code":"CONFLICT","message":"Cannot reverse an entry that is already a reversal.","details":{"conflict_reason":"DOUBLE_REVERSAL_FORBIDDEN"}}}"""
+        val doubleRev = vm.reverseJournalEntryOnline(
+            cloudCompanyA, ENTITY_A_ID, ENTRY_1_ID,
+            RestReverseJournalPayload(PERIOD_1_ID, "2026-01-12", "Double reversal attempt"),
+            UID_A, AppLaunchMode.CLOUD, entityA, idempotencyKey = "test-rev-409-dbl01"
+        )
+        assertTrue(doubleRev.isFailure)
+        assertEquals("CONFLICT", vm.uiState.value.errorCode)
+        assertNull(vm.uiState.value.lastOutcome)
+        assertFalse(vm.uiState.value.isSubmitting)
+        val dblReq = serverErrTransport.requests.single { it.method == "POST" && it.url.endsWith("/reverse") }
+        assertEquals("test-rev-409-dbl01", dblReq.headers["Idempotency-Key"])
+        assertTrue(HEX_64.matches(dblReq.headers["X-Request-Hash"].orEmpty()))
+        assertTrue(serverErrTransport.requests.none { it.method == "GET" && it.url.contains("/journal-entries?") })
+
+        // 4) Closed fiscal period -> 409 PERIOD_CLOSED retained, no refresh
+        serverErrTransport.requests.clear()
+        serverErrTransport.reverseOverride = 409 to """{"ok":false,"error":{"code":"PERIOD_CLOSED","message":"Fiscal period is closed."}}"""
+        val closedRev = vm.reverseJournalEntryOnline(
+            cloudCompanyA, ENTITY_A_ID, ENTRY_1_ID,
+            RestReverseJournalPayload(PERIOD_1_ID, "2026-01-12", "Closed period reversal"),
+            UID_A, AppLaunchMode.CLOUD, entityA, idempotencyKey = "test-rev-409-cls01"
+        )
+        assertTrue(closedRev.isFailure)
+        assertEquals("PERIOD_CLOSED", vm.uiState.value.errorCode)
+        assertNull(vm.uiState.value.lastOutcome)
+        assertFalse(vm.uiState.value.isSubmitting)
+        assertTrue(serverErrTransport.requests.none { it.method == "GET" && it.url.contains("/journal-entries?") })
+
+        // 5) Reversal-only permission does not fire forbidden follow-up read GETs after success
+        serverErrTransport.reverseOverride = null
+        serverErrTransport.permissionsJson = """["journal_entry.reverse"]"""
+        assertTrue(vm.loadWorkspace(cloudCompanyA, ENTITY_A_ID, UID_A, AppLaunchMode.CLOUD, entityA).isSuccess)
+        serverErrTransport.requests.clear()
+        val okRev = vm.reverseJournalEntryOnline(
+            cloudCompanyA, ENTITY_A_ID, ENTRY_1_ID,
+            RestReverseJournalPayload(PERIOD_1_ID, "2026-01-12", "Reverse only role"),
+            UID_A, AppLaunchMode.CLOUD, entityA, idempotencyKey = "test-rev-ok-only01"
+        )
+        assertTrue(okRev.isSuccess)
+        assertTrue(serverErrTransport.requests.none { it.method == "GET" && it.url.contains("/journal-entries?") })
+        assertTrue(serverErrTransport.requests.none { it.method == "GET" && it.url.contains("/reconciliation/") })
+        vm.clearOnEntitySwitchOrSignOut()
+    }
+
+    @Test
+    fun journalDetailLoadsBeforeWorkspaceAndFailsClosedOnMissingLines() = runTest {
+        val transport = DeterministicLedgerTransport()
+        val vm = LedgerCloudViewModel(newClient(transport))
+
+        // Called directly before loadWorkspace -> must NOT falsely self-cancel
+        val okDetail = vm.loadJournalEntryDetailOnline(
+            cloudCompanyA, ENTITY_A_ID, ENTRY_1_ID, UID_A, AppLaunchMode.CLOUD, entityA
+        )
+        assertTrue(okDetail.isSuccess)
+        assertEquals(2, okDetail.getOrThrow().size)
+        assertFalse(vm.uiState.value.isLoadingEntryDetail)
+        assertNull(vm.uiState.value.entryDetailErrorsById[ENTRY_1_ID])
+
+        // Missing lines array -> INVALID_RESPONSE fail-closed scoped per entry ID
+        transport.journalDetailOverride = 200 to """{"ok":true,"data":{"id":"$ENTRY_1_ID","document_number":"JE-2026-0001"}}"""
+        val badDetail = vm.loadJournalEntryDetailOnline(
+            cloudCompanyA, ENTITY_A_ID, ENTRY_1_ID, UID_A, AppLaunchMode.CLOUD, entityA
+        )
+        assertTrue(badDetail.isFailure)
+        assertFalse(vm.uiState.value.isLoadingEntryDetail)
+        assertTrue(vm.uiState.value.entryDetailErrorsById[ENTRY_1_ID]?.contains("INVALID_RESPONSE") == true)
+        assertNull(vm.uiState.value.entryDetailErrorsById["other-entry-id"])
         vm.clearOnEntitySwitchOrSignOut()
     }
 }

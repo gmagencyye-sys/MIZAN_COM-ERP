@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.cloud.MizanBackendClientException
 import com.example.data.cloud.RestCreateAccountPayload
 import com.example.data.cloud.RestDeactivateAccountPayload
 import com.example.data.cloud.RestPostDebitNotePayload
@@ -178,6 +179,22 @@ fun LedgerCloudScreen(
         userUid,
         activeCompany?.id
     ) {
+        expandedEntryId = null
+        entryToReverse = null
+        revPeriodId = ""
+        revDate = ""
+        revReason = ""
+        revError = null
+        accountToEdit = null
+        editAccError = null
+        accountToDeactivate = null
+        deactivateReason = ""
+        deactivateError = null
+        showCreateAccountForm = false
+        accFormError = null
+        mapError = null
+        showDebitNoteForm = false
+        dnError = null
         if (isCloudEligible) {
             ledgerCloudViewModel.launchRefresh(
                 company = activeCompany,
@@ -584,16 +601,14 @@ fun LedgerCloudScreen(
                                                     } else {
                                                         expandedEntryId = je.id
                                                         if (detailLines.isEmpty()) {
-                                                            scope.launch {
-                                                                ledgerCloudViewModel.loadJournalEntryDetailOnline(
-                                                                    company = activeCompany,
-                                                                    accountingEntityId = effectiveEntityId,
-                                                                    entryId = je.id,
-                                                                    uid = userUid,
-                                                                    launchMode = launchMode,
-                                                                    activeCloudEntity = activeCloudEntity
-                                                                )
-                                                            }
+                                                            ledgerCloudViewModel.launchLoadJournalEntryDetail(
+                                                                company = activeCompany,
+                                                                accountingEntityId = effectiveEntityId,
+                                                                entryId = je.id,
+                                                                uid = userUid,
+                                                                launchMode = launchMode,
+                                                                activeCloudEntity = activeCloudEntity
+                                                            )
                                                         }
                                                     }
                                                 },
@@ -630,34 +645,50 @@ fun LedgerCloudScreen(
                                             }
                                         }
                                         if (isExpanded) {
+                                            val entryError = state.entryDetailErrorsById[je.id]
+                                            val isEntryLoading = state.isLoadingEntryDetail && state.loadingEntryDetailId == je.id
                                             HorizontalDivider()
-                                            if (state.isLoadingEntryDetail && detailLines.isEmpty()) {
-                                                Text(pick("جارٍ تحميل السطور...", "Loading lines..."), style = MaterialTheme.typography.bodySmall)
-                                            } else if (detailLines.isEmpty()) {
-                                                Text(
-                                                    state.entryDetailError ?: pick("لا توجد سطور محمّلة.", "No detail lines loaded."),
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            } else {
-                                                detailLines.forEach { ln ->
-                                                    val lnScale = currencyScaleMap[ln.currencyCode.uppercase()]
-                                                    Row(
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        horizontalArrangement = Arrangement.SpaceBetween
-                                                    ) {
-                                                        Text(
-                                                            text = "${ln.accountCode} ${ln.accountName}",
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                            modifier = Modifier.weight(1f)
-                                                        )
-                                                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("ledger_cloud_journal_detail_${je.id}"),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                if (isEntryLoading && detailLines.isEmpty()) {
+                                                    Text(
+                                                        pick("جارٍ تحميل السطور...", "Loading lines..."),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        modifier = Modifier.testTag("ledger_cloud_journal_detail_loading_${je.id}")
+                                                    )
+                                                } else if (detailLines.isEmpty()) {
+                                                    Text(
+                                                        entryError ?: pick("لا توجد سطور محمّلة.", "No detail lines loaded."),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = if (entryError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.testTag("ledger_cloud_journal_detail_error_${je.id}")
+                                                    )
+                                                } else {
+                                                    detailLines.forEach { ln ->
+                                                        val lnScale = currencyScaleMap[ln.currencyCode.uppercase()]
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .testTag("ledger_cloud_journal_detail_line_${je.id}_${ln.lineNo}"),
+                                                            horizontalArrangement = Arrangement.SpaceBetween
+                                                        ) {
                                                             Text(
-                                                                text = formatLedgerMinor(ln.amountMinor, lnScale, ln.currencyCode),
-                                                                style = monoTnum.copy(fontSize = 11.sp)
+                                                                text = "${ln.accountCode} ${ln.accountName}",
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                modifier = Modifier.weight(1f)
                                                             )
+                                                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                                                Text(
+                                                                    text = formatLedgerMinor(ln.amountMinor, lnScale, ln.currencyCode),
+                                                                    style = monoTnum.copy(fontSize = 11.sp)
+                                                                )
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -1461,7 +1492,8 @@ fun LedgerCloudScreen(
                                 entryToReverse = null
                                 revError = null
                             } else {
-                                revError = res.exceptionOrNull()?.message
+                                val apiErr = res.exceptionOrNull() as? MizanBackendClientException
+                                revError = if (apiErr != null) "${apiErr.code}: ${apiErr.message}" else res.exceptionOrNull()?.message
                             }
                         }
                     },
