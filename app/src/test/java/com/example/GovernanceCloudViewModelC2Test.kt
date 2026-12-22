@@ -221,9 +221,8 @@ class GovernanceCloudViewModelC2Test {
                 else -> RestHttpResponse(404, """{"ok":false,"error":{"code":"NOT_FOUND","message":"Unmocked $url"}}""")
             }
         }
-    }
 
-    private fun defaultApprovalsJson(): String = """[
+        private fun defaultApprovalsJson(): String = """[
         {
             "id":"$APPROVAL_1_ID","source":"approval_instance","document_type":"expense_claim",
             "entity_table":"expense_claims","document_id":"$DOC_1_ID","document_number":"EXP-2026-0001",
@@ -245,6 +244,7 @@ class GovernanceCloudViewModelC2Test {
             "can_current_actor_decide":false,"supports_reject":false,"reject_block_reason":"Domain run cannot be rejected from inbox."
         }
     ]"""
+    }
 
     private fun client(transport: FakeGovernanceTransport): MizanBackendRestClient =
         MizanBackendRestClient(

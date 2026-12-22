@@ -2701,3 +2701,29 @@
   - `Gradle / kotlinc / Unit Tests / Robolectric`: `BLOCKED LOCALLY — PENDING GITHUB CI`.
   - `Batch C2 Part 1 Closure / Staging / Device / Production`: `NOT VERIFIED`.
   - Carried-forward gap: `REST_GAP_FINANCIAL_DEBIT_NOTE_READ` (`P1`, unchanged).
+
+
+---
+
+## Run 105 — C2 Part 1 Surgical Test Compilation Fix & Hygiene Closure
+- **Base Commit:** `22fa4b7b02adb1b01ba0ac91043c68d3fa5fda59` (Run 104 CI `50940707532`: `8/9 FAILURE` — `:app:compileDebugUnitTestKotlin` failed at `GovernanceCloudViewModelC2Test.kt:119:52`; production build, APK, and `Room v8` passed).
+- **Correction noted:** Run 104 commit affected **13** paths on `main` (not 12 as noted in the Run 104 local summary).
+- **Strict Scope (`4` paths total):**
+  1. Modified `app/src/test/java/com/example/GovernanceCloudViewModelC2Test.kt` (`SHA-256: 7c1a4bc24f16b3a7f0a4a9b9bb2031a33ee481297e6c479b884c82d90daf3bac`): moved `private fun defaultApprovalsJson(): String` inside nested class `FakeGovernanceTransport` (`:225–246`) with exact test data and all 23 JSON fields unchanged; zero assertions deleted, skipped, or relaxed.
+  2. Deleted stray public asset: `public/assets/aistudio/EXTERNAL_TRUTH_SNAPSHOT_Run103_C1_5933f2f2.json`.
+  3. Updated `docs/EXTERNAL_TRUTH_SNAPSHOT.json` (`SHA-256: 6348ecbd16376ed373fad430df3e793e1d677ffd252c96ff820b20378ecbb485`, `3616` B): records `head_commit = 22fa4b7b...` (Run 104 `8/9 FAILURE` + exact compile error), `last_successful_verified_commit = 805c11f2...` (Run 103 `9/9 PASS`, Android `188/188`), and separates `CODE_PRESENT` / `BUILD_VERIFIED` / `TEST_VERIFIED` / `NOT_VERIFIED`.
+  4. Appended this Run 105 record to `MIZAN_EXECUTION_PROGRESS.md` (`Append-Only`).
+- **Untouched:** All production Kotlin files, `ApprovalsCloudScreenC2RobolectricTest.kt`, `AuditEventsCloudScreenC2RobolectricTest.kt`, `backend-core/`, `web-app/`, `e2e/`, CI workflows, Gradle, `Room v8`.
+- **Local Verification (Python 3 Static Gate):**
+  - Brace/paren/bracket balance: `BALANCED_OK` on all 3 C2 test files (`10` + `6` + `5` = `21` declared tests).
+  - `FakeGovernanceTransport` defines `defaultApprovalsJson()` internally (`True`); zero real outer-instance references across all 3 nested fake transports.
+  - `defaultApprovalsJson()` parses as valid JSON (`2` items, `23` fields, `amount_minor = "99999999999999999999"`).
+  - `testTag` parity: `unmatched=[]` for both Robolectric suites (`7` and `4` tags checked).
+  - `runBlocking=0`, `waitForIdle()=0`, `Float/Double=0` across all 3 C2 test files.
+  - `STRAY Run102 exists=False | STRAY Run103 exists=False`.
+  - `docs/EXTERNAL_TRUTH_SNAPSHOT.json`: valid JSON (`3616` B `<= 24 KiB`).
+  - Frozen `Room v8` (`app/schemas/com.example.data.local.MizanDatabase/8.json`) SHA-256: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (`MATCH=True`).
+- **Evidence Status:**
+  - `LOCAL VERIFIED (Python3 Static Gate)`: `PASS`.
+  - `Gradle / kotlinc / JUnit / Robolectric (21 new C2 tests + existing 188 tests)`: `BLOCKED LOCALLY — PENDING GITHUB CI`.
+  - `C2 Part 1 Closure / Staging / Device / Production`: `NOT VERIFIED` (remains open until Run 105 receives `9/9` CI).
