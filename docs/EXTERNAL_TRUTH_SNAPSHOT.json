@@ -2,66 +2,64 @@
   "schema_version": "1.0",
   "project": "MIZANCOM ERP360",
   "snapshot_type": "EXTERNAL_TRUTH",
-  "generated_at_utc": "2026-12-23T19:20:00Z",
+  "generated_at_utc": "2026-12-23T22:15:00Z",
   "repository": {
     "name": "gmagencyye-sys/MIZAN_COM-ERP",
     "branch": "main",
-    "observed_head_commit": "c190324d41662e489dc570897e16900e44832db6",
-    "head_commit": "c190324d41662e489dc570897e16900e44832db6",
-    "last_successful_verified_commit": "d3037701ff4ba9675879f58a756a6677e635c628",
+    "observed_head_commit": "c740e6a024375feff748f1fbb73712d56206ed93",
+    "head_commit": "c740e6a024375feff748f1fbb73712d56206ed93",
+    "last_successful_verified_commit": "c740e6a024375feff748f1fbb73712d56206ed93",
     "run_120_verified_commit": "d3037701ff4ba9675879f58a756a6677e635c628",
-    "commit_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/commit/c190324d41662e489dc570897e16900e44832db6",
+    "commit_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/commit/c740e6a024375feff748f1fbb73712d56206ed93",
     "branch_protected": false
   },
   "last_successful_workflow": {
-    "run_number": 120,
-    "run_id": 51220038080,
-    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51220038080",
-    "head_sha": "d3037701ff4ba9675879f58a756a6677e635c628",
+    "run_number": 122,
+    "run_id": 51417876904,
+    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51417876904",
+    "head_sha": "c740e6a024375feff748f1fbb73712d56206ed93",
     "conclusion": "success",
     "jobs_total": 10,
     "jobs_success": 10,
     "jobs_failure": 0,
-    "android_tests_total": 236,
+    "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
+    "room_v8_sha256_match": true
+  },
+  "historical_run_120": {
+    "run_number": 120,
+    "run_id": 51220038080,
+    "head_sha": "d3037701ff4ba9675879f58a756a6677e635c628",
+    "conclusion": "success",
+    "jobs_total": 10,
+    "jobs_success": 10,
     "android_tests_passed": 236,
-    "android_tests_failed": 0,
-    "android_tests_skipped": 0,
-    "web_tests_total": 79,
     "web_tests_passed": 79,
-    "backend_tests_total": 116,
     "backend_tests_passed": 116,
     "pg_tests_passed": 49,
     "firestore_tests_passed": 7,
     "browser_e2e_specs_passed": 3,
-    "browser_e2e_gl_variance": "0.00",
-    "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
-    "room_v8_sha256_match": true
+    "browser_e2e_gl_variance": "0.00"
   },
-  "latest_observed_workflow": {
-    "run_number": 121,
-    "run_id": 51402795431,
-    "head_sha": "c190324d41662e489dc570897e16900e44832db6",
-    "conclusion": "failure",
-    "jobs_total": 10,
-    "jobs_success": 7,
-    "jobs_failure": 3,
-    "failed_jobs": ["PostgreSQL 16", "PostgreSQL 17", "Docker Runtime"],
-    "passed_jobs_summary": "Android 236/236 PASS, Room v8 MATCH, Web PASS, Browser E2E 4 PASS"
-  },
-  "wave_e1": {
+  "wave_e1_and_e2": {
     "status": "LOCAL_VERIFIED_PENDING_CI",
-    "scope": "Wave E1: Run 122 Final Hardened Fix (Real PG Repo + Live REST UI + 10/10 CI)",
-    "target_run_number": 122,
+    "scope": "E1 Evidence-Based Closure + E2 Full Completion (17 core modules; zero E3 scope)",
+    "target_run_number": 123,
     "adrs": {
+      "adr_023": "FROZEN — RATIFIED",
       "adr_024": "DRAFT — READY FOR OWNER APPROVAL (Global Configuration & Zero-Country-Lock)",
       "adr_025": "DRAFT — READY FOR OWNER APPROVAL (Android Offline & Device Trust Sync)"
     },
     "database_migrations": {
-      "total_count": 22,
-      "latest_migration": "0022_e1_universal_foundation.sql",
-      "force_rls_tables_count": 134,
-      "previous_force_rls_tables_count": 122,
-      "new_tables_count": 12
+      "total_count": 23,
+      "latest_migration": "0023_e1_registry_sync_and_e2_completion.sql",
+      "force_rls_tables_count": 135,
+      "previous_force_rls_tables_count": 134,
+      "new_tables_in_0023": ["journals"]
+    },
+    "openapi": {
+      "version": "3.1.0",
+      "paths": 191,
+      "operations": 245
     },
     "functional_catalog": {
       "total_modules": 60,
@@ -72,26 +70,35 @@
         "E4": 17,
         "E5": 8
       },
+      "capability_axes": ["implemented", "enabled", "entitled", "authorized", "released", "quota_available"],
+      "m03_canonical_path": "/journals",
+      "m59_canonical": { "id": "FUNCTIONAL-59", "code": "M59", "name_en": "A4 Printing & Stationery Layouts", "wave": "E5" },
+      "m60_canonical": { "id": "FUNCTIONAL-60", "code": "M60", "wave": "E5" },
       "rentals_canonical": { "id": "FUNCTIONAL-44", "code": "M44", "wave": "E4" },
-      "thermal_80mm_canonical": { "id": "FUNCTIONAL-60", "code": "M60", "wave": "E5" },
       "offline_sync_separation": {
         "web_contracts": "WEB-M57",
         "functional_module": "FUNCTIONAL-57",
         "device_permissions": "device.*"
       }
     },
-    "hardening_run_122": {
-      "pg_universal_repo_wired": true,
-      "real_pg_wave_e1_suite_ready": true,
-      "configuration_studio_live_rest": true,
-      "docker_ci_22_migrations_aligned": true
+    "e2_completion_highlights": {
+      "named_journals_m03": true,
+      "journal_reversal_ui_and_api": true,
+      "unified_parties_m06_ui_and_api": true,
+      "customer_role_selector_both": true,
+      "supplier_statement_report_tab": true,
+      "income_statement_and_balance_sheet_breakdowns": true,
+      "zero_country_lock_con13_clean": true
     },
     "local_gates_passed": {
-      "backend_unit_tests": "121/121 PASS (24 suites)",
-      "backend_sql_static_audit": "22 migrations PASS (0 float types)",
-      "web_app_unit_tests": "83/83 PASS",
+      "backend_openapi_generate": "PASS (191 paths / 245 operations)",
+      "backend_typecheck": "PASS (tsc --noEmit)",
+      "backend_build": "PASS",
+      "backend_unit_tests": "124/124 PASS (25 suites)",
+      "backend_sql_static_audit": "23 migrations PASS (0 float types)",
       "web_app_typecheck": "PASS (tsc --noEmit)",
-      "web_app_build": "PASS (Vite + Workbox 4MiB)",
+      "web_app_unit_tests": "88/88 PASS",
+      "web_app_build": "PASS (Vite + Workbox)",
       "e2e_syntax_check": "4/4 .mjs PASS (node --check)"
     }
   },
@@ -106,25 +113,23 @@
   },
   "evidence_boundary": {
     "build_verified": [
-      "RUN120_10_OF_10_SUCCESS",
+      "RUN122_10_OF_10_SUCCESS",
       "ROOM_V8_SHA256_MATCH",
-      "RUN122_LOCAL_BACKEND_BUILD_PASS",
-      "RUN122_LOCAL_WEB_BUILD_PASS",
-      "RUN122_OPENAPI_3_1_GENERATION_PASS"
+      "E1_E2_LOCAL_BACKEND_BUILD_PASS",
+      "E1_E2_LOCAL_WEB_BUILD_PASS",
+      "E1_E2_OPENAPI_3_1_GENERATION_PASS"
     ],
     "test_verified": [
-      "RUN120_CI_10_OF_10_SUCCESS",
-      "RUN120_ANDROID_XML_236_OF_236_PASS",
-      "RUN121_ANDROID_XML_236_OF_236_PASS",
-      "LOCAL_WEB_83_OF_83_PASS",
-      "LOCAL_BACKEND_121_OF_121_PASS",
-      "LOCAL_SQL_AUDIT_22_MIGRATIONS_PASS",
+      "RUN122_CI_10_OF_10_SUCCESS",
+      "LOCAL_WEB_88_OF_88_PASS",
+      "LOCAL_BACKEND_124_OF_124_PASS",
+      "LOCAL_SQL_AUDIT_23_MIGRATIONS_PASS",
       "LOCAL_E2E_NODE_CHECK_4_OF_4_PASS"
     ],
     "not_verified": [
-      "RUN122_CI_10_OF_10",
-      "PG16_PG17_LIVE_WAVE_E1_IN_CI",
-      "DOCKER_RUNTIME_22_MIGRATIONS_IN_CI",
+      "RUN123_CI_10_OF_10",
+      "PG16_PG17_LIVE_MIGRATION_0023_IN_CI",
+      "DOCKER_RUNTIME_23_MIGRATIONS_IN_CI",
       "ANDROID_GRADLE_LOCAL",
       "PG_LIVE_OUTSIDE_CI",
       "STAGING_AT_HEAD_SHA",

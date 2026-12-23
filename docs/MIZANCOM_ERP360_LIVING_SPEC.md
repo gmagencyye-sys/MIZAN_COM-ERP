@@ -203,3 +203,16 @@
 7. **فرع `main`:** غير محمي على GitHub (`protected=false`, `BLOCKED_OPTIONAL` بانتظار قرار إداري من المالك).
 8. **فارق الأرشيف:** مرشحات التنظيف موثقة بالكامل في `docs/CLEANUP_CANDIDATES.md` (126 ملفاً، 5.76 ميجابايت) تحت وضع القراءة فقط.
 
+
+
+---
+
+## 11. إغلاق الموجة `E1` وإكمال الموجة `E2` محلياً (`E1 Evidence-Based Closure + E2 Full Completion — Run 123 Prep`)
+- **خط الأساس المعتمد خارجياً:** `Run 122` (`51417876904` | Commit `c740e6a024375feff748f1fbb73712d56206ed93`): `10/10 SUCCESS`.
+- **نطاق الإغلاق `E1` (تصحيح جراحي وتوثيقي):**
+  - استكمال المحاور الستة المستقلة لصلاحية الوحدات: `implemented`, `enabled`, `entitled`, `authorized`, `released`, `quota_available`.
+  - تصحيح `11` تبديلاً بين الموجات في السجل الوظيفي المعياري (`E1: 2, E2: 17, E3: 16, E4: 17, E5: 8`)، واستعادة `M59` (`A4 Printing & Stationery Layouts`, `E5`)، وضبط `M03.canonical_path = "/journals"`.
+- **نطاق الإكمال `E2` (`17` وحدة نواة، بلا أي نطاق `E3`):**
+  - الترحيل الأمامي `0023_e1_registry_sync_and_e2_completion.sql`: جدول `public.journals` بـ `ENABLE + FORCE RLS` و`REVOKE TRUNCATE`، وعمود `journal_id` في `journal_entries`، ومزامنة 60 وحدة (`23` ترحيلاً، `135` جدول `FORCE RLS`، `191` مسار / `245` عملية OpenAPI 3.1).
+  - واجهات الويب (`web-app/`): إدارة دفاتر اليومية المسماة `M03` وعكس القيود اليومية في `JournalLedgerView.tsx` (بلا أي عملة افتراضية ثابتة وفق `CON-13`)، شاشة `UnifiedPartiesView.tsx` (`M06`) ومنتقي `cust-role-select` (`customer | both`)، وتبويب `supplier_statement` وتفاصيل بنود قائمة الدخل والميزانية في `FinancialReportsView.tsx`.
+- **الصدق الدليلي:** `LOCAL_VERIFIED_PENDING_CI` (Backend `124/124`, `sql:audit` `23` migrations; Web `88/88`, `typecheck`, `build`; `e2e/*.mjs` `4/4`). تظل اختبارات `PG16/17` على الترحيل `0023` و`Docker Runtime` و`Android Gradle` و`Playwright E2E` بحالة `BLOCKED LOCALLY — PENDING GITHUB CI` (`Run 123`).

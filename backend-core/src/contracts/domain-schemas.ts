@@ -77,6 +77,7 @@ export const JournalEntryLineInputSchema = z.strictObject({
 export const PostJournalEntryPayloadSchema = z.strictObject({
   fiscal_period_id: z.string().uuid(),
   site_id: z.string().uuid().optional(),
+  journal_id: z.string().uuid().optional(),
   entry_date: IsoDateSchema,
   description: z.string().min(2).max(500),
   lines: z.array(JournalEntryLineInputSchema).min(2),
@@ -93,6 +94,7 @@ export const JournalEntryOutputSchema = z.strictObject({
   document_number: z.string().min(3),
   entry_number: z.number().int().min(1),
   fiscal_period_id: z.string().uuid(),
+  journal_id: z.string().uuid().nullable().optional(),
   entry_date: IsoDateSchema,
   description: z.string(),
   reversal_of_id: z.string().uuid().nullable(),

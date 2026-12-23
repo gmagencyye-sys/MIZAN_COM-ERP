@@ -403,7 +403,7 @@ describe("M45 Final Acceptance, Partial-Failure Recovery & Concurrency (PostgreS
   it("1) Table-driven approval acceptance for ALL 8 document types (domain_document & approval_instance flows, exact domain/inventory/GL impact, RBAC, RLS, idempotency replay)", async () => {
     const db = await createIsolatedDb("all8");
     try {
-      assert.equal(listMigrationFiles(DEFAULT_MIGRATIONS_DIR).length, 22);
+      assert.equal(listMigrationFiles(DEFAULT_MIGRATIONS_DIR).length, 23);
       await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
       const env = await seedBaseTenant(db.adminExec, "a8");
       const api = buildApp(db.runner, "a8");

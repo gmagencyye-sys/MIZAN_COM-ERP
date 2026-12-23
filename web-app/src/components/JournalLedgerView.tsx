@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Columns3, Download, Eye, Plus, Printer, RefreshCw, Search, Send, Trash2 } from "lucide-react";
+import { BookOpen, Columns3, Download, Eye, Plus, Printer, RefreshCw, RotateCcw, Search, Send, Trash2 } from "lucide-react";
 import type { Dictionary, LocaleCode } from "../domain/i18n";
 import type { WorkspaceSectionId } from "../domain/modulesCatalog";
 import {
@@ -10,6 +10,8 @@ import {
 import { buildSafeCsv, triggerCsvDownload } from "../domain/csvSanitizer";
 import type {
   EntityContextData,
+  JournalItem,
+  JournalType,
   MizanWebApiClient,
   TrialBalanceRow,
   Wave3JournalEntryDetail,
@@ -92,6 +94,24 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
   const [submitIsError, setSubmitIsError] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  // M03 Named Journals state
+  const [journals, setJournals] = useState<JournalItem[]>([]);
+  const [journalsLoading, setJournalsLoading] = useState(false);
+  const [showJournalsManager, setShowJournalsManager] = useState(false);
+  const [newJournalCode, setNewJournalCode] = useState("");
+  const [newJournalName, setNewJournalName] = useState("");
+  const [newJournalType, setNewJournalType] = useState<JournalType>("general");
+  const [newJournalActive, setNewJournalActive] = useState(true);
+  const [journalSubmitting, setJournalSubmitting] = useState(false);
+  const [journalManagerMessage, setJournalManagerMessage] = useState<string | null>(null);
+
+  // Journal Reversal modal state
+  const [reversalTarget, setReversalTarget] = useState<Wave3JournalRegisterItem | Wave3JournalEntryDetail | null>(null);
+  const [reversalReason, setReversalReason] = useState("");
+  const [reversalDate, setReversalDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [reversing, setReversing] = useState(false);
+  const [reversalMessage, setReversalMessage] = useState<string | null>(null);
+
   // Journal Register state
   const [regSearch, setRegSearch] = useState("");
   const [regStatus, setRegStatus] = useState<"" | "posted" | "reversal" | "reversed">("");
@@ -112,6 +132,21 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
       return next;
     });
   };
+
+  const loadJournals = useCallback(async () => {
+    if (!apiClient || !aeId || !isOnline) return;
+    setJournalsLoading(true);
+    try {
+      const res = await apiClient.listJournals(aeId);
+      if (res.ok && res.data) {
+        setJournals([...res.data.journals]);
+      }
+    } catch {
+      // Ignore transient errors
+    } finally {
+      setJournalsLoading(false);
+    }
+  }, [apiClient, aeId, isOnline]);
 
   const loadRegister = useCallback(async () => {
     if (!apiClient || !aeId || !isOnline) return;
@@ -137,12 +172,105 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
 
   useEffect(() => {
     void loadRegister();
-  }, [loadRegister]);
+    void loadJournals();
+  }, [loadRegister, loadJournals]);
 
   const openDetail = async (entryId: string) => {
     if (!apiClient || !aeId || !isOnline) return;
     const res = await apiClient.getJournalEntryDetail(aeId, entryId);
     if (res.ok && res.data) setDetail(res.data);
+  };
+
+  const handleCreateJournal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!apiClient || !aeId || !newJournalCode.trim() || !newJournalName.trim()) return;
+    setJournalSubmitting(true);
+    setJournalManagerMessage(null);
+    try {
+      const res = await apiClient.createJournal(aeId, {
+        code: newJournalCode.trim().toUpperCase(),
+        name: newJournalName.trim(),
+        journal_type: newJournalType,
+        is_active: newJournalActive,
+      });
+      if (res.ok) {
+        setJournalManagerMessage(
+          isAr ? "تم إنشاء دفتر اليومية بنجاح." : "Journal created successfully."
+        );
+        setNewJournalCode("");
+        setNewJournalName("");
+        await loadJournals();
+      } else {
+        setJournalManagerMessage(
+          `HTTP ${res.status}: ${res.errorMessage ?? "Failed to create journal"}`
+        );
+      }
+    } catch (err) {
+      setJournalManagerMessage(err instanceof Error ? err.message : "Error creating journal");
+    } finally {
+      setJournalSubmitting(false);
+    }
+  };
+
+  const handleToggleJournalActive = async (j: JournalItem) => {
+    if (!apiClient || !aeId) return;
+    try {
+      const res = await apiClient.updateJournal(aeId, j.id, j.version, {
+        is_active: !j.is_active,
+      });
+      if (res.ok) {
+        await loadJournals();
+      }
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleOpenReversal = (je: Wave3JournalRegisterItem | Wave3JournalEntryDetail) => {
+    setReversalTarget(je);
+    setReversalDate(new Date().toISOString().slice(0, 10));
+    setReversalReason(isAr ? "تصحيح قيد محاسبي" : "Journal entry correction");
+    setReversalMessage(null);
+  };
+
+  const handleConfirmReversal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!apiClient || !aeId || !reversalTarget) return;
+    const fpId = tenantContext.fiscalPeriodId.trim();
+    if (!fpId) {
+      setReversalMessage(
+        isAr ? "يرجى تحديد فترة مالية نشطة أولاً." : "Select an active fiscal period first."
+      );
+      return;
+    }
+    setReversing(true);
+    setReversalMessage(null);
+    try {
+      const res = await apiClient.reverseJournalEntry(aeId, reversalTarget.id, {
+        fiscal_period_id: fpId,
+        reversal_date: reversalDate,
+        reason: reversalReason.trim(),
+      });
+      if (res.ok) {
+        setReversalMessage(
+          isAr ? "تم ترحيل القيد العكسي بنجاح." : "Reversal entry posted successfully."
+        );
+        await loadRegister();
+        if (detail && detail.id === reversalTarget.id) {
+          await openDetail(reversalTarget.id);
+        }
+        setTimeout(() => {
+          setReversalTarget(null);
+          setReversalMessage(null);
+        }, 1200);
+      } else {
+        setReversalMessage(`HTTP ${res.status}: ${res.errorMessage ?? "Reversal failed"}`);
+      }
+    } catch (err) {
+      setReversalMessage(err instanceof Error ? err.message : "Error reversing journal entry");
+    } finally {
+      setReversing(false);
+    }
   };
 
   const summary = useMemo(() => validateBalancedJournalLines(lines), [lines]);
@@ -176,11 +304,6 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
       lines?: string;
     } = {};
 
-    if (attemptedSubmit && !journalId.trim()) {
-      errs.journalId = isAr
-        ? "أدخل معرّف دفتر اليومية المطلوب للترحيل."
-        : "Enter the journal identifier required for posting.";
-    }
     if (attemptedSubmit && !entryDate) {
       errs.entryDate = isAr ? "حدد تاريخ القيد." : "Select an entry date.";
     }
@@ -207,7 +330,6 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
     formattedDiff,
     hasAnyAmount,
     isAr,
-    journalId,
     summary.differenceMinor,
     summary.isBalanced,
   ]);
@@ -223,7 +345,7 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
     setSubmitIsError(false);
 
     if (!isOnline) return;
-    if (!journalId.trim() || !entryDate || description.trim().length < 2 || !summary.isBalanced) {
+    if (!entryDate || description.trim().length < 2 || !summary.isBalanced) {
       return;
     }
     if (!tenantContext.currencyCode || tenantContext.currencyScale === null) {
@@ -237,20 +359,35 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
     }
     setSubmitting(true);
     try {
-      const result = await onPostJournal({
-        journal_id: journalId.trim(),
+      const formattedLines = lines.map((l) => {
+        const debitBn = BigInt(l.debit_minor.trim() || "0");
+        const creditBn = BigInt(l.credit_minor.trim() || "0");
+        const signedAmountMinor = debitBn > 0n ? debitBn.toString() : (-creditBn).toString();
+        const account = postableAccounts.find((a) => a.id === l.account_id.trim());
+        const lineCurrency = account?.currency_code || tenantContext.currencyCode;
+        return {
+          account_id: l.account_id.trim(),
+          currency_code: lineCurrency,
+          amount_minor: signedAmountMinor,
+          exchange_rate: "1",
+          memo: l.description?.trim() || undefined,
+        };
+      });
+
+      const payload: Record<string, unknown> = {
         fiscal_period_id: tenantContext.fiscalPeriodId.trim(),
         entry_date: entryDate,
-        currency_code: tenantContext.currencyCode,
-        exchange_rate: "1",
         description: description.trim(),
-        lines: lines.map((l) => ({
-          account_id: l.account_id.trim(),
-          debit_minor: l.debit_minor.trim() || "0",
-          credit_minor: l.credit_minor.trim() || "0",
-          description: l.description?.trim() || undefined,
-        })),
-      });
+        lines: formattedLines,
+      };
+      if (journalId.trim()) {
+        payload.journal_id = journalId.trim();
+      }
+      if (tenantContext.branchSiteId) {
+        payload.site_id = tenantContext.branchSiteId;
+      }
+
+      const result = await onPostJournal(payload);
       setSubmitMessage(result);
       setSubmitIsError(!/POSTED|201|200/i.test(result));
       await loadRegister();
@@ -343,39 +480,220 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
         />
       )}
 
+      {/* Named Journals Manager (M03) */}
+      <section
+        data-testid="named-journals-manager"
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 sm:p-5 space-y-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <BookOpen className="w-5 h-5 text-[#881C2D] dark:text-[#C59A45]" />
+            <div>
+              <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <span>{isAr ? "دليل دفاتر اليومية المسماة (M03)" : "Named Journals Directory (M03)"}</span>
+                {journalsLoading && (
+                  <span className="text-[11px] font-normal text-slate-500 animate-pulse">
+                    {isAr ? "جاري التحديث..." : "Loading..."}
+                  </span>
+                )}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                {isAr
+                  ? "تنظيم وفصل القيود اليومية حسب نوع الدفتر (عام، مبيعات، مشتريات، نقد، بنك، تسويات)."
+                  : "Organize and segment journal entries by journal book (general, sales, purchase, cash, bank, adjustment)."}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            data-testid="toggle-journals-manager-btn"
+            onClick={() => setShowJournalsManager((prev) => !prev)}
+            className="min-h-[44px] lg:min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+          >
+            {showJournalsManager
+              ? isAr ? "إغلاق لوحة الدفاتر" : "Close Directory"
+              : isAr ? "إدارة وإنشاء الدفاتر" : "Manage & Create Journals"}
+          </button>
+        </div>
+
+        {showJournalsManager && (
+          <div className="space-y-4 pt-3 border-t border-slate-100 dark:border-slate-800">
+            <form onSubmit={handleCreateJournal} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <div>
+                <label htmlFor="new-journal-code" className="block text-xs font-semibold mb-1">
+                  {isAr ? "رمز الدفتر *" : "Code *"}
+                </label>
+                <input
+                  id="new-journal-code"
+                  data-testid="new-journal-code-input"
+                  type="text"
+                  dir="ltr"
+                  required
+                  placeholder={isAr ? "مثال: GEN" : "e.g. GEN"}
+                  value={newJournalCode}
+                  onChange={(e) => setNewJournalCode(e.target.value)}
+                  className="w-full min-h-[44px] lg:min-h-[38px] px-3 py-1.5 text-xs font-mono-tabular rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
+              <div>
+                <label htmlFor="new-journal-name" className="block text-xs font-semibold mb-1">
+                  {isAr ? "اسم الدفتر *" : "Name *"}
+                </label>
+                <input
+                  id="new-journal-name"
+                  data-testid="new-journal-name-input"
+                  type="text"
+                  required
+                  placeholder={isAr ? "اليومية العامة" : "General Journal"}
+                  value={newJournalName}
+                  onChange={(e) => setNewJournalName(e.target.value)}
+                  className="w-full min-h-[44px] lg:min-h-[38px] px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
+              <div>
+                <label htmlFor="new-journal-type" className="block text-xs font-semibold mb-1">
+                  {isAr ? "نوع اليومية *" : "Type *"}
+                </label>
+                <select
+                  id="new-journal-type"
+                  data-testid="new-journal-type-select"
+                  value={newJournalType}
+                  onChange={(e) => setNewJournalType(e.target.value as JournalType)}
+                  className="w-full min-h-[44px] lg:min-h-[38px] px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                >
+                  <option value="general">{isAr ? "عام (General)" : "General"}</option>
+                  <option value="sales">{isAr ? "مبيعات (Sales)" : "Sales"}</option>
+                  <option value="purchase">{isAr ? "مشتريات (Purchase)" : "Purchase"}</option>
+                  <option value="cash">{isAr ? "نقدية (Cash)" : "Cash"}</option>
+                  <option value="bank">{isAr ? "بنك (Bank)" : "Bank"}</option>
+                  <option value="adjustment">{isAr ? "تسويات (Adjustment)" : "Adjustment"}</option>
+                </select>
+              </div>
+              <div className="flex items-center gap-2 pt-5">
+                <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newJournalActive}
+                    onChange={(e) => setNewJournalActive(e.target.checked)}
+                    className="rounded border-slate-300 text-[#881C2D]"
+                  />
+                  <span>{isAr ? "نشط للترحيل" : "Active for posting"}</span>
+                </label>
+              </div>
+              <div className="pt-4 flex items-end">
+                <button
+                  type="submit"
+                  data-testid="create-journal-btn"
+                  disabled={journalSubmitting || !newJournalCode.trim() || !newJournalName.trim()}
+                  className="w-full min-h-[44px] lg:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-md bg-[#881C2D] hover:bg-[#6b1624] text-white text-xs font-semibold disabled:opacity-40"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{isAr ? "إضافة الدفتر" : "Add Journal"}</span>
+                </button>
+              </div>
+            </form>
+
+            {journalManagerMessage && (
+              <div className="p-2.5 rounded text-xs bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-mono-tabular">
+                {journalManagerMessage}
+              </div>
+            )}
+
+            <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-md">
+              <table className="w-full text-xs border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
+                    <th className="py-2 px-3 text-start">{isAr ? "الرمز" : "Code"}</th>
+                    <th className="py-2 px-3 text-start">{isAr ? "الاسم" : "Name"}</th>
+                    <th className="py-2 px-3 text-start">{isAr ? "النوع" : "Type"}</th>
+                    <th className="py-2 px-3 text-start">{isAr ? "الحالة" : "Status"}</th>
+                    <th className="py-2 px-3 text-end">{isAr ? "الإجراء" : "Action"}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {journals.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-4 text-center text-slate-500">
+                        {isAr ? "لا توجد دفاتر يومية مسماة بعد. أضف الدفتر الأول أعلاه." : "No named journals yet. Create one above."}
+                      </td>
+                    </tr>
+                  ) : (
+                    journals.map((j) => (
+                      <tr key={j.id}>
+                        <td className="py-2 px-3 font-mono-tabular font-bold">{j.code}</td>
+                        <td className="py-2 px-3">{j.name}</td>
+                        <td className="py-2 px-3 uppercase font-mono-tabular text-[10px]">{j.journal_type}</td>
+                        <td className="py-2 px-3">
+                          <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-semibold ${j.is_active ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300" : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"}`}>
+                            {j.is_active ? (isAr ? "نشط" : "ACTIVE") : (isAr ? "معطل" : "INACTIVE")}
+                          </span>
+                        </td>
+                        <td className="py-2 px-3 text-end">
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleJournalActive(j)}
+                            className="text-xs font-semibold text-[#881C2D] dark:text-[#C59A45] hover:underline"
+                          >
+                            {j.is_active ? (isAr ? "تعطيل" : "Deactivate") : (isAr ? "تنشيط" : "Activate")}
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </section>
+
       {/* Double-Entry Journal Composer */}
       <form onSubmit={handleSubmit} noValidate className="no-print space-y-5">
         <FormSectionCard
           step={1}
-          completed={Boolean(journalId.trim() && entryDate && description.trim().length >= 2)}
+          completed={Boolean(entryDate && description.trim().length >= 2)}
           title={isAr ? "البيانات الأساسية للقيد" : "Basic Entry Details"}
           subtitle={
             isAr
-              ? "حدد معرّف اليومية وتاريخ القيد والبيان التوضيحي قبل إدخال أطراف القيد."
-              : "Set the journal identifier, entry date, and memo before entering debit/credit lines."
+              ? "حدد دفتر اليومية وتاريخ القيد والبيان التوضيحي قبل إدخال أطراف القيد."
+              : "Set the journal book, entry date, and memo before entering debit/credit lines."
           }
         >
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <label
-                htmlFor="journal-entry-id"
-                className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5"
-              >
-                {isAr ? "معرّف دفتر اليومية" : "Journal Identifier"}{" "}
-                <span className="text-rose-600" aria-hidden="true">*</span>
-              </label>
-              <input
+              <div className="flex items-center justify-between mb-1.5">
+                <label
+                  htmlFor="journal-entry-id"
+                  className="block text-sm font-semibold text-slate-800 dark:text-slate-200"
+                >
+                  {isAr ? "دفتر اليومية (M03)" : "Named Journal (M03)"}
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowJournalsManager((prev) => !prev)}
+                  className="text-xs text-[#881C2D] dark:text-[#C59A45] hover:underline font-semibold"
+                >
+                  {isAr ? "+ إدارة الدفاتر" : "+ Manage"}
+                </button>
+              </div>
+              <select
                 id="journal-entry-id"
-                type="text"
-                dir="ltr"
-                required
+                data-testid="journal-select"
                 value={journalId}
                 onChange={(e) => setJournalId(e.target.value)}
-                aria-invalid={Boolean(fieldErrors.journalId)}
-                placeholder="00000000-0000-4000-8000-000000000010"
-                className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
-              />
-              <InlineFieldError message={fieldErrors.journalId} />
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#881C2D]"
+              >
+                <option value="">
+                  {isAr ? "— بدون دفتر محدد (اليومية العامة الافتراضية) —" : "— (None / General Default Journal) —"}
+                </option>
+                {journals
+                  .filter((j) => j.is_active)
+                  .map((j) => (
+                    <option key={j.id} value={j.id}>
+                      {j.code} - {j.name} ({j.journal_type})
+                    </option>
+                  ))}
+              </select>
             </div>
 
             <div>
@@ -950,15 +1268,28 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
                   tenantContext.currencyCode
                 )}
                 footer={
-                  <button
-                    type="button"
-                    data-testid={`mobile-card-je-detail-${je.id}`}
-                    onClick={() => void openDetail(je.id)}
-                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold"
-                  >
-                    <Eye className="w-4 h-4" aria-hidden="true" />
-                    <span>{isAr ? "عرض تفاصيل القيد" : "View Entry Detail"}</span>
-                  </button>
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      data-testid={`mobile-card-je-detail-${je.id}`}
+                      onClick={() => void openDetail(je.id)}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold"
+                    >
+                      <Eye className="w-4 h-4" aria-hidden="true" />
+                      <span>{isAr ? "عرض تفاصيل القيد" : "View Entry Detail"}</span>
+                    </button>
+                    {je.status === "posted" && !je.reversal_of_id && !je.reversed_by_id && (
+                      <button
+                        type="button"
+                        data-testid={`mobile-card-je-reverse-${je.id}`}
+                        onClick={() => handleOpenReversal(je)}
+                        className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-rose-200 dark:border-rose-900/60 bg-rose-50/50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/60 text-xs font-semibold"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>{isAr ? "عكس هذا القيد" : "Reverse Entry"}</span>
+                      </button>
+                    )}
+                  </div>
                 }
               >
                 <MobileRecordField label={isAr ? "التاريخ" : "Date"} value={je.entry_date} ltr />
@@ -978,7 +1309,7 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
                     {!hiddenRegCols.has("desc") && <th className="py-2.5 px-3 text-start">{isAr ? "البيان" : "Description"}</th>}
                     {!hiddenRegCols.has("debit") && <th className="py-2.5 px-3 text-end">{isAr ? "مدين (أساس)" : "Debit (Base)"}</th>}
                     {!hiddenRegCols.has("status") && <th className="py-2.5 px-3 text-start">{isAr ? "الحالة" : "Status"}</th>}
-                    <th className="py-2.5 px-3 text-end">{isAr ? "عرض" : "View"}</th>
+                    <th className="py-2.5 px-3 text-end">{isAr ? "إجراءات" : "Actions"}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -994,14 +1325,27 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
                         </td>
                       )}
                       <td className="py-2.5 px-3 text-end">
-                        <button
-                          type="button"
-                          onClick={() => void openDetail(je.id)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium"
-                        >
-                          <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>{isAr ? "التفاصيل" : "Detail"}</span>
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void openDetail(je.id)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium"
+                          >
+                            <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>{isAr ? "التفاصيل" : "Detail"}</span>
+                          </button>
+                          {je.status === "posted" && !je.reversal_of_id && !je.reversed_by_id && (
+                            <button
+                              type="button"
+                              data-testid={`journal-reverse-btn-${je.id}`}
+                              onClick={() => handleOpenReversal(je)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-rose-200 dark:border-rose-900/60 bg-rose-50/50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/60 text-xs font-medium"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>{isAr ? "عكس" : "Reverse"}</span>
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -1048,13 +1392,26 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
               </h3>
               <DocumentStatusBadge status={detail.status} locale={locale} />
             </div>
-            <button
-              type="button"
-              onClick={() => setDetail(null)}
-              className="px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-            >
-              {isAr ? "إغلاق" : "Close"}
-            </button>
+            <div className="flex items-center gap-2">
+              {detail.status === "posted" && !detail.reversal_of_id && !detail.reversed_by_id && (
+                <button
+                  type="button"
+                  data-testid={`journal-detail-reverse-btn-${detail.id}`}
+                  onClick={() => handleOpenReversal(detail)}
+                  className="px-3 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>{isAr ? "عكس هذا القيد" : "Reverse Entry"}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setDetail(null)}
+                className="px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                {isAr ? "إغلاق" : "Close"}
+              </button>
+            </div>
           </div>
           <p className="text-slate-600 dark:text-slate-300">{detail.description}</p>
           {(detail.reversal_of_id || detail.reversed_by_id) && (
@@ -1108,6 +1465,87 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
             </table>
           </div>
         </section>
+      )}
+
+      {/* Journal Reversal Confirmation Modal */}
+      {reversalTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-lg max-w-md w-full p-5 space-y-4 border border-slate-200 dark:border-slate-800 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
+                <RotateCcw className="w-4 h-4 text-rose-600" />
+                <span>{isAr ? "عكس القيد المحاسبي" : "Reverse Journal Entry"}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setReversalTarget(null)}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs font-semibold px-2 py-1"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              {isAr
+                ? `سيتم إنشاء قيد عكسي مباشر ومطابق تماماً للقيد (${reversalTarget.document_number}) لعكس أثره المالي في الأستاذ العام.`
+                : `This will create an exact mirror reversal entry for (${reversalTarget.document_number}) in the general ledger.`}
+            </p>
+            <form onSubmit={handleConfirmReversal} className="space-y-3">
+              <div>
+                <label htmlFor="reversal-date-input" className="block text-xs font-semibold mb-1">
+                  {isAr ? "تاريخ القيد العكسي *" : "Reversal Date *"}
+                </label>
+                <input
+                  id="reversal-date-input"
+                  data-testid="reversal-date-input"
+                  type="date"
+                  required
+                  value={reversalDate}
+                  onChange={(e) => setReversalDate(e.target.value)}
+                  className="w-full min-h-[44px] px-3 py-2 text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono-tabular"
+                />
+              </div>
+              <div>
+                <label htmlFor="reversal-reason-input" className="block text-xs font-semibold mb-1">
+                  {isAr ? "سبب العكس (البيان) *" : "Reason / Memo *"}
+                </label>
+                <input
+                  id="reversal-reason-input"
+                  data-testid="reversal-reason-input"
+                  type="text"
+                  required
+                  minLength={3}
+                  value={reversalReason}
+                  onChange={(e) => setReversalReason(e.target.value)}
+                  placeholder={isAr ? "سبب عكس القيد" : "Reason for reversing"}
+                  className="w-full min-h-[44px] px-3 py-2 text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
+              {reversalMessage && (
+                <div className="p-2.5 rounded text-xs bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-mono-tabular">
+                  {reversalMessage}
+                </div>
+              )}
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={reversing}
+                  onClick={() => setReversalTarget(null)}
+                  className="min-h-[44px] px-4 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700"
+                >
+                  {isAr ? "إلغاء" : "Cancel"}
+                </button>
+                <button
+                  type="submit"
+                  data-testid="confirm-reversal-submit-btn"
+                  disabled={reversing || !reversalReason.trim() || !reversalDate}
+                  className="min-h-[44px] px-4 py-2 text-xs rounded-md bg-rose-600 hover:bg-rose-700 text-white font-semibold disabled:opacity-40"
+                >
+                  {reversing ? (isAr ? "جارٍ الترحيل..." : "Reversing...") : (isAr ? "تأكيد العكس" : "Confirm Reversal")}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {/* Live Trial Balance Table */}

@@ -12,6 +12,8 @@ import type {
   EntityContextData,
   MizanWebApiClient,
   O2cCustomer,
+  P2pSupplier,
+  P2pSupplierStatement,
   Wave3CustomerStatement,
   Wave3UnifiedAgingReport,
 } from "../../api/mizanApiClient";
@@ -32,7 +34,8 @@ type ReportTab =
   | "cash_flow"
   | "ar_aging"
   | "ap_aging"
-  | "customer_statement";
+  | "customer_statement"
+  | "supplier_statement";
 
 interface FinancialReportsViewProps {
   readonly locale: LocaleCode;
@@ -41,6 +44,7 @@ interface FinancialReportsViewProps {
   readonly entityContext: EntityContextData | null;
   readonly apiClient: MizanWebApiClient;
   readonly customers?: readonly O2cCustomer[];
+  readonly suppliers?: readonly P2pSupplier[];
 }
 
 export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
@@ -50,6 +54,7 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
   entityContext,
   apiClient,
   customers = [],
+  suppliers = [],
 }) => {
   const [reportTab, setReportTab] = useState<ReportTab>("trial_balance");
   const [feedback, setFeedback] = useState<Batch3Feedback | null>(null);
@@ -76,6 +81,10 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
   const [customerId, setCustomerId] = useState("");
   const [customerStmt, setCustomerStmt] = useState<Wave3CustomerStatement | null>(null);
   const effCustomerId = customerId || customers[0]?.id || "";
+
+  const [supplierId, setSupplierId] = useState("");
+  const [supplierStmt, setSupplierStmt] = useState<P2pSupplierStatement | null>(null);
+  const effSupplierId = supplierId || suppliers[0]?.id || "";
 
   const effStart = startDate || defaultPeriod?.start_date || resolveDefaultPeriodDate(entityContext, defaultPeriod?.id ?? "");
   const effEnd = endDate || defaultPeriod?.end_date || resolveDefaultPeriodDate(entityContext, defaultPeriod?.id ?? "");
@@ -137,6 +146,17 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
         });
         if (res.ok && res.data) setCustomerStmt(res.data);
         else setFeedback({ kind: "error", text: formatApiError(res, locale) });
+      } else if (tab === "supplier_statement") {
+        if (!effSupplierId) {
+          setFeedback({
+            kind: "error",
+            text: locale === "ar" ? "يرجى اختيار مورد أولاً." : "Select a supplier first.",
+          });
+          return;
+        }
+        const res = await apiClient.getSupplierStatement(aeId, effSupplierId);
+        if (res.ok && res.data) setSupplierStmt(res.data);
+        else setFeedback({ kind: "error", text: formatApiError(res, locale) });
       }
     } finally {
       setLoading(false);
@@ -145,7 +165,12 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
 
   const handleExportCsv = async () => {
     if (!aeId || !isOnline) return;
-    if (reportTab === "ar_aging" || reportTab === "ap_aging" || reportTab === "customer_statement") {
+    if (
+      reportTab === "ar_aging" ||
+      reportTab === "ap_aging" ||
+      reportTab === "customer_statement" ||
+      reportTab === "supplier_statement"
+    ) {
       setFeedback({
         kind: "error",
         text: locale === "ar" ? "استخدم زر طباعة A4/PDF لهذا التقرير." : "Use A4/PDF print for this statement.",
@@ -198,7 +223,7 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
           </div>
           <div className="text-xs">
             {reportTab.replace(/_/g, " ").toUpperCase()} |{" "}
-            {reportTab === "balance_sheet" || reportTab === "ar_aging" || reportTab === "ap_aging"
+            {reportTab === "balance_sheet" || reportTab === "ar_aging" || reportTab === "ap_aging" || reportTab === "supplier_statement"
               ? `As of ${effAsOf}`
               : `${effStart} .. ${effEnd}`}{" "}
             | {baseCurrency || "MULTI-CCY"}
@@ -216,6 +241,7 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
               ["ar_aging", locale === "ar" ? "أعمار الذمم المدينة" : "AR Aging"],
               ["ap_aging", locale === "ar" ? "أعمار الذمم الدائنة" : "AP Aging"],
               ["customer_statement", locale === "ar" ? "كشف حساب عميل" : "Customer Stmt"],
+              ["supplier_statement", locale === "ar" ? "كشف حساب مورد" : "Supplier Stmt"],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -240,59 +266,111 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
       {/* Filter Bar */}
       <div className="no-print bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 flex flex-wrap items-center gap-3">
         {reportTab === "balance_sheet" || reportTab === "ar_aging" || reportTab === "ap_aging" ? (
-          <input
-            type="date"
-            data-testid="report-asof-date"
-            value={effAsOf}
-            onChange={(e) => setAsOfDate(e.target.value)}
-            className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-          />
-        ) : (
+          <div className="flex items-center gap-1.5">
+            <label htmlFor="report-asof-date" className="text-xs text-slate-600 dark:text-slate-400 font-medium">
+              {locale === "ar" ? "حتى تاريخ:" : "As of:"}
+            </label>
+            <input
+              id="report-asof-date"
+              type="date"
+              data-testid="report-asof-date"
+              value={effAsOf}
+              onChange={(e) => setAsOfDate(e.target.value)}
+              className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+            />
+          </div>
+        ) : reportTab === "supplier_statement" ? null : (
           <>
-            <input
-              type="date"
-              data-testid="report-start-date"
-              value={effStart}
-              onChange={(e) => setStartDate(e.target.value)}
-              className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-            />
-            <input
-              type="date"
-              data-testid="report-end-date"
-              value={effEnd}
-              onChange={(e) => setEndDate(e.target.value)}
-              className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-            />
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="report-start-date" className="text-xs text-slate-600 dark:text-slate-400 font-medium">
+                {locale === "ar" ? "من تاريخ:" : "From:"}
+              </label>
+              <input
+                id="report-start-date"
+                type="date"
+                data-testid="report-start-date"
+                value={effStart}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+              />
+            </div>
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="report-end-date" className="text-xs text-slate-600 dark:text-slate-400 font-medium">
+                {locale === "ar" ? "إلى تاريخ:" : "To:"}
+              </label>
+              <input
+                id="report-end-date"
+                type="date"
+                data-testid="report-end-date"
+                value={effEnd}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+              />
+            </div>
           </>
         )}
 
         {reportTab === "general_ledger" && (
-          <select
-            data-testid="report-gl-account-select"
-            value={effAccountId}
-            onChange={(e) => setAccountId(e.target.value)}
-            className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-          >
-            {postableAccounts.map((a) => (
-              <option key={a.id} value={a.id}>{a.code} - {a.name}</option>
-            ))}
-          </select>
+          <div className="flex items-center gap-1.5">
+            <label htmlFor="report-gl-account-select" className="text-xs text-slate-600 dark:text-slate-400 font-medium">
+              {locale === "ar" ? "الحساب:" : "Account:"}
+            </label>
+            <select
+              id="report-gl-account-select"
+              data-testid="report-gl-account-select"
+              value={effAccountId}
+              onChange={(e) => setAccountId(e.target.value)}
+              className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+            >
+              {postableAccounts.map((a) => (
+                <option key={a.id} value={a.id}>{a.code} - {a.name}</option>
+              ))}
+            </select>
+          </div>
         )}
 
         {reportTab === "customer_statement" && (
-          <select
-            data-testid="report-customer-select"
-            value={effCustomerId}
-            onChange={(e) => setCustomerId(e.target.value)}
-            className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-          >
-            {customers.length === 0 && (
-              <option value="">{locale === "ar" ? "— لا يوجد عملاء —" : "— No customers —"}</option>
-            )}
-            {customers.map((c) => (
-              <option key={c.id} value={c.id}>{c.code ? `${c.code} - ` : ""}{c.display_name}</option>
-            ))}
-          </select>
+          <div className="flex items-center gap-1.5">
+            <label htmlFor="report-customer-select" className="text-xs text-slate-600 dark:text-slate-400 font-medium">
+              {locale === "ar" ? "العميل:" : "Customer:"}
+            </label>
+            <select
+              id="report-customer-select"
+              data-testid="report-customer-select"
+              value={effCustomerId}
+              onChange={(e) => setCustomerId(e.target.value)}
+              className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+            >
+              {customers.length === 0 && (
+                <option value="">{locale === "ar" ? "— لا يوجد عملاء —" : "— No customers —"}</option>
+              )}
+              {customers.map((c) => (
+                <option key={c.id} value={c.id}>{c.code ? `${c.code} - ` : ""}{c.display_name}</option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {reportTab === "supplier_statement" && (
+          <div className="flex items-center gap-1.5">
+            <label htmlFor="report-supplier-select" className="text-xs text-slate-600 dark:text-slate-400 font-medium">
+              {locale === "ar" ? "المورد:" : "Supplier:"}
+            </label>
+            <select
+              id="report-supplier-select"
+              data-testid="report-supplier-select"
+              value={effSupplierId}
+              onChange={(e) => setSupplierId(e.target.value)}
+              className="px-3 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+            >
+              {suppliers.length === 0 && (
+                <option value="">{locale === "ar" ? "— لا يوجد موردون —" : "— No suppliers —"}</option>
+              )}
+              {suppliers.map((s) => (
+                <option key={s.id} value={s.id}>{s.code ? `${s.code} - ` : ""}{s.display_name}</option>
+              ))}
+            </select>
+          </div>
         )}
 
         <button
@@ -309,7 +387,8 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
         {hasPerm(tenantContext, "export.csv") &&
           reportTab !== "ar_aging" &&
           reportTab !== "ap_aging" &&
-          reportTab !== "customer_statement" && (
+          reportTab !== "customer_statement" &&
+          reportTab !== "supplier_statement" && (
             <button
               type="button"
               data-testid="export-report-csv-btn"
@@ -412,6 +491,67 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
               <div dir="ltr" className="font-mono-tabular tabular-nums inline-block font-bold text-sm">{formatMoneySafe(isRep.net_income_minor, baseScale, baseCurrency)}</div>
             </div>
           </div>
+
+          {/* Detailed Account Breakdown Tables for Income Statement */}
+          {(() => {
+            const revRows = isRep.revenues ?? isRep.revenue_accounts ?? [];
+            if (revRows.length === 0) return null;
+            return (
+              <div className="space-y-2 pt-2">
+                <h4 className="font-semibold text-slate-800 dark:text-slate-200">{locale === "ar" ? "تفاصيل الإيرادات" : "Revenue Accounts Breakdown"}</h4>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+                        <th className="py-1.5 px-2 text-start">Code</th>
+                        <th className="py-1.5 px-2 text-start">Account</th>
+                        <th className="py-1.5 px-2 text-end">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {revRows.map((row, i) => (
+                        <tr key={String(row.account_id ?? i)}>
+                          <td className="py-1.5 px-2 font-mono-tabular">{String(row.account_code ?? row.code ?? "—")}</td>
+                          <td className="py-1.5 px-2">{String(row.account_name ?? row.name ?? "—")}</td>
+                          <td className="py-1.5 px-2 text-end font-mono-tabular">{formatMoneySafe(String(row.amount_minor ?? row.net_balance_minor ?? row.balance_minor ?? "0"), baseScale, baseCurrency)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })()}
+
+          {(() => {
+            const expRows = isRep.expenses ?? isRep.expense_accounts ?? [];
+            if (expRows.length === 0) return null;
+            return (
+              <div className="space-y-2 pt-2">
+                <h4 className="font-semibold text-slate-800 dark:text-slate-200">{locale === "ar" ? "تفاصيل المصروفات" : "Expense Accounts Breakdown"}</h4>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+                        <th className="py-1.5 px-2 text-start">Code</th>
+                        <th className="py-1.5 px-2 text-start">Account</th>
+                        <th className="py-1.5 px-2 text-end">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {expRows.map((row, i) => (
+                        <tr key={String(row.account_id ?? i)}>
+                          <td className="py-1.5 px-2 font-mono-tabular">{String(row.account_code ?? row.code ?? "—")}</td>
+                          <td className="py-1.5 px-2">{String(row.account_name ?? row.name ?? "—")}</td>
+                          <td className="py-1.5 px-2 text-end font-mono-tabular">{formatMoneySafe(String(row.amount_minor ?? row.net_balance_minor ?? row.balance_minor ?? "0"), baseScale, baseCurrency)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })()}
         </section>
       )}
 
@@ -446,6 +586,41 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Detailed Account Breakdown Tables for Balance Sheet */}
+          {(
+            [
+              { rows: bs.assets, labelAr: "تفاصيل الأصول", labelEn: "Assets Breakdown" },
+              { rows: bs.liabilities, labelAr: "تفاصيل الالتزامات", labelEn: "Liabilities Breakdown" },
+              { rows: bs.equity, labelAr: "تفاصيل حقوق الملكية", labelEn: "Equity Breakdown" },
+            ] as const
+          ).map(({ rows, labelAr, labelEn }) =>
+            rows && rows.length > 0 ? (
+              <div key={labelEn} className="space-y-2 pt-2">
+                <h4 className="font-semibold text-slate-800 dark:text-slate-200">{locale === "ar" ? labelAr : labelEn}</h4>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+                        <th className="py-1.5 px-2 text-start">Code</th>
+                        <th className="py-1.5 px-2 text-start">Account</th>
+                        <th className="py-1.5 px-2 text-end">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {rows.map((row, i) => (
+                        <tr key={String(row.account_id ?? i)}>
+                          <td className="py-1.5 px-2 font-mono-tabular">{String(row.account_code ?? row.code ?? "—")}</td>
+                          <td className="py-1.5 px-2">{String(row.account_name ?? row.name ?? "—")}</td>
+                          <td className="py-1.5 px-2 text-end font-mono-tabular">{formatMoneySafe(String(row.amount_minor ?? row.balance_minor ?? "0"), baseScale, baseCurrency)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : null
+          )}
         </section>
       )}
 
@@ -655,6 +830,57 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
                 </div>
               </div>
             ))
+          )}
+        </section>
+      )}
+
+      {reportTab === "supplier_statement" && supplierStmt && (
+        <section
+          data-testid="report-supplier-statement-section"
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4 text-xs"
+        >
+          <div className="flex flex-wrap justify-between items-center gap-2">
+            <div className="font-semibold">
+              {supplierStmt.supplier_name} ({supplierStmt.supplier_code})
+            </div>
+            <div className="font-mono-tabular font-semibold">
+              {locale === "ar" ? "الرصيد الختامي:" : "Closing Payable:"}{" "}
+              {formatMoneySafe(supplierStmt.closing_payable_minor, baseScale, supplierStmt.currency_code)}
+            </div>
+          </div>
+          {supplierStmt.entries.length === 0 ? (
+            <div className="text-slate-500">
+              {locale === "ar" ? "لا توجد حركات للمورد المحدد." : "No movements for the selected supplier."}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+                    <th className="py-1.5 px-2 text-start">Date</th>
+                    <th className="py-1.5 px-2 text-start">Type</th>
+                    <th className="py-1.5 px-2 text-start">Doc #</th>
+                    <th className="py-1.5 px-2 text-start">Ref</th>
+                    <th className="py-1.5 px-2 text-end">Debit</th>
+                    <th className="py-1.5 px-2 text-end">Credit</th>
+                    <th className="py-1.5 px-2 text-end">Running Payable</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {supplierStmt.entries.map((entry) => (
+                    <tr key={entry.doc_id}>
+                      <td className="py-1.5 px-2 font-mono-tabular">{entry.doc_date}</td>
+                      <td className="py-1.5 px-2">{entry.doc_type}</td>
+                      <td className="py-1.5 px-2 font-mono-tabular">{entry.document_number}</td>
+                      <td className="py-1.5 px-2 text-slate-500">{entry.reference ?? "—"}</td>
+                      <td className="py-1.5 px-2 text-end font-mono-tabular">{entry.debit_minor}</td>
+                      <td className="py-1.5 px-2 text-end font-mono-tabular">{entry.credit_minor}</td>
+                      <td className="py-1.5 px-2 text-end font-mono-tabular font-semibold">{entry.running_payable_minor}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </section>
       )}

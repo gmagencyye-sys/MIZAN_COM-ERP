@@ -217,6 +217,45 @@ function isModuleEnabledByFlags(
   return true;
 }
 
+const FINANCIAL_POSTING_MODULES = new Set<string>([
+  "M01",
+  "M10",
+  "M12",
+  "M15",
+  "M16",
+  "M17",
+  "M25",
+  "M26",
+  "M28",
+  "M29",
+  "M30",
+  "M31",
+  "M33",
+  "M34",
+  "M38",
+]);
+
+function computeModuleQuotaAvailable(
+  moduleCode: string,
+  resources: QuotaUsageStatusResponse["resources"] | null
+): boolean {
+  if (!resources) return true;
+  if (BigInt(resources.API_CALL.available) <= 0n) return false;
+  if (FINANCIAL_POSTING_MODULES.has(moduleCode)) {
+    return BigInt(resources.JOURNAL_ENTRY.available) > 0n;
+  }
+  if (moduleCode === "M47") {
+    return BigInt(resources.SITE_SEAT.available) > 0n;
+  }
+  if (moduleCode === "M48") {
+    return BigInt(resources.USER_SEAT.available) > 0n;
+  }
+  if (moduleCode === "M49" || moduleCode === "M56") {
+    return BigInt(resources.STORAGE_BYTES.available) > 0n;
+  }
+  return true;
+}
+
 export function validateEcdsaP256SpkiBase64(spkiBase64: string): { derBuffer: Buffer; fingerprint: string } {
   const normalized = spkiBase64.replace(/\s+/g, "");
   let derBuf: Buffer;
@@ -722,27 +761,67 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
           );
         }
 
-        const aeRes = await tx.query<{ feature_flags: Record<string, unknown> | null }>(
-          `SELECT feature_flags FROM public.accounting_entities WHERE id = $1`,
+        const aeRes = await tx.query<{
+          workspace_id: string | null;
+          feature_flags: Record<string, unknown> | null;
+        }>(
+          `SELECT workspace_id, feature_flags FROM public.accounting_entities WHERE id = $1`,
           [accountingEntityId]
         );
+        const workspaceId = aeRes.rows[0]?.workspace_id ?? null;
         const featureFlags = aeRes.rows[0]?.feature_flags ?? {};
 
-        const modConfigRes = await tx.query<{ config_key: string; config_value: unknown }>(
-          `SELECT config_key, config_value
+        const modConfigRes = await tx.query<{
+          scope_type: string;
+          config_key: string;
+          config_value: unknown;
+        }>(
+          `SELECT scope_type, config_key, config_value
            FROM public.configuration_entries
-           WHERE accounting_entity_id = $1
-             AND scope_type = 'ACCOUNTING_ENTITY'
-             AND config_namespace = 'modules'`,
-          [accountingEntityId]
+           WHERE config_namespace = 'modules'
+             AND (
+               scope_type = 'PLATFORM'
+               OR ($1::uuid IS NOT NULL AND scope_type = 'WORKSPACE' AND workspace_id = $1)
+               OR (scope_type = 'ACCOUNTING_ENTITY' AND accounting_entity_id = $2)
+             )
+           ORDER BY CASE scope_type
+             WHEN 'PLATFORM' THEN 1
+             WHEN 'WORKSPACE' THEN 2
+             WHEN 'ACCOUNTING_ENTITY' THEN 3
+             ELSE 0
+           END ASC`,
+          [workspaceId, accountingEntityId]
         );
         const modEnabledOverride = new Map<string, boolean>();
+        const modReleasedOverride = new Map<string, boolean>();
+        const waveReleasedOverride = new Map<string, boolean>();
         for (const cRow of modConfigRes.rows) {
-          const match = /^(m\d{2})\.enabled$/i.exec(cRow.config_key);
-          if (match?.[1] && typeof cRow.config_value === "boolean") {
-            modEnabledOverride.set(match[1].toUpperCase(), cRow.config_value);
+          if (typeof cRow.config_value !== "boolean") continue;
+          const enabledMatch = /^(m\d{2})\.enabled$/i.exec(cRow.config_key);
+          if (enabledMatch?.[1]) {
+            modEnabledOverride.set(enabledMatch[1].toUpperCase(), cRow.config_value);
+            continue;
+          }
+          const modRelMatch = /^(m\d{2})\.released$/i.exec(cRow.config_key);
+          if (modRelMatch?.[1]) {
+            modReleasedOverride.set(modRelMatch[1].toUpperCase(), cRow.config_value);
+            continue;
+          }
+          const waveRelMatch = /^(e[1-5])\.released$/i.exec(cRow.config_key);
+          if (waveRelMatch?.[1]) {
+            waveReleasedOverride.set(waveRelMatch[1].toUpperCase(), cRow.config_value);
           }
         }
+
+        // Read-only quota check (non-mutating; standalone entities without quota rows default true)
+        const existingQuotaRow = await tx.query<{ id: string }>(
+          `SELECT id FROM public.entity_quotas WHERE accounting_entity_id = $1 LIMIT 1`,
+          [accountingEntityId]
+        );
+        const quotaStatus =
+          existingQuotaRow.rows.length > 0
+            ? await computeQuotaStatusInTx(tx, accountingEntityId)
+            : null;
 
         const entRes = await tx.query<{
           module_code: string;
@@ -788,6 +867,14 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
             ? Boolean(entitlementMap.get(row.module_code))
             : true,
           authorized: actorRolePermissions.has(row.required_read_permission),
+          released:
+            modReleasedOverride.get(row.module_code) ??
+            waveReleasedOverride.get(row.execution_wave) ??
+            row.is_implemented,
+          quota_available: computeModuleQuotaAvailable(
+            row.module_code,
+            quotaStatus ? quotaStatus.resources : null
+          ),
         }));
 
         return {
@@ -2117,15 +2204,30 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     accountingEntityId: string,
     actorRolePermissions: ReadonlySet<string>
   ): Promise<UniversalCatalogResponse> {
+    const quotaStatus = await this.getQuotaStatus(accountingEntityId);
     const modules: UniversalModuleRuntimeStatus[] = UNIVERSAL_60_MODULE_DEFINITIONS.map((def) => {
       const ent = this.moduleEntitlements.get(`${accountingEntityId}:${def.module_code}`);
       const modCfg =
         this.configEntries.get(`ae:${accountingEntityId}:modules:${def.module_code.toLowerCase()}.enabled`) ??
         this.configEntries.get(`ae:${accountingEntityId}:modules:${def.module_code}.enabled`);
+      const modRelCfg =
+        this.configEntries.get(`ae:${accountingEntityId}:modules:${def.module_code.toLowerCase()}.released`) ??
+        this.configEntries.get(`ae:${accountingEntityId}:modules:${def.module_code}.released`) ??
+        this.configEntries.get(`platform:modules:${def.module_code.toLowerCase()}.released`);
+      const waveRelCfg =
+        this.configEntries.get(`ae:${accountingEntityId}:modules:${def.execution_wave.toLowerCase()}.released`) ??
+        this.configEntries.get(`platform:modules:${def.execution_wave.toLowerCase()}.released`);
       const enabled =
         modCfg && typeof modCfg.config_value === "boolean" ? modCfg.config_value : true;
       const entitled = ent ? ent.status === "ENABLED" : true;
       const authorized = actorRolePermissions.has(def.required_read_permission);
+      const released =
+        modRelCfg && typeof modRelCfg.config_value === "boolean"
+          ? modRelCfg.config_value
+          : waveRelCfg && typeof waveRelCfg.config_value === "boolean"
+          ? waveRelCfg.config_value
+          : def.is_implemented;
+      const quota_available = computeModuleQuotaAvailable(def.module_code, quotaStatus.resources);
       return {
         functional_module_id: def.functional_module_id,
         module_code: def.module_code,
@@ -2140,6 +2242,8 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
         enabled,
         entitled,
         authorized,
+        released,
+        quota_available,
       };
     });
 

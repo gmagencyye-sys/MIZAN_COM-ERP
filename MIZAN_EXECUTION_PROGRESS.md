@@ -3059,3 +3059,26 @@
   - `LOCAL_VERIFIED`: Backend `openapi:generate + typecheck + build + test (121/121 PASS, 24 suites) + sql:audit (22 migrations PASS)` = `EXIT 0`; Web `typecheck + test (83/83 PASS) + build` = `EXIT 0`; E2E syntax (`4/4 .mjs`) = `EXIT 0`; `Room v8` `8.json` unchanged (`c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`).
   - `BLOCKED LOCALLY — PENDING GITHUB CI`: `test:pg` (`PG16/PG17`), `Docker Runtime`, Android Gradle/Robolectric, and Playwright E2E.
   - `NOT_VERIFIED`: GitHub CI `Run 122`, Staging on new SHA, physical device, production.
+
+
+---
+
+## E1 Evidence-Based Closure + E2 Full Completion (`LOCAL_VERIFIED_PENDING_CI` — Target `Run 123`)
+- **Verified CI Baseline:** Commit `c740e6a024375feff748f1fbb73712d56206ed93` — **Run 122 (`51417876904`)**: `10/10 SUCCESS` | `Room v8` `8.json` SHA-256 = `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (`MATCH`).
+- **Scope Completed (Zero E3 features):**
+  1. **E1 Surgical Corrections:** Added all 6 independent flags (`implemented`, `enabled`, `entitled`, `authorized`, `released`, `quota_available`), fixed 11 wave swaps, restored `M59` (`A4 Printing & Stationery Layouts`, `E5`), set `M03.canonical_path = "/journals"`.
+  2. **E2 Migration `0023` & Backend:** Added `0023_e1_registry_sync_and_e2_completion.sql` (`public.journals` with `ENABLE + FORCE RLS` + `REVOKE TRUNCATE`, nullable `journal_id` FK on `journal_entries`, 60-module sync). Updated OpenAPI 3.1 (`191` paths / `245` operations) and assertions to `23` migrations / `135` `FORCE RLS` tables.
+  3. **E2 Web Client & UI:**
+     - `web-app/src/api/mizanApiClient.ts`: Added `listJournals`, `createJournal`, `updateJournal`, `reverseJournalEntry`, `listUnifiedParties`, `createUnifiedParty`, `updateUnifiedParty`.
+     - `web-app/src/components/JournalLedgerView.tsx`: Named Journals Directory (`M03`), journal dropdown, signed `amount_minor` wire payload, JE reversal modal/actions, `journalsLoading` indicator, and removed hardcoded `"SAR"` currency fallback (`CON-13`).
+     - `web-app/src/components/batch3/FinancialReportsView.tsx`: Added `supplier_statement` tab (`report-tab-supplier_statement`, `report-supplier-select`, `report-supplier-statement-section`), accessible `<label>`s, and strongly typed account breakdown tables for `income_statement` and `balance_sheet` (zero `any` casts).
+     - `web-app/src/components/o2c/UnifiedPartiesView.tsx`: New `M06` directory/create/edit UI aligned strictly with `e2-schemas.ts` (`link_role`, zero hardcoded country).
+     - `web-app/src/components/o2c/O2cWorkspaceView.tsx`: Added `cust-role-select` (`customer | both`) with default `"customer"`.
+     - `web-app/src/App.tsx`: Wired `commercial-tab-parties` (`UnifiedPartiesView`) and passed `suppliers={p2pData.suppliers}` to `FinancialReportsView`.
+     - `web-app/test/e2-completion-ux.test.ts`: Added API client, SSR (`ar`/`en`), and `CON-13`/`Zero-Country-Lock` static guard tests.
+  4. **Docs Reconciled:** `docs/EXTERNAL_TRUTH_SNAPSHOT.json`, `docs/AI_STUDIO_HANDOFF_BRIEF.md` (11 sections, <= 8 KiB), `docs/MIZANCOM_ERP360_LIVING_SPEC.md`, `docs/PROJECT_MASTER_STATUS.md`, `README.md`, and this Append-Only entry.
+- **Evidence Boundary:**
+  - `LOCAL VERIFIED (Node / Python3)`: Backend `openapi:generate + typecheck + build + test (124/124 PASS, 25 suites) + sql:audit (23 migrations PASS)` = `EXIT 0`; Web `typecheck + test (88/88 PASS) + build` = `EXIT 0`; `e2e/*.mjs` `node --check` (`4/4 PASS`).
+  - `BLOCKED LOCALLY — PENDING GITHUB CI`: `test:pg` (`PG16/PG17` on Migration `0023`), `Docker Runtime`, Android Gradle/Robolectric, and interactive Playwright E2E.
+  - `NOT VERIFIED`: `Run 123`, Staging on new SHA, physical device, production.
+- **Next Step:** One manual sync to `main` for GitHub Actions `Run 123`.

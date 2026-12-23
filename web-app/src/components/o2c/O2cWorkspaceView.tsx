@@ -238,6 +238,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
   // Customer form
   const [custCode, setCustCode] = useState("");
   const [custName, setCustName] = useState("");
+  const [custRole, setCustRole] = useState<"customer" | "both">("customer");
   const [custTaxNo, setCustTaxNo] = useState("");
   const [custPhone, setCustPhone] = useState("");
   const [custCreditLimit, setCustCreditLimit] = useState("0");
@@ -634,6 +635,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                     apiClient.updateCustomer(aeId, editingCustomerId, editingCustomerVersion, {
                       code: custCode.trim(),
                       display_name: custName.trim(),
+                      party_role: custRole,
                       tax_number: custTaxNo.trim() || null,
                       phone: custPhone.trim() || null,
                       credit_limit_minor: custCreditLimit.trim() || "0",
@@ -644,6 +646,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                     setEditingCustomerId(null);
                     setCustCode("");
                     setCustName("");
+                    setCustRole("customer");
                     setCustTaxNo("");
                     setCustPhone("");
                     setCustCreditLimit("0");
@@ -655,7 +658,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                     apiClient.createCustomer(aeId, {
                       code: custCode.trim(),
                       display_name: custName.trim(),
-                      party_role: "customer",
+                      party_role: custRole,
                       tax_number: custTaxNo.trim() || null,
                       phone: custPhone.trim() || null,
                       credit_limit_minor: custCreditLimit.trim() || "0",
@@ -665,6 +668,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                   () => {
                     setCustCode("");
                     setCustName("");
+                    setCustRole("customer");
                     setCustTaxNo("");
                     setCustPhone("");
                     setCustCreditLimit("0");
@@ -694,7 +698,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                 </button>
               )}
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
               <div>
                 <label htmlFor="o2c-cust-code" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   {locale === "ar" ? "رمز العميل *" : "Code *"}
@@ -724,6 +728,21 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                   placeholder={locale === "ar" ? "الاسم التجاري أو الشخصي" : "Display Name"}
                   className="w-full px-3 py-2 text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
+              </div>
+              <div>
+                <label htmlFor="o2c-cust-role" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {locale === "ar" ? "الدور (M06)" : "Role (M06)"}
+                </label>
+                <select
+                  id="o2c-cust-role"
+                  data-testid="cust-role-select"
+                  value={custRole}
+                  onChange={(e) => setCustRole(e.target.value as "customer" | "both")}
+                  className="w-full px-3 py-2 text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                >
+                  <option value="customer">{locale === "ar" ? "عميل فقط" : "Customer only"}</option>
+                  <option value="both">{locale === "ar" ? "عميل ومورد معاً (Both)" : "Customer & Supplier (Both)"}</option>
+                </select>
               </div>
               <div>
                 <label htmlFor="o2c-cust-tax" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -844,6 +863,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                               setEditingCustomerVersion(c.version);
                               setCustCode(c.code ?? "");
                               setCustName(c.display_name);
+                              setCustRole(c.party_role === "both" ? "both" : "customer");
                               setCustTaxNo(c.tax_number ?? "");
                               setCustPhone(c.phone ?? "");
                               setCustCreditLimit(c.credit_limit_minor);
@@ -914,6 +934,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                         setEditingCustomerVersion(c.version);
                         setCustCode(c.code ?? "");
                         setCustName(c.display_name);
+                        setCustRole(c.party_role === "both" ? "both" : "customer");
                         setCustTaxNo(c.tax_number ?? "");
                         setCustPhone(c.phone ?? "");
                         setCustCreditLimit(c.credit_limit_minor);

@@ -1308,7 +1308,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                         </div>
                       </div>
 
-                      {/* 4 Independent Lifecycle Booleans */}
+                      {/* 6 Independent Lifecycle Booleans */}
                       <div className="grid grid-cols-2 gap-1.5 text-[11px] font-semibold">
                         <div className="px-2 py-1 rounded bg-slate-100 dark:bg-slate-800">
                           implemented: {String(mod.implemented)}
@@ -1321,6 +1321,12 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                         </div>
                         <div className="px-2 py-1 rounded bg-slate-100 dark:bg-slate-800">
                           authorized: {String(mod.authorized)}
+                        </div>
+                        <div className="px-2 py-1 rounded bg-slate-100 dark:bg-slate-800">
+                          released: {String(mod.released)}
+                        </div>
+                        <div className="px-2 py-1 rounded bg-slate-100 dark:bg-slate-800">
+                          quota_available: {String(mod.quota_available)}
                         </div>
                       </div>
 

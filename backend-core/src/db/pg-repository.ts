@@ -46,6 +46,7 @@ import { createPgP2pPersistencePort } from "./pg-p2p-procurement-repo.js";
 import { createPgBatch3PersistencePort } from "./pg-batch3-repository.js";
 import { createPgWave2bPersistencePort } from "./pg-wave2b-repository.js";
 import { createPgV1ClosurePersistencePort } from "./pg-v1-closure-repository.js";
+import { createPgE2PersistencePort } from "./pg-e2-repository.js";
 import { createPgUniversalFoundationRepository } from "./pg-universal-foundation-repo.js";
 
 /**
@@ -677,6 +678,26 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
 
           validateDoubleEntryPostings(baseCurrency.code, normalizedLines);
 
+          let resolvedJournalId: string | null = null;
+          if (payload.journal_id !== undefined) {
+            const jRes = await tx.query<{ id: string; is_active: boolean }>(
+              `SELECT id, is_active FROM public.journals WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
+              [aeId, payload.journal_id]
+            );
+            const journal = jRes.rows[0];
+            if (!journal) {
+              throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Journal not found in entity.", {
+                resource_type: "journal",
+              });
+            }
+            if (!journal.is_active) {
+              throw new MizanApiError("CONFLICT", "Cannot post into an inactive journal.", {
+                conflict_reason: "JOURNAL_INACTIVE",
+              });
+            }
+            resolvedJournalId = journal.id;
+          }
+
           const entryId = randomUUID();
           const docSeq = await allocateSequenceInTx(tx, aeId, ctx.entity.site_code, "JE");
           const entrySeq = await allocateSequenceInTx(tx, aeId, "GLOBAL", "JE_ENTRY_NUM");
@@ -691,7 +712,7 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
 
           await tx.query(
             `INSERT INTO public.journal_entries (
-               id, accounting_entity_id, site_id, document_number, entry_number,
+               id, accounting_entity_id, site_id, journal_id, document_number, entry_number,
                fiscal_period_id, entry_date, description, idempotency_key,
                request_hash, request_hash_version, reversal_of_id,
                entity_name_snapshot, legal_entity_id, legal_entity_name_snapshot,
@@ -700,13 +721,14 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
                updated_by_user_id, updated_by_name, updated_at_utc,
                approved_by_user_id, approved_by_name, approved_at_utc
              ) VALUES (
-               $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NULL,
-               $12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26
+               $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NULL,
+               $13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27
              )`,
             [
               entryId,
               aeId,
               ctx.entity.site_id,
+              resolvedJournalId,
               docNum,
               entrySeq.toString(),
               period.id,
@@ -772,6 +794,7 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
             document_number: docNum,
             entry_number: Number(entrySeq),
             fiscal_period_id: period.id,
+            journal_id: resolvedJournalId,
             entry_date: payload.entry_date,
             description: payload.description.trim(),
             reversal_of_id: null,
@@ -851,8 +874,9 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
             document_number: string;
             entry_date: unknown;
             reversal_of_id: string | null;
+            journal_id: string | null;
           }>(
-            `SELECT id, document_number, entry_date, reversal_of_id
+            `SELECT id, document_number, entry_date, reversal_of_id, journal_id
              FROM public.journal_entries
              WHERE accounting_entity_id = $1 AND id = $2
              LIMIT 1`,
@@ -921,7 +945,7 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
 
           await tx.query(
             `INSERT INTO public.journal_entries (
-               id, accounting_entity_id, site_id, document_number, entry_number,
+               id, accounting_entity_id, site_id, journal_id, document_number, entry_number,
                fiscal_period_id, entry_date, description, idempotency_key,
                request_hash, request_hash_version, reversal_of_id,
                entity_name_snapshot, legal_entity_id, legal_entity_name_snapshot,
@@ -930,13 +954,14 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
                updated_by_user_id, updated_by_name, updated_at_utc,
                approved_by_user_id, approved_by_name, approved_at_utc
              ) VALUES (
-               $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,
-               $13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27
+               $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,
+               $14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28
              )`,
             [
               reversalId,
               aeId,
               ctx.entity.site_id,
+              original.journal_id,
               docNum,
               entrySeq.toString(),
               payload.fiscal_period_id,
@@ -1003,6 +1028,7 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
             document_number: docNum,
             entry_number: Number(entrySeq),
             fiscal_period_id: payload.fiscal_period_id,
+            journal_id: original.journal_id,
             entry_date: payload.reversal_date,
             description: `Reversal (${original.document_number}): ${payload.reason.trim()}`,
             reversal_of_id: original.id,
@@ -2051,6 +2077,7 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
       p2p: createPgP2pPersistencePort(runner),
       batch3: createPgBatch3PersistencePort(runner),
     }),
+    e2: createPgE2PersistencePort(runner),
     universalFoundation: createPgUniversalFoundationRepository(runner),
   };
 }

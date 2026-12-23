@@ -215,6 +215,17 @@ test("Wave E1 — Axis A: Universal 60-Module Catalog, SQL 0022 Semantic Parity 
   assert.equal(rentals.execution_wave, "E4");
   assert.equal(rentals.module_code, "M44");
 
+  // Check M59 A4 Printing restored in E5
+  const m59 = getCrosswalkByFunctionalId(59);
+  assert.ok(m59, "Module 59 A4 Printing must exist");
+  assert.equal(m59.module_code, "M59");
+  assert.equal(m59.name_en, "A4 Printing & Stationery Layouts");
+  assert.equal(m59.execution_wave, "E5");
+  assert.equal(m59.canonical_path, "/printing/a4");
+  assert.equal(m59.required_read_permission, "export.pdf");
+  assert.deepEqual(m59.dependencies, ["M58"]);
+  assert.equal(m59.is_implemented, false);
+
   // Check Thermal 80mm Printing is module 60 in E5
   const thermal = getCrosswalkByFunctionalId(60);
   assert.ok(thermal, "Module 60 Thermal Printing must exist");
@@ -240,9 +251,13 @@ test("Wave E1 — Axis A: Universal 60-Module Catalog, SQL 0022 Semantic Parity 
   assert.equal(CANONICAL_PERMISSIONS_187.length, 187, "Must strictly have 187 permissions");
   assert.ok(!CANONICAL_PERMISSIONS_187.includes("super.admin" as any), "Super Admin permission #188 does not exist");
 
-  // Parse SQL 0022 universal_modules_registry tuples and assert exact 1:1 semantic parity with TS definitions
+  // Parse SQL 0023 universal_modules_registry tuples and assert exact 1:1 semantic parity with TS definitions
   const sql0022 = readFileSync(
     resolve(__dirname, "../src/db/migrations/0022_e1_universal_foundation.sql"),
+    "utf8"
+  );
+  const sql0023 = readFileSync(
+    resolve(__dirname, "../src/db/migrations/0023_e1_registry_sync_and_e2_completion.sql"),
     "utf8"
   );
   const tupleRegex =
@@ -259,7 +274,7 @@ test("Wave E1 — Axis A: Universal 60-Module Catalog, SQL 0022 Semantic Parity 
     deps: string[];
     implemented: boolean;
   }[] = [];
-  for (const match of sql0022.matchAll(tupleRegex)) {
+  for (const match of sql0023.matchAll(tupleRegex)) {
     sqlModules.push({
       id: Number.parseInt(match[1]!, 10),
       code: match[2]!,
@@ -273,7 +288,7 @@ test("Wave E1 — Axis A: Universal 60-Module Catalog, SQL 0022 Semantic Parity 
       implemented: match[10] === "true",
     });
   }
-  assert.equal(sqlModules.length, 60, "0022 SQL seed must contain exact 60 module tuples");
+  assert.equal(sqlModules.length, 60, "0023 SQL seed must contain exact 60 module tuples");
 
   for (const sqlMod of sqlModules) {
     const tsMod = getCrosswalkByFunctionalId(sqlMod.id);
@@ -508,13 +523,14 @@ test("Wave E1 — HTTP API Integration Routes, 4-Axis Flags, PII Redaction, Quot
     persistence,
   });
 
-  // 1. Axis A: 4 independent booleans (implemented, enabled, entitled, authorized)
+  // 1. Axis A: 6 independent booleans (implemented, enabled, entitled, authorized, released, quota_available)
   const catOwnerRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/modules/universal-catalog`, {
     headers: { Authorization: "Bearer valid-owner-token" },
   });
   assert.equal(catOwnerRes.status, 200);
   const catOwnerBody: any = await catOwnerRes.json();
   assert.equal(catOwnerBody.data.total_modules, 60);
+  assert.deepEqual(catOwnerBody.data.wave_counts, { E1: 2, E2: 17, E3: 16, E4: 17, E5: 8 });
   const m10Owner = catOwnerBody.data.modules.find((m: any) => m.module_code === "M10");
   assert.deepEqual(
     {
@@ -522,11 +538,13 @@ test("Wave E1 — HTTP API Integration Routes, 4-Axis Flags, PII Redaction, Quot
       enabled: m10Owner.enabled,
       entitled: m10Owner.entitled,
       authorized: m10Owner.authorized,
+      released: m10Owner.released,
+      quota_available: m10Owner.quota_available,
     },
-    { implemented: true, enabled: true, entitled: true, authorized: true }
+    { implemented: true, enabled: true, entitled: true, authorized: true, released: true, quota_available: true }
   );
 
-  // Toggle enabled ONLY via PUT /config (entitled stays true!)
+  // Toggle enabled ONLY via PUT /config (entitled & released stay true!)
   const disableCfgRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/config`, {
     method: "PUT",
     headers: {
@@ -543,6 +561,24 @@ test("Wave E1 — HTTP API Integration Routes, 4-Axis Flags, PII Redaction, Quot
     }),
   });
   assert.equal(disableCfgRes.status, 200);
+
+  // Toggle release flag ONLY on M01 via PUT /config (modules.m01.released = false)
+  const disableRelRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/config`, {
+    method: "PUT",
+    headers: {
+      Authorization: "Bearer valid-owner-token",
+      "Content-Type": "application/json",
+      "Idempotency-Key": "idem-cfg-m01-rel-off",
+    },
+    body: JSON.stringify({
+      scope_type: "ACCOUNTING_ENTITY",
+      config_namespace: "modules",
+      config_key: "m01.released",
+      config_value: false,
+      value_type: "boolean",
+    }),
+  });
+  assert.equal(disableRelRes.status, 200);
 
   // Toggle entitlement on M44 ONLY via PUT /modules/M44/entitlement (enabled stays true!)
   const entM44Res = await app.request(`/api/v1/entities/${TEST_AE_ID}/modules/M44/entitlement`, {
@@ -561,14 +597,21 @@ test("Wave E1 — HTTP API Integration Routes, 4-Axis Flags, PII Redaction, Quot
   });
   assert.equal(catAfterRes.status, 200);
   const catAfterBody: any = await catAfterRes.json();
+  const m01After = catAfterBody.data.modules.find((m: any) => m.module_code === "M01");
   const m10After = catAfterBody.data.modules.find((m: any) => m.module_code === "M10");
   const m44After = catAfterBody.data.modules.find((m: any) => m.module_code === "M44");
   const m48Viewer = catAfterBody.data.modules.find((m: any) => m.module_code === "M48");
   const m55Viewer = catAfterBody.data.modules.find((m: any) => m.module_code === "M55");
+  assert.equal(m01After.released, false);
+  assert.equal(m01After.enabled, true);
   assert.equal(m10After.enabled, false);
   assert.equal(m10After.entitled, true);
+  assert.equal(m10After.released, true);
+  assert.equal(m10After.quota_available, true);
   assert.equal(m44After.enabled, true);
   assert.equal(m44After.entitled, false);
+  assert.equal(m44After.implemented, false);
+  assert.equal(m44After.released, false);
   assert.equal(m48Viewer.authorized, true, "Viewer holds role.read on M48");
   assert.equal(m55Viewer.authorized, false, "Viewer lacks audit_event.read on M55");
 
@@ -935,3 +978,114 @@ test("Wave E1 — HTTP API Integration Routes, 4-Axis Flags, PII Redaction, Quot
   assert.equal(revokeRes.status, 200);
   assert.equal(((await revokeRes.json()) as any).data.status, "REVOKED");
 });
+
+test("Wave E1 — Security & Negative Hardening: AST Depth > 10, Prototype Pollution, Custom Fields Validation & Quota Exhaustion Flag", async () => {
+  const tokenVerifier = createMockTokenVerifier();
+  const membershipStore = createMockMembershipStore();
+  const persistence = createInMemoryPersistencePort();
+  const app = createMizanBackendApp({ tokenVerifier, membershipStore, persistence });
+
+  // 1. AST nesting depth > 10 rejected fail-closed (422)
+  let deepAst: Record<string, unknown> = { op: "EQ", field: "x", value: 1 };
+  for (let i = 0; i < 12; i++) {
+    deepAst = { op: "NOT", node: deepAst };
+  }
+  const deepRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/rules`, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer valid-owner-token",
+      "Content-Type": "application/json",
+      "Idempotency-Key": "idem-ast-deep-01",
+    },
+    body: JSON.stringify({
+      rule_code: "TOO_DEEP",
+      rule_name_en: "Too Deep",
+      rule_name_ar: "عميق جداً",
+      target_event: "ON_INVOICE_SUBMIT",
+      ast_expression: deepAst,
+      action_type: "FLAG_AUDIT",
+      action_payload: {},
+      is_enabled: true,
+    }),
+  });
+  assert.equal(deepRes.status, 422);
+
+  // 2. Prototype-pollution / constructor traversal field rejected safely
+  const repo = new InMemoryUniversalFoundationPort();
+  await repo.createDeclarativeRule(
+    TEST_AE_ID,
+    {
+      rule_code: "PROTO_SAFE_CHECK",
+      rule_name_en: "Proto Check",
+      rule_name_ar: "فحص أمني",
+      target_event: "ON_INVOICE_SUBMIT",
+      ast_expression: { op: "EQ", field: "__proto__.polluted", value: true },
+      action_type: "FLAG_AUDIT",
+      action_payload: {},
+      is_enabled: true,
+    },
+    TEST_USER_OWNER_ID
+  );
+  const protoEval = await repo.evaluateRules(TEST_AE_ID, "ON_INVOICE_SUBMIT", {});
+  assert.equal(protoEval[0]?.matched, false);
+
+  // 3. Invalid custom field value type rejected (integer field receiving non-integer string)
+  const cfIntRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/custom-fields/definitions`, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer valid-owner-token",
+      "Content-Type": "application/json",
+      "Idempotency-Key": "idem-cf-int-01",
+    },
+    body: JSON.stringify({
+      target_entity_type: "SALES_INVOICE",
+      field_key: "delivery_trips",
+      field_label_en: "Trips",
+      field_label_ar: "الرحلات",
+      data_type: "integer",
+      pii_classification: "NONE",
+      is_required: false,
+      enum_options: [],
+    }),
+  });
+  assert.equal(cfIntRes.status, 201);
+
+  const badValRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/custom-fields/values`, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer valid-operator-token",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      target_entity_id: "00000000-0000-4000-8000-000000000888",
+      field_key: "delivery_trips",
+      value: 12.5,
+    }),
+  });
+  assert.equal(badValRes.status, 422);
+
+  // 4. Exhaust JOURNAL_ENTRY quota -> M10 quota_available flips to false while M48 stays true
+  const consumeAll = await app.request(`/api/v1/entities/${TEST_AE_ID}/quotas/consume`, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer valid-owner-token",
+      "Content-Type": "application/json",
+      "Idempotency-Key": "idem-consume-all-je",
+    },
+    body: JSON.stringify({
+      resource_type: "JOURNAL_ENTRY",
+      delta_amount: "100000",
+      idempotency_key: "idem-consume-all-je",
+    }),
+  });
+  assert.equal(consumeAll.status, 200);
+
+  const catAfterQuota = await app.request(`/api/v1/entities/${TEST_AE_ID}/modules/universal-catalog`, {
+    headers: { Authorization: "Bearer valid-owner-token" },
+  });
+  assert.equal(catAfterQuota.status, 200);
+  const modsAfterQuota = ((await catAfterQuota.json()) as any).data.modules as any[];
+  assert.equal(modsAfterQuota.find((m) => m.module_code === "M10")?.quota_available, false);
+  assert.equal(modsAfterQuota.find((m) => m.module_code === "M48")?.quota_available, true);
+});
+

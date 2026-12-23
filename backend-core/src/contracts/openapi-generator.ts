@@ -2655,6 +2655,61 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           responses: { "200": { description: "Device status updated" }, ...standardErrorResponses },
         },
       },
+      "/entities/{ae_id}/journals": {
+        get: {
+          operationId: "listJournals",
+          summary: "List M03 named accounting journals for the accounting entity",
+          parameters: [
+            aeIdParam,
+            { name: "active_only", in: "query", required: false, schema: { type: "boolean" } },
+          ],
+          responses: { "200": { description: "Named journals list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createJournal",
+          summary: "Create a named accounting journal (M03)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Named journal created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/journals/{journal_id}": {
+        patch: {
+          operationId: "updateJournal",
+          summary: "Update a named accounting journal with optimistic concurrency (M03)",
+          parameters: [aeIdParam, uuidPathParam("journal_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Named journal updated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/parties": {
+        get: {
+          operationId: "listUnifiedParties",
+          summary: "List M06 unified workspace party identities and accounting-entity party links (supports role filter customer|supplier|both|unlinked and search query q)",
+          parameters: [
+            aeIdParam,
+            { name: "role", in: "query", required: false, schema: { type: "string", enum: ["customer", "supplier", "both", "unlinked"] } },
+            { name: "q", in: "query", required: false, schema: { type: "string" } },
+          ],
+          responses: { "200": { description: "Unified parties directory" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createUnifiedParty",
+          summary: "Create a workspace party identity and optionally link it to the accounting entity (M06)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Unified party created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/parties/{party_identity_id}": {
+        patch: {
+          operationId: "updateUnifiedParty",
+          summary: "Update a workspace party identity and/or create/update its accounting-entity party link (M06)",
+          parameters: [aeIdParam, uuidPathParam("party_identity_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Unified party updated" }, ...standardErrorResponses },
+        },
+      },
     },
     components: {
       securitySchemes: {

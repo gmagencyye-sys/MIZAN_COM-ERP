@@ -77,6 +77,7 @@ import { FixedAssetsView } from "./components/batch3/FixedAssetsView";
 import { FxRatesRevalView } from "./components/batch3/FxRatesRevalView";
 import { PeriodCloseView } from "./components/batch3/PeriodCloseView";
 import { FinancialReportsView } from "./components/batch3/FinancialReportsView";
+import { UnifiedPartiesView } from "./components/o2c/UnifiedPartiesView";
 
 export const App: React.FC = () => {
   const [locale, setLocale] = useState<LocaleCode>("ar");
@@ -84,7 +85,7 @@ export const App: React.FC = () => {
   const [activeSection, setActiveSection] = useState<WorkspaceSectionId>("overview");
   const [ledgerSubTab, setLedgerSubTab] = useState<"journal" | "coa">("journal");
   const [governanceSubTab, setGovernanceSubTab] = useState<"rbac" | "approvals">("rbac");
-  const [commercialSubTab, setCommercialSubTab] = useState<"o2c" | "debit_note">("o2c");
+  const [commercialSubTab, setCommercialSubTab] = useState<"o2c" | "debit_note" | "parties">("o2c");
   const [settingsSubTab, setSettingsSubTab] = useState<"general" | "studio" | "diagnostics">("general");
   const [o2cTabReq, setO2cTabReq] = useState<{ readonly tab: O2cTabId; readonly nonce: number } | null>(null);
   const [p2pTabReq, setP2pTabReq] = useState<{ readonly tab: P2pTabId; readonly nonce: number } | null>(null);
@@ -998,6 +999,18 @@ export const App: React.FC = () => {
             >
               {locale === "ar" ? "إشعارات المدين المالية" : "Pure Financial Debit Notes"}
             </button>
+            <button
+              type="button"
+              data-testid="commercial-tab-parties"
+              onClick={() => setCommercialSubTab("parties")}
+              className={`px-3.5 py-2 rounded-md text-xs font-semibold ${
+                commercialSubTab === "parties"
+                  ? "bg-[#881C2D] text-white"
+                  : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
+              }`}
+            >
+              {locale === "ar" ? "الأطراف الموحدة (M06)" : "Unified Parties (M06)"}
+            </button>
           </div>
 
           {commercialSubTab === "o2c" ? (
@@ -1012,7 +1025,7 @@ export const App: React.FC = () => {
               onRefreshAll={handleSyncFromBackend}
               requestedTab={o2cTabReq}
             />
-          ) : (
+          ) : commercialSubTab === "debit_note" ? (
             <DebitNoteView
               locale={locale}
               dict={dict}
@@ -1034,6 +1047,14 @@ export const App: React.FC = () => {
                   return err instanceof Error ? err.message : "Failed to post debit note";
                 }
               }}
+            />
+          ) : (
+            <UnifiedPartiesView
+              locale={locale}
+              isOnline={isOnline}
+              tenantContext={tenantContext}
+              entityContext={entityContext}
+              apiClient={apiClient}
             />
           )}
         </div>
@@ -1235,6 +1256,7 @@ export const App: React.FC = () => {
           entityContext={entityContext}
           apiClient={apiClient}
           customers={o2cData.customers}
+          suppliers={p2pData.suppliers}
         />
       )}
 

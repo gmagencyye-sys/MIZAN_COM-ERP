@@ -18,6 +18,7 @@ import { registerP2pRoutes } from "./p2p-routes.js";
 import { registerBatch3Routes } from "./batch3-routes.js";
 import { registerWave2bRoutes } from "./wave2b-routes.js";
 import { registerV1ClosureRoutes } from "./v1-closure-routes.js";
+import { registerE2Routes } from "./e2-routes.js";
 import { registerUniversalFoundationRoutes } from "./universal-foundation-routes.js";
 import { createInMemoryRateLimitMiddleware, type RateLimiterConfig } from "./rate-limiter.js";
 import {
@@ -1224,6 +1225,17 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
 
   // --- Wave E1: Universal Foundation (Global Config, Registry, Quotas, Custom Fields, Rules, Compliance, Devices) ---
   registerUniversalFoundationRoutes({
+    app,
+    tokenVerifier: deps.tokenVerifier,
+    membershipStore: deps.membershipStore,
+    persistence,
+    clock,
+    buildMeta,
+    requireIdempotencyKeyHeader,
+  });
+
+  // --- Wave E2 Completion: M03 Named Journals & M06 Unified Parties ---
+  registerE2Routes({
     app,
     tokenVerifier: deps.tokenVerifier,
     membershipStore: deps.membershipStore,

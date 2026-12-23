@@ -259,7 +259,7 @@ describe("Execution 0012 — Final P0 Accounting Lockdown & 5-Point Forensic Cat
 
       // Upgrade 0001..0011 -> 0012..0020
       const upgradeRes = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(upgradeRes.length, 22);
+      assert.equal(upgradeRes.length, 23);
       assert.ok(upgradeRes.slice(0, 11).every((r) => r.newlyApplied === false));
       assert.equal(upgradeRes[11]!.filename, "0012_p0_final_accounting_lockdown.sql");
       assert.equal(upgradeRes[11]!.newlyApplied, true);
@@ -268,7 +268,7 @@ describe("Execution 0012 — Final P0 Accounting Lockdown & 5-Point Forensic Cat
 
       // Idempotent re-run
       const idempRes = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(idempRes.length, 22);
+      assert.equal(idempRes.length, 23);
       assert.ok(idempRes.every((r) => r.newlyApplied === false));
 
       // Even a balanced posting pair injected into the historical JE MUST fail across mizan_app & owner_direct
@@ -308,7 +308,7 @@ describe("Execution 0012 — Final P0 Accounting Lockdown & 5-Point Forensic Cat
     const db = await createIsolatedDb("je_seal");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 22);
+      assert.equal(migs.length, 23);
 
       const t = await seedTenant(db.adminExec, "jeseal");
       const jeId = randomUUID();
@@ -406,7 +406,7 @@ describe("Execution 0012 — Final P0 Accounting Lockdown & 5-Point Forensic Cat
     const db = await createIsolatedDb("ext_guards");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 22);
+      assert.equal(migs.length, 23);
 
       const t = await seedTenant(db.adminExec, "ext12");
 
@@ -842,7 +842,7 @@ describe("Execution 0012 — Final P0 Accounting Lockdown & 5-Point Forensic Cat
     const db = await createIsolatedDb("catalog");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 22);
+      assert.equal(migs.length, 23);
 
       // 1. ZERO FLOAT / REAL / DOUBLE PRECISION columns in public schema
       const floatCols = await db.adminExec.query<{ table_name: string; column_name: string; data_type: string }>(`

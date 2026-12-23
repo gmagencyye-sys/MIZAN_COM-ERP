@@ -21,7 +21,7 @@ function createMapTokenVerifier(claimsMap: Record<string, VerifiedTokenClaims>):
   };
 }
 
-describe("Wave E1 — Live PostgreSQL Repository, FORCE RLS (134 tables), Restart-Persistence & Audit Trail", () => {
+describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (135 tables), Restart-Persistence & Audit Trail", () => {
   let db: IsolatedDb;
 
   const principalOwnerA = randomUUID();
@@ -71,21 +71,21 @@ describe("Wave E1 — Live PostgreSQL Repository, FORCE RLS (134 tables), Restar
     db = await createIsolatedDb("wave_e1", "live", { ensureRolesOnPglite: true, poolMax: 10 });
 
     const firstRun = await runForwardOnlyMigrations(db.adminExec);
-    assert.equal(firstRun.length, 22, "All 22 forward-only migrations must execute cleanly");
+    assert.equal(firstRun.length, 23, "All 23 forward-only migrations must execute cleanly");
     assert.ok(firstRun.every((m) => m.newlyApplied === true));
 
     const secondRun = await runForwardOnlyMigrations(db.adminExec);
-    assert.equal(secondRun.length, 22);
-    assert.ok(secondRun.every((m) => m.newlyApplied === false), "Migration 0022 re-run must be 100% idempotent");
+    assert.equal(secondRun.length, 23);
+    assert.ok(secondRun.every((m) => m.newlyApplied === false), "Migration 0023 re-run must be 100% idempotent");
 
-    // Verify 134 FORCE RLS tables across public schema (122 + 12 new Wave E1 tables)
+    // Verify 135 FORCE RLS tables across public schema (134 + public.journals)
     const rlsRes = await db.adminExec.query<{ cnt: number }>(
       `SELECT count(*)::int AS cnt
        FROM pg_class c
        JOIN pg_namespace n ON n.oid = c.relnamespace
        WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true AND c.relforcerowsecurity = true`
     );
-    assert.equal(rlsRes.rows[0]?.cnt, 134, "FORCE RLS table count must equal 134 after Migration 0022");
+    assert.equal(rlsRes.rows[0]?.cnt, 135, "FORCE RLS table count must equal 135 after Migration 0023");
 
     // Seed Principals, Workspaces, Accounting Entities A & B, Legal Entity, Site, Memberships
     await db.adminExec.query(
@@ -172,6 +172,11 @@ describe("Wave E1 — Live PostgreSQL Repository, FORCE RLS (134 tables), Restar
     const catJson: any = await catRes.json();
     assert.equal(catJson.data.total_modules, 60);
     assert.deepEqual(catJson.data.wave_counts, { E1: 2, E2: 17, E3: 16, E4: 17, E5: 8 });
+    const m59Pg = catJson.data.modules.find((m: any) => m.module_code === "M59");
+    assert.equal(m59Pg?.name_en, "A4 Printing & Stationery Layouts");
+    assert.equal(m59Pg?.execution_wave, "E5");
+    assert.equal(typeof m59Pg?.released, "boolean");
+    assert.equal(typeof m59Pg?.quota_available, "boolean");
 
     const entRes = await app1.request(`/api/v1/entities/${aeA}/modules/M44/entitlement`, {
       method: "PUT",
@@ -637,5 +642,53 @@ describe("Wave E1 — Live PostgreSQL Repository, FORCE RLS (134 tables), Restar
         withTenantAppTransaction(db.runner, aeA, (tx) => tx.query(`TRUNCATE TABLE public.declarative_rules`)),
       /permission denied/i
     );
+
+    // M03 Named Journals & M06 Unified Parties live PostgreSQL + FORCE RLS proof
+    const crJournalRes = await app2.request(`/api/v1/entities/${aeA}/journals`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${tokenOwnerA}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": "pg-idem-journal-1",
+      },
+      body: JSON.stringify({
+        command_id: randomUUID(),
+        execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL",
+        schema_version: 1,
+        payload: { code: "GEN-PG", name: "General Journal PG", journal_type: "general", is_active: true },
+      }),
+    });
+    assert.equal(crJournalRes.status, 201);
+    const createdJournalId = (((await crJournalRes.json()) as any).data.id) as string;
+
+    const listJournalB = await withTenantAppTransaction(
+      db.runner,
+      aeB,
+      (tx) => tx.query<{ c: number }>(`SELECT count(*)::int AS c FROM public.journals WHERE id = $1`, [createdJournalId]),
+      principalOwnerB
+    );
+    assert.equal(listJournalB.rows[0]?.c, 0, "Tenant B must see 0 rows of Tenant A journals");
+
+    const crPartyRes = await app2.request(`/api/v1/entities/${aeA}/parties`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${tokenOwnerA}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": "pg-idem-party-1",
+      },
+      body: JSON.stringify({
+        command_id: randomUUID(),
+        execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL",
+        schema_version: 1,
+        payload: {
+          display_name: "PG Unified Partner",
+          link_role: "both",
+          code: "UP-PG-01",
+          credit_limit_minor: "50000",
+          payment_terms_days: 30,
+        },
+      }),
+    });
+    assert.equal(crPartyRes.status, 201);
   });
 });

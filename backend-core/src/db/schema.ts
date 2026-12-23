@@ -177,6 +177,35 @@ export const fiscalPeriods = pgTable(
   (t) => [unique("uq_fp_code").on(t.accountingEntityId, t.code)]
 );
 
+export const journals = pgTable(
+  "journals",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    journalType: text("journal_type").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    version: bigint("version", { mode: "bigint" }).notNull().default(1n),
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => principals.id),
+    createdByName: text("created_by_name").notNull(),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedByUserId: uuid("updated_by_user_id")
+      .notNull()
+      .references(() => principals.id),
+    updatedByName: text("updated_by_name").notNull(),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("uq_journals_ae_id").on(t.accountingEntityId, t.id),
+    unique("uq_journals_ae_code").on(t.accountingEntityId, t.code),
+  ]
+);
+
 export const journalEntries = pgTable(
   "journal_entries",
   {
@@ -185,6 +214,7 @@ export const journalEntries = pgTable(
       .notNull()
       .references(() => accountingEntities.id),
     siteId: uuid("site_id"),
+    journalId: uuid("journal_id"),
     documentNumber: text("document_number").notNull(),
     entryNumber: bigint("entry_number", { mode: "bigint" }).notNull(),
     fiscalPeriodId: uuid("fiscal_period_id").notNull(),

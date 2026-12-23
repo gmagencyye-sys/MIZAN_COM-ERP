@@ -3837,6 +3837,140 @@ export class MizanWebApiClient {
       }
     );
   }
+
+  // ===========================================================================
+  // Wave E2 — Core Financials Completion (M03 Named Journals, Reversals, M06 Unified Parties)
+  // ===========================================================================
+
+  reverseJournalEntry(
+    aeId: string,
+    entryId: string,
+    payload: {
+      readonly fiscal_period_id: string;
+      readonly reversal_date: string;
+      readonly reason: string;
+    },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<Record<string, unknown>>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/journal-entries/${encodeURIComponent(entryId)}/reverse`,
+      {
+        accountingEntityId: aeId,
+        payload,
+        idempotencyKey,
+        wrapCommandEnvelope: true,
+      }
+    );
+  }
+
+  listJournals(aeId: string, options: { readonly active_only?: boolean } = {}) {
+    const qs = options.active_only ? "?active_only=true" : "";
+    return this.requestJson<{ readonly accounting_entity_id: string; readonly journals: readonly JournalItem[] }>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/journals${qs}`
+    );
+  }
+
+  createJournal(
+    aeId: string,
+    payload: {
+      readonly code: string;
+      readonly name: string;
+      readonly journal_type: JournalType;
+      readonly is_active?: boolean;
+    },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<JournalItem>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/journals`,
+      {
+        accountingEntityId: aeId,
+        payload,
+        idempotencyKey,
+        wrapCommandEnvelope: true,
+      }
+    );
+  }
+
+  updateJournal(
+    aeId: string,
+    journalId: string,
+    expectedVersion: number | undefined,
+    payload: {
+      readonly name?: string;
+      readonly journal_type?: JournalType;
+      readonly is_active?: boolean;
+    },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<JournalItem>(
+      "PATCH",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/journals/${encodeURIComponent(journalId)}`,
+      {
+        accountingEntityId: aeId,
+        payload,
+        expectedVersion,
+        idempotencyKey,
+        wrapCommandEnvelope: true,
+      }
+    );
+  }
+
+  listUnifiedParties(
+    aeId: string,
+    options: {
+      readonly role?: "customer" | "supplier" | "both" | "unlinked";
+      readonly q?: string;
+    } = {}
+  ) {
+    const params = new URLSearchParams();
+    if (options.role) params.set("role", options.role);
+    if (options.q) params.set("q", options.q);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return this.requestJson<{ readonly accounting_entity_id: string; readonly parties: readonly UnifiedPartyItem[] }>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/parties${qs}`
+    );
+  }
+
+  createUnifiedParty(
+    aeId: string,
+    payload: Record<string, unknown>,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<UnifiedPartyItem>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/parties`,
+      {
+        accountingEntityId: aeId,
+        payload,
+        idempotencyKey,
+        wrapCommandEnvelope: true,
+      }
+    );
+  }
+
+  updateUnifiedParty(
+    aeId: string,
+    partyIdentityId: string,
+    expectedVersion: number | undefined,
+    payload: Record<string, unknown>,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<UnifiedPartyItem>(
+      "PATCH",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/parties/${encodeURIComponent(partyIdentityId)}`,
+      {
+        accountingEntityId: aeId,
+        payload,
+        expectedVersion,
+        idempotencyKey,
+        wrapCommandEnvelope: true,
+      }
+    );
+  }
 }
 
 export type EntityProfileMode = "PERSONAL" | "SMALL_BUSINESS" | "ENTERPRISE";
@@ -4423,6 +4557,8 @@ export interface UniversalModuleRuntimeStatus {
   readonly enabled: boolean;
   readonly entitled: boolean;
   readonly authorized: boolean;
+  readonly released: boolean;
+  readonly quota_available: boolean;
 }
 
 export interface UniversalCatalogResponse {
@@ -4742,3 +4878,42 @@ export interface UpdateDeviceStatusPayload {
   readonly revocation_reason?: string;
 }
 
+// =============================================================================
+// Wave E2 — Core Financials Contracts (M03 Named Journals & M06 Unified Parties)
+// =============================================================================
+
+export type JournalType = "general" | "sales" | "purchase" | "cash" | "bank" | "adjustment";
+
+export interface JournalItem {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly journal_type: JournalType;
+  readonly is_active: boolean;
+  readonly version: number;
+  readonly created_at_utc: string;
+  readonly updated_at_utc: string;
+}
+
+export type UnifiedPartyRole = "customer" | "supplier" | "both";
+
+export interface UnifiedPartyItem {
+  readonly party_identity_id: string;
+  readonly workspace_id: string;
+  readonly display_name: string;
+  readonly tax_number: string | null;
+  readonly phone: string | null;
+  readonly email: string | null;
+  readonly created_at_utc: string;
+  readonly link_id: string | null;
+  readonly accounting_entity_id: string;
+  readonly party_role: UnifiedPartyRole | null;
+  readonly code: string | null;
+  readonly credit_limit_minor: string;
+  readonly payment_terms_days: number;
+  readonly control_account_id: string | null;
+  readonly notes: string | null;
+  readonly is_active: boolean | null;
+  readonly version: number | null;
+}

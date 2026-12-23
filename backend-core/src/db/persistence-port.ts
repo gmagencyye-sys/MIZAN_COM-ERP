@@ -50,6 +50,8 @@ import type { MizanP2pPersistencePort } from "./p2p-port.js";
 import type { MizanBatch3PersistencePort } from "./batch3-port.js";
 import { createInMemoryWave2bPersistencePort, type MizanWave2bPersistencePort } from "./wave2b-port.js";
 import { createInMemoryV1ClosurePersistencePort, type MizanV1ClosurePersistencePort } from "./v1-closure-port.js";
+import { createInMemoryE2PersistencePort, type MizanE2PersistencePort } from "./e2-port.js";
+import type { JournalOutput } from "../contracts/e2-schemas.js";
 import { InMemoryUniversalFoundationPort, type UniversalFoundationPort } from "./pg-universal-foundation-repo.js";
 
 /**
@@ -97,6 +99,7 @@ export interface StoredJournalEntry {
   readonly documentNumber: string;
   readonly entryNumber: number;
   readonly fiscalPeriodId: string;
+  readonly journalId?: string | null;
   readonly entryDate: string;
   readonly description: string;
   readonly reversalOfId: string | null;
@@ -138,6 +141,7 @@ export interface BackendCoreRepository {
   readonly idempotencyRecords: Map<string, StoredIdempotencyRecord>;
   readonly salesInvoices: Map<string, Record<string, unknown>>;
   readonly mediaAssets: Map<string, StoredMediaAsset>;
+  readonly journals?: Map<string, JournalOutput>;
   nextSequenceNumber(accountingEntityId: string, seriesCode: string, siteCode: string | null): number;
 }
 
@@ -264,6 +268,7 @@ export interface MizanPersistencePort {
   readonly onboarding?: MizanOnboardingPersistencePort;
   readonly wave2b?: MizanWave2bPersistencePort;
   readonly v1Closure?: MizanV1ClosurePersistencePort;
+  readonly e2?: MizanE2PersistencePort;
   readonly universalFoundation?: UniversalFoundationPort;
 }
 
@@ -320,6 +325,7 @@ export function createInMemoryCoreRepository(): BackendCoreRepository {
     idempotencyRecords: new Map(),
     salesInvoices: new Map(),
     mediaAssets: new Map(),
+    journals: new Map(),
     nextSequenceNumber(accountingEntityId: string, seriesCode: string, siteCode: string | null): number {
       const k = `${accountingEntityId}|${siteCode ?? "GLOBAL"}|${seriesCode}`;
       const next = (counters.get(k) ?? 0) + 1;
@@ -329,7 +335,9 @@ export function createInMemoryCoreRepository(): BackendCoreRepository {
   };
 }
 
-export function createInMemoryPersistencePort(repo: BackendCoreRepository): MizanPersistencePort {
+export function createInMemoryPersistencePort(
+  repo: BackendCoreRepository = createInMemoryCoreRepository()
+): MizanPersistencePort {
   return {
     async getIdempotencyRecord(aeId, key) {
       return repo.idempotencyRecords.get(`${aeId}|${key}`) ?? null;
@@ -529,6 +537,22 @@ export function createInMemoryPersistencePort(repo: BackendCoreRepository): Miza
 
       validateDoubleEntryPostings(baseCurrency.code, normalizedLines);
 
+      let resolvedJournalId: string | null = null;
+      if (payload.journal_id !== undefined) {
+        const journal = repo.journals?.get(payload.journal_id);
+        if (!journal || journal.accounting_entity_id !== aeId) {
+          throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Journal not found in entity.", {
+            resource_type: "journal",
+          });
+        }
+        if (!journal.is_active) {
+          throw new MizanApiError("CONFLICT", "Cannot post into an inactive journal.", {
+            conflict_reason: "JOURNAL_INACTIVE",
+          });
+        }
+        resolvedJournalId = journal.id;
+      }
+
       const entryId = randomUUID();
       const seq = repo.nextSequenceNumber(aeId, "JE", ctx.entity.site_code);
       const docNum = formatDocumentNumber("JE", ctx.entity.site_code, seq);
@@ -546,6 +570,7 @@ export function createInMemoryPersistencePort(repo: BackendCoreRepository): Miza
         documentNumber: docNum,
         entryNumber: seq,
         fiscalPeriodId: period.id,
+        journalId: resolvedJournalId,
         entryDate: payload.entry_date,
         description: payload.description.trim(),
         reversalOfId: null,
@@ -559,6 +584,7 @@ export function createInMemoryPersistencePort(repo: BackendCoreRepository): Miza
         document_number: stored.documentNumber,
         entry_number: stored.entryNumber,
         fiscal_period_id: stored.fiscalPeriodId,
+        journal_id: resolvedJournalId,
         entry_date: stored.entryDate,
         description: stored.description,
         reversal_of_id: null,
@@ -684,6 +710,7 @@ export function createInMemoryPersistencePort(repo: BackendCoreRepository): Miza
         documentNumber: docNum,
         entryNumber: seq,
         fiscalPeriodId: period.id,
+        journalId: original.journalId ?? null,
         entryDate: payload.reversal_date,
         description: `Reversal (${original.documentNumber}): ${payload.reason.trim()}`,
         reversalOfId: original.id,
@@ -698,6 +725,7 @@ export function createInMemoryPersistencePort(repo: BackendCoreRepository): Miza
         document_number: stored.documentNumber,
         entry_number: stored.entryNumber,
         fiscal_period_id: stored.fiscalPeriodId,
+        journal_id: original.journalId ?? null,
         entry_date: stored.entryDate,
         description: stored.description,
         reversal_of_id: stored.reversalOfId,
@@ -1091,6 +1119,7 @@ export function createInMemoryPersistencePort(repo: BackendCoreRepository): Miza
     wave2b: createInMemoryWave2bPersistencePort(repo),
     onboarding: createInMemoryOnboardingPersistencePort(),
     v1Closure: createInMemoryV1ClosurePersistencePort(repo),
+    e2: createInMemoryE2PersistencePort(repo),
     universalFoundation: new InMemoryUniversalFoundationPort(),
   };
 }
