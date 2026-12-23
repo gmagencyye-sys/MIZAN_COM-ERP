@@ -1,6 +1,6 @@
 # MIZANCOM ERP360 — Living Spec & Module Parity Reference
 
-> **وثيقة مرجعية حيّة مضغوطة** مبنية على الواقع الحي في `/app/applet` وعلى لقطة الحقيقة الخارجية `docs/EXTERNAL_TRUTH_SNAPSHOT.json` (آخر خط أساس أخضر: **Run 122** `51417876904` على `c740e6a024375feff748f1fbb73712d56206ed93`: `10/10 SUCCESS` | آخر تشغيل مرصود: **Run 124** `51457514692` على `3a48e5a33df89e8fc9522dc9b4144549486a482a`: `7/10 FAILURE, 0 P0` | `Room v8` MATCH) + الإصلاح الجراحي **`Run 125`** (`LOCAL_VERIFIED_PENDING_SYNC`).
+> **وثيقة مرجعية حيّة مضغوطة** مبنية على الواقع الحي في `/app/applet` وعلى لقطة الحقيقة الخارجية `docs/EXTERNAL_TRUTH_SNAPSHOT.json` (**Run 125** `51462516021` على `03e434c86fc066d3da895075bccc6a85fce252c7`: **`10/10 SUCCESS`, `0 P0`** | `PG16 50/50` | `PG17 50/50` | `Batch 3` مع `M03/M06` بتباين `0.00` | `Room v8` MATCH) + حزمة إغلاق **`E1/E2` (`Run 126`)** المرجعية في `docs/v2_migration/E1_E2_CLOSURE_EVIDENCE_MATRIX.md`.
 
 ---
 
@@ -16,7 +16,7 @@
 1. **قرار المالك الصريح** في المهمة الحالية (عند فتح قفل افتراضي ضمن نطاق محدد).
 2. **الدستور المعماري المجمّد (`Normative`):** `docs/v2_migration/ADR_023_DUAL_NATIVE_UNIFIED_ARCHITECTURE.md` وملاحق الأقفال (`CON-01..15`).
 3. **العقود البرمجية الحية (`Contract`):** `backend-core/src/security/permissions.ts` (`187`)، `backend-core/openapi/mizan-v2.openapi.json` (`3.1.0`, `191/245`)، `backend-core/src/db/migrations/0001..0023*.sql`، `web-app/src/domain/modulesCatalog.ts` (`33`)، `app/schemas/.../8.json`.
-4. **الحقيقة الإمبيريقية الخارجية (`Empirical`):** `docs/EXTERNAL_TRUTH_SNAPSHOT.json` — المرجع المعتمد لنتائج CI (`Run 120 / Run 122 / Run 123 / Run 124`) و`Neon Staging` و`Railway Staging` (`Run 82`).
+4. **الحقيقة الإمبيريقية الخارجية (`Empirical`):** `docs/EXTERNAL_TRUTH_SNAPSHOT.json` — المرجع المعتمد لنتائج CI (`Run 120..125`) ومصفوفة إغلاق E1/E2 (`docs/v2_migration/E1_E2_CLOSURE_EVIDENCE_MATRIX.md`) و`Neon Staging` و`Railway Staging` (`Run 82`).
 5. **سجل التنفيذ (`Append-Only`):** `MIZAN_EXECUTION_PROGRESS.md` (أثر تاريخي لا يتقدم على اللقطة الخارجية أو الشيفرة الحية).
 6. **مستندات قديمة تحتاج توحيداً لاحقاً (لا يُعتمد عليها كأرقام حية):** `README.md`، `metadata.json`، `v1.0.1/v1.0.2` (لا تُنسخ شاراتها التاريخية كدليل حالي).
 
@@ -168,9 +168,10 @@
 - **Run 120 (`51220038080`, `d3037701ff4ba9675879f58a756a6677e635c628`, `2026-12-23`):** **`10/10 SUCCESS`** — نجاح Android (`assembleDebug` + `35 XML suites / 236/236 PASS` وبصمة `8.json` مطابقة `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`)، Backend (`116/116 PASS`)، PG16/17 (`49/49 PASS`)، Web (`79/79 PASS`)، Firestore (`7/7 PASS`)، Browser E2E (`3/3 PASS` بتباين `0.00`)، وDocker.
 - **Run 122 (`51417876904`, `c740e6a024375feff748f1fbb73712d56206ed93`, `2026-12-23`):** **`10/10 SUCCESS`** — آخر خط أساس أخضر كامل في GitHub CI بعد `Wave E1` (`0022`, `134` جدول `FORCE RLS`).
 - **Run 123 (`51451215825`, `a8b8d4f0fb51722b24cd72b95e2d940ee4c566c9`, `2026-12-23`):** **`5/10 FAILURE`, `0 P0`** — نجحت Docker 23 ترحيلاً وAndroid/`Room v8` وWeb وMobile Viewport وFirestore؛ وفشلت 3 Browser E2E (عدّاد ترحيلات `22`) و`PG16/PG17` (fixture اختبار `wave-e1`).
-- **Run 124 (`51457514692`, `3a48e5a33df89e8fc9522dc9b4144549486a482a`, `2026-12-23`):** **`7/10 FAILURE`, `0 P0`** — نجحت `O2C` و`P2P` و`Docker 23` و`Android/Room v8` و`Web` و`Mobile Viewport` و`Firestore`؛ وفشلت فقط `PG16/PG17` (عمود SQL `party_identity_id → workspace_party_id`) و`Batch 3 Browser E2E` (عدم تطابق عقد `v_trial_balance` المسبب لخطأ `.trim()` + `pl.workspace_party_id`).
+- **Run 124 (`51457514692`, `3a48e5a33df89e8fc9522dc9b4144549486a482a`, `2026-12-23`):** **`7/10 FAILURE`, `0 P0`** — نجحت `O2C` و`P2P` و`Docker 23` و`Android/Room v8` و`Web` و`Mobile Viewport` و`Firestore`؛ وفشلت فقط `PG16/PG17` (`workspace_party_id`) و`Batch 3` (عدم تطابق عقد `v_trial_balance`).
+- **Run 125 (`51462516021`, `03e434c86fc066d3da895075bccc6a85fce252c7`, `2026-12-23`):** **`10/10 SUCCESS`, `0 P0`** — اجتازت جميع الوظائف العشر: `PG16 (50/50)`، `PG17 (50/50)`، `Batch 3 Browser E2E` (مع `M03/M06` وتباين `0.00`)، `O2C`، `P2P`، `Docker 23 migrations`، `Android + Room v8`، `Web`، `Mobile Viewport`، و`Firestore`.
 - **Neon / Railway Staging:** `LIVE_VERIFIED` تاريخياً على بنية Run 120 (`0021`/`122`); `STAGING_AT_HEAD_SHA` = `NOT_VERIFIED`.
-- **`NOT_VERIFIED`:** بوابة **`Run 125`** في GitHub CI، واختبارات `PG16/PG17` و`Batch 3 Browser E2E` بعد إصلاحات Run 125، ومزوّد `Google Sign-In` الحقيقي، والنسخ الاحتياطي E2E، والجهاز الفيزيائي `DEVICE_VERIFIED`، والإنتاج.
+- **`NOT_VERIFIED`:** بوابة **`Run 126`** لإثبات `M48` و`M45` في `Batch 3 Browser E2E`، ومزوّد `Google Sign-In` الحقيقي، والنسخ الاحتياطي E2E، والجهاز الفيزيائي `DEVICE_VERIFIED`، والإنتاج.
 
 ---
 
@@ -183,7 +184,7 @@
 ---
 
 ## 9. داخل النطاق مقابل خارج النطاق
-- **داخل النطاق المنفّذ/المتحقق:** `V1.0` الأساسي + `Wave 2A/2B` + `Batch B0..C2` + `C3-A..C3-B` + `C3-Brand + C3-UI` (**Run 120** `10/10 SUCCESS`) + **`Wave E1`** (**Run 122** `10/10 SUCCESS`) + **`E2` وإصلاحات `Run 125`** (`LOCAL_VERIFIED_PENDING_SYNC`).
+- **داخل النطاق المنفّذ/المتحقق:** `V1.0` الأساسي + `Wave 2A/2B` + `Batch B0..C2` + `C3-A..C3-B` + `C3-Brand + C3-UI` (**Run 120** `10/10`) + **`Wave E1`** (**Run 122** `10/10`) + **`E2` وإصلاحات `Run 125`** (**Run 125** `10/10 SUCCESS`) + حزمة إغلاق **`Run 126`** (`M48/M45` E2E + `E1_E2_CLOSURE_EVIDENCE_MATRIX.md` — `LOCAL_VERIFIED_PENDING_SYNC`).
 - **خارج النطاق حالياً (مؤجل أو محظور):** `V1.1` (`M08, M09, M13, M14, M24, M35, M47 CRUD, M49/M50/M59/M60` الكاملة)، `V1.2` (`M36..M40, M44, M45 dynamic`)، `V2.0` (`M07, M41..M43, M46, M53, M54`)، `Room v9 / SQLCipher`، `company-accounting`، وحذف المرشحات الأرشيفية الموثقة في `CLEANUP_CANDIDATES.md`.
 
 ---
@@ -204,16 +205,11 @@
 
 ---
 
-## 11. إغلاق الموجة `E1` وإكمال الموجة `E2` — الإصلاح الجراحي `Run 125` (`LOCAL_VERIFIED_PENDING_SYNC`)
-- **خط الأساس الأخضر خارجياً:** `Run 122` (`51417876904` | Commit `c740e6a024375feff748f1fbb73712d56206ed93`): `10/10 SUCCESS`.
-- **آخر تشغيل مرصود:** `Run 124` (`51457514692` | Commit `3a48e5a33df89e8fc9522dc9b4144549486a482a`): `7/10 FAILURE`, `0 P0`.
-- **نطاق الإغلاق `E1`:** استكمال المحاور الستة (`implemented`, `enabled`, `entitled`, `authorized`, `released`, `quota_available`) وتوزيع السجل الوظيفي المعياري (`E1: 2, E2: 17, E3: 16, E4: 17, E5: 8`) وضبط `M03.canonical_path = "/journals"`.
-  - **توثيق تباين `M59` بصدق:** ملف Excel `MIZAN_Functional_Diff_Register_v1.0.1_ADR023_FINAL.xlsx` (غير موجود محلياً داخل `/app/applet`) يذكر في `فروقات_الوحدات!B63 = A4 Printing` ودورة حياة `C63 = Post-V1.0 / V1.x`؛ بينما يضع خارطة الطريق المعتمدة من المالك `M59` في الموجة `E5` ويسمّيه الترحيل `0023` باسم `A4 Printing & Stationery Layouts` (`docs/governance/MIZAN_Functional_Diff_Register_v1.0.2_ADR023_Run49.md:108`).
-- **نطاق الإكمال `E2` (`17` وحدة نواة، بلا أي نطاق `E3`):**
-  - الترحيل الأمامي `0023_e1_registry_sync_and_e2_completion.sql`: جدول `public.journals` بـ `ENABLE + FORCE RLS` و`REVOKE TRUNCATE`، وعمود `journal_id` في `journal_entries` (`23` ترحيلاً، `135` جدول `FORCE RLS`، `191` مسار / `245` عملية OpenAPI 3.1).
-  - واجهات الويب (`web-app/`): دفاتر اليومية المسماة `M03` وعكس القيود في `JournalLedgerView.tsx`، شاشة `UnifiedPartiesView.tsx` (`M06`) و`cust-role-select`، تبويب `supplier_statement` وتفاصيل `income_statement`/`balance_sheet` في `FinancialReportsView.tsx`.
-- **إصلاحات `Run 125` الجراحية:**
-  1. تصحيح عمود SQL `party_identity_id → workspace_party_id` في `wave-e1-universal-foundation.pg.test.ts:809` و`e2e/batch3-browser-e2e.mjs:1797` (مع إبقاء حقل REST `party_identity_id` دون مساس).
-  2. إصلاح عدم تطابق عقد `v_trial_balance` (`debit_minor/credit_minor/net_base_minor` مقابل `total_debit_minor/total_credit_minor/net_minor`) بإضافة `normalizeTrialBalanceRow` (Fail-Closed) في `web-app/src/api/mizanApiClient.ts` واختبار ارتداد `trial-balance-wire-normalization.test.ts` لإغلاق خطأ `TypeError: reading 'trim'` في `monetary.ts:65`.
-  3. توسيع `attachDiagnostics` في `e2e/batch3-browser-e2e.mjs` لطباعة مقتطف `stack` معقّم (`8` إطارات كحد أقصى بلا أسرار/ترويسات).
-- **الصدق الدليلي:** `LOCAL_VERIFIED_PENDING_SYNC` (Backend `124/124`, `sql:audit` `23` migrations; Web `90/90`, `typecheck`, `build`; `e2e/*.mjs` `4/4`). تظل اختبارات `PG16/PG17` الحية و`Batch 3 Browser E2E` بحالة `BLOCKED LOCALLY — PENDING GITHUB CI` (**`Run 125`**).
+## 11. إغلاق الموجتَين `E1` و`E2` — نتيجة **Run 125 (`10/10`)** وحزمة **`Run 126`**
+- **خط الأساس الأخضر المعتمد خارجياً:** **`Run 125`** (`51462516021` | Commit `03e434c86fc066d3da895075bccc6a85fce252c7`): **`10/10 SUCCESS`, `0 P0`** (`PG16 50/50`, `PG17 50/50`, `Batch 3` مع `M03/M06` وتباين `0.00`, `O2C`, `P2P`, `Docker 23`, `Android + Room v8`, `Web`, `Mobile Viewport`, `Firestore`).
+- **مصفوفة الأدلة الرسمية المعتمدة:** `docs/v2_migration/E1_E2_CLOSURE_EVIDENCE_MATRIX.md` (تغطية `E1` + المحاور الثمانية + جميع وحدات `E2` الـ `17` بمراجع `file:line` حقيقية وفصل صادق بين `CI_VERIFIED` و`NOT_VERIFIED`).
+- **توثيق تباين `M59` بصدق:** ملف Excel `MIZAN_Functional_Diff_Register_v1.0.1_ADR023_FINAL.xlsx` (غير موجود محلياً) يذكر `فروقات_الوحدات!B63 = A4 Printing`, `C63 = Post-V1.0 / V1.x`؛ بينما يضع خارطة الطريق المعتمدة من المالك `M59` في الموجة `E5` ويسمّيه الترحيل `0023` باسم `A4 Printing & Stationery Layouts` (`OWNER_CONFLICT_DECISION_TABLE.md`).
+- **حزمة إغلاق `Run 126` (`LOCAL_VERIFIED_PENDING_SYNC` — صفر ترحيلات جديدة، صفر تعديل إنتاج، صفر نطاق `E3`):**
+  1. **`M48` (`ConfigurationStudioView`) Browser E2E** في `e2e/batch3-browser-e2e.mjs` (`GET/PUT /config`, `GET /modules/universal-catalog`, Reload, تحقق PG من `configuration_entries` و`audit_logs: configuration.upsert`).
+  2. **`M45` (`ApprovalsInboxView`) Browser E2E** في `e2e/batch3-browser-e2e.mjs` (رفض Maker غير مغلّف `403`, اعتماد Checker عبر الواجهة, Reload على فلتر `approved`, تحقق PG من `approval_instances` `checker <> maker` و`audit_logs: approval.approved`).
+- **الصدق الدليلي:** `LOCAL_VERIFIED_PENDING_SYNC` بانتظار مزامنة يدوية واحدة لـ **`Run 126`** (`M48/M45` في GitHub CI)، ثم الانتقال النظيف إلى **`Wave E3`**.

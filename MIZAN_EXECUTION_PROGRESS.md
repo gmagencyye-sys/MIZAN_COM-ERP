@@ -3110,3 +3110,13 @@
   - `BLOCKED LOCALLY — PENDING GITHUB CI`: `test:pg` (`PG16/PG17`) and interactive Playwright `Batch 3 Browser E2E`.
   - `NOT VERIFIED`: `Run 125`, Staging on new SHA, physical device, production.
 - **Next Step:** One manual sync to `main` for GitHub Actions `Run 125`.
+
+
+## Run 125 (`10/10 SUCCESS`) & Run 126 Final E1/E2 Closure Pack (`LOCAL_VERIFIED_PENDING_SYNC`)
+- **Verified CI Result — Run 125 (`51462516021`):** Commit `03e434c86fc066d3da895075bccc6a85fce252c7` — **`10/10 SUCCESS`, `0 P0`** (`PG16 50/50`, `PG17 50/50`, `Batch 3 Browser E2E` with `M03/M06` and `0.00` variance, `O2C`, `P2P`, `Docker 23 migrations`, `Android + Room v8`, `Web`, `Mobile Viewport`, `Firestore Emulator`).
+- **Run 126 Closure Pack (Zero edits to `app/`, `8.json`, `0001..0023`, `CANONICAL_PERMISSIONS_187`, `firestore.rules`, `.github/workflows/`, production code, or `E3`):**
+  1. Added real Browser E2E proof for **`M45` (`ApprovalsInboxView`)** in `e2e/batch3-browser-e2e.mjs` (unwrapped maker `403` denial, checker UI approval of `mayFxPropDoc`, reload persistence on `approvals-filter-approved`, direct PG checks on `approval_instances` `checker_user_id <> maker_user_id` and `audit_logs: approval.approved`).
+  2. Added real Browser E2E proof for **`M48` (`ConfigurationStudioView`)** in `e2e/batch3-browser-e2e.mjs` (`GET /config`, `PUT /config`, `GET /modules/universal-catalog`, reload persistence, direct PG checks on `configuration_entries` and `audit_logs: configuration.upsert`).
+  3. Created `docs/v2_migration/E1_E2_CLOSURE_EVIDENCE_MATRIX.md` with verified `file:line` references for Wave `E1` (+ 8 foundation axes) and all `17` Wave `E2` modules.
+  4. Updated `docs/EXTERNAL_TRUTH_SNAPSHOT.json`, `docs/AI_STUDIO_HANDOFF_BRIEF.md`, and `docs/MIZANCOM_ERP360_LIVING_SPEC.md` with Run 125 `10/10` truth and full history (`Run 120..125`).
+- **Evidence Boundary:** `LOCAL VERIFIED (Node / Python3)` pending one manual sync to `main` for GitHub Actions **`Run 126`**; `Staging / Physical Device / Production` remain `NOT_VERIFIED`.

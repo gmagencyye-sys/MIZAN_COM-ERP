@@ -1601,16 +1601,63 @@ async function main() {
 
     const fxProp2Db = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
       tx.query(
-        `SELECT document_number FROM public.exchange_rate_proposals
+        `SELECT id, document_number FROM public.exchange_rate_proposals
          WHERE accounting_entity_id = $1 ORDER BY proposed_at_utc DESC LIMIT 1`,
         [aeId]
       )
     );
+    const mayFxPropId = fxProp2Db.rows[0].id;
     const mayFxPropDoc = fxProp2Db.rows[0].document_number;
 
-    await syncPageToTab(checkerPage, "nav-fx");
-    await waitBatch3Mutation(checkerPage, "/review", 200, () =>
-      checkerPage.click(`[data-testid="approve-fx-${mayFxPropDoc}"]`)
+    // Real Browser E2E — M45 Unified Approvals Inbox (Maker 403 Denial -> Checker UI Approve -> Reload Persistence)
+    const m45DecidePath = `/api/v1/entities/${aeId}/approvals/${mayFxPropId}/decide`;
+    const m45NegativePayload = { decision: "approve" };
+    const { requestHash: m45NegHash } = hashMod.computeCanonicalRequestHash({
+      method: "POST",
+      path: m45DecidePath,
+      accountingEntityId: aeId,
+      payload: m45NegativePayload,
+    });
+    const m45SelfApproveRes = await fetch(`${apiBaseUrl}${m45DecidePath}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${makerAuth.idToken}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": `b3-e2e-m45-neg-${randomUUID()}`,
+        "X-Request-Hash": m45NegHash,
+      },
+      body: JSON.stringify(m45NegativePayload),
+    });
+    assert.equal(m45SelfApproveRes.status, 403, "Maker calling M45 approval decide must fail 403");
+
+    await syncPageToTab(checkerPage, "nav-governance");
+    await checkerPage.waitForSelector('[data-testid="governance-tab-approvals"]');
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/approvals`) && r.status() === 200),
+      checkerPage.click('[data-testid="governance-tab-approvals"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="approvals-inbox-view"]');
+    await checkerPage.waitForSelector(`[data-testid="approval-open-${mayFxPropId}"]`);
+    await checkerPage.click(`[data-testid="approval-open-${mayFxPropId}"]`);
+    await checkerPage.waitForSelector('[data-testid="approval-detail-card"]');
+    await checkerPage.fill('[data-testid="approval-decision-note"]', "M45 E2E approved May closing FX rate");
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/approvals/${mayFxPropId}/decide`) && r.status() === 200),
+      checkerPage.click('[data-testid="approval-approve-btn"]'),
+    ]);
+    await checkerPage.reload({ waitUntil: "networkidle" });
+    await signInAndSync(checkerPage, checkerEmail);
+    await clickNavTestId(checkerPage, "nav-governance");
+    await checkerPage.waitForSelector('[data-testid="governance-tab-approvals"]');
+    await checkerPage.click('[data-testid="governance-tab-approvals"]');
+    await checkerPage.waitForSelector('[data-testid="approvals-filter-approved"]');
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/approvals`) && r.url().includes("status=approved") && r.status() === 200),
+      checkerPage.click('[data-testid="approvals-filter-approved"]'),
+    ]);
+    await checkerPage.waitForFunction(
+      (docNum) => (document.querySelector('[data-testid="approvals-inbox-view"]')?.textContent ?? "").includes(docNum),
+      mayFxPropDoc
     );
 
     await syncPageToTab(makerPage, "nav-fx");
@@ -1787,7 +1834,47 @@ async function main() {
       }
     );
 
-    // Direct PostgreSQL Zero-Variance, M03/M06 & Audit Log Assertions
+    // Real Browser E2E — M48 Configuration Studio (GET /config + GET /modules/universal-catalog + PUT /config -> Reload Persistence)
+    await clickNavTestId(checkerPage, "nav-settings");
+    await checkerPage.waitForSelector('[data-testid="settings-tab-studio"]');
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/config`) && r.status() === 200),
+      checkerPage.click('[data-testid="settings-tab-studio"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="configuration-studio-view"]');
+    await checkerPage.waitForSelector('[data-testid="studio-save-config-btn"]');
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "PUT" && r.url().includes(`/api/v1/entities/${aeId}/config`) && r.status() === 200),
+      checkerPage.click('[data-testid="studio-save-config-btn"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="studio-feedback-banner"]');
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/modules/universal-catalog`) && r.status() === 200),
+      checkerPage.click('[data-testid="studio-tab-catalog"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="module-card-M48"]');
+    await checkerPage.waitForFunction(
+      () => {
+        const text = document.querySelector('[data-testid="configuration-studio-view"]')?.textContent ?? "";
+        return text.includes("60") && text.includes("E1: 2") && text.includes("E2: 17");
+      }
+    );
+    await checkerPage.reload({ waitUntil: "networkidle" });
+    await signInAndSync(checkerPage, checkerEmail);
+    await clickNavTestId(checkerPage, "nav-settings");
+    await checkerPage.waitForSelector('[data-testid="settings-tab-studio"]');
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/config`) && r.status() === 200),
+      checkerPage.click('[data-testid="settings-tab-studio"]'),
+    ]);
+    await checkerPage.waitForFunction(
+      () => {
+        const text = document.querySelector('[data-testid="configuration-studio-view"]')?.textContent ?? "";
+        return text.includes("accounting.default_coa_mode") && text.includes("STANDARD");
+      }
+    );
+
+    // Direct PostgreSQL Zero-Variance, M03/M06/M45/M48 & Audit Log Assertions
     const pgCheck = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
       const ar = await tx.query(`SELECT variance_minor::text FROM public.v_reconciliation_ap WHERE accounting_entity_id = $1`, [aeId]);
       const recAr = await tx.query(`SELECT variance_minor::text FROM public.v_reconciliation_ar WHERE accounting_entity_id = $1`, [aeId]);
@@ -1807,6 +1894,20 @@ async function main() {
          LIMIT 1`,
         [aeId]
       );
+      const configRow = await tx.query(
+        `SELECT scope_type, config_namespace, config_key, config_value::text AS config_value
+         FROM public.configuration_entries
+         WHERE accounting_entity_id = $1 AND config_namespace = 'accounting' AND config_key = 'default_coa_mode'
+         LIMIT 1`,
+        [aeId]
+      );
+      const approvalRow = await tx.query(
+        `SELECT status, maker_user_id, checker_user_id
+         FROM public.approval_instances
+         WHERE accounting_entity_id = $1 AND entity_table = 'exchange_rate_proposals' AND entity_id = $2::uuid
+         LIMIT 1`,
+        [aeId, mayFxPropId]
+      );
       return {
         ap: ar.rows[0]?.variance_minor,
         ar: recAr.rows[0]?.variance_minor,
@@ -1816,6 +1917,8 @@ async function main() {
         actions: audits.rows.map((r) => r.action),
         journal: journalRow.rows[0] ?? null,
         party: partyRow.rows[0] ?? null,
+        config: configRow.rows[0] ?? null,
+        approval: approvalRow.rows[0] ?? null,
       };
     });
 
@@ -1828,9 +1931,18 @@ async function main() {
     assert.equal(pgCheck.journal?.journal_type, "general", "GEN-E2E journal_type must be general");
     assert.equal(pgCheck.party?.code, "UP-E2E-01", "Direct PG party link must contain UP-E2E-01");
     assert.equal(pgCheck.party?.party_kind, "both", "UP-E2E-01 party_kind must be both");
+    assert.equal(pgCheck.config?.scope_type, "ACCOUNTING_ENTITY", "Direct PG configuration_entries scope_type must be ACCOUNTING_ENTITY");
+    assert.equal(JSON.parse(pgCheck.config?.config_value ?? "null"), "STANDARD", "Direct PG configuration_entries value must be STANDARD");
+    assert.equal(pgCheck.approval?.status, "approved", "Direct PG approval_instances status must be approved");
+    assert.ok(
+      pgCheck.approval?.checker_user_id && pgCheck.approval?.checker_user_id !== pgCheck.approval?.maker_user_id,
+      "Direct PG approval_instances must enforce checker_user_id <> maker_user_id"
+    );
     assert.ok(pgCheck.actions.includes("export.csv"), "Audit log must contain export.csv");
     assert.ok(pgCheck.actions.includes("fiscal_period.lock"), "Audit log must contain fiscal_period.lock");
     assert.ok(pgCheck.actions.includes("fiscal_period.annual_close"), "Audit log must contain fiscal_period.annual_close");
+    assert.ok(pgCheck.actions.includes("configuration.upsert"), "Audit log must contain configuration.upsert");
+    assert.ok(pgCheck.actions.includes("approval.approved"), "Audit log must contain approval.approved");
 
     assert.equal(pageErrors.length, 0, `Uncaught browser page errors: ${pageErrors.join("; ")}`);
     assert.equal(unexpectedServerErrors.length, 0, `Unexpected HTTP 5xx responses: ${unexpectedServerErrors.join("; ")}`);
@@ -1842,7 +1954,7 @@ async function main() {
       assert.equal(/SELECT|INSERT|UPDATE|Bearer|password|MizanB3E2e/i.test(serialized), false, `Diagnostic leaked sensitive data: ${serialized}`);
     }
 
-    console.log("PASS: Real Browser Batch 3 E2E completed (Dual Maker/Checker Chromium -> Vite -> node:http -> PostgreSQL -> UI) with M03/M06 persistence and 0.00 AR/AP/INVENTORY/CASH/FIXED_ASSETS variance.");
+    console.log("PASS: Real Browser Batch 3 E2E completed (Dual Maker/Checker Chromium -> Vite -> node:http -> PostgreSQL -> UI) with M03/M06/M45/M48 persistence and 0.00 AR/AP/INVENTORY/CASH/FIXED_ASSETS variance.");
   } finally {
     await browser?.close().catch(() => {});
     if (viteProc && !viteProc.killed) {
