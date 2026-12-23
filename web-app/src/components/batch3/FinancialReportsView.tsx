@@ -205,7 +205,7 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
           </div>
         </div>
 
-        <div className="no-print flex items-center gap-1.5 overflow-x-auto max-w-full pb-1">
+        <div className="no-print w-full max-w-full min-w-0 flex items-center gap-1.5 overflow-x-auto pb-1">
           {(
             [
               ["trial_balance", locale === "ar" ? "ميزان المراجعة" : "Extended TB"],
@@ -223,7 +223,7 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
               type="button"
               data-testid={`report-tab-${id}`}
               onClick={() => setReportTab(id)}
-              className={`min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded text-xs font-semibold whitespace-nowrap shrink-0 ${
+              className={`min-h-[44px] lg:min-h-[34px] px-3 py-1.5 rounded text-xs font-semibold whitespace-nowrap shrink-0 ${
                 reportTab === id
                   ? "bg-[#155E59] text-white"
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"

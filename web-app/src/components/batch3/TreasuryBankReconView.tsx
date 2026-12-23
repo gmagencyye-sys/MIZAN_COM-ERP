@@ -359,12 +359,12 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 overflow-x-auto max-w-full pb-1">
+        <div className="w-full max-w-full min-w-0 flex items-center gap-2 overflow-x-auto pb-1">
           <button
             type="button"
             data-testid="treasury-tab-accounts"
             onClick={() => setSubTab("accounts")}
-            className={`min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 ${
+            className={`min-h-[44px] lg:min-h-[36px] px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 ${
               subTab === "accounts"
                 ? "bg-[#155E59] text-white"
                 : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
@@ -376,7 +376,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
             type="button"
             data-testid="treasury-tab-transfers"
             onClick={() => setSubTab("transfers")}
-            className={`min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 ${
+            className={`min-h-[44px] lg:min-h-[36px] px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 ${
               subTab === "transfers"
                 ? "bg-[#155E59] text-white"
                 : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
@@ -388,7 +388,7 @@ export const TreasuryBankReconView: React.FC<TreasuryBankReconViewProps> = ({
             type="button"
             data-testid="treasury-tab-recon"
             onClick={() => setSubTab("recon")}
-            className={`min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 ${
+            className={`min-h-[44px] lg:min-h-[36px] px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 ${
               subTab === "recon"
                 ? "bg-[#155E59] text-white"
                 : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"

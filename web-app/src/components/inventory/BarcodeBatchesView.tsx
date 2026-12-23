@@ -317,7 +317,7 @@ export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
           <button
             type="button"
             onClick={() => setSubTab("scanner")}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+            className={`min-h-[44px] inline-flex items-center px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
               subTab === "scanner"
                 ? "bg-[#155E59] text-white"
                 : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200"
@@ -329,7 +329,7 @@ export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
           <button
             type="button"
             onClick={() => setSubTab("register")}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+            className={`min-h-[44px] inline-flex items-center px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
               subTab === "register"
                 ? "bg-[#155E59] text-white"
                 : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200"
@@ -341,7 +341,7 @@ export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
           <button
             type="button"
             onClick={() => setSubTab("batches")}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+            className={`min-h-[44px] inline-flex items-center px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
               subTab === "batches"
                 ? "bg-[#155E59] text-white"
                 : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200"
@@ -353,7 +353,7 @@ export const BarcodeBatchesView: React.FC<BarcodeBatchesViewProps> = ({
           <button
             type="button"
             onClick={() => setSubTab("fefo")}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+            className={`min-h-[44px] inline-flex items-center px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
               subTab === "fefo"
                 ? "bg-[#155E59] text-white"
                 : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200"

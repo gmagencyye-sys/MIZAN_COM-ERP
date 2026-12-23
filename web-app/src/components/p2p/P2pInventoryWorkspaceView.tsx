@@ -560,7 +560,7 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
       )}
 
       {/* Sub-navigation Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto max-w-full border-b border-slate-200 dark:border-slate-800 pb-2">
+      <div className="w-full min-w-0 flex items-center gap-1.5 overflow-x-auto max-w-full border-b border-slate-200 dark:border-slate-800 pb-2">
         {tabs.map((t) => {
           const Icon = t.icon;
           const isActive = activeTab === t.id;
@@ -570,7 +570,7 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
               type="button"
               data-testid={`p2p-tab-${t.id}`}
               onClick={() => setActiveTab(t.id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] sm:min-h-[36px] whitespace-nowrap shrink-0 rounded-md text-xs font-medium transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] lg:min-h-[36px] whitespace-nowrap shrink-0 rounded-md text-xs font-medium transition-colors ${
                 isActive
                   ? "bg-[#155E59] text-white"
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"

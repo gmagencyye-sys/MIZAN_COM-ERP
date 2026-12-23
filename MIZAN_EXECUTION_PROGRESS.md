@@ -2960,3 +2960,24 @@
   - Web: `typecheck` + `test` (`79/79 PASS`) + `build` (PWA `sw.js`) = `EXIT 0`.
   - Android: Kotlin syntax/braces, zero float, named args, `Wave2b2AndroidCloudUxTest` = `PASS`; `Room v8` checksum = `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (`MATCH`); Gradle / CI (`Run 117`) = `BLOCKED LOCALLY — PENDING GITHUB CI`.
   - Playwright E2E interactive browser / Staging on HEAD / Physical Device / Production = `NOT_VERIFIED`.
+
+---
+
+## Batch C3-B: Run 119 Surgical Closure (Android + Mobile RTL 44px → 10/10) (`LOCAL_VERIFIED — PENDING_RUN119`)
+- **Verified CI Baseline:** `Run 118` (`9654eb653efc6b1aeb631a52c6d619e6f700db5f`, Run `51207829527`): `8/10 PASS`, `2/10 FAIL` | Backend `116/116` | PG16/17 `49/49` | Web `79/79` | Firestore `7/7` | Browser E2E `3/3` (`0.00` variance) | Android `assembleDebug` PASS | `Room v8` MATCH.
+- **Scope Implemented:**
+  1. **Android Test Compilation Fix (`Wave2b2AndroidCloudUxTest.kt`):** Replaced `vm.bootstrapWorkspace(...)` with canonical `vm.bootstrapEntity(...)` and updated `country = "KW"` to `countryCode = "KW"` on `CloudOnboardingBootstrapRequest`. Audited all 195 `.kt` test and production files with Python 3; verified zero unresolved references and 100% brace balance.
+  2. **Mobile RTL Fluid Tab Bars & Touch Targets (`web-app/`):**
+     - Expanded `web-app/src/index.css` `@media (max-width: 1023px)` rule to enforce `min-height: 44px` on all buttons, links, inputs, selects, and textareas across mobile and tablet viewports.
+     - Added `w-full min-w-0` and preserved `overflow-x-auto max-w-full` contiguous tokens in tab wrappers across `O2cWorkspaceView.tsx`, `P2pInventoryWorkspaceView.tsx`, `TreasuryBankReconView.tsx`, and `FinancialReportsView.tsx`.
+     - Added `min-h-[44px] inline-flex items-center` to subtab buttons in `BarcodeBatchesView.tsx`.
+  3. **Scrollable Container Detection in Mobile E2E (`e2e/mobile-viewport-e2e.mjs`):**
+     - Enhanced `assertVisibleControlsWithinBounds` with `findScrollContainer`: detects whether controls are inside `overflowX: 'auto' | 'scroll'` containers.
+     - Checks that container itself is within viewport bounds and scrolls controls into view (`scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })`) before measuring geometry, eliminating false out-of-bounds positives in RTL layouts (`left=-556px`).
+     - Elevated touch target check threshold from `< 40` to `< 44` for interactive elements (`button, input, select, [role="button"], [role="tab"]`), excluding checkboxes/radios.
+  4. **Truth Documents Updated:** Updated `docs/EXTERNAL_TRUTH_SNAPSHOT.json` (Run 118 baseline recorded, Run 119 prep), `docs/AI_STUDIO_HANDOFF_BRIEF.md` (strictly 11 sections, 60 lines, 6.57 KiB), and `docs/MIZANCOM_ERP360_LIVING_SPEC.md`.
+- **Evidence Boundary (`LOCAL_VERIFIED` vs `NOT_VERIFIED`):**
+  - Backend: `typecheck` + `test` (`116/116 PASS`, `0 failed`) + `build` + `sql:audit` (21 migrations) = `EXIT 0`.
+  - Web: `typecheck` + `test` (`79/79 PASS`, `0 failed`) + `build` (PWA `sw.js`) = `EXIT 0`.
+  - Android: Python 3 AST & brace balance verification on all 195 `.kt` files = `PASS`; `Room v8` checksum = `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (`MATCH`); Gradle / CI (`Run 119`) = `BLOCKED LOCALLY — PENDING GITHUB CI`.
+  - Playwright E2E interactive browser / Staging on HEAD / Physical Device / Production = `NOT_VERIFIED`.

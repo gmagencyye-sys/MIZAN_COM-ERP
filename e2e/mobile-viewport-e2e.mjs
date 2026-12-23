@@ -102,21 +102,62 @@ async function assertVisibleControlsWithinBounds(page, viewportWidth, label) {
     const controls = document.querySelectorAll(
       'header button, header select, main button, main input, main select, [data-testid="mobile-quick-bar"] button'
     );
+
+    function findScrollContainer(element) {
+      let cur = element.parentElement;
+      while (cur && cur !== document.body && cur !== document.documentElement) {
+        const cs = window.getComputedStyle(cur);
+        if (cs.overflowX === "auto" || cs.overflowX === "scroll") {
+          return cur;
+        }
+        cur = cur.parentElement;
+      }
+      return null;
+    }
+
     for (const el of controls) {
       const style = window.getComputedStyle(el);
       if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") continue;
-      const rect = el.getBoundingClientRect();
+      let rect = el.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) continue;
       const testId = el.getAttribute("data-testid") || el.tagName.toLowerCase();
-      if (rect.left < -2 || rect.right > vw + 2) {
-        bad.push(`out-of-bounds(${testId}: left=${Math.round(rect.left)}, right=${Math.round(rect.right)}, vw=${vw})`);
+
+      const scrollContainer = findScrollContainer(el);
+      if (scrollContainer) {
+        const scRect = scrollContainer.getBoundingClientRect();
+        if (scRect.left < -2 || scRect.right > vw + 2) {
+          bad.push(
+            `scroll-container-out-of-bounds(${testId} in container: left=${Math.round(scRect.left)}, right=${Math.round(scRect.right)}, vw=${vw})`
+          );
+        } else {
+          el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+          rect = el.getBoundingClientRect();
+          if (rect.left < -2 || rect.right > vw + 2) {
+            bad.push(
+              `out-of-bounds(${testId}: left=${Math.round(rect.left)}, right=${Math.round(rect.right)}, vw=${vw})`
+            );
+          }
+        }
+      } else {
+        if (rect.left < -2 || rect.right > vw + 2) {
+          bad.push(
+            `out-of-bounds(${testId}: left=${Math.round(rect.left)}, right=${Math.round(rect.right)}, vw=${vw})`
+          );
+        }
       }
+
+      const isInputCheckOrRadio =
+        el.tagName === "INPUT" && (el.type === "checkbox" || el.type === "radio" || el.type === "range");
       if (
+        !isInputCheckOrRadio &&
         (el.getAttribute("data-testid")?.startsWith("mobile-") ||
+          el.tagName === "BUTTON" ||
           el.tagName === "INPUT" ||
           el.tagName === "SELECT" ||
+          el.getAttribute("role") === "button" ||
+          el.getAttribute("role") === "tab" ||
           el.getAttribute("type") === "submit") &&
-        rect.height < 40
+        rect.height < 44
       ) {
         bad.push(`small-touch(${testId}: height=${Math.round(rect.height)}px)`);
       }

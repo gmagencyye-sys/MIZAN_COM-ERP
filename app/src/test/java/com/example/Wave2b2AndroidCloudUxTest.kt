@@ -312,13 +312,13 @@ class Wave2b2AndroidCloudUxTest {
             }
         )
         val vm = CloudOnboardingTeamViewModel(client)
-        val res = vm.bootstrapWorkspace(
+        val res = vm.bootstrapEntity(
             uid = "uid-owner",
             request = CloudOnboardingBootstrapRequest(
                 entityName = "Entity",
                 entityProfileMode = CloudEntityProfileMode.SMALL_BUSINESS,
                 baseCurrencyCode = "KWD",
-                country = "KW"
+                countryCode = "KW"
             ),
             idempotencyKey = "idem-con13-fail-1"
         )
