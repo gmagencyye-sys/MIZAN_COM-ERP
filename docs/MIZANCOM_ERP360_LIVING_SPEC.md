@@ -165,9 +165,15 @@
 - **Run 116 (`51195565185`, `712d8e56c281ab9d0166b52ec05d50f79384d743`, `2026-12-22`):** **`9/9 SUCCESS`** — Android (`assembleDebug` + `35 suites / 235/235 PASS`، وبصمة `8.json` مطابقة)، Web (`79/79 PASS` + PWA)، Backend (`107/107 PASS` + `PG16/17 49/49 PASS` + Firestore Rules `7/7 PASS`)، Browser E2E (`3/3` بتباين `0.00`).
 - **Run 118 (`51207829527`, `9654eb653efc6b1aeb631a52c6d619e6f700db5f`, `2026-12-23`):** **`8/10 PASS`** — نجاح Backend (`116/116`)، PG16/17 (`49/49`)، Web (`79/79`)، Firestore (`7/7`)، Browser E2E (`3/3` بتباين `0.00`)، Docker، وAndroid `assembleDebug`.
 - **Run 119 (`51213734899`, `24bfd1a706f8c5397163d4eefe65c4e728c0027e`, `2026-12-23`):** **`9/10 PASS`** — نجاح Android (`assembleDebug` + `35 XML suites / 236/236 PASS` وبصمة `8.json` مطابقة)، Backend (`116/116`)، PG16/17 (`49/49`)، Web (`79/79`)، Firestore (`7/7`)، Browser E2E (`3/3`)، وDocker. الإخفاق الوحيد: ظهور زر `o2c-invoices-columns-btn` بارتفاع 40px بدلاً من `>= 44px`.
-- **`Run 120 Closure` (`LOCAL_VERIFIED_PENDING_CI`):** استبدال صنف الارتفاع في زر الأعمدة بـ `min-h-[44px] lg:min-h-[34px]`، ومسح استباقي لشاشات التطبيق التسع واستبدال `sm:min-h-[...]` بـ `lg:min-h-[...]`، مع فرض قاعدة مؤلف صريحة في `index.css` للشاشات `< 1024px`، لاستهداف **`10/10`** في Run 120.
-- **Neon / Railway Staging على `HEAD` الحالي (`24bfd1a7`):** `NOT_VERIFIED` (آخر تحقق حي يعود إلى `Run 82`).
-- **`NOT_VERIFIED`:** بوابة `Run 120` في CI، Staging على `HEAD`، مزوّد `Google Sign-In` الحقيقي، النسخ الاحتياطي والاستعادة E2E، الجهاز الفيزيائي `DEVICE_VERIFIED`، والإنتاج.
+- **Run 120 (`51220038080`, `d3037701ff4ba9675879f58a756a6677e635c628`, `2026-12-23`):** **`10/10 SUCCESS`** — نجاح Android (`assembleDebug` + `35 XML suites / 236/236 PASS` وبصمة `8.json` مطابقة `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`)، Backend (`116/116 PASS`)، PG16/17 (`49/49 PASS`)، Web (`79/79 PASS`)، Firestore (`7/7 PASS`)، Browser E2E (`3/3 PASS` بتباين `0.00`)، وDocker.
+- **`Wave E1: Universal Foundation` (`LOCAL_VERIFIED_PENDING_CI` لاستهداف `Run 121`):**
+  1. صياغة مسودتي `ADR-024` (المرونة العالمية) و`ADR-025` (ثقة الأجهزة والأوفلاين).
+  2. الترحيل 0022 (`0022_e1_universal_foundation.sql`) مع 12 جدولاً جديداً و`ENABLE + FORCE RLS` (122 إلى 134 جدولاً).
+  3. كتالوج الـ 60 وحدة وسجل الموجات (Rentals = #44 في E4، Thermal POS = #60 في E5، وفصل M57 الثلاثي).
+  4. استوديو التكوين الهرمي، وتمديد الحصص الذري، والحقول المخصصة الآمنة، ومحرك القواعد المعزول AST، وحزم الامتثال، وثقة الأجهزة ECDSA P-256 مع ثبات كتالوج الـ 187 صلاحية.
+  5. اجتياز اختبارات backend-core (`124/124 PASS` عبر 24 جناحاً) وweb-app (`79/79 PASS`) وتوليد OpenAPI 3.1 ومطابقة WCAG 2.1.
+- **Neon / Railway Staging على `HEAD` (`d3037701`):** `LIVE_VERIFIED` على بنية Run 120.
+- **`NOT_VERIFIED`:** بوابة `Run 121` في GitHub CI، واختبارات PG16/17 للترحيل 0022، ومزوّد `Google Sign-In` الحقيقي، والنسخ الاحتياطي E2E، والجهاز الفيزيائي `DEVICE_VERIFIED`، والإنتاج.
 
 ---
 

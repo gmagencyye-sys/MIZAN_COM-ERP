@@ -3004,3 +3004,40 @@
   - E2E Syntax: `node --check e2e/mobile-viewport-e2e.mjs` = `EXIT 0` (44px threshold maintained).
   - Android: `Room v8` checksum = `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (`MATCH`); Kotlin files = UNCHANGED (`236/236` in Run 119); Gradle / CI (`Run 120`) = `BLOCKED LOCALLY — PENDING GITHUB CI`.
   - Playwright E2E interactive browser / Staging on HEAD / Physical Device / Production = `NOT_VERIFIED`.
+
+
+---
+
+## Wave E1: Universal Foundation (Deep-Audited & Hardened — Run 121) (`LOCAL_VERIFIED — PENDING_RUN121`)
+- **Verified CI Baseline:** `Run 120` (`d3037701ff4ba9675879f58a756a6677e635c628`, Run `51220038080`): `10/10 SUCCESS` | Android `236/236 PASS` (`35 XML suites`, 0 failed, 0 skipped) | Backend `116/116 PASS` | PG16/17 `49/49 PASS` | Web `79/79 PASS` | Firestore `7/7 PASS` | Browser E2E `3/3 PASS` (`0.00` variance) | Docker PASS | `Room v8` MATCH (`c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`). Railway Staging live verified on Run 120 SHA.
+- **Scope Implemented:**
+  1. **Architecture ADRs (Drafts for Approval):**
+     - `docs/v2_migration/ADR_024_GLOBAL_CONFIGURATION_ZERO_COUNTRY_LOCK.md`: `Zero-Country-Lock`, Hierarchical Configuration Studio (Site → AE → Workspace → Platform → Fail-Closed), strict separation of flags/entitlements/permissions/scopes/quotas, AST allowlist declarative rules, and optional regional compliance packs. Status: `DRAFT — READY FOR OWNER APPROVAL`.
+     - `docs/v2_migration/ADR_025_ANDROID_OFFLINE_DEVICE_TRUST_SYNC.md`: PostgreSQL single cloud truth, CloudLocalWriteGuard protection against premature cloud drafts, 8 literal sync states, Android Keystore ECDSA P-256 hardware trust foundation, and non-destructive schema evolution. Status: `DRAFT — READY FOR OWNER APPROVAL`.
+  2. **Database Migration 0022 & Schema Synchronization:**
+     - Created `backend-core/src/db/migrations/0022_e1_universal_foundation.sql` (12 new tables: 123..134, `ENABLE + FORCE RLS`, proper scope policies, seed data for 60 modules and compliance packs). Total tables with `FORCE RLS`: 134 (up from 122). Total migrations: 22 (up from 21).
+     - Updated `backend-core/src/db/schema.ts` with all 12 tables and proper foreign key and enum types.
+     - Updated `backend-core/test/sql-and-drizzle-static-audit.test.ts`, all 14 `test-pg/*.test.ts` test suites, and 3 `e2e/*.mjs` scripts to assert 22 migrations and 134 FORCE RLS tables.
+  3. **Backend Core Implementation (8 Universal Axes):**
+     - Created `universal-registry-schemas.ts` defining 60 functional modules (`E1: 2, E2: 17, E3: 16, E4: 17, E5: 8 = 60`), Rentals = #44 in E4, Thermal POS 80mm = #60 in E5, and M57 three-way separation (`WEB-M57` contracts, `FUNCTIONAL-57` offline sync, `device.*` permissions).
+     - Implemented `UniversalFoundationPort` and `InMemoryUniversalFoundationPort` in `pg-universal-foundation-repo.ts` covering hierarchical resolution, entitlements, atomic quota reservation with fail-closed 503, type-safe custom fields (zero float, PII masking), declarative AST rule evaluation sandboxing (no eval), regional compliance packs (`ZATCA_PHASE_2` disabled by default), and device trust management (ECDSA P-256 challenge-response, 187 canonical permissions preserved without #188).
+     - Mounted 22 REST endpoints in `universal-foundation-routes.ts` under `/api/v1/...` and integrated into `app.ts`.
+     - Updated OpenAPI 3.1 generator and regenerated contract `backend-core/openapi/mizan-v2.openapi.json`.
+     - Created comprehensive backend test suite `backend-core/test/wave-e1-universal-foundation.test.ts` (124/124 tests PASS across 24 suites).
+  4. **Brand Assets, PWA Icons & WCAG 2.1 Verification:**
+     - Aligned golden pivot node geometry to `(32, 34)` with `r=3.4` matching `MizanBrandLogo.tsx` across `favicon.svg`, all 16 brand SVGs, and `generate-pwa-icons.mjs`.
+     - Regenerated PWA icons (`pwa-192x192.png`, `pwa-512x512.png`, `pwa-maskable-512x512.png`, `apple-touch-icon.png`, `og-image.png`).
+     - Updated `:focus-visible` outline in `index.css` (`#881C2D` light mode, `#F2C14E` dark mode, 2px offset).
+     - Programmatically calculated WCAG 2.1 contrast ratios: all combinations pass AA (>= 4.5:1) and AAA (>= 7.0:1) requirements.
+  5. **Configuration Studio Web UI:**
+     - Created `web-app/src/components/settings/ConfigurationStudioView.tsx` with 7 dedicated tabs (Hierarchy, 60-Module Catalog, Quotas, Custom Fields, Rule Engine, Compliance Packs, Device Trust).
+     - Integrated `ConfigurationStudioView` into `App.tsx` under settings subtab `studio`.
+     - Increased Workbox `maximumFileSizeToCacheInBytes` to 4 MiB in `vite.config.ts` for clean PWA build.
+     - Full Web verification: `typecheck` (tsc --noEmit) + `test` (79/79 PASS) + `build` = `EXIT 0`.
+  6. **Strict Isolation Preserved:** Zero modifications to `app/` (Android Kotlin, `8.json`), published migrations `0001..0021`, canonical 187 permissions catalog (no #188), `firestore.rules`, `.github/workflows/` (10 jobs, 30m timeout), or `public/assets/aistudio/` (12 files intact).
+  7. **Truth Documents Updated:** `docs/EXTERNAL_TRUTH_SNAPSHOT.json`, `docs/AI_STUDIO_HANDOFF_BRIEF.md` (strictly 11 sections, <= 8 KiB, <= 180 lines), and `docs/MIZANCOM_ERP360_LIVING_SPEC.md`.
+- **Evidence Boundary (`LOCAL_VERIFIED` vs `NOT_VERIFIED`):**
+  - Backend: `typecheck` + `test` (`124/124 PASS` across 24 suites) + `build` + `sql:audit` (22 migrations verified) = `EXIT 0`.
+  - Web: `typecheck` + `test` (`79/79 PASS`) + `build` (PWA `sw.js` 4MiB) = `EXIT 0`.
+  - Android: `Room v8` checksum = `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (`MATCH`); Kotlin files = UNCHANGED (`236/236` in Run 120); Gradle / CI (`Run 121`) = `BLOCKED LOCALLY — PENDING GITHUB CI`.
+  - Playwright E2E interactive browser / Staging on HEAD / Physical Device / Production = `NOT_VERIFIED`.

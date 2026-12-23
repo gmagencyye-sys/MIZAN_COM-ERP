@@ -4,58 +4,63 @@
 
 ## 1. المستودع والفرع والمرجع
 - **المستودع / الفرع:** `gmagencyye-sys/MIZAN_COM-ERP` / `main`
-- **آخر Commit ناجح كلياً في CI (`Run 116` — `9/9 PASS`):** `712d8e56c281ab9d0166b52ec05d50f79384d743` (`run_id: 51195565185`).
-- **خط الأساس المثبت (`Run 119` — `9/10 PASS`):** `24bfd1a706f8c5397163d4eefe65c4e728c0027e` (`run_id: 51213734899`؛ نجاح Android `236/236`، Backend `116/116`، PG16/17 `49/49`، Web `79/79`، Firestore `7/7`، E2E `3/3`، وAndroid `assembleDebug`).
-- **التعديل المحلي الحالي:** إغلاق جراحي لقصور ارتفاع زر أعمدة الفواتير `o2c-invoices-columns-btn` (ظهر بارتفاع 40px) ومسح الشاشات التسع لتحقيق **`10/10`** في **`Run 120`**.
+- **آخر خط أساس مثبت (`Run 120` — `10/10 SUCCESS`):** Commit `d3037701ff4ba9675879f58a756a6677e635c628` (`run_id: 51220038080`؛ Android `236/236 PASS`، Backend `116/116`، PG16/17 `49/49`، Web `79/79`، Firestore `7/7`، E2E `3/3`، و`Room v8` MATCH).
+- **التعديل الحالي:** تنفيذ حزمة **Wave E1: Universal Foundation** كاملة بنجاح محلي لاستهداف **`Run 121`**.
 
 ## 2. الدفعة المنجزة محلياً والخطوة القادمة
-- **المنجز محلياً (لأجل `Run 120`):**
-  1. **تصحيح عيب زر أعمدة الفواتير:** استبدال `min-h-[40px] sm:min-h-[34px]` بـ `min-h-[44px] lg:min-h-[34px]` في `O2cWorkspaceView.tsx:2058`.
-  2. **مسح استباقي وضبط عناصر الشاشات التسع:** استبدال أصناف `sm:min-h-[...]` التي كانت تنشط على أجهزة التابلت (768px >= 640px) لتصبح `lg:min-h-[...]`، مع ضمان `min-h-[44px]` على الهاتف والتابلت في `FinancialReportsView.tsx`، `ChartOfAccountsView.tsx`، `JournalLedgerView.tsx`، `OverviewView.tsx`، `App.tsx`، `PeriodCloseView.tsx`، و`NotificationsCenterView.tsx`.
-  3. **حزام أمان مؤلف في `index.css`:** إضافة قاعدة صريحة للشاشات `< 1024px` تضمن ألا يقل أي عنصر تفاعلي في `header` أو `main` أو شريط الوصول السريع عن `44px`.
-- **الخطوة التالية:** مزامنة يدوية واحدة إلى `main` ← تشغيل GitHub Actions `Run 120` لتحقيق **`10/10`**.
+- **المنجز محلياً (Wave E1 — Run 121 Prep):**
+  1. **مسودتا المعمارية:** إعداد `ADR-024` (المرونة العالمية Zero-Country-Lock) و`ADR-025` (ثقة الأجهزة والمزامنة والأوفلاين) بحالة `DRAFT — READY FOR OWNER APPROVAL`.
+  2. **الترحيل 0022 وقاعدة البيانات:** إنشاء `0022_e1_universal_foundation.sql` (12 جدولاً جديداً: 123..134 مع `ENABLE + FORCE RLS` وسياسات RLS نطاقية صحيحة)، وتحديث Drizzle schema.ts وتأكيدات الاختبارات في 14 ملف test-pg و3 ملفات e2e إلى 22 ترحيلاً و134 جدول FORCE RLS.
+  3. **المحاور الثمانية بالخلفية:** كتالوج الـ 60 وحدة وسجل الموجات (Rentals = #44 في E4، Thermal POS = #60 في E5، وفصل ثلاثية M57)، هرمية Configuration Studio (Site → AE → Workspace → Platform → Fail-Closed)، إنفاذ Feature Entitlements، تمديد الحصص الذري (Usage Ledger + Reservations)، الحقول المخصصة الآمنة (صفر أرقام عائمة وحماية PII)، محرك القواعد التعريفي المعزول (AST sandboxing بلا eval)، حزم الامتثال الإقليمية (ZATCA معطل افتراضياً CON-09)، ومؤسسة ثقة الأجهزة ECDSA P-256 مع حماية كتالوج الصلاحيات الـ 187 بلا صلاحية #188.
+  4. **عقود OpenAPI واختبارات Backend:** 22 نقطة نهاية جديدة، توليد `mizan-v2.openapi.json` بنجاح، ونجاح 124/124 اختبار في backend-core عبر 24 جناحاً.
+  5. **واجهة Web والأصول:** بناء `ConfigurationStudioView.tsx` بكافة التبويبات والمحاكيات وأهداف لمس >= 44px، وتحديث محور الدوران الذهبي إلى `(32, 34)` في كافة ملفات SVG ومولد أيقونات PWA، والتحقق برمجياً من نسب تباين WCAG 2.1 (جميعها تتجاوز 4.5:1 AA و7.0:1 AAA).
+- **الخطوة التالية:** مزامنة يدوية واحدة إلى `main` ← تشغيل GitHub Actions `Run 121`.
 
 ## 3. قرارات المالك المعتمدة
-- **`ADR-023` (مجمّد):** `Dual-Native` (`Kotlin/Compose/M3/Room v8` + `React/TS/Vite/PWA` + `Node/Hono/REST /api/v1/Zod/OpenAPI 3.1/Drizzle/PG`) بلا `WebView` أو تكرار ترحيل بالعملاء.
-- **الهوية الرسمية:** `MIZANCOM ERP360` بنمط **Red & Gold Enterprise** (`#881C2D` / `#F2C14E` / Dark `#F06478`).
-- **الأقفال `CON-01..CON-15` و`OD-FEFO-01`:** سارية بالكامل (`Web Online-Only`, `Firestore` مقفل مالياً, `ServerAiGateway Fail-Closed 503`, `Room v8` مجمّد, `CON-13` حياد عالمي).
+- **`ADR-023` (مجمّد نافذ):** `Dual-Native` (`Kotlin/Compose/M3/Room v8` + `React/TS/Vite/PWA` Online-Only + `Node/Hono/REST /api/v1/Zod/OpenAPI 3.1/Drizzle/PG`).
+- **مسودتا `ADR-024 / ADR-025`:** قيد مسودة الاعتماد (`DRAFT — READY FOR OWNER APPROVAL`).
+- **الهوية الرسمية:** `MIZANCOM ERP360` بنمط **Red & Gold Enterprise** ومحور الدوران عند `(32, 34)`.
+- **الأقفال `CON-01..CON-15` و`OD-FEFO-01`:** سارية بالكامل (حظر ترحيل مسودات السحابة الأوفلاين، حظر تعديل Platform Scope من المستأجرين، منع أي float).
 
-## 4. المسارات النشطة ومخرجات الدفعة (`Run 120 Closure`)
-- `web-app/src/components/o2c/O2cWorkspaceView.tsx` (تصحيح o2c-invoices-columns-btn إلى 44px).
-- `web-app/src/components/{batch3/FinancialReportsView.tsx, batch3/PeriodCloseView.tsx, accounting/ChartOfAccountsView.tsx, JournalLedgerView.tsx, OverviewView.tsx, notifications/NotificationsCenterView.tsx}`.
-- `web-app/src/App.tsx` و`web-app/src/index.css`.
-- `docs/{EXTERNAL_TRUTH_SNAPSHOT.json, AI_STUDIO_HANDOFF_BRIEF.md, MIZANCOM_ERP360_LIVING_SPEC.md}`، و`MIZAN_EXECUTION_PROGRESS.md`.
+## 4. المسارات النشطة ومخرجات الدفعة (Wave E1)
+- `backend-core/src/db/migrations/0022_e1_universal_foundation.sql` و`backend-core/src/db/schema.ts`.
+- `backend-core/src/contracts/{universal-registry-schemas.ts, openapi-generator.ts}` و`backend-core/openapi/mizan-v2.openapi.json`.
+- `backend-core/src/db/{pg-universal-foundation-repo.ts, persistence-port.ts, pg-repository.ts}`.
+- `backend-core/src/http/{universal-foundation-routes.ts, app.ts}` و`backend-core/test/wave-e1-universal-foundation.test.ts`.
+- `web-app/src/components/settings/ConfigurationStudioView.tsx` و`web-app/src/App.tsx` و`web-app/vite.config.ts`.
+- `web-app/public/favicon.svg` وكافة ملفات الشعار SVG ومولد PWA في `web-app/scripts/generate-pwa-icons.mjs`.
+- مسودات التوثيق: `docs/v2_migration/ADR_024_...` و`docs/v2_migration/ADR_025_...` و`docs/{EXTERNAL_TRUTH_SNAPSHOT.json, AI_STUDIO_HANDOFF_BRIEF.md, MIZANCOM_ERP360_LIVING_SPEC.md}`.
 
 ## 5. المسارات والملفات المحظورة
 - `app/` بكافة ملفاته (بما فيه Kotlin و`8.json` و`MizanDatabase.kt`).
-- `backend-core/` (مقفلة ومحمية بالكامل — 116/116 ناجحة).
-- `.github/workflows/` (مقفلة على 10 وظائف ومهلة 30 دقيقة).
-- الترحيلات `0001..0021`، `firestore.rules`، `debug.keystore.base64`، وإنشاء `AGENTS.md`/`GEMINI.md`.
-- **استبعاد الأرشيف:** `aistudio-web/`، `public/assets/aistudio/`، `.aistudio/`، `src/assets/images/`، `web-app/dev-dist/`.
+- الترحيلات المنشورة `0001..0021`، `firestore.rules`، `debug.keystore.base64`، وإنشاء `AGENTS.md`/`GEMINI.md`.
+- استبعاد الأرشيف: `aistudio-web/`، `public/assets/aistudio/` (12 ملفاً ثابتاً)، `.aistudio/`، `web-app/dev-dist/`.
+- حظر تشغيل `test:pg` محلياً أو الاتصال بقاعدة بيانات خارجية.
 
 ## 6. الثوابت المعمارية والأرقام الذهبية الحية
-- `21` ترحيلاً (`0001..0021`) | `122` جدول `FORCE RLS` | `187` صلاحية (`CANONICAL_PERMISSIONS_187`).
-- OpenAPI `3.1.0`: `166` paths / `214` operations | بيان Web V1.0: `33` وحدة | CI: `10 Jobs` في `Run 120`.
-- `Room v8` (`8.json`, `63` كياناً): `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
-- اختبارات Android XML المحققة في Run 119: **`236/236 PASS`** (`0 failed / 0 skipped`).
-- صفر أرقام عائمة (`BIGINT/BigInt` و`NUMERIC(18,6)` و`num/den`)؛ `workspaceId ≠ accountingEntityId` دائماً.
+- `22` ترحيلاً (`0001..0022`) | `134` جدول `FORCE RLS` (12 جدولاً جديداً) | `187` صلاحية قياسية ثابته (بلا #188).
+- كتالوج الـ 60 وحدة وظيفية: `E1: 2, E2: 17, E3: 16, E4: 17, E5: 8 = 60`.
+- بصمة `Room v8` (`8.json`): `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
+- صفر أرقام عائمة (`BIGINT/BigInt` و`NUMERIC(18,6)` و`DECIMAL_SCALED`).
 
 ## 7. آخر نتيجة تنفيذ محلية معلنة (`REPORTED`)
-- **`LOCAL_VERIFIED_PENDING_CI` (`Run 120 Prep`):** اجتياز `backend-core` (`116/116` + `sql:audit` + `build`) و`web-app` (`79/79` + `typecheck` + `build` + PWA `sw.js`)، ومطابقة بصمة `8.json`، وسلامة تركيب `mobile-viewport-e2e.mjs`.
-- **قاعدة صدق:** النتائج المحلية لا تُثبت `CI` أو `Browser E2E` أو `Staging` حتى تتحقق في GitHub Actions.
+- **`LOCAL_VERIFIED_PENDING_CI` (Wave E1 / Run 121):**
+  - Backend: `124/124 PASS` عبر 24 جناح اختبار + `sql:audit` (22 ترحيلاً ناجحة) + `build` ناجح كود 0.
+  - Web: `79/79 PASS` + `typecheck` ناجح كود 0 + `build` ناجح (PWA Workbox 4MiB) كود 0.
+  - الحسابات البرمجية: مطابقة بصمة `8.json`، ومحور الشعار `(32, 34)`، وتوافق تباين WCAG 2.1 بنسب تفوق 4.5:1.
 
 ## 8. الأدلة الخارجية المرجعية (`docs/EXTERNAL_TRUTH_SNAPSHOT.json`)
-- **`Run 119`** (`51213734899`, `24bfd1a7`): **`9/10 PASS`** — نجاح Android `236/236`, Backend `116/116`, PG16/17 `49/49`, Web `79/79`, Firestore `7/7`, Browser E2E `3/3` (`0.00` variance), وAndroid `assembleDebug`.
-- **إخفاق `Run 119` الوحيد:** ارتفاع `o2c-invoices-columns-btn` ظهر بقيمة 40px بدلاً من `>= 44px`. تم حله جراحياً.
-- **بصمة `Room v8`:** مطابقة دائمة (`c86a20fe...`) | `public/assets/aistudio/` غير ممسوس (`UNCHANGED`).
+- **`Run 120`** (`51220038080`, `d3037701`): **`10/10 SUCCESS`** — نجاح Android `236/236 PASS`، Backend `116/116`، PG16/17 `49/49`، Web `79/79`، Firestore `7/7`، Browser E2E `3/3` (`0.00` variance)، و`Room v8` MATCH.
+- **`Run 121` المستهدف:** نشر Wave E1 بكافة محاورها الـ 8 واختباراتها الـ 124 خادمياً و79 ويب.
 
 ## 9. شروط قبول الدفعة والاختبارات المطلوبة
-- اجتياز فحوص Web (`79/79` + `typecheck` + `build`) وBackend (`116/116` + `sql:audit`) وثبات بصمة `8.json`.
-- **بوابة GitHub CI المطلوبة بعد Sync (`Run 120`):** نجاح **`10/10`** كاملة.
+- اجتياز فحوصات Web (`79/79` + `typecheck` + `build`) وBackend (`124/124` + `sql:audit` + `build`) وتوليد OpenAPI 3.1.
+- ثبات بصمة `8.json` وعدم تعديل مجلد `app/` إطلاقاً.
+- **بوابة GitHub CI المطلوبة بعد Sync (`Run 121`):** نجاح كامل 10/10 للوظائف المعتمدة.
 
 ## 10. العوائق والتحفّظات المفتوحة
-- **`NOT_VERIFIED`:** تشغيل `Run 120` في CI، وAndroid Gradle محلياً، وStaging على `HEAD`، وGoogle Sign-In الحقيقي، والنسخ الاحتياطي E2E، والجهاز الفيزيائي، والإنتاج.
+- **`NOT_VERIFIED`:** تشغيل `Run 121` في GitHub CI، واختبارات PostgreSQL 16/17 على الترحيل 0022، وAndroid Gradle محلياً، وStaging على SHA الجديد، والنسخ الاحتياطي، والأجهزة الفيزيائية.
 - **نقص بيئي محلي:** غياب `JDK` و`Android SDK` و`psql` و`Chromium` و`.git` داخل `/app/applet`.
 
 ## 11. الخطوة التالية الوحيدة
-- إتمام مزامنة يدوية واحدة لمخرجات **`Run 120`** إلى فرع `main` وتحقيق هدف **`10/10`** في GitHub Actions.
+- إتمام مزامنة يدوية واحدة لحزمة **Wave E1 (Run 121)** إلى فرع `main` وتحقيق النجاح الكامل في GitHub Actions.

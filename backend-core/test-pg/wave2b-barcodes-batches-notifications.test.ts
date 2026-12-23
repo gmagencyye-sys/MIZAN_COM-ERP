@@ -93,7 +93,7 @@ describe("Wave 2B — Multi-Barcodes, Batches/FEFO & M51 Notifications (PostgreS
     const preDir20 = mkdtempSync(join(tmpdir(), "mizan-pre-0020-"));
     try {
       const allFiles = listMigrationFiles(DEFAULT_MIGRATIONS_DIR);
-      assert.equal(allFiles.length, 21);
+      assert.equal(allFiles.length, 22);
       const pre0020Files = allFiles.filter((f) => f < "0020_");
       assert.equal(pre0020Files.length, 19);
       for (const f of pre0020Files) {
@@ -189,14 +189,14 @@ describe("Wave 2B — Multi-Barcodes, Batches/FEFO & M51 Notifications (PostgreS
 
       // 2. Apply Migration 0020 on top of seeded 0019 state
       const up20Res = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(up20Res.length, 21);
+      assert.equal(up20Res.length, 22);
       assert.ok(up20Res.slice(0, 19).every((r) => r.newlyApplied === false));
       assert.equal(up20Res[19]?.filename, "0020_wave2b_contract_alignment.sql");
       assert.equal(up20Res[19]?.newlyApplied, true);
 
       // 3. Idempotent re-run
       const idempRes = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(idempRes.length, 21);
+      assert.equal(idempRes.length, 22);
       assert.ok(idempRes.every((r) => r.newlyApplied === false));
 
       // Verify pre-0020 data normalization
@@ -248,7 +248,7 @@ describe("Wave 2B — Multi-Barcodes, Batches/FEFO & M51 Notifications (PostgreS
          JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true AND c.relforcerowsecurity = true`
       );
-      assert.equal(rlsCount.rows[0]?.cnt, 122);
+      assert.equal(rlsCount.rows[0]?.cnt, 134);
 
       const floats = await db.adminExec.query(
         `SELECT table_name, column_name FROM information_schema.columns
@@ -283,7 +283,7 @@ describe("Wave 2B — Multi-Barcodes, Batches/FEFO & M51 Notifications (PostgreS
     const db = await createIsolatedDb("e2e");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 21);
+      assert.equal(migs.length, 22);
 
       const tokOwnerA = "tok_w2b_owner_a";
       const tokOperatorA = "tok_w2b_operator_a";

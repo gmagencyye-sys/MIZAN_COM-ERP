@@ -16817,6 +16817,1532 @@
           }
         }
       }
+    },
+    "/entities/{ae_id}/modules/universal-catalog": {
+      "get": {
+        "operationId": "getUniversalModuleCatalog",
+        "summary": "Universal 60-Module Catalog & Wave Crosswalk with dynamic activation state",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Universal 60-module catalog"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/config": {
+      "put": {
+        "operationId": "putConfigurationEntry",
+        "summary": "Set hierarchical configuration entry (Site -> AccountingEntity -> Workspace; Platform scope forbidden via tenant API)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Configuration entry saved"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/config/resolve": {
+      "get": {
+        "operationId": "resolveConfigurationEntry",
+        "summary": "Resolve effective configuration value down the fallback hierarchy with fail-closed semantics",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "namespace",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "key",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "site_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Effective configuration resolved"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/quotas/reserve": {
+      "post": {
+        "operationId": "reserveQuotaUnits",
+        "summary": "Atomically reserve quota units against entity quota with TTL expiration",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Quota reserved"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/quotas/consume": {
+      "post": {
+        "operationId": "consumeQuotaUnits",
+        "summary": "Atomically consume quota units against reservation or direct usage balance",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Quota consumed"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/quotas/release/{id}": {
+      "post": {
+        "operationId": "releaseQuotaReservation",
+        "summary": "Release an active unconsumed quota reservation",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Quota reservation released"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/quotas/status": {
+      "get": {
+        "operationId": "getQuotaUsageStatus",
+        "summary": "Get current usage, reservations, and remaining balances across all entity quotas",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Quota status report"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/custom-fields/definitions": {
+      "post": {
+        "operationId": "createCustomFieldDefinition",
+        "summary": "Define a type-safe custom field for an entity type",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Custom field defined"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      },
+      "get": {
+        "operationId": "listCustomFieldDefinitions",
+        "summary": "List custom field definitions for a target entity type",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "target_entity_type",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Custom field definitions"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/custom-fields/values": {
+      "post": {
+        "operationId": "setCustomFieldValue",
+        "summary": "Set custom field value with schema validation and PII audit",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Custom field value saved"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/custom-fields/values/{target_id}": {
+      "get": {
+        "operationId": "getCustomFieldValues",
+        "summary": "Get all custom field values for a specific resource target",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "target_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Custom field values"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/rules": {
+      "post": {
+        "operationId": "createDeclarativeRule",
+        "summary": "Create a safe AST declarative business rule",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Declarative rule created"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      },
+      "get": {
+        "operationId": "listDeclarativeRules",
+        "summary": "List declarative rules with optional target_event filter",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "target_event",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Declarative rules list"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/rules/evaluate": {
+      "post": {
+        "operationId": "evaluateDeclarativeRules",
+        "summary": "Evaluate active declarative rules against domain event context using sandboxed AST evaluator",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rule evaluation results"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/compliance/packs": {
+      "get": {
+        "operationId": "listCompliancePacks",
+        "summary": "List global statutory compliance packs (ZATCA, Peppol, Tax-Audit)",
+        "responses": {
+          "200": {
+            "description": "Available compliance packs"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/compliance/subscriptions": {
+      "post": {
+        "operationId": "subscribeCompliancePack",
+        "summary": "Subscribe entity to a regional compliance pack (e.g. ZATCA Phase 2)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Compliance pack subscribed"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      },
+      "get": {
+        "operationId": "getEntityComplianceSubscriptions",
+        "summary": "List active compliance pack subscriptions for entity",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Active compliance subscriptions"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/profile/devices/enroll": {
+      "post": {
+        "operationId": "enrollDeviceSelfService",
+        "summary": "Self-enroll client device with Android Keystore ECDSA P-256 public key",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Device enrolled"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/profile/devices": {
+      "get": {
+        "operationId": "listMyEnrolledDevices",
+        "summary": "List devices enrolled by the authenticated user",
+        "responses": {
+          "200": {
+            "description": "Enrolled devices"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/devices/challenge": {
+      "post": {
+        "operationId": "createDeviceChallenge",
+        "summary": "Issue a cryptographic challenge nonce for device proof-of-possession",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Challenge issued"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/devices/verify-signature": {
+      "post": {
+        "operationId": "verifyDeviceSignature",
+        "summary": "Verify ECDSA P-256 signature over challenge nonce and payload canonical hash",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signature verification result"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/devices": {
+      "get": {
+        "operationId": "listEntityDevicesAdmin",
+        "summary": "Admin device inventory across accounting entity (requires device.read)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Entity devices list"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/devices/{device_id}/status": {
+      "post": {
+        "operationId": "updateDeviceStatusAdmin",
+        "summary": "Suspend or revoke device enrollment (requires device.suspend or device.revoke)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "device_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Device status updated"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
     }
   },
   "components": {

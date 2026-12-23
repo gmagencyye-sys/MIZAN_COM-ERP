@@ -10,8 +10,8 @@
     </g>
     <rect x="18.4" y="19" width="4.6" height="26" rx="1.4" fill="#881C2D" />
     <rect x="41.0" y="19" width="4.6" height="26" rx="1.4" fill="#881C2D" />
-    <path d="M 20.7 21.2 L 32 31.2 L 43.3 21.2" stroke="#881C2D" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" fill="none" />
-    <circle cx="32" cy="40.5" r="4.0" fill="#F2C14E" />
+    <path d="M 20.7 21.2 L 32 34 L 43.3 21.2" stroke="#881C2D" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+    <circle cx="32" cy="34" r="3.4" fill="#F2C14E" />
   </g>
   <text x="110" y="96" text-anchor="middle" fill="#1D2430" font-family="'Plus Jakarta Sans', 'IBM Plex Sans Arabic', system-ui, sans-serif" font-size="20" font-weight="700" letter-spacing="0.5">MIZANCOM <tspan fill="#881C2D">ERP360</tspan></text>
   <text x="110" y="116" text-anchor="middle" fill="#525C6A" font-family="'Plus Jakarta Sans', 'IBM Plex Sans Arabic', system-ui, sans-serif" font-size="10.5" font-weight="500" letter-spacing="1.0">ENTERPRISE CLOUD SUITE</text>

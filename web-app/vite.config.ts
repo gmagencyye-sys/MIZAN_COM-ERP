@@ -52,6 +52,7 @@ export default defineConfig({
         // Strict Online-Only policy (ADR-023):
         // Cache ONLY static UI shell assets. NEVER cache /api/* financial responses.
         globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [

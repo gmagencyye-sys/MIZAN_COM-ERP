@@ -42,6 +42,7 @@ import { usePWAInstall } from "./hooks/usePWAInstall";
 import { LayoutShell } from "./components/LayoutShell";
 import { OverviewView, type QuickActionId } from "./components/OverviewView";
 import { DeveloperDiagnosticsView } from "./components/settings/DeveloperDiagnosticsView";
+import { ConfigurationStudioView } from "./components/settings/ConfigurationStudioView";
 import { GlobalSearchModal } from "./components/ui/GlobalSearchModal";
 import { JournalLedgerView } from "./components/JournalLedgerView";
 import { DebitNoteView } from "./components/DebitNoteView";
@@ -84,7 +85,7 @@ export const App: React.FC = () => {
   const [ledgerSubTab, setLedgerSubTab] = useState<"journal" | "coa">("journal");
   const [governanceSubTab, setGovernanceSubTab] = useState<"rbac" | "approvals">("rbac");
   const [commercialSubTab, setCommercialSubTab] = useState<"o2c" | "debit_note">("o2c");
-  const [settingsSubTab, setSettingsSubTab] = useState<"general" | "diagnostics">("general");
+  const [settingsSubTab, setSettingsSubTab] = useState<"general" | "studio" | "diagnostics">("general");
   const [o2cTabReq, setO2cTabReq] = useState<{ readonly tab: O2cTabId; readonly nonce: number } | null>(null);
   const [p2pTabReq, setP2pTabReq] = useState<{ readonly tab: P2pTabId; readonly nonce: number } | null>(null);
   const tabNonceRef = useRef(0);
@@ -1378,6 +1379,20 @@ export const App: React.FC = () => {
             </button>
             <button
               type="button"
+              data-testid="settings-tab-studio"
+              onClick={() => setSettingsSubTab("studio")}
+              className={`min-h-[44px] inline-flex items-center px-4 py-2 rounded-md text-sm font-semibold transition-colors ${
+                settingsSubTab === "studio"
+                  ? "bg-[#881C2D] text-white"
+                  : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+              }`}
+            >
+              {locale === "ar"
+                ? "استوديو التكوين (Configuration Studio)"
+                : "Configuration Studio (Global)"}
+            </button>
+            <button
+              type="button"
               data-testid="settings-tab-diagnostics"
               onClick={() => setSettingsSubTab("diagnostics")}
               className={`min-h-[44px] inline-flex items-center px-4 py-2 rounded-md text-sm font-semibold transition-colors ${
@@ -1505,6 +1520,14 @@ export const App: React.FC = () => {
                 </div>
               </section>
             </div>
+          ) : settingsSubTab === "studio" ? (
+            <ConfigurationStudioView
+              locale={locale}
+              dict={dict}
+              tenantContext={tenantContext}
+              apiBaseUrl={apiBaseUrl}
+              authSession={authSession}
+            />
           ) : (
             <DeveloperDiagnosticsView
               locale={locale}

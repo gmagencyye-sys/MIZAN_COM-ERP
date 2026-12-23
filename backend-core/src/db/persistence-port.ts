@@ -50,6 +50,7 @@ import type { MizanP2pPersistencePort } from "./p2p-port.js";
 import type { MizanBatch3PersistencePort } from "./batch3-port.js";
 import { createInMemoryWave2bPersistencePort, type MizanWave2bPersistencePort } from "./wave2b-port.js";
 import { createInMemoryV1ClosurePersistencePort, type MizanV1ClosurePersistencePort } from "./v1-closure-port.js";
+import { InMemoryUniversalFoundationPort, type UniversalFoundationPort } from "./pg-universal-foundation-repo.js";
 
 /**
  * MIZAN ERP — Hexagonal Persistence Port (ADR-023 / Batch 4)
@@ -263,6 +264,7 @@ export interface MizanPersistencePort {
   readonly onboarding?: MizanOnboardingPersistencePort;
   readonly wave2b?: MizanWave2bPersistencePort;
   readonly v1Closure?: MizanV1ClosurePersistencePort;
+  readonly universalFoundation?: UniversalFoundationPort;
 }
 
 export function formatDocumentNumber(seriesCode: string, siteCode: string | null, seq: number | bigint): string {
@@ -1089,5 +1091,6 @@ export function createInMemoryPersistencePort(repo: BackendCoreRepository): Miza
     wave2b: createInMemoryWave2bPersistencePort(repo),
     onboarding: createInMemoryOnboardingPersistencePort(),
     v1Closure: createInMemoryV1ClosurePersistencePort(repo),
+    universalFoundation: new InMemoryUniversalFoundationPort(),
   };
 }

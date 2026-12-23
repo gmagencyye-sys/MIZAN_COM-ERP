@@ -121,8 +121,8 @@ function sampleMeridianOrbitMark(ux, uy, primaryColor, goldColor, bgColor, pxSca
   // 2. Horizontal Equilibrium Datum Wings + Geometric M Chevron
   const dLeftDatum = distSegment(ux, uy, 4.5, 32, 19.5, 32);
   const dRightDatum = distSegment(ux, uy, 44.5, 32, 59.5, 32);
-  const dChevL = distSegment(ux, uy, 20.7, 21.2, 32, 31.2);
-  const dChevR = distSegment(ux, uy, 32, 31.2, 43.3, 21.2);
+  const dChevL = distSegment(ux, uy, 20.7, 21.2, 32, 34);
+  const dChevR = distSegment(ux, uy, 32, 34, 43.3, 21.2);
 
   // 3. Geometric M Vertical Stems
   const dLeftStem = distRoundedRect(ux, uy, 18.4, 19, 4.6, 26, 1.4);
@@ -142,8 +142,8 @@ function sampleMeridianOrbitMark(ux, uy, primaryColor, goldColor, bgColor, pxSca
     col = blend(col, primaryColor, primaryCoverage);
   }
 
-  // 4. Sovereign Gold Pivot Fulcrum Node at (32, 40.5), r=4.0
-  const dGold = Math.hypot(ux - 32, uy - 40.5) - 4.0;
+  // 4. Sovereign Gold Pivot Fulcrum Node at (32, 34), r=3.4
+  const dGold = Math.hypot(ux - 32, uy - 34) - 3.4;
   const goldCoverage = 0.5 - dGold / aa;
   if (goldCoverage > 0) {
     col = blend(col, goldColor, goldCoverage);

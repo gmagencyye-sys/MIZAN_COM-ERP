@@ -265,7 +265,32 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
          AND c.relrowsecurity = true
          AND c.relforcerowsecurity = true`
     );
-    assert.equal(rlsRes.rows[0]?.forced_count, 122);
+    assert.equal(rlsRes.rows[0]?.forced_count, 134);
+
+    const waveE1Tables = [
+      "universal_modules_registry",
+      "entity_module_entitlements",
+      "configuration_entries",
+      "quota_usage_ledger",
+      "quota_reservations",
+      "custom_field_definitions",
+      "custom_field_values",
+      "declarative_rules",
+      "compliance_packs_registry",
+      "entity_compliance_subscriptions",
+      "registered_devices",
+      "device_auth_challenges",
+    ];
+    for (const t of waveE1Tables) {
+      const check = await harness.adminExec.query<{ ok: boolean }>(
+        `SELECT (c.relrowsecurity AND c.relforcerowsecurity) AS ok
+         FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'public' AND c.relname = $1`,
+        [t]
+      );
+      assert.equal(check.rows[0]?.ok, true, `Wave E1 Table ${t} must have ENABLE+FORCE RLS`);
+    }
   });
 
   it("Scenario 1 & 2 & 3: posts balanced journal via HTTP->PostgreSQL, replays Idempotency-Key, blocks 409 hash conflict, rejects unbalanced COMMIT, and proves live FORCE RLS + security_invoker view isolation", async () => {

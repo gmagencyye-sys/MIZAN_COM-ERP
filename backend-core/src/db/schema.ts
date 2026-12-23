@@ -936,4 +936,260 @@ export const itemBatchMovements = pgTable(
   (t) => [unique("uq_item_batch_movements_ae_id").on(t.accountingEntityId, t.id)]
 );
 
+// =============================================================================
+// Wave E1: Universal Foundation Tables (122 -> 134 tables)
+// =============================================================================
+
+export const universalModulesRegistry = pgTable(
+  "universal_modules_registry",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    functionalModuleId: integer("functional_module_id").notNull().unique(),
+    moduleCode: text("module_code").notNull().unique(),
+    nameEn: text("name_en").notNull(),
+    nameAr: text("name_ar").notNull(),
+    executionWave: text("execution_wave").notNull(),
+    releaseTarget: text("release_target").notNull().default("V1.0 Universal"),
+    canonicalPath: text("canonical_path").notNull(),
+    requiredReadPermission: text("required_read_permission").notNull(),
+    dependencies: jsonb("dependencies").notNull().default([]),
+    isImplemented: boolean("is_implemented").notNull().default(false),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  }
+);
+
+export const entityModuleEntitlements = pgTable(
+  "entity_module_entitlements",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    moduleCode: text("module_code").notNull().references(() => universalModulesRegistry.moduleCode),
+    status: text("status").notNull().default("ENABLED"),
+    effectiveFromUtc: timestamp("effective_from_utc", { withTimezone: true }).notNull().defaultNow(),
+    effectiveUntilUtc: timestamp("effective_until_utc", { withTimezone: true }),
+    configuredByPrincipalId: uuid("configured_by_principal_id")
+      .notNull()
+      .references(() => principals.id),
+    notes: text("notes"),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_entity_module_entitlements").on(t.accountingEntityId, t.moduleCode)]
+);
+
+export const configurationEntries = pgTable(
+  "configuration_entries",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    scopeType: text("scope_type").notNull(),
+    workspaceId: uuid("workspace_id").references(() => workspaces.id),
+    accountingEntityId: uuid("accounting_entity_id").references(() => accountingEntities.id),
+    siteId: uuid("site_id"),
+    configNamespace: text("config_namespace").notNull(),
+    configKey: text("config_key").notNull(),
+    configValue: jsonb("config_value").notNull(),
+    valueType: text("value_type").notNull(),
+    isSecret: boolean("is_secret").notNull().default(false),
+    effectiveFromUtc: timestamp("effective_from_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedByPrincipalId: uuid("updated_by_principal_id").references(() => principals.id),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  }
+);
+
+export const quotaUsageLedger = pgTable(
+  "quota_usage_ledger",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    resourceType: text("resource_type").notNull(),
+    deltaAmount: bigint("delta_amount", { mode: "bigint" }).notNull(),
+    balanceAfter: bigint("balance_after", { mode: "bigint" }).notNull(),
+    operationType: text("operation_type").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    actorPrincipalId: uuid("actor_principal_id")
+      .notNull()
+      .references(() => principals.id),
+    referenceDocumentType: text("reference_document_type"),
+    referenceDocumentId: uuid("reference_document_id"),
+    recordedAtUtc: timestamp("recorded_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_quota_usage_ledger_key").on(t.accountingEntityId, t.idempotencyKey)]
+);
+
+export const quotaReservations = pgTable(
+  "quota_reservations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    resourceType: text("resource_type").notNull(),
+    reservedAmount: bigint("reserved_amount", { mode: "bigint" }).notNull(),
+    status: text("status").notNull().default("ACTIVE"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    actorPrincipalId: uuid("actor_principal_id")
+      .notNull()
+      .references(() => principals.id),
+    expiresAtUtc: timestamp("expires_at_utc", { withTimezone: true }).notNull(),
+    consumedAtUtc: timestamp("consumed_at_utc", { withTimezone: true }),
+    releasedAtUtc: timestamp("released_at_utc", { withTimezone: true }),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_quota_reservations_key").on(t.accountingEntityId, t.idempotencyKey)]
+);
+
+export const customFieldDefinitions = pgTable(
+  "custom_field_definitions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    targetEntityType: text("target_entity_type").notNull(),
+    fieldKey: text("field_key").notNull(),
+    fieldLabelEn: text("field_label_en").notNull(),
+    fieldLabelAr: text("field_label_ar").notNull(),
+    dataType: text("data_type").notNull(),
+    enumOptions: jsonb("enum_options").notNull().default([]),
+    isRequired: boolean("is_required").notNull().default(false),
+    piiClassification: text("pii_classification").notNull().default("NONE"),
+    version: integer("version").notNull().default(1),
+    isActive: boolean("is_active").notNull().default(true),
+    createdByPrincipalId: uuid("created_by_principal_id")
+      .notNull()
+      .references(() => principals.id),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_custom_field_definitions").on(t.accountingEntityId, t.targetEntityType, t.fieldKey)]
+);
+
+export const customFieldValues = pgTable(
+  "custom_field_values",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    fieldDefinitionId: uuid("field_definition_id")
+      .notNull()
+      .references(() => customFieldDefinitions.id),
+    targetEntityId: uuid("target_entity_id").notNull(),
+    textValue: text("text_value"),
+    integerValue: integer("integer_value"),
+    bigintValue: bigint("bigint_value", { mode: "bigint" }),
+    booleanValue: boolean("boolean_value"),
+    dateValue: date("date_value"),
+    timestampValue: timestamp("timestamp_value", { withTimezone: true }),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_custom_field_values").on(t.accountingEntityId, t.fieldDefinitionId, t.targetEntityId)]
+);
+
+export const declarativeRules = pgTable(
+  "declarative_rules",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    ruleCode: text("rule_code").notNull(),
+    ruleNameEn: text("rule_name_en").notNull(),
+    ruleNameAr: text("rule_name_ar").notNull(),
+    targetEvent: text("target_event").notNull(),
+    astExpression: jsonb("ast_expression").notNull(),
+    actionType: text("action_type").notNull(),
+    actionPayload: jsonb("action_payload").notNull().default({}),
+    isEnabled: boolean("is_enabled").notNull().default(true),
+    version: integer("version").notNull().default(1),
+    createdByPrincipalId: uuid("created_by_principal_id")
+      .notNull()
+      .references(() => principals.id),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_declarative_rules_code").on(t.accountingEntityId, t.ruleCode)]
+);
+
+export const compliancePacksRegistry = pgTable(
+  "compliance_packs_registry",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    packCode: text("pack_code").notNull().unique(),
+    nameEn: text("name_en").notNull(),
+    nameAr: text("name_ar").notNull(),
+    countryCode: text("country_code").notNull(),
+    version: text("version").notNull(),
+    configSchema: jsonb("config_schema").notNull().default({}),
+    defaultEnabled: boolean("default_enabled").notNull().default(false),
+    documentationUrl: text("documentation_url"),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  }
+);
+
+export const entityComplianceSubscriptions = pgTable(
+  "entity_compliance_subscriptions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    packCode: text("pack_code").notNull().references(() => compliancePacksRegistry.packCode),
+    status: text("status").notNull().default("INACTIVE"),
+    configurationData: jsonb("configuration_data").notNull().default({}),
+    activatedAtUtc: timestamp("activated_at_utc", { withTimezone: true }),
+    configuredByPrincipalId: uuid("configured_by_principal_id")
+      .notNull()
+      .references(() => principals.id),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_entity_compliance_subscriptions").on(t.accountingEntityId, t.packCode)]
+);
+
+export const registeredDevices = pgTable(
+  "registered_devices",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    userUid: text("user_uid").notNull(),
+    enrolledByPrincipalId: uuid("enrolled_by_principal_id")
+      .notNull()
+      .references(() => principals.id),
+    deviceName: text("device_name").notNull(),
+    platform: text("platform").notNull(),
+    publicKeySpkiBase64: text("public_key_spki_base64").notNull(),
+    publicKeyFingerprint: text("public_key_fingerprint").notNull(),
+    status: text("status").notNull().default("ACTIVE"),
+    lastSeenAtUtc: timestamp("last_seen_at_utc", { withTimezone: true }),
+    enrolledAtUtc: timestamp("enrolled_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    revokedAtUtc: timestamp("revoked_at_utc", { withTimezone: true }),
+    revocationReason: text("revocation_reason"),
+  },
+  (t) => [unique("uq_registered_devices_fingerprint").on(t.accountingEntityId, t.publicKeyFingerprint)]
+);
+
+export const deviceAuthChallenges = pgTable(
+  "device_auth_challenges",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    deviceId: uuid("device_id")
+      .notNull()
+      .references(() => registeredDevices.id),
+    challengeNonce: text("challenge_nonce").notNull().unique(),
+    clientTimestamp: timestamp("client_timestamp", { withTimezone: true }).notNull(),
+    expiresAtUtc: timestamp("expires_at_utc", { withTimezone: true }).notNull(),
+    consumedAtUtc: timestamp("consumed_at_utc", { withTimezone: true }),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  }
+);
+
 

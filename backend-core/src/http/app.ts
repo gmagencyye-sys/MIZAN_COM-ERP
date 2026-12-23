@@ -18,6 +18,7 @@ import { registerP2pRoutes } from "./p2p-routes.js";
 import { registerBatch3Routes } from "./batch3-routes.js";
 import { registerWave2bRoutes } from "./wave2b-routes.js";
 import { registerV1ClosureRoutes } from "./v1-closure-routes.js";
+import { registerUniversalFoundationRoutes } from "./universal-foundation-routes.js";
 import { createInMemoryRateLimitMiddleware, type RateLimiterConfig } from "./rate-limiter.js";
 import {
   AiFinancialAdvisorPayloadSchema,
@@ -1212,6 +1213,17 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
 
   // --- Wave 3: V1.0 Operational Closure (M01, M02, M03, AR/AP Aging, Statements, M45 Approvals) ---
   registerV1ClosureRoutes({
+    app,
+    tokenVerifier: deps.tokenVerifier,
+    membershipStore: deps.membershipStore,
+    persistence,
+    clock,
+    buildMeta,
+    requireIdempotencyKeyHeader,
+  });
+
+  // --- Wave E1: Universal Foundation (Global Config, Registry, Quotas, Custom Fields, Rules, Compliance, Devices) ---
+  registerUniversalFoundationRoutes({
     app,
     tokenVerifier: deps.tokenVerifier,
     membershipStore: deps.membershipStore,

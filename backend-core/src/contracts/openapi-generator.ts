@@ -2435,6 +2435,203 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           responses: { "200": { description: "Approval decided" }, ...standardErrorResponses },
         },
       },
+      "/entities/{ae_id}/modules/universal-catalog": {
+        get: {
+          operationId: "getUniversalModuleCatalog",
+          summary: "Universal 60-Module Catalog & Wave Crosswalk with dynamic activation state",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Universal 60-module catalog" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/config": {
+        put: {
+          operationId: "putConfigurationEntry",
+          summary: "Set hierarchical configuration entry (Site -> AccountingEntity -> Workspace; Platform scope forbidden via tenant API)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
+          responses: { "200": { description: "Configuration entry saved" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/config/resolve": {
+        get: {
+          operationId: "resolveConfigurationEntry",
+          summary: "Resolve effective configuration value down the fallback hierarchy with fail-closed semantics",
+          parameters: [
+            aeIdParam,
+            { name: "namespace", in: "query", required: true, schema: { type: "string" } },
+            { name: "key", in: "query", required: true, schema: { type: "string" } },
+            { name: "site_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+          ],
+          responses: { "200": { description: "Effective configuration resolved" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/quotas/reserve": {
+        post: {
+          operationId: "reserveQuotaUnits",
+          summary: "Atomically reserve quota units against entity quota with TTL expiration",
+          parameters: [aeIdParam, idempotencyHeaderParam],
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
+          responses: { "201": { description: "Quota reserved" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/quotas/consume": {
+        post: {
+          operationId: "consumeQuotaUnits",
+          summary: "Atomically consume quota units against reservation or direct usage balance",
+          parameters: [aeIdParam, idempotencyHeaderParam],
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
+          responses: { "200": { description: "Quota consumed" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/quotas/release/{id}": {
+        post: {
+          operationId: "releaseQuotaReservation",
+          summary: "Release an active unconsumed quota reservation",
+          parameters: [aeIdParam, uuidPathParam("id"), idempotencyHeaderParam],
+          responses: { "200": { description: "Quota reservation released" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/quotas/status": {
+        get: {
+          operationId: "getQuotaUsageStatus",
+          summary: "Get current usage, reservations, and remaining balances across all entity quotas",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Quota status report" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/custom-fields/definitions": {
+        post: {
+          operationId: "createCustomFieldDefinition",
+          summary: "Define a type-safe custom field for an entity type",
+          parameters: [aeIdParam, idempotencyHeaderParam],
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
+          responses: { "201": { description: "Custom field defined" }, ...standardErrorResponses },
+        },
+        get: {
+          operationId: "listCustomFieldDefinitions",
+          summary: "List custom field definitions for a target entity type",
+          parameters: [
+            aeIdParam,
+            { name: "target_entity_type", in: "query", required: true, schema: { type: "string" } },
+          ],
+          responses: { "200": { description: "Custom field definitions" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/custom-fields/values": {
+        post: {
+          operationId: "setCustomFieldValue",
+          summary: "Set custom field value with schema validation and PII audit",
+          parameters: [aeIdParam],
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
+          responses: { "200": { description: "Custom field value saved" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/custom-fields/values/{target_id}": {
+        get: {
+          operationId: "getCustomFieldValues",
+          summary: "Get all custom field values for a specific resource target",
+          parameters: [aeIdParam, uuidPathParam("target_id")],
+          responses: { "200": { description: "Custom field values" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/rules": {
+        post: {
+          operationId: "createDeclarativeRule",
+          summary: "Create a safe AST declarative business rule",
+          parameters: [aeIdParam, idempotencyHeaderParam],
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
+          responses: { "201": { description: "Declarative rule created" }, ...standardErrorResponses },
+        },
+        get: {
+          operationId: "listDeclarativeRules",
+          summary: "List declarative rules with optional target_event filter",
+          parameters: [
+            aeIdParam,
+            { name: "target_event", in: "query", required: false, schema: { type: "string" } },
+          ],
+          responses: { "200": { description: "Declarative rules list" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/rules/evaluate": {
+        post: {
+          operationId: "evaluateDeclarativeRules",
+          summary: "Evaluate active declarative rules against domain event context using sandboxed AST evaluator",
+          parameters: [aeIdParam],
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
+          responses: { "200": { description: "Rule evaluation results" }, ...standardErrorResponses },
+        },
+      },
+      "/compliance/packs": {
+        get: {
+          operationId: "listCompliancePacks",
+          summary: "List global statutory compliance packs (ZATCA, Peppol, Tax-Audit)",
+          responses: { "200": { description: "Available compliance packs" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/compliance/subscriptions": {
+        post: {
+          operationId: "subscribeCompliancePack",
+          summary: "Subscribe entity to a regional compliance pack (e.g. ZATCA Phase 2)",
+          parameters: [aeIdParam, idempotencyHeaderParam],
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
+          responses: { "201": { description: "Compliance pack subscribed" }, ...standardErrorResponses },
+        },
+        get: {
+          operationId: "getEntityComplianceSubscriptions",
+          summary: "List active compliance pack subscriptions for entity",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Active compliance subscriptions" }, ...standardErrorResponses },
+        },
+      },
+      "/profile/devices/enroll": {
+        post: {
+          operationId: "enrollDeviceSelfService",
+          summary: "Self-enroll client device with Android Keystore ECDSA P-256 public key",
+          parameters: [idempotencyHeaderParam],
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
+          responses: { "201": { description: "Device enrolled" }, ...standardErrorResponses },
+        },
+      },
+      "/profile/devices": {
+        get: {
+          operationId: "listMyEnrolledDevices",
+          summary: "List devices enrolled by the authenticated user",
+          responses: { "200": { description: "Enrolled devices" }, ...standardErrorResponses },
+        },
+      },
+      "/devices/challenge": {
+        post: {
+          operationId: "createDeviceChallenge",
+          summary: "Issue a cryptographic challenge nonce for device proof-of-possession",
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
+          responses: { "200": { description: "Challenge issued" }, ...standardErrorResponses },
+        },
+      },
+      "/devices/verify-signature": {
+        post: {
+          operationId: "verifyDeviceSignature",
+          summary: "Verify ECDSA P-256 signature over challenge nonce and payload canonical hash",
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
+          responses: { "200": { description: "Signature verification result" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/devices": {
+        get: {
+          operationId: "listEntityDevicesAdmin",
+          summary: "Admin device inventory across accounting entity (requires device.read)",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Entity devices list" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/devices/{device_id}/status": {
+        post: {
+          operationId: "updateDeviceStatusAdmin",
+          summary: "Suspend or revoke device enrollment (requires device.suspend or device.revoke)",
+          parameters: [aeIdParam, uuidPathParam("device_id"), idempotencyHeaderParam],
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
+          responses: { "200": { description: "Device status updated" }, ...standardErrorResponses },
+        },
+      },
     },
     components: {
       securitySchemes: {
