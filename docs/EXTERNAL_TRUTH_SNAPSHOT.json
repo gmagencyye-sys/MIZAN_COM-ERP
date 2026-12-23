@@ -2,15 +2,15 @@
   "schema_version": "1.0",
   "project": "MIZANCOM ERP360",
   "snapshot_type": "EXTERNAL_TRUTH",
-  "generated_at_utc": "2026-12-23T22:15:00Z",
+  "generated_at_utc": "2026-12-23T22:50:00Z",
   "repository": {
     "name": "gmagencyye-sys/MIZAN_COM-ERP",
     "branch": "main",
-    "observed_head_commit": "c740e6a024375feff748f1fbb73712d56206ed93",
-    "head_commit": "c740e6a024375feff748f1fbb73712d56206ed93",
+    "observed_head_commit": "a8b8d4f0fb51722b24cd72b95e2d940ee4c566c9",
+    "head_commit": "a8b8d4f0fb51722b24cd72b95e2d940ee4c566c9",
     "last_successful_verified_commit": "c740e6a024375feff748f1fbb73712d56206ed93",
     "run_120_verified_commit": "d3037701ff4ba9675879f58a756a6677e635c628",
-    "commit_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/commit/c740e6a024375feff748f1fbb73712d56206ed93",
+    "commit_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/commit/a8b8d4f0fb51722b24cd72b95e2d940ee4c566c9",
     "branch_protected": false
   },
   "last_successful_workflow": {
@@ -24,6 +24,31 @@
     "jobs_failure": 0,
     "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
     "room_v8_sha256_match": true
+  },
+  "latest_observed_workflow": {
+    "run_number": 123,
+    "run_id": 51451215825,
+    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51451215825",
+    "head_sha": "a8b8d4f0fb51722b24cd72b95e2d940ee4c566c9",
+    "conclusion": "failure",
+    "jobs_total": 10,
+    "jobs_success": 5,
+    "jobs_failure": 5,
+    "proven_p0_count": 0,
+    "passed_jobs": [
+      "docker_runtime_23_migrations",
+      "android_and_room_v8",
+      "web_build_and_tests",
+      "mobile_viewport_e2e",
+      "firestore_rules"
+    ],
+    "failed_jobs": [
+      "o2c_browser_e2e (stale migration count 22->23)",
+      "p2p_browser_e2e (stale migration count 22->23)",
+      "batch3_browser_e2e (stale migration count 22->23)",
+      "postgres_16 (missing currencies/posting_maps in wave-e1 test fixture)",
+      "postgres_17 (missing currencies/posting_maps in wave-e1 test fixture)"
+    ]
   },
   "historical_run_120": {
     "run_number": 120,
@@ -41,9 +66,9 @@
     "browser_e2e_gl_variance": "0.00"
   },
   "wave_e1_and_e2": {
-    "status": "LOCAL_VERIFIED_PENDING_CI",
-    "scope": "E1 Evidence-Based Closure + E2 Full Completion (17 core modules; zero E3 scope)",
-    "target_run_number": 123,
+    "status": "LOCAL_VERIFIED_PENDING_SYNC",
+    "scope": "Run 124 Surgical CI Repair & E1/E2 Closure (migration count 23 in 3 E2E scripts, PG test fixture + M03 JE/reversal + negative 409 check, real M03/M06 Browser E2E; zero E3 scope)",
+    "target_run_number": 124,
     "adrs": {
       "adr_023": "FROZEN — RATIFIED",
       "adr_024": "DRAFT — READY FOR OWNER APPROVAL (Global Configuration & Zero-Country-Lock)",
@@ -72,7 +97,13 @@
       },
       "capability_axes": ["implemented", "enabled", "entitled", "authorized", "released", "quota_available"],
       "m03_canonical_path": "/journals",
-      "m59_canonical": { "id": "FUNCTIONAL-59", "code": "M59", "name_en": "A4 Printing & Stationery Layouts", "wave": "E5" },
+      "m59_canonical": {
+        "id": "FUNCTIONAL-59",
+        "code": "M59",
+        "name_en": "A4 Printing & Stationery Layouts",
+        "wave": "E5",
+        "source_verification": "MIZAN_Functional_Diff_Register_v1.0.1_ADR023_FINAL.xlsx NOT FOUND in workspace (BLOCKED — SOURCE NOT FOUND); A4 Printing documented in docs/governance/MIZAN_Functional_Diff_Register_v1.0.2_ADR023_Run49.md:108"
+      },
       "m60_canonical": { "id": "FUNCTIONAL-60", "code": "M60", "wave": "E5" },
       "rentals_canonical": { "id": "FUNCTIONAL-44", "code": "M44", "wave": "E4" },
       "offline_sync_separation": {
@@ -88,7 +119,9 @@
       "customer_role_selector_both": true,
       "supplier_statement_report_tab": true,
       "income_statement_and_balance_sheet_breakdowns": true,
-      "zero_country_lock_con13_clean": true
+      "zero_country_lock_con13_clean": true,
+      "m03_m06_browser_e2e_added_in_batch3": true,
+      "fail_closed_409_base_currency_test_preserved": true
     },
     "local_gates_passed": {
       "backend_openapi_generate": "PASS (191 paths / 245 operations)",
@@ -114,10 +147,10 @@
   "evidence_boundary": {
     "build_verified": [
       "RUN122_10_OF_10_SUCCESS",
+      "RUN123_DOCKER_ANDROID_WEB_FIRESTORE_MOBILE_E2E_PASSED",
       "ROOM_V8_SHA256_MATCH",
       "E1_E2_LOCAL_BACKEND_BUILD_PASS",
-      "E1_E2_LOCAL_WEB_BUILD_PASS",
-      "E1_E2_OPENAPI_3_1_GENERATION_PASS"
+      "E1_E2_LOCAL_WEB_BUILD_PASS"
     ],
     "test_verified": [
       "RUN122_CI_10_OF_10_SUCCESS",
@@ -127,9 +160,9 @@
       "LOCAL_E2E_NODE_CHECK_4_OF_4_PASS"
     ],
     "not_verified": [
-      "RUN123_CI_10_OF_10",
-      "PG16_PG17_LIVE_MIGRATION_0023_IN_CI",
-      "DOCKER_RUNTIME_23_MIGRATIONS_IN_CI",
+      "RUN124_CI_10_OF_10",
+      "PG16_PG17_WAVE_E1_FIXTURE_AND_M03_M06_IN_CI",
+      "BROWSER_E2E_O2C_P2P_BATCH3_M03_M06_IN_CI",
       "ANDROID_GRADLE_LOCAL",
       "PG_LIVE_OUTSIDE_CI",
       "STAGING_AT_HEAD_SHA",

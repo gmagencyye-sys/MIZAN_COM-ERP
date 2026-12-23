@@ -3082,3 +3082,17 @@
   - `BLOCKED LOCALLY — PENDING GITHUB CI`: `test:pg` (`PG16/PG17` on Migration `0023`), `Docker Runtime`, Android Gradle/Robolectric, and interactive Playwright E2E.
   - `NOT VERIFIED`: `Run 123`, Staging on new SHA, physical device, production.
 - **Next Step:** One manual sync to `main` for GitHub Actions `Run 123`.
+
+## Run 124 Surgical CI Repair & E1/E2 Closure (`LOCAL_VERIFIED_PENDING_SYNC` — Target `Run 124`)
+- **Observed Baseline:** Commit `a8b8d4f0fb51722b24cd72b95e2d940ee4c566c9` — **Run 123 (`51451215825`)**: `5/10 FAILURE`, `0 P0` (Docker 23 migrations, Android/`Room v8`, Web, Mobile Viewport, Firestore passed; only 3 Browser E2E jobs and PG16/PG17 failed). Last green baseline: **Run 122 (`51417876904`)** on `c740e6a024375feff748f1fbb73712d56206ed93` (`10/10 SUCCESS`).
+- **Surgical Changes Applied (Zero changes to `app/`, `8.json`, `0001..0022`, `CANONICAL_PERMISSIONS_187`, `firestore.rules`, `.github/workflows/`, `pg-e2-repository.ts`, or `E3`):**
+  1. `e2e/o2c-browser-e2e.mjs`, `e2e/p2p-browser-e2e.mjs`, `e2e/batch3-browser-e2e.mjs`: Updated migration count assertion `22 -> 23`, asserting `0022_e1_universal_foundation.sql` at `[21]` and `0023_e1_registry_sync_and_e2_completion.sql` at `[22]`.
+  2. `backend-core/test-pg/wave-e1-universal-foundation.pg.test.ts`: Seeded `public.currencies` (`USD`, `is_base = true`), `public.fiscal_periods` (`2026-04`), `public.ledger_accounts` (`1010/1200/2010/4010`), `public.posting_maps` (`ar_control`, `ap_control`) for `aeA`, plus an isolated `aeNoCurr` entity with NO currency row. Added M03 balanced JE linked to `journal_id` + reversal (`201`, preserving `journal_id`), M06 unified party (`201`, Tenant B sees `0` links), and negative fail-closed `409 BASE_CURRENCY_NOT_CONFIGURED` test on `aeNoCurr` (without weakening `resolveControlAccountAndCurrencyForLink`).
+  3. `e2e/batch3-browser-e2e.mjs`: Added real Browser E2E coverage for `M03` Named Journals (`GEN-E2E`) and `M06` Unified Parties (`UP-E2E-01`, `both`) via UI -> REST -> PostgreSQL -> reload persistence + direct PG row assertions inside `pgCheck`.
+  4. **M59 Source Verification:** `MIZAN_Functional_Diff_Register_v1.0.1_ADR023_FINAL.xlsx` is NOT present in `/app/applet` (`BLOCKED — SOURCE NOT FOUND`); `M59 = A4 Printing` is documented in `docs/governance/MIZAN_Functional_Diff_Register_v1.0.2_ADR023_Run49.md:108`.
+  5. Docs updated: `docs/v2_migration/OWNER_CONFLICT_DECISION_TABLE.md`, `docs/EXTERNAL_TRUTH_SNAPSHOT.json`, `docs/AI_STUDIO_HANDOFF_BRIEF.md` (11 sections, <= 8 KiB), and this Append-Only entry.
+- **Evidence Boundary:**
+  - `LOCAL VERIFIED (Node / Python3)`: All `backend-core`, `web-app`, `e2e node --check`, static `data-testid`/route parity, `8.json` SHA-256, and docs constraint checks run locally.
+  - `BLOCKED LOCALLY — PENDING GITHUB CI`: `test:pg` (`PG16/PG17`) and interactive Playwright Browser E2E (`O2C/P2P/Batch3`).
+  - `NOT VERIFIED`: `Run 124`, Staging on new SHA, physical device, production.
+- **Next Step:** One manual sync to `main` for GitHub Actions `Run 124`.

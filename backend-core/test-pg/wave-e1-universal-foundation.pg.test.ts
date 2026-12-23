@@ -32,8 +32,14 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (135 tables), Res
   const wsB = randomUUID();
   const aeA = randomUUID();
   const aeB = randomUUID();
+  const aeNoCurr = randomUUID();
   const leA = randomUUID();
   const siteA = randomUUID();
+  const periodOpenA = randomUUID();
+  const accCashA = randomUUID();
+  const accArA = randomUUID();
+  const accApA = randomUUID();
+  const accRevA = randomUUID();
 
   const tokenOwnerA = "pg-e1-owner-a";
   const tokenOperatorA = "pg-e1-operator-a";
@@ -119,9 +125,10 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (135 tables), Res
          id, workspace_id, entity_type, display_name, setup_state, base_currency_code, entity_timezone,
          created_by_user_id, created_by_name, updated_by_user_id, updated_by_name
        ) VALUES
-         ($1, $3, 'business', 'Wave E1 AE Alpha', 'configured', 'USD', 'UTC', $5, 'E1 Owner A', $5, 'E1 Owner A'),
-         ($2, $4, 'business', 'Wave E1 AE Beta', 'configured', 'USD', 'UTC', $6, 'E1 Owner B', $6, 'E1 Owner B')`,
-      [aeA, aeB, wsA, wsB, principalOwnerA, principalOwnerB]
+         ($1, $4, 'business', 'Wave E1 AE Alpha', 'configured', 'USD', 'UTC', $6, 'E1 Owner A', $6, 'E1 Owner A'),
+         ($2, $5, 'business', 'Wave E1 AE Beta', 'configured', 'USD', 'UTC', $7, 'E1 Owner B', $7, 'E1 Owner B'),
+         ($3, $4, 'business', 'Wave E1 AE No Currency', 'configured', 'USD', 'UTC', $6, 'E1 Owner A', $6, 'E1 Owner A')`,
+      [aeA, aeB, aeNoCurr, wsA, wsB, principalOwnerA, principalOwnerB]
     );
 
     await db.adminExec.query(
@@ -143,11 +150,44 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (135 tables), Res
     await db.adminExec.query(
       `INSERT INTO public.accounting_entity_memberships (accounting_entity_id, principal_id, role_code, status)
        VALUES
-         ($1, $3, 'owner', 'active'),
-         ($1, $4, 'operator', 'active'),
-         ($1, $5, 'viewer', 'active'),
-         ($2, $6, 'owner', 'active')`,
-      [aeA, aeB, principalOwnerA, principalOperatorA, principalViewerA, principalOwnerB]
+         ($1, $4, 'owner', 'active'),
+         ($1, $5, 'operator', 'active'),
+         ($1, $6, 'viewer', 'active'),
+         ($2, $7, 'owner', 'active'),
+         ($3, $4, 'owner', 'active')`,
+      [aeA, aeB, aeNoCurr, principalOwnerA, principalOperatorA, principalViewerA, principalOwnerB]
+    );
+
+    // Seed authoritative base currency, open fiscal period, GL control accounts, and AR/AP posting maps for AE Alpha
+    // (AE No Currency intentionally has NO public.currencies row to verify fail-closed 409 BASE_CURRENCY_NOT_CONFIGURED)
+    await db.adminExec.query(
+      `INSERT INTO public.currencies (accounting_entity_id, code, name, symbol, minor_unit_scale, display_scale, is_base)
+       VALUES ($1, 'USD', 'US Dollar', '$', 2, 2, true)`,
+      [aeA]
+    );
+
+    await db.adminExec.query(
+      `INSERT INTO public.fiscal_periods (id, accounting_entity_id, code, name, start_date, end_date, status)
+       VALUES ($1, $2, '2026-04', 'April 2026', '2026-04-01', '2026-04-30', 'open')`,
+      [periodOpenA, aeA]
+    );
+
+    await db.adminExec.query(
+      `INSERT INTO public.ledger_accounts (id, accounting_entity_id, code, name, account_class, normal_side, currency_code, is_postable, is_fx_position)
+       VALUES
+         ($1, $5, '1010', 'Main Cash USD', 'asset', 'debit', 'USD', true, false),
+         ($2, $5, '1200', 'Accounts Receivable', 'asset', 'debit', 'USD', true, false),
+         ($3, $5, '2010', 'Accounts Payable', 'liability', 'credit', 'USD', true, false),
+         ($4, $5, '4010', 'Sales Revenue', 'revenue', 'credit', 'USD', true, false)`,
+      [accCashA, accArA, accApA, accRevA, aeA]
+    );
+
+    await db.adminExec.query(
+      `INSERT INTO public.posting_maps (accounting_entity_id, mapping_key, account_id, is_active, updated_by_user_id)
+       VALUES
+         ($1, 'ar_control', $2, true, $4),
+         ($1, 'ap_control', $3, true, $4)`,
+      [aeA, accArA, accApA, principalOwnerA]
     );
   });
 
@@ -669,6 +709,71 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (135 tables), Res
     );
     assert.equal(listJournalB.rows[0]?.c, 0, "Tenant B must see 0 rows of Tenant A journals");
 
+    // Post balanced journal entry linked to M03 named journal, then reverse it
+    const postJeRes = await app2.request(`/api/v1/entities/${aeA}/journal-entries`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${tokenOwnerA}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": "pg-idem-m03-je-1",
+      },
+      body: JSON.stringify({
+        command_id: randomUUID(),
+        execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL",
+        schema_version: 1,
+        payload: {
+          fiscal_period_id: periodOpenA,
+          journal_id: createdJournalId,
+          entry_date: "2026-04-15",
+          description: "M03 named journal entry proof",
+          lines: [
+            {
+              account_id: accCashA,
+              currency_code: "USD",
+              amount_minor: "10000",
+              exchange_rate: "1.000000",
+              memo: "Dr Cash",
+            },
+            {
+              account_id: accRevA,
+              currency_code: "USD",
+              amount_minor: "-10000",
+              exchange_rate: "1.000000",
+              memo: "Cr Revenue",
+            },
+          ],
+        },
+      }),
+    });
+    assert.equal(postJeRes.status, 201);
+    const postedJeBody = (await postJeRes.json()) as { data: { id: string; journal_id: string | null } };
+    assert.equal(postedJeBody.data.journal_id, createdJournalId, "Posted JE must preserve M03 journal_id");
+
+    const revJeRes = await app2.request(`/api/v1/entities/${aeA}/journal-entries/${postedJeBody.data.id}/reverse`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${tokenOwnerA}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": "pg-idem-m03-je-rev-1",
+      },
+      body: JSON.stringify({
+        command_id: randomUUID(),
+        execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL",
+        schema_version: 1,
+        payload: {
+          fiscal_period_id: periodOpenA,
+          reversal_date: "2026-04-16",
+          reason: "M03 reversal verification",
+        },
+      }),
+    });
+    assert.equal(revJeRes.status, 201);
+    const revJeBody = (await revJeRes.json()) as {
+      data: { reversal_of_id: string | null; journal_id: string | null };
+    };
+    assert.equal(revJeBody.data.reversal_of_id, postedJeBody.data.id, "Reversal JE must reference original JE");
+    assert.equal(revJeBody.data.journal_id, createdJournalId, "Reversal JE must preserve M03 journal_id");
+
     const crPartyRes = await app2.request(`/api/v1/entities/${aeA}/parties`, {
       method: "POST",
       headers: {
@@ -690,5 +795,53 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (135 tables), Res
       }),
     });
     assert.equal(crPartyRes.status, 201);
+    const crPartyBody = (await crPartyRes.json()) as {
+      data: { party_identity_id: string; party_role: string | null; code: string | null };
+    };
+    assert.equal(crPartyBody.data.party_role, "both");
+    assert.equal(crPartyBody.data.code, "UP-PG-01");
+
+    const partyLinksB = await withTenantAppTransaction(
+      db.runner,
+      aeB,
+      (tx) =>
+        tx.query<{ c: number }>(
+          `SELECT count(*)::int AS c FROM public.accounting_entity_party_links WHERE party_identity_id = $1`,
+          [crPartyBody.data.party_identity_id]
+        ),
+      principalOwnerB
+    );
+    assert.equal(partyLinksB.rows[0]?.c, 0, "Tenant B must see 0 rows of Tenant A party links");
+
+    // Negative fail-closed proof: entity without base currency row MUST return 409 BASE_CURRENCY_NOT_CONFIGURED
+    const missingBaseCurrRes = await app2.request(`/api/v1/entities/${aeNoCurr}/parties`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${tokenOwnerA}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": "pg-idem-party-no-base-currency",
+      },
+      body: JSON.stringify({
+        command_id: randomUUID(),
+        execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL",
+        schema_version: 1,
+        payload: {
+          display_name: "Blocked Partner Without Currency",
+          link_role: "both",
+          code: "UP-BLOCK-01",
+          credit_limit_minor: "0",
+          payment_terms_days: 0,
+        },
+      }),
+    });
+    assert.equal(missingBaseCurrRes.status, 409, "Entity without base currency row must fail closed with 409");
+    const missingBaseCurrBody = (await missingBaseCurrRes.json()) as {
+      error?: { details?: { conflict_reason?: string } };
+    };
+    assert.equal(
+      missingBaseCurrBody.error?.details?.conflict_reason,
+      "BASE_CURRENCY_NOT_CONFIGURED",
+      "Expected fail-closed conflict_reason BASE_CURRENCY_NOT_CONFIGURED"
+    );
   });
 });

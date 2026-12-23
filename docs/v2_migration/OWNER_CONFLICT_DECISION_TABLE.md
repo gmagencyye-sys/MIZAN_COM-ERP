@@ -122,3 +122,7 @@
   - `AUD-08` (`firestore.rules` والتحقق الحي خارج المحاكي)، `AUD-09` (`minor_unit_scale / QTY_SCALE`)، `AUD-10` (تبعية `libs.firebase.ai`).
   - مسودتا المعمارية **`ADR-024`** (المرونة العالمية والتهيئة الهرمية) و**`ADR-025`** (الأوفلاين وثقة الأجهزة) — بالحالة **`DRAFT — READY FOR OWNER APPROVAL`**.
   - مقترح **`Room v9 + SQLCipher`** في `E5` — بالحالة **`PROPOSED — OWNER APPROVAL REQUIRED`** مع إبقاء `Room v8` (`8.json`) مجمّداً بالكامل حالياً.
+- **ملاحظة تدقيق `Run 123 → Run 124` ومصدر `M59` (دون تغيير أي قرار سابق):**
+  - **`Run 123` (`51451215825` | `a8b8d4f0fb51722b24cd72b95e2d940ee4c566c9`):** `5/10 FAILURE`, `0 P0` (نجحت Docker 23 ترحيلاً وAndroid/`Room v8` وWeb وMobile Viewport وFirestore؛ وفشلت 3 وظائف Browser E2E بسبب عدّاد ترحيلات `22` القديم + وظيفتا `PG16/PG17` بسبب نقص `currencies/posting_maps` في fixture الاختبار `wave-e1-universal-foundation.pg.test.ts` مع بقاء `resolveControlAccountAndCurrencyForLink` Fail-Closed سليماً).
+  - **مصدر `M59` بأمانة الأدلة:** ملف Excel `MIZAN_Functional_Diff_Register_v1.0.1_ADR023_FINAL.xlsx` **غير موجود** داخل `/app/applet` (`BLOCKED — SOURCE NOT FOUND`)، كما لا يظهر نص `M59` حرفياً في النسخة المرجعية القديمة `public/assets/aistudio/MIZAN_Functional_Diff_Register_v1.0.1_ADR023_FINAL-1.md_44b9ebf3.markdown`؛ بينما يوثّق المرجع المعتمد `docs/governance/MIZAN_Functional_Diff_Register_v1.0.2_ADR023_Run49.md:108` بند **`M59`** باسم **`A4 Printing`** (`printer_profiles`, محفوظ جزئياً في Android لمرحلة `V1.1`)، ويبقى الكتالوج القديم `v2-enterprise-schemas.ts:42` غير معدّل (`CON-03`).
+

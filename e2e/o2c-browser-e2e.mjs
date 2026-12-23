@@ -256,9 +256,10 @@ async function main() {
     const runner = pgRepo.createNodePgRunner(pool);
 
     const appliedMigrations = await pgMigrator.runForwardOnlyMigrations(adminExec, MIGRATIONS_DIR);
-    assert.equal(appliedMigrations.length, 22, "Expected all 22 forward-only migrations (0001..0022)");
+    assert.equal(appliedMigrations.length, 23, "Expected all 23 forward-only migrations (0001..0023)");
     assert.equal(appliedMigrations[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
     assert.equal(appliedMigrations[21]?.filename, "0022_e1_universal_foundation.sql");
+    assert.equal(appliedMigrations[22]?.filename, "0023_e1_registry_sync_and_e2_completion.sql");
 
     // Provision real Firebase Auth Emulator user
     const e2eEmail = `o2c.e2e.${randomBytes(3).toString("hex")}@mizan.test`;

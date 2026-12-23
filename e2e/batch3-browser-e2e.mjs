@@ -258,9 +258,10 @@ async function main() {
     const runner = pgRepo.createNodePgRunner(pool);
 
     const appliedMigrations = await pgMigrator.runForwardOnlyMigrations(adminExec, MIGRATIONS_DIR);
-    assert.equal(appliedMigrations.length, 22, "Expected all 22 forward-only migrations (0001..0022)");
+    assert.equal(appliedMigrations.length, 23, "Expected all 23 forward-only migrations (0001..0023)");
     assert.equal(appliedMigrations[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
     assert.equal(appliedMigrations[21]?.filename, "0022_e1_universal_foundation.sql");
+    assert.equal(appliedMigrations[22]?.filename, "0023_e1_registry_sync_and_e2_completion.sql");
 
     // Provision TWO distinct Firebase Auth Emulator users:
     //   Maker   = accountant (creates/submits Batch 3 docs, cannot approve/reopen/lock or create bank/cash accounts)
@@ -1718,7 +1719,67 @@ async function main() {
       assert.ok(rowText?.includes("0.00 SAR"), `Expected ${code} variance 0.00 SAR, got: ${rowText}`);
     }
 
-    // Direct PostgreSQL Zero-Variance & Audit Log Assertions
+    // Real Browser E2E — M03 Named Journals (UI -> REST -> PostgreSQL -> Reload Persistence)
+    await clickNavTestId(checkerPage, "nav-ledger");
+    await checkerPage.waitForSelector('[data-testid="named-journals-manager"]');
+    await checkerPage.click('[data-testid="toggle-journals-manager-btn"]');
+    await checkerPage.waitForSelector('[data-testid="new-journal-code-input"]');
+    await checkerPage.fill('[data-testid="new-journal-code-input"]', "GEN-E2E");
+    await checkerPage.fill('[data-testid="new-journal-name-input"]', "E2E General Journal");
+    await checkerPage.selectOption('[data-testid="new-journal-type-select"]', "general");
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/journals`) && r.status() === 201),
+      checkerPage.click('[data-testid="create-journal-btn"]'),
+    ]);
+    await checkerPage.reload({ waitUntil: "networkidle" });
+    await signInAndSync(checkerPage, checkerEmail);
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/journals`) && r.status() === 200),
+      clickNavTestId(checkerPage, "nav-ledger"),
+    ]);
+    await checkerPage.waitForFunction(
+      () => document.querySelector('[data-testid="journal-select"]')?.textContent?.includes("GEN-E2E")
+    );
+    await checkerPage.click('[data-testid="toggle-journals-manager-btn"]');
+    await checkerPage.waitForFunction(
+      () => document.querySelector('[data-testid="named-journals-manager"]')?.textContent?.includes("E2E General Journal")
+    );
+
+    // Real Browser E2E — M06 Unified Parties (UI -> REST -> PostgreSQL -> Reload Persistence)
+    await clickNavTestId(checkerPage, "nav-commercial");
+    await checkerPage.waitForSelector('[data-testid="commercial-tab-parties"]');
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/parties`) && r.status() === 200),
+      checkerPage.click('[data-testid="commercial-tab-parties"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="unified-parties-view"]');
+    await checkerPage.click('[data-testid="create-party-btn"]');
+    await checkerPage.waitForSelector('[data-testid="party-display-name-input"]');
+    await checkerPage.fill('[data-testid="party-display-name-input"]', "E2E Unified Partner");
+    await checkerPage.fill('[data-testid="party-code-input"]', "UP-E2E-01");
+    await checkerPage.selectOption('[data-testid="party-link-role-select"]', "both");
+    await checkerPage.fill('[data-testid="party-credit-limit-input"]', "10000");
+    await checkerPage.fill('[data-testid="party-payment-terms-input"]', "15");
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/parties`) && r.status() === 201),
+      checkerPage.click('[data-testid="party-save-btn"]'),
+    ]);
+    await checkerPage.reload({ waitUntil: "networkidle" });
+    await signInAndSync(checkerPage, checkerEmail);
+    await clickNavTestId(checkerPage, "nav-commercial");
+    await checkerPage.waitForSelector('[data-testid="commercial-tab-parties"]');
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/parties`) && r.status() === 200),
+      checkerPage.click('[data-testid="commercial-tab-parties"]'),
+    ]);
+    await checkerPage.waitForFunction(
+      () => {
+        const text = document.querySelector('[data-testid="unified-parties-view"]')?.textContent ?? "";
+        return text.includes("E2E Unified Partner") && text.includes("UP-E2E-01");
+      }
+    );
+
+    // Direct PostgreSQL Zero-Variance, M03/M06 & Audit Log Assertions
     const pgCheck = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
       const ar = await tx.query(`SELECT variance_minor::text FROM public.v_reconciliation_ap WHERE accounting_entity_id = $1`, [aeId]);
       const recAr = await tx.query(`SELECT variance_minor::text FROM public.v_reconciliation_ar WHERE accounting_entity_id = $1`, [aeId]);
@@ -1726,6 +1787,18 @@ async function main() {
       const cash = await tx.query(`SELECT variance_minor::text FROM public.v_reconciliation_cash WHERE accounting_entity_id = $1`, [aeId]);
       const fa = await tx.query(`SELECT variance_minor::text FROM public.v_reconciliation_fixed_assets WHERE accounting_entity_id = $1`, [aeId]);
       const audits = await tx.query(`SELECT action FROM public.audit_logs WHERE accounting_entity_id = $1`, [aeId]);
+      const journalRow = await tx.query(
+        `SELECT code, name, journal_type FROM public.journals WHERE accounting_entity_id = $1 AND code = 'GEN-E2E' LIMIT 1`,
+        [aeId]
+      );
+      const partyRow = await tx.query(
+        `SELECT wpi.display_name, pl.code, pl.party_kind
+         FROM public.accounting_entity_party_links pl
+         JOIN public.workspace_party_identities wpi ON wpi.id = pl.party_identity_id
+         WHERE pl.accounting_entity_id = $1 AND pl.code = 'UP-E2E-01'
+         LIMIT 1`,
+        [aeId]
+      );
       return {
         ap: ar.rows[0]?.variance_minor,
         ar: recAr.rows[0]?.variance_minor,
@@ -1733,6 +1806,8 @@ async function main() {
         cash: cash.rows[0]?.variance_minor,
         fa: fa.rows[0]?.variance_minor,
         actions: audits.rows.map((r) => r.action),
+        journal: journalRow.rows[0] ?? null,
+        party: partyRow.rows[0] ?? null,
       };
     });
 
@@ -1741,6 +1816,10 @@ async function main() {
     assert.equal(pgCheck.inv, "0", `Direct PG INVENTORY variance must be 0, got ${pgCheck.inv}`);
     assert.equal(pgCheck.cash, "0", `Direct PG CASH variance must be 0, got ${pgCheck.cash}`);
     assert.equal(pgCheck.fa, "0", `Direct PG FIXED_ASSETS variance must be 0, got ${pgCheck.fa}`);
+    assert.equal(pgCheck.journal?.code, "GEN-E2E", "Direct PG journals table must contain GEN-E2E");
+    assert.equal(pgCheck.journal?.journal_type, "general", "GEN-E2E journal_type must be general");
+    assert.equal(pgCheck.party?.code, "UP-E2E-01", "Direct PG party link must contain UP-E2E-01");
+    assert.equal(pgCheck.party?.party_kind, "both", "UP-E2E-01 party_kind must be both");
     assert.ok(pgCheck.actions.includes("export.csv"), "Audit log must contain export.csv");
     assert.ok(pgCheck.actions.includes("fiscal_period.lock"), "Audit log must contain fiscal_period.lock");
     assert.ok(pgCheck.actions.includes("fiscal_period.annual_close"), "Audit log must contain fiscal_period.annual_close");
@@ -1755,7 +1834,7 @@ async function main() {
       assert.equal(/SELECT|INSERT|UPDATE|Bearer|password|MizanB3E2e/i.test(serialized), false, `Diagnostic leaked sensitive data: ${serialized}`);
     }
 
-    console.log("PASS: Real Browser Batch 3 E2E completed (Dual Maker/Checker Chromium -> Vite -> node:http -> PostgreSQL -> UI) with 0.00 AR/AP/INVENTORY/CASH/FIXED_ASSETS variance.");
+    console.log("PASS: Real Browser Batch 3 E2E completed (Dual Maker/Checker Chromium -> Vite -> node:http -> PostgreSQL -> UI) with M03/M06 persistence and 0.00 AR/AP/INVENTORY/CASH/FIXED_ASSETS variance.");
   } finally {
     await browser?.close().catch(() => {});
     if (viteProc && !viteProc.killed) {
