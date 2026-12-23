@@ -113,7 +113,7 @@ export const DataTableToolbar: React.FC<DataTableToolbarProps> = ({
             value={searchValue}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder={searchPlaceholder ?? dict.tableSearchPlaceholder}
-            className="w-full min-h-[44px] sm:min-h-[38px] ps-9 pe-3 py-2 sm:py-1.5 text-base sm:text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
+            className="w-full min-h-[44px] lg:min-h-[38px] ps-9 pe-3 py-2 sm:py-1.5 text-base sm:text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
           />
         </div>
 
@@ -126,7 +126,7 @@ export const DataTableToolbar: React.FC<DataTableToolbarProps> = ({
               id={stId}
               value={statusValue}
               onChange={(e) => onStatusChange(e.target.value)}
-              className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] px-2.5 py-2 sm:py-1.5 text-base sm:text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+              className="w-full sm:w-auto min-h-[44px] lg:min-h-[38px] px-2.5 py-2 sm:py-1.5 text-base sm:text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
             >
               <option value="">{dict.tableAllStatuses}</option>
               {statusOptions.map((st) => (
@@ -147,7 +147,7 @@ export const DataTableToolbar: React.FC<DataTableToolbarProps> = ({
               id={srId}
               value={sortValue ?? sortOptions[0]?.value ?? ""}
               onChange={(e) => onSortChange(e.target.value)}
-              className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] px-2.5 py-2 sm:py-1.5 text-base sm:text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+              className="w-full sm:w-auto min-h-[44px] lg:min-h-[38px] px-2.5 py-2 sm:py-1.5 text-base sm:text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
             >
               {sortOptions.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -165,7 +165,7 @@ export const DataTableToolbar: React.FC<DataTableToolbarProps> = ({
               data-testid={columnsBtnTestId ?? "toolbar-columns-btn"}
               aria-expanded={columnsOpen}
               onClick={() => setColumnsOpen((prev) => !prev)}
-              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-3 py-2 sm:py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] lg:min-h-[38px] px-3 py-2 sm:py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
             >
               <Columns3 className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{isAr ? "الأعمدة" : "Columns"}</span>
@@ -202,7 +202,7 @@ export const DataTableToolbar: React.FC<DataTableToolbarProps> = ({
             type="button"
             data-testid="toolbar-clear-filters-btn"
             onClick={onClearFilters}
-            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-3 py-2 sm:py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] lg:min-h-[38px] px-3 py-2 sm:py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{dict.actionClearFilters}</span>
@@ -253,7 +253,7 @@ export const LocalPaginationBar: React.FC<LocalPaginationBarProps> = ({
           type="button"
           disabled={page <= 1}
           onClick={() => onPageChange(Math.max(1, page - 1))}
-          className="min-h-[44px] sm:min-h-[34px] px-3 py-1.5 sm:py-1 rounded border border-slate-300 dark:border-slate-700 disabled:opacity-40 hover:bg-slate-50 dark:hover:bg-slate-800"
+          className="min-h-[44px] lg:min-h-[34px] px-3 py-1.5 sm:py-1 rounded border border-slate-300 dark:border-slate-700 disabled:opacity-40 hover:bg-slate-50 dark:hover:bg-slate-800"
         >
           {dict.actionPrevious}
         </button>
@@ -264,7 +264,7 @@ export const LocalPaginationBar: React.FC<LocalPaginationBarProps> = ({
           type="button"
           disabled={page >= totalPages}
           onClick={() => onPageChange(Math.min(totalPages, page + 1))}
-          className="min-h-[44px] sm:min-h-[34px] px-3 py-1.5 sm:py-1 rounded border border-slate-300 dark:border-slate-700 disabled:opacity-40 hover:bg-slate-50 dark:hover:bg-slate-800"
+          className="min-h-[44px] lg:min-h-[34px] px-3 py-1.5 sm:py-1 rounded border border-slate-300 dark:border-slate-700 disabled:opacity-40 hover:bg-slate-50 dark:hover:bg-slate-800"
         >
           {dict.actionNext}
         </button>

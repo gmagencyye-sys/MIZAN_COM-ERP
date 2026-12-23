@@ -1725,7 +1725,7 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
             preferredLotNumber: "LOT-CONC-02",
             documentType: "SALES_INVOICE",
             documentId: randomUUID(),
-            actorUserId: w.principalOwner,
+            actorUserId: w.ownerId,
             nowUtcIso: "2026-03-15T10:05:00.000Z",
           })
         );

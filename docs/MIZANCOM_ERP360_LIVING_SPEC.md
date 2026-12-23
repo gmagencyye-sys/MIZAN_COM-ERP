@@ -1,6 +1,6 @@
 # MIZANCOM ERP360 — Living Spec & Module Parity Reference
 
-> **وثيقة مرجعية حيّة مضغوطة** مبنية على الواقع الحي في `/app/applet` وعلى لقطة الحقيقة الخارجية `docs/EXTERNAL_TRUTH_SNAPSHOT.json` (Commit `f1382204ccb39a7102ef7433ac5e23449fe38a66` Run 114: `9/9 PASS` | Android `235/235` | Web `75/75` | Backend `107/107` | Browser E2E `3/3` `0.00` variance + Commit `1f7d1382376cbc71bcad8cbe0b80e78535ff9281` Run 115: `9/9 PASS`) + إغلاق **`C3-Brand + C3-UI`** محلياً (`Red & Gold Enterprise` — `PENDING_MANUAL_SYNC`).
+> **وثيقة مرجعية حيّة مضغوطة** مبنية على الواقع الحي في `/app/applet` وعلى لقطة الحقيقة الخارجية `docs/EXTERNAL_TRUTH_SNAPSHOT.json` (Commit `712d8e56c281ab9d0166b52ec05d50f79384d743` Run 116: `9/9 PASS` | Android `235/235` | Web `79/79` | Backend `107/107` | PG16/17 `49/49` | Firestore `7/7` | Browser E2E `3/3` `0.00` variance | Room v8 MATCH) + إغلاق **`C3-B`** محلياً (`Unified Security, CON-13 Closure, Rate Limiting & CI 10/10` — `PENDING_RUN117`).
 
 ---
 
@@ -8,7 +8,7 @@
 - **المنتج:** `MIZANCOM ERP360` — نظام ERP تجاري موحّد بعميلَين أصليَين (`Dual-Native`) فوق خلفية موحدة.
 - **المستودع / الفرع النشط:** `gmagencyye-sys/MIZAN_COM-ERP` / `main`.
 - **المسارات النشطة حصراً:** `app/` (Android Native)، `web-app/` (Web PWA)، `backend-core/` (REST API + PostgreSQL)، `e2e/` (Playwright)، `.github/workflows/` (CI).
-- **مسارات أرشيفية مستبعدة من القراءة/التعديل الروتيني:** `aistudio-web/`، `public/assets/aistudio/`، `.aistudio/`، وأي مجلدات قديمة خارج المعمارية النشطة مثل `company-accounting`.
+- **مسارات أرشيفية مستبعدة من القراءة/التعديل الروتيني:** `aistudio-web/`، `public/assets/aistudio/`، `.aistudio/`، `src/assets/images/`، `web-app/dev-dist/` (موثقة كمرشحات تنظيف في `docs/CLEANUP_CANDIDATES.md`).
 
 ---
 
@@ -16,7 +16,7 @@
 1. **قرار المالك الصريح** في المهمة الحالية (عند فتح قفل افتراضي ضمن نطاق محدد).
 2. **الدستور المعماري المجمّد (`Normative`):** `docs/v2_migration/ADR_023_DUAL_NATIVE_UNIFIED_ARCHITECTURE.md` وملاحق الأقفال (`CON-01..15`).
 3. **العقود البرمجية الحية (`Contract`):** `backend-core/src/security/permissions.ts` (`187`)، `backend-core/openapi/mizan-v2.openapi.json` (`3.1.0`)، `backend-core/src/db/migrations/0001..0021*.sql`، `web-app/src/domain/modulesCatalog.ts` (`33`)، `app/schemas/.../8.json`.
-4. **الحقيقة الإمبيريقية الخارجية (`Empirical`):** `docs/EXTERNAL_TRUTH_SNAPSHOT.json` — المرجع المعتمد لنتائج CI (`Run 114 / Run 115`) و`Neon Staging` و`Railway Staging` (`Run 82`).
+4. **الحقيقة الإمبيريقية الخارجية (`Empirical`):** `docs/EXTERNAL_TRUTH_SNAPSHOT.json` — المرجع المعتمد لنتائج CI (`Run 114 / Run 115 / Run 116`) و`Neon Staging` و`Railway Staging` (`Run 82`).
 5. **سجل التنفيذ (`Append-Only`):** `MIZAN_EXECUTION_PROGRESS.md` (أثر تاريخي لا يتقدم على اللقطة الخارجية أو الشيفرة الحية).
 6. **مستندات قديمة تحتاج توحيداً لاحقاً (لا يُعتمد عليها كأرقام حية):** `README.md`، `metadata.json`، `v1.0.1/v1.0.2` (لا تُنسخ شاراتها التاريخية كدليل حالي).
 
@@ -42,6 +42,17 @@
 
 ---
 
+## 3ج. تحصينات الأمان والتزامن وقيود المعدل (`C3-B`)
+- **قائمة السماح الإيجابية لقواعد البيانات:** فرض `test-db-allowlist.ts` في جميع اختبارات PG لمنع أي استدعاء لقواعد خارجية أو غير معزولة خارج بيئة CI المحلية (`isolated-db.ts`).
+- **حصر التزامن على الدفعات المنتهية (`OD-FEFO-01` Concurrency Lock):** إثبات اختباري في `batch-b0-fefo-inventory-integrity.test.ts` بقفل صفوف الدفعات والمخزون (`FOR UPDATE`) لمنع أي تداخل أو تسريب عند استدعاءات الصرف المتزامنة.
+- **إغلاق `CON-13` الشامل عبر العملاء:** إزالة جميع القيم الافتراضية الصامتة (`.default(2)` و`.default(0)`) لـ `unit_scale` و`tax_rate_bps` في Zod schemas، وفرض اختيار المستخدم الحتمي في Web UI وAndroid ViewModel/Screen، مع تحقيق وضع الإخفاق الصارم `Fail-Closed` إذا غابت هذه القيم.
+- **محدد المعدل بالذاكرة وتوافق OpenAPI:** وسيط خادمي بالذاكرة (`rate-limiter.ts`) يعتمد على الـ IP مع دعم `trustProxy`؛ يحد المسارات الحساسة بـ 60 طلب/دقيقة للمصادقة والتأسيس والذكاء الاصطناعي وبـ 300 طلب/دقيقة للمزامنة، مع ترويسات `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` ورسائل خطأ `429 Too Many Requests`.
+- **أهداف اللمس للمحمول `≥ 44px` وحزمة CI `10/10`:** توسيع مهلة حارس أندرويد إلى 30 دقيقة وإضافة وظيفة `mobile-viewport-e2e` (مع فحص التبديل بين الوضعين الفاتح والداكن) ليصبح CI يختبر 10 فحوصات كاملة، مع ضبط كافة عناصر الإدخال والأزرار على الشاشات الأصغر من 1024px لتلبي معايير إمكانية الوصول `min-height: 44px`.
+- **تدقيق الصلاحيات `187` وقواعد Firestore:** التحقق من قفل الكتابة المالية في Firestore (`CON-10`) وتطابق مفاتيح الصلاحيات الـ 187 في `permissions.ts` دون تعديل على الملفات المحمية.
+- **سجل المرشحين للتنظيف المستقبلي:** حصر وقفل 126 ملفاً في `docs/CLEANUP_CANDIDATES.md` كأرشيف للقراءة فقط دون حذف أو نقل.
+
+---
+
 ## 4. مصفوفة الوحدات الشاملة (`M01..M60`)
 
 **قواعد القراءة الصادقة:** الرموز مأخوذة من المفردات المنضبطة بالقسم 7. شاشات Android Cloud الفعلية الموجودة على القرص (`7`): `O2cCloudScreen`, `P2pInventoryCloudScreen`, `Batch3CloudScreen`, `CloudOnboardingScreen`, `CloudTeamScreen`, `CloudBatchesExpiryScreen`, `CloudNotificationsScreen`. **لا** تُعتمد شارات `v1.0.2` التاريخية كإثبات تكافؤ.
@@ -58,7 +69,7 @@
 | `M08` | عروض الأسعار | `CODE_PRESENT` (Local `trade_orders`) | `NOT_VERIFIED` (بطاقة فقط) | `BLOCKED` (مؤجل `V1.1`) | `CODE_PRESENT` (`0009` DDL+RLS) | `0009` | مؤجل `V1.1` |
 | `M09` | أوامر البيع | `CODE_PRESENT` (Local `trade_orders`) | `NOT_VERIFIED` (بطاقة فقط) | `BLOCKED` (مؤجل `V1.1`) | `CODE_PRESENT` (`0009` DDL+RLS) | `0009` | مؤجل `V1.1` |
 | `M10` | فواتير المبيعات | `BUILD_VERIFIED` (`O2cCloudScreen` — B1) | `INTEGRATION_VERIFIED` (`O2cWorkspaceView`) | `TEST_VERIFIED` (`/sales-invoices/*`) | `LIVE_VERIFIED` (`0004,0013,0021`) | `EV-001,002` | `DEVICE_VERIFIED` معلق |
-| `M11` | تسليم المبيعات والصرف | `BUILD_VERIFIED` (ضمن B1 `O2cCloudScreen`) | `INTEGRATION_VERIFIED` (O2C + `BarcodeBatchesView`) | `TEST_VERIFIED` (FIFO/WAVG+FEFO `BLOCK`) | `LIVE_VERIFIED` (`0013,0021`) | `EV-001,002` | تحفظ `P1` بحاجز اختبار التزامن |
+| `M11` | تسليم المبيعات والصرف | `BUILD_VERIFIED` (ضمن B1 `O2cCloudScreen`) | `INTEGRATION_VERIFIED` (O2C + `BarcodeBatchesView`) | `TEST_VERIFIED` (FIFO/WAVG+FEFO `BLOCK`) | `LIVE_VERIFIED` (`0013,0021`) | `EV-001,002` | مغطى بقفل التزامن واختبار B0 |
 | `M12` | مرتجعات المبيعات | `TEST_VERIFIED` (`O2cCloudScreen` — B2 `18/18`) | `INTEGRATION_VERIFIED` (`O2cWorkspaceView`) | `TEST_VERIFIED` (`/sales-returns`) | `LIVE_VERIFIED` (`0013,0021`) | `Run 112`, `0013` | `DEVICE_VERIFIED` معلق |
 | `M13` | طلبات الشراء | `CODE_PRESENT` (Local `trade_orders`) | `NOT_VERIFIED` (بطاقة فقط) | `BLOCKED` (مؤجل `V1.1`) | `CODE_PRESENT` (`0009`) | `0009` | مؤجل `V1.1` |
 | `M14` | أوامر الشراء | `CODE_PRESENT` (Local `trade_orders`) | `NOT_VERIFIED` (بطاقة فقط) | `BLOCKED` (مؤجل `V1.1`) | `CODE_PRESENT` (`0009` DDL+RLS) | `0009` | مؤجل `V1.1` |
@@ -69,8 +80,8 @@
 | `M19` | المستودعات (`CON-05`) | `BUILD_VERIFIED` (O2C B1 + P2P Cloud) | `INTEGRATION_VERIFIED` (`P2pInventoryWorkspaceView`) | `TEST_VERIFIED` (`/warehouses`) | `LIVE_VERIFIED` (`0003,0014`) | `EV-001` | `DEVICE_VERIFIED` معلق |
 | `M20` | التحويلات المخزنية | `BUILD_VERIFIED` (`P2pInventoryCloudScreen`) | `INTEGRATION_VERIFIED` (`P2pInventoryWorkspaceView`) | `TEST_VERIFIED` (`/transfers/*`, FEFO `BLOCK`) | `LIVE_VERIFIED` (`0014,0021`) | `EV-001,002` | `DEVICE_VERIFIED` معلق |
 | `M21` | الجرد والتسويات | `BUILD_VERIFIED` (`P2pInventoryCloudScreen`) | `INTEGRATION_VERIFIED` (`P2pInventoryWorkspaceView`) | `TEST_VERIFIED` (`/counts/*`, `/adjustments`) | `LIVE_VERIFIED` (`0014,0021`) | `EV-001,002` | `OD-FEFO-01` (تسمح بالمنتهي للسالب) |
-| `M22` | وحدات القياس | `BUILD_VERIFIED` (Local + O2C/P2P Cloud) | `INTEGRATION_VERIFIED` (`BarcodeBatchesView`) | `TEST_VERIFIED` (كسور صحيحة `num/den`) | `LIVE_VERIFIED` (`0003,0019..20`) | `EV-001` | `CONF-03` مفتوح |
-| `M23` | التقييم (`FIFO/WAVG` & `FEFO`) | `BUILD_VERIFIED` (`P2pInventoryCloudScreen`) | `INTEGRATION_VERIFIED` (P2P + `BarcodeBatchesView`) | `TEST_VERIFIED` (`FIFO/WAVG` GL + `FEFO`) | `LIVE_VERIFIED` (`0013,0014,0021`) | `EV-001..004` | تحفظ `P1` باختبار التزامن |
+| `M22` | وحدات القياس | `BUILD_VERIFIED` (Local + O2C/P2P Cloud) | `INTEGRATION_VERIFIED` (`BarcodeBatchesView`) | `TEST_VERIFIED` (كسور صحيحة `num/den`) | `LIVE_VERIFIED` (`0003,0019..20`) | `EV-001` | `CON-13` منجز بالكامل |
+| `M23` | التقييم (`FIFO/WAVG` & `FEFO`) | `BUILD_VERIFIED` (`P2pInventoryCloudScreen`) | `INTEGRATION_VERIFIED` (P2P + `BarcodeBatchesView`) | `TEST_VERIFIED` (`FIFO/WAVG` GL + `FEFO`) | `LIVE_VERIFIED` (`0013,0014,0021`) | `EV-001..004` | مغطى باختبار التزامن B0 |
 | `M24` | نقاط البيع (POS) | `CODE_PRESENT` (Local `cash_sessions`) | `NOT_VERIFIED` (بطاقة فقط) | `BLOCKED` (مؤجل `V1.1`) | `CODE_PRESENT` (`0009` DDL+RLS) | `0009` | مؤجل `V1.1` |
 | `M25` | الصناديق النقدية | `BUILD_VERIFIED` (`Batch3CloudScreen`) | `INTEGRATION_VERIFIED` (`TreasuryBankReconView`) | `TEST_VERIFIED` (`/cash-accounts`) | `LIVE_VERIFIED` (`0015`) | `EV-001` | `DEVICE_VERIFIED` معلق |
 | `M26` | تحويلات الخزينة والعملات | `BUILD_VERIFIED` (`Batch3CloudScreen`) | `INTEGRATION_VERIFIED` (`FxRatesRevalView`, Treasury) | `TEST_VERIFIED` (`/treasury-transfers/*`) | `LIVE_VERIFIED` (`0015`) | `EV-001` | `DEVICE_VERIFIED` معلق |
@@ -135,7 +146,7 @@
 
 ---
 
-## 7. معجم حالات الأدلة وملخص Run 82
+## 7. معجم حالات الأدلة وملخص البوابات المرجعية
 | المصطلح | المعنى المنضبط |
 |---|---|
 | `CODE_PRESENT` | شيفرة موجودة على القرص دون إثبات تشغيل حي للوحدة نفسها |
@@ -151,33 +162,36 @@
 | `HISTORICAL` | مرجع أرشيفي غير حاكم |
 | `PROHIBITED` | محظور دستورياً (`ADR-023` / `CON-*`) |
 
-- **Run 114 (`51179410613`, `f1382204ccb39a7102ef7433ac5e23449fe38a66`, `2026-12-22`):** `9/9 PASS` — Android (`assembleDebug` + `35 suites / 235/235 PASS`، وثبات `8.json`)، Web (`75/75 PASS` + PWA)، Backend (`107/107 PASS` + `PG16/17 49/49 PASS`)، Browser E2E (`3/3` بتباين `0.00`).
-- **Run 115 (`51181378922`, `1f7d1382376cbc71bcad8cbe0b80e78535ff9281`, `2026-12-22`):** `9/9 PASS` (لوحات الاستكشاف البصري + ثبات كل بوابات CI).
-- **`C3-Brand + C3-UI` (`LOCAL_VERIFIED — PENDING_RUN116`):** إكمال الهوية الرسمية `MIZANCOM ERP360` ونظام التصميم **Red & Gold Enterprise** عبر العميلين والتصديرات والوثائق وOpenAPI (`Web 79/79`, `Backend 107/107`).
-- **Neon / Railway Staging على `HEAD` الحالي (`1f7d1382`):** `NOT_VERIFIED` (آخر تحقق حي يعود إلى `Run 82`).
-- **`NOT_VERIFIED`:** بوابة `Run 116` في CI و`Playwright E2E` بعد `C3-UI`، Staging على `HEAD`، مزوّد `Google Sign-In` الحقيقي، النسخ الاحتياطي والاستعادة E2E، الجهاز الفيزيائي `DEVICE_VERIFIED`، والإنتاج.
+- **Run 116 (`51195565185`, `712d8e56c281ab9d0166b52ec05d50f79384d743`, `2026-12-22`):** **`9/9 SUCCESS`** — Android (`assembleDebug` + `35 suites / 235/235 PASS`، وبصمة `8.json` مطابقة)، Web (`79/79 PASS` + PWA)، Backend (`107/107 PASS` + `PG16/17 49/49 PASS` + Firestore Rules `7/7 PASS`)، Browser E2E (`3/3` بتباين `0.00`).
+- **`C3-B` (`LOCAL_VERIFIED — PENDING_RUN117`):** إغلاق الأمان الموحد، قائمة السماح الإيجابية لقواعد البيانات (`14/14` ملفات PG)، إثبات حصر التزامن على دفعات FEFO، الإغلاق الشامل لـ `CON-13`، محدد المعدل بالذاكرة وتوافق OpenAPI (`116/116` backend tests)، أهداف اللمس للمحمول `≥ 44px`، وتوسيع CI إلى **`10/10`** بإضافة `mobile-viewport-e2e` وتمديد مهلة حارس أندرويد إلى 30 دقيقة.
+- **Neon / Railway Staging على `HEAD` الحالي (`712d8e56`):** `NOT_VERIFIED` (آخر تحقق حي يعود إلى `Run 82`).
+- **`NOT_VERIFIED`:** بوابة `Run 117` في CI، Staging على `HEAD`، مزوّد `Google Sign-In` الحقيقي، النسخ الاحتياطي والاستعادة E2E، الجهاز الفيزيائي `DEVICE_VERIFIED`، والإنتاج.
 
 ---
 
 ## 8. الثوابت المالية والمخزنية والأمنية
-- **صفر فواصل عائمة:** المبالغ `BIGINT/BigInt`، الصرف `NUMERIC(18,6)`، الكميات صحيحة أو `numerator/denominator`؛ منع جمع عملات مختلفة؛ الحياد العالمي (`CON-13`).
+- **صفر فواصل عائمة:** المبالغ `BIGINT/BigInt`، الصرف `NUMERIC(18,6)`، الكميات صحيحة أو `numerator/denominator`؛ منع جمع عملات مختلفة؛ الحياد العالمي والإغلاق الشامل (`CON-13`).
 - **القيد المزدوج:** توازن عند `COMMIT`، المستندات المرحّلة `Append-Only`، التصحيح بالعكس/الإشعار المرتبط، حماية الفترات المغلقة، منع المخزون السالب والتخصيص الزائد تحت التزامن.
-- **المخزون والدفعات (`OD-FEFO-01`):** `FEFO` تشغيلي (`expiry_date ASC NULLS LAST, created_at_utc ASC, id ASC FOR UPDATE`) و`FIFO/WAVG` محاسبي لـ `COGS`. `O2C` و`Transfer Dispatch` تمنع المنتهي (`BLOCK`)؛ `Purchase Return` و`Negative Count/Adjustment` تسمح به (`enforceExpiryBlock: false`).
-- **RBAC:** `CANONICAL_PERMISSIONS_187` مجمّد؛ `Idempotency-Key` + `X-Request-Hash`؛ رموز الدعوات `SHA-256` فقط؛ حماية آخر مالك نشط.
+- **المخزون والدفعات (`OD-FEFO-01`):** `FEFO` تشغيلي (`expiry_date ASC NULLS LAST, created_at_utc ASC, id ASC FOR UPDATE`) و`FIFO/WAVG` محاسبي لـ `COGS`. `O2C` و`Transfer Dispatch` تمنع المنتهي (`BLOCK`)؛ `Purchase Return` و`Negative Count/Adjustment` تسمح به (`enforceExpiryBlock: false`). قفل الصفوف الحصري محمي ومثبت اختبارياً لمنع تضارب الاتصالات المتزامنة.
+- **RBAC:** `CANONICAL_PERMISSIONS_187` مجمّد؛ `Idempotency-Key` + `X-Request-Hash`؛ رموز الدعوات `SHA-256` فقط؛ حماية آخر مالك نشط؛ قفل الكتابة المالية في Firestore (`CON-10`).
 
 ---
 
 ## 9. داخل النطاق مقابل خارج النطاق
-- **داخل النطاق المنفّذ/المتحقق:** `V1.0` الأساسي + `Wave 2A/2B` + `Batch B0..C2` (`235/235`) + `C3-A` وختامه الجراحي `CON-13` (مُتحقق عبر `Run 113/114`) + لوحات `C3-Brand` (`Run 115`) + إغلاق **`C3-Brand + C3-UI`** محلياً (`PENDING_RUN116`).
-- **خارج النطاق حالياً (مؤجل أو محظور):** `C3-B` (تنظيف `CON-13` في Backend Zod وAndroid Kotlin)، `V1.1` (`M08, M09, M13, M14, M24, M35, M47 CRUD, M49/M50/M59/M60` الكاملة)، `V1.2` (`M36..M40, M44, M45 dynamic`)، `V2.0` (`M07, M41..M43, M46, M53, M54`)، `Room v9 / SQLCipher`، `company-accounting`، والمجلدات الأرشيفية.
+- **داخل النطاق المنفّذ/المتحقق:** `V1.0` الأساسي + `Wave 2A/2B` + `Batch B0..C2` (`235/235`) + `C3-A` (Run 114) + لوحات `C3-Brand` (Run 115) + `C3-Brand + C3-UI` (Run 116: `9/9 SUCCESS`) + إغلاق **`C3-B`** محلياً (`PENDING_RUN117` لتحقيق **`10/10`**).
+- **خارج النطاق حالياً (مؤجل أو محظور):** `V1.1` (`M08, M09, M13, M14, M24, M35, M47 CRUD, M49/M50/M59/M60` الكاملة)، `V1.2` (`M36..M40, M44, M45 dynamic`)، `V2.0` (`M07, M41..M43, M46, M53, M54`)، `Room v9 / SQLCipher`، `company-accounting`، وحذف المرشحات الأرشيفية الموثقة في `CLEANUP_CANDIDATES.md`.
 
 ---
 
-## 10. التعارضات المفتوحة بانتظار المالك (لا تُحسم آلياً)
+## 10. التعارضات والتحفظات المفتوحة والمحسومة
 1. **مزوّد قاعدة البيانات السحابية:** نص `ADR-023` يذكر `Cloud SQL` بينما Staging الفعلي يعمل على `Neon + Railway`.
 2. **`CONF-08`:** غموض/بتر نصّي في القرارين `OD-2026-12-13-03/04` بمصادر الحوكمة القديمة.
 3. **`TD-06` (`CON-02`):** مصير مسودات Android أوفلاين (`OFFLINE_DRAFT`) وسياسة المزامنة المستقبلية.
-4. **`CONF-03 / AUD-09` (`C3-B`):** توحيد افتراضات `minor_unit_scale` و`QTY_SCALE` في Backend Zod وAndroid Kotlin.
-5. **توحيد الهوية والتصميم (`C3-A` + `C3-Brand + C3-UI`):** مكتمل وموحّد على `MIZANCOM ERP360` + `Red & Gold Enterprise` (`Meridian Orbit`) بانتظار تحقق CI (`Run 116`).
-6. **تحفظات `P1` وضوابط GitHub:** فرع `main` غير محمي (`protected=false`, `BLOCKED_OPTIONAL`)؛ حاجز التزامن في اختبار `Batch B0` يعترض `inventory_fifo_layers` قبل `item_batches`؛ حارس `DATABASE_URL` في الاختبار يستخدم `denylist` regex لا `allowlist`.
-7. **فارق الأرشيف:** `MIZAN_REFERENCE_AUTHORITY_REGISTER.md` يذكر `MIZAN_ALL_REQUESTED_CONTENTS_SINGLE_FILE_AR_c8ae41b6.md` غير الموجود حالياً في `public/assets/aistudio/` مقابل وجود 4 ملفات أحدث (`v1.0.1` + 3 ملفات `Paste_December_15_*`).
+4. **`CONF-03 / AUD-09` (`CON-13` — محسوم في `C3-B`):** إزالة كافة افتراضات `unit_scale` و`tax_rate_bps` في Zod وKotlin وWeb، وتحقيق وضع الإخفاق الحتمي `Fail-Closed`.
+5. **توحيد الهوية والتصميم (`C3-Brand + C3-UI` — محسوم في `Run 116`):** مثبت في CI `Run 116` (`9/9 SUCCESS`) على `MIZANCOM ERP360` + `Red & Gold Enterprise` (`Meridian Orbit`).
+6. **تحفظات `P1` وضوابط الاختبار (محسومة في `C3-B`):**
+   - حارس `DATABASE_URL` تم ترقيته إلى قائمة سماح إيجابية صارمة (`test-db-allowlist.ts` و`isolated-db.ts`) في كافة اختبارات PG.
+   - حاجز التزامن في `Batch B0` تم ترقيته إلى محاكاة صريحة لاتصالين متزامنين على دفعة تنتهي صلاحيتها في `batch-b0-fefo-inventory-integrity.test.ts`.
+7. **فرع `main`:** غير محمي على GitHub (`protected=false`, `BLOCKED_OPTIONAL` بانتظار قرار إداري من المالك).
+8. **فارق الأرشيف:** مرشحات التنظيف موثقة بالكامل في `docs/CLEANUP_CANDIDATES.md` (126 ملفاً، 5.76 ميجابايت) تحت وضع القراءة فقط.
+

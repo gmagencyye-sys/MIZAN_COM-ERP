@@ -336,14 +336,14 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                 ? "ابحث عن شاشة، عميل، مورد، فاتورة، صنف، أو حساب..."
                 : "Search screens, customers, suppliers, invoices, items, or GL accounts..."
             }
-            className="flex-1 min-h-[40px] bg-transparent text-base sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
+            className="flex-1 min-h-[44px] bg-transparent text-base sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
           />
           <button
             type="button"
             data-testid="global-search-close-btn"
             onClick={onClose}
             aria-label={isAr ? "إغلاق البحث" : "Close search"}
-            className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X className="w-4 h-4" />
           </button>

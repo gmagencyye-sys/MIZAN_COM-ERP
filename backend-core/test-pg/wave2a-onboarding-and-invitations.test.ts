@@ -1191,6 +1191,9 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
       let sawMembershipInsert = false;
 
       const faultInjectingRunner: PgSessionRunner = {
+        async query(text, params) {
+          return db.runner.query(text, params);
+        },
         async withTransaction<T>(fn: (client: SqlExecutor) => Promise<T>): Promise<T> {
           return db.runner.withTransaction(async (tx) => {
             const wrappedTx: SqlExecutor = {

@@ -446,6 +446,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             <div className="sm:hidden p-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 pb-safe-nav flex items-center gap-2 shrink-0">
               <button
                 type="button"
+                data-testid="mobile-drawer-theme-toggle-btn"
                 onClick={onToggleDarkMode}
                 className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 px-3 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200"
               >
@@ -521,7 +522,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             {meWorkspaces && meWorkspaces.workspaces.length > 0 && onSwitchWorkspace && (
               <select
                 aria-label={isAr ? "تبديل المنشأة" : "Switch company"}
-                className="hidden sm:block text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md px-2.5 py-1.5 text-slate-700 dark:text-slate-200 max-w-[160px] truncate"
+                className="hidden sm:block text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md px-2.5 py-1.5 min-h-[44px] lg:min-h-[36px] text-slate-700 dark:text-slate-200 max-w-[160px] truncate"
                 value={tenantContext.accountingEntityId || ""}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -549,7 +550,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             {entityContext && entityContext.fiscal_periods.length > 0 && onSwitchPeriod && (
               <select
                 aria-label={isAr ? "اختيار الفترة المالية" : "Select fiscal period"}
-                className="hidden sm:block text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md px-2.5 py-1.5 text-slate-700 dark:text-slate-200 max-w-[130px] truncate"
+                className="hidden sm:block text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md px-2.5 py-1.5 min-h-[44px] lg:min-h-[36px] text-slate-700 dark:text-slate-200 max-w-[130px] truncate"
                 value={tenantContext.fiscalPeriodId || ""}
                 onChange={(e) => onSwitchPeriod(e.target.value)}
               >
@@ -578,7 +579,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
               onClick={() => onOpenGlobalSearch?.()}
               aria-label={isAr ? "بحث شامل في النظام (Ctrl+K)" : "Global search (Ctrl+K)"}
               title={isAr ? "بحث شامل (Ctrl+K)" : "Global Search (Ctrl+K)"}
-              className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-0 sm:px-2.5 inline-flex items-center justify-center gap-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium whitespace-nowrap shrink-0"
+              className="min-h-[44px] min-w-[44px] lg:min-h-[36px] lg:min-w-0 sm:px-2.5 inline-flex items-center justify-center gap-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium whitespace-nowrap shrink-0"
             >
               <Search className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span className="hidden md:inline">{isAr ? "بحث" : "Search"}</span>
@@ -593,7 +594,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             <button
               type="button"
               onClick={() => onSelectSection("notifications")}
-              className="relative min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] inline-flex items-center justify-center rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
+              className="relative min-h-[44px] min-w-[44px] lg:min-h-[36px] lg:min-w-[36px] inline-flex items-center justify-center rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
               aria-label={dict.navNotifications}
               title={dict.navNotifications}
             >
@@ -623,7 +624,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
               type="button"
               data-testid="locale-toggle-btn"
               onClick={onToggleLocale}
-              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] lg:min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
             >
               <Globe className="w-4 h-4 shrink-0" />
               <span>{dict.switchLang}</span>
@@ -631,8 +632,9 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
 
             <button
               type="button"
+              data-testid="theme-toggle-btn"
               onClick={onToggleDarkMode}
-              className="hidden sm:inline-flex items-center justify-center min-h-[36px] min-w-[36px] rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
+              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] lg:min-h-[36px] lg:min-w-[36px] rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
               aria-label={dict.switchTheme}
               title={dict.switchTheme}
             >
@@ -642,7 +644,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             <button
               type="button"
               onClick={onWipeSession}
-              className="hidden sm:inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/40 dark:hover:text-rose-300 whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex items-center gap-1.5 min-h-[44px] lg:min-h-[36px] px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/40 dark:hover:text-rose-300 whitespace-nowrap shrink-0"
               title={dict.wipeSession}
               aria-label={dict.wipeSession}
             >

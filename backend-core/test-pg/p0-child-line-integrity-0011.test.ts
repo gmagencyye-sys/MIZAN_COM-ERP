@@ -4,7 +4,7 @@ import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import type { PoolClient } from "pg";
+import type { Pool, PoolClient } from "pg";
 import {
   DEFAULT_MIGRATIONS_DIR,
   listMigrationFiles,

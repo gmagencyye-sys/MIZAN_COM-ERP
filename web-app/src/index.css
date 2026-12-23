@@ -107,7 +107,7 @@
     }
   }
 
-  @media (max-width: 767px) {
+  @media (max-width: 1023px) {
     input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
     select,
     textarea {

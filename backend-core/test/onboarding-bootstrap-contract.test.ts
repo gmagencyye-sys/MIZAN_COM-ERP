@@ -132,7 +132,7 @@ test("Onboarding HTTP routes: authentication, idempotency and schema validation 
   const app = createMizanBackendApp({
     tokenVerifier,
     membershipStore: {
-      async resolveMembership() {
+      async resolveLiveMembership() {
         return null;
       },
     },
@@ -206,7 +206,7 @@ test("Onboarding HTTP routes: authentication, idempotency and schema validation 
   const auditedApp = createMizanBackendApp({
     tokenVerifier,
     membershipStore: {
-      async resolveMembership() {
+      async resolveLiveMembership() {
         return null;
       },
     },

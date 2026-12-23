@@ -94,10 +94,29 @@ const ENSURE_ROLES_SQL = `
   END $$;
 `;
 
+export interface IsolatedDbOptions {
+  readonly prefix?: string;
+  readonly maxPoolSize?: number;
+  readonly poolMax?: number;
+  readonly ensureRolesOnPglite?: boolean;
+  readonly strictLeakCheck?: boolean;
+}
+
 export async function createIsolatedDb(
-  label: string,
-  options?: { readonly prefix?: string; readonly maxPoolSize?: number }
+  arg1: string,
+  arg2?: string | IsolatedDbOptions,
+  arg3?: IsolatedDbOptions
 ): Promise<IsolatedDb> {
+  let label: string;
+  let options: IsolatedDbOptions | undefined;
+  if (typeof arg2 === "string") {
+    label = arg2;
+    options = { prefix: arg1, ...(arg3 ?? {}) };
+  } else {
+    label = arg1;
+    options = arg2;
+  }
+
   const rawDbUrl = process.env["DATABASE_URL"]?.trim();
   if (rawDbUrl) {
     const { validatedUrl } = validateAllowedTestDatabaseUrl(rawDbUrl, process.env);
@@ -218,7 +237,7 @@ export async function createIsolatedDb(
     async query(text, params) {
       const res = await pglite.query(text, params ? [...params] : undefined);
       return {
-        rows: res.rows as readonly never[],
+        rows: res.rows as unknown as readonly never[],
         rowCount: res.affectedRows ?? res.rows.length,
       };
     },
@@ -226,7 +245,7 @@ export async function createIsolatedDb(
       await pglite.exec(sql);
     },
   };
-  await adminExec.exec(ENSURE_ROLES_SQL);
+  await adminExec.exec?.(ENSURE_ROLES_SQL);
   const ver = await adminExec.query<{ version: string; num: number }>(
     `SELECT version() AS version, current_setting('server_version_num')::int AS num`
   );

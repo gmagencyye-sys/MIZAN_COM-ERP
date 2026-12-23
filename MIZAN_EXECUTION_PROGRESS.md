@@ -2940,3 +2940,23 @@
   - Web: `typecheck` + `test` (`79/79`) + `build` (PWA `sw.js`) = `EXIT 0`.
   - Android: Kotlin/XML/Vector/PNG/WCAG Static Compiler Guard = `PASS`; Gradle/Robolectric/CI (`Run 116`) = `BLOCKED LOCALLY — PENDING GITHUB CI`.
   - Staging / Playwright E2E after `C3-UI` / Physical Device / Production = `NOT_VERIFIED`.
+
+
+---
+
+## Batch C3-B: Unified Security, CON-13 Complete Closure, Rate Limiting & CI 10/10 (`LOCAL_VERIFIED — PENDING_RUN117`)
+- **Verified CI Baseline:** `Run 116` (`712d8e56c281ab9d0166b52ec05d50f79384d743`, Run `51195565185`): `9/9 SUCCESS` | Android `235/235` (35 XML suites, 0 failed, 0 skipped) | Web `79/79` | Backend `107/107` | PG16/17 `49/49` | Firestore `7/7` | Browser E2E `3/3` (`0.00` variance) | `Room v8` MATCH.
+- **Scope Implemented:**
+  1. **Positive Database URL Allowlist (`test-db-allowlist.ts` & `isolated-db.ts`):** Enforced positive strict allowlist in all 14 PG test suites (`backend-core/test-pg/*.test.ts`) and verified with unit test suite (`db-url-allowlist.test.ts`), completely preventing external or unisolated DB connections.
+  2. **FEFO Concurrency Race Condition Proof (`batch-b0-fefo-inventory-integrity.test.ts`):** Implemented explicit 2-connection concurrent race test proving row locking (`FOR UPDATE`) on expiring batches and preventing allocation leakage.
+  3. **CON-13 Universal Client Neutrality & Complete Closure:** Removed all silent `.default(2)` and `.default(0)` from Zod contracts (`o2c-schemas.ts`, `p2p-schemas.ts`, `domain-schemas.ts`, `v1-module-schemas.ts`, `wave2b-schemas.ts`), enforced explicit user selection in Web P2P (`P2pInventoryWorkspaceView.tsx`), Android REST contracts (`MizanBackendRestClient.kt`, `MizanP2pRestContracts.kt`, `MizanWave2CloudApi.kt`), Android UI screens (`CloudBatchesExpiryScreen.kt`, `P2pInventoryCloudScreen.kt`), and ViewModels (`OnboardingWizardViewModel.kt`, `P2pInventoryCloudViewModel.kt`), with fail-closed validation tests (`con13-validation.test.ts`, `Wave2b2AndroidCloudUxTest.kt`).
+  4. **In-Memory Rate Limiter & OpenAPI Parity (`rate-limiter.ts`):** Added IP-based in-memory sliding window rate limiter with `trustProxy` support, protecting `/auth/*`, `/onboarding/*`, `/ai/*`, and `/sync/*`, returning `429 Too Many Requests` and RFC draft `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` headers. Documented 429 in OpenAPI and validated via `rate-limiting.test.ts` (backend test count: `116/116`).
+  5. **Mobile Touch Targets `>= 44px` & CI 10/10 (`.github/workflows/`):** Added `timeout-minutes: 30` to `android-room-v8-guard`, added `mobile-viewport-e2e` as 9th job (giving 10 total checks with PG matrix), updated `mobile-viewport-e2e.mjs` with theme toggle flip & restore verification, updated `LayoutShell.tsx`, `DataTableToolbar.tsx`, `WorkflowNextStepBar.tsx`, `GlobalSearchModal.tsx`, and `web-app/src/index.css` for `>= 44px` touch targets on screens `< 1024px`.
+  6. **Firestore Rules & RBAC 187 Audit:** Audited `firestore.rules` and `CANONICAL_PERMISSIONS_187`, verified `CON-10` financial write lock and zero unauthorized modifications to protected files.
+  7. **Read-Only Cleanup Candidates Inventory (`docs/CLEANUP_CANDIDATES.md`):** Cataloged 126 candidate files across 4 directories (5.76 MB) strictly as read-only with 0 deletions and 0 moves.
+  8. **Truth Documents Updated:** `EXTERNAL_TRUTH_SNAPSHOT.json`, `AI_STUDIO_HANDOFF_BRIEF.md` (11 sections, <= 8 KiB, <= 180 lines), `MIZANCOM_ERP360_LIVING_SPEC.md`.
+- **Evidence Boundary (`LOCAL_VERIFIED` vs `NOT_VERIFIED`):**
+  - Backend: `typecheck` + `test` (`116/116 PASS`, `24 suites`, `0 failed`) + `build` + `sql:audit` (21 migrations) + test files tsc = `EXIT 0`.
+  - Web: `typecheck` + `test` (`79/79 PASS`) + `build` (PWA `sw.js`) = `EXIT 0`.
+  - Android: Kotlin syntax/braces, zero float, named args, `Wave2b2AndroidCloudUxTest` = `PASS`; `Room v8` checksum = `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (`MATCH`); Gradle / CI (`Run 117`) = `BLOCKED LOCALLY — PENDING GITHUB CI`.
+  - Playwright E2E interactive browser / Staging on HEAD / Physical Device / Production = `NOT_VERIFIED`.

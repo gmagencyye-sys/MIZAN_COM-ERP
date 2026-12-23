@@ -1070,6 +1070,9 @@ describe("P1 V1.0 O2C Targeted Gap Closure", () => {
 
       // 11. Unexpected DB error (500 INTERNAL) — exercises real mapO2cPgError + app.onError path
       const failingRunner: PgSessionRunner = {
+        async query() {
+          throw new Error("stub");
+        },
         async withTransaction() {
           throw Object.assign(
             new Error('SELECT * FROM secret_table; DETAIL: Key (id)=(1) violates constraint "uq_secret_leak"'),

@@ -40,7 +40,7 @@ export const WorkflowNextStepBar: React.FC<WorkflowNextStepBarProps> = ({
             <button
               type="button"
               onClick={step.onClick}
-              className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+              className={`min-h-[44px] lg:min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
                 step.active
                   ? "bg-[#155E59] text-white"
                   : step.completed

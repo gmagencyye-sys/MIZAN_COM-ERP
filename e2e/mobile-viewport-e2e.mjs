@@ -241,9 +241,21 @@ async function verifyViewport(browser, baseUrl, viewport, targetLocale) {
       await assertVisibleControlsWithinBounds(page, viewport.width, screenLabel);
     }
 
+    // Theme toggle test (light & dark parity on mobile/tablet)
+    await page.waitForSelector('[data-testid="theme-toggle-btn"]', { timeout: 5000 });
+    const initialIsDark = await page.evaluate(() => document.documentElement.classList.contains("dark"));
+    await page.click('[data-testid="theme-toggle-btn"]');
+    await page.waitForTimeout(100);
+    const toggledIsDark = await page.evaluate(() => document.documentElement.classList.contains("dark"));
+    assert.equal(toggledIsDark, !initialIsDark, `${viewport.name} (${targetLocale}): theme toggle must flip .dark class`);
+    await page.click('[data-testid="theme-toggle-btn"]');
+    await page.waitForTimeout(100);
+    const restoredIsDark = await page.evaluate(() => document.documentElement.classList.contains("dark"));
+    assert.equal(restoredIsDark, initialIsDark, `${viewport.name} (${targetLocale}): theme toggle must restore initial theme`);
+
     assert.deepEqual(pageErrors, [], `${viewport.name} (${targetLocale}) page errors: ${pageErrors.join(" | ")}`);
     assert.deepEqual(consoleErrors, [], `${viewport.name} (${targetLocale}) console errors: ${consoleErrors.join(" | ")}`);
-    console.log(`PASS ${viewport.name} [${targetLocale}/${expectedDir}]`);
+    console.log(`PASS ${viewport.name} [${targetLocale}/${expectedDir}] (light + dark)`);
   } finally {
     await context.close();
   }
@@ -274,7 +286,7 @@ async function main() {
         await verifyViewport(browser, baseUrl, viewport, locale);
       }
     }
-    console.log("MOBILE_VIEWPORT_E2E=PASS (4/4 viewport-locale checks across 9 screens)");
+    console.log("MOBILE_VIEWPORT_E2E=PASS (4/4 viewport-locale checks + light/dark + touch targets across 9 screens)");
   } catch (err) {
     const msg = String(err?.message || err);
     if (/Executable doesn't exist|browserType\.launch/i.test(msg)) {

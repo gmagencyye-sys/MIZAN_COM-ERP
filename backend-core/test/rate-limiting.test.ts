@@ -43,6 +43,7 @@ describe("C3-B — Per-Instance In-Memory Rate Limiting", () => {
         principalId: uid === "fb-a" ? actorAId : actorBId,
         username: uid,
         displayName: uid,
+        isActive: true,
       };
     },
     async resolveLiveMembership(uid: string, aeId: string): Promise<LiveMembershipRecord | null> {
