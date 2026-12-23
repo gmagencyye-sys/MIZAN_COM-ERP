@@ -336,12 +336,12 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
               : "Hierarchical account structure with historical posting protection and automatic posting maps."}
           </p>
         </div>
-        <div className="flex items-center gap-2 overflow-x-auto max-w-full pb-1">
+        <div className="w-full max-w-full min-w-0 flex items-center gap-2 overflow-x-auto pb-1">
           <button
             type="button"
             data-testid="coa-tab-accounts"
             onClick={() => setTab("accounts")}
-            className={`min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-md text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            className={`min-h-[44px] lg:min-h-[38px] px-4 py-2 rounded-md text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
               tab === "accounts"
                 ? "bg-[#155E59] text-white"
                 : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
@@ -353,7 +353,7 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
             type="button"
             data-testid="coa-tab-posting-maps"
             onClick={() => setTab("posting_maps")}
-            className={`min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-md text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+            className={`min-h-[44px] lg:min-h-[38px] px-4 py-2 rounded-md text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
               tab === "posting_maps"
                 ? "bg-[#155E59] text-white"
                 : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
@@ -366,7 +366,7 @@ export const ChartOfAccountsView: React.FC<ChartOfAccountsViewProps> = ({
             type="button"
             onClick={() => void loadAll()}
             disabled={!isOnline || loading}
-            className="min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] inline-flex items-center justify-center p-2 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
+            className="min-h-[44px] min-w-[44px] lg:min-h-[38px] lg:min-w-[38px] inline-flex items-center justify-center p-2 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
             aria-label={isAr ? "تحديث" : "Refresh"}
           >
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />

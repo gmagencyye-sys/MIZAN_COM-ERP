@@ -907,12 +907,12 @@ export const App: React.FC = () => {
 
       {activeSection === "ledger" && (
         <div className="space-y-5">
-          <div className="no-print flex items-center gap-2">
+          <div className="no-print w-full min-w-0 flex items-center gap-2 overflow-x-auto pb-1">
             <button
               type="button"
               data-testid="ledger-tab-journal"
               onClick={() => setLedgerSubTab("journal")}
-              className={`px-3.5 py-2 rounded-md text-xs font-semibold ${
+              className={`min-h-[44px] inline-flex items-center px-3.5 py-2 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 ${
                 ledgerSubTab === "journal"
                   ? "bg-[#881C2D] text-white"
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
@@ -924,7 +924,7 @@ export const App: React.FC = () => {
               type="button"
               data-testid="ledger-tab-coa"
               onClick={() => setLedgerSubTab("coa")}
-              className={`px-3.5 py-2 rounded-md text-xs font-semibold ${
+              className={`min-h-[44px] inline-flex items-center px-3.5 py-2 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 ${
                 ledgerSubTab === "coa"
                   ? "bg-[#881C2D] text-white"
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
@@ -1368,7 +1368,7 @@ export const App: React.FC = () => {
               type="button"
               data-testid="settings-tab-general"
               onClick={() => setSettingsSubTab("general")}
-              className={`px-4 py-2 rounded-md text-sm font-semibold transition-colors ${
+              className={`min-h-[44px] inline-flex items-center px-4 py-2 rounded-md text-sm font-semibold transition-colors ${
                 settingsSubTab === "general"
                   ? "bg-[#881C2D] text-white"
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
@@ -1380,7 +1380,7 @@ export const App: React.FC = () => {
               type="button"
               data-testid="settings-tab-diagnostics"
               onClick={() => setSettingsSubTab("diagnostics")}
-              className={`px-4 py-2 rounded-md text-sm font-semibold transition-colors ${
+              className={`min-h-[44px] inline-flex items-center px-4 py-2 rounded-md text-sm font-semibold transition-colors ${
                 settingsSubTab === "diagnostics"
                   ? "bg-[#881C2D] text-white"
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"

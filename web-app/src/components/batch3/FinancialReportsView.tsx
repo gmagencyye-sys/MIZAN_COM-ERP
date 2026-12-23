@@ -300,7 +300,7 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
           data-testid="run-report-btn"
           disabled={!isOnline || loading}
           onClick={() => void loadReport(reportTab)}
-          className="w-full sm:w-auto min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded bg-[#155E59] text-white text-xs font-semibold disabled:opacity-40"
+          className="w-full sm:w-auto min-h-[44px] lg:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded bg-[#155E59] text-white text-xs font-semibold disabled:opacity-40"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
           <span>{locale === "ar" ? "تشغيل التقرير" : "Generate Report"}</span>
@@ -315,7 +315,7 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
               data-testid="export-report-csv-btn"
               disabled={!isOnline || loading}
               onClick={() => void handleExportCsv()}
-              className="w-full sm:w-auto min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 text-xs font-semibold disabled:opacity-40"
+              className="w-full sm:w-auto min-h-[44px] lg:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 text-xs font-semibold disabled:opacity-40"
             >
               <Download className="w-3.5 h-3.5" />
               <span>{locale === "ar" ? "تصدير CSV آمن" : "Audited Safe CSV"}</span>
@@ -327,7 +327,7 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
             type="button"
             data-testid="print-report-pdf-btn"
             onClick={() => window.print()}
-            className="w-full sm:w-auto min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 text-xs font-semibold"
+            className="w-full sm:w-auto min-h-[44px] lg:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 text-xs font-semibold"
           >
             <Printer className="w-3.5 h-3.5" />
             <span>{locale === "ar" ? "طباعة A4 / PDF" : "Print A4 / PDF"}</span>

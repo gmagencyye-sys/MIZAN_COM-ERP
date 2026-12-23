@@ -126,6 +126,23 @@
 }
 
 /*
+ * Definitive Mobile & Tablet ( < 1024px ) Touch Target Height Guard (UX-07 / WCAG 2.2 AA)
+ * Guarantees every interactive control in header, main, and quick bar maintains >= 44px.
+ */
+@media (max-width: 1023px) {
+  header button,
+  header select,
+  main button,
+  main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  main select,
+  main textarea,
+  [data-testid="mobile-quick-bar"] button,
+  [data-testid*="-btn"] {
+    min-height: 44px;
+  }
+}
+
+/*
  * Cascade token remapping for protected feature views (O2cWorkspaceView, Batch3Shared)
  * so they inherit Red & Gold Enterprise consistently without modifying their TSX logic.
  */

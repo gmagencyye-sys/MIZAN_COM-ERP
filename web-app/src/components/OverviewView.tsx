@@ -405,7 +405,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             type="button"
             data-testid="dashboard-role-focus-toggle"
             onClick={() => setUseRoleFocus((prev) => !prev)}
-            className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold whitespace-nowrap"
+            className="w-full sm:w-auto min-h-[44px] lg:min-h-[40px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold whitespace-nowrap"
           >
             <span>
               {useRoleFocus && detectedRoleFocus !== "executive"
@@ -424,7 +424,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 void onSignOut();
               }}
               disabled={authBusy}
-              className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-sm font-medium whitespace-nowrap"
+              className="w-full sm:w-auto min-h-[44px] lg:min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-sm font-medium whitespace-nowrap"
             >
               <LogOut className="w-4 h-4" />
               <span>{isAr ? "تسجيل الخروج" : "Sign Out"}</span>
@@ -435,7 +435,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             data-testid="dashboard-refresh-btn"
             onClick={onTriggerSync}
             disabled={isSyncing || !isOnline || !authSession.signedIn}
-            className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-2 px-5 py-2 rounded-md bg-[#881C2D] hover:bg-[#6B1221] disabled:opacity-50 text-white text-sm font-semibold whitespace-nowrap transition-colors"
+            className="w-full sm:w-auto min-h-[44px] lg:min-h-[40px] inline-flex items-center justify-center gap-2 px-5 py-2 rounded-md bg-[#881C2D] hover:bg-[#6B1221] disabled:opacity-50 text-white text-sm font-semibold whitespace-nowrap transition-colors"
           >
             <RefreshCw className={`w-4 h-4 ${isSyncing ? "animate-spin" : ""}`} />
             <span>{dict.connectAndRefresh}</span>
@@ -578,7 +578,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       setIsResetMode(false);
                       setResetNotice(null);
                     }}
-                    className="min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center text-sm text-[#881C2D] hover:underline dark:text-[#F06478] font-medium"
+                    className="min-h-[44px] lg:min-h-[36px] inline-flex items-center justify-center text-sm text-[#881C2D] hover:underline dark:text-[#F06478] font-medium"
                   >
                     {isAr ? "العودة لتسجيل الدخول" : "Back to Sign In"}
                   </button>
@@ -633,7 +633,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                           setIsResetMode(true);
                           setResetNotice(null);
                         }}
-                        className="min-h-[36px] text-xs font-medium text-[#881C2D] hover:underline dark:text-[#F06478]"
+                        className="min-h-[44px] lg:min-h-[36px] inline-flex items-center text-xs font-medium text-[#881C2D] hover:underline dark:text-[#F06478]"
                       >
                         {isAr ? "نسيت كلمة المرور؟" : "Forgot password?"}
                       </button>
@@ -700,7 +700,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsSignUp((prev) => !prev)}
-                    className="min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center text-sm text-[#881C2D] hover:underline dark:text-[#F06478] font-medium"
+                    className="min-h-[44px] lg:min-h-[36px] inline-flex items-center justify-center text-sm text-[#881C2D] hover:underline dark:text-[#F06478] font-medium"
                   >
                     {isSignUp ? dict.toggleSignIn : dict.toggleSignUp}
                   </button>

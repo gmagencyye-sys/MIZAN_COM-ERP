@@ -2055,7 +2055,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                 data-testid="o2c-invoices-columns-btn"
                 aria-expanded={invColsOpen}
                 onClick={() => setInvColsOpen((prev) => !prev)}
-                className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200"
+                className="min-h-[44px] lg:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200"
               >
                 <Columns3 className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{locale === "ar" ? "الأعمدة" : "Columns"}</span>

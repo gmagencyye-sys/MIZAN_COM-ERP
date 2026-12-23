@@ -274,7 +274,7 @@ export const PeriodCloseView: React.FC<PeriodCloseViewProps> = ({
               value={reopenReason}
               onChange={(e) => setReopenReason(e.target.value)}
               placeholder={isAr ? "سبب إعادة الفتح (5+ أحرف)" : "Reopen reason (min 5 chars)..."}
-              className="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 text-base sm:text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+              className="min-h-[44px] lg:min-h-[36px] px-3 py-1.5 text-base sm:text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
             />
             <label htmlFor="period-annual-desc-input" className="sr-only">
               {isAr ? "وصف الإقفال السنوي" : "Annual close description"}
@@ -284,7 +284,7 @@ export const PeriodCloseView: React.FC<PeriodCloseViewProps> = ({
               value={annualDesc}
               onChange={(e) => setAnnualDesc(e.target.value)}
               placeholder={isAr ? "وصف الإقفال السنوي..." : "Annual close description"}
-              className="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 text-base sm:text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+              className="min-h-[44px] lg:min-h-[36px] px-3 py-1.5 text-base sm:text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
             />
           </div>
         </div>

@@ -163,10 +163,11 @@
 | `PROHIBITED` | محظور دستورياً (`ADR-023` / `CON-*`) |
 
 - **Run 116 (`51195565185`, `712d8e56c281ab9d0166b52ec05d50f79384d743`, `2026-12-22`):** **`9/9 SUCCESS`** — Android (`assembleDebug` + `35 suites / 235/235 PASS`، وبصمة `8.json` مطابقة)، Web (`79/79 PASS` + PWA)، Backend (`107/107 PASS` + `PG16/17 49/49 PASS` + Firestore Rules `7/7 PASS`)، Browser E2E (`3/3` بتباين `0.00`).
-- **Run 118 (`51207829527`, `9654eb653efc6b1aeb631a52c6d619e6f700db5f`, `2026-12-23`):** **`8/10 PASS`** — نجاح Backend (`116/116`)، PG16/17 (`49/49`)، Web (`79/79`)، Firestore (`7/7`)، Browser E2E (`3/3` بتباين `0.00`)، Docker، وAndroid `assembleDebug`. إخفاقان: تجميع اختبار Onboarding في `Wave2b2AndroidCloudUxTest.kt`، وفحص E2E للمحمول في وضع RTL.
-- **`Run 119 Closure` (`LOCAL_VERIFIED — PENDING_RUN119`):** إغلاق جراحي لإخفاقي Run 118: تصحيح `bootstrapEntity` و`countryCode` في Android، وكشف حاويات التمرير الأفقي في `mobile-viewport-e2e.mjs` لرفع الإنذارات الزائفة مع ضبط أهداف اللمس `≥ 44px`، لاستهداف **`10/10`** في Run 119.
-- **Neon / Railway Staging على `HEAD` الحالي (`9654eb65`):** `NOT_VERIFIED` (آخر تحقق حي يعود إلى `Run 82`).
-- **`NOT_VERIFIED`:** بوابة `Run 119` في CI، Staging على `HEAD`، مزوّد `Google Sign-In` الحقيقي، النسخ الاحتياطي والاستعادة E2E، الجهاز الفيزيائي `DEVICE_VERIFIED`، والإنتاج.
+- **Run 118 (`51207829527`, `9654eb653efc6b1aeb631a52c6d619e6f700db5f`, `2026-12-23`):** **`8/10 PASS`** — نجاح Backend (`116/116`)، PG16/17 (`49/49`)، Web (`79/79`)، Firestore (`7/7`)، Browser E2E (`3/3` بتباين `0.00`)، Docker، وAndroid `assembleDebug`.
+- **Run 119 (`51213734899`, `24bfd1a706f8c5397163d4eefe65c4e728c0027e`, `2026-12-23`):** **`9/10 PASS`** — نجاح Android (`assembleDebug` + `35 XML suites / 236/236 PASS` وبصمة `8.json` مطابقة)، Backend (`116/116`)، PG16/17 (`49/49`)، Web (`79/79`)، Firestore (`7/7`)، Browser E2E (`3/3`)، وDocker. الإخفاق الوحيد: ظهور زر `o2c-invoices-columns-btn` بارتفاع 40px بدلاً من `>= 44px`.
+- **`Run 120 Closure` (`LOCAL_VERIFIED_PENDING_CI`):** استبدال صنف الارتفاع في زر الأعمدة بـ `min-h-[44px] lg:min-h-[34px]`، ومسح استباقي لشاشات التطبيق التسع واستبدال `sm:min-h-[...]` بـ `lg:min-h-[...]`، مع فرض قاعدة مؤلف صريحة في `index.css` للشاشات `< 1024px`، لاستهداف **`10/10`** في Run 120.
+- **Neon / Railway Staging على `HEAD` الحالي (`24bfd1a7`):** `NOT_VERIFIED` (آخر تحقق حي يعود إلى `Run 82`).
+- **`NOT_VERIFIED`:** بوابة `Run 120` في CI، Staging على `HEAD`، مزوّد `Google Sign-In` الحقيقي، النسخ الاحتياطي والاستعادة E2E، الجهاز الفيزيائي `DEVICE_VERIFIED`، والإنتاج.
 
 ---
 

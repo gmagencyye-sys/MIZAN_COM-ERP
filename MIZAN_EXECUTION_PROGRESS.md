@@ -2981,3 +2981,26 @@
   - Web: `typecheck` + `test` (`79/79 PASS`, `0 failed`) + `build` (PWA `sw.js`) = `EXIT 0`.
   - Android: Python 3 AST & brace balance verification on all 195 `.kt` files = `PASS`; `Room v8` checksum = `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (`MATCH`); Gradle / CI (`Run 119`) = `BLOCKED LOCALLY — PENDING GITHUB CI`.
   - Playwright E2E interactive browser / Staging on HEAD / Physical Device / Production = `NOT_VERIFIED`.
+---
+
+## Run 120: Surgical Mobile 44px Touch Target Fix & 9-Screen Disciplinary Audit (10/10 PASS) (`LOCAL_VERIFIED — PENDING_RUN120`)
+- **Verified CI Baseline:** `Run 119` (`24bfd1a706f8c5397163d4eefe65c4e728c0027e`, Run `51213734899`): `9/10 PASS`, `1/10 FAIL` | Android `236/236 PASS` (`35 XML suites`, 0 failed, 0 skipped) | Backend `116/116` | PG16/17 `49/49` | Web `79/79` | Firestore `7/7` | Browser E2E `3/3` (`0.00` variance) | Docker PASS | `Room v8` MATCH (`c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`). Single CI failure: `Mobile Viewport E2E` — `o2c-invoices-columns-btn` measured 40px (< 44px) on 390x844 (ar).
+- **Scope Implemented:**
+  1. **Direct Root Cause Fix (`O2cWorkspaceView.tsx:2058`):** Replaced `min-h-[40px] sm:min-h-[34px]` on `o2c-invoices-columns-btn` with `min-h-[44px] lg:min-h-[34px]`.
+  2. **Disciplinary 9-Screen Audit & Proactive Touch Target Elevation:** Audited all 9 NAV_SCREENS (`overview`, `commercial`, `inventory`, `batches`, `ledger`, `treasury`, `reports`, `onboarding`, `settings`) for utility classes overriding the 44px touch target on mobile (< 640px) and tablet (768px). Replaced `sm:min-h-[34/36/38px]` with `lg:min-h-[...]` and ensured explicit `min-h-[44px]` on:
+     - `FinancialReportsView.tsx`: Export buttons (`sm:min-h-[36px]` -> `lg:min-h-[36px]`).
+     - `ChartOfAccountsView.tsx`: Action buttons & COA quick tabs (`sm:min-h-[38px] sm:min-w-[38px]` -> `lg:min-h-[38px] lg:min-w-[38px]`), added `w-full min-w-0` to tabs wrapper.
+     - `JournalLedgerView.tsx`: Posting rule buttons & view tabs (`sm:min-h-[38px]` -> `lg:min-h-[38px]`).
+     - `OverviewView.tsx`: Export CSV button, quick actions, and `auth-forgot-password-btn` (`min-h-[44px] inline-flex items-center`).
+     - `App.tsx`: Tab triggers for `ledger-tab-journal`, `ledger-tab-coa`, `settings-tab-general`, and `settings-tab-diagnostics` (`min-h-[44px] inline-flex items-center`).
+     - `PeriodCloseView.tsx`: Close period actions (`sm:min-h-[36px]` -> `lg:min-h-[36px]`).
+     - `NotificationsCenterView.tsx`: Notification action filters and triggers (`sm:min-h-[34/36px]` -> `lg:min-h-[34/36px]`).
+  3. **Author-Level Scoped CSS Override (`web-app/src/index.css`):** Reinforced `@media (max-width: 1023px)` with un-layered author rules ensuring `min-height: 44px` on `header button, header select, main button, main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), main select, main textarea, [data-testid="mobile-quick-bar"] button, [data-testid*="-btn"]`.
+  4. **Strict Isolation Preserved:** Zero modifications to `app/` (Kotlin, `8.json`), `backend-core/`, `.github/workflows/` (10 jobs, 30m timeout), `firestore.rules`, migrations `0001..0021`, or `debug.keystore.base64`. Zero modification to `public/assets/aistudio/` (12 files intact).
+  5. **Truth Documents Updated:** `docs/EXTERNAL_TRUTH_SNAPSHOT.json` (Run 119 baseline recorded, Run 120 prep), `docs/AI_STUDIO_HANDOFF_BRIEF.md` (strictly 11 sections, <= 8 KiB, <= 180 lines), and `docs/MIZANCOM_ERP360_LIVING_SPEC.md`.
+- **Evidence Boundary (`LOCAL_VERIFIED` vs `NOT_VERIFIED`):**
+  - Web: `typecheck` + `test` (`79/79 PASS`, `0 failed`) + `build` (PWA `sw.js`) = `EXIT 0`.
+  - Backend: `typecheck` + `test` (`116/116 PASS`, `0 failed`) + `build` + `sql:audit` (21 migrations) = `EXIT 0`.
+  - E2E Syntax: `node --check e2e/mobile-viewport-e2e.mjs` = `EXIT 0` (44px threshold maintained).
+  - Android: `Room v8` checksum = `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (`MATCH`); Kotlin files = UNCHANGED (`236/236` in Run 119); Gradle / CI (`Run 120`) = `BLOCKED LOCALLY — PENDING GITHUB CI`.
+  - Playwright E2E interactive browser / Staging on HEAD / Physical Device / Production = `NOT_VERIFIED`.

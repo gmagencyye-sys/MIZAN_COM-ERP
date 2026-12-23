@@ -8,6 +8,7 @@
     "start": "node web-app/scripts/serve-dist.mjs",
     "build": "sh -c 'if [ ! -x web-app/node_modules/.bin/vite ]; then npm --prefix web-app ci --include=dev; fi && exec npm --prefix web-app run build'",
     "typecheck": "npm --prefix web-app run typecheck",
+    "lint": "npm run typecheck",
     "test": "npm --prefix web-app run test"
   }
 }

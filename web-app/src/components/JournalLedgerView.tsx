@@ -444,7 +444,7 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
                   { account_id: "", debit_minor: "0", credit_minor: "0", description: "" },
                 ])
               }
-              className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+              className="min-h-[44px] lg:min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{dict.addLineBtn}</span>
@@ -803,7 +803,7 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
                   setRegOffset(0);
                 }}
                 placeholder={isAr ? "رقم المستند أو البيان..." : "Doc # or description..."}
-                className="w-full sm:w-56 min-h-[44px] sm:min-h-[38px] ps-9 pe-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                className="w-full sm:w-56 min-h-[44px] lg:min-h-[38px] ps-9 pe-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
               />
             </div>
             <label htmlFor="journal-reg-status" className="sr-only">
@@ -816,7 +816,7 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
                 setRegStatus(e.target.value as "" | "posted" | "reversal" | "reversed");
                 setRegOffset(0);
               }}
-              className="min-h-[44px] sm:min-h-[38px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+              className="min-h-[44px] lg:min-h-[38px] px-3 py-2 text-base sm:text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
             >
               <option value="">{isAr ? "كل الحالات" : "All Statuses"}</option>
               <option value="posted">{isAr ? "مرحّل" : "Posted"}</option>
@@ -829,7 +829,7 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
                 data-testid="journal-columns-btn"
                 aria-expanded={colsMenuOpen}
                 onClick={() => setColsMenuOpen((prev) => !prev)}
-                className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200"
+                className="min-h-[44px] lg:min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200"
               >
                 <Columns3 className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{isAr ? "الأعمدة" : "Columns"}</span>
@@ -859,7 +859,7 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
               type="button"
               onClick={() => void loadRegister()}
               disabled={!isOnline || regLoading || !apiClient}
-              className="min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] inline-flex items-center justify-center p-2 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="min-h-[44px] min-w-[44px] lg:min-h-[38px] lg:min-w-[38px] inline-flex items-center justify-center p-2 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
               aria-label={isAr ? "تحديث سجل القيود" : "Refresh journal register"}
             >
               <RefreshCw className={`w-4 h-4 ${regLoading ? "animate-spin" : ""}`} />
