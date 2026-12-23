@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, createSign } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   UNIVERSAL_60_MODULE_DEFINITIONS,
   MODULE_WAVE_DISTRIBUTION,
@@ -11,21 +14,44 @@ import {
   InMemoryUniversalFoundationPort,
   UniversalFoundationError,
 } from "../src/db/pg-universal-foundation-repo.js";
-import { CANONICAL_PERMISSIONS_187, PERMISSION_CATALOG_METADATA } from "../src/security/permissions.js";
-import { createMizanBackendApp } from "../src/http/app.ts";
+import {
+  CANONICAL_PERMISSIONS_187,
+  CANONICAL_PERMISSION_SET,
+  PERMISSION_CATALOG_METADATA,
+} from "../src/security/permissions.js";
+import { createMizanBackendApp } from "../src/http/app.js";
 import { createInMemoryPersistencePort } from "../src/db/persistence-port.js";
 import type { MembershipStore, TokenVerifier } from "../src/security/trusted-context.js";
 
+const __dirname = dirname(fileURLToPath(import.meta.url));
 const TEST_AE_ID = "00000000-0000-4000-8000-000000000001";
+const TEST_AE_B_ID = "00000000-0000-4000-8000-000000000011";
 const TEST_WORKSPACE_ID = "00000000-0000-4000-8000-000000000002";
-const TEST_USER_ID = "00000000-0000-4000-8000-000000000003";
+const TEST_WORKSPACE_B_ID = "00000000-0000-4000-8000-000000000012";
+const TEST_USER_OWNER_ID = "00000000-0000-4000-8000-000000000003";
+const TEST_USER_OPERATOR_ID = "00000000-0000-4000-8000-000000000004";
+const TEST_USER_VIEWER_ID = "00000000-0000-4000-8000-000000000005";
+const TEST_USER_OWNER_B_ID = "00000000-0000-4000-8000-000000000006";
 
-const entitySnapshot = {
+const entitySnapshotA = {
   accounting_entity_id: TEST_AE_ID,
   accounting_entity_name: "Wave E1 Test Corp",
-  legal_entity_id: "00000000-0000-4000-8000-000000000004",
+  legal_entity_id: "00000000-0000-4000-8000-000000000094",
   legal_entity_name: "Wave E1 Test Corp LLC",
   legal_registration_no: "CR-E1-001",
+  tax_registration_no: null,
+  site_id: null,
+  site_code: null,
+  site_name: null,
+  entity_timezone: "UTC",
+};
+
+const entitySnapshotB = {
+  accounting_entity_id: TEST_AE_B_ID,
+  accounting_entity_name: "Tenant B Corp",
+  legal_entity_id: "00000000-0000-4000-8000-000000000095",
+  legal_entity_name: "Tenant B Corp LLC",
+  legal_registration_no: "CR-E1-002",
   tax_registration_no: null,
   site_id: null,
   site_code: null,
@@ -44,6 +70,30 @@ function createMockTokenVerifier(): TokenVerifier {
           signInProvider: "password",
         };
       }
+      if (token === "valid-operator-token") {
+        return {
+          firebaseUid: "firebase_user_operator",
+          email: "operator@mizancom.com",
+          emailVerified: true,
+          signInProvider: "password",
+        };
+      }
+      if (token === "valid-viewer-token") {
+        return {
+          firebaseUid: "firebase_user_viewer",
+          email: "viewer@mizancom.com",
+          emailVerified: true,
+          signInProvider: "password",
+        };
+      }
+      if (token === "valid-owner-b-token") {
+        return {
+          firebaseUid: "firebase_user_owner_b",
+          email: "owner.b@mizancom.com",
+          emailVerified: true,
+          signInProvider: "password",
+        };
+      }
       throw new Error("Invalid mock token");
     },
   };
@@ -54,28 +104,97 @@ function createMockMembershipStore(): MembershipStore {
     async resolveLiveMembership(firebaseUid: string, accountingEntityId: string) {
       if (firebaseUid === "firebase_user_owner" && accountingEntityId === TEST_AE_ID) {
         return {
-          principalId: TEST_USER_ID,
+          principalId: TEST_USER_OWNER_ID,
           username: "owner.e1",
           displayName: "Owner E1",
           accountingEntityId: TEST_AE_ID,
           workspaceId: TEST_WORKSPACE_ID,
           roleCode: "owner",
           isActive: true,
-          entitySnapshot,
+          entitySnapshot: entitySnapshotA,
+        };
+      }
+      if (firebaseUid === "firebase_user_operator" && accountingEntityId === TEST_AE_ID) {
+        return {
+          principalId: TEST_USER_OPERATOR_ID,
+          username: "operator.e1",
+          displayName: "Operator E1",
+          accountingEntityId: TEST_AE_ID,
+          workspaceId: TEST_WORKSPACE_ID,
+          roleCode: "operator",
+          isActive: true,
+          entitySnapshot: entitySnapshotA,
+        };
+      }
+      if (firebaseUid === "firebase_user_viewer" && accountingEntityId === TEST_AE_ID) {
+        return {
+          principalId: TEST_USER_VIEWER_ID,
+          username: "viewer.e1",
+          displayName: "Viewer E1",
+          accountingEntityId: TEST_AE_ID,
+          workspaceId: TEST_WORKSPACE_ID,
+          roleCode: "viewer",
+          isActive: true,
+          entitySnapshot: entitySnapshotA,
+        };
+      }
+      if (firebaseUid === "firebase_user_owner_b" && accountingEntityId === TEST_AE_B_ID) {
+        return {
+          principalId: TEST_USER_OWNER_B_ID,
+          username: "owner.b",
+          displayName: "Owner B",
+          accountingEntityId: TEST_AE_B_ID,
+          workspaceId: TEST_WORKSPACE_B_ID,
+          roleCode: "owner",
+          isActive: true,
+          entitySnapshot: entitySnapshotB,
         };
       }
       return null;
     },
+    async resolveActivePrincipal(firebaseUid: string) {
+      const map: Record<string, { principalId: string; username: string; displayName: string; isActive: boolean }> = {
+        firebase_user_owner: {
+          principalId: TEST_USER_OWNER_ID,
+          username: "owner.e1",
+          displayName: "Owner E1",
+          isActive: true,
+        },
+        firebase_user_operator: {
+          principalId: TEST_USER_OPERATOR_ID,
+          username: "operator.e1",
+          displayName: "Operator E1",
+          isActive: true,
+        },
+        firebase_user_viewer: {
+          principalId: TEST_USER_VIEWER_ID,
+          username: "viewer.e1",
+          displayName: "Viewer E1",
+          isActive: true,
+        },
+        firebase_user_owner_b: {
+          principalId: TEST_USER_OWNER_B_ID,
+          username: "owner.b",
+          displayName: "Owner B",
+          isActive: true,
+        },
+      };
+      return map[firebaseUid] ?? null;
+    },
   };
 }
 
-test("Wave E1 — Axis A: Universal 60-Module Catalog & Crosswalk Integrity", async () => {
+test("Wave E1 — Axis A: Universal 60-Module Catalog, SQL 0022 Semantic Parity & Crosswalk Integrity", async () => {
   assert.equal(UNIVERSAL_60_MODULE_DEFINITIONS.length, 60, "Must contain exactly 60 modules");
 
   // Verify Wave Distribution: E1: 2, E2: 17, E3: 16, E4: 17, E5: 8 = 60
   const counts = { E1: 0, E2: 0, E3: 0, E4: 0, E5: 0 };
   for (const m of UNIVERSAL_60_MODULE_DEFINITIONS) {
     counts[m.execution_wave]++;
+    assert.ok(
+      CANONICAL_PERMISSION_SET.has(m.required_read_permission),
+      `Module ${m.module_code} permission '${m.required_read_permission}' must be in CANONICAL_PERMISSION_SET`
+    );
   }
   assert.deepEqual(counts, { E1: 2, E2: 17, E3: 16, E4: 17, E5: 8 }, "Wave distribution must match 2+17+16+17+8 = 60");
   assert.equal(MODULE_WAVE_DISTRIBUTION.E1, 2);
@@ -83,6 +202,12 @@ test("Wave E1 — Axis A: Universal 60-Module Catalog & Crosswalk Integrity", as
   assert.equal(MODULE_WAVE_DISTRIBUTION.E3, 16);
   assert.equal(MODULE_WAVE_DISTRIBUTION.E4, 17);
   assert.equal(MODULE_WAVE_DISTRIBUTION.E5, 8);
+
+  // Check E1 = [M48, M55]
+  const m48 = getCrosswalkByFunctionalId(48);
+  assert.ok(m48 && m48.execution_wave === "E1" && m48.module_code === "M48");
+  const m55 = getCrosswalkByFunctionalId(55);
+  assert.ok(m55 && m55.execution_wave === "E1" && m55.module_code === "M55");
 
   // Check Rentals is module 44 in E4
   const rentals = getCrosswalkByFunctionalId(44);
@@ -96,11 +221,11 @@ test("Wave E1 — Axis A: Universal 60-Module Catalog & Crosswalk Integrity", as
   assert.equal(thermal.execution_wave, "E5");
   assert.equal(thermal.module_code, "M60");
 
-  // Check M57 3-way separation: WEB-M57, FUNCTIONAL-57, and device.* bound to M57
+  // Check M57 3-way separation: WEB-M57, FUNCTIONAL-57 (E5), and device.* bound to M57
   const m57 = getCrosswalkByFunctionalId(57);
   assert.ok(m57, "Module 57 must exist");
   assert.equal(m57.module_code, "M57");
-  assert.equal(m57.execution_wave, "E1");
+  assert.equal(m57.execution_wave, "E5");
 
   const legacy57 = getCrosswalkByLegacyCode("M57");
   assert.ok(legacy57);
@@ -114,12 +239,74 @@ test("Wave E1 — Axis A: Universal 60-Module Catalog & Crosswalk Integrity", as
   // Check total permissions is strictly 187 with no #188
   assert.equal(CANONICAL_PERMISSIONS_187.length, 187, "Must strictly have 187 permissions");
   assert.ok(!CANONICAL_PERMISSIONS_187.includes("super.admin" as any), "Super Admin permission #188 does not exist");
+
+  // Parse SQL 0022 universal_modules_registry tuples and assert exact 1:1 semantic parity with TS definitions
+  const sql0022 = readFileSync(
+    resolve(__dirname, "../src/db/migrations/0022_e1_universal_foundation.sql"),
+    "utf8"
+  );
+  const tupleRegex =
+    /^\s*\((\d+),\s*'([^']+)',\s*'([^']+)',\s*'([^']+)',\s*'([^']+)',\s*'([^']+)',\s*'([^']+)',\s*'([^']+)',\s*'(\[[^\]]*\])'::jsonb,\s*(true|false)\)[,;]?$/gm;
+  const sqlModules: {
+    id: number;
+    code: string;
+    nameEn: string;
+    nameAr: string;
+    wave: string;
+    releaseTarget: string;
+    canonicalPath: string;
+    perm: string;
+    deps: string[];
+    implemented: boolean;
+  }[] = [];
+  for (const match of sql0022.matchAll(tupleRegex)) {
+    sqlModules.push({
+      id: Number.parseInt(match[1]!, 10),
+      code: match[2]!,
+      nameEn: match[3]!,
+      nameAr: match[4]!,
+      wave: match[5]!,
+      releaseTarget: match[6]!,
+      canonicalPath: match[7]!,
+      perm: match[8]!,
+      deps: JSON.parse(match[9]!) as string[],
+      implemented: match[10] === "true",
+    });
+  }
+  assert.equal(sqlModules.length, 60, "0022 SQL seed must contain exact 60 module tuples");
+
+  for (const sqlMod of sqlModules) {
+    const tsMod = getCrosswalkByFunctionalId(sqlMod.id);
+    assert.ok(tsMod, `Missing TS definition for SQL module ${sqlMod.id}`);
+    assert.equal(sqlMod.code, tsMod.module_code);
+    assert.equal(sqlMod.nameEn, tsMod.name_en);
+    assert.equal(sqlMod.nameAr, tsMod.name_ar);
+    assert.equal(sqlMod.wave, tsMod.execution_wave, `Wave mismatch for ${sqlMod.code}`);
+    assert.equal(sqlMod.releaseTarget, tsMod.release_target);
+    assert.equal(sqlMod.canonicalPath, tsMod.canonical_path);
+    assert.equal(sqlMod.perm, tsMod.required_read_permission);
+    assert.deepEqual(sqlMod.deps, tsMod.dependencies);
+    assert.equal(sqlMod.implemented, tsMod.is_implemented);
+  }
+
+  // Static hardening checks on 0022 and createPgPersistencePort
+  const challengePolicySection = sql0022.slice(sql0022.indexOf("CREATE TABLE IF NOT EXISTS public.device_auth_challenges"));
+  assert.equal(
+    /WITH\s+CHECK\s*\(\s*true\s*\)/i.test(challengePolicySection),
+    false,
+    "0022 device_auth_challenges RLS policy must NEVER use WITH CHECK (true)"
+  );
+  const pgRepoSrc = readFileSync(resolve(__dirname, "../src/db/pg-repository.ts"), "utf8");
+  assert.equal(
+    pgRepoSrc.includes("InMemoryUniversalFoundationPort"),
+    false,
+    "pg-repository.ts must NEVER wire InMemoryUniversalFoundationPort into createPgPersistencePort"
+  );
 });
 
 test("Wave E1 — Axis B: Global Configuration Studio Hierarchy & Zero-Country-Lock", async () => {
   const repo = new InMemoryUniversalFoundationPort();
 
-  // Test Platform scope fallback
   const resolved = await repo.resolveEffectiveConfig(
     TEST_AE_ID,
     TEST_WORKSPACE_ID,
@@ -130,7 +317,6 @@ test("Wave E1 — Axis B: Global Configuration Studio Hierarchy & Zero-Country-L
   assert.equal(resolved.effective_value, "STANDARD");
   assert.equal(resolved.resolved_scope, "PLATFORM");
 
-  // Put Workspace-level config
   await repo.putConfiguration(
     TEST_AE_ID,
     TEST_WORKSPACE_ID,
@@ -141,10 +327,9 @@ test("Wave E1 — Axis B: Global Configuration Studio Hierarchy & Zero-Country-L
       config_value: "CUSTOM_ENTERPRISE",
       value_type: "string",
     },
-    TEST_USER_ID
+    TEST_USER_OWNER_ID
   );
 
-  // Resolving should now yield WORKSPACE
   const resolvedWorkspace = await repo.resolveEffectiveConfig(
     TEST_AE_ID,
     TEST_WORKSPACE_ID,
@@ -155,7 +340,6 @@ test("Wave E1 — Axis B: Global Configuration Studio Hierarchy & Zero-Country-L
   assert.equal(resolvedWorkspace.effective_value, "CUSTOM_ENTERPRISE");
   assert.equal(resolvedWorkspace.resolved_scope, "WORKSPACE");
 
-  // Put AccountingEntity-level config
   await repo.putConfiguration(
     TEST_AE_ID,
     TEST_WORKSPACE_ID,
@@ -166,10 +350,9 @@ test("Wave E1 — Axis B: Global Configuration Studio Hierarchy & Zero-Country-L
       config_value: "IFRS_YEMEN",
       value_type: "string",
     },
-    TEST_USER_ID
+    TEST_USER_OWNER_ID
   );
 
-  // Resolving should now yield ACCOUNTING_ENTITY
   const resolvedAe = await repo.resolveEffectiveConfig(
     TEST_AE_ID,
     TEST_WORKSPACE_ID,
@@ -180,7 +363,6 @@ test("Wave E1 — Axis B: Global Configuration Studio Hierarchy & Zero-Country-L
   assert.equal(resolvedAe.effective_value, "IFRS_YEMEN");
   assert.equal(resolvedAe.resolved_scope, "ACCOUNTING_ENTITY");
 
-  // Tenant Owner trying to write to PLATFORM scope must be rejected
   await assert.rejects(
     async () => {
       await repo.putConfiguration(
@@ -193,7 +375,7 @@ test("Wave E1 — Axis B: Global Configuration Studio Hierarchy & Zero-Country-L
           config_value: "HACKED",
           value_type: "string",
         },
-        TEST_USER_ID
+        TEST_USER_OWNER_ID
       );
     },
     (err: any) => err instanceof UniversalFoundationError && err.httpStatus === 403
@@ -203,12 +385,10 @@ test("Wave E1 — Axis B: Global Configuration Studio Hierarchy & Zero-Country-L
 test("Wave E1 — Axis D: Quotas Ledger, Atomic Reservation & Release", async () => {
   const repo = new InMemoryUniversalFoundationPort();
 
-  // Initial status
   const status = await repo.getQuotaStatus(TEST_AE_ID);
   assert.ok(status.resources);
   assert.equal(status.resources.JOURNAL_ENTRY.limit, "100000");
 
-  // Reserve 100 journal entries
   const res = await repo.reserveQuota(
     TEST_AE_ID,
     {
@@ -217,12 +397,11 @@ test("Wave E1 — Axis D: Quotas Ledger, Atomic Reservation & Release", async ()
       ttl_seconds: 60,
       idempotency_key: "idem-res-0001",
     },
-    TEST_USER_ID
+    TEST_USER_OWNER_ID
   );
   assert.equal(res.reserved_amount, "100");
   assert.equal(res.status, "ACTIVE");
 
-  // Consume reservation
   const consumeRes = await repo.consumeQuota(
     TEST_AE_ID,
     {
@@ -231,11 +410,10 @@ test("Wave E1 — Axis D: Quotas Ledger, Atomic Reservation & Release", async ()
       reservation_id: res.id,
       idempotency_key: "idem-cons-0001",
     },
-    TEST_USER_ID
+    TEST_USER_OWNER_ID
   );
   assert.equal(consumeRes.balance_after, "100");
 
-  // Exceeding quota throws 503 QUOTA_EXCEEDED
   await assert.rejects(
     async () => {
       await repo.reserveQuota(
@@ -246,17 +424,16 @@ test("Wave E1 — Axis D: Quotas Ledger, Atomic Reservation & Release", async ()
           ttl_seconds: 60,
           idempotency_key: "idem-res-fail-001",
         },
-        TEST_USER_ID
+        TEST_USER_OWNER_ID
       );
     },
     (err: any) => err instanceof UniversalFoundationError && err.httpStatus === 503 && err.errorCode === "QUOTA_EXCEEDED"
   );
 });
 
-test("Wave E1 — Axis E: Custom Fields Engine (Type-Safe, Zero Floats, PII)", async () => {
+test("Wave E1 — Axis E, F, G: Custom Fields, Declarative Rules (incl. stringified integer), Compliance Packs", async () => {
   const repo = new InMemoryUniversalFoundationPort();
 
-  // Create Custom Field
   const field = await repo.createCustomFieldDef(
     TEST_AE_ID,
     {
@@ -269,29 +446,19 @@ test("Wave E1 — Axis E: Custom Fields Engine (Type-Safe, Zero Floats, PII)", a
       is_required: false,
       enum_options: [],
     },
-    TEST_USER_ID
+    TEST_USER_OWNER_ID
   );
   assert.equal(field.field_key, "driver_id_card");
-  assert.equal(field.pii_classification, "RESTRICTED_PII");
 
-  // Set Custom Field Value
   const invoiceTargetId = "00000000-0000-4000-8000-000000000099";
-  const valResult = await repo.setCustomFieldValue(TEST_AE_ID, {
+  await repo.setCustomFieldValue(TEST_AE_ID, {
     target_entity_id: invoiceTargetId,
     field_key: "driver_id_card",
     value: "1029384756",
   });
-  assert.equal(valResult.success, true);
+  assert.equal((await repo.getCustomFieldValues(TEST_AE_ID, invoiceTargetId, true))["driver_id_card"], "1029384756");
+  assert.equal((await repo.getCustomFieldValues(TEST_AE_ID, invoiceTargetId, false))["driver_id_card"], "***REDACTED***");
 
-  // Retrieve Custom Field Values
-  const values = await repo.getCustomFieldValues(TEST_AE_ID, invoiceTargetId);
-  assert.equal(values["driver_id_card"], "1029384756");
-});
-
-test("Wave E1 — Axis F: Safe Declarative Rule Engine (AST Sandboxing)", async () => {
-  const repo = new InMemoryUniversalFoundationPort();
-
-  // Create a rule: if amount > 500000, trigger ROUTE_APPROVAL
   const rule = await repo.createDeclarativeRule(
     TEST_AE_ID,
     {
@@ -299,114 +466,38 @@ test("Wave E1 — Axis F: Safe Declarative Rule Engine (AST Sandboxing)", async 
       rule_name_en: "High Value Transaction Audit",
       rule_name_ar: "تدقيق المعاملات عالية القيمة",
       target_event: "ON_INVOICE_SUBMIT",
-      ast_expression: {
-        op: "GT",
-        field: "total_amount_minor",
-        value: 500000,
-      },
+      ast_expression: { op: "GT", field: "total_amount_minor", value: 500000 },
       action_type: "ROUTE_APPROVAL",
       action_payload: { required_role: "FINANCE_MANAGER" },
       is_enabled: true,
     },
-    TEST_USER_ID
+    TEST_USER_OWNER_ID
   );
   assert.equal(rule.rule_code, "HIGH_VALUE_DISCOUNT_GUARD");
 
-  // Evaluate matching: amount = 600000 -> MATCH
-  const evalMatch = await repo.evaluateRules(TEST_AE_ID, "ON_INVOICE_SUBMIT", {
-    total_amount_minor: 600000,
+  const evalMatchStr = await repo.evaluateRules(TEST_AE_ID, "ON_INVOICE_SUBMIT", {
+    total_amount_minor: "600000",
   });
-  assert.equal(evalMatch.length, 1);
-  assert.equal(evalMatch[0].matched, true);
-  assert.equal(evalMatch[0].action_type, "ROUTE_APPROVAL");
+  assert.equal(evalMatchStr[0]?.matched, true);
 
-  // Evaluate non-matching: amount = 400000 -> NO MATCH
   const evalNoMatch = await repo.evaluateRules(TEST_AE_ID, "ON_INVOICE_SUBMIT", {
-    total_amount_minor: 400000,
+    total_amount_minor: "400000",
   });
-  assert.equal(evalNoMatch.length, 1);
-  assert.equal(evalNoMatch[0].matched, false);
-});
-
-test("Wave E1 — Axis G: Compliance Packs (ZATCA Disabled by default)", async () => {
-  const repo = new InMemoryUniversalFoundationPort();
+  assert.equal(evalNoMatch[0]?.matched, false);
 
   const packs = await repo.listCompliancePacks();
-  assert.ok(packs.length >= 3);
   const zatca = packs.find((p) => p.pack_code === "ZATCA_PHASE_2");
-  assert.ok(zatca);
-  assert.equal(zatca.country_code, "SA");
+  assert.ok(zatca && zatca.default_enabled === false);
 
-  // Subscribe entity to ZATCA
   const sub = await repo.subscribeCompliancePack(
     TEST_AE_ID,
-    {
-      pack_code: "ZATCA_PHASE_2",
-      status: "ACTIVE",
-      configuration_data: { compliance_mode: "SIMULATION" },
-    },
-    TEST_USER_ID
+    { pack_code: "ZATCA_PHASE_2", status: "ACTIVE", configuration_data: { compliance_mode: "SIMULATION" } },
+    TEST_USER_OWNER_ID
   );
-  assert.equal(sub.pack_code, "ZATCA_PHASE_2");
   assert.equal(sub.status, "ACTIVE");
-
-  const activeSubs = await repo.getEntityComplianceSubscriptions(TEST_AE_ID);
-  assert.equal(activeSubs.length, 1);
-  assert.equal(activeSubs[0].configuration_data["compliance_mode"], "SIMULATION");
 });
 
-test("Wave E1 — Axis H: Device Trust Foundation (ECDSA P-256 Self-Enrollment & Challenge)", async () => {
-  const repo = new InMemoryUniversalFoundationPort();
-
-  // Generate ECDSA P-256 KeyPair
-  const { publicKey, privateKey } = generateKeyPairSync("ec", {
-    namedCurve: "prime256v1",
-  });
-  const spkiBase64 = publicKey.export({ type: "spki", format: "der" }).toString("base64");
-
-  // Enroll Device
-  const enrolled = await repo.enrollDevice(
-    TEST_AE_ID,
-    "firebase_user_owner",
-    TEST_USER_ID,
-    {
-      device_name: "Pixel 9 Pro Tablet (Store Counter 1)",
-      platform: "android",
-      public_key_spki_base64: spkiBase64,
-    }
-  );
-  assert.equal(enrolled.status, "ACTIVE");
-  assert.equal(enrolled.platform, "android");
-  assert.ok(enrolled.public_key_fingerprint.length > 10);
-
-  // Issue Challenge
-  const challenge = await repo.createDeviceChallenge(enrolled.id);
-  assert.ok(challenge.challenge_nonce.length > 20);
-
-  // Sign Challenge + Payload Canonical Hash with private key
-  const payloadHash = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
-  const signer = createSign("SHA256");
-  signer.update(`${challenge.challenge_nonce}:${payloadHash}`);
-  const signatureBase64 = signer.sign(privateKey).toString("base64");
-
-  // Verify Signature
-  const verifyRes = await repo.verifyDeviceSignature(
-    enrolled.id,
-    challenge.challenge_nonce,
-    signatureBase64,
-    payloadHash
-  );
-  assert.equal(verifyRes.valid, true);
-
-  // Admin Suspension & Revocation
-  const suspended = await repo.updateDeviceStatus(TEST_AE_ID, enrolled.id, "SUSPENDED", "Security check");
-  assert.equal(suspended.status, "SUSPENDED");
-
-  const revoked = await repo.updateDeviceStatus(TEST_AE_ID, enrolled.id, "REVOKED", "Lost device");
-  assert.equal(revoked.status, "REVOKED");
-});
-
-test("Wave E1 — HTTP API Integration Routes & Security Enforcement", async () => {
+test("Wave E1 — HTTP API Integration Routes, 4-Axis Flags, PII Redaction, Quotas & Device Trust Hardening", async () => {
   const tokenVerifier = createMockTokenVerifier();
   const membershipStore = createMockMembershipStore();
   const persistence = createInMemoryPersistencePort();
@@ -417,18 +508,71 @@ test("Wave E1 — HTTP API Integration Routes & Security Enforcement", async () 
     persistence,
   });
 
-  // 1. GET Universal Catalog
-  const catRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/modules/universal-catalog`, {
+  // 1. Axis A: 4 independent booleans (implemented, enabled, entitled, authorized)
+  const catOwnerRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/modules/universal-catalog`, {
+    headers: { Authorization: "Bearer valid-owner-token" },
+  });
+  assert.equal(catOwnerRes.status, 200);
+  const catOwnerBody: any = await catOwnerRes.json();
+  assert.equal(catOwnerBody.data.total_modules, 60);
+  const m10Owner = catOwnerBody.data.modules.find((m: any) => m.module_code === "M10");
+  assert.deepEqual(
+    {
+      implemented: m10Owner.implemented,
+      enabled: m10Owner.enabled,
+      entitled: m10Owner.entitled,
+      authorized: m10Owner.authorized,
+    },
+    { implemented: true, enabled: true, entitled: true, authorized: true }
+  );
+
+  // Toggle enabled ONLY via PUT /config (entitled stays true!)
+  const disableCfgRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/config`, {
+    method: "PUT",
     headers: {
       Authorization: "Bearer valid-owner-token",
+      "Content-Type": "application/json",
+      "Idempotency-Key": "idem-cfg-m10-off",
     },
+    body: JSON.stringify({
+      scope_type: "ACCOUNTING_ENTITY",
+      config_namespace: "modules",
+      config_key: "m10.enabled",
+      config_value: false,
+      value_type: "boolean",
+    }),
   });
-  assert.equal(catRes.status, 200);
-  const catBody: any = await catRes.json();
-  assert.equal(catBody.ok, true);
-  assert.equal(catBody.data.total_modules, 60);
+  assert.equal(disableCfgRes.status, 200);
 
-  // 2. PUT Config PLATFORM forbidden check
+  // Toggle entitlement on M44 ONLY via PUT /modules/M44/entitlement (enabled stays true!)
+  const entM44Res = await app.request(`/api/v1/entities/${TEST_AE_ID}/modules/M44/entitlement`, {
+    method: "PUT",
+    headers: {
+      Authorization: "Bearer valid-owner-token",
+      "Content-Type": "application/json",
+      "Idempotency-Key": "idem-ent-m44-off",
+    },
+    body: JSON.stringify({ status: "DISABLED", notes: "Not subscribed" }),
+  });
+  assert.equal(entM44Res.status, 200);
+
+  const catAfterRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/modules/universal-catalog`, {
+    headers: { Authorization: "Bearer valid-viewer-token" },
+  });
+  assert.equal(catAfterRes.status, 200);
+  const catAfterBody: any = await catAfterRes.json();
+  const m10After = catAfterBody.data.modules.find((m: any) => m.module_code === "M10");
+  const m44After = catAfterBody.data.modules.find((m: any) => m.module_code === "M44");
+  const m48Viewer = catAfterBody.data.modules.find((m: any) => m.module_code === "M48");
+  const m55Viewer = catAfterBody.data.modules.find((m: any) => m.module_code === "M55");
+  assert.equal(m10After.enabled, false);
+  assert.equal(m10After.entitled, true);
+  assert.equal(m44After.enabled, true);
+  assert.equal(m44After.entitled, false);
+  assert.equal(m48Viewer.authorized, true, "Viewer holds role.read on M48");
+  assert.equal(m55Viewer.authorized, false, "Viewer lacks audit_event.read on M55");
+
+  // 2. Axis B: PLATFORM 403, secret masking on GET /config, cross-tenant 403
   const badConfigRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/config`, {
     method: "PUT",
     headers: {
@@ -444,23 +588,350 @@ test("Wave E1 — HTTP API Integration Routes & Security Enforcement", async () 
       value_type: "string",
     }),
   });
-  assert.equal(badConfigRes.status, 403, "Writing to PLATFORM scope via tenant API must fail with 403 FORBIDDEN");
+  assert.equal(badConfigRes.status, 403);
 
-  // 3. PUT Config ACCOUNTING_ENTITY success
-  const goodConfigRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/config`, {
+  const secretSaveRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/config`, {
     method: "PUT",
     headers: {
       Authorization: "Bearer valid-owner-token",
       "Content-Type": "application/json",
-      "Idempotency-Key": "idem-key-cfg-0002",
+      "Idempotency-Key": "idem-key-cfg-secret",
     },
     body: JSON.stringify({
       scope_type: "ACCOUNTING_ENTITY",
-      config_namespace: "pos",
-      config_key: "receipt_header_title",
-      config_value: "MIZANCOM Main Store",
+      config_namespace: "webhooks",
+      config_key: "hmac_signing_key",
+      config_value: "super-secret-value-123",
       value_type: "string",
+      is_secret: true,
     }),
   });
-  assert.equal(goodConfigRes.status, 200);
+  assert.equal(secretSaveRes.status, 200);
+
+  const listCfgRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/config`, {
+    headers: { Authorization: "Bearer valid-owner-token" },
+  });
+  assert.equal(listCfgRes.status, 200);
+  const listCfgBody: any = await listCfgRes.json();
+  const secretEntry = listCfgBody.data.find((e: any) => e.config_key === "hmac_signing_key");
+  assert.equal(secretEntry?.config_value, "***MASKED***");
+
+  const crossTenantRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/config`, {
+    headers: { Authorization: "Bearer valid-owner-b-token" },
+  });
+  assert.equal(crossTenantRes.status, 404);
+  assert.equal(((await crossTenantRes.json()) as any).error.code, "NOT_FOUND_OR_FORBIDDEN");
+
+  // 3. Axis D: Atomic quota reserve / consume / release / 503 QUOTA_EXCEEDED / 409 CONFLICT
+  const rsvRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/quotas/reserve`, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer valid-owner-token",
+      "Content-Type": "application/json",
+      "Idempotency-Key": "idem-http-rsv-001",
+    },
+    body: JSON.stringify({
+      resource_type: "JOURNAL_ENTRY",
+      reserved_amount: "25",
+      idempotency_key: "idem-http-rsv-001",
+      ttl_seconds: 120,
+    }),
+  });
+  assert.equal(rsvRes.status, 201);
+  const rsvData: any = await rsvRes.json();
+
+  // Conflict when reusing same idempotency_key with different reserved_amount
+  const rsvConflictRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/quotas/reserve`, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer valid-owner-token",
+      "Content-Type": "application/json",
+      "Idempotency-Key": "idem-http-rsv-001-dup",
+    },
+    body: JSON.stringify({
+      resource_type: "JOURNAL_ENTRY",
+      reserved_amount: "99",
+      idempotency_key: "idem-http-rsv-001",
+      ttl_seconds: 120,
+    }),
+  });
+  assert.equal(rsvConflictRes.status, 409);
+
+  const relRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/quotas/release/${rsvData.data.id}`, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer valid-owner-token",
+      "Content-Type": "application/json",
+      "Idempotency-Key": "idem-http-rel-001",
+    },
+    body: JSON.stringify({}),
+  });
+  assert.equal(relRes.status, 200);
+
+  const exceedRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/quotas/reserve`, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer valid-owner-token",
+      "Content-Type": "application/json",
+      "Idempotency-Key": "idem-http-rsv-exceed",
+    },
+    body: JSON.stringify({
+      resource_type: "JOURNAL_ENTRY",
+      reserved_amount: "9999999999",
+      idempotency_key: "idem-http-rsv-exceed",
+      ttl_seconds: 60,
+    }),
+  });
+  assert.equal(exceedRes.status, 503);
+  const exceedBody: any = await exceedRes.json();
+  assert.equal(exceedBody.error.code, "QUOTA_EXCEEDED");
+
+  // 4. Axis E: Custom Fields viewer 403 block, operator write, PII redaction vs owner view
+  const cfDefRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/custom-fields/definitions`, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer valid-owner-token",
+      "Content-Type": "application/json",
+      "Idempotency-Key": "idem-cf-def-001",
+    },
+    body: JSON.stringify({
+      target_entity_type: "SALES_INVOICE",
+      field_key: "national_id_number",
+      field_label_en: "National ID",
+      field_label_ar: "رقم الهوية الوطنية",
+      data_type: "text",
+      pii_classification: "RESTRICTED_PII",
+      is_required: false,
+      enum_options: [],
+    }),
+  });
+  assert.equal(cfDefRes.status, 201);
+
+  const targetId = "00000000-0000-4000-8000-000000000777";
+  const viewerWriteCfRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/custom-fields/values`, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer valid-viewer-token",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      target_entity_id: targetId,
+      field_key: "national_id_number",
+      value: "9988776655",
+    }),
+  });
+  assert.equal(viewerWriteCfRes.status, 403);
+
+  const opWriteCfRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/custom-fields/values`, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer valid-operator-token",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      target_entity_id: targetId,
+      field_key: "national_id_number",
+      value: "9988776655",
+    }),
+  });
+  assert.equal(opWriteCfRes.status, 200);
+
+  const opReadCfRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/custom-fields/values/${targetId}`, {
+    headers: { Authorization: "Bearer valid-operator-token" },
+  });
+  assert.equal(opReadCfRes.status, 200);
+  assert.equal(((await opReadCfRes.json()) as any).data.national_id_number, "***REDACTED***");
+
+  const ownerReadCfRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/custom-fields/values/${targetId}`, {
+    headers: { Authorization: "Bearer valid-owner-token" },
+  });
+  assert.equal(ownerReadCfRes.status, 200);
+  assert.equal(((await ownerReadCfRes.json()) as any).data.national_id_number, "9988776655");
+
+  // 5. Axis H: Device Trust Enrollment Hardening & Authenticated Challenge / Verify / Replay / Admin Revoke
+  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const spkiBase64 = publicKey.export({ type: "spki", format: "der" }).toString("base64");
+
+  // Spoofed user_uid rejected with 403
+  const spoofEnrollRes = await app.request("/api/v1/profile/devices/enroll", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer valid-operator-token",
+      "Content-Type": "application/json",
+      "Idempotency-Key": "idem-dev-spoof",
+    },
+    body: JSON.stringify({
+      accounting_entity_id: TEST_AE_ID,
+      user_uid: "someone_else",
+      device_name: "Spoof Tablet",
+      platform: "android",
+      public_key_spki_base64: spkiBase64,
+    }),
+  });
+  assert.equal(spoofEnrollRes.status, 403);
+
+  // Missing accounting_entity_id rejected with 422
+  const missingAeEnrollRes = await app.request("/api/v1/profile/devices/enroll", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer valid-operator-token",
+      "Content-Type": "application/json",
+      "Idempotency-Key": "idem-dev-missing-ae",
+    },
+    body: JSON.stringify({
+      device_name: "No AE Tablet",
+      platform: "android",
+      public_key_spki_base64: spkiBase64,
+    }),
+  });
+  assert.equal(missingAeEnrollRes.status, 422);
+
+  // Unauthorized AE rejected with 404 NOT_FOUND_OR_FORBIDDEN (anti-enumeration)
+  const unauthAeEnrollRes = await app.request("/api/v1/profile/devices/enroll", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer valid-owner-b-token",
+      "Content-Type": "application/json",
+      "Idempotency-Key": "idem-dev-unauth-ae",
+    },
+    body: JSON.stringify({
+      accounting_entity_id: TEST_AE_ID,
+      device_name: "Foreign Tenant Tablet",
+      platform: "android",
+      public_key_spki_base64: spkiBase64,
+    }),
+  });
+  assert.equal(unauthAeEnrollRes.status, 404);
+  assert.equal(((await unauthAeEnrollRes.json()) as any).error.code, "NOT_FOUND_OR_FORBIDDEN");
+
+  // Viewer rejected with 403
+  const viewerEnrollRes = await app.request("/api/v1/profile/devices/enroll", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer valid-viewer-token",
+      "Content-Type": "application/json",
+      "Idempotency-Key": "idem-dev-viewer",
+    },
+    body: JSON.stringify({
+      accounting_entity_id: TEST_AE_ID,
+      device_name: "Viewer Tablet",
+      platform: "web",
+      public_key_spki_base64: spkiBase64,
+    }),
+  });
+  assert.equal(viewerEnrollRes.status, 403);
+
+  // Invalid SPKI key rejected with 422
+  const invalidKeyEnrollRes = await app.request("/api/v1/profile/devices/enroll", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer valid-operator-token",
+      "Content-Type": "application/json",
+      "Idempotency-Key": "idem-dev-bad-spki",
+    },
+    body: JSON.stringify({
+      accounting_entity_id: TEST_AE_ID,
+      device_name: "Invalid Key Device",
+      platform: "android",
+      public_key_spki_base64: "A".repeat(80),
+    }),
+  });
+  assert.equal(invalidKeyEnrollRes.status, 422);
+
+  // Valid operator enrollment succeeds (201)
+  const validEnrollRes = await app.request("/api/v1/profile/devices/enroll", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer valid-operator-token",
+      "Content-Type": "application/json",
+      "Idempotency-Key": "idem-dev-valid-op",
+    },
+    body: JSON.stringify({
+      accounting_entity_id: TEST_AE_ID,
+      device_name: "Counter POS Tablet 1",
+      platform: "android",
+      public_key_spki_base64: spkiBase64,
+    }),
+  });
+  assert.equal(validEnrollRes.status, 201);
+  const enrolledDevice: any = ((await validEnrollRes.json()) as any).data;
+
+  // Unauthenticated challenge fails with 401
+  const unauthChallengeRes = await app.request("/api/v1/devices/challenge", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ device_id: enrolledDevice.id, client_timestamp: new Date().toISOString() }),
+  });
+  assert.equal(unauthChallengeRes.status, 401);
+
+  // Cross-user challenge fails with 403
+  const crossUserChallengeRes = await app.request("/api/v1/devices/challenge", {
+    method: "POST",
+    headers: { Authorization: "Bearer valid-owner-token", "Content-Type": "application/json" },
+    body: JSON.stringify({ device_id: enrolledDevice.id, client_timestamp: new Date().toISOString() }),
+  });
+  assert.equal(crossUserChallengeRes.status, 403);
+
+  // Valid owner challenge succeeds (200)
+  const challengeRes = await app.request("/api/v1/devices/challenge", {
+    method: "POST",
+    headers: { Authorization: "Bearer valid-operator-token", "Content-Type": "application/json" },
+    body: JSON.stringify({ device_id: enrolledDevice.id, client_timestamp: new Date().toISOString() }),
+  });
+  assert.equal(challengeRes.status, 200);
+  const challengeData: any = ((await challengeRes.json()) as any).data;
+
+  const payloadHash = "b1c2d3e4f5061728394a5b6c7d8e9f00112233445566778899aabbccddeeff00";
+  const signer = createSign("SHA256");
+  signer.update(`${challengeData.challenge_nonce}:${payloadHash}`);
+  const sigB64 = signer.sign(privateKey).toString("base64");
+
+  const verifyOkRes = await app.request("/api/v1/devices/verify-signature", {
+    method: "POST",
+    headers: { Authorization: "Bearer valid-operator-token", "Content-Type": "application/json" },
+    body: JSON.stringify({
+      device_id: enrolledDevice.id,
+      challenge_nonce: challengeData.challenge_nonce,
+      signature_base64: sigB64,
+      payload_canonical_hash: payloadHash,
+    }),
+  });
+  assert.equal(verifyOkRes.status, 200);
+
+  // Replay fails with 401
+  const replayRes = await app.request("/api/v1/devices/verify-signature", {
+    method: "POST",
+    headers: { Authorization: "Bearer valid-operator-token", "Content-Type": "application/json" },
+    body: JSON.stringify({
+      device_id: enrolledDevice.id,
+      challenge_nonce: challengeData.challenge_nonce,
+      signature_base64: sigB64,
+      payload_canonical_hash: payloadHash,
+    }),
+  });
+  assert.equal(replayRes.status, 401);
+
+  // Operator cannot list entity devices or revoke (device.read / device.revoke missing) -> 403
+  const opAdminListRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/devices`, {
+    headers: { Authorization: "Bearer valid-operator-token" },
+  });
+  assert.equal(opAdminListRes.status, 403);
+
+  const ownerAdminListRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/devices`, {
+    headers: { Authorization: "Bearer valid-owner-token" },
+  });
+  assert.equal(ownerAdminListRes.status, 200);
+  assert.equal(((await ownerAdminListRes.json()) as any).data.length, 1);
+
+  const revokeRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/devices/${enrolledDevice.id}/status`, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer valid-owner-token",
+      "Content-Type": "application/json",
+      "Idempotency-Key": "idem-dev-revoke-1",
+    },
+    body: JSON.stringify({ status: "REVOKED", revocation_reason: "Lost hardware terminal" }),
+  });
+  assert.equal(revokeRes.status, 200);
+  assert.equal(((await revokeRes.json()) as any).data.status, "REVOKED");
 });

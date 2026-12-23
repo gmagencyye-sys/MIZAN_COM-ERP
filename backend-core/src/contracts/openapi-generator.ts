@@ -2443,7 +2443,27 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           responses: { "200": { description: "Universal 60-module catalog" }, ...standardErrorResponses },
         },
       },
+      "/entities/{ae_id}/modules/{module_code}/entitlement": {
+        put: {
+          operationId: "updateModuleEntitlement",
+          summary: "Set entity module entitlement status (ENABLED, DISABLED, SUSPENDED) independent of config enablement",
+          parameters: [
+            aeIdParam,
+            { name: "module_code", in: "path", required: true, schema: { type: "string", pattern: "^M(0[1-9]|[1-5][0-9]|60)$" } },
+            idempotencyHeaderParam,
+            requestHashHeaderParam,
+          ],
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
+          responses: { "200": { description: "Module entitlement updated" }, ...standardErrorResponses },
+        },
+      },
       "/entities/{ae_id}/config": {
+        get: {
+          operationId: "listConfigurationEntries",
+          summary: "List visible configuration entries across Platform, Workspace, AccountingEntity, and Site scopes (secret values masked)",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Configuration entries list" }, ...standardErrorResponses },
+        },
         put: {
           operationId: "putConfigurationEntry",
           summary: "Set hierarchical configuration entry (Site -> AccountingEntity -> Workspace; Platform scope forbidden via tenant API)",
@@ -2469,7 +2489,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
         post: {
           operationId: "reserveQuotaUnits",
           summary: "Atomically reserve quota units against entity quota with TTL expiration",
-          parameters: [aeIdParam, idempotencyHeaderParam],
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
           requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
           responses: { "201": { description: "Quota reserved" }, ...standardErrorResponses },
         },
@@ -2478,7 +2498,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
         post: {
           operationId: "consumeQuotaUnits",
           summary: "Atomically consume quota units against reservation or direct usage balance",
-          parameters: [aeIdParam, idempotencyHeaderParam],
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
           requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
           responses: { "200": { description: "Quota consumed" }, ...standardErrorResponses },
         },
@@ -2487,7 +2507,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
         post: {
           operationId: "releaseQuotaReservation",
           summary: "Release an active unconsumed quota reservation",
-          parameters: [aeIdParam, uuidPathParam("id"), idempotencyHeaderParam],
+          parameters: [aeIdParam, uuidPathParam("id"), idempotencyHeaderParam, requestHashHeaderParam],
           responses: { "200": { description: "Quota reservation released" }, ...standardErrorResponses },
         },
       },
@@ -2503,7 +2523,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
         post: {
           operationId: "createCustomFieldDefinition",
           summary: "Define a type-safe custom field for an entity type",
-          parameters: [aeIdParam, idempotencyHeaderParam],
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
           requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
           responses: { "201": { description: "Custom field defined" }, ...standardErrorResponses },
         },
@@ -2520,8 +2540,8 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       "/entities/{ae_id}/custom-fields/values": {
         post: {
           operationId: "setCustomFieldValue",
-          summary: "Set custom field value with schema validation and PII audit",
-          parameters: [aeIdParam],
+          summary: "Set custom field value with schema validation, role check (viewer blocked), and PII audit",
+          parameters: [aeIdParam, requestHashHeaderParam],
           requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
           responses: { "200": { description: "Custom field value saved" }, ...standardErrorResponses },
         },
@@ -2529,7 +2549,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       "/entities/{ae_id}/custom-fields/values/{target_id}": {
         get: {
           operationId: "getCustomFieldValues",
-          summary: "Get all custom field values for a specific resource target",
+          summary: "Get custom field values for a resource target (confidential/restricted PII redacted without entity.settings.manage)",
           parameters: [aeIdParam, uuidPathParam("target_id")],
           responses: { "200": { description: "Custom field values" }, ...standardErrorResponses },
         },
@@ -2538,7 +2558,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
         post: {
           operationId: "createDeclarativeRule",
           summary: "Create a safe AST declarative business rule",
-          parameters: [aeIdParam, idempotencyHeaderParam],
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
           requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
           responses: { "201": { description: "Declarative rule created" }, ...standardErrorResponses },
         },
@@ -2556,7 +2576,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
         post: {
           operationId: "evaluateDeclarativeRules",
           summary: "Evaluate active declarative rules against domain event context using sandboxed AST evaluator",
-          parameters: [aeIdParam],
+          parameters: [aeIdParam, requestHashHeaderParam],
           requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
           responses: { "200": { description: "Rule evaluation results" }, ...standardErrorResponses },
         },
@@ -2572,7 +2592,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
         post: {
           operationId: "subscribeCompliancePack",
           summary: "Subscribe entity to a regional compliance pack (e.g. ZATCA Phase 2)",
-          parameters: [aeIdParam, idempotencyHeaderParam],
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
           requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
           responses: { "201": { description: "Compliance pack subscribed" }, ...standardErrorResponses },
         },
@@ -2586,8 +2606,11 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       "/profile/devices/enroll": {
         post: {
           operationId: "enrollDeviceSelfService",
-          summary: "Self-enroll client device with Android Keystore ECDSA P-256 public key",
-          parameters: [idempotencyHeaderParam],
+          summary: "Self-enroll client device with ECDSA P-256 SPKI public key bound to verified bearer identity and active AE membership",
+          parameters: [
+            idempotencyHeaderParam,
+            { name: "X-Accounting-Entity-Id", in: "header", required: false, schema: { type: "string", format: "uuid" } },
+          ],
           requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
           responses: { "201": { description: "Device enrolled" }, ...standardErrorResponses },
         },
@@ -2602,7 +2625,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       "/devices/challenge": {
         post: {
           operationId: "createDeviceChallenge",
-          summary: "Issue a cryptographic challenge nonce for device proof-of-possession",
+          summary: "Issue an authenticated cryptographic challenge nonce for device proof-of-possession",
           requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
           responses: { "200": { description: "Challenge issued" }, ...standardErrorResponses },
         },
@@ -2610,7 +2633,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       "/devices/verify-signature": {
         post: {
           operationId: "verifyDeviceSignature",
-          summary: "Verify ECDSA P-256 signature over challenge nonce and payload canonical hash",
+          summary: "Verify authenticated ECDSA P-256 signature over challenge nonce and payload canonical hash",
           requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
           responses: { "200": { description: "Signature verification result" }, ...standardErrorResponses },
         },
@@ -2626,8 +2649,8 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       "/entities/{ae_id}/devices/{device_id}/status": {
         post: {
           operationId: "updateDeviceStatusAdmin",
-          summary: "Suspend or revoke device enrollment (requires device.suspend or device.revoke)",
-          parameters: [aeIdParam, uuidPathParam("device_id"), idempotencyHeaderParam],
+          summary: "Suspend, reactivate, or revoke device enrollment (requires device.suspend or device.revoke)",
+          parameters: [aeIdParam, uuidPathParam("device_id"), idempotencyHeaderParam, requestHashHeaderParam],
           requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
           responses: { "200": { description: "Device status updated" }, ...standardErrorResponses },
         },

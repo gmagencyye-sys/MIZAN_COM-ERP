@@ -1,0 +1,641 @@
+import assert from "node:assert/strict";
+import { createSign, generateKeyPairSync, randomUUID } from "node:crypto";
+import { after, before, describe, it } from "node:test";
+import { runForwardOnlyMigrations } from "../src/db/pg-migrator.js";
+import {
+  createPgMembershipStore,
+  createPgPersistencePort,
+  withTenantAppTransaction,
+} from "../src/db/pg-repository.js";
+import { createMizanBackendApp } from "../src/http/app.js";
+import type { TokenVerifier, VerifiedTokenClaims } from "../src/security/trusted-context.js";
+import { createIsolatedDb, type IsolatedDb } from "./isolated-db.js";
+
+function createMapTokenVerifier(claimsMap: Record<string, VerifiedTokenClaims>): TokenVerifier {
+  return {
+    async verifyBearerToken(token: string) {
+      const hit = claimsMap[token];
+      if (!hit) throw new Error("UNKNOWN_TEST_TOKEN");
+      return hit;
+    },
+  };
+}
+
+describe("Wave E1 — Live PostgreSQL Repository, FORCE RLS (134 tables), Restart-Persistence & Audit Trail", () => {
+  let db: IsolatedDb;
+
+  const principalOwnerA = randomUUID();
+  const principalOperatorA = randomUUID();
+  const principalViewerA = randomUUID();
+  const principalOwnerB = randomUUID();
+  const wsA = randomUUID();
+  const wsB = randomUUID();
+  const aeA = randomUUID();
+  const aeB = randomUUID();
+  const leA = randomUUID();
+  const siteA = randomUUID();
+
+  const tokenOwnerA = "pg-e1-owner-a";
+  const tokenOperatorA = "pg-e1-operator-a";
+  const tokenViewerA = "pg-e1-viewer-a";
+  const tokenOwnerB = "pg-e1-owner-b";
+
+  const tokenVerifier = createMapTokenVerifier({
+    [tokenOwnerA]: {
+      firebaseUid: "fb-pg-e1-owner-a",
+      email: "owner.a@mizancom.test",
+      emailVerified: true,
+      signInProvider: "password",
+    },
+    [tokenOperatorA]: {
+      firebaseUid: "fb-pg-e1-operator-a",
+      email: "operator.a@mizancom.test",
+      emailVerified: true,
+      signInProvider: "password",
+    },
+    [tokenViewerA]: {
+      firebaseUid: "fb-pg-e1-viewer-a",
+      email: "viewer.a@mizancom.test",
+      emailVerified: true,
+      signInProvider: "password",
+    },
+    [tokenOwnerB]: {
+      firebaseUid: "fb-pg-e1-owner-b",
+      email: "owner.b@mizancom.test",
+      emailVerified: true,
+      signInProvider: "password",
+    },
+  });
+
+  before(async () => {
+    db = await createIsolatedDb("wave_e1", "live", { ensureRolesOnPglite: true, poolMax: 10 });
+
+    const firstRun = await runForwardOnlyMigrations(db.adminExec);
+    assert.equal(firstRun.length, 22, "All 22 forward-only migrations must execute cleanly");
+    assert.ok(firstRun.every((m) => m.newlyApplied === true));
+
+    const secondRun = await runForwardOnlyMigrations(db.adminExec);
+    assert.equal(secondRun.length, 22);
+    assert.ok(secondRun.every((m) => m.newlyApplied === false), "Migration 0022 re-run must be 100% idempotent");
+
+    // Verify 134 FORCE RLS tables across public schema (122 + 12 new Wave E1 tables)
+    const rlsRes = await db.adminExec.query<{ cnt: number }>(
+      `SELECT count(*)::int AS cnt
+       FROM pg_class c
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true AND c.relforcerowsecurity = true`
+    );
+    assert.equal(rlsRes.rows[0]?.cnt, 134, "FORCE RLS table count must equal 134 after Migration 0022");
+
+    // Seed Principals, Workspaces, Accounting Entities A & B, Legal Entity, Site, Memberships
+    await db.adminExec.query(
+      `INSERT INTO public.principals (id, firebase_uid, username, display_name, email, status)
+       VALUES
+         ($1, 'fb-pg-e1-owner-a', 'e1_owner_a', 'E1 Owner A', 'owner.a@mizancom.test', 'active'),
+         ($2, 'fb-pg-e1-operator-a', 'e1_op_a', 'E1 Operator A', 'operator.a@mizancom.test', 'active'),
+         ($3, 'fb-pg-e1-viewer-a', 'e1_view_a', 'E1 Viewer A', 'viewer.a@mizancom.test', 'active'),
+         ($4, 'fb-pg-e1-owner-b', 'e1_owner_b', 'E1 Owner B', 'owner.b@mizancom.test', 'active')`,
+      [principalOwnerA, principalOperatorA, principalViewerA, principalOwnerB]
+    );
+
+    await db.adminExec.query(
+      `INSERT INTO public.workspaces (id, workspace_type, display_name, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name)
+       VALUES
+         ($1, 'organization', 'Wave E1 WS A', $3, 'E1 Owner A', $3, 'E1 Owner A'),
+         ($2, 'organization', 'Wave E1 WS B', $4, 'E1 Owner B', $4, 'E1 Owner B')`,
+      [wsA, wsB, principalOwnerA, principalOwnerB]
+    );
+
+    await db.adminExec.query(
+      `INSERT INTO public.workspace_memberships (workspace_id, principal_id, role_code, membership_status)
+       VALUES
+         ($1, $3, 'owner', 'active'),
+         ($2, $4, 'owner', 'active')`,
+      [wsA, wsB, principalOwnerA, principalOwnerB]
+    );
+
+    await db.adminExec.query(
+      `INSERT INTO public.accounting_entities (
+         id, workspace_id, entity_type, display_name, setup_state, base_currency_code, entity_timezone,
+         created_by_user_id, created_by_name, updated_by_user_id, updated_by_name
+       ) VALUES
+         ($1, $3, 'business', 'Wave E1 AE Alpha', 'configured', 'USD', 'UTC', $5, 'E1 Owner A', $5, 'E1 Owner A'),
+         ($2, $4, 'business', 'Wave E1 AE Beta', 'configured', 'USD', 'UTC', $6, 'E1 Owner B', $6, 'E1 Owner B')`,
+      [aeA, aeB, wsA, wsB, principalOwnerA, principalOwnerB]
+    );
+
+    await db.adminExec.query(
+      `INSERT INTO public.legal_entities (id, workspace_id, legal_name, country_code)
+       VALUES ($1, $2, 'Wave E1 Alpha LLC', 'YE')`,
+      [leA, wsA]
+    );
+    await db.adminExec.query(
+      `INSERT INTO public.accounting_entity_legal_entity_links (accounting_entity_id, legal_entity_id)
+       VALUES ($1, $2)`,
+      [aeA, leA]
+    );
+    await db.adminExec.query(
+      `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, is_main)
+       VALUES ($1, $2, 'MAIN', 'Main Site', true)`,
+      [siteA, aeA]
+    );
+
+    await db.adminExec.query(
+      `INSERT INTO public.accounting_entity_memberships (accounting_entity_id, principal_id, role_code, status)
+       VALUES
+         ($1, $3, 'owner', 'active'),
+         ($1, $4, 'operator', 'active'),
+         ($1, $5, 'viewer', 'active'),
+         ($2, $6, 'owner', 'active')`,
+      [aeA, aeB, principalOwnerA, principalOperatorA, principalViewerA, principalOwnerB]
+    );
+  });
+
+  after(async () => {
+    const closeReport = await db.close();
+    assert.equal(closeReport.remainingConnectionsBeforeDrop, 0);
+  });
+
+  it("persists all 8 Wave E1 axes across app restart in PostgreSQL, appends real audit_logs, and enforces FORCE RLS cross-tenant isolation", async () => {
+    const membershipStore = createPgMembershipStore(db.runner);
+    const app1 = createMizanBackendApp({
+      tokenVerifier,
+      membershipStore,
+      persistence: createPgPersistencePort(db.runner),
+    });
+
+    // 1. Axis A: Catalog & Entitlements
+    const catRes = await app1.request(`/api/v1/entities/${aeA}/modules/universal-catalog`, {
+      headers: { Authorization: `Bearer ${tokenOwnerA}` },
+    });
+    assert.equal(catRes.status, 200);
+    const catJson: any = await catRes.json();
+    assert.equal(catJson.data.total_modules, 60);
+    assert.deepEqual(catJson.data.wave_counts, { E1: 2, E2: 17, E3: 16, E4: 17, E5: 8 });
+
+    const entRes = await app1.request(`/api/v1/entities/${aeA}/modules/M44/entitlement`, {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${tokenOwnerA}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": "pg-idem-ent-m44",
+      },
+      body: JSON.stringify({ status: "DISABLED", notes: "Disabled in PG test" }),
+    });
+    assert.equal(entRes.status, 200);
+
+    // 2. Axis B: Hierarchical Configuration + Secret Masking + PLATFORM 403
+    const platReject = await app1.request(`/api/v1/entities/${aeA}/config`, {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${tokenOwnerA}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": "pg-idem-cfg-plat-fail",
+      },
+      body: JSON.stringify({
+        scope_type: "PLATFORM",
+        config_namespace: "accounting",
+        config_key: "default_coa_mode",
+        config_value: "NOPE",
+        value_type: "string",
+      }),
+    });
+    assert.equal(platReject.status, 403);
+
+    for (const [idx, cfg] of [
+      {
+        scope_type: "WORKSPACE",
+        config_namespace: "accounting",
+        config_key: "default_coa_mode",
+        config_value: "WS_CUSTOM",
+        value_type: "string",
+      },
+      {
+        scope_type: "ACCOUNTING_ENTITY",
+        config_namespace: "accounting",
+        config_key: "default_coa_mode",
+        config_value: "AE_IFRS",
+        value_type: "string",
+      },
+      {
+        scope_type: "SITE",
+        site_id: siteA,
+        config_namespace: "accounting",
+        config_key: "default_coa_mode",
+        config_value: "SITE_POS",
+        value_type: "string",
+      },
+      {
+        scope_type: "ACCOUNTING_ENTITY",
+        config_namespace: "integrations",
+        config_key: "secret_webhook_token",
+        config_value: "raw-pg-secret-999",
+        value_type: "string",
+        is_secret: true,
+      },
+    ].entries()) {
+      const r = await app1.request(`/api/v1/entities/${aeA}/config`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${tokenOwnerA}`,
+          "Content-Type": "application/json",
+          "Idempotency-Key": `pg-idem-cfg-${idx}`,
+        },
+        body: JSON.stringify(cfg),
+      });
+      assert.equal(r.status, 200);
+    }
+
+    const resolveSiteRes = await app1.request(
+      `/api/v1/entities/${aeA}/config/resolve?namespace=accounting&key=default_coa_mode&site_id=${siteA}`,
+      { headers: { Authorization: `Bearer ${tokenOwnerA}` } }
+    );
+    assert.equal(resolveSiteRes.status, 200);
+    const resolveSiteJson: any = await resolveSiteRes.json();
+    assert.equal(resolveSiteJson.data.resolved_scope, "SITE");
+    assert.equal(resolveSiteJson.data.effective_value, "SITE_POS");
+
+    // 3. Axis D: Atomic Quota Reserve / Consume / Release / 503 QUOTA_EXCEEDED
+    const rsv1Res = await app1.request(`/api/v1/entities/${aeA}/quotas/reserve`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${tokenOwnerA}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": "pg-idem-quota-rsv-1",
+      },
+      body: JSON.stringify({
+        resource_type: "JOURNAL_ENTRY",
+        reserved_amount: "40",
+        idempotency_key: "pg-idem-quota-rsv-1",
+        ttl_seconds: 120,
+      }),
+    });
+    assert.equal(rsv1Res.status, 201);
+    const rsv1Json: any = await rsv1Res.json();
+
+    const con1Res = await app1.request(`/api/v1/entities/${aeA}/quotas/consume`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${tokenOwnerA}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": "pg-idem-quota-con-1",
+      },
+      body: JSON.stringify({
+        resource_type: "JOURNAL_ENTRY",
+        delta_amount: "40",
+        reservation_id: rsv1Json.data.id,
+        idempotency_key: "pg-idem-quota-con-1",
+      }),
+    });
+    assert.equal(con1Res.status, 200);
+    assert.equal(((await con1Res.json()) as any).data.balance_after, "40");
+
+    const rsv2Res = await app1.request(`/api/v1/entities/${aeA}/quotas/reserve`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${tokenOwnerA}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": "pg-idem-quota-rsv-2",
+      },
+      body: JSON.stringify({
+        resource_type: "JOURNAL_ENTRY",
+        reserved_amount: "15",
+        idempotency_key: "pg-idem-quota-rsv-2",
+        ttl_seconds: 120,
+      }),
+    });
+    assert.equal(rsv2Res.status, 201);
+    const rsv2Json: any = await rsv2Res.json();
+
+    const rel2Res = await app1.request(`/api/v1/entities/${aeA}/quotas/release/${rsv2Json.data.id}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${tokenOwnerA}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": "pg-idem-quota-rel-2",
+      },
+      body: JSON.stringify({}),
+    });
+    assert.equal(rel2Res.status, 200);
+
+    const quotaOverflowRes = await app1.request(`/api/v1/entities/${aeA}/quotas/reserve`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${tokenOwnerA}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": "pg-idem-quota-over",
+      },
+      body: JSON.stringify({
+        resource_type: "JOURNAL_ENTRY",
+        reserved_amount: "999999999",
+        idempotency_key: "pg-idem-quota-over",
+        ttl_seconds: 60,
+      }),
+    });
+    assert.equal(quotaOverflowRes.status, 503);
+
+    // 4. Axis E: Custom Fields + PII Redaction + Operator Mutation + Audit
+    const cfDefRes = await app1.request(`/api/v1/entities/${aeA}/custom-fields/definitions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${tokenOwnerA}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": "pg-idem-cf-def",
+      },
+      body: JSON.stringify({
+        target_entity_type: "SALES_INVOICE",
+        field_key: "customer_passport_id",
+        field_label_en: "Passport ID",
+        field_label_ar: "رقم الجواز",
+        data_type: "text",
+        pii_classification: "RESTRICTED_PII",
+        is_required: false,
+        enum_options: [],
+      }),
+    });
+    assert.equal(cfDefRes.status, 201);
+
+    const targetEntityId = randomUUID();
+    const cfWriteOp = await app1.request(`/api/v1/entities/${aeA}/custom-fields/values`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${tokenOperatorA}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        target_entity_id: targetEntityId,
+        field_key: "customer_passport_id",
+        value: "PASS-2026-8899",
+      }),
+    });
+    assert.equal(cfWriteOp.status, 200);
+
+    // 5. Axis F: Declarative Rules AST
+    const ruleRes = await app1.request(`/api/v1/entities/${aeA}/rules`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${tokenOwnerA}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": "pg-idem-rule-1",
+      },
+      body: JSON.stringify({
+        rule_code: "PG_BIG_INVOICE_ALERT",
+        rule_name_en: "Large Invoice Guard",
+        rule_name_ar: "تنبيه الفاتورة الكبيرة",
+        target_event: "ON_INVOICE_SUBMIT",
+        ast_expression: { op: "GT", field: "total_amount_minor", value: 500000 },
+        action_type: "ROUTE_APPROVAL",
+        action_payload: { required_role: "admin" },
+        is_enabled: true,
+      }),
+    });
+    assert.equal(ruleRes.status, 201);
+
+    // 6. Axis G: Compliance Pack Opt-In
+    const compSubRes = await app1.request(`/api/v1/entities/${aeA}/compliance/subscriptions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${tokenOwnerA}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": "pg-idem-comp-zatca",
+      },
+      body: JSON.stringify({
+        pack_code: "ZATCA_PHASE_2",
+        status: "ACTIVE",
+        configuration_data: { environment: "SANDBOX" },
+      }),
+    });
+    assert.equal(compSubRes.status, 201);
+
+    // 7. Axis H: Device Trust Enroll -> Challenge -> Verify -> Replay 401 -> Admin Revoke
+    const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+    const spkiB64 = publicKey.export({ type: "spki", format: "der" }).toString("base64");
+
+    const enrollRes = await app1.request("/api/v1/profile/devices/enroll", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${tokenOperatorA}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": "pg-idem-dev-enroll",
+      },
+      body: JSON.stringify({
+        accounting_entity_id: aeA,
+        device_name: "PG Android Handheld",
+        platform: "android",
+        public_key_spki_base64: spkiB64,
+      }),
+    });
+    assert.equal(enrollRes.status, 201);
+    const deviceId = (((await enrollRes.json()) as any).data.id) as string;
+
+    const chRes = await app1.request("/api/v1/devices/challenge", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${tokenOperatorA}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ device_id: deviceId, client_timestamp: new Date().toISOString() }),
+    });
+    assert.equal(chRes.status, 200);
+    const chNonce = (((await chRes.json()) as any).data.challenge_nonce) as string;
+
+    const payloadHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const signer = createSign("SHA256");
+    signer.update(`${chNonce}:${payloadHash}`);
+    const sigB64 = signer.sign(privateKey).toString("base64");
+
+    const verifyOk = await app1.request("/api/v1/devices/verify-signature", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${tokenOperatorA}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        device_id: deviceId,
+        challenge_nonce: chNonce,
+        signature_base64: sigB64,
+        payload_canonical_hash: payloadHash,
+      }),
+    });
+    assert.equal(verifyOk.status, 200);
+
+    const verifyReplay = await app1.request("/api/v1/devices/verify-signature", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${tokenOperatorA}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        device_id: deviceId,
+        challenge_nonce: chNonce,
+        signature_base64: sigB64,
+        payload_canonical_hash: payloadHash,
+      }),
+    });
+    assert.equal(verifyReplay.status, 401);
+
+    const revokeRes = await app1.request(`/api/v1/entities/${aeA}/devices/${deviceId}/status`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${tokenOwnerA}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": "pg-idem-dev-revoke",
+      },
+      body: JSON.stringify({ status: "REVOKED", revocation_reason: "Decommissioned" }),
+    });
+    assert.equal(revokeRes.status, 200);
+
+    // -----------------------------------------------------------------------
+    // RESTART PERSISTENCE PROOF: Instantiate fresh app2 with clean runtime
+    // -----------------------------------------------------------------------
+    const app2 = createMizanBackendApp({
+      tokenVerifier,
+      membershipStore,
+      persistence: createPgPersistencePort(db.runner),
+    });
+
+    const cat2 = await app2.request(`/api/v1/entities/${aeA}/modules/universal-catalog`, {
+      headers: { Authorization: `Bearer ${tokenOwnerA}` },
+    });
+    assert.equal(cat2.status, 200);
+    const cat2Modules = ((await cat2.json()) as any).data.modules as any[];
+    assert.equal(cat2Modules.find((m) => m.module_code === "M44").entitled, false);
+
+    const cfgList2 = await app2.request(`/api/v1/entities/${aeA}/config`, {
+      headers: { Authorization: `Bearer ${tokenOwnerA}` },
+    });
+    assert.equal(cfgList2.status, 200);
+    const cfgListData = ((await cfgList2.json()) as any).data as any[];
+    assert.equal(
+      cfgListData.find((c) => c.config_key === "secret_webhook_token")?.config_value,
+      "***MASKED***"
+    );
+
+    const quota2 = await app2.request(`/api/v1/entities/${aeA}/quotas/status`, {
+      headers: { Authorization: `Bearer ${tokenOwnerA}` },
+    });
+    assert.equal(quota2.status, 200);
+    assert.equal(((await quota2.json()) as any).data.resources.JOURNAL_ENTRY.used, "40");
+
+    const cfOpRead = await app2.request(`/api/v1/entities/${aeA}/custom-fields/values/${targetEntityId}`, {
+      headers: { Authorization: `Bearer ${tokenOperatorA}` },
+    });
+    assert.equal(((await cfOpRead.json()) as any).data.customer_passport_id, "***REDACTED***");
+
+    const cfOwnerRead = await app2.request(`/api/v1/entities/${aeA}/custom-fields/values/${targetEntityId}`, {
+      headers: { Authorization: `Bearer ${tokenOwnerA}` },
+    });
+    assert.equal(((await cfOwnerRead.json()) as any).data.customer_passport_id, "PASS-2026-8899");
+
+    const eval2 = await app2.request(`/api/v1/entities/${aeA}/rules/evaluate`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${tokenOwnerA}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ target_event: "ON_INVOICE_SUBMIT", context_data: { total_amount_minor: "750000" } }),
+    });
+    assert.equal(eval2.status, 200);
+    assert.equal(((await eval2.json()) as any).data[0].matched, true);
+
+    const subs2 = await app2.request(`/api/v1/entities/${aeA}/compliance/subscriptions`, {
+      headers: { Authorization: `Bearer ${tokenOwnerA}` },
+    });
+    assert.equal(((await subs2.json()) as any).data[0].status, "ACTIVE");
+
+    const entDev2 = await app2.request(`/api/v1/entities/${aeA}/devices`, {
+      headers: { Authorization: `Bearer ${tokenOwnerA}` },
+    });
+    assert.equal(((await entDev2.json()) as any).data[0].status, "REVOKED");
+
+    // -----------------------------------------------------------------------
+    // AUDIT LOG PROOF: Verify fn_append_audit_log rows persisted in audit_logs
+    // -----------------------------------------------------------------------
+    const auditActionsRes = await withTenantAppTransaction(db.runner, aeA, (tx) =>
+      tx.query<{ action: string }>(`SELECT action FROM public.audit_logs ORDER BY created_at_utc ASC`)
+    );
+    const actions = new Set(auditActionsRes.rows.map((r) => r.action));
+    for (const expectedAction of [
+      "module_entitlement.update",
+      "configuration.upsert",
+      "quota.reserve",
+      "quota.consume",
+      "quota.release",
+      "custom_field.create_def",
+      "custom_field.set_pii_value",
+      "declarative_rule.upsert",
+      "compliance_pack.subscribe",
+      "device.enroll",
+      "device.revoked",
+    ]) {
+      assert.ok(actions.has(expectedAction), `Missing audit_logs entry for '${expectedAction}'`);
+    }
+
+    // -----------------------------------------------------------------------
+    // CROSS-TENANT FORCE RLS PROOF under mizan_app as Tenant B
+    // -----------------------------------------------------------------------
+    const tenantBCounts = await withTenantAppTransaction(
+      db.runner,
+      aeB,
+      async (tx) => {
+        const entCnt = await tx.query<{ c: number }>(`SELECT count(*)::int AS c FROM public.entity_module_entitlements`);
+        const cfgNonPlatformCnt = await tx.query<{ c: number }>(
+          `SELECT count(*)::int AS c FROM public.configuration_entries WHERE scope_type != 'PLATFORM'`
+        );
+        const qLedCnt = await tx.query<{ c: number }>(`SELECT count(*)::int AS c FROM public.quota_usage_ledger`);
+        const qResCnt = await tx.query<{ c: number }>(`SELECT count(*)::int AS c FROM public.quota_reservations`);
+        const cfDefCnt = await tx.query<{ c: number }>(`SELECT count(*)::int AS c FROM public.custom_field_definitions`);
+        const cfValCnt = await tx.query<{ c: number }>(`SELECT count(*)::int AS c FROM public.custom_field_values`);
+        const ruleCnt = await tx.query<{ c: number }>(`SELECT count(*)::int AS c FROM public.declarative_rules`);
+        const compSubCnt = await tx.query<{ c: number }>(`SELECT count(*)::int AS c FROM public.entity_compliance_subscriptions`);
+        const devCnt = await tx.query<{ c: number }>(`SELECT count(*)::int AS c FROM public.registered_devices`);
+        const chCnt = await tx.query<{ c: number }>(`SELECT count(*)::int AS c FROM public.device_auth_challenges`);
+        return [
+          entCnt,
+          cfgNonPlatformCnt,
+          qLedCnt,
+          qResCnt,
+          cfDefCnt,
+          cfValCnt,
+          ruleCnt,
+          compSubCnt,
+          devCnt,
+          chCnt,
+        ].map((r) => r.rows[0]?.c ?? -1);
+      },
+      principalOwnerB
+    );
+    assert.deepEqual(tenantBCounts, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+
+    // Cross-tenant INSERT into device_auth_challenges targeting Tenant A device MUST fail RLS
+    await assert.rejects(
+      () =>
+        withTenantAppTransaction(
+          db.runner,
+          aeB,
+          async (tx) => {
+            await tx.query("SELECT set_config('app.firebase_uid', $1, true)", ["fb-pg-e1-owner-b"]);
+            await tx.query(
+              `INSERT INTO public.device_auth_challenges (device_id, challenge_nonce, client_timestamp, expires_at_utc)
+               VALUES ($1, $2, now(), now() + interval '300 seconds')`,
+              [deviceId, "x".repeat(48)]
+            );
+          },
+          principalOwnerB
+        ),
+      /row-level security policy|42501/i
+    );
+
+    // Direct INSERT into PLATFORM scope as mizan_app MUST fail RLS
+    await assert.rejects(
+      () =>
+        withTenantAppTransaction(
+          db.runner,
+          aeA,
+          async (tx) => {
+            await tx.query(
+              `INSERT INTO public.configuration_entries (scope_type, config_namespace, config_key, config_value, value_type)
+               VALUES ('PLATFORM', 'security', 'tamper_attempt', 'true'::jsonb, 'boolean')`
+            );
+          },
+          principalOwnerA
+        ),
+      /row-level security policy|42501/i
+    );
+
+    // REVOKE TRUNCATE enforced on 0022 tables
+    await assert.rejects(
+      () =>
+        withTenantAppTransaction(db.runner, aeA, (tx) => tx.query(`TRUNCATE TABLE public.declarative_rules`)),
+      /permission denied/i
+    );
+  });
+});

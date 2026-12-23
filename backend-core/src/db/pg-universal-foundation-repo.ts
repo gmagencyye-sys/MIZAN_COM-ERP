@@ -1,29 +1,32 @@
-import { createHash, createVerify, randomBytes } from "node:crypto";
-import { CANONICAL_PERMISSION_SET } from "../security/permissions.js";
+import { createHash, createPublicKey, createVerify, randomBytes } from "node:crypto";
+import type { SqlExecutor } from "./pg-migrator.js";
+import type { PgSessionRunner } from "./pg-repository.js";
 import {
   UNIVERSAL_60_MODULE_DEFINITIONS,
-  type UniversalModuleRuntimeStatus,
-  type UniversalCatalogResponse,
-  type PutConfigurationEntryPayload,
-  type ConfigurationEntryResponse,
-  type EffectiveConfigurationResponse,
-  type ReserveQuotaPayload,
-  type ConsumeQuotaPayload,
-  type QuotaReservationResponse,
-  type QuotaUsageStatusResponse,
-  type CreateCustomFieldDefPayload,
-  type CustomFieldDefResponse,
-  type SetCustomFieldValuePayload,
-  type CreateDeclarativeRulePayload,
-  type DeclarativeRuleResponse,
-  type EvaluateRuleResult,
   type AstNode,
   type CompliancePackResponse,
-  type SubscribeCompliancePackPayload,
-  type EntityComplianceSubscriptionResponse,
-  type EnrollDevicePayload,
+  type ConfigurationEntryResponse,
+  type ConsumeQuotaPayload,
+  type CreateCustomFieldDefPayload,
+  type CreateDeclarativeRulePayload,
+  type CustomFieldDefResponse,
+  type DeclarativeRuleResponse,
   type DeviceChallengeResponse,
+  type EffectiveConfigurationResponse,
+  type EnrollDevicePayload,
+  type EntityComplianceSubscriptionResponse,
+  type EvaluateRuleResult,
+  type PutConfigurationEntryPayload,
+  type QuotaReservationResponse,
+  type QuotaResourceType,
+  type QuotaUsageStatusResponse,
   type RegisteredDeviceResponse,
+  type ReserveQuotaPayload,
+  type SetCustomFieldValuePayload,
+  type SubscribeCompliancePackPayload,
+  type UniversalCatalogResponse,
+  type UniversalModuleRuntimeStatus,
+  type UpdateModuleEntitlementPayload,
 } from "../contracts/universal-registry-schemas.js";
 
 export class UniversalFoundationError extends Error {
@@ -38,17 +41,46 @@ export class UniversalFoundationError extends Error {
   }
 }
 
+export interface UniversalAuditContext {
+  readonly principalId: string;
+  readonly actorName: string;
+  readonly actorRole: string;
+  readonly requestId: string;
+}
+
+export interface ModuleEntitlementUpdateResult {
+  readonly accounting_entity_id: string;
+  readonly module_code: string;
+  readonly status: "ENABLED" | "DISABLED" | "SUSPENDED";
+  readonly updated_at_utc: string;
+}
+
 export interface UniversalFoundationPort {
-  // A: Modules Catalog
-  getUniversalCatalog(accountingEntityId: string, actorRolePermissions: ReadonlySet<string>): Promise<UniversalCatalogResponse>;
+  // A: Modules Catalog & Entitlements
+  getUniversalCatalog(
+    accountingEntityId: string,
+    actorRolePermissions: ReadonlySet<string>
+  ): Promise<UniversalCatalogResponse>;
+  setModuleEntitlement(
+    accountingEntityId: string,
+    moduleCode: string,
+    payload: UpdateModuleEntitlementPayload,
+    actorPrincipalId: string,
+    auditCtx?: UniversalAuditContext
+  ): Promise<ModuleEntitlementUpdateResult>;
 
   // B: Configuration Studio
   putConfiguration(
     accountingEntityId: string,
     workspaceId: string,
     payload: PutConfigurationEntryPayload,
-    actorPrincipalId: string
+    actorPrincipalId: string,
+    auditCtx?: UniversalAuditContext
   ): Promise<ConfigurationEntryResponse>;
+  listConfigurations(
+    accountingEntityId: string,
+    workspaceId: string
+  ): Promise<readonly ConfigurationEntryResponse[]>;
   resolveEffectiveConfig(
     accountingEntityId: string,
     workspaceId: string,
@@ -58,44 +90,96 @@ export interface UniversalFoundationPort {
   ): Promise<EffectiveConfigurationResponse>;
 
   // D: Quota
-  reserveQuota(accountingEntityId: string, payload: ReserveQuotaPayload, actorPrincipalId: string): Promise<QuotaReservationResponse>;
-  consumeQuota(accountingEntityId: string, payload: ConsumeQuotaPayload, actorPrincipalId: string): Promise<{ balance_after: string; recorded_at_utc: string }>;
-  releaseQuota(accountingEntityId: string, reservationId: string, actorPrincipalId: string): Promise<{ released: boolean }>;
+  reserveQuota(
+    accountingEntityId: string,
+    payload: ReserveQuotaPayload,
+    actorPrincipalId: string,
+    auditCtx?: UniversalAuditContext
+  ): Promise<QuotaReservationResponse>;
+  consumeQuota(
+    accountingEntityId: string,
+    payload: ConsumeQuotaPayload,
+    actorPrincipalId: string,
+    auditCtx?: UniversalAuditContext
+  ): Promise<{ balance_after: string; recorded_at_utc: string }>;
+  releaseQuota(
+    accountingEntityId: string,
+    reservationId: string,
+    actorPrincipalId: string,
+    auditCtx?: UniversalAuditContext
+  ): Promise<{ released: boolean }>;
   getQuotaStatus(accountingEntityId: string): Promise<QuotaUsageStatusResponse>;
 
   // E: Custom Fields
-  createCustomFieldDef(accountingEntityId: string, payload: CreateCustomFieldDefPayload, actorPrincipalId: string): Promise<CustomFieldDefResponse>;
-  listCustomFieldDefs(accountingEntityId: string, targetEntityType: string): Promise<readonly CustomFieldDefResponse[]>;
-  setCustomFieldValue(accountingEntityId: string, payload: SetCustomFieldValuePayload): Promise<{ success: boolean }>;
-  getCustomFieldValues(accountingEntityId: string, targetEntityId: string): Promise<Record<string, unknown>>;
+  createCustomFieldDef(
+    accountingEntityId: string,
+    payload: CreateCustomFieldDefPayload,
+    actorPrincipalId: string,
+    auditCtx?: UniversalAuditContext
+  ): Promise<CustomFieldDefResponse>;
+  listCustomFieldDefs(
+    accountingEntityId: string,
+    targetEntityType: string
+  ): Promise<readonly CustomFieldDefResponse[]>;
+  setCustomFieldValue(
+    accountingEntityId: string,
+    payload: SetCustomFieldValuePayload,
+    auditCtx?: UniversalAuditContext
+  ): Promise<{ success: boolean }>;
+  getCustomFieldValues(
+    accountingEntityId: string,
+    targetEntityId: string,
+    includeRestrictedPii?: boolean
+  ): Promise<Record<string, unknown>>;
 
   // F: Safe Rule Engine
-  createDeclarativeRule(accountingEntityId: string, payload: CreateDeclarativeRulePayload, actorPrincipalId: string): Promise<DeclarativeRuleResponse>;
-  listDeclarativeRules(accountingEntityId: string, targetEvent?: string): Promise<readonly DeclarativeRuleResponse[]>;
-  evaluateRules(accountingEntityId: string, targetEvent: string, contextData: Record<string, unknown>): Promise<readonly EvaluateRuleResult[]>;
+  createDeclarativeRule(
+    accountingEntityId: string,
+    payload: CreateDeclarativeRulePayload,
+    actorPrincipalId: string,
+    auditCtx?: UniversalAuditContext
+  ): Promise<DeclarativeRuleResponse>;
+  listDeclarativeRules(
+    accountingEntityId: string,
+    targetEvent?: string
+  ): Promise<readonly DeclarativeRuleResponse[]>;
+  evaluateRules(
+    accountingEntityId: string,
+    targetEvent: string,
+    contextData: Record<string, unknown>
+  ): Promise<readonly EvaluateRuleResult[]>;
 
   // G: Compliance Packs
   listCompliancePacks(): Promise<readonly CompliancePackResponse[]>;
   subscribeCompliancePack(
     accountingEntityId: string,
     payload: SubscribeCompliancePackPayload,
-    actorPrincipalId: string
+    actorPrincipalId: string,
+    auditCtx?: UniversalAuditContext
   ): Promise<EntityComplianceSubscriptionResponse>;
-  getEntityComplianceSubscriptions(accountingEntityId: string): Promise<readonly EntityComplianceSubscriptionResponse[]>;
+  getEntityComplianceSubscriptions(
+    accountingEntityId: string
+  ): Promise<readonly EntityComplianceSubscriptionResponse[]>;
 
   // H: Device Trust
   enrollDevice(
     accountingEntityId: string,
     userUid: string,
     actorPrincipalId: string,
-    payload: EnrollDevicePayload
+    payload: EnrollDevicePayload,
+    auditCtx?: UniversalAuditContext
   ): Promise<RegisteredDeviceResponse>;
-  createDeviceChallenge(deviceId: string): Promise<DeviceChallengeResponse>;
+  createDeviceChallenge(
+    deviceId: string,
+    actorUid?: string,
+    clientTimestampIso?: string
+  ): Promise<DeviceChallengeResponse>;
   verifyDeviceSignature(
     deviceId: string,
     challengeNonce: string,
     signatureBase64: string,
-    payloadCanonicalHash: string
+    payloadCanonicalHash: string,
+    actorUid?: string
   ): Promise<{ valid: boolean; device_id: string }>;
   listMyDevices(userUid: string): Promise<readonly RegisteredDeviceResponse[]>;
   listEntityDevices(accountingEntityId: string): Promise<readonly RegisteredDeviceResponse[]>;
@@ -103,26 +187,1915 @@ export interface UniversalFoundationPort {
     accountingEntityId: string,
     deviceId: string,
     status: "ACTIVE" | "SUSPENDED" | "REVOKED",
-    reason?: string
+    reason?: string,
+    auditCtx?: UniversalAuditContext
   ): Promise<RegisteredDeviceResponse>;
 }
 
-// In-Memory Implementation for fast unit testing & execution environments
+const FEATURE_FLAG_MODULE_GROUPS: Readonly<Record<string, readonly string[]>> = {
+  inventory_enabled: ["M18", "M19", "M20", "M21", "M22", "M23", "M24"],
+  multi_branch_enabled: ["M47"],
+  fixed_assets_enabled: ["M32", "M33", "M39"],
+  approval_workflows_enabled: ["M45", "M50"],
+  payroll_enabled: ["M37", "M38"],
+};
+
+function isModuleEnabledByFlags(
+  moduleCode: string,
+  featureFlags: Record<string, unknown> | null | undefined,
+  moduleConfigOverride?: boolean
+): boolean {
+  if (typeof moduleConfigOverride === "boolean") {
+    return moduleConfigOverride;
+  }
+  if (!featureFlags) return true;
+  for (const [flagKey, codes] of Object.entries(FEATURE_FLAG_MODULE_GROUPS)) {
+    if (codes.includes(moduleCode) && featureFlags[flagKey] === false) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function validateEcdsaP256SpkiBase64(spkiBase64: string): { derBuffer: Buffer; fingerprint: string } {
+  const normalized = spkiBase64.replace(/\s+/g, "");
+  let derBuf: Buffer;
+  try {
+    derBuf = Buffer.from(normalized, "base64");
+    if (
+      derBuf.length < 48 ||
+      derBuf.toString("base64").replace(/=+$/, "") !== normalized.replace(/=+$/, "")
+    ) {
+      throw new Error("Malformed base64");
+    }
+    const keyObj = createPublicKey({ key: derBuf, format: "der", type: "spki" });
+    if (keyObj.asymmetricKeyType !== "ec" || keyObj.asymmetricKeyDetails?.namedCurve !== "prime256v1") {
+      throw new Error("Unsupported EC curve; P-256 (prime256v1) required");
+    }
+  } catch {
+    throw new UniversalFoundationError(
+      422,
+      "VALIDATION_FAILED",
+      "public_key_spki_base64 must be a valid base64-encoded ECDSA P-256 (prime256v1) SPKI public key."
+    );
+  }
+  const fingerprint = createHash("sha256").update(derBuf).digest("hex");
+  return { derBuffer: derBuf, fingerprint };
+}
+
+function toComparableScalar(v: unknown): bigint | number | null {
+  if (typeof v === "bigint") return v;
+  if (typeof v === "number" && Number.isFinite(v)) {
+    return Number.isSafeInteger(v) ? BigInt(v) : v;
+  }
+  if (typeof v === "string" && /^-?\d+$/.test(v.trim())) {
+    return BigInt(v.trim());
+  }
+  return null;
+}
+
+function compareScalars(a: unknown, b: unknown): number | null {
+  const ca = toComparableScalar(a);
+  const cb = toComparableScalar(b);
+  if (ca === null || cb === null) return null;
+  if (typeof ca === "bigint" && typeof cb === "bigint") {
+    return ca < cb ? -1 : ca > cb ? 1 : 0;
+  }
+  const na = typeof ca === "bigint" ? Number(ca) : ca;
+  const nb = typeof cb === "bigint" ? Number(cb) : cb;
+  return na < nb ? -1 : na > nb ? 1 : 0;
+}
+
+export function evalAstNode(node: AstNode, context: Record<string, unknown>, depth = 0): boolean {
+  if (depth > 10) {
+    throw new UniversalFoundationError(422, "VALIDATION_FAILED", "Declarative rule AST exceeds max depth (10).");
+  }
+  switch (node.op) {
+    case "AND":
+      return (node.children ?? []).every((child) => evalAstNode(child, context, depth + 1));
+    case "OR":
+      return (node.children ?? []).some((child) => evalAstNode(child, context, depth + 1));
+    case "NOT":
+      return !(node.children?.[0] && evalAstNode(node.children[0], context, depth + 1));
+    case "EQ": {
+      if (!node.field) return false;
+      const val = context[node.field];
+      if (val === node.value) return true;
+      return compareScalars(val, node.value) === 0;
+    }
+    case "NEQ": {
+      if (!node.field) return false;
+      const val = context[node.field];
+      const cmp = compareScalars(val, node.value);
+      return cmp !== null ? cmp !== 0 : val !== node.value;
+    }
+    case "GT": {
+      if (!node.field) return false;
+      const cmp = compareScalars(context[node.field], node.value);
+      return cmp !== null ? cmp > 0 : false;
+    }
+    case "GTE": {
+      if (!node.field) return false;
+      const cmp = compareScalars(context[node.field], node.value);
+      return cmp !== null ? cmp >= 0 : false;
+    }
+    case "LT": {
+      if (!node.field) return false;
+      const cmp = compareScalars(context[node.field], node.value);
+      return cmp !== null ? cmp < 0 : false;
+    }
+    case "LTE": {
+      if (!node.field) return false;
+      const cmp = compareScalars(context[node.field], node.value);
+      return cmp !== null ? cmp <= 0 : false;
+    }
+    case "IN":
+      return node.field && Array.isArray(node.value)
+        ? (node.value as unknown[]).includes(context[node.field])
+        : false;
+    case "NOT_IN":
+      return node.field && Array.isArray(node.value)
+        ? !(node.value as unknown[]).includes(context[node.field])
+        : false;
+    default:
+      return false;
+  }
+}
+
+function validateConfigValueType(payload: PutConfigurationEntryPayload): void {
+  const v = payload.config_value;
+  switch (payload.value_type) {
+    case "string":
+      if (typeof v !== "string") {
+        throw new UniversalFoundationError(422, "VALIDATION_FAILED", "config_value must be a string.");
+      }
+      break;
+    case "integer":
+      if (typeof v !== "number" || !Number.isInteger(v)) {
+        throw new UniversalFoundationError(422, "VALIDATION_FAILED", "config_value must be an integer.");
+      }
+      break;
+    case "bigint":
+      if (typeof v !== "string" || !/^-?\d+$/.test(v)) {
+        throw new UniversalFoundationError(422, "VALIDATION_FAILED", "config_value must be a decimal integer string for bigint.");
+      }
+      break;
+    case "boolean":
+      if (typeof v !== "boolean") {
+        throw new UniversalFoundationError(422, "VALIDATION_FAILED", "config_value must be a boolean.");
+      }
+      break;
+    case "currency_code":
+      if (typeof v !== "string" || !/^[A-Z]{3,10}$/.test(v)) {
+        throw new UniversalFoundationError(422, "VALIDATION_FAILED", "config_value must be an uppercase ISO-4217 code.");
+      }
+      break;
+    case "json":
+      if (v === undefined) {
+        throw new UniversalFoundationError(422, "VALIDATION_FAILED", "config_value is required for json type.");
+      }
+      break;
+  }
+}
+
+function maskConfigEntry(entry: ConfigurationEntryResponse): ConfigurationEntryResponse {
+  if (!entry.is_secret) return entry;
+  return { ...entry, config_value: "***MASKED***" };
+}
+
+function toIsoString(val: unknown): string {
+  if (val instanceof Date) return val.toISOString();
+  return typeof val === "string" ? val : new Date().toISOString();
+}
+
+function toNullableIsoString(val: unknown): string | null {
+  if (val === null || val === undefined) return null;
+  if (val instanceof Date) return val.toISOString();
+  return typeof val === "string" ? val : null;
+}
+
+function mapCustomFieldTypedValues(
+  dataType: CustomFieldDefResponse["data_type"],
+  enumOptions: readonly string[],
+  rawValue: unknown
+): {
+  textValue: string | null;
+  integerValue: number | null;
+  bigintValue: string | null;
+  booleanValue: boolean | null;
+  dateValue: string | null;
+  timestampValue: string | null;
+} {
+  if (rawValue === null) {
+    return {
+      textValue: null,
+      integerValue: null,
+      bigintValue: null,
+      booleanValue: null,
+      dateValue: null,
+      timestampValue: null,
+    };
+  }
+  switch (dataType) {
+    case "text":
+      if (typeof rawValue !== "string") {
+        throw new UniversalFoundationError(422, "VALIDATION_FAILED", "Custom field requires a text string value.");
+      }
+      return { textValue: rawValue, integerValue: null, bigintValue: null, booleanValue: null, dateValue: null, timestampValue: null };
+    case "enum": {
+      if (typeof rawValue !== "string" || !enumOptions.includes(rawValue)) {
+        throw new UniversalFoundationError(422, "VALIDATION_FAILED", `Custom field value must be one of enum_options: ${enumOptions.join(", ")}`);
+      }
+      return { textValue: rawValue, integerValue: null, bigintValue: null, booleanValue: null, dateValue: null, timestampValue: null };
+    }
+    case "integer":
+      if (typeof rawValue !== "number" || !Number.isInteger(rawValue) || rawValue < -2147483648 || rawValue > 2147483647) {
+        throw new UniversalFoundationError(422, "VALIDATION_FAILED", "Custom field requires a 32-bit integer value.");
+      }
+      return { textValue: null, integerValue: rawValue, bigintValue: null, booleanValue: null, dateValue: null, timestampValue: null };
+    case "bigint": {
+      const str = typeof rawValue === "number" && Number.isInteger(rawValue) ? String(rawValue) : String(rawValue);
+      if (!/^-?\d+$/.test(str)) {
+        throw new UniversalFoundationError(422, "VALIDATION_FAILED", "Custom field requires a bigint integer string.");
+      }
+      return { textValue: null, integerValue: null, bigintValue: str, booleanValue: null, dateValue: null, timestampValue: null };
+    }
+    case "boolean":
+      if (typeof rawValue !== "boolean") {
+        throw new UniversalFoundationError(422, "VALIDATION_FAILED", "Custom field requires a boolean value.");
+      }
+      return { textValue: null, integerValue: null, bigintValue: null, booleanValue: rawValue, dateValue: null, timestampValue: null };
+    case "date":
+      if (typeof rawValue !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(rawValue)) {
+        throw new UniversalFoundationError(422, "VALIDATION_FAILED", "Custom field requires YYYY-MM-DD date string.");
+      }
+      return { textValue: null, integerValue: null, bigintValue: null, booleanValue: null, dateValue: rawValue, timestampValue: null };
+    case "timestamp":
+      if (typeof rawValue !== "string" || Number.isNaN(Date.parse(rawValue))) {
+        throw new UniversalFoundationError(422, "VALIDATION_FAILED", "Custom field requires valid ISO-8601 timestamp string.");
+      }
+      return { textValue: null, integerValue: null, bigintValue: null, booleanValue: null, dateValue: null, timestampValue: rawValue };
+  }
+}
+
+async function appendUniversalAudit(
+  tx: SqlExecutor,
+  params: {
+    readonly accountingEntityId: string;
+    readonly siteId?: string | null;
+    readonly actorPrincipalId: string;
+    readonly auditCtx?: UniversalAuditContext | undefined;
+    readonly action: string;
+    readonly entityTable: string;
+    readonly entityId: string;
+    readonly documentNumber?: string | null;
+    readonly summary: string;
+  }
+): Promise<void> {
+  const actorName = params.auditCtx?.actorName ?? "System";
+  const actorRole = params.auditCtx?.actorRole ?? "owner";
+  const requestId = params.auditCtx?.requestId ?? `req_${randomBytes(6).toString("hex")}`;
+  await tx.query(
+    `SELECT public.fn_append_audit_log($1::uuid,$2::uuid,$3::uuid,$4::text,$5::text,$6::text,$7::text,$8::uuid,$9::text,$10::text,$11::text)`,
+    [
+      params.accountingEntityId,
+      params.siteId ?? null,
+      params.actorPrincipalId,
+      actorName,
+      actorRole,
+      params.action,
+      params.entityTable,
+      params.entityId,
+      params.documentNumber ?? null,
+      params.summary,
+      requestId,
+    ]
+  );
+}
+
+// =============================================================================
+// Real PostgreSQL Repository (`SET LOCAL ROLE mizan_app` + `FORCE RLS`)
+// =============================================================================
+
+export function createPgUniversalFoundationRepository(runner: PgSessionRunner): UniversalFoundationPort {
+  async function withUniversalTx<T>(
+    opts: {
+      readonly accountingEntityId?: string | null;
+      readonly workspaceId?: string | null;
+      readonly principalId?: string | null;
+      readonly firebaseUid?: string | null;
+    },
+    fn: (tx: SqlExecutor) => Promise<T>
+  ): Promise<T> {
+    return runner.withTransaction(async (tx) => {
+      await tx.query("SET LOCAL ROLE mizan_app");
+      if (opts.accountingEntityId) {
+        await tx.query("SELECT set_config('app.accounting_entity_id', $1, true)", [opts.accountingEntityId]);
+      }
+      if (opts.workspaceId) {
+        await tx.query("SELECT set_config('app.workspace_id', $1, true)", [opts.workspaceId]);
+      }
+      if (opts.principalId) {
+        await tx.query("SELECT set_config('app.principal_id', $1, true)", [opts.principalId]);
+      }
+      if (opts.firebaseUid) {
+        await tx.query("SELECT set_config('app.firebase_uid', $1, true)", [opts.firebaseUid]);
+      }
+      return fn(tx);
+    });
+  }
+
+  async function ensureAndLockEntityQuotaRow(
+    tx: SqlExecutor,
+    accountingEntityId: string
+  ): Promise<{
+    plan_code: string;
+    max_users: number;
+    max_sites: number;
+    max_monthly_journal_entries: number;
+    max_storage_bytes: string;
+    used_storage_bytes: string;
+    billing_cycle_start: string;
+    billing_cycle_end: string;
+  }> {
+    await tx.query(
+      `INSERT INTO public.entity_quotas (
+         accounting_entity_id, plan_code, max_users, max_sites, max_monthly_journal_entries,
+         max_storage_bytes, used_storage_bytes, billing_cycle_start, billing_cycle_end
+       ) VALUES (
+         $1, 'STANDARD', 10, 5, 10000,
+         1073741824, 0,
+         date_trunc('month', now())::date,
+         (date_trunc('month', now()) + interval '1 month - 1 day')::date
+       )
+       ON CONFLICT (accounting_entity_id) DO NOTHING`,
+      [accountingEntityId]
+    );
+
+    const rowRes = await tx.query<{
+      plan_code: string;
+      max_users: number;
+      max_sites: number;
+      max_monthly_journal_entries: number;
+      max_storage_bytes: string;
+      used_storage_bytes: string;
+      billing_cycle_start: string;
+      billing_cycle_end: string;
+    }>(
+      `SELECT plan_code, max_users, max_sites, max_monthly_journal_entries,
+              max_storage_bytes::text, used_storage_bytes::text,
+              billing_cycle_start::text, billing_cycle_end::text
+       FROM public.entity_quotas
+       WHERE accounting_entity_id = $1
+       FOR UPDATE`,
+      [accountingEntityId]
+    );
+    const q = rowRes.rows[0];
+    if (!q) {
+      throw new UniversalFoundationError(404, "NOT_FOUND", "Accounting entity quota record not found.");
+    }
+    return q;
+  }
+
+  async function computeQuotaStatusInTx(
+    tx: SqlExecutor,
+    accountingEntityId: string
+  ): Promise<QuotaUsageStatusResponse> {
+    const q = await ensureAndLockEntityQuotaRow(tx, accountingEntityId);
+
+    // Expire elapsed ACTIVE reservations first
+    await tx.query(
+      `UPDATE public.quota_reservations
+       SET status = 'EXPIRED'
+       WHERE accounting_entity_id = $1
+         AND status = 'ACTIVE'
+         AND expires_at_utc <= now()`,
+      [accountingEntityId]
+    );
+
+    // Optional API_CALL override from configuration_entries
+    const apiCfgRes = await tx.query<{ config_value: unknown }>(
+      `SELECT config_value
+       FROM public.configuration_entries
+       WHERE accounting_entity_id = $1
+         AND scope_type = 'ACCOUNTING_ENTITY'
+         AND config_namespace = 'quotas'
+         AND config_key = 'max_monthly_api_calls'
+       LIMIT 1`,
+      [accountingEntityId]
+    );
+    const rawApiLimit = apiCfgRes.rows[0]?.config_value;
+    const defaultApiLimit = q.plan_code.toUpperCase() === "ENTERPRISE" ? "1000000" : "100000";
+    const apiLimit =
+      typeof rawApiLimit === "string" && /^[1-9]\d*$/.test(rawApiLimit)
+        ? rawApiLimit
+        : typeof rawApiLimit === "number" && Number.isInteger(rawApiLimit) && rawApiLimit > 0
+        ? String(rawApiLimit)
+        : defaultApiLimit;
+
+    const ledgerRes = await tx.query<{ resource_type: QuotaResourceType; total_used: string }>(
+      `SELECT resource_type, GREATEST(0, COALESCE(SUM(delta_amount), 0))::text AS total_used
+       FROM public.quota_usage_ledger
+       WHERE accounting_entity_id = $1
+       GROUP BY resource_type`,
+      [accountingEntityId]
+    );
+    const usedByType = new Map<QuotaResourceType, bigint>();
+    for (const r of ledgerRes.rows) {
+      usedByType.set(r.resource_type, BigInt(r.total_used));
+    }
+
+    const resvRes = await tx.query<{ resource_type: QuotaResourceType; total_reserved: string }>(
+      `SELECT resource_type, COALESCE(SUM(reserved_amount), 0)::text AS total_reserved
+       FROM public.quota_reservations
+       WHERE accounting_entity_id = $1
+         AND status = 'ACTIVE'
+         AND expires_at_utc > now()
+       GROUP BY resource_type`,
+      [accountingEntityId]
+    );
+    const reservedByType = new Map<QuotaResourceType, bigint>();
+    for (const r of resvRes.rows) {
+      reservedByType.set(r.resource_type, BigInt(r.total_reserved));
+    }
+
+    const limits: Record<QuotaResourceType, bigint> = {
+      JOURNAL_ENTRY: BigInt(q.max_monthly_journal_entries),
+      STORAGE_BYTES: BigInt(q.max_storage_bytes),
+      USER_SEAT: BigInt(q.max_users),
+      SITE_SEAT: BigInt(q.max_sites),
+      API_CALL: BigInt(apiLimit),
+    };
+
+    const storageUsed =
+      BigInt(q.used_storage_bytes) > (usedByType.get("STORAGE_BYTES") ?? 0n)
+        ? BigInt(q.used_storage_bytes)
+        : (usedByType.get("STORAGE_BYTES") ?? 0n);
+
+    const buildEntry = (rt: QuotaResourceType) => {
+      const limit = limits[rt];
+      const used = rt === "STORAGE_BYTES" ? storageUsed : (usedByType.get(rt) ?? 0n);
+      const reserved = reservedByType.get(rt) ?? 0n;
+      const available = limit - used - reserved;
+      return {
+        limit: limit.toString(),
+        used: used.toString(),
+        reserved: reserved.toString(),
+        available: (available > 0n ? available : 0n).toString(),
+      };
+    };
+
+    return {
+      accounting_entity_id: accountingEntityId,
+      plan_code: q.plan_code,
+      resources: {
+        JOURNAL_ENTRY: buildEntry("JOURNAL_ENTRY"),
+        STORAGE_BYTES: buildEntry("STORAGE_BYTES"),
+        USER_SEAT: buildEntry("USER_SEAT"),
+        SITE_SEAT: buildEntry("SITE_SEAT"),
+        API_CALL: buildEntry("API_CALL"),
+      },
+      billing_cycle_start: q.billing_cycle_start.slice(0, 10),
+      billing_cycle_end: q.billing_cycle_end.slice(0, 10),
+    };
+  }
+
+  function mapPgConfigRow(r: {
+    id: string;
+    scope_type: ConfigurationEntryResponse["scope_type"];
+    workspace_id: string | null;
+    accounting_entity_id: string | null;
+    site_id: string | null;
+    config_namespace: string;
+    config_key: string;
+    config_value: unknown;
+    value_type: ConfigurationEntryResponse["value_type"];
+    is_secret: boolean;
+    effective_from_utc: unknown;
+    updated_by_principal_id: string | null;
+    created_at_utc: unknown;
+    updated_at_utc: unknown;
+  }): ConfigurationEntryResponse {
+    return maskConfigEntry({
+      id: r.id,
+      scope_type: r.scope_type,
+      workspace_id: r.workspace_id,
+      accounting_entity_id: r.accounting_entity_id,
+      site_id: r.site_id,
+      config_namespace: r.config_namespace,
+      config_key: r.config_key,
+      config_value: r.config_value,
+      value_type: r.value_type,
+      is_secret: r.is_secret,
+      effective_from_utc: toIsoString(r.effective_from_utc),
+      updated_by_principal_id: r.updated_by_principal_id,
+      created_at_utc: toIsoString(r.created_at_utc),
+      updated_at_utc: toIsoString(r.updated_at_utc),
+    });
+  }
+
+  return {
+    async getUniversalCatalog(accountingEntityId, actorRolePermissions) {
+      return withUniversalTx({ accountingEntityId }, async (tx) => {
+        const regRes = await tx.query<{
+          functional_module_id: number;
+          module_code: string;
+          name_en: string;
+          name_ar: string;
+          execution_wave: UniversalModuleRuntimeStatus["execution_wave"];
+          release_target: string;
+          canonical_path: string;
+          required_read_permission: string;
+          dependencies: unknown;
+          is_implemented: boolean;
+        }>(
+          `SELECT functional_module_id, module_code, name_en, name_ar, execution_wave,
+                  release_target, canonical_path, required_read_permission, dependencies, is_implemented
+           FROM public.universal_modules_registry
+           ORDER BY functional_module_id ASC`
+        );
+        if (regRes.rows.length !== 60) {
+          throw new UniversalFoundationError(
+            500,
+            "CATALOG_CORRUPT",
+            `Expected 60 rows in universal_modules_registry, got ${regRes.rows.length}.`
+          );
+        }
+
+        const aeRes = await tx.query<{ feature_flags: Record<string, unknown> | null }>(
+          `SELECT feature_flags FROM public.accounting_entities WHERE id = $1`,
+          [accountingEntityId]
+        );
+        const featureFlags = aeRes.rows[0]?.feature_flags ?? {};
+
+        const modConfigRes = await tx.query<{ config_key: string; config_value: unknown }>(
+          `SELECT config_key, config_value
+           FROM public.configuration_entries
+           WHERE accounting_entity_id = $1
+             AND scope_type = 'ACCOUNTING_ENTITY'
+             AND config_namespace = 'modules'`,
+          [accountingEntityId]
+        );
+        const modEnabledOverride = new Map<string, boolean>();
+        for (const cRow of modConfigRes.rows) {
+          const match = /^(m\d{2})\.enabled$/i.exec(cRow.config_key);
+          if (match?.[1] && typeof cRow.config_value === "boolean") {
+            modEnabledOverride.set(match[1].toUpperCase(), cRow.config_value);
+          }
+        }
+
+        const entRes = await tx.query<{
+          module_code: string;
+          status: string;
+          effective_from_utc: unknown;
+          effective_until_utc: unknown;
+        }>(
+          `SELECT module_code, status, effective_from_utc, effective_until_utc
+           FROM public.entity_module_entitlements
+           WHERE accounting_entity_id = $1`,
+          [accountingEntityId]
+        );
+        const entitlementMap = new Map<string, boolean>();
+        const nowMs = Date.now();
+        for (const eRow of entRes.rows) {
+          const fromMs = Date.parse(toIsoString(eRow.effective_from_utc));
+          const untilIso = toNullableIsoString(eRow.effective_until_utc);
+          const untilMs = untilIso ? Date.parse(untilIso) : null;
+          const isEntitled =
+            eRow.status === "ENABLED" &&
+            fromMs <= nowMs &&
+            (untilMs === null || untilMs > nowMs);
+          entitlementMap.set(eRow.module_code, isEntitled);
+        }
+
+        const modules: UniversalModuleRuntimeStatus[] = regRes.rows.map((row) => ({
+          functional_module_id: row.functional_module_id,
+          module_code: row.module_code,
+          name_en: row.name_en,
+          name_ar: row.name_ar,
+          execution_wave: row.execution_wave,
+          release_target: row.release_target,
+          canonical_path: row.canonical_path,
+          required_read_permission: row.required_read_permission,
+          dependencies: Array.isArray(row.dependencies) ? row.dependencies.map(String) : [],
+          implemented: row.is_implemented,
+          enabled: isModuleEnabledByFlags(
+            row.module_code,
+            featureFlags,
+            modEnabledOverride.get(row.module_code)
+          ),
+          entitled: entitlementMap.has(row.module_code)
+            ? Boolean(entitlementMap.get(row.module_code))
+            : true,
+          authorized: actorRolePermissions.has(row.required_read_permission),
+        }));
+
+        return {
+          accounting_entity_id: accountingEntityId,
+          release_target: "V1.0 Universal",
+          total_modules: 60,
+          modules,
+          wave_counts: {
+            E1: modules.filter((m) => m.execution_wave === "E1").length,
+            E2: modules.filter((m) => m.execution_wave === "E2").length,
+            E3: modules.filter((m) => m.execution_wave === "E3").length,
+            E4: modules.filter((m) => m.execution_wave === "E4").length,
+            E5: modules.filter((m) => m.execution_wave === "E5").length,
+          },
+        };
+      });
+    },
+
+    async setModuleEntitlement(
+      accountingEntityId,
+      moduleCode,
+      payload,
+      actorPrincipalId,
+      auditCtx
+    ) {
+      if (!/^M(0[1-9]|[1-5][0-9]|60)$/.test(moduleCode)) {
+        throw new UniversalFoundationError(422, "VALIDATION_FAILED", `Invalid module_code '${moduleCode}'.`);
+      }
+      return withUniversalTx({ accountingEntityId, principalId: actorPrincipalId }, async (tx) => {
+        const res = await tx.query<{
+          id: string;
+          accounting_entity_id: string;
+          module_code: string;
+          status: "ENABLED" | "DISABLED" | "SUSPENDED";
+          updated_at_utc: unknown;
+        }>(
+          `INSERT INTO public.entity_module_entitlements (
+             accounting_entity_id, module_code, status, configured_by_principal_id, notes
+           ) VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (accounting_entity_id, module_code) DO UPDATE SET
+             status = EXCLUDED.status,
+             configured_by_principal_id = EXCLUDED.configured_by_principal_id,
+             notes = EXCLUDED.notes,
+             updated_at_utc = now()
+           RETURNING id, accounting_entity_id, module_code, status, updated_at_utc`,
+          [accountingEntityId, moduleCode, payload.status, actorPrincipalId, payload.notes ?? null]
+        );
+        const row = res.rows[0]!;
+        await appendUniversalAudit(tx, {
+          accountingEntityId,
+          actorPrincipalId,
+          auditCtx,
+          action: "module_entitlement.update",
+          entityTable: "entity_module_entitlements",
+          entityId: row.id,
+          documentNumber: row.module_code,
+          summary: `Module ${row.module_code} entitlement set to ${row.status}`,
+        });
+        return {
+          accounting_entity_id: row.accounting_entity_id,
+          module_code: row.module_code,
+          status: row.status,
+          updated_at_utc: toIsoString(row.updated_at_utc),
+        };
+      });
+    },
+
+    async putConfiguration(accountingEntityId, workspaceId, payload, actorPrincipalId, auditCtx) {
+      if (payload.scope_type === "PLATFORM") {
+        throw new UniversalFoundationError(
+          403,
+          "FORBIDDEN",
+          "Tenant owners and users cannot modify PLATFORM scope configuration"
+        );
+      }
+      if (payload.scope_type === "SITE" && !payload.site_id) {
+        throw new UniversalFoundationError(422, "VALIDATION_FAILED", "site_id is required when scope_type = SITE.");
+      }
+      validateConfigValueType(payload);
+
+      return withUniversalTx(
+        { accountingEntityId, workspaceId, principalId: actorPrincipalId },
+        async (tx) => {
+          if (payload.scope_type === "SITE" && payload.site_id) {
+            const siteRes = await tx.query<{ id: string }>(
+              `SELECT id FROM public.sites WHERE id = $1 AND accounting_entity_id = $2`,
+              [payload.site_id, accountingEntityId]
+            );
+            if (!siteRes.rows[0]) {
+              throw new UniversalFoundationError(
+                404,
+                "NOT_FOUND",
+                "Site does not exist in this accounting entity."
+              );
+            }
+          }
+
+          const effectiveFrom = payload.effective_from_utc ?? new Date().toISOString();
+          const serializedValue = JSON.stringify(payload.config_value);
+          let querySql: string;
+          let paramsArr: unknown[];
+
+          if (payload.scope_type === "WORKSPACE") {
+            querySql = `
+              INSERT INTO public.configuration_entries (
+                scope_type, workspace_id, accounting_entity_id, site_id,
+                config_namespace, config_key, config_value, value_type, is_secret,
+                effective_from_utc, updated_by_principal_id
+              ) VALUES ('WORKSPACE', $1, NULL, NULL, $2, $3, $4::jsonb, $5, $6, $7::timestamptz, $8)
+              ON CONFLICT (workspace_id, config_namespace, config_key) WHERE scope_type = 'WORKSPACE'
+              DO UPDATE SET
+                config_value = EXCLUDED.config_value,
+                value_type = EXCLUDED.value_type,
+                is_secret = EXCLUDED.is_secret,
+                effective_from_utc = EXCLUDED.effective_from_utc,
+                updated_by_principal_id = EXCLUDED.updated_by_principal_id,
+                updated_at_utc = now()
+              RETURNING *`;
+            paramsArr = [
+              workspaceId,
+              payload.config_namespace,
+              payload.config_key,
+              serializedValue,
+              payload.value_type,
+              payload.is_secret,
+              effectiveFrom,
+              actorPrincipalId,
+            ];
+          } else if (payload.scope_type === "SITE") {
+            querySql = `
+              INSERT INTO public.configuration_entries (
+                scope_type, workspace_id, accounting_entity_id, site_id,
+                config_namespace, config_key, config_value, value_type, is_secret,
+                effective_from_utc, updated_by_principal_id
+              ) VALUES ('SITE', NULL, $1, $2, $3, $4, $5::jsonb, $6, $7, $8::timestamptz, $9)
+              ON CONFLICT (site_id, config_namespace, config_key) WHERE scope_type = 'SITE'
+              DO UPDATE SET
+                config_value = EXCLUDED.config_value,
+                value_type = EXCLUDED.value_type,
+                is_secret = EXCLUDED.is_secret,
+                effective_from_utc = EXCLUDED.effective_from_utc,
+                updated_by_principal_id = EXCLUDED.updated_by_principal_id,
+                updated_at_utc = now()
+              RETURNING *`;
+            paramsArr = [
+              accountingEntityId,
+              payload.site_id,
+              payload.config_namespace,
+              payload.config_key,
+              serializedValue,
+              payload.value_type,
+              payload.is_secret,
+              effectiveFrom,
+              actorPrincipalId,
+            ];
+          } else {
+            querySql = `
+              INSERT INTO public.configuration_entries (
+                scope_type, workspace_id, accounting_entity_id, site_id,
+                config_namespace, config_key, config_value, value_type, is_secret,
+                effective_from_utc, updated_by_principal_id
+              ) VALUES ('ACCOUNTING_ENTITY', NULL, $1, NULL, $2, $3, $4::jsonb, $5, $6, $7::timestamptz, $8)
+              ON CONFLICT (accounting_entity_id, config_namespace, config_key) WHERE scope_type = 'ACCOUNTING_ENTITY'
+              DO UPDATE SET
+                config_value = EXCLUDED.config_value,
+                value_type = EXCLUDED.value_type,
+                is_secret = EXCLUDED.is_secret,
+                effective_from_utc = EXCLUDED.effective_from_utc,
+                updated_by_principal_id = EXCLUDED.updated_by_principal_id,
+                updated_at_utc = now()
+              RETURNING *`;
+            paramsArr = [
+              accountingEntityId,
+              payload.config_namespace,
+              payload.config_key,
+              serializedValue,
+              payload.value_type,
+              payload.is_secret,
+              effectiveFrom,
+              actorPrincipalId,
+            ];
+          }
+
+          const res = await tx.query<any>(querySql, paramsArr);
+          const row = res.rows[0]!;
+          await appendUniversalAudit(tx, {
+            accountingEntityId,
+            siteId: payload.site_id ?? null,
+            actorPrincipalId,
+            auditCtx,
+            action: "configuration.upsert",
+            entityTable: "configuration_entries",
+            entityId: row.id,
+            documentNumber: `${payload.scope_type}:${payload.config_namespace}.${payload.config_key}`,
+            summary: `Updated ${payload.scope_type} config ${payload.config_namespace}.${payload.config_key}`,
+          });
+          return mapPgConfigRow(row);
+        }
+      );
+    },
+
+    async listConfigurations(accountingEntityId, workspaceId) {
+      return withUniversalTx({ accountingEntityId, workspaceId }, async (tx) => {
+        const res = await tx.query<any>(
+          `SELECT * FROM public.configuration_entries
+           WHERE scope_type = 'PLATFORM'
+              OR (scope_type = 'WORKSPACE' AND workspace_id = $1)
+              OR (scope_type IN ('ACCOUNTING_ENTITY', 'SITE') AND accounting_entity_id = $2)
+           ORDER BY
+             CASE scope_type
+               WHEN 'PLATFORM' THEN 1
+               WHEN 'WORKSPACE' THEN 2
+               WHEN 'ACCOUNTING_ENTITY' THEN 3
+               WHEN 'SITE' THEN 4
+             END ASC,
+             config_namespace ASC, config_key ASC`,
+          [workspaceId, accountingEntityId]
+        );
+        return res.rows.map(mapPgConfigRow);
+      });
+    },
+
+    async resolveEffectiveConfig(accountingEntityId, workspaceId, siteId, namespace, key) {
+      return withUniversalTx({ accountingEntityId, workspaceId }, async (tx) => {
+        const res = await tx.query<{
+          scope_type: ConfigurationEntryResponse["scope_type"];
+          config_value: unknown;
+          value_type: ConfigurationEntryResponse["value_type"];
+          is_secret: boolean;
+          effective_from_utc: unknown;
+        }>(
+          `SELECT scope_type, config_value, value_type, is_secret, effective_from_utc
+           FROM public.configuration_entries
+           WHERE config_namespace = $1
+             AND config_key = $2
+             AND effective_from_utc <= now()
+             AND (
+               scope_type = 'PLATFORM'
+               OR (scope_type = 'WORKSPACE' AND workspace_id = $3)
+               OR (scope_type = 'ACCOUNTING_ENTITY' AND accounting_entity_id = $4)
+               OR ($5::uuid IS NOT NULL AND scope_type = 'SITE' AND accounting_entity_id = $4 AND site_id = $5::uuid)
+             )
+           ORDER BY
+             CASE scope_type
+               WHEN 'SITE' THEN 1
+               WHEN 'ACCOUNTING_ENTITY' THEN 2
+               WHEN 'WORKSPACE' THEN 3
+               WHEN 'PLATFORM' THEN 4
+             END ASC
+           LIMIT 1`,
+          [namespace, key, workspaceId, accountingEntityId, siteId]
+        );
+        const hit = res.rows[0];
+        if (!hit) {
+          throw new UniversalFoundationError(
+            404,
+            "CONFIG_NOT_FOUND",
+            `Configuration ${namespace}.${key} not found across all inheritance scopes`
+          );
+        }
+        return {
+          accounting_entity_id: accountingEntityId,
+          config_namespace: namespace,
+          config_key: key,
+          effective_value: hit.is_secret ? "***MASKED***" : hit.config_value,
+          value_type: hit.value_type,
+          resolved_scope: hit.scope_type,
+          effective_from_utc: toIsoString(hit.effective_from_utc),
+        };
+      });
+    },
+
+    async reserveQuota(accountingEntityId, payload, actorPrincipalId, auditCtx) {
+      return withUniversalTx({ accountingEntityId, principalId: actorPrincipalId }, async (tx) => {
+        const existingRes = await tx.query<{
+          id: string;
+          accounting_entity_id: string;
+          resource_type: QuotaResourceType;
+          reserved_amount: string;
+          status: QuotaReservationResponse["status"];
+          idempotency_key: string;
+          expires_at_utc: unknown;
+          created_at_utc: unknown;
+        }>(
+          `SELECT id, accounting_entity_id, resource_type, reserved_amount::text, status,
+                  idempotency_key, expires_at_utc, created_at_utc
+           FROM public.quota_reservations
+           WHERE accounting_entity_id = $1 AND idempotency_key = $2`,
+          [accountingEntityId, payload.idempotency_key]
+        );
+        const existing = existingRes.rows[0];
+        if (existing) {
+          if (
+            existing.resource_type !== payload.resource_type ||
+            existing.reserved_amount !== payload.reserved_amount
+          ) {
+            throw new UniversalFoundationError(
+              409,
+              "CONFLICT",
+              "Idempotency-Key already used with different quota reservation parameters."
+            );
+          }
+          return {
+            id: existing.id,
+            accounting_entity_id: existing.accounting_entity_id,
+            resource_type: existing.resource_type,
+            reserved_amount: existing.reserved_amount,
+            status: existing.status,
+            idempotency_key: existing.idempotency_key,
+            expires_at_utc: toIsoString(existing.expires_at_utc),
+            created_at_utc: toIsoString(existing.created_at_utc),
+          };
+        }
+
+        const status = await computeQuotaStatusInTx(tx, accountingEntityId);
+        const resStatus = status.resources[payload.resource_type];
+        if (!resStatus || BigInt(payload.reserved_amount) > BigInt(resStatus.available)) {
+          throw new UniversalFoundationError(
+            503,
+            "QUOTA_EXCEEDED",
+            `Insufficient quota available for ${payload.resource_type}`
+          );
+        }
+
+        const insRes = await tx.query<{
+          id: string;
+          accounting_entity_id: string;
+          resource_type: QuotaResourceType;
+          reserved_amount: string;
+          status: QuotaReservationResponse["status"];
+          idempotency_key: string;
+          expires_at_utc: unknown;
+          created_at_utc: unknown;
+        }>(
+          `INSERT INTO public.quota_reservations (
+             accounting_entity_id, resource_type, reserved_amount, status,
+             idempotency_key, actor_principal_id, expires_at_utc
+           ) VALUES ($1, $2, $3::bigint, 'ACTIVE', $4, $5, now() + make_interval(secs => $6::int))
+           RETURNING id, accounting_entity_id, resource_type, reserved_amount::text, status,
+                     idempotency_key, expires_at_utc, created_at_utc`,
+          [
+            accountingEntityId,
+            payload.resource_type,
+            payload.reserved_amount,
+            payload.idempotency_key,
+            actorPrincipalId,
+            payload.ttl_seconds,
+          ]
+        );
+        const created = insRes.rows[0]!;
+        await appendUniversalAudit(tx, {
+          accountingEntityId,
+          actorPrincipalId,
+          auditCtx,
+          action: "quota.reserve",
+          entityTable: "quota_reservations",
+          entityId: created.id,
+          documentNumber: created.resource_type,
+          summary: `Reserved ${created.reserved_amount} units of ${created.resource_type}`,
+        });
+        return {
+          id: created.id,
+          accounting_entity_id: created.accounting_entity_id,
+          resource_type: created.resource_type,
+          reserved_amount: created.reserved_amount,
+          status: created.status,
+          idempotency_key: created.idempotency_key,
+          expires_at_utc: toIsoString(created.expires_at_utc),
+          created_at_utc: toIsoString(created.created_at_utc),
+        };
+      });
+    },
+
+    async consumeQuota(accountingEntityId, payload, actorPrincipalId, auditCtx) {
+      return withUniversalTx({ accountingEntityId, principalId: actorPrincipalId }, async (tx) => {
+        const existingRes = await tx.query<{
+          resource_type: QuotaResourceType;
+          delta_amount: string;
+          balance_after: string;
+          recorded_at_utc: unknown;
+        }>(
+          `SELECT resource_type, delta_amount::text, balance_after::text, recorded_at_utc
+           FROM public.quota_usage_ledger
+           WHERE accounting_entity_id = $1 AND idempotency_key = $2`,
+          [accountingEntityId, payload.idempotency_key]
+        );
+        const existing = existingRes.rows[0];
+        if (existing) {
+          if (
+            existing.resource_type !== payload.resource_type ||
+            existing.delta_amount !== payload.delta_amount
+          ) {
+            throw new UniversalFoundationError(
+              409,
+              "CONFLICT",
+              "Idempotency-Key already used with different quota consumption payload."
+            );
+          }
+          return {
+            balance_after: existing.balance_after,
+            recorded_at_utc: toIsoString(existing.recorded_at_utc),
+          };
+        }
+
+        const status = await computeQuotaStatusInTx(tx, accountingEntityId);
+        const resInfo = status.resources[payload.resource_type];
+        const deltaBigInt = BigInt(payload.delta_amount);
+
+        if (payload.reservation_id) {
+          const rsvRes = await tx.query<{
+            id: string;
+            resource_type: QuotaResourceType;
+            reserved_amount: string;
+            status: string;
+            expires_at_utc: unknown;
+          }>(
+            `SELECT id, resource_type, reserved_amount::text, status, expires_at_utc
+             FROM public.quota_reservations
+             WHERE id = $1 AND accounting_entity_id = $2
+             FOR UPDATE`,
+            [payload.reservation_id, accountingEntityId]
+          );
+          const rsv = rsvRes.rows[0];
+          if (!rsv) {
+            throw new UniversalFoundationError(404, "NOT_FOUND", "Quota reservation not found.");
+          }
+          if (rsv.resource_type !== payload.resource_type) {
+            throw new UniversalFoundationError(422, "VALIDATION_FAILED", "Reservation resource_type mismatch.");
+          }
+          if (rsv.status !== "ACTIVE") {
+            throw new UniversalFoundationError(409, "CONFLICT", `Quota reservation is already ${rsv.status}.`);
+          }
+          if (new Date(toIsoString(rsv.expires_at_utc)) <= new Date()) {
+            await tx.query(`UPDATE public.quota_reservations SET status = 'EXPIRED' WHERE id = $1`, [rsv.id]);
+            throw new UniversalFoundationError(409, "CONFLICT", "Quota reservation has expired.");
+          }
+          const reservedAmt = BigInt(rsv.reserved_amount);
+          if (deltaBigInt > reservedAmt + BigInt(resInfo.available)) {
+            throw new UniversalFoundationError(503, "QUOTA_EXCEEDED", `Insufficient quota available for ${payload.resource_type}`);
+          }
+          await tx.query(
+            `UPDATE public.quota_reservations
+             SET status = 'CONSUMED', consumed_at_utc = now()
+             WHERE id = $1`,
+            [rsv.id]
+          );
+        } else {
+          if (!resInfo || deltaBigInt > BigInt(resInfo.available)) {
+            throw new UniversalFoundationError(
+              503,
+              "QUOTA_EXCEEDED",
+              `Insufficient quota available for ${payload.resource_type}`
+            );
+          }
+        }
+
+        const currentUsed = BigInt(resInfo.used);
+        const balanceAfter = currentUsed + deltaBigInt;
+
+        const insRes = await tx.query<{
+          id: string;
+          balance_after: string;
+          recorded_at_utc: unknown;
+        }>(
+          `INSERT INTO public.quota_usage_ledger (
+             accounting_entity_id, resource_type, delta_amount, balance_after,
+             operation_type, idempotency_key, actor_principal_id,
+             reference_document_type, reference_document_id
+           ) VALUES ($1, $2, $3::bigint, $4::bigint, 'CONSUME', $5, $6, $7, $8)
+           RETURNING id, balance_after::text, recorded_at_utc`,
+          [
+            accountingEntityId,
+            payload.resource_type,
+            payload.delta_amount,
+            balanceAfter.toString(),
+            payload.idempotency_key,
+            actorPrincipalId,
+            payload.reference_document_type ?? null,
+            payload.reference_document_id ?? null,
+          ]
+        );
+        const row = insRes.rows[0]!;
+
+        if (payload.resource_type === "STORAGE_BYTES") {
+          await tx.query(
+            `UPDATE public.entity_quotas
+             SET used_storage_bytes = $2::bigint, updated_at_utc = now()
+             WHERE accounting_entity_id = $1`,
+            [accountingEntityId, balanceAfter.toString()]
+          );
+        }
+
+        await appendUniversalAudit(tx, {
+          accountingEntityId,
+          actorPrincipalId,
+          auditCtx,
+          action: "quota.consume",
+          entityTable: "quota_usage_ledger",
+          entityId: row.id,
+          documentNumber: payload.resource_type,
+          summary: `Consumed ${payload.delta_amount} of ${payload.resource_type} (balance_after=${row.balance_after})`,
+        });
+
+        return {
+          balance_after: row.balance_after,
+          recorded_at_utc: toIsoString(row.recorded_at_utc),
+        };
+      });
+    },
+
+    async releaseQuota(accountingEntityId, reservationId, actorPrincipalId, auditCtx) {
+      return withUniversalTx({ accountingEntityId, principalId: actorPrincipalId }, async (tx) => {
+        const res = await tx.query<{ id: string; status: string; resource_type: string; reserved_amount: string }>(
+          `SELECT id, status, resource_type, reserved_amount::text
+           FROM public.quota_reservations
+           WHERE id = $1 AND accounting_entity_id = $2
+           FOR UPDATE`,
+          [reservationId, accountingEntityId]
+        );
+        const rsv = res.rows[0];
+        if (!rsv) {
+          throw new UniversalFoundationError(404, "NOT_FOUND", "Reservation not found");
+        }
+        if (rsv.status !== "ACTIVE") {
+          throw new UniversalFoundationError(409, "CONFLICT", `Reservation is already ${rsv.status}`);
+        }
+        await tx.query(
+          `UPDATE public.quota_reservations
+           SET status = 'RELEASED', released_at_utc = now()
+           WHERE id = $1`,
+          [reservationId]
+        );
+        await appendUniversalAudit(tx, {
+          accountingEntityId,
+          actorPrincipalId,
+          auditCtx,
+          action: "quota.release",
+          entityTable: "quota_reservations",
+          entityId: reservationId,
+          documentNumber: rsv.resource_type,
+          summary: `Released ${rsv.reserved_amount} reserved units of ${rsv.resource_type}`,
+        });
+        return { released: true };
+      });
+    },
+
+    async getQuotaStatus(accountingEntityId) {
+      return withUniversalTx({ accountingEntityId }, async (tx) =>
+        computeQuotaStatusInTx(tx, accountingEntityId)
+      );
+    },
+
+    async createCustomFieldDef(accountingEntityId, payload, actorPrincipalId, auditCtx) {
+      if (payload.data_type === "enum" && payload.enum_options.length === 0) {
+        throw new UniversalFoundationError(422, "VALIDATION_FAILED", "enum_options must be non-empty when data_type = 'enum'.");
+      }
+      return withUniversalTx({ accountingEntityId, principalId: actorPrincipalId }, async (tx) => {
+        const existing = await tx.query<{ id: string }>(
+          `SELECT id FROM public.custom_field_definitions
+           WHERE accounting_entity_id = $1 AND target_entity_type = $2 AND field_key = $3`,
+          [accountingEntityId, payload.target_entity_type, payload.field_key]
+        );
+        if (existing.rows[0]) {
+          throw new UniversalFoundationError(
+            409,
+            "CONFLICT",
+            `Custom field ${payload.field_key} already exists on ${payload.target_entity_type}`
+          );
+        }
+
+        const res = await tx.query<any>(
+          `INSERT INTO public.custom_field_definitions (
+             accounting_entity_id, target_entity_type, field_key,
+             field_label_en, field_label_ar, data_type, enum_options,
+             is_required, pii_classification, created_by_principal_id
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10)
+           RETURNING *`,
+          [
+            accountingEntityId,
+            payload.target_entity_type,
+            payload.field_key,
+            payload.field_label_en,
+            payload.field_label_ar,
+            payload.data_type,
+            JSON.stringify(payload.enum_options),
+            payload.is_required,
+            payload.pii_classification,
+            actorPrincipalId,
+          ]
+        );
+        const row = res.rows[0]!;
+        await appendUniversalAudit(tx, {
+          accountingEntityId,
+          actorPrincipalId,
+          auditCtx,
+          action: "custom_field.create_def",
+          entityTable: "custom_field_definitions",
+          entityId: row.id,
+          documentNumber: `${row.target_entity_type}.${row.field_key}`,
+          summary: `Created custom field '${row.field_key}' (${row.data_type}, PII=${row.pii_classification})`,
+        });
+        return {
+          id: row.id,
+          accounting_entity_id: row.accounting_entity_id,
+          target_entity_type: row.target_entity_type,
+          field_key: row.field_key,
+          field_label_en: row.field_label_en,
+          field_label_ar: row.field_label_ar,
+          data_type: row.data_type,
+          enum_options: Array.isArray(row.enum_options) ? row.enum_options : [],
+          is_required: row.is_required,
+          pii_classification: row.pii_classification,
+          version: row.version,
+          is_active: row.is_active,
+          created_at_utc: toIsoString(row.created_at_utc),
+          updated_at_utc: toIsoString(row.updated_at_utc),
+        };
+      });
+    },
+
+    async listCustomFieldDefs(accountingEntityId, targetEntityType) {
+      return withUniversalTx({ accountingEntityId }, async (tx) => {
+        const res = await tx.query<any>(
+          `SELECT * FROM public.custom_field_definitions
+           WHERE accounting_entity_id = $1 AND target_entity_type = $2
+           ORDER BY created_at_utc ASC`,
+          [accountingEntityId, targetEntityType]
+        );
+        return res.rows.map((row) => ({
+          id: row.id,
+          accounting_entity_id: row.accounting_entity_id,
+          target_entity_type: row.target_entity_type,
+          field_key: row.field_key,
+          field_label_en: row.field_label_en,
+          field_label_ar: row.field_label_ar,
+          data_type: row.data_type,
+          enum_options: Array.isArray(row.enum_options) ? row.enum_options : [],
+          is_required: row.is_required,
+          pii_classification: row.pii_classification,
+          version: row.version,
+          is_active: row.is_active,
+          created_at_utc: toIsoString(row.created_at_utc),
+          updated_at_utc: toIsoString(row.updated_at_utc),
+        }));
+      });
+    },
+
+    async setCustomFieldValue(accountingEntityId, payload, auditCtx) {
+      return withUniversalTx(
+        { accountingEntityId, principalId: auditCtx?.principalId ?? null },
+        async (tx) => {
+          const defRes = await tx.query<any>(
+            `SELECT * FROM public.custom_field_definitions
+             WHERE accounting_entity_id = $1 AND field_key = $2 AND is_active = true
+             ORDER BY created_at_utc ASC
+             LIMIT 2`,
+            [accountingEntityId, payload.field_key]
+          );
+          const def = defRes.rows[0];
+          if (!def) {
+            throw new UniversalFoundationError(
+              404,
+              "NOT_FOUND",
+              `Custom field definition '${payload.field_key}' not found.`
+            );
+          }
+          if (payload.value === null && def.is_required) {
+            throw new UniversalFoundationError(
+              422,
+              "VALIDATION_FAILED",
+              `Custom field '${payload.field_key}' is required and cannot be null.`
+            );
+          }
+          const enumOpts = Array.isArray(def.enum_options) ? def.enum_options.map(String) : [];
+          const mapped = mapCustomFieldTypedValues(def.data_type, enumOpts, payload.value);
+
+          const upRes = await tx.query<{ id: string }>(
+            `INSERT INTO public.custom_field_values (
+               accounting_entity_id, field_definition_id, target_entity_id,
+               text_value, integer_value, bigint_value, boolean_value, date_value, timestamp_value
+             ) VALUES ($1, $2, $3, $4, $5, $6::bigint, $7, $8::date, $9::timestamptz)
+             ON CONFLICT (accounting_entity_id, field_definition_id, target_entity_id)
+             DO UPDATE SET
+               text_value = EXCLUDED.text_value,
+               integer_value = EXCLUDED.integer_value,
+               bigint_value = EXCLUDED.bigint_value,
+               boolean_value = EXCLUDED.boolean_value,
+               date_value = EXCLUDED.date_value,
+               timestamp_value = EXCLUDED.timestamp_value,
+               updated_at_utc = now()
+             RETURNING id`,
+            [
+              accountingEntityId,
+              def.id,
+              payload.target_entity_id,
+              mapped.textValue,
+              mapped.integerValue,
+              mapped.bigintValue,
+              mapped.booleanValue,
+              mapped.dateValue,
+              mapped.timestampValue,
+            ]
+          );
+
+          if (auditCtx && (def.pii_classification === "CONFIDENTIAL" || def.pii_classification === "RESTRICTED_PII")) {
+            await appendUniversalAudit(tx, {
+              accountingEntityId,
+              actorPrincipalId: auditCtx.principalId,
+              auditCtx,
+              action: "custom_field.set_pii_value",
+              entityTable: "custom_field_values",
+              entityId: upRes.rows[0]!.id,
+              documentNumber: def.field_key,
+              summary: `Updated ${def.pii_classification} custom field '${def.field_key}' for target ${payload.target_entity_id}`,
+            });
+          }
+
+          return { success: true };
+        }
+      );
+    },
+
+    async getCustomFieldValues(accountingEntityId, targetEntityId, includeRestrictedPii = true) {
+      return withUniversalTx({ accountingEntityId }, async (tx) => {
+        const res = await tx.query<{
+          field_key: string;
+          data_type: CustomFieldDefResponse["data_type"];
+          pii_classification: CustomFieldDefResponse["pii_classification"];
+          text_value: string | null;
+          integer_value: number | null;
+          bigint_value: string | null;
+          boolean_value: boolean | null;
+          date_value: string | null;
+          timestamp_value: unknown;
+        }>(
+          `SELECT d.field_key, d.data_type, d.pii_classification,
+                  v.text_value, v.integer_value, v.bigint_value::text AS bigint_value,
+                  v.boolean_value, v.date_value::text AS date_value, v.timestamp_value
+           FROM public.custom_field_values v
+           JOIN public.custom_field_definitions d
+             ON d.id = v.field_definition_id AND d.accounting_entity_id = v.accounting_entity_id
+           WHERE v.accounting_entity_id = $1 AND v.target_entity_id = $2`,
+          [accountingEntityId, targetEntityId]
+        );
+        const result: Record<string, unknown> = {};
+        for (const r of res.rows) {
+          if (
+            !includeRestrictedPii &&
+            (r.pii_classification === "CONFIDENTIAL" || r.pii_classification === "RESTRICTED_PII")
+          ) {
+            result[r.field_key] = "***REDACTED***";
+            continue;
+          }
+          switch (r.data_type) {
+            case "text":
+            case "enum":
+              result[r.field_key] = r.text_value;
+              break;
+            case "integer":
+              result[r.field_key] = r.integer_value;
+              break;
+            case "bigint":
+              result[r.field_key] = r.bigint_value;
+              break;
+            case "boolean":
+              result[r.field_key] = r.boolean_value;
+              break;
+            case "date":
+              result[r.field_key] = r.date_value ? r.date_value.slice(0, 10) : null;
+              break;
+            case "timestamp":
+              result[r.field_key] = toNullableIsoString(r.timestamp_value);
+              break;
+          }
+        }
+        return result;
+      });
+    },
+
+    async createDeclarativeRule(accountingEntityId, payload, actorPrincipalId, auditCtx) {
+      // Validate AST depth upfront
+      evalAstNode(payload.ast_expression, {});
+      return withUniversalTx({ accountingEntityId, principalId: actorPrincipalId }, async (tx) => {
+        const res = await tx.query<any>(
+          `INSERT INTO public.declarative_rules (
+             accounting_entity_id, rule_code, rule_name_en, rule_name_ar,
+             target_event, ast_expression, action_type, action_payload,
+             is_enabled, created_by_principal_id
+           ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8::jsonb, $9, $10)
+           ON CONFLICT (accounting_entity_id, rule_code) DO UPDATE SET
+             rule_name_en = EXCLUDED.rule_name_en,
+             rule_name_ar = EXCLUDED.rule_name_ar,
+             target_event = EXCLUDED.target_event,
+             ast_expression = EXCLUDED.ast_expression,
+             action_type = EXCLUDED.action_type,
+             action_payload = EXCLUDED.action_payload,
+             is_enabled = EXCLUDED.is_enabled,
+             version = public.declarative_rules.version + 1,
+             updated_at_utc = now()
+           RETURNING *`,
+          [
+            accountingEntityId,
+            payload.rule_code,
+            payload.rule_name_en,
+            payload.rule_name_ar,
+            payload.target_event,
+            JSON.stringify(payload.ast_expression),
+            payload.action_type,
+            JSON.stringify(payload.action_payload),
+            payload.is_enabled,
+            actorPrincipalId,
+          ]
+        );
+        const row = res.rows[0]!;
+        await appendUniversalAudit(tx, {
+          accountingEntityId,
+          actorPrincipalId,
+          auditCtx,
+          action: "declarative_rule.upsert",
+          entityTable: "declarative_rules",
+          entityId: row.id,
+          documentNumber: row.rule_code,
+          summary: `Upserted declarative rule '${row.rule_code}' on ${row.target_event}`,
+        });
+        return {
+          id: row.id,
+          accounting_entity_id: row.accounting_entity_id,
+          rule_code: row.rule_code,
+          rule_name_en: row.rule_name_en,
+          rule_name_ar: row.rule_name_ar,
+          target_event: row.target_event,
+          ast_expression: row.ast_expression,
+          action_type: row.action_type,
+          action_payload: row.action_payload ?? {},
+          is_enabled: row.is_enabled,
+          version: row.version,
+          created_at_utc: toIsoString(row.created_at_utc),
+          updated_at_utc: toIsoString(row.updated_at_utc),
+        };
+      });
+    },
+
+    async listDeclarativeRules(accountingEntityId, targetEvent) {
+      return withUniversalTx({ accountingEntityId }, async (tx) => {
+        const res = targetEvent
+          ? await tx.query<any>(
+              `SELECT * FROM public.declarative_rules
+               WHERE accounting_entity_id = $1 AND target_event = $2
+               ORDER BY created_at_utc ASC`,
+              [accountingEntityId, targetEvent]
+            )
+          : await tx.query<any>(
+              `SELECT * FROM public.declarative_rules
+               WHERE accounting_entity_id = $1
+               ORDER BY created_at_utc ASC`,
+              [accountingEntityId]
+            );
+        return res.rows.map((row) => ({
+          id: row.id,
+          accounting_entity_id: row.accounting_entity_id,
+          rule_code: row.rule_code,
+          rule_name_en: row.rule_name_en,
+          rule_name_ar: row.rule_name_ar,
+          target_event: row.target_event,
+          ast_expression: row.ast_expression,
+          action_type: row.action_type,
+          action_payload: row.action_payload ?? {},
+          is_enabled: row.is_enabled,
+          version: row.version,
+          created_at_utc: toIsoString(row.created_at_utc),
+          updated_at_utc: toIsoString(row.updated_at_utc),
+        }));
+      });
+    },
+
+    async evaluateRules(accountingEntityId, targetEvent, contextData) {
+      return withUniversalTx({ accountingEntityId }, async (tx) => {
+        const res = await tx.query<any>(
+          `SELECT rule_code, ast_expression, action_type, action_payload
+           FROM public.declarative_rules
+           WHERE accounting_entity_id = $1
+             AND target_event = $2
+             AND is_enabled = true
+           ORDER BY created_at_utc ASC`,
+          [accountingEntityId, targetEvent]
+        );
+        return res.rows.map((row) => ({
+          rule_code: row.rule_code,
+          matched: evalAstNode(row.ast_expression, contextData),
+          action_type: row.action_type,
+          action_payload: row.action_payload ?? {},
+        }));
+      });
+    },
+
+    async listCompliancePacks() {
+      return withUniversalTx({}, async (tx) => {
+        const res = await tx.query<any>(
+          `SELECT * FROM public.compliance_packs_registry ORDER BY pack_code ASC`
+        );
+        return res.rows.map((row) => ({
+          id: row.id,
+          pack_code: row.pack_code,
+          name_en: row.name_en,
+          name_ar: row.name_ar,
+          country_code: row.country_code,
+          version: row.version,
+          config_schema: row.config_schema ?? {},
+          default_enabled: row.default_enabled,
+          documentation_url: row.documentation_url ?? null,
+          created_at_utc: toIsoString(row.created_at_utc),
+        }));
+      });
+    },
+
+    async subscribeCompliancePack(accountingEntityId, payload, actorPrincipalId, auditCtx) {
+      return withUniversalTx({ accountingEntityId, principalId: actorPrincipalId }, async (tx) => {
+        const packRes = await tx.query<{ pack_code: string }>(
+          `SELECT pack_code FROM public.compliance_packs_registry WHERE pack_code = $1`,
+          [payload.pack_code]
+        );
+        if (!packRes.rows[0]) {
+          throw new UniversalFoundationError(404, "NOT_FOUND", `Compliance pack '${payload.pack_code}' does not exist.`);
+        }
+
+        const res = await tx.query<any>(
+          `INSERT INTO public.entity_compliance_subscriptions (
+             accounting_entity_id, pack_code, status, configuration_data,
+             activated_at_utc, configured_by_principal_id
+           ) VALUES (
+             $1, $2, $3, $4::jsonb,
+             CASE WHEN $3 = 'ACTIVE' THEN now() ELSE NULL END,
+             $5
+           )
+           ON CONFLICT (accounting_entity_id, pack_code) DO UPDATE SET
+             status = EXCLUDED.status,
+             configuration_data = EXCLUDED.configuration_data,
+             activated_at_utc = CASE WHEN EXCLUDED.status = 'ACTIVE' THEN COALESCE(public.entity_compliance_subscriptions.activated_at_utc, now()) ELSE NULL END,
+             configured_by_principal_id = EXCLUDED.configured_by_principal_id,
+             updated_at_utc = now()
+           RETURNING *`,
+          [
+            accountingEntityId,
+            payload.pack_code,
+            payload.status,
+            JSON.stringify(payload.configuration_data),
+            actorPrincipalId,
+          ]
+        );
+        const row = res.rows[0]!;
+        await appendUniversalAudit(tx, {
+          accountingEntityId,
+          actorPrincipalId,
+          auditCtx,
+          action: "compliance_pack.subscribe",
+          entityTable: "entity_compliance_subscriptions",
+          entityId: row.id,
+          documentNumber: row.pack_code,
+          summary: `Compliance pack '${row.pack_code}' status set to ${row.status}`,
+        });
+        return {
+          id: row.id,
+          accounting_entity_id: row.accounting_entity_id,
+          pack_code: row.pack_code,
+          status: row.status,
+          configuration_data: row.configuration_data ?? {},
+          activated_at_utc: toNullableIsoString(row.activated_at_utc),
+          created_at_utc: toIsoString(row.created_at_utc),
+          updated_at_utc: toIsoString(row.updated_at_utc),
+        };
+      });
+    },
+
+    async getEntityComplianceSubscriptions(accountingEntityId) {
+      return withUniversalTx({ accountingEntityId }, async (tx) => {
+        const res = await tx.query<any>(
+          `SELECT * FROM public.entity_compliance_subscriptions
+           WHERE accounting_entity_id = $1
+           ORDER BY pack_code ASC`,
+          [accountingEntityId]
+        );
+        return res.rows.map((row) => ({
+          id: row.id,
+          accounting_entity_id: row.accounting_entity_id,
+          pack_code: row.pack_code,
+          status: row.status,
+          configuration_data: row.configuration_data ?? {},
+          activated_at_utc: toNullableIsoString(row.activated_at_utc),
+          created_at_utc: toIsoString(row.created_at_utc),
+          updated_at_utc: toIsoString(row.updated_at_utc),
+        }));
+      });
+    },
+
+    async enrollDevice(accountingEntityId, userUid, actorPrincipalId, payload, auditCtx) {
+      const { fingerprint } = validateEcdsaP256SpkiBase64(payload.public_key_spki_base64);
+      const normalizedKey = payload.public_key_spki_base64.replace(/\s+/g, "");
+
+      return withUniversalTx(
+        { accountingEntityId, principalId: actorPrincipalId, firebaseUid: userUid },
+        async (tx) => {
+          const dupRes = await tx.query<{ id: string }>(
+            `SELECT id FROM public.registered_devices
+             WHERE accounting_entity_id = $1 AND public_key_fingerprint = $2`,
+            [accountingEntityId, fingerprint]
+          );
+          if (dupRes.rows[0]) {
+            throw new UniversalFoundationError(
+              409,
+              "CONFLICT",
+              "A device with this public key fingerprint is already enrolled in this entity."
+            );
+          }
+
+          const res = await tx.query<any>(
+            `INSERT INTO public.registered_devices (
+               accounting_entity_id, user_uid, enrolled_by_principal_id,
+               device_name, platform, public_key_spki_base64, public_key_fingerprint,
+               status, last_seen_at_utc
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'ACTIVE', now())
+             RETURNING *`,
+            [
+              accountingEntityId,
+              userUid,
+              actorPrincipalId,
+              payload.device_name,
+              payload.platform,
+              normalizedKey,
+              fingerprint,
+            ]
+          );
+          const row = res.rows[0]!;
+          await appendUniversalAudit(tx, {
+            accountingEntityId,
+            actorPrincipalId,
+            auditCtx,
+            action: "device.enroll",
+            entityTable: "registered_devices",
+            entityId: row.id,
+            documentNumber: row.public_key_fingerprint.slice(0, 12),
+            summary: `Enrolled ${row.platform} device '${row.device_name}' for uid=${userUid}`,
+          });
+          return {
+            id: row.id,
+            accounting_entity_id: row.accounting_entity_id,
+            user_uid: row.user_uid,
+            device_name: row.device_name,
+            platform: row.platform,
+            public_key_fingerprint: row.public_key_fingerprint,
+            status: row.status,
+            last_seen_at_utc: toNullableIsoString(row.last_seen_at_utc),
+            enrolled_at_utc: toIsoString(row.enrolled_at_utc),
+            revoked_at_utc: toNullableIsoString(row.revoked_at_utc),
+          };
+        }
+      );
+    },
+
+    async createDeviceChallenge(deviceId, actorUid, clientTimestampIso) {
+      if (!actorUid) {
+        throw new UniversalFoundationError(401, "UNAUTHENTICATED", "Authenticated user identity is required for device challenge.");
+      }
+      return withUniversalTx({ firebaseUid: actorUid }, async (tx) => {
+        const devRes = await tx.query<{
+          id: string;
+          accounting_entity_id: string;
+          user_uid: string;
+          status: string;
+        }>(
+          `SELECT id, accounting_entity_id, user_uid, status
+           FROM public.registered_devices
+           WHERE id = $1`,
+          [deviceId]
+        );
+        const device = devRes.rows[0];
+        if (!device || device.user_uid !== actorUid || device.status !== "ACTIVE") {
+          throw new UniversalFoundationError(403, "DEVICE_NOT_ACTIVE", "Device is not enrolled or active");
+        }
+
+        await tx.query("SELECT set_config('app.accounting_entity_id', $1, true)", [device.accounting_entity_id]);
+
+        const nonce = randomBytes(32).toString("hex");
+        const clientTs = clientTimestampIso ?? new Date().toISOString();
+        const insRes = await tx.query<{ expires_at_utc: unknown; created_at_utc: unknown }>(
+          `INSERT INTO public.device_auth_challenges (
+             device_id, challenge_nonce, client_timestamp, expires_at_utc
+           ) VALUES ($1, $2, $3::timestamptz, now() + interval '300 seconds')
+           RETURNING expires_at_utc, created_at_utc`,
+          [deviceId, nonce, clientTs]
+        );
+        const row = insRes.rows[0]!;
+        return {
+          challenge_nonce: nonce,
+          device_id: deviceId,
+          server_timestamp: toIsoString(row.created_at_utc),
+          expires_at_utc: toIsoString(row.expires_at_utc),
+        };
+      });
+    },
+
+    async verifyDeviceSignature(
+      deviceId,
+      challengeNonce,
+      signatureBase64,
+      payloadCanonicalHash,
+      actorUid
+    ) {
+      if (!actorUid) {
+        throw new UniversalFoundationError(401, "UNAUTHENTICATED", "Authenticated user identity is required for device verification.");
+      }
+      return withUniversalTx({ firebaseUid: actorUid }, async (tx) => {
+        const devRes = await tx.query<{
+          id: string;
+          accounting_entity_id: string;
+          user_uid: string;
+          public_key_spki_base64: string;
+          status: string;
+        }>(
+          `SELECT id, accounting_entity_id, user_uid, public_key_spki_base64, status
+           FROM public.registered_devices
+           WHERE id = $1`,
+          [deviceId]
+        );
+        const device = devRes.rows[0];
+        if (!device || device.user_uid !== actorUid || device.status !== "ACTIVE") {
+          throw new UniversalFoundationError(403, "DEVICE_NOT_ACTIVE", "Device is not active");
+        }
+
+        await tx.query("SELECT set_config('app.accounting_entity_id', $1, true)", [device.accounting_entity_id]);
+
+        const chRes = await tx.query<{
+          id: string;
+          device_id: string;
+          expires_at_utc: unknown;
+          consumed_at_utc: unknown;
+        }>(
+          `SELECT id, device_id, expires_at_utc, consumed_at_utc
+           FROM public.device_auth_challenges
+           WHERE challenge_nonce = $1
+           FOR UPDATE`,
+          [challengeNonce]
+        );
+        const challenge = chRes.rows[0];
+        if (!challenge) {
+          throw new UniversalFoundationError(401, "INVALID_CHALLENGE", "Challenge nonce not found");
+        }
+        if (challenge.consumed_at_utc !== null) {
+          throw new UniversalFoundationError(401, "CHALLENGE_REPLAYED", "Challenge nonce already consumed");
+        }
+        if (new Date(toIsoString(challenge.expires_at_utc)) <= new Date()) {
+          throw new UniversalFoundationError(401, "CHALLENGE_EXPIRED", "Challenge nonce expired");
+        }
+        if (challenge.device_id !== deviceId) {
+          throw new UniversalFoundationError(403, "DEVICE_MISMATCH", "Challenge does not belong to this device");
+        }
+
+        const messageToSign = `${challengeNonce}:${payloadCanonicalHash}`;
+        const pubKey = createPublicKey({
+          key: Buffer.from(device.public_key_spki_base64, "base64"),
+          format: "der",
+          type: "spki",
+        });
+
+        try {
+          const verifier = createVerify("SHA256");
+          verifier.update(messageToSign);
+          const isVerified = verifier.verify(pubKey, Buffer.from(signatureBase64, "base64"));
+          if (!isVerified) {
+            throw new UniversalFoundationError(401, "SIGNATURE_INVALID", "Cryptographic signature verification failed");
+          }
+        } catch (err) {
+          if (err instanceof UniversalFoundationError) throw err;
+          throw new UniversalFoundationError(401, "SIGNATURE_VERIFICATION_ERROR", "Failed to verify signature");
+        }
+
+        const updCh = await tx.query(
+          `UPDATE public.device_auth_challenges
+           SET consumed_at_utc = now()
+           WHERE id = $1 AND consumed_at_utc IS NULL`,
+          [challenge.id]
+        );
+        if ((updCh.rowCount ?? 0) !== 1) {
+          throw new UniversalFoundationError(401, "CHALLENGE_REPLAYED", "Challenge nonce already consumed");
+        }
+
+        await tx.query(
+          `UPDATE public.registered_devices
+           SET last_seen_at_utc = now()
+           WHERE id = $1`,
+          [deviceId]
+        );
+
+        return { valid: true, device_id: deviceId };
+      });
+    },
+
+    async listMyDevices(userUid) {
+      return withUniversalTx({ firebaseUid: userUid }, async (tx) => {
+        const res = await tx.query<any>(
+          `SELECT * FROM public.registered_devices
+           WHERE user_uid = $1
+           ORDER BY enrolled_at_utc DESC`,
+          [userUid]
+        );
+        return res.rows.map((d) => ({
+          id: d.id,
+          accounting_entity_id: d.accounting_entity_id,
+          user_uid: d.user_uid,
+          device_name: d.device_name,
+          platform: d.platform,
+          public_key_fingerprint: d.public_key_fingerprint,
+          status: d.status,
+          last_seen_at_utc: toNullableIsoString(d.last_seen_at_utc),
+          enrolled_at_utc: toIsoString(d.enrolled_at_utc),
+          revoked_at_utc: toNullableIsoString(d.revoked_at_utc),
+        }));
+      });
+    },
+
+    async listEntityDevices(accountingEntityId) {
+      return withUniversalTx({ accountingEntityId }, async (tx) => {
+        const res = await tx.query<any>(
+          `SELECT * FROM public.registered_devices
+           WHERE accounting_entity_id = $1
+           ORDER BY enrolled_at_utc DESC`,
+          [accountingEntityId]
+        );
+        return res.rows.map((d) => ({
+          id: d.id,
+          accounting_entity_id: d.accounting_entity_id,
+          user_uid: d.user_uid,
+          device_name: d.device_name,
+          platform: d.platform,
+          public_key_fingerprint: d.public_key_fingerprint,
+          status: d.status,
+          last_seen_at_utc: toNullableIsoString(d.last_seen_at_utc),
+          enrolled_at_utc: toIsoString(d.enrolled_at_utc),
+          revoked_at_utc: toNullableIsoString(d.revoked_at_utc),
+        }));
+      });
+    },
+
+    async updateDeviceStatus(accountingEntityId, deviceId, status, reason, auditCtx) {
+      return withUniversalTx(
+        { accountingEntityId, principalId: auditCtx?.principalId ?? null },
+        async (tx) => {
+          const res = await tx.query<any>(
+            `UPDATE public.registered_devices
+             SET status = $3,
+                 revoked_at_utc = CASE WHEN $3 = 'REVOKED' THEN now() ELSE NULL END,
+                 revocation_reason = CASE WHEN $3 IN ('REVOKED', 'SUSPENDED') THEN COALESCE($4, revocation_reason) ELSE NULL END
+             WHERE id = $1 AND accounting_entity_id = $2
+             RETURNING *`,
+            [deviceId, accountingEntityId, status, reason ?? null]
+          );
+          const d = res.rows[0];
+          if (!d) {
+            throw new UniversalFoundationError(404, "NOT_FOUND", "Device not found");
+          }
+          if (auditCtx) {
+            await appendUniversalAudit(tx, {
+              accountingEntityId,
+              actorPrincipalId: auditCtx.principalId,
+              auditCtx,
+              action: `device.${status.toLowerCase()}`,
+              entityTable: "registered_devices",
+              entityId: d.id,
+              documentNumber: d.public_key_fingerprint.slice(0, 12),
+              summary: `Device '${d.device_name}' status changed to ${status}${reason ? `: ${reason}` : ""}`,
+            });
+          }
+          return {
+            id: d.id,
+            accounting_entity_id: d.accounting_entity_id,
+            user_uid: d.user_uid,
+            device_name: d.device_name,
+            platform: d.platform,
+            public_key_fingerprint: d.public_key_fingerprint,
+            status: d.status,
+            last_seen_at_utc: toNullableIsoString(d.last_seen_at_utc),
+            enrolled_at_utc: toIsoString(d.enrolled_at_utc),
+            revoked_at_utc: toNullableIsoString(d.revoked_at_utc),
+          };
+        }
+      );
+    },
+  };
+}
+
+// =============================================================================
+// In-Memory Implementation (strictly for fast Node unit tests only)
+// =============================================================================
+
 export class InMemoryUniversalFoundationPort implements UniversalFoundationPort {
   private readonly configEntries = new Map<string, ConfigurationEntryResponse>();
+  private readonly moduleEntitlements = new Map<string, { status: "ENABLED" | "DISABLED" | "SUSPENDED"; updatedAt: string }>();
   private readonly quotaReservations = new Map<string, QuotaReservationResponse>();
   private readonly quotaLedger = new Map<string, { balance_after: string; recorded_at_utc: string }>();
+  private readonly quotaUsedByAeResource = new Map<string, bigint>();
   private readonly customFieldDefs = new Map<string, CustomFieldDefResponse>();
-  private readonly customFieldVals = new Map<string, Map<string, unknown>>(); // entityId -> (key -> value)
+  private readonly customFieldVals = new Map<string, Map<string, unknown>>();
   private readonly rules = new Map<string, DeclarativeRuleResponse>();
   private readonly complianceSubs = new Map<string, EntityComplianceSubscriptionResponse>();
   private readonly devices = new Map<string, RegisteredDeviceResponse & { public_key_spki_base64: string }>();
   private readonly challenges = new Map<string, { nonce: string; device_id: string; expires_at: Date; consumed: boolean }>();
 
   constructor() {
-    // Seed default Platform Config
-    const platformCoaKey = "platform:accounting:default_coa_mode";
-    this.configEntries.set(platformCoaKey, {
+    this.configEntries.set("platform:accounting:default_coa_mode", {
       id: "00000000-0000-4000-8000-000000000001",
       scope_type: "PLATFORM",
       workspace_id: null,
@@ -140,15 +2113,19 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     });
   }
 
-  // A: Modules Catalog
   async getUniversalCatalog(
     accountingEntityId: string,
     actorRolePermissions: ReadonlySet<string>
   ): Promise<UniversalCatalogResponse> {
     const modules: UniversalModuleRuntimeStatus[] = UNIVERSAL_60_MODULE_DEFINITIONS.map((def) => {
+      const ent = this.moduleEntitlements.get(`${accountingEntityId}:${def.module_code}`);
+      const modCfg =
+        this.configEntries.get(`ae:${accountingEntityId}:modules:${def.module_code.toLowerCase()}.enabled`) ??
+        this.configEntries.get(`ae:${accountingEntityId}:modules:${def.module_code}.enabled`);
+      const enabled =
+        modCfg && typeof modCfg.config_value === "boolean" ? modCfg.config_value : true;
+      const entitled = ent ? ent.status === "ENABLED" : true;
       const authorized = actorRolePermissions.has(def.required_read_permission);
-      const enabled = true; // In V1.0 Universal, all implemented modules are enabled by default
-      const entitled = true;
       return {
         functional_module_id: def.functional_module_id,
         module_code: def.module_code,
@@ -181,7 +2158,27 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     };
   }
 
-  // B: Configuration Studio
+  async setModuleEntitlement(
+    accountingEntityId: string,
+    moduleCode: string,
+    payload: UpdateModuleEntitlementPayload
+  ): Promise<ModuleEntitlementUpdateResult> {
+    if (!/^M(0[1-9]|[1-5][0-9]|60)$/.test(moduleCode)) {
+      throw new UniversalFoundationError(422, "VALIDATION_FAILED", `Invalid module_code '${moduleCode}'.`);
+    }
+    const now = new Date().toISOString();
+    this.moduleEntitlements.set(`${accountingEntityId}:${moduleCode}`, {
+      status: payload.status,
+      updatedAt: now,
+    });
+    return {
+      accounting_entity_id: accountingEntityId,
+      module_code: moduleCode,
+      status: payload.status,
+      updated_at_utc: now,
+    };
+  }
+
   async putConfiguration(
     accountingEntityId: string,
     workspaceId: string,
@@ -189,8 +2186,13 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     actorPrincipalId: string
   ): Promise<ConfigurationEntryResponse> {
     if (payload.scope_type === ("PLATFORM" as any)) {
-      throw new UniversalFoundationError(403, "FORBIDDEN", "Tenant owners and users cannot modify PLATFORM scope configuration");
+      throw new UniversalFoundationError(
+        403,
+        "FORBIDDEN",
+        "Tenant owners and users cannot modify PLATFORM scope configuration"
+      );
     }
+    validateConfigValueType(payload);
 
     const scopeKey =
       payload.scope_type === "WORKSPACE"
@@ -218,7 +2220,22 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     };
 
     this.configEntries.set(scopeKey, entry);
-    return entry;
+    return maskConfigEntry(entry);
+  }
+
+  async listConfigurations(
+    accountingEntityId: string,
+    workspaceId: string
+  ): Promise<readonly ConfigurationEntryResponse[]> {
+    return Array.from(this.configEntries.values())
+      .filter(
+        (e) =>
+          e.scope_type === "PLATFORM" ||
+          (e.scope_type === "WORKSPACE" && e.workspace_id === workspaceId) ||
+          ((e.scope_type === "ACCOUNTING_ENTITY" || e.scope_type === "SITE") &&
+            e.accounting_entity_id === accountingEntityId)
+      )
+      .map(maskConfigEntry);
   }
 
   async resolveEffectiveConfig(
@@ -228,15 +2245,14 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     namespace: string,
     key: string
   ): Promise<EffectiveConfigurationResponse> {
-    // Hierarchical search: Site -> AE -> Workspace -> Platform
     if (siteId) {
       const siteEntry = this.configEntries.get(`site:${siteId}:${namespace}:${key}`);
-      if (siteEntry) {
+      if (siteEntry && siteEntry.accounting_entity_id === accountingEntityId) {
         return {
           accounting_entity_id: accountingEntityId,
           config_namespace: namespace,
           config_key: key,
-          effective_value: siteEntry.config_value,
+          effective_value: siteEntry.is_secret ? "***MASKED***" : siteEntry.config_value,
           value_type: siteEntry.value_type,
           resolved_scope: "SITE",
           effective_from_utc: siteEntry.effective_from_utc,
@@ -250,7 +2266,7 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
         accounting_entity_id: accountingEntityId,
         config_namespace: namespace,
         config_key: key,
-        effective_value: aeEntry.config_value,
+        effective_value: aeEntry.is_secret ? "***MASKED***" : aeEntry.config_value,
         value_type: aeEntry.value_type,
         resolved_scope: "ACCOUNTING_ENTITY",
         effective_from_utc: aeEntry.effective_from_utc,
@@ -263,7 +2279,7 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
         accounting_entity_id: accountingEntityId,
         config_namespace: namespace,
         config_key: key,
-        effective_value: wsEntry.config_value,
+        effective_value: wsEntry.is_secret ? "***MASKED***" : wsEntry.config_value,
         value_type: wsEntry.value_type,
         resolved_scope: "WORKSPACE",
         effective_from_utc: wsEntry.effective_from_utc,
@@ -276,27 +2292,38 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
         accounting_entity_id: accountingEntityId,
         config_namespace: namespace,
         config_key: key,
-        effective_value: platformEntry.config_value,
+        effective_value: platformEntry.is_secret ? "***MASKED***" : platformEntry.config_value,
         value_type: platformEntry.value_type,
         resolved_scope: "PLATFORM",
         effective_from_utc: platformEntry.effective_from_utc,
       };
     }
 
-    // Fail-Closed when required config does not exist
-    throw new UniversalFoundationError(404, "CONFIG_NOT_FOUND", `Configuration ${namespace}.${key} not found across all inheritance scopes`);
+    throw new UniversalFoundationError(
+      404,
+      "CONFIG_NOT_FOUND",
+      `Configuration ${namespace}.${key} not found across all inheritance scopes`
+    );
   }
 
-  // D: Quota
   async reserveQuota(
     accountingEntityId: string,
-    payload: ReserveQuotaPayload,
-    actorPrincipalId: string
+    payload: ReserveQuotaPayload
   ): Promise<QuotaReservationResponse> {
     const existingKey = Array.from(this.quotaReservations.values()).find(
       (r) => r.accounting_entity_id === accountingEntityId && r.idempotency_key === payload.idempotency_key
     );
     if (existingKey) {
+      if (
+        existingKey.resource_type !== payload.resource_type ||
+        existingKey.reserved_amount !== payload.reserved_amount
+      ) {
+        throw new UniversalFoundationError(
+          409,
+          "CONFLICT",
+          "Idempotency-Key already used with different quota reservation parameters."
+        );
+      }
       return existingKey;
     }
 
@@ -327,72 +2354,131 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     return reservation;
   }
 
+  private readonly quotaLedgerMeta = new Map<
+    string,
+    { resource_type: QuotaResourceType; delta_amount: string }
+  >();
+
   async consumeQuota(
     accountingEntityId: string,
-    payload: ConsumeQuotaPayload,
-    actorPrincipalId: string
+    payload: ConsumeQuotaPayload
   ): Promise<{ balance_after: string; recorded_at_utc: string }> {
     const ledgerKey = `${accountingEntityId}:${payload.idempotency_key}`;
     const existing = this.quotaLedger.get(ledgerKey);
     if (existing) {
+      const meta = this.quotaLedgerMeta.get(ledgerKey);
+      if (
+        meta &&
+        (meta.resource_type !== payload.resource_type || meta.delta_amount !== payload.delta_amount)
+      ) {
+        throw new UniversalFoundationError(
+          409,
+          "CONFLICT",
+          "Idempotency-Key already used with different quota consumption payload."
+        );
+      }
       return existing;
     }
 
     if (payload.reservation_id) {
       const res = this.quotaReservations.get(payload.reservation_id);
-      if (res) {
-        (res as any).status = "CONSUMED";
+      if (!res || res.accounting_entity_id !== accountingEntityId) {
+        throw new UniversalFoundationError(404, "NOT_FOUND", "Reservation not found");
       }
+      if (res.status !== "ACTIVE") {
+        throw new UniversalFoundationError(409, "CONFLICT", `Reservation is already ${res.status}`);
+      }
+      (res as any).status = "CONSUMED";
     }
 
-    // For testing and simulation, calculate cumulative balance
+    const usedKey = `${accountingEntityId}:${payload.resource_type}`;
+    const prev = this.quotaUsedByAeResource.get(usedKey) ?? 0n;
+    const next = prev + BigInt(payload.delta_amount);
+    this.quotaUsedByAeResource.set(usedKey, next);
+
     const now = new Date().toISOString();
     const result = {
-      balance_after: payload.delta_amount,
+      balance_after: next.toString(),
       recorded_at_utc: now,
     };
     this.quotaLedger.set(ledgerKey, result);
+    this.quotaLedgerMeta.set(ledgerKey, {
+      resource_type: payload.resource_type,
+      delta_amount: payload.delta_amount,
+    });
     return result;
   }
 
   async releaseQuota(
     accountingEntityId: string,
-    reservationId: string,
-    actorPrincipalId: string
+    reservationId: string
   ): Promise<{ released: boolean }> {
     const res = this.quotaReservations.get(reservationId);
     if (!res || res.accounting_entity_id !== accountingEntityId) {
       throw new UniversalFoundationError(404, "NOT_FOUND", "Reservation not found");
+    }
+    if (res.status !== "ACTIVE") {
+      throw new UniversalFoundationError(409, "CONFLICT", `Reservation is already ${res.status}`);
     }
     (res as any).status = "RELEASED";
     return { released: true };
   }
 
   async getQuotaStatus(accountingEntityId: string): Promise<QuotaUsageStatusResponse> {
+    const limits: Record<QuotaResourceType, bigint> = {
+      JOURNAL_ENTRY: 100000n,
+      STORAGE_BYTES: 10737418240n,
+      USER_SEAT: 50n,
+      SITE_SEAT: 20n,
+      API_CALL: 1000000n,
+    };
+    const buildEntry = (rt: QuotaResourceType) => {
+      const limit = limits[rt];
+      const used = this.quotaUsedByAeResource.get(`${accountingEntityId}:${rt}`) ?? 0n;
+      const reserved = Array.from(this.quotaReservations.values())
+        .filter(
+          (r) =>
+            r.accounting_entity_id === accountingEntityId &&
+            r.resource_type === rt &&
+            r.status === "ACTIVE" &&
+            new Date(r.expires_at_utc) > new Date()
+        )
+        .reduce((acc, r) => acc + BigInt(r.reserved_amount), 0n);
+      const avail = limit - used - reserved;
+      return {
+        limit: limit.toString(),
+        used: used.toString(),
+        reserved: reserved.toString(),
+        available: (avail > 0n ? avail : 0n).toString(),
+      };
+    };
+
     return {
       accounting_entity_id: accountingEntityId,
       plan_code: "ENTERPRISE",
       resources: {
-        JOURNAL_ENTRY: { limit: "100000", used: "1500", reserved: "200", available: "98300" },
-        STORAGE_BYTES: { limit: "10737418240", used: "52428800", reserved: "10485760", available: "10674503680" },
-        USER_SEAT: { limit: "50", used: "5", reserved: "0", available: "45" },
-        SITE_SEAT: { limit: "20", used: "2", reserved: "0", available: "18" },
-        API_CALL: { limit: "1000000", used: "12000", reserved: "0", available: "988000" },
+        JOURNAL_ENTRY: buildEntry("JOURNAL_ENTRY"),
+        STORAGE_BYTES: buildEntry("STORAGE_BYTES"),
+        USER_SEAT: buildEntry("USER_SEAT"),
+        SITE_SEAT: buildEntry("SITE_SEAT"),
+        API_CALL: buildEntry("API_CALL"),
       },
       billing_cycle_start: "2026-01-01",
       billing_cycle_end: "2026-12-31",
     };
   }
 
-  // E: Custom Fields
   async createCustomFieldDef(
     accountingEntityId: string,
-    payload: CreateCustomFieldDefPayload,
-    actorPrincipalId: string
+    payload: CreateCustomFieldDefPayload
   ): Promise<CustomFieldDefResponse> {
     const key = `${accountingEntityId}:${payload.target_entity_type}:${payload.field_key}`;
     if (this.customFieldDefs.has(key)) {
-      throw new UniversalFoundationError(409, "CONFLICT", `Custom field ${payload.field_key} already exists on ${payload.target_entity_type}`);
+      throw new UniversalFoundationError(
+        409,
+        "CONFLICT",
+        `Custom field ${payload.field_key} already exists on ${payload.target_entity_type}`
+      );
     }
 
     const now = new Date().toISOString();
@@ -416,34 +2502,66 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     return def;
   }
 
-  async listCustomFieldDefs(accountingEntityId: string, targetEntityType: string): Promise<readonly CustomFieldDefResponse[]> {
+  async listCustomFieldDefs(
+    accountingEntityId: string,
+    targetEntityType: string
+  ): Promise<readonly CustomFieldDefResponse[]> {
     return Array.from(this.customFieldDefs.values()).filter(
       (d) => d.accounting_entity_id === accountingEntityId && d.target_entity_type === targetEntityType
     );
   }
 
-  async setCustomFieldValue(accountingEntityId: string, payload: SetCustomFieldValuePayload): Promise<{ success: boolean }> {
-    let entityVals = this.customFieldVals.get(payload.target_entity_id);
+  async setCustomFieldValue(
+    accountingEntityId: string,
+    payload: SetCustomFieldValuePayload
+  ): Promise<{ success: boolean }> {
+    const def = Array.from(this.customFieldDefs.values()).find(
+      (d) => d.accounting_entity_id === accountingEntityId && d.field_key === payload.field_key
+    );
+    if (!def) {
+      throw new UniversalFoundationError(404, "NOT_FOUND", `Custom field '${payload.field_key}' not found.`);
+    }
+    mapCustomFieldTypedValues(def.data_type, def.enum_options, payload.value);
+    const valBucketKey = `${accountingEntityId}:${payload.target_entity_id}`;
+    let entityVals = this.customFieldVals.get(valBucketKey);
     if (!entityVals) {
       entityVals = new Map<string, unknown>();
-      this.customFieldVals.set(payload.target_entity_id, entityVals);
+      this.customFieldVals.set(valBucketKey, entityVals);
     }
     entityVals.set(payload.field_key, payload.value);
     return { success: true };
   }
 
-  async getCustomFieldValues(accountingEntityId: string, targetEntityId: string): Promise<Record<string, unknown>> {
-    const entityVals = this.customFieldVals.get(targetEntityId);
+  async getCustomFieldValues(
+    accountingEntityId: string,
+    targetEntityId: string,
+    includeRestrictedPii = true
+  ): Promise<Record<string, unknown>> {
+    const entityVals = this.customFieldVals.get(`${accountingEntityId}:${targetEntityId}`);
     if (!entityVals) return {};
-    return Object.fromEntries(entityVals.entries());
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of entityVals.entries()) {
+      const def = Array.from(this.customFieldDefs.values()).find(
+        (d) => d.accounting_entity_id === accountingEntityId && d.field_key === k
+      );
+      if (
+        !includeRestrictedPii &&
+        def &&
+        (def.pii_classification === "CONFIDENTIAL" || def.pii_classification === "RESTRICTED_PII")
+      ) {
+        out[k] = "***REDACTED***";
+      } else {
+        out[k] = v;
+      }
+    }
+    return out;
   }
 
-  // F: Safe Rule Engine (AST Allowlist)
   async createDeclarativeRule(
     accountingEntityId: string,
-    payload: CreateDeclarativeRulePayload,
-    actorPrincipalId: string
+    payload: CreateDeclarativeRulePayload
   ): Promise<DeclarativeRuleResponse> {
+    evalAstNode(payload.ast_expression, {});
     const key = `${accountingEntityId}:${payload.rule_code}`;
     const now = new Date().toISOString();
     const rule: DeclarativeRuleResponse = {
@@ -465,7 +2583,10 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     return rule;
   }
 
-  async listDeclarativeRules(accountingEntityId: string, targetEvent?: string): Promise<readonly DeclarativeRuleResponse[]> {
+  async listDeclarativeRules(
+    accountingEntityId: string,
+    targetEvent?: string
+  ): Promise<readonly DeclarativeRuleResponse[]> {
     return Array.from(this.rules.values()).filter(
       (r) => r.accounting_entity_id === accountingEntityId && (!targetEvent || r.target_event === targetEvent)
     );
@@ -479,62 +2600,14 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     const applicableRules = Array.from(this.rules.values()).filter(
       (r) => r.accounting_entity_id === accountingEntityId && r.target_event === targetEvent && r.is_enabled
     );
-
-    const results: EvaluateRuleResult[] = [];
-    for (const rule of applicableRules) {
-      const matched = this.evalAstNode(rule.ast_expression, contextData);
-      results.push({
-        rule_code: rule.rule_code,
-        matched,
-        action_type: rule.action_type,
-        action_payload: rule.action_payload,
-      });
-    }
-    return results;
+    return applicableRules.map((rule) => ({
+      rule_code: rule.rule_code,
+      matched: evalAstNode(rule.ast_expression, contextData),
+      action_type: rule.action_type,
+      action_payload: rule.action_payload,
+    }));
   }
 
-  private evalAstNode(node: AstNode, context: Record<string, unknown>): boolean {
-    switch (node.op) {
-      case "AND":
-        return (node.children ?? []).every((child) => this.evalAstNode(child, context));
-      case "OR":
-        return (node.children ?? []).some((child) => this.evalAstNode(child, context));
-      case "NOT":
-        return !(node.children?.[0] && this.evalAstNode(node.children[0], context));
-      case "EQ":
-        return node.field ? context[node.field] === node.value : false;
-      case "NEQ":
-        return node.field ? context[node.field] !== node.value : false;
-      case "GT": {
-        if (!node.field) return false;
-        const val = context[node.field];
-        return typeof val === "number" && typeof node.value === "number" ? val > node.value : false;
-      }
-      case "GTE": {
-        if (!node.field) return false;
-        const val = context[node.field];
-        return typeof val === "number" && typeof node.value === "number" ? val >= node.value : false;
-      }
-      case "LT": {
-        if (!node.field) return false;
-        const val = context[node.field];
-        return typeof val === "number" && typeof node.value === "number" ? val < node.value : false;
-      }
-      case "LTE": {
-        if (!node.field) return false;
-        const val = context[node.field];
-        return typeof val === "number" && typeof node.value === "number" ? val <= node.value : false;
-      }
-      case "IN":
-        return node.field && Array.isArray(node.value) ? (node.value as unknown[]).includes(context[node.field]) : false;
-      case "NOT_IN":
-        return node.field && Array.isArray(node.value) ? !(node.value as unknown[]).includes(context[node.field]) : false;
-      default:
-        return false;
-    }
-  }
-
-  // G: Compliance Packs
   async listCompliancePacks(): Promise<readonly CompliancePackResponse[]> {
     return [
       {
@@ -578,8 +2651,7 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
 
   async subscribeCompliancePack(
     accountingEntityId: string,
-    payload: SubscribeCompliancePackPayload,
-    actorPrincipalId: string
+    payload: SubscribeCompliancePackPayload
   ): Promise<EntityComplianceSubscriptionResponse> {
     const key = `${accountingEntityId}:${payload.pack_code}`;
     const now = new Date().toISOString();
@@ -597,18 +2669,32 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     return sub;
   }
 
-  async getEntityComplianceSubscriptions(accountingEntityId: string): Promise<readonly EntityComplianceSubscriptionResponse[]> {
-    return Array.from(this.complianceSubs.values()).filter((s) => s.accounting_entity_id === accountingEntityId);
+  async getEntityComplianceSubscriptions(
+    accountingEntityId: string
+  ): Promise<readonly EntityComplianceSubscriptionResponse[]> {
+    return Array.from(this.complianceSubs.values()).filter(
+      (s) => s.accounting_entity_id === accountingEntityId
+    );
   }
 
-  // H: Device Trust
   async enrollDevice(
     accountingEntityId: string,
     userUid: string,
-    actorPrincipalId: string,
+    _actorPrincipalId: string,
     payload: EnrollDevicePayload
   ): Promise<RegisteredDeviceResponse> {
-    const fingerprint = createHash("sha256").update(payload.public_key_spki_base64).digest("hex");
+    const { fingerprint } = validateEcdsaP256SpkiBase64(payload.public_key_spki_base64);
+    const normalizedKey = payload.public_key_spki_base64.replace(/\s+/g, "");
+    for (const d of this.devices.values()) {
+      if (d.accounting_entity_id === accountingEntityId && d.public_key_fingerprint === fingerprint) {
+        throw new UniversalFoundationError(
+          409,
+          "CONFLICT",
+          "A device with this public key fingerprint is already enrolled in this entity."
+        );
+      }
+    }
+
     const deviceId = "60000000-0000-4000-8000-" + randomBytes(6).toString("hex");
     const now = new Date().toISOString();
 
@@ -619,7 +2705,7 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
       device_name: payload.device_name,
       platform: payload.platform,
       public_key_fingerprint: fingerprint,
-      public_key_spki_base64: payload.public_key_spki_base64,
+      public_key_spki_base64: normalizedKey,
       status: "ACTIVE" as const,
       last_seen_at_utc: now,
       enrolled_at_utc: now,
@@ -641,15 +2727,15 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     };
   }
 
-  async createDeviceChallenge(deviceId: string): Promise<DeviceChallengeResponse> {
+  async createDeviceChallenge(deviceId: string, actorUid?: string): Promise<DeviceChallengeResponse> {
     const device = this.devices.get(deviceId);
-    if (!device || device.status !== "ACTIVE") {
+    if (!device || device.status !== "ACTIVE" || (actorUid && device.user_uid !== actorUid)) {
       throw new UniversalFoundationError(403, "DEVICE_NOT_ACTIVE", "Device is not enrolled or active");
     }
 
     const nonce = randomBytes(32).toString("hex");
     const now = new Date();
-    const expiresAt = new Date(now.getTime() + 300 * 1000); // 5 min TTL
+    const expiresAt = new Date(now.getTime() + 300 * 1000);
 
     this.challenges.set(nonce, {
       nonce,
@@ -670,7 +2756,8 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     deviceId: string,
     challengeNonce: string,
     signatureBase64: string,
-    payloadCanonicalHash: string
+    payloadCanonicalHash: string,
+    actorUid?: string
   ): Promise<{ valid: boolean; device_id: string }> {
     const challenge = this.challenges.get(challengeNonce);
     if (!challenge) {
@@ -687,18 +2774,21 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     }
 
     const device = this.devices.get(deviceId);
-    if (!device || device.status !== "ACTIVE") {
+    if (!device || device.status !== "ACTIVE" || (actorUid && device.user_uid !== actorUid)) {
       throw new UniversalFoundationError(403, "DEVICE_NOT_ACTIVE", "Device is not active");
     }
 
-    // Verify ECDSA signature
     const messageToSign = `${challengeNonce}:${payloadCanonicalHash}`;
-    const pubKeyPem = `-----BEGIN PUBLIC KEY-----\n${device.public_key_spki_base64}\n-----END PUBLIC KEY-----`;
+    const pubKey = createPublicKey({
+      key: Buffer.from(device.public_key_spki_base64, "base64"),
+      format: "der",
+      type: "spki",
+    });
 
     try {
       const verifier = createVerify("SHA256");
       verifier.update(messageToSign);
-      const isVerified = verifier.verify(pubKeyPem, Buffer.from(signatureBase64, "base64"));
+      const isVerified = verifier.verify(pubKey, Buffer.from(signatureBase64, "base64"));
       if (!isVerified) {
         throw new UniversalFoundationError(401, "SIGNATURE_INVALID", "Cryptographic signature verification failed");
       }
@@ -760,6 +2850,8 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     if (status === "REVOKED") {
       (device as any).revoked_at_utc = new Date().toISOString();
       (device as any).revocation_reason = reason ?? "Admin revocation";
+    } else if (status === "ACTIVE") {
+      (device as any).revoked_at_utc = null;
     }
     return {
       id: device.id,

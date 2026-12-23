@@ -426,15 +426,16 @@ jobs:
           echo "Image Config.Cmd=${IMAGE_CMD}"
           test "$IMAGE_CMD" = '["node","dist/server.js"]'
 
-      - name: Verify runtime files, 21 SQL migrations, non-root UID, and omitted devDependencies
+      - name: Verify runtime files, 22 SQL migrations, non-root UID, and omitted devDependencies
         shell: bash
         run: |
           set -euo pipefail
           EXPECTED_MIGRATIONS="$(cd backend-core/src/db/migrations && ls -1 [0-9][0-9][0-9][0-9]_*.sql | sort)"
           EXPECTED_SHA256="$(cd backend-core/src/db/migrations && sha256sum [0-9][0-9][0-9][0-9]_*.sql | sort)"
           EXPECTED_COUNT="$(printf '%s\n' "$EXPECTED_MIGRATIONS" | wc -l | tr -d ' ')"
-          test "$EXPECTED_COUNT" -eq 21
+          test "$EXPECTED_COUNT" -eq 22
           printf '%s\n' "$EXPECTED_MIGRATIONS" | grep -Fxq "0021_batch_b0_fefo_inventory_integrity.sql"
+          printf '%s\n' "$EXPECTED_MIGRATIONS" | grep -Fxq "0022_e1_universal_foundation.sql"
 
           docker run --rm --network none --entrypoint /bin/sh \
             -e EXPECTED_MIGRATIONS="$EXPECTED_MIGRATIONS" \
@@ -455,12 +456,13 @@ jobs:
               test -f /app/dist/server.js
               test -f /app/dist/migrate.js
 
-              # 3. Confirm all 21 SQL migrations exist verbatim inside dist/db/migrations
+              # 3. Confirm all 22 SQL migrations exist verbatim inside dist/db/migrations
               ACTUAL_MIGRATIONS="$(cd /app/dist/db/migrations && ls -1 [0-9][0-9][0-9][0-9]_*.sql | sort)"
               ACTUAL_COUNT="$(printf "%s\n" "$ACTUAL_MIGRATIONS" | wc -l | tr -d " ")"
               echo "dist/db/migrations count=${ACTUAL_COUNT}"
-              test "$ACTUAL_COUNT" -eq 21
+              test "$ACTUAL_COUNT" -eq 22
               printf "%s\n" "$ACTUAL_MIGRATIONS" | grep -Fxq "0021_batch_b0_fefo_inventory_integrity.sql"
+              printf "%s\n" "$ACTUAL_MIGRATIONS" | grep -Fxq "0022_e1_universal_foundation.sql"
               test "$ACTUAL_MIGRATIONS" = "$EXPECTED_MIGRATIONS"
               ACTUAL_SHA256="$(cd /app/dist/db/migrations && sha256sum [0-9][0-9][0-9][0-9]_*.sql | sort)"
               test "$ACTUAL_SHA256" = "$EXPECTED_SHA256"

@@ -14,7 +14,7 @@
   --color-teal-300: #ff8a9b;
   --color-teal-400: #f06478;
   --color-teal-500: #b52a3b;
-  --color-teal-600: #881c2d;
+  --color-teal-600: #881C2D;
   --color-teal-700: #6b1221;
   --color-teal-800: #540d19;
   --color-teal-900: #3d0811;
@@ -23,7 +23,7 @@
 
 @layer base {
   :root {
-    --mizan-brand-primary: #881c2d;
+    --mizan-brand-primary: #881C2D;
     --mizan-brand-primary-hover: #6b1221;
     --mizan-brand-crimson: #b52a3b;
     --mizan-brand-primary-container: #fcebef;
@@ -39,7 +39,7 @@
     --mizan-border-strong: #d4cfc7;
     --mizan-text: #1d2430;
     --mizan-text-secondary: #525c6a;
-    --mizan-accent: #881c2d;
+    --mizan-accent: #881C2D;
     --mizan-accent-hover: #6b1221;
   }
 
@@ -92,7 +92,7 @@
   }
 
   :where(button, a, input, select, textarea):focus-visible {
-    outline: 2px solid #881c2d;
+    outline: 2px solid #881C2D;
     outline-offset: 2px;
   }
 
@@ -153,7 +153,7 @@
  */
 .bg-\[\#155E59\],
 .bg-\[\#155e59\] {
-  background-color: #881c2d !important;
+  background-color: #881C2D !important;
 }
 
 .hover\:bg-\[\#0F4C48\]:hover,
@@ -165,7 +165,7 @@
 
 .text-\[\#155E59\],
 .text-\[\#155e59\] {
-  color: #881c2d !important;
+  color: #881C2D !important;
 }
 
 .dark .text-\[\#155E59\],
@@ -176,7 +176,7 @@
 .border-\[\#155E59\],
 .border-\[\#155e59\],
 .hover\:border-\[\#155E59\]:hover {
-  border-color: #881c2d !important;
+  border-color: #881C2D !important;
 }
 
 .dark .border-\[\#155E59\],
@@ -185,7 +185,7 @@
 }
 
 .fill-\[\#155E59\] {
-  fill: #881c2d !important;
+  fill: #881C2D !important;
 }
 
 .dark .fill-\[\#155E59\] {
@@ -193,7 +193,7 @@
 }
 
 .focus\:ring-\[\#155E59\]:focus {
-  --tw-ring-color: #881c2d !important;
+  --tw-ring-color: #881C2D !important;
 }
 
 .pb-safe-nav {
@@ -224,7 +224,7 @@
   }
   .print-header {
     display: block !important;
-    border-bottom: 2px solid #881c2d;
+    border-bottom: 2px solid #881C2D;
     padding-bottom: 8px;
     margin-bottom: 12px;
   }

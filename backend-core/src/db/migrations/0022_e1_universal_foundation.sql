@@ -531,22 +531,23 @@ CREATE INDEX IF NOT EXISTS idx_device_auth_challenges_lookup
 ALTER TABLE public.device_auth_challenges ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.device_auth_challenges FORCE ROW LEVEL SECURITY;
 
-DO $$ BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'device_auth_challenges' AND policyname = 'p_rls_device_auth_challenges'
-  ) THEN
-    CREATE POLICY p_rls_device_auth_challenges
-      ON public.device_auth_challenges
-      USING (
-        device_id IN (
-          SELECT d.id FROM public.registered_devices d
-          WHERE d.user_uid = public.fn_current_firebase_uid()
-             OR d.accounting_entity_id = public.fn_current_ae_id()
-        )
-      )
-      WITH CHECK (true);
-  END IF;
-END $$;
+DROP POLICY IF EXISTS p_rls_device_auth_challenges ON public.device_auth_challenges;
+CREATE POLICY p_rls_device_auth_challenges
+  ON public.device_auth_challenges
+  USING (
+    device_id IN (
+      SELECT d.id FROM public.registered_devices d
+      WHERE (public.fn_current_firebase_uid() IS NOT NULL AND d.user_uid = public.fn_current_firebase_uid())
+         OR (public.fn_current_ae_id() IS NOT NULL AND d.accounting_entity_id = public.fn_current_ae_id())
+    )
+  )
+  WITH CHECK (
+    device_id IN (
+      SELECT d.id FROM public.registered_devices d
+      WHERE (public.fn_current_firebase_uid() IS NOT NULL AND d.user_uid = public.fn_current_firebase_uid())
+         OR (public.fn_current_ae_id() IS NOT NULL AND d.accounting_entity_id = public.fn_current_ae_id())
+    )
+  );
 
 REVOKE ALL ON TABLE public.device_auth_challenges FROM PUBLIC;
 REVOKE TRUNCATE ON TABLE public.device_auth_challenges FROM PUBLIC, mizan_app, mizan_internal;
@@ -613,16 +614,21 @@ INSERT INTO public.universal_modules_registry (
   (52, 'M52', 'Core Financial Reports', 'التقارير المالية والمطابقة', 'E5', 'V1.0 Universal', '/reports/trial-balance', 'report.financial.read', '["M01"]'::jsonb, true),
   (53, 'M53', 'Custom Financial Report Builder', 'منشئ التقارير المالية المخصصة', 'E4', 'V1.0 Universal', '/custom-reports', 'report.financial.read', '["M52"]'::jsonb, true),
   (54, 'M54', 'Regional E-Invoicing & Compliance', 'إضافات الفوترة الإلكترونية والامتثال', 'E5', 'V1.0 Universal', '/tax-plugins', 'tax_policy.read', '["M10"]'::jsonb, true),
-  (55, 'M55', 'Audit & Compliance Log', 'سجل التدقيق والامتثال', 'E5', 'V1.0 Universal', '/audit-events', 'audit_event.read', '[]'::jsonb, true),
+  (55, 'M55', 'Audit & Compliance Log', 'سجل التدقيق والامتثال', 'E1', 'V1.0 Universal', '/audit-events', 'audit_event.read', '[]'::jsonb, true),
   (56, 'M56', 'Encrypted Backup & Restore', 'النسخ الاحتياطي والاستعادة', 'E5', 'V1.0 Universal', '/backup-jobs', 'export.backup.export', '[]'::jsonb, true),
-  (57, 'M57', 'Offline Sync & Device Trust', 'المزامنة والأجهزة الموثوقة', 'E1', 'V1.0 Universal', '/idempotency', 'entity.read', '[]'::jsonb, true),
+  (57, 'M57', 'Offline Sync & Device Trust', 'المزامنة والأجهزة الموثوقة', 'E5', 'V1.0 Universal', '/idempotency', 'entity.read', '[]'::jsonb, true),
   (58, 'M58', 'Safe CSV/PDF Export', 'التصدير الآمن CSV/PDF', 'E5', 'V1.0 Universal', '/exports', 'export.csv', '[]'::jsonb, true),
   (59, 'M59', 'Entity Quotas & Metering (CON-12)', 'حصص المنشأة والقياس (CON-12)', 'E5', 'V1.0 Universal', '/quotas/status', 'entity.settings.manage', '[]'::jsonb, true),
   (60, 'M60', 'Thermal Printing 80mm & Hardware', 'الطباعة الحرارية 80mm والتجهيزات', 'E5', 'V1.0 Universal', '/hardware/printers', 'entity.read', '["M09"]'::jsonb, false)
 ON CONFLICT (functional_module_id) DO UPDATE SET
+  name_en = EXCLUDED.name_en,
+  name_ar = EXCLUDED.name_ar,
   execution_wave = EXCLUDED.execution_wave,
   release_target = EXCLUDED.release_target,
   canonical_path = EXCLUDED.canonical_path,
+  required_read_permission = EXCLUDED.required_read_permission,
+  dependencies = EXCLUDED.dependencies,
+  is_implemented = EXCLUDED.is_implemented,
   updated_at_utc = now();
 
 INSERT INTO public.compliance_packs_registry (
@@ -632,3 +638,12 @@ INSERT INTO public.compliance_packs_registry (
   ('GCC_VAT_STANDARD', 'GCC Unified VAT 5% / 15%', 'الاتفاقية الموحدة لضريبة القيمة المضافة لدول مجلس التعاون', 'SA', '1.0.0', '{"tax_rates":{"type":"array","items":{"type":"number"}}}'::jsonb, false),
   ('EGYPT_ETA_E_INVOICE', 'Egyptian ETA E-Invoicing', 'مصلحة الضرائب المصرية — منظومة الفاتورة الإلكترونية', 'EG', '1.0.0', '{"issuer_id":{"type":"string"}}'::jsonb, false)
 ON CONFLICT (pack_code) DO NOTHING;
+
+INSERT INTO public.configuration_entries (
+  scope_type, workspace_id, accounting_entity_id, site_id,
+  config_namespace, config_key, config_value, value_type, is_secret
+) VALUES
+  ('PLATFORM', NULL, NULL, NULL, 'accounting', 'default_coa_mode', '"STANDARD"'::jsonb, 'string', false),
+  ('PLATFORM', NULL, NULL, NULL, 'currency', 'zero_country_lock', 'true'::jsonb, 'boolean', false),
+  ('PLATFORM', NULL, NULL, NULL, 'sync', 'conflict_policy', '"REJECT_NO_LWW"'::jsonb, 'string', false)
+ON CONFLICT (config_namespace, config_key) WHERE scope_type = 'PLATFORM' DO NOTHING;

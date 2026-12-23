@@ -3569,6 +3569,274 @@ export class MizanWebApiClient {
       },
     };
   }
+
+  // ===========================================================================
+  // Wave E1 — Universal Foundation & Configuration Studio
+  // ===========================================================================
+
+  getUniversalCatalog(aeId: string) {
+    return this.requestJson<UniversalCatalogResponse>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/modules/universal-catalog`
+    );
+  }
+
+  setModuleEntitlement(
+    aeId: string,
+    moduleCode: string,
+    payload: UpdateModuleEntitlementPayload,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<ModuleEntitlementUpdateResult>(
+      "PUT",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/modules/${encodeURIComponent(moduleCode)}/entitlement`,
+      {
+        accountingEntityId: aeId,
+        payload,
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+      }
+    );
+  }
+
+  listConfigurations(aeId: string) {
+    return this.requestJson<readonly ConfigurationEntryResponse[]>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/config`
+    );
+  }
+
+  putConfiguration(
+    aeId: string,
+    payload: PutConfigurationEntryPayload,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<ConfigurationEntryResponse>(
+      "PUT",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/config`,
+      {
+        accountingEntityId: aeId,
+        payload,
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+      }
+    );
+  }
+
+  resolveEffectiveConfig(aeId: string, namespace: string, key: string, siteId?: string | null) {
+    const query = new URLSearchParams({ namespace, key });
+    if (siteId) query.set("site_id", siteId);
+    return this.requestJson<EffectiveConfigurationResponse>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/config/resolve?${query.toString()}`
+    );
+  }
+
+  getQuotaStatus(aeId: string) {
+    return this.requestJson<QuotaUsageStatusResponse>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/quotas/status`
+    );
+  }
+
+  reserveQuota(aeId: string, payload: ReserveQuotaPayload, idempotencyKey?: string) {
+    return this.requestJson<QuotaReservationResponse>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/quotas/reserve`,
+      {
+        accountingEntityId: aeId,
+        payload,
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+      }
+    );
+  }
+
+  consumeQuota(aeId: string, payload: ConsumeQuotaPayload, idempotencyKey?: string) {
+    return this.requestJson<{ readonly balance_after: string; readonly recorded_at_utc: string }>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/quotas/consume`,
+      {
+        accountingEntityId: aeId,
+        payload,
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+      }
+    );
+  }
+
+  releaseQuota(aeId: string, reservationId: string, idempotencyKey?: string) {
+    return this.requestJson<{ readonly released: boolean }>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/quotas/release/${encodeURIComponent(reservationId)}`,
+      {
+        accountingEntityId: aeId,
+        payload: {},
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+      }
+    );
+  }
+
+  listCustomFieldDefs(aeId: string, targetEntityType: CustomFieldTargetEntity) {
+    const query = new URLSearchParams({ target_entity_type: targetEntityType });
+    return this.requestJson<readonly CustomFieldDefResponse[]>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/custom-fields/definitions?${query.toString()}`
+    );
+  }
+
+  createCustomFieldDef(
+    aeId: string,
+    payload: CreateCustomFieldDefPayload,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<CustomFieldDefResponse>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/custom-fields/definitions`,
+      {
+        accountingEntityId: aeId,
+        payload,
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+      }
+    );
+  }
+
+  setCustomFieldValue(aeId: string, payload: SetCustomFieldValuePayload) {
+    return this.requestJson<{ readonly success: boolean }>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/custom-fields/values`,
+      {
+        accountingEntityId: aeId,
+        payload,
+      }
+    );
+  }
+
+  getCustomFieldValues(aeId: string, targetId: string) {
+    return this.requestJson<Record<string, unknown>>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/custom-fields/values/${encodeURIComponent(targetId)}`
+    );
+  }
+
+  listDeclarativeRules(aeId: string, targetEvent?: RuleTargetEvent) {
+    const suffix = targetEvent
+      ? `?${new URLSearchParams({ target_event: targetEvent }).toString()}`
+      : "";
+    return this.requestJson<readonly DeclarativeRuleResponse[]>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/rules${suffix}`
+    );
+  }
+
+  createDeclarativeRule(
+    aeId: string,
+    payload: CreateDeclarativeRulePayload,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<DeclarativeRuleResponse>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/rules`,
+      {
+        accountingEntityId: aeId,
+        payload,
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+      }
+    );
+  }
+
+  evaluateDeclarativeRules(aeId: string, payload: EvaluateRulePayload) {
+    return this.requestJson<readonly EvaluateRuleResult[]>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/rules/evaluate`,
+      {
+        accountingEntityId: aeId,
+        payload,
+      }
+    );
+  }
+
+  listCompliancePacks() {
+    return this.requestJson<readonly CompliancePackResponse[]>("GET", "/api/v1/compliance/packs");
+  }
+
+  listEntityComplianceSubscriptions(aeId: string) {
+    return this.requestJson<readonly EntityComplianceSubscriptionResponse[]>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/compliance/subscriptions`
+    );
+  }
+
+  subscribeCompliancePack(
+    aeId: string,
+    payload: SubscribeCompliancePackPayload,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<EntityComplianceSubscriptionResponse>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/compliance/subscriptions`,
+      {
+        accountingEntityId: aeId,
+        payload,
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+      }
+    );
+  }
+
+  enrollMyDevice(aeId: string, payload: EnrollDevicePayload, idempotencyKey?: string) {
+    return this.requestJson<RegisteredDeviceResponse>(
+      "POST",
+      "/api/v1/profile/devices/enroll",
+      {
+        accountingEntityId: aeId,
+        payload: {
+          ...payload,
+          accounting_entity_id: aeId,
+        },
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+      }
+    );
+  }
+
+  listMyDevices() {
+    return this.requestJson<readonly RegisteredDeviceResponse[]>("GET", "/api/v1/profile/devices");
+  }
+
+  createDeviceChallenge(payload: CreateDeviceChallengePayload) {
+    return this.requestJson<DeviceChallengeResponse>("POST", "/api/v1/devices/challenge", {
+      payload,
+    });
+  }
+
+  verifyDeviceSignature(payload: VerifyDeviceSignaturePayload) {
+    return this.requestJson<{ readonly valid: boolean; readonly device_id: string }>(
+      "POST",
+      "/api/v1/devices/verify-signature",
+      {
+        payload,
+      }
+    );
+  }
+
+  listEntityDevices(aeId: string) {
+    return this.requestJson<readonly RegisteredDeviceResponse[]>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/devices`
+    );
+  }
+
+  updateEntityDeviceStatus(
+    aeId: string,
+    deviceId: string,
+    payload: UpdateDeviceStatusPayload,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<RegisteredDeviceResponse>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/devices/${encodeURIComponent(deviceId)}/status`,
+      {
+        accountingEntityId: aeId,
+        payload,
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+      }
+    );
+  }
 }
 
 export type EntityProfileMode = "PERSONAL" | "SMALL_BUSINESS" | "ENTERPRISE";
@@ -4134,3 +4402,343 @@ export interface PrivateMediaAssetResult {
   readonly asset: MediaAssetOutput;
   readonly content_base64: string | null;
 }
+
+// =============================================================================
+// Wave E1 — Universal Foundation & Configuration Studio Contracts
+// =============================================================================
+
+export type ExecutionWave = "E1" | "E2" | "E3" | "E4" | "E5";
+
+export interface UniversalModuleRuntimeStatus {
+  readonly functional_module_id: number;
+  readonly module_code: string;
+  readonly name_en: string;
+  readonly name_ar: string;
+  readonly execution_wave: ExecutionWave;
+  readonly release_target: string;
+  readonly canonical_path: string;
+  readonly required_read_permission: string;
+  readonly dependencies: readonly string[];
+  readonly implemented: boolean;
+  readonly enabled: boolean;
+  readonly entitled: boolean;
+  readonly authorized: boolean;
+}
+
+export interface UniversalCatalogResponse {
+  readonly accounting_entity_id: string;
+  readonly release_target: "V1.0 Universal";
+  readonly total_modules: 60;
+  readonly modules: readonly UniversalModuleRuntimeStatus[];
+  readonly wave_counts: {
+    readonly E1: number;
+    readonly E2: number;
+    readonly E3: number;
+    readonly E4: number;
+    readonly E5: number;
+  };
+}
+
+export interface UpdateModuleEntitlementPayload {
+  readonly status: "ENABLED" | "DISABLED" | "SUSPENDED";
+  readonly notes?: string;
+}
+
+export interface ModuleEntitlementUpdateResult {
+  readonly accounting_entity_id: string;
+  readonly module_code: string;
+  readonly status: "ENABLED" | "DISABLED" | "SUSPENDED";
+  readonly updated_at_utc: string;
+}
+
+export type ConfigScopeType = "PLATFORM" | "WORKSPACE" | "ACCOUNTING_ENTITY" | "SITE";
+export type ConfigValueType = "string" | "integer" | "bigint" | "boolean" | "json" | "currency_code";
+
+export interface PutConfigurationEntryPayload {
+  readonly scope_type: ConfigScopeType;
+  readonly site_id?: string;
+  readonly config_namespace: string;
+  readonly config_key: string;
+  readonly config_value: unknown;
+  readonly value_type: ConfigValueType;
+  readonly is_secret?: boolean;
+  readonly effective_from_utc?: string;
+}
+
+export interface ConfigurationEntryResponse {
+  readonly id: string;
+  readonly scope_type: ConfigScopeType;
+  readonly workspace_id: string | null;
+  readonly accounting_entity_id: string | null;
+  readonly site_id: string | null;
+  readonly config_namespace: string;
+  readonly config_key: string;
+  readonly config_value: unknown;
+  readonly value_type: ConfigValueType;
+  readonly is_secret: boolean;
+  readonly effective_from_utc: string;
+  readonly updated_by_principal_id: string | null;
+  readonly created_at_utc: string;
+  readonly updated_at_utc: string;
+}
+
+export interface EffectiveConfigurationResponse {
+  readonly accounting_entity_id: string;
+  readonly config_namespace: string;
+  readonly config_key: string;
+  readonly effective_value: unknown;
+  readonly value_type: ConfigValueType;
+  readonly resolved_scope: ConfigScopeType;
+  readonly effective_from_utc: string;
+}
+
+export type QuotaResourceType =
+  | "JOURNAL_ENTRY"
+  | "STORAGE_BYTES"
+  | "USER_SEAT"
+  | "SITE_SEAT"
+  | "API_CALL";
+
+export interface ReserveQuotaPayload {
+  readonly resource_type: QuotaResourceType;
+  readonly reserved_amount: string;
+  readonly idempotency_key: string;
+  readonly ttl_seconds?: number;
+}
+
+export interface ConsumeQuotaPayload {
+  readonly resource_type: QuotaResourceType;
+  readonly delta_amount: string;
+  readonly idempotency_key: string;
+  readonly reservation_id?: string;
+  readonly reference_document_type?: string;
+  readonly reference_document_id?: string;
+}
+
+export interface QuotaReservationResponse {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly resource_type: QuotaResourceType;
+  readonly reserved_amount: string;
+  readonly status: "ACTIVE" | "CONSUMED" | "RELEASED" | "EXPIRED";
+  readonly idempotency_key: string;
+  readonly expires_at_utc: string;
+  readonly created_at_utc: string;
+}
+
+export interface QuotaResourceBalance {
+  readonly limit: string;
+  readonly used: string;
+  readonly reserved: string;
+  readonly available: string;
+}
+
+export interface QuotaUsageStatusResponse {
+  readonly accounting_entity_id: string;
+  readonly plan_code: string;
+  readonly resources: Readonly<Record<QuotaResourceType, QuotaResourceBalance>>;
+  readonly billing_cycle_start: string;
+  readonly billing_cycle_end: string;
+}
+
+export type CustomFieldTargetEntity =
+  | "CUSTOMER"
+  | "SUPPLIER"
+  | "ITEM"
+  | "SALES_INVOICE"
+  | "SUPPLIER_INVOICE"
+  | "STOCK_MOVEMENT";
+
+export type CustomFieldDataType =
+  | "text"
+  | "integer"
+  | "bigint"
+  | "boolean"
+  | "date"
+  | "timestamp"
+  | "enum";
+
+export type PiiClassification = "NONE" | "INTERNAL" | "CONFIDENTIAL" | "RESTRICTED_PII";
+
+export interface CreateCustomFieldDefPayload {
+  readonly target_entity_type: CustomFieldTargetEntity;
+  readonly field_key: string;
+  readonly field_label_en: string;
+  readonly field_label_ar: string;
+  readonly data_type: CustomFieldDataType;
+  readonly enum_options?: readonly string[];
+  readonly is_required?: boolean;
+  readonly pii_classification?: PiiClassification;
+}
+
+export interface CustomFieldDefResponse {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly target_entity_type: CustomFieldTargetEntity;
+  readonly field_key: string;
+  readonly field_label_en: string;
+  readonly field_label_ar: string;
+  readonly data_type: CustomFieldDataType;
+  readonly enum_options: readonly string[];
+  readonly is_required: boolean;
+  readonly pii_classification: PiiClassification;
+  readonly version: number;
+  readonly is_active: boolean;
+  readonly created_at_utc: string;
+  readonly updated_at_utc: string;
+}
+
+export interface SetCustomFieldValuePayload {
+  readonly field_key: string;
+  readonly target_entity_id: string;
+  readonly value: string | number | boolean | null;
+}
+
+export type RuleOperator =
+  | "EQ"
+  | "NEQ"
+  | "GT"
+  | "GTE"
+  | "LT"
+  | "LTE"
+  | "IN"
+  | "NOT_IN"
+  | "AND"
+  | "OR"
+  | "NOT";
+
+export interface AstNode {
+  readonly op: RuleOperator;
+  readonly field?: string;
+  readonly value?: string | number | boolean | readonly (string | number)[];
+  readonly children?: readonly AstNode[];
+}
+
+export type RuleTargetEvent =
+  | "ON_INVOICE_SUBMIT"
+  | "ON_PAYMENT_SUBMIT"
+  | "ON_STOCK_MOVEMENT"
+  | "ON_APPROVAL_REQUEST";
+
+export type RuleActionType =
+  | "VALIDATE"
+  | "ROUTE_APPROVAL"
+  | "SET_FIELD_VISIBILITY"
+  | "ALERT";
+
+export interface CreateDeclarativeRulePayload {
+  readonly rule_code: string;
+  readonly rule_name_en: string;
+  readonly rule_name_ar: string;
+  readonly target_event: RuleTargetEvent;
+  readonly ast_expression: AstNode;
+  readonly action_type: RuleActionType;
+  readonly action_payload?: Record<string, unknown>;
+  readonly is_enabled?: boolean;
+}
+
+export interface DeclarativeRuleResponse {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly rule_code: string;
+  readonly rule_name_en: string;
+  readonly rule_name_ar: string;
+  readonly target_event: RuleTargetEvent;
+  readonly ast_expression: AstNode;
+  readonly action_type: RuleActionType;
+  readonly action_payload: Record<string, unknown>;
+  readonly is_enabled: boolean;
+  readonly version: number;
+  readonly created_at_utc: string;
+  readonly updated_at_utc: string;
+}
+
+export interface EvaluateRulePayload {
+  readonly target_event: RuleTargetEvent;
+  readonly context_data: Record<string, unknown>;
+}
+
+export interface EvaluateRuleResult {
+  readonly rule_code: string;
+  readonly matched: boolean;
+  readonly action_type: RuleActionType;
+  readonly action_payload: Record<string, unknown>;
+}
+
+export interface CompliancePackResponse {
+  readonly id: string;
+  readonly pack_code: string;
+  readonly name_en: string;
+  readonly name_ar: string;
+  readonly country_code: string;
+  readonly version: string;
+  readonly config_schema: Record<string, unknown>;
+  readonly default_enabled: boolean;
+  readonly documentation_url: string | null;
+  readonly created_at_utc: string;
+}
+
+export interface SubscribeCompliancePackPayload {
+  readonly pack_code: string;
+  readonly status: "ACTIVE" | "INACTIVE" | "SUSPENDED";
+  readonly configuration_data?: Record<string, unknown>;
+}
+
+export interface EntityComplianceSubscriptionResponse {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly pack_code: string;
+  readonly status: "ACTIVE" | "INACTIVE" | "SUSPENDED";
+  readonly configuration_data: Record<string, unknown>;
+  readonly activated_at_utc: string | null;
+  readonly created_at_utc: string;
+  readonly updated_at_utc: string;
+}
+
+export type DevicePlatform = "android" | "web" | "desktop";
+export type DeviceStatus = "ACTIVE" | "SUSPENDED" | "REVOKED";
+
+export interface EnrollDevicePayload {
+  readonly accounting_entity_id?: string;
+  readonly device_name: string;
+  readonly platform: DevicePlatform;
+  readonly public_key_spki_base64: string;
+}
+
+export interface CreateDeviceChallengePayload {
+  readonly device_id: string;
+  readonly client_timestamp: string;
+}
+
+export interface DeviceChallengeResponse {
+  readonly challenge_nonce: string;
+  readonly device_id: string;
+  readonly server_timestamp: string;
+  readonly expires_at_utc: string;
+}
+
+export interface VerifyDeviceSignaturePayload {
+  readonly device_id: string;
+  readonly challenge_nonce: string;
+  readonly signature_base64: string;
+  readonly payload_canonical_hash: string;
+}
+
+export interface RegisteredDeviceResponse {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly user_uid: string;
+  readonly device_name: string;
+  readonly platform: DevicePlatform;
+  readonly public_key_fingerprint: string;
+  readonly status: DeviceStatus;
+  readonly last_seen_at_utc: string | null;
+  readonly enrolled_at_utc: string;
+  readonly revoked_at_utc: string | null;
+}
+
+export interface UpdateDeviceStatusPayload {
+  readonly status: "ACTIVE" | "SUSPENDED" | "REVOKED";
+  readonly revocation_reason?: string;
+}
+

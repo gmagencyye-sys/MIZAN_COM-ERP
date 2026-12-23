@@ -3041,3 +3041,21 @@
   - Web: `typecheck` + `test` (`79/79 PASS`) + `build` (PWA `sw.js` 4MiB) = `EXIT 0`.
   - Android: `Room v8` checksum = `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` (`MATCH`); Kotlin files = UNCHANGED (`236/236` in Run 120); Gradle / CI (`Run 121`) = `BLOCKED LOCALLY — PENDING GITHUB CI`.
   - Playwright E2E interactive browser / Staging on HEAD / Physical Device / Production = `NOT_VERIFIED`.
+
+
+---
+
+## Wave E1 — Run 122 Final Hardened Fix (`LOCAL_VERIFIED_PENDING_CI`)
+- **Verified CI Baseline:**
+  - `Run 120` (`d3037701ff4ba9675879f58a756a6677e635c628`, Run `51220038080`): `10/10 SUCCESS`.
+  - `Run 121` (`c190324d41662e489dc570897e16900e44832db6`, Run `51402795431`): `7/10 FAILURE` (`Android 236/236 PASS`, `Room v8 MATCH`, `Web PASS`, `Browser E2E 4 PASS`; `PG16`, `PG17`, `Docker Runtime` failed).
+- **Root Fixes & Scope Implemented:**
+  1. **Migration `0022` & Workflow Alignment:** Hardened `p_rls_device_auth_challenges` (removed permissive `WITH CHECK (true)`), aligned `M55=E1`/`M57=E5` across `0022` and `universal-registry-schemas.ts`, seeded `PLATFORM` config idempotently, and updated `.github/workflows/mizan-ci-postgres-and-android.yml` lines `429–466` from `21` to `22` migrations + `0022` verification.
+  2. **Transactional Real PostgreSQL Repository Wired:** Replaced `InMemoryUniversalFoundationPort` in `createPgPersistencePort` (`pg-repository.ts`) with transactional `createPgUniversalFoundationRepository(runner)` (`pg-universal-foundation-repo.ts`). Fixed AST scalar comparison for stringified decimal integers (`toComparableScalar`), lowercase `mXX.enabled` config normalization, and aligned in-memory `reserveQuota`/`consumeQuota` 409 idempotency conflict detection.
+  3. **Real PostgreSQL Integration Suite Added:** Created `backend-core/test-pg/wave-e1-universal-foundation.pg.test.ts` verifying 134 `FORCE RLS` tables, restart persistence, `fn_append_audit_log` coverage, cross-tenant `mizan_app` isolation, and `TRUNCATE`/cross-tenant `INSERT` rejection (queued for CI `PG16/17`).
+  4. **Live REST `ConfigurationStudioView.tsx`:** Removed synthetic arrays/simulators, wired all 24 `MizanWebApiClient` methods in `mizanApiClient.ts`, used `#881C2D` focus outline in `index.css`, sent canonical lowercase `mXX.enabled` keys and stringified integer test payloads, and added `web-app/test/wave-e1-configuration-studio.test.ts` (83/83 PASS).
+  5. **Docs Synced:** Appended Wave `E1..E5` section to `OWNER_CONFLICT_DECISION_TABLE.md`, updated `EXTERNAL_TRUTH_SNAPSHOT.json` (`M60` fixed from `M59`) and `AI_STUDIO_HANDOFF_BRIEF.md`.
+- **Evidence Boundary:**
+  - `LOCAL_VERIFIED`: Backend `openapi:generate + typecheck + build + test (121/121 PASS, 24 suites) + sql:audit (22 migrations PASS)` = `EXIT 0`; Web `typecheck + test (83/83 PASS) + build` = `EXIT 0`; E2E syntax (`4/4 .mjs`) = `EXIT 0`; `Room v8` `8.json` unchanged (`c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`).
+  - `BLOCKED LOCALLY — PENDING GITHUB CI`: `test:pg` (`PG16/PG17`), `Docker Runtime`, Android Gradle/Robolectric, and Playwright E2E.
+  - `NOT_VERIFIED`: GitHub CI `Run 122`, Staging on new SHA, physical device, production.

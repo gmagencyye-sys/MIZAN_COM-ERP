@@ -46,7 +46,7 @@ import { createPgP2pPersistencePort } from "./pg-p2p-procurement-repo.js";
 import { createPgBatch3PersistencePort } from "./pg-batch3-repository.js";
 import { createPgWave2bPersistencePort } from "./pg-wave2b-repository.js";
 import { createPgV1ClosurePersistencePort } from "./pg-v1-closure-repository.js";
-import { InMemoryUniversalFoundationPort } from "./pg-universal-foundation-repo.js";
+import { createPgUniversalFoundationRepository } from "./pg-universal-foundation-repo.js";
 
 /**
  * MIZAN ERP — Real PostgreSQL 16/17/18 Transactional Repository & Membership Store
@@ -2051,6 +2051,6 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
       p2p: createPgP2pPersistencePort(runner),
       batch3: createPgBatch3PersistencePort(runner),
     }),
-    universalFoundation: new InMemoryUniversalFoundationPort(),
+    universalFoundation: createPgUniversalFoundationRepository(runner),
   };
 }

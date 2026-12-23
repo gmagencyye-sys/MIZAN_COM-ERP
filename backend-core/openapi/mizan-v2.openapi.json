@@ -16874,7 +16874,157 @@
         }
       }
     },
+    "/entities/{ae_id}/modules/{module_code}/entitlement": {
+      "put": {
+        "operationId": "updateModuleEntitlement",
+        "summary": "Set entity module entitlement status (ENABLED, DISABLED, SUSPENDED) independent of config enablement",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "module_code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^M(0[1-9]|[1-5][0-9]|60)$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Module entitlement updated"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
     "/entities/{ae_id}/config": {
+      "get": {
+        "operationId": "listConfigurationEntries",
+        "summary": "List visible configuration entries across Platform, Workspace, AccountingEntity, and Site scopes (secret values masked)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Configuration entries list"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      },
       "put": {
         "operationId": "putConfigurationEntry",
         "summary": "Set hierarchical configuration entry (Site -> AccountingEntity -> Workspace; Platform scope forbidden via tenant API)",
@@ -17066,6 +17216,16 @@
               "maxLength": 128
             },
             "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
           }
         ],
         "requestBody": {
@@ -17143,6 +17303,16 @@
               "maxLength": 128
             },
             "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
           }
         ],
         "requestBody": {
@@ -17229,6 +17399,16 @@
               "maxLength": 128
             },
             "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
           }
         ],
         "responses": {
@@ -17352,6 +17532,16 @@
               "maxLength": 128
             },
             "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
           }
         ],
         "requestBody": {
@@ -17470,7 +17660,7 @@
     "/entities/{ae_id}/custom-fields/values": {
       "post": {
         "operationId": "setCustomFieldValue",
-        "summary": "Set custom field value with schema validation and PII audit",
+        "summary": "Set custom field value with schema validation, role check (viewer blocked), and PII audit",
         "parameters": [
           {
             "name": "ae_id",
@@ -17480,6 +17670,16 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
           }
         ],
         "requestBody": {
@@ -17536,7 +17736,7 @@
     "/entities/{ae_id}/custom-fields/values/{target_id}": {
       "get": {
         "operationId": "getCustomFieldValues",
-        "summary": "Get all custom field values for a specific resource target",
+        "summary": "Get custom field values for a resource target (confidential/restricted PII redacted without entity.settings.manage)",
         "parameters": [
           {
             "name": "ae_id",
@@ -17622,6 +17822,16 @@
               "maxLength": 128
             },
             "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
           }
         ],
         "requestBody": {
@@ -17750,6 +17960,16 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
           }
         ],
         "requestBody": {
@@ -17872,6 +18092,16 @@
               "maxLength": 128
             },
             "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
           }
         ],
         "requestBody": {
@@ -17982,7 +18212,7 @@
     "/profile/devices/enroll": {
       "post": {
         "operationId": "enrollDeviceSelfService",
-        "summary": "Self-enroll client device with Android Keystore ECDSA P-256 public key",
+        "summary": "Self-enroll client device with ECDSA P-256 SPKI public key bound to verified bearer identity and active AE membership",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -17994,6 +18224,15 @@
               "maxLength": 128
             },
             "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Accounting-Entity-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "requestBody": {
@@ -18095,7 +18334,7 @@
     "/devices/challenge": {
       "post": {
         "operationId": "createDeviceChallenge",
-        "summary": "Issue a cryptographic challenge nonce for device proof-of-possession",
+        "summary": "Issue an authenticated cryptographic challenge nonce for device proof-of-possession",
         "requestBody": {
           "required": true,
           "content": {
@@ -18150,7 +18389,7 @@
     "/devices/verify-signature": {
       "post": {
         "operationId": "verifyDeviceSignature",
-        "summary": "Verify ECDSA P-256 signature over challenge nonce and payload canonical hash",
+        "summary": "Verify authenticated ECDSA P-256 signature over challenge nonce and payload canonical hash",
         "requestBody": {
           "required": true,
           "content": {
@@ -18261,7 +18500,7 @@
     "/entities/{ae_id}/devices/{device_id}/status": {
       "post": {
         "operationId": "updateDeviceStatusAdmin",
-        "summary": "Suspend or revoke device enrollment (requires device.suspend or device.revoke)",
+        "summary": "Suspend, reactivate, or revoke device enrollment (requires device.suspend or device.revoke)",
         "parameters": [
           {
             "name": "ae_id",
@@ -18291,6 +18530,16 @@
               "maxLength": 128
             },
             "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
           }
         ],
         "requestBody": {

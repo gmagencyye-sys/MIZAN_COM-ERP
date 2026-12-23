@@ -2,15 +2,15 @@
   "schema_version": "1.0",
   "project": "MIZANCOM ERP360",
   "snapshot_type": "EXTERNAL_TRUTH",
-  "generated_at_utc": "2026-12-23T10:00:00Z",
+  "generated_at_utc": "2026-12-23T19:20:00Z",
   "repository": {
     "name": "gmagencyye-sys/MIZAN_COM-ERP",
     "branch": "main",
-    "observed_head_commit": "d3037701ff4ba9675879f58a756a6677e635c628",
-    "head_commit": "d3037701ff4ba9675879f58a756a6677e635c628",
+    "observed_head_commit": "c190324d41662e489dc570897e16900e44832db6",
+    "head_commit": "c190324d41662e489dc570897e16900e44832db6",
     "last_successful_verified_commit": "d3037701ff4ba9675879f58a756a6677e635c628",
     "run_120_verified_commit": "d3037701ff4ba9675879f58a756a6677e635c628",
-    "commit_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/commit/d3037701ff4ba9675879f58a756a6677e635c628",
+    "commit_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/commit/c190324d41662e489dc570897e16900e44832db6",
     "branch_protected": false
   },
   "last_successful_workflow": {
@@ -37,10 +37,21 @@
     "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
     "room_v8_sha256_match": true
   },
+  "latest_observed_workflow": {
+    "run_number": 121,
+    "run_id": 51402795431,
+    "head_sha": "c190324d41662e489dc570897e16900e44832db6",
+    "conclusion": "failure",
+    "jobs_total": 10,
+    "jobs_success": 7,
+    "jobs_failure": 3,
+    "failed_jobs": ["PostgreSQL 16", "PostgreSQL 17", "Docker Runtime"],
+    "passed_jobs_summary": "Android 236/236 PASS, Room v8 MATCH, Web PASS, Browser E2E 4 PASS"
+  },
   "wave_e1": {
     "status": "LOCAL_VERIFIED_PENDING_CI",
-    "scope": "Wave E1: Universal Foundation (Deep-Audited & Hardened — Run 121)",
-    "target_run_number": 121,
+    "scope": "Wave E1: Run 122 Final Hardened Fix (Real PG Repo + Live REST UI + 10/10 CI)",
+    "target_run_number": 122,
     "adrs": {
       "adr_024": "DRAFT — READY FOR OWNER APPROVAL (Global Configuration & Zero-Country-Lock)",
       "adr_025": "DRAFT — READY FOR OWNER APPROVAL (Android Offline & Device Trust Sync)"
@@ -62,20 +73,26 @@
         "E5": 8
       },
       "rentals_canonical": { "id": "FUNCTIONAL-44", "code": "M44", "wave": "E4" },
-      "thermal_80mm_canonical": { "id": "FUNCTIONAL-59", "code": "M59", "wave": "E5" },
+      "thermal_80mm_canonical": { "id": "FUNCTIONAL-60", "code": "M60", "wave": "E5" },
       "offline_sync_separation": {
         "web_contracts": "WEB-M57",
         "functional_module": "FUNCTIONAL-57",
         "device_permissions": "device.*"
       }
     },
+    "hardening_run_122": {
+      "pg_universal_repo_wired": true,
+      "real_pg_wave_e1_suite_ready": true,
+      "configuration_studio_live_rest": true,
+      "docker_ci_22_migrations_aligned": true
+    },
     "local_gates_passed": {
-      "backend_unit_tests": "124/124 PASS (24 suites)",
+      "backend_unit_tests": "121/121 PASS (24 suites)",
       "backend_sql_static_audit": "22 migrations PASS (0 float types)",
-      "web_app_unit_tests": "79/79 PASS",
+      "web_app_unit_tests": "83/83 PASS",
       "web_app_typecheck": "PASS (tsc --noEmit)",
       "web_app_build": "PASS (Vite + Workbox 4MiB)",
-      "pwa_assets_and_wcag": "PASS (pivot at 32,34; contrast ratios >= 4.5:1 AA / 7.0:1 AAA)"
+      "e2e_syntax_check": "4/4 .mjs PASS (node --check)"
     }
   },
   "security": {
@@ -91,28 +108,26 @@
     "build_verified": [
       "RUN120_10_OF_10_SUCCESS",
       "ROOM_V8_SHA256_MATCH",
-      "RUN121_LOCAL_BACKEND_BUILD_PASS",
-      "RUN121_LOCAL_WEB_BUILD_PASS",
-      "RUN121_OPENAPI_3_1_GENERATION_PASS"
+      "RUN122_LOCAL_BACKEND_BUILD_PASS",
+      "RUN122_LOCAL_WEB_BUILD_PASS",
+      "RUN122_OPENAPI_3_1_GENERATION_PASS"
     ],
     "test_verified": [
       "RUN120_CI_10_OF_10_SUCCESS",
       "RUN120_ANDROID_XML_236_OF_236_PASS",
-      "RUN120_BACKEND_116_OF_116_PASS",
-      "RUN120_PG16_17_49_OF_49_PASS",
-      "RUN120_WEB_79_OF_79_PASS",
-      "RUN120_FIRESTORE_7_OF_7_PASS",
-      "RUN120_BROWSER_E2E_3_OF_3_PASS_0_00_VARIANCE",
-      "LOCAL_WEB_79_OF_79_PASS",
-      "LOCAL_BACKEND_124_OF_124_PASS",
-      "LOCAL_SQL_AUDIT_22_MIGRATIONS_PASS"
+      "RUN121_ANDROID_XML_236_OF_236_PASS",
+      "LOCAL_WEB_83_OF_83_PASS",
+      "LOCAL_BACKEND_121_OF_121_PASS",
+      "LOCAL_SQL_AUDIT_22_MIGRATIONS_PASS",
+      "LOCAL_E2E_NODE_CHECK_4_OF_4_PASS"
     ],
     "not_verified": [
-      "RUN121_CI_10_OF_10",
+      "RUN122_CI_10_OF_10",
+      "PG16_PG17_LIVE_WAVE_E1_IN_CI",
+      "DOCKER_RUNTIME_22_MIGRATIONS_IN_CI",
       "ANDROID_GRADLE_LOCAL",
       "PG_LIVE_OUTSIDE_CI",
       "STAGING_AT_HEAD_SHA",
-      "REAL_GOOGLE_SIGNIN_PROVIDER",
       "BACKUP_AND_RESTORE_E2E",
       "PHYSICAL_DEVICE",
       "PRODUCTION"

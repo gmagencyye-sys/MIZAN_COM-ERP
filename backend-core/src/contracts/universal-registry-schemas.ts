@@ -116,16 +116,16 @@ const RAW_60_MODULE_DEFINITIONS: UniversalModuleDefinition[] = [
   { functional_module_id: 50, module_code: "M50", name_en: "Multi-Step Approval Workflows", name_ar: "سلاسل الاعتماد متعددة المراحل", execution_wave: "E4", release_target: "V1.0 Universal", canonical_path: "/approval-workflows", required_read_permission: "approval.read", dependencies: ["M45"], is_implemented: true },
   { functional_module_id: 53, module_code: "M53", name_en: "Custom Financial Report Builder", name_ar: "منشئ التقارير المالية المخصصة", execution_wave: "E4", release_target: "V1.0 Universal", canonical_path: "/custom-reports", required_read_permission: "report.financial.read", dependencies: ["M52"], is_implemented: true },
 
-  // E1: Universal Foundation & Governance (2)
+  // E1: Universal Foundation & Governance (2 -> 48 & 55)
   { functional_module_id: 48, module_code: "M48", name_en: "Roles & 187 Permissions", name_ar: "الأدوار والصلاحيات (187)", execution_wave: "E1", release_target: "V1.0 Universal", canonical_path: "/rbac/catalog", required_read_permission: "role.read", dependencies: [], is_implemented: true },
-  { functional_module_id: 57, module_code: "M57", name_en: "Offline Sync & Device Trust", name_ar: "المزامنة والأجهزة الموثوقة", execution_wave: "E1", release_target: "V1.0 Universal", canonical_path: "/idempotency", required_read_permission: "entity.read", dependencies: [], is_implemented: true },
+  { functional_module_id: 55, module_code: "M55", name_en: "Audit & Compliance Log", name_ar: "سجل التدقيق والامتثال", execution_wave: "E1", release_target: "V1.0 Universal", canonical_path: "/audit-events", required_read_permission: "audit_event.read", dependencies: [], is_implemented: true },
 
-  // E5: Specialized, Device Hardware, Thermal 80mm (#60) & Core Telemetry (8)
+  // E5: Specialized, Device Hardware, Offline Sync (#57), Thermal 80mm (#60) & Core Telemetry (8)
   { functional_module_id: 51, module_code: "M51", name_en: "Notifications & Escalations", name_ar: "التنبيهات والتصعيد الإداري", execution_wave: "E5", release_target: "V1.0 Universal", canonical_path: "/notifications", required_read_permission: "entity.read", dependencies: [], is_implemented: true },
   { functional_module_id: 52, module_code: "M52", name_en: "Core Financial Reports", name_ar: "التقارير المالية والمطابقة", execution_wave: "E5", release_target: "V1.0 Universal", canonical_path: "/reports/trial-balance", required_read_permission: "report.financial.read", dependencies: ["M01"], is_implemented: true },
   { functional_module_id: 54, module_code: "M54", name_en: "Regional E-Invoicing & Compliance", name_ar: "إضافات الفوترة الإلكترونية والامتثال", execution_wave: "E5", release_target: "V1.0 Universal", canonical_path: "/tax-plugins", required_read_permission: "tax_policy.read", dependencies: ["M10"], is_implemented: true },
-  { functional_module_id: 55, module_code: "M55", name_en: "Audit & Compliance Log", name_ar: "سجل التدقيق والامتثال", execution_wave: "E5", release_target: "V1.0 Universal", canonical_path: "/audit-events", required_read_permission: "audit_event.read", dependencies: [], is_implemented: true },
   { functional_module_id: 56, module_code: "M56", name_en: "Encrypted Backup & Restore", name_ar: "النسخ الاحتياطي والاستعادة", execution_wave: "E5", release_target: "V1.0 Universal", canonical_path: "/backup-jobs", required_read_permission: "export.backup.export", dependencies: [], is_implemented: true },
+  { functional_module_id: 57, module_code: "M57", name_en: "Offline Sync & Device Trust", name_ar: "المزامنة والأجهزة الموثوقة", execution_wave: "E5", release_target: "V1.0 Universal", canonical_path: "/idempotency", required_read_permission: "entity.read", dependencies: [], is_implemented: true },
   { functional_module_id: 58, module_code: "M58", name_en: "Safe CSV/PDF Export", name_ar: "التصدير الآمن CSV/PDF", execution_wave: "E5", release_target: "V1.0 Universal", canonical_path: "/exports", required_read_permission: "export.csv", dependencies: [], is_implemented: true },
   { functional_module_id: 59, module_code: "M59", name_en: "Entity Quotas & Metering (CON-12)", name_ar: "حصص المنشأة والقياس (CON-12)", execution_wave: "E5", release_target: "V1.0 Universal", canonical_path: "/quotas/status", required_read_permission: "entity.settings.manage", dependencies: [], is_implemented: true },
   { functional_module_id: 60, module_code: "M60", name_en: "Thermal Printing 80mm & Hardware", name_ar: "الطباعة الحرارية 80mm والتجهيزات", execution_wave: "E5", release_target: "V1.0 Universal", canonical_path: "/hardware/printers", required_read_permission: "entity.read", dependencies: ["M09"], is_implemented: false },
@@ -476,7 +476,14 @@ export type DevicePlatform = z.infer<typeof DevicePlatformSchema>;
 export const DeviceStatusSchema = z.enum(["ACTIVE", "SUSPENDED", "REVOKED"]);
 export type DeviceStatus = z.infer<typeof DeviceStatusSchema>;
 
+export const UpdateModuleEntitlementPayloadSchema = z.strictObject({
+  status: z.enum(["ENABLED", "DISABLED", "SUSPENDED"]),
+  notes: z.string().max(300).optional(),
+});
+export type UpdateModuleEntitlementPayload = z.infer<typeof UpdateModuleEntitlementPayloadSchema>;
+
 export const EnrollDevicePayloadSchema = z.strictObject({
+  accounting_entity_id: z.string().uuid().optional(),
   device_name: z.string().min(2).max(120),
   platform: DevicePlatformSchema,
   public_key_spki_base64: z.string().min(64),
