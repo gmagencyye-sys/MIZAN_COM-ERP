@@ -55,6 +55,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
@@ -98,7 +99,7 @@ data class P2pGoodsReceiptLineDetail(
     val rejectedQtyScaled: String,
     val remainingInvoiceableQtyScaled: String,
     val remainingReturnableQtyScaled: String,
-    val unitScale: Int,
+    val unitScale: Int?,
     val unitCostMinor: String
 )
 
@@ -1068,7 +1069,7 @@ class P2pInventoryCloudViewModel(
                     rejectedQtyScaled = l.str("rejected_qty_scaled") ?: "0",
                     remainingInvoiceableQtyScaled = l.str("remaining_invoiceable_qty_scaled") ?: l.str("accepted_qty_scaled") ?: "0",
                     remainingReturnableQtyScaled = l.str("remaining_returnable_qty_scaled") ?: l.str("accepted_qty_scaled") ?: "0",
-                    unitScale = l.intVal("unit_scale", 2),
+                    unitScale = l["unit_scale"]?.takeIf { it !is JsonNull && it is JsonPrimitive }?.jsonPrimitive?.intOrNull?.takeIf { it in 0..6 },
                     unitCostMinor = l.str("unit_cost_minor") ?: "0"
                 )
             }.orEmpty()

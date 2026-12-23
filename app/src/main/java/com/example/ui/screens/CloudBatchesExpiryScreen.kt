@@ -110,6 +110,7 @@ fun CloudBatchesExpiryScreen(
     var batchWarehouseId by remember { mutableStateOf("") }
     var batchLotNumber by remember { mutableStateOf("") }
     var batchQtyScaled by remember { mutableStateOf("") }
+    var batchUnitScale by remember { mutableStateOf("") }
     var batchReceivedDate by remember { mutableStateOf("") }
     var batchProductionDate by remember { mutableStateOf("") }
     var batchExpiryDate by remember { mutableStateOf("") }
@@ -539,6 +540,7 @@ fun CloudBatchesExpiryScreen(
     }
 
     if (showCreateBatchDialog) {
+        val parsedBatchUnitScale = batchUnitScale.trim().toIntOrNull()?.takeIf { it in 0..6 }
         val dateInvalid = batchProductionDate.isNotBlank() && batchExpiryDate.isNotBlank() && batchExpiryDate < batchProductionDate
         AlertDialog(
             onDismissRequest = { showCreateBatchDialog = false },
@@ -549,6 +551,13 @@ fun CloudBatchesExpiryScreen(
                     OutlinedTextField(value = batchWarehouseId, onValueChange = { batchWarehouseId = it }, label = { Text(pick("معرّف المستودع UUID *", "Warehouse UUID *")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = batchLotNumber, onValueChange = { batchLotNumber = it }, label = { Text(pick("رقم التشغيلة / الدفعة *", "Lot Number *")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = batchQtyScaled, onValueChange = { batchQtyScaled = it.filter(Char::isDigit) }, label = { Text(pick("الكمية (عدد صحيح مقيس) *", "Qty On Hand (scaled) *")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(
+                        value = batchUnitScale,
+                        onValueChange = { batchUnitScale = it.filter(Char::isDigit).take(1) },
+                        label = { Text(pick("مقياس الوحدة (0..6) *", "Unit Scale (0..6) *")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("cloud_batch_unit_scale_input")
+                    )
                     OutlinedTextField(value = batchReceivedDate, onValueChange = { batchReceivedDate = it }, label = { Text(pick("تاريخ الاستلام YYYY-MM-DD *", "Received Date YYYY-MM-DD *")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = batchProductionDate, onValueChange = { batchProductionDate = it }, label = { Text(pick("تاريخ الإنتاج YYYY-MM-DD", "Production Date YYYY-MM-DD")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = batchExpiryDate, onValueChange = { batchExpiryDate = it }, label = { Text(pick("تاريخ الانتهاء YYYY-MM-DD", "Expiry Date YYYY-MM-DD")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -565,6 +574,7 @@ fun CloudBatchesExpiryScreen(
             confirmButton = {
                 Button(
                     onClick = {
+                        val validScale = parsedBatchUnitScale ?: return@Button
                         scope.launch {
                             val aeId = activeAeId ?: return@launch
                             val res = viewModel.createCloudBatch(
@@ -575,6 +585,7 @@ fun CloudBatchesExpiryScreen(
                                     warehouseId = batchWarehouseId.trim(),
                                     lotNumber = batchLotNumber.trim(),
                                     quantityOnHandScaled = batchQtyScaled.trim(),
+                                    unitScale = validScale,
                                     productionDate = batchProductionDate.trim().takeIf { it.isNotEmpty() },
                                     receivedDate = batchReceivedDate.trim(),
                                     expiryDate = batchExpiryDate.trim().takeIf { it.isNotEmpty() },
@@ -583,6 +594,7 @@ fun CloudBatchesExpiryScreen(
                                 idempotencyKey = batchIdemKey
                             )
                             if (res.isSuccess) {
+                                batchUnitScale = ""
                                 batchIdemKey = "batch-${UUID.randomUUID()}"
                                 showCreateBatchDialog = false
                             }
@@ -593,6 +605,7 @@ fun CloudBatchesExpiryScreen(
                         batchWarehouseId.trim().length >= 32 &&
                         batchLotNumber.isNotBlank() &&
                         batchQtyScaled.isNotBlank() &&
+                        parsedBatchUnitScale != null &&
                         batchReceivedDate.length == 10 &&
                         !uiState.isSubmitting
                 ) { Text(pick("إنشاء", "Create")) }

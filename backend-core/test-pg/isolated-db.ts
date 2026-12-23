@@ -1,0 +1,316 @@
+import { randomBytes } from "node:crypto";
+import { Pool, type PoolClient } from "pg";
+import { PGlite } from "@electric-sql/pglite";
+import { btree_gist } from "@electric-sql/pglite/contrib/btree_gist";
+import {
+  isTwoConnectionPgTestEnabled,
+  validateAllowedTestDatabaseUrl,
+} from "../src/config/test-db-allowlist.js";
+import type { SqlExecutor } from "../src/db/pg-migrator.js";
+import {
+  createNodePgRunner,
+  createSingleExecutorPgRunner,
+  type PgSessionRunner,
+} from "../src/db/pg-repository.js";
+
+/**
+ * Shared PostgreSQL / PGlite Test Harness (`test-pg/`)
+ *
+ * - Enforces positive `DATABASE_URL` allowlist before opening any TCP `pg.Pool`.
+ * - Falls back to embedded PostgreSQL (`@electric-sql/pglite` + `btree_gist`)
+ *   when `DATABASE_URL` is unset.
+ */
+
+export interface CloseDbReport {
+  readonly mode: "tcp-pg-pool" | "embedded-pglite";
+  readonly remainingConnectionsBeforeDrop: number;
+  readonly poolTotalAfterEnd: number;
+  readonly liveClientsAfterEnd: number;
+  readonly forcedDropUsed: boolean;
+}
+
+export interface IsolatedDb {
+  readonly mode: "tcp-pg-pool" | "embedded-pglite";
+  readonly pgVersion: string;
+  readonly serverVersionNum: number;
+  readonly pool: Pool | null;
+  readonly adminExec: SqlExecutor;
+  readonly runner: PgSessionRunner;
+  close(): Promise<CloseDbReport>;
+}
+
+export function canRunTwoConnectionPgTests(): boolean {
+  return isTwoConnectionPgTestEnabled(process.env);
+}
+
+async function drainPoolAndWaitSockets(
+  targetPool: Pool,
+  liveClients: Set<PoolClient>,
+  timeoutMs = 4000
+): Promise<void> {
+  let removeListener: (() => void) | undefined;
+  const allRemoved = new Promise<void>((resolve) => {
+    if (liveClients.size === 0) {
+      resolve();
+      return;
+    }
+    const onRemove = () => {
+      if (liveClients.size === 0) {
+        resolve();
+      }
+    };
+    removeListener = onRemove;
+    targetPool.on("remove", onRemove);
+  });
+
+  await targetPool.end();
+
+  if (liveClients.size > 0) {
+    await Promise.race([
+      allRemoved,
+      new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
+  }
+  if (removeListener) {
+    targetPool.removeListener("remove", removeListener);
+  }
+}
+
+const ENSURE_ROLES_SQL = `
+  DO $$
+  BEGIN
+    BEGIN
+      CREATE ROLE mizan_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+    EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
+    END;
+    BEGIN
+      CREATE ROLE mizan_internal NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+    EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
+    END;
+    BEGIN
+      CREATE ROLE mizan_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+    EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
+    END;
+  END $$;
+`;
+
+export async function createIsolatedDb(
+  label: string,
+  options?: { readonly prefix?: string; readonly maxPoolSize?: number }
+): Promise<IsolatedDb> {
+  const rawDbUrl = process.env["DATABASE_URL"]?.trim();
+  if (rawDbUrl) {
+    const { validatedUrl } = validateAllowedTestDatabaseUrl(rawDbUrl, process.env);
+    const parsed = new URL(validatedUrl);
+    const safePrefix = (options?.prefix ?? "mizan_pg").replace(/[^a-z0-9_]/gi, "").toLowerCase() || "mizan_pg";
+    const safeLabel = label.replace(/[^a-z0-9_]/gi, "_").toLowerCase().slice(0, 20) || "db";
+    const tempDbName = `${safePrefix}_${safeLabel}_${randomBytes(4).toString("hex")}`.toLowerCase();
+
+    const maintUrl = new URL(validatedUrl);
+    maintUrl.pathname = "/postgres";
+
+    let isClosing = false;
+    const unexpectedPoolErrors: Error[] = [];
+    const liveMaintClients = new Set<PoolClient>();
+    const livePoolClients = new Set<PoolClient>();
+
+    const maintPool = new Pool({ connectionString: maintUrl.toString(), max: 2 });
+    maintPool.on("connect", (c) => liveMaintClients.add(c));
+    maintPool.on("remove", (c) => liveMaintClients.delete(c));
+    maintPool.on("error", (err) => {
+      const pgErr = err as { code?: string };
+      if (!(isClosing && pgErr.code === "57P01")) {
+        unexpectedPoolErrors.push(err);
+      }
+    });
+
+    await maintPool.query(ENSURE_ROLES_SQL);
+    await maintPool.query(`CREATE DATABASE ${tempDbName}`);
+
+    parsed.pathname = `/${tempDbName}`;
+    const pool = new Pool({
+      connectionString: parsed.toString(),
+      max: options?.maxPoolSize ?? 10,
+    });
+    pool.on("connect", (c) => livePoolClients.add(c));
+    pool.on("remove", (c) => livePoolClients.delete(c));
+    pool.on("error", (err) => {
+      const pgErr = err as { code?: string };
+      if (!(isClosing && pgErr.code === "57P01")) {
+        unexpectedPoolErrors.push(err);
+      }
+    });
+
+    const runner = createNodePgRunner(pool);
+    const adminExec: SqlExecutor = {
+      async query(text, params) {
+        const res = await pool.query(text, params ? [...params] : undefined);
+        return { rows: res.rows, rowCount: res.rowCount };
+      },
+      async exec(sql) {
+        await pool.query(sql);
+      },
+    };
+
+    const ver = await adminExec.query<{ version: string; num: number }>(
+      `SELECT version() AS version, current_setting('server_version_num')::int AS num`
+    );
+
+    return {
+      mode: "tcp-pg-pool",
+      pgVersion: ver.rows[0]?.version ?? "unknown",
+      serverVersionNum: ver.rows[0]?.num ?? 0,
+      pool,
+      adminExec,
+      runner,
+      async close() {
+        isClosing = true;
+        await drainPoolAndWaitSockets(pool, livePoolClients, 4000);
+        const poolTotalAfterEnd = pool.totalCount;
+        const liveClientsAfterEnd = livePoolClients.size;
+
+        const drainDeadline = Date.now() + 4000;
+        let remaining = -1;
+        while (true) {
+          const res = await maintPool.query<{ cnt: number }>(
+            `SELECT count(*)::int AS cnt FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`,
+            [tempDbName]
+          );
+          remaining = res.rows[0]?.cnt ?? 0;
+          if (remaining === 0 || Date.now() >= drainDeadline) {
+            break;
+          }
+          await new Promise<void>((resolve) => setTimeout(resolve, 50));
+        }
+
+        let forcedDropUsed = false;
+        try {
+          if (remaining === 0) {
+            await maintPool.query(`DROP DATABASE IF EXISTS ${tempDbName}`);
+          } else {
+            forcedDropUsed = true;
+            await maintPool.query(`DROP DATABASE IF EXISTS ${tempDbName} WITH (FORCE)`);
+          }
+        } finally {
+          await drainPoolAndWaitSockets(maintPool, liveMaintClients, 2000);
+        }
+
+        if (unexpectedPoolErrors.length > 0) {
+          throw new Error(
+            `UNEXPECTED_PG_POOL_ERRORS (${unexpectedPoolErrors.length}): ${unexpectedPoolErrors.map((e) => e.message).join("; ")}`
+          );
+        }
+
+        return {
+          mode: "tcp-pg-pool",
+          remainingConnectionsBeforeDrop: remaining,
+          poolTotalAfterEnd,
+          liveClientsAfterEnd,
+          forcedDropUsed,
+        };
+      },
+    };
+  }
+
+  const pglite = new PGlite({ extensions: { btree_gist } });
+  await pglite.waitReady;
+  const adminExec: SqlExecutor = {
+    async query(text, params) {
+      const res = await pglite.query(text, params ? [...params] : undefined);
+      return {
+        rows: res.rows as readonly never[],
+        rowCount: res.affectedRows ?? res.rows.length,
+      };
+    },
+    async exec(sql) {
+      await pglite.exec(sql);
+    },
+  };
+  await adminExec.exec(ENSURE_ROLES_SQL);
+  const ver = await adminExec.query<{ version: string; num: number }>(
+    `SELECT version() AS version, current_setting('server_version_num')::int AS num`
+  );
+
+  return {
+    mode: "embedded-pglite",
+    pgVersion: ver.rows[0]?.version ?? "unknown",
+    serverVersionNum: ver.rows[0]?.num ?? 0,
+    pool: null,
+    adminExec,
+    runner: createSingleExecutorPgRunner(adminExec),
+    async close() {
+      await pglite.close();
+      return {
+        mode: "embedded-pglite",
+        remainingConnectionsBeforeDrop: 0,
+        poolTotalAfterEnd: 0,
+        liveClientsAfterEnd: 0,
+        forcedDropUsed: false,
+      };
+    },
+  };
+}
+
+/**
+ * Direct TCP pool or embedded PGlite harness for suites running directly
+ * against the allowlisted target database (e.g. CI pre-seeded `mizan_test`).
+ */
+export async function createDirectTestDbHarness(): Promise<IsolatedDb> {
+  const rawDbUrl = process.env["DATABASE_URL"]?.trim();
+  if (rawDbUrl) {
+    const { validatedUrl } = validateAllowedTestDatabaseUrl(rawDbUrl, process.env);
+    let isClosing = false;
+    const unexpectedPoolErrors: Error[] = [];
+    const liveClients = new Set<PoolClient>();
+    const pool = new Pool({ connectionString: validatedUrl, max: 10 });
+    pool.on("connect", (c) => liveClients.add(c));
+    pool.on("remove", (c) => liveClients.delete(c));
+    pool.on("error", (err) => {
+      const pgErr = err as { code?: string };
+      if (!(isClosing && pgErr.code === "57P01")) {
+        unexpectedPoolErrors.push(err);
+      }
+    });
+    const runner = createNodePgRunner(pool);
+    const adminExec: SqlExecutor = {
+      async query(text, params) {
+        const res = await pool.query(text, params ? [...params] : undefined);
+        return { rows: res.rows, rowCount: res.rowCount };
+      },
+      async exec(sql) {
+        await pool.query(sql);
+      },
+    };
+    const ver = await adminExec.query<{ version: string; num: number }>(
+      `SELECT version() AS version, current_setting('server_version_num')::int AS num`
+    );
+    return {
+      mode: "tcp-pg-pool",
+      pgVersion: ver.rows[0]?.version ?? "unknown",
+      serverVersionNum: ver.rows[0]?.num ?? 0,
+      pool,
+      adminExec,
+      runner,
+      async close() {
+        isClosing = true;
+        await drainPoolAndWaitSockets(pool, liveClients, 4000);
+        const poolTotalAfterEnd = pool.totalCount;
+        const liveClientsAfterEnd = liveClients.size;
+        if (unexpectedPoolErrors.length > 0) {
+          throw new Error(
+            `UNEXPECTED_PG_POOL_ERRORS (${unexpectedPoolErrors.length}): ${unexpectedPoolErrors.map((e) => e.message).join("; ")}`
+          );
+        }
+        return {
+          mode: "tcp-pg-pool",
+          remainingConnectionsBeforeDrop: 0,
+          poolTotalAfterEnd,
+          liveClientsAfterEnd,
+          forcedDropUsed: false,
+        };
+      },
+    };
+  }
+
+  return createIsolatedDb("direct");
+}

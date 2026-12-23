@@ -380,7 +380,7 @@ data class CloudItemBatch(
     val status: String,
     val quantityOnHandScaled: String,
     val reservedQuantityScaled: String,
-    val unitScale: Int,
+    val unitScale: Int?,
     val productionDate: String?,
     val receivedDate: String,
     val expiryDate: String?,
@@ -398,7 +398,7 @@ data class CloudCreateBatchRequest(
     val status: String = "ACTIVE",
     val quantityOnHandScaled: String,
     val reservedQuantityScaled: String = "0",
-    val unitScale: Int = 2,
+    val unitScale: Int,
     val productionDate: String? = null,
     val receivedDate: String,
     val expiryDate: String? = null,
@@ -549,7 +549,7 @@ private fun parseBatch(obj: JsonObject): CloudItemBatch = CloudItemBatch(
     status = obj.str("status").ifBlank { "ACTIVE" },
     quantityOnHandScaled = obj.str("quantity_on_hand_scaled").ifBlank { "0" },
     reservedQuantityScaled = obj.str("reserved_quantity_scaled").ifBlank { "0" },
-    unitScale = obj.intVal("unit_scale", 2),
+    unitScale = obj["unit_scale"]?.takeIf { it !is JsonNull && it is JsonPrimitive }?.jsonPrimitive?.intOrNull?.takeIf { it in 0..6 },
     productionDate = obj.strOrNull("production_date"),
     receivedDate = obj.str("received_date"),
     expiryDate = obj.strOrNull("expiry_date"),
@@ -714,6 +714,16 @@ suspend fun MizanBackendRestClient.bootstrapOnboarding(
     val data = root.objOrNull("data") ?: JsonObject(emptyMap())
     val ws = data.objOrNull("workspace") ?: JsonObject(emptyMap())
     val ae = data.objOrNull("accounting_entity") ?: JsonObject(emptyMap())
+    val parsedBaseCurrencyScale = ae["base_currency_minor_unit_scale"]
+        ?.takeIf { it !is JsonNull && it is JsonPrimitive }
+        ?.jsonPrimitive
+        ?.intOrNull
+        ?.takeIf { it in 0..6 }
+        ?: throw MizanBackendClientException(
+            code = "INVALID_CURRENCY_SCALE",
+            httpStatus = 500,
+            message = "Missing or invalid base_currency_minor_unit_scale in /onboarding/bootstrap response (CON-13 fail-closed)."
+        )
     return CloudOnboardingBootstrapResult(
         workspaceId = ws.str("id"),
         workspaceName = ws.str("display_name"),
@@ -721,7 +731,7 @@ suspend fun MizanBackendRestClient.bootstrapOnboarding(
         entityName = ae.str("display_name").ifBlank { ae.str("entity_name") },
         entityProfileMode = CloudEntityProfileMode.fromWire(ae.strOrNull("entity_profile_mode")),
         baseCurrencyCode = ae.str("base_currency_code"),
-        baseCurrencyMinorUnitScale = ae.intVal("base_currency_minor_unit_scale", 2),
+        baseCurrencyMinorUnitScale = parsedBaseCurrencyScale,
         roleCode = data.str("role_code").ifBlank { "owner" },
         coaAccountsCreated = data.intVal("coa_accounts_created", 0),
         fiscalPeriodsCreated = data.intVal("fiscal_periods_created", 0),
@@ -1007,6 +1017,13 @@ suspend fun MizanBackendRestClient.createBatch(
             message = "expiry_date must be greater than or equal to production_date."
         )
     }
+    if (request.unitScale !in 0..6) {
+        throw MizanBackendClientException(
+            code = "VALIDATION_FAILED",
+            httpStatus = 422,
+            message = "unit_scale must be an explicit integer between 0 and 6 (CON-13)."
+        )
+    }
     val payload = buildJsonObject {
         put("item_id", request.itemId.trim())
         put("warehouse_id", request.warehouseId.trim())
@@ -1014,7 +1031,7 @@ suspend fun MizanBackendRestClient.createBatch(
         put("status", request.status.trim().uppercase().ifBlank { "ACTIVE" })
         put("quantity_on_hand_scaled", request.quantityOnHandScaled.trim())
         put("reserved_quantity_scaled", request.reservedQuantityScaled.trim().ifBlank { "0" })
-        put("unit_scale", request.unitScale.coerceIn(0, 6))
+        put("unit_scale", request.unitScale)
         prod?.let { put("production_date", it) }
         put("received_date", request.receivedDate.trim())
         exp?.let { put("expiry_date", it) }

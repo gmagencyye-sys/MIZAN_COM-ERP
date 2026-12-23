@@ -51,7 +51,7 @@ data class CompanyWizardState(
     val baseCurrencyNameAr: String = "",
     val baseCurrencyNameEn: String = "",
     val baseCurrencySymbol: String = "",
-    val minorUnitScale: Int = 2,
+    val minorUnitScale: Int? = null,
     val businessSize: BusinessSizeProfile = BusinessSizeProfile.SHOP,
     val selectedModules: Set<String> = BusinessSizeProfile.SHOP.defaultModulesCsv.split(",").toSet(),
     // Step 2 (Skippable optional)
@@ -164,6 +164,7 @@ class OnboardingWizardViewModel(
         if (s.ownerFullName.trim().length < 2) return "يرجى إدخال اسمك الكامل"
         if (s.legalNameAr.trim().length < 2) return "يرجى إدخال اسم المنشأة أو النشاط"
         if (s.baseCurrencyCode.trim().length < 3) return "يرجى اختيار عملة الأساس"
+        if (s.minorUnitScale == null || s.minorUnitScale !in 0..4) return "يرجى تحديد دقة الوحدة الصغرى للعملة (0..4)"
         if (requirePin) {
             if (s.ownerPin.length < 4) return "يرجى إدخال رمز دخول من 4 أرقام على الأقل"
             if (s.ownerPin != s.confirmPin) return "رمز الدخول غير متطابق مع التأكيد"
@@ -231,7 +232,7 @@ class OnboardingWizardViewModel(
                         baseCurrencyNameAr = s.baseCurrencyNameAr,
                         baseCurrencyNameEn = s.baseCurrencyNameEn,
                         baseCurrencySymbol = s.baseCurrencySymbol,
-                        minorUnitScale = s.minorUnitScale,
+                        minorUnitScale = requireNotNull(s.minorUnitScale),
                         businessSize = s.businessSize,
                         customModulesCsv = modulesCsv,
                         taxNumber = s.taxNumber.trim(),

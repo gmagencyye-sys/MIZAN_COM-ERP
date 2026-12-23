@@ -380,7 +380,7 @@ data class RestCustomerLifecyclePayload(
 data class RestCreateUomPayload(
     val code: String,
     val name: String,
-    val unit_scale: Int = 2
+    val unit_scale: Int
 )
 
 @Serializable
@@ -417,9 +417,9 @@ data class RestSalesInvoiceLineInput(
     val warehouse_id: String? = null,
     val description: String,
     val quantity_scaled: String,
-    val unit_scale: Int = 2,
+    val unit_scale: Int,
     val unit_price_minor: String,
-    val tax_rate_bps: Int = 0
+    val tax_rate_bps: Int
 )
 
 @Serializable

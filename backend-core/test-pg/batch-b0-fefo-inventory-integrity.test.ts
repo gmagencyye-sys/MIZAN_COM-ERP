@@ -1,25 +1,23 @@
 import assert from "node:assert/strict";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { describe, it } from "node:test";
-import { Pool, type PoolClient } from "pg";
-import { PGlite } from "@electric-sql/pglite";
-import { btree_gist } from "@electric-sql/pglite/contrib/btree_gist";
 import { computeCanonicalRequestHash } from "../src/contracts/canonical-hash.js";
+import { MizanApiError } from "../src/contracts/error-catalog.js";
+import { consumeBatchesFefoInTx } from "../src/db/pg-batch-fefo-helper.js";
 import {
   DEFAULT_MIGRATIONS_DIR,
   runForwardOnlyMigrations,
   type SqlExecutor,
 } from "../src/db/pg-migrator.js";
 import {
-  createNodePgRunner,
   createPgMembershipStore,
   createPgPersistencePort,
-  createSingleExecutorPgRunner,
   withTenantAppTransaction,
   type PgSessionRunner,
 } from "../src/db/pg-repository.js";
 import { createMizanBackendApp } from "../src/http/app.js";
 import type { TokenVerifier } from "../src/security/trusted-context.js";
+import { canRunTwoConnectionPgTests, createIsolatedDb } from "./isolated-db.js";
 
 /**
  * MIZAN ERP — Batch B0: Atomic FEFO / item_batches Transactional Integration & STOCK_LOW Suite
@@ -35,125 +33,6 @@ import type { TokenVerifier } from "../src/security/trusted-context.js";
  *  - T6: STOCK_LOW computed from warehouse_stock for non-batch items (0 item_batches rows)
  *  - T7: 122 FORCE RLS tables, NOBYPASSRLS, cross-tenant RLS & append-only immutability
  */
-
-interface IsolatedDb {
-  readonly mode: "tcp-pg-pool" | "embedded-pglite";
-  readonly pool?: Pool;
-  readonly adminExec: SqlExecutor;
-  readonly runner: PgSessionRunner;
-  close(): Promise<void>;
-}
-
-async function createIsolatedDb(label: string): Promise<IsolatedDb> {
-  const dbUrl = process.env["DATABASE_URL"]?.trim();
-  if (dbUrl) {
-    const parsed = new URL(dbUrl);
-    const tempDbName = `mizan_b0_${label}_${randomBytes(4).toString("hex")}`.toLowerCase();
-    const maintUrl = new URL(dbUrl);
-    maintUrl.pathname = "/postgres";
-
-    const liveMaint = new Set<PoolClient>();
-    const livePool = new Set<PoolClient>();
-
-    const maintPool = new Pool({ connectionString: maintUrl.toString(), max: 2 });
-    maintPool.on("connect", (c) => liveMaint.add(c));
-    maintPool.on("remove", (c) => liveMaint.delete(c));
-    maintPool.on("error", () => undefined);
-
-    await maintPool.query(`
-      DO $$
-      BEGIN
-        BEGIN CREATE ROLE mizan_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
-        EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END;
-        BEGIN CREATE ROLE mizan_internal NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
-        EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END;
-        BEGIN CREATE ROLE mizan_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
-        EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END;
-      END $$;
-    `);
-    await maintPool.query(`CREATE DATABASE ${tempDbName}`);
-
-    parsed.pathname = `/${tempDbName}`;
-    const pool = new Pool({ connectionString: parsed.toString(), max: 10 });
-    pool.on("connect", (c) => livePool.add(c));
-    pool.on("remove", (c) => livePool.delete(c));
-    pool.on("error", () => undefined);
-
-    const runner = createNodePgRunner(pool);
-    const adminExec: SqlExecutor = {
-      async query(text, params) {
-        const res = await pool.query(text, params ? [...params] : undefined);
-        return { rows: res.rows, rowCount: res.rowCount };
-      },
-      async exec(sql) {
-        await pool.query(sql);
-      },
-    };
-    return {
-      mode: "tcp-pg-pool",
-      pool,
-      adminExec,
-      runner,
-      async close() {
-        await pool.end();
-        const deadline = Date.now() + 4000;
-        let rem = -1;
-        while (Date.now() < deadline) {
-          const r = await maintPool.query<{ cnt: number }>(
-            `SELECT count(*)::int AS cnt FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`,
-            [tempDbName]
-          );
-          rem = r.rows[0]?.cnt ?? 0;
-          if (rem === 0) break;
-          await new Promise((res) => setTimeout(res, 50));
-        }
-        try {
-          if (rem === 0) await maintPool.query(`DROP DATABASE IF EXISTS ${tempDbName}`);
-          else await maintPool.query(`DROP DATABASE IF EXISTS ${tempDbName} WITH (FORCE)`);
-        } finally {
-          await maintPool.end();
-        }
-        void liveMaint;
-        void livePool;
-      },
-    };
-  }
-
-  const pglite = new PGlite({ extensions: { btree_gist } });
-  await pglite.waitReady;
-  const adminExec: SqlExecutor = {
-    async query(text, params) {
-      const res = await pglite.query(text, params ? [...params] : undefined);
-      return { rows: res.rows as readonly never[], rowCount: res.affectedRows ?? res.rows.length };
-    },
-    async exec(sql) {
-      await pglite.exec(sql);
-    },
-  };
-  await adminExec.exec(`
-    DO $$
-    BEGIN
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mizan_owner') THEN
-        CREATE ROLE mizan_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
-      END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mizan_internal') THEN
-        CREATE ROLE mizan_internal NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
-      END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mizan_app') THEN
-        CREATE ROLE mizan_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
-      END IF;
-    END $$;
-  `);
-
-  return {
-    mode: "embedded-pglite",
-    adminExec,
-    runner: createSingleExecutorPgRunner(adminExec),
-    async close() {
-      await pglite.close();
-    },
-  };
-}
 
 interface SeededWorld {
   readonly wsId: string;
@@ -1444,14 +1323,13 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
     }
   });
 
-  it("PostgreSQL 2-Connection Concurrency: two concurrent posts against single batch (qty=100) serialize cleanly with 1x200 and 1x409", async (t) => {
-    const dbUrl = process.env["DATABASE_URL"]?.trim();
-    if (!dbUrl || /neon\.tech|railway\.app|rlwy\.net/i.test(dbUrl)) {
-      t.skip("Requires local/CI PostgreSQL Pool via non-staging DATABASE_URL (skipped on PGlite / staging).");
+  it("PostgreSQL 2-Connection Concurrency: two concurrent posts & direct item_batches FOR UPDATE race serialize cleanly with 1x200 and 1x409", async (t) => {
+    if (!canRunTwoConnectionPgTests()) {
+      t.skip("Requires allowlisted local/CI PostgreSQL Pool via DATABASE_URL (skipped on PGlite).");
       return;
     }
 
-    const db = await createIsolatedDb("conc");
+    const db = await createIsolatedDb("conc", { prefix: "mizan_b0" });
     try {
       assert.equal(db.mode, "tcp-pg-pool");
       assert.ok(db.pool, "Expected active pg.Pool for 2-connection concurrency test");
@@ -1521,7 +1399,9 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
         clock: { nowUtcIso: () => "2026-03-15T10:00:00.000Z" },
       });
 
-      // Seed supplier, customer, and a single batch with quantity = 100
+      // Seed supplier, customer, and TWO batches (LOT-CONC-01=100, LOT-CONC-02=100; total warehouse FIFO=200)
+      // so the losing sales invoice passes inventory_fifo_layers and fails inside consumeBatchesFefoInTx
+      // on LOT-CONC-01 FOR UPDATE, proving full transaction rollback of FIFO + stock movements.
       const supRes = await sendCommand({
         app,
         method: "POST",
@@ -1568,10 +1448,18 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
             production_date: "2026-02-01",
             expiry_date: "2026-10-01",
           },
+          {
+            item_id: w.batchItemId,
+            received_qty_scaled: "100",
+            unit_cost_minor: "1500",
+            lot_number: "LOT-CONC-02",
+            production_date: "2026-02-01",
+            expiry_date: "2026-11-01",
+          },
         ],
       });
 
-      // Create and validate TWO competing sales invoices each requesting 100 (full available batch balance)
+      // Create and validate TWO competing sales invoices each targeting LOT-CONC-01 (qty=100)
       const createAndValidateInvoice = async (desc: string): Promise<string> => {
         const cr = await sendCommand({
           app,
@@ -1591,6 +1479,7 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
               {
                 item_id: w.batchItemId,
                 warehouse_id: w.whMainId,
+                lot_number: "LOT-CONC-01",
                 description: desc,
                 quantity_scaled: "100",
                 unit_scale: 2,
@@ -1645,7 +1534,7 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
       // Verify true 2-connection overlap via distinct PostgreSQL backend PIDs
       assert.equal(arrivedPids.size, 2, "Expected 2 distinct PostgreSQL backend PIDs to overlap before FOR UPDATE");
 
-      // Exactly one succeeds (200) and one fails cleanly with 409 Conflict
+      // Exactly one succeeds (200) and one fails cleanly with 409 Conflict inside consumeBatchesFefoInTx
       const results = [
         { id: invAId, res: postARes },
         { id: invBId, res: postBRes },
@@ -1657,7 +1546,7 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
       const winnerId = winners[0]!.id;
       const loserId = losers[0]!.id;
 
-      // Check zero negative batch balances and exact depletion (100 -> 0 DEPLETED)
+      // Check zero negative batch balances, LOT-CONC-01 depleted (0), LOT-CONC-02 untouched (100 ACTIVE)
       const batchesRes = await db.adminExec.query<{
         lot_number: string;
         status: string;
@@ -1665,13 +1554,21 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
       }>(
         `SELECT lot_number, status, quantity_on_hand_scaled::text
          FROM public.item_batches
-         WHERE accounting_entity_id = $1 AND item_id = $2`,
+         WHERE accounting_entity_id = $1 AND item_id = $2
+         ORDER BY lot_number ASC`,
         [w.aeA, w.batchItemId]
       );
-      assert.equal(batchesRes.rows.length, 1);
-      assert.equal(batchesRes.rows[0]?.lot_number, "LOT-CONC-01");
-      assert.equal(batchesRes.rows[0]?.quantity_on_hand_scaled, "0");
-      assert.equal(batchesRes.rows[0]?.status, "DEPLETED");
+      assert.equal(batchesRes.rows.length, 2);
+      assert.deepEqual(batchesRes.rows[0], {
+        lot_number: "LOT-CONC-01",
+        status: "DEPLETED",
+        quantity_on_hand_scaled: "0",
+      });
+      assert.deepEqual(batchesRes.rows[1], {
+        lot_number: "LOT-CONC-02",
+        status: "ACTIVE",
+        quantity_on_hand_scaled: "100",
+      });
 
       // Total OUT batch movements = exactly 1 movement of 100 (<= available 100, zero double consumption)
       const outMovesRes = await db.adminExec.query<{
@@ -1737,7 +1634,7 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
         total_issue_sm_cnt: 1,
       });
 
-      // Global invariant: SUM(item_batches) === SUM(warehouse_stock) === 0 and FIFO remaining === 0
+      // Global invariant after Part 1: SUM(item_batches) === SUM(warehouse_stock) === FIFO remaining === 100 (LOT-CONC-02)
       const invSums = await db.adminExec.query<{
         batch_sum: string;
         ws_sum: string;
@@ -1750,9 +1647,9 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
         [w.aeA, w.batchItemId]
       );
       assert.deepEqual(invSums.rows[0], {
-        batch_sum: "0",
-        ws_sum: "0",
-        fifo_rem: "0",
+        batch_sum: "100",
+        ws_sum: "100",
+        fifo_rem: "100",
       });
 
       // Strict subledger-to-GL reconciliation & v_reconciliation_inventory variance === 0
@@ -1764,6 +1661,96 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
           [w.aeA]
         );
         assert.equal(invRecon.rows[0]?.variance_minor, "0");
+      });
+
+      // Part 2: Direct 2-connection barrier right before `FROM public.item_batches ... FOR UPDATE`
+      // proving PostgreSQL row-level locking on item_batches serializes overlapping transactions.
+      const batchArrivedPids = new Set<number>();
+      let releaseBatchBarrier!: () => void;
+      const bothAtBatchLock = new Promise<void>((res) => {
+        releaseBatchBarrier = res;
+      });
+      const batchLockRunner: PgSessionRunner = {
+        query<Row = Record<string, unknown>>(text: string, params?: readonly unknown[]) {
+          return db.runner.query<Row>(text, params);
+        },
+        withTransaction<T>(fn: (client: SqlExecutor) => Promise<T>): Promise<T> {
+          return db.runner.withTransaction(async (tx) => {
+            let gated = false;
+            const trackedTx: SqlExecutor = {
+              async query<Row = Record<string, unknown>>(text: string, params?: readonly unknown[]) {
+                if (
+                  !gated &&
+                  text.includes("FROM public.item_batches") &&
+                  text.includes("FOR UPDATE")
+                ) {
+                  gated = true;
+                  const pidRes = await tx.query<{ pid: number }>("SELECT pg_backend_pid()::int AS pid");
+                  const pid = Number(pidRes.rows[0]?.pid ?? 0);
+                  assert.ok(pid > 0, "Expected valid PostgreSQL backend PID for item_batches lock");
+                  batchArrivedPids.add(pid);
+                  if (batchArrivedPids.size === 2) {
+                    releaseBatchBarrier();
+                  } else {
+                    await Promise.race([
+                      bothAtBatchLock,
+                      new Promise<never>((_, rej) =>
+                        setTimeout(
+                          () => rej(new Error(`Timed out waiting for 2nd PID at item_batches FOR UPDATE (arrived=${batchArrivedPids.size})`)),
+                          10_000
+                        )
+                      ),
+                    ]);
+                  }
+                }
+                return tx.query<Row>(text, params);
+              },
+            };
+            return fn(trackedTx);
+          });
+        },
+      };
+
+      const runDirectBatchConsume = () =>
+        withTenantAppTransaction(batchLockRunner, w.aeA, (tx) =>
+          consumeBatchesFefoInTx(tx, {
+            aeId: w.aeA,
+            itemId: w.batchItemId,
+            warehouseId: w.whMainId,
+            quantityScaled: 100n,
+            unitScale: 2,
+            asOfDate: "2026-03-15",
+            expiryPolicy: "BLOCK",
+            enforceExpiryBlock: true,
+            preferredLotNumber: "LOT-CONC-02",
+            documentType: "SALES_INVOICE",
+            documentId: randomUUID(),
+            actorUserId: w.principalOwner,
+            nowUtcIso: "2026-03-15T10:05:00.000Z",
+          })
+        );
+
+      const batchRaceOutcomes = await Promise.allSettled([
+        runDirectBatchConsume(),
+        runDirectBatchConsume(),
+      ]);
+      assert.equal(batchArrivedPids.size, 2, "Expected 2 distinct PIDs to overlap at item_batches FOR UPDATE");
+      const batchSuccesses = batchRaceOutcomes.filter((o) => o.status === "fulfilled");
+      const batchFailures = batchRaceOutcomes.filter((o): o is PromiseRejectedResult => o.status === "rejected");
+      assert.equal(batchSuccesses.length, 1, "Expected exactly 1 winner on item_batches FOR UPDATE");
+      assert.equal(batchFailures.length, 1, "Expected exactly 1 loser on item_batches FOR UPDATE");
+      assert.ok(batchFailures[0]!.reason instanceof MizanApiError);
+      assert.equal((batchFailures[0]!.reason as MizanApiError).httpStatus, 409);
+
+      const lot2After = await db.adminExec.query<{ status: string; quantity_on_hand_scaled: string }>(
+        `SELECT status, quantity_on_hand_scaled::text
+         FROM public.item_batches
+         WHERE accounting_entity_id = $1 AND item_id = $2 AND lot_number = 'LOT-CONC-02'`,
+        [w.aeA, w.batchItemId]
+      );
+      assert.deepEqual(lot2After.rows[0], {
+        status: "DEPLETED",
+        quantity_on_hand_scaled: "0",
       });
     } finally {
       await db.close();

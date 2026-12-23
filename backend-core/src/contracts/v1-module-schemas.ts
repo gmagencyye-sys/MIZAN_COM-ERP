@@ -56,9 +56,9 @@ export const SupplierInvoiceLineInputSchema = z.strictObject({
   warehouse_id: z.string().uuid().optional(),
   description: z.string().min(1).max(300),
   quantity_scaled: PositiveBigIntMinorStringSchema,
-  unit_scale: z.number().int().min(0).max(6).default(2),
+  unit_scale: z.number().int().min(0).max(6),
   unit_cost_minor: PositiveBigIntMinorStringSchema,
-  tax_rate_bps: z.number().int().min(0).max(100_000).default(0),
+  tax_rate_bps: z.number().int().min(0).max(100_000),
 });
 
 export const CreateSupplierInvoicePayloadSchema = z.strictObject({

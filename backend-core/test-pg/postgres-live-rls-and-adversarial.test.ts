@@ -1,23 +1,18 @@
 import assert from "node:assert/strict";
 import { createSign, generateKeyPairSync, randomUUID } from "node:crypto";
 import { after, before, describe, it } from "node:test";
-import { Pool, type PoolClient } from "pg";
-import { PGlite } from "@electric-sql/pglite";
-import { btree_gist } from "@electric-sql/pglite/contrib/btree_gist";
-import { runForwardOnlyMigrations, type SqlExecutor } from "../src/db/pg-migrator.js";
+import { runForwardOnlyMigrations } from "../src/db/pg-migrator.js";
 import {
-  createNodePgRunner,
   createPgMembershipStore,
   createPgPersistencePort,
-  createSingleExecutorPgRunner,
   withTenantAppTransaction,
-  type PgSessionRunner,
 } from "../src/db/pg-repository.js";
 import { createMizanBackendApp } from "../src/http/app.js";
 import {
   createStaticPublicKeyResolver,
   FirebaseIdTokenVerifier,
 } from "../src/security/firebase-jwt-verifier.js";
+import { createDirectTestDbHarness, type IsolatedDb } from "./isolated-db.js";
 
 /**
  * MIZAN ERP — Batch 4 Live PostgreSQL RLS, Accounting & Adversarial Integration Suite
@@ -60,103 +55,8 @@ function mintBearer(firebaseUid: string, email: string, provider = "google.com")
   return `Bearer ${h}.${p}.${signer.sign(privateKey).toString("base64url")}`;
 }
 
-interface TestDbHarness {
-  readonly mode: "tcp-pg-pool" | "embedded-pglite";
-  readonly pgVersion: string;
-  readonly adminExec: SqlExecutor;
-  readonly runner: PgSessionRunner;
-  readonly pool: Pool | null;
-  close(): Promise<void>;
-}
-
-async function createTestDbHarness(): Promise<TestDbHarness> {
-  const dbUrl = process.env["DATABASE_URL"]?.trim();
-  if (dbUrl) {
-    let isClosing = false;
-    const unexpectedPoolErrors: Error[] = [];
-    const liveClients = new Set<PoolClient>();
-    const pool = new Pool({ connectionString: dbUrl, max: 10 });
-    pool.on("connect", (c) => liveClients.add(c));
-    pool.on("remove", (c) => liveClients.delete(c));
-    pool.on("error", (err) => {
-      const pgErr = err as { code?: string };
-      if (!(isClosing && pgErr.code === "57P01")) {
-        unexpectedPoolErrors.push(err);
-      }
-    });
-    const runner = createNodePgRunner(pool);
-    const adminExec: SqlExecutor = {
-      async query(text, params) {
-        const res = await pool.query(text, params ? [...params] : undefined);
-        return { rows: res.rows, rowCount: res.rowCount };
-      },
-      async exec(sql) {
-        await pool.query(sql);
-      },
-    };
-    const ver = await adminExec.query<{ version: string }>("SELECT version()");
-    return {
-      mode: "tcp-pg-pool",
-      pgVersion: ver.rows[0]?.version ?? "unknown",
-      adminExec,
-      runner,
-      pool,
-      async close() {
-        isClosing = true;
-        let removeListener: (() => void) | undefined;
-        const allRemoved = new Promise<void>((resolve) => {
-          if (liveClients.size === 0) {
-            resolve();
-            return;
-          }
-          const onRemove = () => {
-            if (liveClients.size === 0) {
-              resolve();
-            }
-          };
-          removeListener = onRemove;
-          pool.on("remove", onRemove);
-        });
-        await pool.end();
-        if (liveClients.size > 0) {
-          await Promise.race([
-            allRemoved,
-            new Promise<void>((resolve) => setTimeout(resolve, 4000)),
-          ]);
-        }
-        if (removeListener) {
-          pool.removeListener("remove", removeListener);
-        }
-        if (unexpectedPoolErrors.length > 0) {
-          throw new Error(
-            `UNEXPECTED_PG_POOL_ERRORS (${unexpectedPoolErrors.length}): ${unexpectedPoolErrors.map((e) => e.message).join("; ")}`
-          );
-        }
-      },
-    };
-  }
-
-  const pglite = new PGlite({ extensions: { btree_gist } });
-  const adminExec: SqlExecutor = {
-    query: (text, params) => pglite.query(text, params ? [...params] : undefined),
-    exec: (sql) => pglite.exec(sql),
-  };
-  const runner = createSingleExecutorPgRunner(adminExec);
-  const ver = await adminExec.query<{ version: string }>("SELECT version()");
-  return {
-    mode: "embedded-pglite",
-    pgVersion: ver.rows[0]?.version ?? "unknown",
-    adminExec,
-    runner,
-    pool: null,
-    async close() {
-      await pglite.close();
-    },
-  };
-}
-
 describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS & 9 Adversarial Scenarios", () => {
-  let harness: TestDbHarness;
+  let harness: IsolatedDb;
 
   // Seeded Tenant A & Tenant B fixtures
   const principalA = randomUUID();
@@ -192,7 +92,7 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
   const tokenOwnerB = mintBearer("fb-owner-b", "owner.b@mizan.test");
 
   before(async () => {
-    harness = await createTestDbHarness();
+    harness = await createDirectTestDbHarness();
     console.log(`[Batch4 PG Suite] mode=${harness.mode} | ${harness.pgVersion}`);
 
     // Apply all 21 forward-only migrations and verify idempotent re-run

@@ -24,7 +24,16 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
         "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED.",
     },
     "422": { description: "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED." },
-    "429": { description: "RATE_LIMITED — Retry-After header present." },
+    "429": {
+      description: "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+      headers: {
+        "Retry-After": {
+          description: "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+          required: true,
+          schema: { type: "integer", minimum: 1 },
+        },
+      },
+    },
     "500": { description: "INTERNAL — Sanitized server error with correlation_id." },
     "503": { description: "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE." },
   };
@@ -3094,7 +3103,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
         CreateBatchRequest: {
           type: "object",
           additionalProperties: false,
-          required: ["item_id", "warehouse_id", "lot_number", "quantity_on_hand_scaled", "received_date"],
+          required: ["item_id", "warehouse_id", "lot_number", "quantity_on_hand_scaled", "unit_scale", "received_date"],
           properties: {
             item_id: { type: "string", format: "uuid" },
             warehouse_id: { type: "string", format: "uuid" },
@@ -3102,7 +3111,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
             status: { type: "string", enum: ["ACTIVE", "EXPIRED", "DEPLETED", "QUARANTINED"], default: "ACTIVE" },
             quantity_on_hand_scaled: { type: "string", pattern: "^[0-9]{1,18}$" },
             reserved_quantity_scaled: { type: "string", pattern: "^[0-9]{1,18}$", default: "0" },
-            unit_scale: { type: "integer", minimum: 0, maximum: 6, default: 2 },
+            unit_scale: { type: "integer", minimum: 0, maximum: 6 },
             production_date: { type: ["string", "null"], format: "date" },
             received_date: { type: "string", format: "date" },
             expiry_date: { type: ["string", "null"], format: "date" },

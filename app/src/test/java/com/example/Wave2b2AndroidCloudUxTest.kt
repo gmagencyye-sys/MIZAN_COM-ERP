@@ -267,6 +267,7 @@ class Wave2b2AndroidCloudUxTest {
                 warehouseId = whA,
                 lotNumber = "LOT-BAD",
                 quantityOnHandScaled = "100",
+                unitScale = 2,
                 productionDate = "2026-06-10",
                 receivedDate = "2026-06-11",
                 expiryDate = "2026-06-01"
@@ -284,6 +285,7 @@ class Wave2b2AndroidCloudUxTest {
                 warehouseId = whA,
                 lotNumber = "LOT-2026-01",
                 quantityOnHandScaled = "1000",
+                unitScale = 2,
                 productionDate = "2026-01-01",
                 receivedDate = "2026-01-10",
                 expiryDate = "2026-12-31"
@@ -296,6 +298,32 @@ class Wave2b2AndroidCloudUxTest {
         assertTrue(fefo.isSuccess)
         assertEquals("1000", fefo.getOrNull()?.allocatedQuantityScaled)
         assertEquals("500", fefo.getOrNull()?.remainingUnallocatedScaled)
+    }
+
+    @Test
+    fun onboardingBootstrap_failsClosed_whenBaseCurrencyMinorUnitScaleMissing_con13() = runBlocking {
+        val client = buildClient(
+            object : RestHttpTransport {
+                override suspend fun execute(request: RestHttpRequest): RestHttpResponse =
+                    RestHttpResponse(
+                        201,
+                        """{"ok":true,"data":{"workspace":{"id":"$wsA","display_name":"WS"},"accounting_entity":{"id":"$aeA","display_name":"Entity","entity_profile_mode":"SMALL_BUSINESS","base_currency_code":"KWD"},"role_code":"owner","coa_accounts_created":12,"fiscal_periods_created":12,"replayed":false}}"""
+                    )
+            }
+        )
+        val vm = CloudOnboardingTeamViewModel(client)
+        val res = vm.bootstrapWorkspace(
+            uid = "uid-owner",
+            request = CloudOnboardingBootstrapRequest(
+                entityName = "Entity",
+                entityProfileMode = CloudEntityProfileMode.SMALL_BUSINESS,
+                baseCurrencyCode = "KWD",
+                country = "KW"
+            ),
+            idempotencyKey = "idem-con13-fail-1"
+        )
+        assertTrue(res.isFailure)
+        assertEquals("INVALID_CURRENCY_SCALE", vm.uiState.value.errorCode)
     }
 
     @Test

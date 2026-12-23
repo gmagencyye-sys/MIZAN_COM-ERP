@@ -229,6 +229,7 @@ describe("Wave 2B — Barcodes, Batches, FEFO Preview & M51 Notifications Center
         warehouse_id: testWarehouseId,
         lot_number: "LOT-BAD-DATE",
         quantity_on_hand_scaled: "100",
+        unit_scale: 2,
         production_date: "2026-08-01",
         received_date: "2026-08-02",
         expiry_date: "2026-07-01",
@@ -549,6 +550,7 @@ describe("Wave 2B — Barcodes, Batches, FEFO Preview & M51 Notifications Center
         warehouse_id: testWarehouseId,
         lot_number: "LOT-ILLEGAL",
         quantity_on_hand_scaled: "100",
+        unit_scale: 2,
         received_date: "2026-06-01",
       }),
     });

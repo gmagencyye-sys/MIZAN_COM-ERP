@@ -26,6 +26,7 @@ export interface MizanRuntimeConfig {
   readonly maxRequestBodyBytes: number;
   readonly shutdownTimeoutMs: number;
   readonly pgPoolMax: number;
+  readonly trustProxy: boolean;
   readonly serverAiEnabled: false;
 }
 
@@ -50,6 +51,7 @@ const RawEnvSchema = z.object({
   MAX_REQUEST_BODY_BYTES: z.string().trim().optional(),
   SHUTDOWN_TIMEOUT_MS: z.string().trim().optional(),
   PG_POOL_MAX: z.string().trim().optional(),
+  TRUST_PROXY: z.enum(["true", "false"]).optional(),
 });
 
 function parseBoundedInt(
@@ -171,6 +173,7 @@ export function parseMizanRuntimeConfig(
     maxRequestBodyBytes,
     shutdownTimeoutMs,
     pgPoolMax,
+    trustProxy: data.TRUST_PROXY === "true",
     // CON-06 / CON-07: Cloud Gemini remains fail-closed until Owner authorizes provisioning
     serverAiEnabled: false,
   };

@@ -18,6 +18,7 @@ import { registerP2pRoutes } from "./p2p-routes.js";
 import { registerBatch3Routes } from "./batch3-routes.js";
 import { registerWave2bRoutes } from "./wave2b-routes.js";
 import { registerV1ClosureRoutes } from "./v1-closure-routes.js";
+import { createInMemoryRateLimitMiddleware, type RateLimiterConfig } from "./rate-limiter.js";
 import {
   AiFinancialAdvisorPayloadSchema,
   AiInvoiceDraftExtractPayloadSchema,
@@ -122,6 +123,7 @@ export interface MizanBackendDeps {
   readonly clock?: ServerClock;
   readonly allowedOrigins?: readonly string[];
   readonly strictProductionMode?: boolean;
+  readonly rateLimitConfig?: RateLimiterConfig;
   readonly onInternalErrorDiagnostic?: (entry: InternalErrorDiagnosticLog) => void;
 }
 
@@ -224,6 +226,12 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
 
     await next();
   });
+
+  const rateLimiter = createInMemoryRateLimitMiddleware({
+    ...(deps.rateLimitConfig ? { config: deps.rateLimitConfig } : {}),
+    buildMeta,
+  });
+  app.use("/api/v1/*", rateLimiter.middleware);
 
   const emitDiagnostic = (params: {
     readonly c: Context;

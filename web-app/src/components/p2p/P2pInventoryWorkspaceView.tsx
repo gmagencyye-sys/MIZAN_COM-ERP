@@ -136,6 +136,11 @@ function safeNonNegBigInt(raw: string): bigint | null {
   }
 }
 
+function parseStrictUnitScale(raw: string): number | null {
+  const t = raw.trim();
+  return /^[0-6]$/.test(t) ? Number.parseInt(t, 10) : null;
+}
+
 function formatApiError(res: ApiHttpResult<unknown>, locale: LocaleCode): string {
   const code = res.errorCode ?? `HTTP_${res.status}`;
   const msg = res.errorMessage ?? "";
@@ -282,7 +287,7 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
   const [invItemId, setInvItemId] = useState("");
   const [invDesc, setInvDesc] = useState("");
   const [invQty, setInvQty] = useState("8");
-  const [invUnitScale, setInvUnitScale] = useState("0");
+  const [invUnitScale, setInvUnitScale] = useState("");
   const [invUnitCost, setInvUnitCost] = useState("1100");
   const [invTaxRateId, setInvTaxRateId] = useState("");
 
@@ -294,7 +299,7 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
   const [prItemId, setPrItemId] = useState("");
   const [prWarehouseId, setPrWarehouseId] = useState("");
   const [prQty, setPrQty] = useState("2");
-  const [prUnitScale, setPrUnitScale] = useState("0");
+  const [prUnitScale, setPrUnitScale] = useState("");
   const [prDate, setPrDate] = useState("");
   const [prReason, setPrReason] = useState("Defective batch returned to supplier");
 
@@ -1992,11 +1997,22 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
               data-testid="p2p-inv-form"
               onSubmit={(e) => {
                 e.preventDefault();
+                const resolvedUnitScale = parseStrictUnitScale(invUnitScale);
+                if (resolvedUnitScale === null) {
+                  setFeedback({
+                    kind: "error",
+                    text:
+                      locale === "ar"
+                        ? "اختر مقياس الوحدة (unit_scale من 0 إلى 6) قبل حفظ فاتورة المورد."
+                        : "Select a valid unit_scale (0..6) before creating the supplier invoice.",
+                  });
+                  return;
+                }
                 const line: Record<string, unknown> = {
                   line_kind: invLineKind,
                   description: invDesc.trim() || "Supplier Invoice Line",
                   quantity_scaled: invQty.trim(),
-                  unit_scale: Number(invUnitScale) || 0,
+                  unit_scale: resolvedUnitScale,
                   unit_cost_minor: invUnitCost.trim(),
                   ...(invGrLineId ? { goods_receipt_line_id: invGrLineId } : {}),
                   ...(invItemId ? { item_id: invItemId } : {}),
@@ -2144,6 +2160,25 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
                   />
                 </div>
                 <div className="space-y-1">
+                  <label htmlFor="p2p-inv-unit-scale-select" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {locale === "ar" ? "مقياس الوحدة (unit_scale) *" : "Unit Scale (0..6) *"}
+                  </label>
+                  <select
+                    id="p2p-inv-unit-scale-select"
+                    data-testid="p2p-inv-unit-scale"
+                    value={invUnitScale}
+                    onChange={(e) => setInvUnitScale(e.target.value)}
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                  >
+                    <option value="">{locale === "ar" ? "-- اختر مقياس الوحدة --" : "-- Select Unit Scale --"}</option>
+                    {[0, 1, 2, 3, 4, 5, 6].map((sc) => (
+                      <option key={sc} value={String(sc)}>
+                        {sc}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
                   <label htmlFor="p2p-inv-cost-input" className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
                     {locale === "ar" ? "تكلفة الوحدة (أصغر وحدة) *" : "Unit Cost (minor) *"}
                   </label>
@@ -2206,10 +2241,12 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
               {(() => {
                 const qty = safeNonNegBigInt(invQty);
                 const cost = safeNonNegBigInt(invUnitCost);
-                const unitScaleNum = Math.max(0, Number.parseInt(invUnitScale, 10) || 0);
-                const scaleFactor = 10n ** BigInt(Math.min(unitScaleNum, 9));
+                const unitScaleNum = parseStrictUnitScale(invUnitScale);
+                const scaleFactor = unitScaleNum !== null ? 10n ** BigInt(unitScaleNum) : null;
                 const subtotal =
-                  qty !== null && cost !== null ? (qty * cost + scaleFactor / 2n) / scaleFactor : null;
+                  qty !== null && cost !== null && scaleFactor !== null
+                    ? (qty * cost + scaleFactor / 2n) / scaleFactor
+                    : null;
                 const selectedTax = taxRates.find((tr) => tr.id === invTaxRateId);
                 const taxMinor =
                   subtotal !== null && selectedTax
@@ -2552,6 +2589,17 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
               data-testid="p2p-pr-form"
               onSubmit={(e) => {
                 e.preventDefault();
+                const resolvedPrUnitScale = parseStrictUnitScale(prUnitScale);
+                if (resolvedPrUnitScale === null) {
+                  setFeedback({
+                    kind: "error",
+                    text:
+                      locale === "ar"
+                        ? "اختر مقياس الوحدة (unit_scale من 0 إلى 6) قبل إنشاء مرتجع المشتريات."
+                        : "Select a valid unit_scale (0..6) before creating the purchase return.",
+                  });
+                  return;
+                }
                 void runAction("Create Purchase Return", () =>
                   apiClient.createPurchaseReturn(aeId, {
                     party_link_id: prSupplierId,
@@ -2568,7 +2616,7 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
                         item_id: prItemId,
                         warehouse_id: prWarehouseId,
                         quantity_scaled: prQty.trim(),
-                        unit_scale: Number(prUnitScale) || 0,
+                        unit_scale: resolvedPrUnitScale,
                       },
                     ],
                   })
@@ -2646,6 +2694,19 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
                   placeholder="Return Qty (scaled)"
                   className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs font-mono-tabular"
                 />
+                <select
+                  data-testid="p2p-pr-unit-scale"
+                  value={prUnitScale}
+                  onChange={(e) => setPrUnitScale(e.target.value)}
+                  className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                >
+                  <option value="">{locale === "ar" ? "-- مقياس الوحدة --" : "-- Unit Scale --"}</option>
+                  {[0, 1, 2, 3, 4, 5, 6].map((sc) => (
+                    <option key={sc} value={String(sc)}>
+                      {sc}
+                    </option>
+                  ))}
+                </select>
                 <input
                   data-testid="p2p-pr-reason"
                   required

@@ -282,7 +282,8 @@ fun P2pInventoryCloudScreen(
     var sinvDesc by remember { mutableStateOf("") }
     var sinvQtyScaled by remember { mutableStateOf("") }
     var sinvUnitCostMinor by remember { mutableStateOf("") }
-    var sinvTaxBps by remember { mutableStateOf("0") }
+    var sinvTaxBps by remember { mutableStateOf("") }
+    var sinvUnitScaleInput by remember { mutableStateOf("") }
     var sinvFormError by remember { mutableStateOf<String?>(null) }
 
     var overrideInvoiceId by remember { mutableStateOf<String?>(null) }
@@ -306,6 +307,7 @@ fun P2pInventoryCloudScreen(
     var pretCondition by remember { mutableStateOf("defective") }
     var pretDate by remember { mutableStateOf("") }
     var pretQtyScaled by remember { mutableStateOf("") }
+    var pretUnitScaleInput by remember { mutableStateOf("") }
     var pretReason by remember { mutableStateOf("") }
     var pretFormError by remember { mutableStateOf<String?>(null) }
 
@@ -1448,6 +1450,15 @@ fun P2pInventoryCloudScreen(
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth().testTag("p2p_sinv_qty_input")
                                     )
+                                    if (linkedGrPair == null) {
+                                        OutlinedTextField(
+                                            value = sinvUnitScaleInput,
+                                            onValueChange = { sinvUnitScaleInput = it.filter(Char::isDigit).take(1); sinvFormError = null },
+                                            label = { Text(pick("مقياس الوحدة (0..6) *", "Unit Scale (0..6) *")) },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth().testTag("p2p_sinv_unit_scale_input")
+                                        )
+                                    }
                                     OutlinedTextField(
                                         value = sinvUnitCostMinor,
                                         onValueChange = { sinvUnitCostMinor = it; sinvFormError = null },
@@ -1458,7 +1469,7 @@ fun P2pInventoryCloudScreen(
                                     OutlinedTextField(
                                         value = sinvTaxBps,
                                         onValueChange = { sinvTaxBps = it.filter(Char::isDigit); sinvFormError = null },
-                                        label = { Text(pick("الضريبة (نقطة أساس bps)", "Tax Rate (bps)")) },
+                                        label = { Text(pick("الضريبة (bps اختياري، اتركه فارغاً لعدم إرسال ضريبة)", "Tax Rate bps (optional; blank = omitted)")) },
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth().testTag("p2p_sinv_tax_bps_input")
                                     )
@@ -1474,20 +1485,24 @@ fun P2pInventoryCloudScreen(
                                     onClick = {
                                         val qty = parseP2pPositiveInt(sinvQtyScaled)
                                         val cost = parseP2pNonNegInt(sinvUnitCostMinor)
-                                        val taxBps = sinvTaxBps.trim().ifBlank { "0" }.toIntOrNull()
+                                        val trimmedTaxBps = sinvTaxBps.trim()
+                                        val parsedTaxBps = if (trimmedTaxBps.isEmpty()) null else trimmedTaxBps.toIntOrNull()
+                                        val taxBpsInvalid = trimmedTaxBps.isNotEmpty() && (parsedTaxBps == null || parsedTaxBps !in 0..100_000)
                                         val issueD = sinvIssueDate.trim()
                                         val dueD = sinvDueDate.trim()
                                         val effectiveItemId = linkedGrPair?.second?.itemId ?: if (sinvLineKind == "stock") selItem?.id else null
                                         val effectiveWhId = linkedGrPair?.let { state.goodsReceiptMetaById[it.first.id]?.warehouseId } ?: if (sinvLineKind == "stock") selWh?.id else null
                                         val effectiveUomId = linkedGrPair?.second?.uomId ?: if (sinvLineKind == "stock") selItem?.secondaryId else null
-                                        val unitScale = linkedGrPair?.second?.unitScale ?: 2
+                                        val unitScale = linkedGrPair?.second?.unitScale
+                                            ?: sinvUnitScaleInput.trim().toIntOrNull()?.takeIf { it in 0..6 }
                                         when {
                                             sinvRef.isBlank() -> sinvFormError = pick("أدخل مرجع فاتورة المورد.", "Supplier reference is required.")
                                             !P2P_ISO_DATE_REGEX.matches(issueD) || !P2P_ISO_DATE_REGEX.matches(dueD) -> sinvFormError = pick("أدخل تواريخ صحيحة YYYY-MM-DD.", "Valid YYYY-MM-DD issue and due dates are required.")
                                             sinvDesc.isBlank() -> sinvFormError = pick("أدخل وصف السطر.", "Line description is required.")
                                             qty == null -> sinvFormError = pick("الكمية يجب أن تكون عدداً صحيحاً موجباً.", "Quantity must be a positive integer.")
+                                            unitScale == null -> sinvFormError = pick("أدخل مقياس الوحدة (0..6) بشكل صريح.", "Explicit unit scale (0..6) is required.")
                                             cost == null -> sinvFormError = pick("سعر الوحدة غير صالح.", "Unit cost must be a non-negative integer.")
-                                            taxBps == null || taxBps !in 0..100_000 -> sinvFormError = pick("نسبة الضريبة bps غير صالحة.", "Tax rate bps must be 0..100000.")
+                                            taxBpsInvalid -> sinvFormError = pick("نسبة الضريبة bps غير صالحة.", "Tax rate bps must be 0..100000.")
                                             sinvLineKind == "stock" && effectiveItemId.isNullOrBlank() -> sinvFormError = pick("اختر الصنف لسطر المخزون.", "Select an item for stock invoice line.")
                                             else -> scope.launch {
                                                 val res = viewModel.createSupplierInvoiceOnline(
@@ -1512,7 +1527,7 @@ fun P2pInventoryCloudScreen(
                                                                 quantity_scaled = qty.toString(),
                                                                 unit_scale = unitScale,
                                                                 unit_cost_minor = cost.toString(),
-                                                                tax_rate_bps = taxBps
+                                                                tax_rate_bps = parsedTaxBps
                                                             )
                                                         )
                                                     )
@@ -1522,7 +1537,9 @@ fun P2pInventoryCloudScreen(
                                                     sinvRef = ""
                                                     sinvDesc = ""
                                                     sinvQtyScaled = ""
+                                                    sinvUnitScaleInput = ""
                                                     sinvUnitCostMinor = ""
+                                                    sinvTaxBps = ""
                                                     sinvGrLineId = ""
                                                     refreshWorkspace()
                                                 }
@@ -1754,6 +1771,15 @@ fun P2pInventoryCloudScreen(
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth().testTag("p2p_pret_qty_input")
                                     )
+                                    if (selectedGrLine == null) {
+                                        OutlinedTextField(
+                                            value = pretUnitScaleInput,
+                                            onValueChange = { pretUnitScaleInput = it.filter(Char::isDigit).take(1); pretFormError = null },
+                                            label = { Text(pick("مقياس الوحدة (0..6) *", "Unit Scale (0..6) *")) },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth().testTag("p2p_pret_unit_scale_input")
+                                        )
+                                    }
                                     OutlinedTextField(
                                         value = pretReason,
                                         onValueChange = { pretReason = it; pretFormError = null },
@@ -1777,9 +1803,12 @@ fun P2pInventoryCloudScreen(
                                         val rem = selectedGrLine?.remainingReturnableQtyScaled?.toBigIntegerOrNull()
                                         val itemId = selectedGrLine?.itemId ?: selItem?.id.orEmpty()
                                         val whId = selectedGrMeta?.warehouseId ?: selWh?.id.orEmpty()
+                                        val pretUnitScale = selectedGrLine?.unitScale
+                                            ?: pretUnitScaleInput.trim().toIntOrNull()?.takeIf { it in 0..6 }
                                         when {
                                             !P2P_ISO_DATE_REGEX.matches(dateClean) -> pretFormError = pick("أدخل تاريخاً صحيحاً YYYY-MM-DD.", "Enter a valid YYYY-MM-DD date.")
                                             qty == null -> pretFormError = pick("الكمية يجب أن تكون عدداً صحيحاً موجباً.", "Quantity must be a positive integer.")
+                                            pretUnitScale == null -> pretFormError = pick("أدخل مقياس الوحدة (0..6) بشكل صريح.", "Explicit unit scale (0..6) is required.")
                                             selectedGrLine != null && (rem == null || rem <= BigInteger.ZERO) -> pretFormError = pick("لا توجد كمية متبقية قابلة للإرجاع في سطر الاستلام.", "No remaining returnable quantity on selected GR line.")
                                             selectedGrLine != null && rem != null && qty > rem -> pretFormError = pick("الكمية المطلوبة ($qty) تتجاوز المتبقي للإرجاع ($rem).", "Requested quantity ($qty) exceeds remaining returnable quantity ($rem).")
                                             itemId.isBlank() || whId.isBlank() -> pretFormError = pick("الصنف والمستودع مطلوبان.", "Item and warehouse are required.")
@@ -1802,7 +1831,7 @@ fun P2pInventoryCloudScreen(
                                                                 item_id = itemId,
                                                                 warehouse_id = whId,
                                                                 quantity_scaled = qty.toString(),
-                                                                unit_scale = selectedGrLine?.unitScale ?: 2
+                                                                unit_scale = pretUnitScale
                                                             )
                                                         )
                                                     )
@@ -1810,6 +1839,7 @@ fun P2pInventoryCloudScreen(
                                                 if (res.isSuccess) {
                                                     showCreatePret = false
                                                     pretQtyScaled = ""
+                                                    pretUnitScaleInput = ""
                                                     pretReason = ""
                                                     refreshWorkspace()
                                                 }

@@ -126,7 +126,9 @@ export function createMizanNodeHttpServer(options: {
       }
 
       const webRequest = new Request(url.toString(), requestInit);
-      const webResponse = await options.app.fetch(webRequest);
+      const webResponse = await options.app.fetch(webRequest, {
+        remoteAddress: req.socket?.remoteAddress ?? "direct",
+      });
 
       res.statusCode = webResponse.status;
       webResponse.headers.forEach((value, key) => {
@@ -247,6 +249,7 @@ export function createProductionMizanRuntime(
     mediaStorage,
     aiGateway,
     allowedOrigins: config.allowedCorsOrigins,
+    rateLimitConfig: { trustProxy: config.trustProxy },
     strictProductionMode: true,
   });
 

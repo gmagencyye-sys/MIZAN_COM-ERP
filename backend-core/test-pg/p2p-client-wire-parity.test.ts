@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { describe, it } from "node:test";
-import { Pool, type PoolClient } from "pg";
-import { PGlite } from "@electric-sql/pglite";
-import { btree_gist } from "@electric-sql/pglite/contrib/btree_gist";
 import { computeCanonicalRequestHash } from "../src/contracts/canonical-hash.js";
 import {
   DEFAULT_MIGRATIONS_DIR,
@@ -11,15 +8,13 @@ import {
   type SqlExecutor,
 } from "../src/db/pg-migrator.js";
 import {
-  createNodePgRunner,
   createPgMembershipStore,
   createPgPersistencePort,
-  createSingleExecutorPgRunner,
   withTenantAppTransaction,
-  type PgSessionRunner,
 } from "../src/db/pg-repository.js";
 import { createMizanBackendApp } from "../src/http/app.js";
 import type { TokenVerifier } from "../src/security/trusted-context.js";
+import { createIsolatedDb as createSharedIsolatedDb } from "./isolated-db.js";
 
 /**
  * MIZAN ERP — Batch 2 Client-to-PostgreSQL Wire Parity Integration Suite
@@ -32,184 +27,8 @@ import type { TokenVerifier } from "../src/security/trusted-context.js";
  * ending with `v_reconciliation_ap/inventory/cash variance_minor = 0` and `GRNI = 0`.
  */
 
-interface IsolatedDb {
-  readonly adminExec: SqlExecutor;
-  readonly runner: PgSessionRunner;
-  close(): Promise<void>;
-}
-
-async function drainPoolAndWaitSockets(
-  targetPool: Pool,
-  liveClients: Set<PoolClient>,
-  timeoutMs = 4000
-): Promise<void> {
-  let removeListener: (() => void) | undefined;
-  const allRemoved = new Promise<void>((resolve) => {
-    if (liveClients.size === 0) {
-      resolve();
-      return;
-    }
-    const onRemove = () => {
-      if (liveClients.size === 0) {
-        resolve();
-      }
-    };
-    removeListener = onRemove;
-    targetPool.on("remove", onRemove);
-  });
-
-  await targetPool.end();
-
-  if (liveClients.size > 0) {
-    await Promise.race([
-      allRemoved,
-      new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
-    ]);
-  }
-  if (removeListener) {
-    targetPool.removeListener("remove", removeListener);
-  }
-}
-
-async function createIsolatedDb(label: string): Promise<IsolatedDb> {
-  const dbUrl = process.env["DATABASE_URL"]?.trim();
-  if (dbUrl) {
-    const parsed = new URL(dbUrl);
-    const tempDbName = `mizan_wp_${label}_${randomBytes(4).toString("hex")}`.toLowerCase();
-    const maintUrl = new URL(dbUrl);
-    maintUrl.pathname = "/postgres";
-
-    let isClosing = false;
-    const unexpectedPoolErrors: Error[] = [];
-    const liveMaintClients = new Set<PoolClient>();
-    const livePoolClients = new Set<PoolClient>();
-
-    const maintPool = new Pool({ connectionString: maintUrl.toString(), max: 2 });
-    maintPool.on("connect", (c) => liveMaintClients.add(c));
-    maintPool.on("remove", (c) => liveMaintClients.delete(c));
-    maintPool.on("error", (err) => {
-      const pgErr = err as { code?: string };
-      if (!(isClosing && pgErr.code === "57P01")) {
-        unexpectedPoolErrors.push(err);
-      }
-    });
-
-    await maintPool.query(`
-      DO $$
-      BEGIN
-        BEGIN CREATE ROLE mizan_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
-        EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END;
-        BEGIN CREATE ROLE mizan_internal NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
-        EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END;
-        BEGIN CREATE ROLE mizan_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
-        EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END;
-      END $$;
-    `);
-    await maintPool.query(`CREATE DATABASE ${tempDbName}`);
-    parsed.pathname = `/${tempDbName}`;
-    const pool = new Pool({ connectionString: parsed.toString(), max: 8 });
-    pool.on("connect", (c) => livePoolClients.add(c));
-    pool.on("remove", (c) => livePoolClients.delete(c));
-    pool.on("error", (err) => {
-      const pgErr = err as { code?: string };
-      if (!(isClosing && pgErr.code === "57P01")) {
-        unexpectedPoolErrors.push(err);
-      }
-    });
-
-    const runner = createNodePgRunner(pool);
-    const adminExec: SqlExecutor = {
-      async query(text, params) {
-        const res = await pool.query(text, params ? [...params] : undefined);
-        return { rows: res.rows, rowCount: res.rowCount };
-      },
-      async exec(sql) {
-        await pool.query(sql);
-      },
-    };
-    return {
-      adminExec,
-      runner,
-      async close() {
-        isClosing = true;
-        await drainPoolAndWaitSockets(pool, livePoolClients, 4000);
-        const poolTotalAfterEnd = pool.totalCount;
-        const liveClientsAfterEnd = livePoolClients.size;
-
-        const drainDeadline = Date.now() + 4000;
-        let remaining = -1;
-        while (true) {
-          const res = await maintPool.query<{ cnt: number }>(
-            `SELECT count(*)::int AS cnt FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`,
-            [tempDbName]
-          );
-          remaining = res.rows[0]?.cnt ?? 0;
-          if (remaining === 0 || Date.now() >= drainDeadline) {
-            break;
-          }
-          await new Promise((r) => setTimeout(r, 25));
-        }
-
-        let forcedDropUsed = false;
-        try {
-          if (remaining === 0) {
-            await maintPool.query(`DROP DATABASE IF EXISTS ${tempDbName}`);
-          } else {
-            forcedDropUsed = true;
-            await maintPool.query(`DROP DATABASE IF EXISTS ${tempDbName} WITH (FORCE)`).catch(() => undefined);
-          }
-        } finally {
-          await drainPoolAndWaitSockets(maintPool, liveMaintClients, 4000);
-        }
-
-        if (remaining > 0) {
-          throw new Error(
-            `CONNECTION_LEAK_ON_TEARDOWN: ${remaining} PostgreSQL backend(s) still attached to ${tempDbName} after 4000ms drain (forcedDropUsed=${forcedDropUsed}, poolTotalAfterEnd=${poolTotalAfterEnd}, liveClientsAfterEnd=${liveClientsAfterEnd})`
-          );
-        }
-        if (unexpectedPoolErrors.length > 0) {
-          throw new Error(
-            `UNEXPECTED_PG_POOL_ERRORS (${unexpectedPoolErrors.length}): ${unexpectedPoolErrors.map((e) => e.message).join("; ")}`
-          );
-        }
-      },
-    };
-  }
-
-  const pglite = new PGlite({ extensions: { btree_gist } });
-  await pglite.waitReady;
-  const adminExec: SqlExecutor = {
-    async query(text, params) {
-      const res = await pglite.query(text, params ? [...params] : undefined);
-      return { rows: res.rows as readonly never[], rowCount: res.affectedRows ?? res.rows.length };
-    },
-    async exec(sql) {
-      await pglite.exec(sql);
-    },
-  };
-  await adminExec.exec(`
-    DO $$
-    BEGIN
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mizan_owner') THEN
-        CREATE ROLE mizan_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
-      END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mizan_internal') THEN
-        CREATE ROLE mizan_internal NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
-      END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mizan_app') THEN
-        CREATE ROLE mizan_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
-      END IF;
-    END $$;
-  `);
-
-  return {
-    adminExec,
-    runner: createSingleExecutorPgRunner(adminExec),
-    async close() {
-      await pglite.close();
-    },
-  };
-}
+const createIsolatedDb = (label: string) =>
+  createSharedIsolatedDb("wp", label, { ensureRolesOnPglite: true, strictLeakCheck: true, poolMax: 8 });
 
 async function seedFixture(adminExec: SqlExecutor) {
   const wsId = randomUUID();

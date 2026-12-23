@@ -124,7 +124,7 @@ export const CreateBatchPayloadSchema = z
       .string()
       .regex(/^[0-9]{1,18}$/)
       .default("0"),
-    unit_scale: z.number().int().min(0).max(6).default(2),
+    unit_scale: z.number().int().min(0).max(6),
     production_date: IsoDateSchema.optional().nullable(),
     received_date: IsoDateSchema,
     expiry_date: IsoDateSchema.optional().nullable(),

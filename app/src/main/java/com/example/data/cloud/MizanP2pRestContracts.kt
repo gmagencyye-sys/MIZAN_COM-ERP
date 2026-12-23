@@ -155,7 +155,7 @@ data class RestSupplierInvoiceLineInput(
     val expense_account_id: String? = null,
     val description: String,
     val quantity_scaled: String,
-    val unit_scale: Int = 2,
+    val unit_scale: Int,
     val unit_cost_minor: String,
     val discount_minor: String = "0",
     val charges_minor: String = "0",
@@ -214,7 +214,7 @@ data class RestPurchaseReturnLineInput(
     val item_id: String,
     val warehouse_id: String,
     val quantity_scaled: String,
-    val unit_scale: Int = 2,
+    val unit_scale: Int,
     val tax_amount_minor: String = "0",
     val is_tax_recoverable: Boolean = false
 )

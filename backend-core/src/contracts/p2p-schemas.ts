@@ -210,7 +210,7 @@ export const SupplierInvoiceLineInputSchema = z.strictObject({
   expense_account_id: z.string().uuid().nullable().optional(),
   description: z.string().trim().min(1).max(400),
   quantity_scaled: PositiveScaledQtyStringSchema,
-  unit_scale: z.number().int().min(0).max(6).default(2),
+  unit_scale: z.number().int().min(0).max(6),
   unit_cost_minor: BigIntMinorStringSchema,
   discount_minor: BigIntMinorStringSchema.default("0"),
   charges_minor: BigIntMinorStringSchema.default("0"),
@@ -280,7 +280,7 @@ export const PurchaseReturnLineInputSchema = z.strictObject({
   item_batch_id: z.string().uuid().nullable().optional(),
   lot_number: z.string().trim().min(1).max(128).nullable().optional(),
   quantity_scaled: PositiveScaledQtyStringSchema,
-  unit_scale: z.number().int().min(0).max(6).default(2),
+  unit_scale: z.number().int().min(0).max(6),
   tax_amount_minor: BigIntMinorStringSchema.default("0"),
   is_tax_recoverable: z.boolean().default(false),
 });

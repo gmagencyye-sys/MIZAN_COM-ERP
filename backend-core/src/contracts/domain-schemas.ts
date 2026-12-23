@@ -120,10 +120,10 @@ export const SalesInvoiceLineInputSchema = z.strictObject({
   lot_number: z.string().trim().min(1).max(128).nullable().optional(),
   description: z.string().min(1).max(300),
   quantity_scaled: PositiveBigIntMinorStringSchema,
-  unit_scale: z.number().int().min(0).max(6).default(2),
+  unit_scale: z.number().int().min(0).max(6),
   unit_price_minor: PositiveBigIntMinorStringSchema,
   unit_cost_minor: BigIntMinorStringSchema.optional(),
-  tax_rate_bps: z.number().int().min(0).max(100_000).default(0),
+  tax_rate_bps: z.number().int().min(0).max(100_000),
 });
 
 export const CreateSalesInvoicePayloadSchema = z.strictObject({

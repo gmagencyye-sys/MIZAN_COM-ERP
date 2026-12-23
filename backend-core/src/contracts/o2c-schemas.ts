@@ -175,7 +175,7 @@ export const CustomerOutputSchema = z.strictObject({
 export const CreateUomPayloadSchema = z.strictObject({
   code: z.string().trim().min(1).max(32),
   name: z.string().trim().min(1).max(120),
-  unit_scale: z.number().int().min(0).max(6).default(2),
+  unit_scale: z.number().int().min(0).max(6),
 });
 
 export const CreateItemPayloadSchema = z.strictObject({
@@ -282,10 +282,10 @@ export const UpdateSalesInvoiceDraftPayloadSchema = z.strictObject({
         lot_number: z.string().trim().min(1).max(128).nullable().optional(),
         description: z.string().min(1).max(300),
         quantity_scaled: PositiveBigIntMinorStringSchema,
-        unit_scale: z.number().int().min(0).max(6).default(2),
+        unit_scale: z.number().int().min(0).max(6),
         unit_price_minor: PositiveBigIntMinorStringSchema,
         unit_cost_minor: BigIntMinorStringSchema.optional(),
-        tax_rate_bps: z.number().int().min(0).max(100_000).default(0),
+        tax_rate_bps: z.number().int().min(0).max(100_000),
       })
     )
     .min(1)
