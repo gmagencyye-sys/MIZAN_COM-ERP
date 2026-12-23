@@ -3096,3 +3096,17 @@
   - `BLOCKED LOCALLY — PENDING GITHUB CI`: `test:pg` (`PG16/PG17`) and interactive Playwright Browser E2E (`O2C/P2P/Batch3`).
   - `NOT VERIFIED`: `Run 124`, Staging on new SHA, physical device, production.
 - **Next Step:** One manual sync to `main` for GitHub Actions `Run 124`.
+
+
+## Run 125 Final Merged Surgical Repair (`LOCAL_VERIFIED_PENDING_SYNC` — Target `Run 125`)
+- **Observed Baseline:** Commit `3a48e5a33df89e8fc9522dc9b4144549486a482a` — **Run 124 (`51457514692`)**: `7/10 FAILURE`, `0 P0` (O2C, P2P, Docker 23, Android/`Room v8`, Web, Mobile Viewport, Firestore passed; only `PG16`, `PG17`, and `Batch 3 Browser E2E` failed). Last green baseline: **Run 122 (`51417876904`)** on `c740e6a024375feff748f1fbb73712d56206ed93` (`10/10 SUCCESS`).
+- **Surgical Changes Applied (Zero edits to `app/`, `8.json`, `0001..0022`, `CANONICAL_PERMISSIONS_187`, `firestore.rules`, `.github/workflows/`, `ADR-023`, `pg-e2-repository.ts`, or `E3`):**
+  1. **SQL Column Fix (`workspace_party_id`):** Fixed `party_identity_id -> workspace_party_id` in `backend-core/test-pg/wave-e1-universal-foundation.pg.test.ts:809` and `e2e/batch3-browser-e2e.mjs:1797` while preserving `party_identity_id` as a REST/model field everywhere.
+  2. **Proven `.trim()` Root Cause & Fix:** Backend `pg-repository.ts:2038` returns `v_trial_balance` columns `debit_minor`, `credit_minor`, `net_base_minor`, `account_class`, `currency_code`, whereas `web-app/src/api/mizanApiClient.ts:59-61,1339` passed rows unmapped expecting `total_debit_minor`, `total_credit_minor`, `net_minor`, causing `JournalLedgerView.tsx:1611 -> monetary.ts:65` (`minorStr.trim()`) to throw `TypeError: Cannot read properties of undefined (reading 'trim')` when `trialBalanceRows` was non-empty. Added fail-closed `normalizeTrialBalanceRow` in `web-app/src/api/mizanApiClient.ts` (preserving `parseMinorStringStrict` untouched) + regression test `web-app/test/trial-balance-wire-normalization.test.ts`.
+  3. **Diagnostics Enhancement:** Updated `attachDiagnostics` (`e2e/batch3-browser-e2e.mjs:525-538`) to print a sanitized `stack` snippet (max `8` frames, no tokens/headers/emails); kept M03/M06 selectors unchanged.
+  4. **M59 Source Discrepancy & 5-Doc Reconciliation:** Reconciled `docs/EXTERNAL_TRUTH_SNAPSHOT.json`, `docs/AI_STUDIO_HANDOFF_BRIEF.md` (11 sections, <= 8 KiB), `docs/MIZANCOM_ERP360_LIVING_SPEC.md`, `docs/v2_migration/OWNER_CONFLICT_DECISION_TABLE.md`, and this Append-Only entry, honestly recording Excel `فروقات_الوحدات!B63 = A4 Printing`, `C63 = Post-V1.0 / V1.x` vs owner-approved wave `E5` / migration `0023` `A4 Printing & Stationery Layouts`.
+- **Evidence Boundary:**
+  - `LOCAL VERIFIED (Node / Python3)`: Backend (`typecheck`, `124/124`, `build`, `sql:audit`, `wave-e1` `tsc`), Web (`typecheck`, `90/90`, `build`), `e2e/*.mjs` (`node --check` `4/4`), SQL-aware `python3` check, `8.json` SHA-256, and docs constraint checks.
+  - `BLOCKED LOCALLY — PENDING GITHUB CI`: `test:pg` (`PG16/PG17`) and interactive Playwright `Batch 3 Browser E2E`.
+  - `NOT VERIFIED`: `Run 125`, Staging on new SHA, physical device, production.
+- **Next Step:** One manual sync to `main` for GitHub Actions `Run 125`.

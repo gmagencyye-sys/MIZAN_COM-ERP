@@ -59,6 +59,68 @@ export interface TrialBalanceRow {
   readonly total_debit_minor: string;
   readonly total_credit_minor: string;
   readonly net_minor: string;
+  readonly account_class?: string;
+  readonly currency_code?: string;
+}
+
+export interface RawTrialBalanceRow {
+  readonly account_id: string;
+  readonly account_code: string;
+  readonly account_name: string;
+  readonly account_class?: string;
+  readonly currency_code?: string;
+  readonly normal_side?: string;
+  readonly debit_minor?: string;
+  readonly credit_minor?: string;
+  readonly net_base_minor?: string;
+  readonly total_debit_minor?: string;
+  readonly total_credit_minor?: string;
+  readonly net_minor?: string;
+}
+
+function deriveNormalSideFromAccountClass(accountClass?: string): string {
+  switch (accountClass) {
+    case "asset":
+    case "expense":
+    case "fx_position":
+      return "debit";
+    case "liability":
+    case "equity":
+    case "revenue":
+      return "credit";
+    default:
+      return "";
+  }
+}
+
+export function normalizeTrialBalanceRow(raw: RawTrialBalanceRow): TrialBalanceRow {
+  const totalDebit = raw.total_debit_minor ?? raw.debit_minor;
+  const totalCredit = raw.total_credit_minor ?? raw.credit_minor;
+  const net = raw.net_minor ?? raw.net_base_minor;
+  if (
+    typeof totalDebit !== "string" ||
+    typeof totalCredit !== "string" ||
+    typeof net !== "string"
+  ) {
+    throw new Error(
+      `INVALID_TRIAL_BALANCE_ROW: missing minor amount fields for account ${raw.account_code ?? raw.account_id}`
+    );
+  }
+  const normalSide =
+    typeof raw.normal_side === "string" && raw.normal_side.length > 0
+      ? raw.normal_side
+      : deriveNormalSideFromAccountClass(raw.account_class);
+  return {
+    account_id: raw.account_id,
+    account_code: raw.account_code,
+    account_name: raw.account_name,
+    normal_side: normalSide,
+    total_debit_minor: totalDebit,
+    total_credit_minor: totalCredit,
+    net_minor: net,
+    ...(raw.account_class !== undefined ? { account_class: raw.account_class } : {}),
+    ...(raw.currency_code !== undefined ? { currency_code: raw.currency_code } : {}),
+  };
 }
 
 export interface SubledgerReconciliationRow {
@@ -1336,11 +1398,36 @@ export class MizanWebApiClient {
     );
   }
 
-  getTrialBalance(aeId: string) {
-    return this.requestJson<{ accounting_entity_id: string; rows: TrialBalanceRow[] }>(
+  async getTrialBalance(aeId: string): Promise<
+    ApiHttpResult<{ accounting_entity_id: string; rows: TrialBalanceRow[] }>
+  > {
+    const res = await this.requestJson<{
+      accounting_entity_id: string;
+      rows: RawTrialBalanceRow[];
+    }>(
       "GET",
       `/api/v1/entities/${encodeURIComponent(aeId)}/reports/trial-balance`
     );
+    if (!res.ok || !res.data) {
+      return res as ApiHttpResult<{ accounting_entity_id: string; rows: TrialBalanceRow[] }>;
+    }
+    const rawRows = Array.isArray(res.data.rows) ? res.data.rows : [];
+    try {
+      return {
+        ...res,
+        data: {
+          accounting_entity_id: res.data.accounting_entity_id,
+          rows: rawRows.map(normalizeTrialBalanceRow),
+        },
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        status: res.status,
+        errorCode: "INVALID_TRIAL_BALANCE_PAYLOAD",
+        errorMessage: err instanceof Error ? err.message : "Invalid trial balance payload",
+      };
+    }
   }
 
   getSubledgerReconciliation(aeId: string, strict = false) {

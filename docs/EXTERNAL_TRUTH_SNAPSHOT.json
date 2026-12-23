@@ -2,15 +2,15 @@
   "schema_version": "1.0",
   "project": "MIZANCOM ERP360",
   "snapshot_type": "EXTERNAL_TRUTH",
-  "generated_at_utc": "2026-12-23T22:50:00Z",
+  "generated_at_utc": "2026-12-23T23:20:00Z",
   "repository": {
     "name": "gmagencyye-sys/MIZAN_COM-ERP",
     "branch": "main",
-    "observed_head_commit": "a8b8d4f0fb51722b24cd72b95e2d940ee4c566c9",
-    "head_commit": "a8b8d4f0fb51722b24cd72b95e2d940ee4c566c9",
+    "observed_head_commit": "3a48e5a33df89e8fc9522dc9b4144549486a482a",
+    "head_commit": "3a48e5a33df89e8fc9522dc9b4144549486a482a",
     "last_successful_verified_commit": "c740e6a024375feff748f1fbb73712d56206ed93",
     "run_120_verified_commit": "d3037701ff4ba9675879f58a756a6677e635c628",
-    "commit_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/commit/a8b8d4f0fb51722b24cd72b95e2d940ee4c566c9",
+    "commit_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/commit/3a48e5a33df89e8fc9522dc9b4144549486a482a",
     "branch_protected": false
   },
   "last_successful_workflow": {
@@ -25,7 +25,7 @@
     "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
     "room_v8_sha256_match": true
   },
-  "latest_observed_workflow": {
+  "historical_run_123": {
     "run_number": 123,
     "run_id": 51451215825,
     "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51451215825",
@@ -34,8 +34,21 @@
     "jobs_total": 10,
     "jobs_success": 5,
     "jobs_failure": 5,
+    "proven_p0_count": 0
+  },
+  "latest_observed_workflow": {
+    "run_number": 124,
+    "run_id": 51457514692,
+    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51457514692",
+    "head_sha": "3a48e5a33df89e8fc9522dc9b4144549486a482a",
+    "conclusion": "failure",
+    "jobs_total": 10,
+    "jobs_success": 7,
+    "jobs_failure": 3,
     "proven_p0_count": 0,
     "passed_jobs": [
+      "o2c_browser_e2e",
+      "p2p_browser_e2e",
       "docker_runtime_23_migrations",
       "android_and_room_v8",
       "web_build_and_tests",
@@ -43,11 +56,9 @@
       "firestore_rules"
     ],
     "failed_jobs": [
-      "o2c_browser_e2e (stale migration count 22->23)",
-      "p2p_browser_e2e (stale migration count 22->23)",
-      "batch3_browser_e2e (stale migration count 22->23)",
-      "postgres_16 (missing currencies/posting_maps in wave-e1 test fixture)",
-      "postgres_17 (missing currencies/posting_maps in wave-e1 test fixture)"
+      "postgres_16 (wrong SQL column party_identity_id -> workspace_party_id in wave-e1-universal-foundation.pg.test.ts:809)",
+      "postgres_17 (wrong SQL column party_identity_id -> workspace_party_id in wave-e1-universal-foundation.pg.test.ts:809)",
+      "batch3_browser_e2e (TrialBalance wire mismatch causing undefined .trim() in monetary.ts:65 + SQL join column pl.party_identity_id -> pl.workspace_party_id at line 1797)"
     ]
   },
   "historical_run_120": {
@@ -67,8 +78,8 @@
   },
   "wave_e1_and_e2": {
     "status": "LOCAL_VERIFIED_PENDING_SYNC",
-    "scope": "Run 124 Surgical CI Repair & E1/E2 Closure (migration count 23 in 3 E2E scripts, PG test fixture + M03 JE/reversal + negative 409 check, real M03/M06 Browser E2E; zero E3 scope)",
-    "target_run_number": 124,
+    "scope": "Run 125 Final Merged Surgical Repair (SQL workspace_party_id in 2 queries keeping REST party_identity_id, TrialBalance wire normalization fixing .trim() crash + regression test, sanitized 8-frame stack logging, M59 Excel discrepancy documentation, 5-doc reconciliation; zero E3 scope)",
+    "target_run_number": 125,
     "adrs": {
       "adr_023": "FROZEN — RATIFIED",
       "adr_024": "DRAFT — READY FOR OWNER APPROVAL (Global Configuration & Zero-Country-Lock)",
@@ -102,7 +113,7 @@
         "code": "M59",
         "name_en": "A4 Printing & Stationery Layouts",
         "wave": "E5",
-        "source_verification": "MIZAN_Functional_Diff_Register_v1.0.1_ADR023_FINAL.xlsx NOT FOUND in workspace (BLOCKED — SOURCE NOT FOUND); A4 Printing documented in docs/governance/MIZAN_Functional_Diff_Register_v1.0.2_ADR023_Run49.md:108"
+        "excel_source_discrepancy": "External workbook MIZAN_Functional_Diff_Register_v1.0.1_ADR023_FINAL.xlsx (not present in /app/applet; BLOCKED — SOURCE NOT FOUND locally) reports فروقات_الوحدات!B63 = 'A4 Printing', lifecycle C63 = 'Post-V1.0 / V1.x'; owner-approved roadmap places M59 in wave E5 and migration 0023 uses 'A4 Printing & Stationery Layouts'. Legacy v2-enterprise-schemas.ts unchanged (CON-03); docs/governance/MIZAN_Functional_Diff_Register_v1.0.2_ADR023_Run49.md:108 records A4 Printing."
       },
       "m60_canonical": { "id": "FUNCTIONAL-60", "code": "M60", "wave": "E5" },
       "rentals_canonical": { "id": "FUNCTIONAL-44", "code": "M44", "wave": "E4" },
@@ -112,25 +123,24 @@
         "device_permissions": "device.*"
       }
     },
-    "e2_completion_highlights": {
-      "named_journals_m03": true,
-      "journal_reversal_ui_and_api": true,
-      "unified_parties_m06_ui_and_api": true,
-      "customer_role_selector_both": true,
-      "supplier_statement_report_tab": true,
-      "income_statement_and_balance_sheet_breakdowns": true,
-      "zero_country_lock_con13_clean": true,
-      "m03_m06_browser_e2e_added_in_batch3": true,
+    "run_125_surgical_fixes": {
+      "sql_workspace_party_id_fixed": [
+        "backend-core/test-pg/wave-e1-universal-foundation.pg.test.ts:809",
+        "e2e/batch3-browser-e2e.mjs:1797"
+      ],
+      "rest_party_identity_id_preserved": true,
+      "trial_balance_trim_root_cause": "pg-repository.ts:2038 returns v_trial_balance columns debit_minor/credit_minor/net_base_minor/account_class, while mizanApiClient.ts:59-61,1339 passed rows unmapped expecting total_debit_minor/total_credit_minor/net_minor, causing JournalLedgerView.tsx:1611 -> monetary.ts:65 minorStr.trim() TypeError when trialBalanceRows was non-empty.",
+      "trial_balance_fix": "Added normalizeTrialBalanceRow + RawTrialBalanceRow in web-app/src/api/mizanApiClient.ts (fail-closed INVALID_TRIAL_BALANCE_PAYLOAD on missing strings) and regression test web-app/test/trial-balance-wire-normalization.test.ts.",
+      "batch3_sanitized_stack_frames": 8,
       "fail_closed_409_base_currency_test_preserved": true
     },
     "local_gates_passed": {
-      "backend_openapi_generate": "PASS (191 paths / 245 operations)",
       "backend_typecheck": "PASS (tsc --noEmit)",
       "backend_build": "PASS",
       "backend_unit_tests": "124/124 PASS (25 suites)",
       "backend_sql_static_audit": "23 migrations PASS (0 float types)",
       "web_app_typecheck": "PASS (tsc --noEmit)",
-      "web_app_unit_tests": "88/88 PASS",
+      "web_app_unit_tests": "90/90 PASS",
       "web_app_build": "PASS (Vite + Workbox)",
       "e2e_syntax_check": "4/4 .mjs PASS (node --check)"
     }
@@ -147,22 +157,22 @@
   "evidence_boundary": {
     "build_verified": [
       "RUN122_10_OF_10_SUCCESS",
-      "RUN123_DOCKER_ANDROID_WEB_FIRESTORE_MOBILE_E2E_PASSED",
+      "RUN124_O2C_P2P_DOCKER23_ANDROID_WEB_MOBILE_FIRESTORE_PASSED",
       "ROOM_V8_SHA256_MATCH",
       "E1_E2_LOCAL_BACKEND_BUILD_PASS",
       "E1_E2_LOCAL_WEB_BUILD_PASS"
     ],
     "test_verified": [
       "RUN122_CI_10_OF_10_SUCCESS",
-      "LOCAL_WEB_88_OF_88_PASS",
+      "LOCAL_WEB_90_OF_90_PASS",
       "LOCAL_BACKEND_124_OF_124_PASS",
       "LOCAL_SQL_AUDIT_23_MIGRATIONS_PASS",
       "LOCAL_E2E_NODE_CHECK_4_OF_4_PASS"
     ],
     "not_verified": [
-      "RUN124_CI_10_OF_10",
-      "PG16_PG17_WAVE_E1_FIXTURE_AND_M03_M06_IN_CI",
-      "BROWSER_E2E_O2C_P2P_BATCH3_M03_M06_IN_CI",
+      "RUN125_CI_10_OF_10",
+      "PG16_PG17_WAVE_E1_WORKSPACE_PARTY_ID_IN_CI",
+      "BATCH3_BROWSER_E2E_TRIAL_BALANCE_AND_M03_M06_IN_CI",
       "ANDROID_GRADLE_LOCAL",
       "PG_LIVE_OUTSIDE_CI",
       "STAGING_AT_HEAD_SHA",

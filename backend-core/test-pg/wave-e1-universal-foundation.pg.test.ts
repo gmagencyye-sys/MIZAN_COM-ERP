@@ -806,7 +806,7 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (135 tables), Res
       aeB,
       (tx) =>
         tx.query<{ c: number }>(
-          `SELECT count(*)::int AS c FROM public.accounting_entity_party_links WHERE party_identity_id = $1`,
+          `SELECT count(*)::int AS c FROM public.accounting_entity_party_links WHERE workspace_party_id = $1`,
           [crPartyBody.data.party_identity_id]
         ),
       principalOwnerB

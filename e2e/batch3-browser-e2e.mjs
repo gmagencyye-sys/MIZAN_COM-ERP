@@ -525,8 +525,16 @@ async function main() {
     const attachDiagnostics = (targetPage) => {
       targetPage.on("pageerror", (err) => {
         const msg = sanitizeDiagnosticText(err.message);
+        const stackLines = String(err.stack ?? "")
+          .split(/\r?\n/)
+          .map((line) => sanitizeDiagnosticText(line.trim()))
+          .filter((line) => line.length > 0 && !/^(cookie|authorization|x-api-key):/i.test(line))
+          .slice(0, 8);
         pageErrors.push(msg);
-        console.error("SAFE_BATCH3_PAGEERROR:", JSON.stringify({ error: msg }));
+        console.error(
+          "SAFE_BATCH3_PAGEERROR:",
+          JSON.stringify({ error: msg, stack: stackLines })
+        );
       });
       targetPage.on("console", (msg) => {
         if (msg.type() === "error") {
@@ -1794,7 +1802,7 @@ async function main() {
       const partyRow = await tx.query(
         `SELECT wpi.display_name, pl.code, pl.party_kind
          FROM public.accounting_entity_party_links pl
-         JOIN public.workspace_party_identities wpi ON wpi.id = pl.party_identity_id
+         JOIN public.workspace_party_identities wpi ON wpi.id = pl.workspace_party_id
          WHERE pl.accounting_entity_id = $1 AND pl.code = 'UP-E2E-01'
          LIMIT 1`,
         [aeId]
