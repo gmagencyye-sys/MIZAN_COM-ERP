@@ -2733,6 +2733,15 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           responses: { "201": { description: "Quotation created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
         },
       },
+      "/entities/{ae_id}/quotations/{quotation_id}/revisions": {
+        post: {
+          operationId: "createQuotationRevision",
+          summary: "Create a new immutable quotation revision superseding the previously issued revision (M07)",
+          parameters: [aeIdParam, uuidPathParam("quotation_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "New quotation revision created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
+        },
+      },
       "/entities/{ae_id}/quotations/{quotation_id}/transition": {
         post: {
           operationId: "transitionQuotation",
