@@ -60,6 +60,15 @@ export const CreateQuotationPayloadSchema = z.strictObject({
 });
 export type CreateQuotationPayload = z.infer<typeof CreateQuotationPayloadSchema>;
 
+export const CreateQuotationRevisionPayloadSchema = z.strictObject({
+  issue_date: IsoDateOnlySchema,
+  valid_until: IsoDateOnlySchema,
+  currency_code: CurrencyCodeSchema,
+  grand_total_minor: NonNegativeMinorStringSchema,
+  lines: z.array(CreateQuotationLineSchema).min(1).max(200),
+});
+export type CreateQuotationRevisionPayload = z.infer<typeof CreateQuotationRevisionPayloadSchema>;
+
 export const TransitionQuotationPayloadSchema = z.strictObject({
   target_status: z.enum(["sent", "accepted", "expired"]),
 });
