@@ -44,7 +44,12 @@ async function signedPost(
       "Idempotency-Key": idemKey,
       "X-Request-Hash": requestHash,
     },
-    body: JSON.stringify({ command_id: randomUUID(), payload }),
+    body: JSON.stringify({
+      command_id: randomUUID(),
+      execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL",
+      schema_version: 1,
+      payload,
+    }),
   });
 }
 
