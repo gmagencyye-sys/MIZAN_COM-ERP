@@ -296,13 +296,7 @@ export interface E3PriceTierListResponse {
   readonly items: readonly E3PriceTier[];
 }
 
-export interface E3PriceTierMutationResponse {
-  readonly ok: true;
-  readonly command_id: string;
-  readonly resource_id: string;
-  readonly data: E3PriceTier;
-  readonly meta?: Record<string, unknown>;
-}
+export type E3PriceTierMutationResponse = E3PriceTier;
 
 export interface E3PriceTierResolveResponse {
   readonly tier: E3PriceTier | null;
@@ -3425,7 +3419,7 @@ export class MizanWebApiClient {
     },
     idempotencyKey?: string
   ) {
-    return this.requestJson<E3PriceTierMutationResponse>(
+    return this.requestJson<E3PriceTier>(
       "POST",
       "/api/v1/entities/" + encodeURIComponent(aeId) + "/price-tiers",
       {
