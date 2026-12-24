@@ -582,7 +582,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.ok(chk1Json.data.journal_entry_id, "POS checkout must post a balanced GL journal entry");
       await assert.rejects(
         () => db.adminExec.query(`UPDATE public.pos_order_lines SET tax_minor = 0 WHERE id = $1`, [chk1Json.data.lines[0].id]),
-        /append-only/i
+        /APPEND_ONLY_VIOLATION/i
       );
 
       const jeBalanceRes = await db.adminExec.query<{ net: string }>(
