@@ -22,8 +22,8 @@ describe("PostgreSQL Forward-Only Migrations & Drizzle Schema Static Security Au
     assert.equal(sqlFiles.length, 25);
     assert.ok(sqlFiles.includes("0024_e3_commercial_financial_integrity.sql"));
     assert.ok(sqlFiles.includes("0025_m07_m14_m13_e3_final_closure.sql"));
-    assert.match(combinedSql, /CREATE TABLE public\\.quotation_revisions/);
-    assert.match(combinedSql, /CREATE TABLE public\\.quotation_lines/);
+    assert.match(combinedSql, /CREATE TABLE public\.quotation_revisions/);
+    assert.match(combinedSql, /CREATE TABLE public\.quotation_lines/);
     assert.match(combinedSql, /ENABLE ROW LEVEL SECURITY/);
     assert.match(combinedSql, /FORCE ROW LEVEL SECURITY/);
     assert.match(combinedSql, /QUOTATION_REVISION_IMMUTABLE/);
