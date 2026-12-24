@@ -45,12 +45,6 @@ function formatMinorAmount(raw: string, scale: number | null, currency: string):
   }
 }
 
-function formatDate(raw: string, isAr: boolean): string {
-  const date = new Date(raw);
-  if (Number.isNaN(date.getTime())) return raw;
-  return new Intl.DateTimeFormat(isAr ? "ar" : "en", { year: "numeric", month: "short", day: "2-digit" }).format(date);
-}
-
 export const CrmWorkspaceView: React.FC<CrmWorkspaceViewProps> = ({
   locale,
   isOnline,
