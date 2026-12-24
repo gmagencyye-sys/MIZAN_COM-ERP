@@ -947,6 +947,13 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         valid_until: "2026-04-30",
         currency_code: "SAR",
         grand_total_minor: "12000",
+        lines: [{
+          item_id: itemIdA,
+          warehouse_id: whIdA,
+          qty_scaled: "100",
+          unit_price_minor: "12000",
+          tax_category: "exempt",
+        }],
       };
       const [c1, c2] = await Promise.all([
         signedPost(app, "tok-e3-owner-a", aeA, "/quotations", concPayload, concKey),
