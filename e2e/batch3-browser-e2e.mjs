@@ -2093,12 +2093,12 @@ async function main() {
     const zatcaInitial = await checkerPage.locator('[data-testid="compliance-status-ZATCA_PHASE_2"]').textContent();
     assert.ok(zatcaInitial?.includes("INACTIVE"), `ZATCA_PHASE_2 must start INACTIVE by default, got ${zatcaInitial}`);
     await Promise.all([
-      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/compliance/subscriptions`) && r.status() === 200),
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/compliance/subscriptions`) && r.status() === 201),
       checkerPage.click('[data-testid="compliance-activate-ZATCA_PHASE_2"]'),
     ]);
     await checkerPage.waitForSelector('[data-testid="compliance-deactivate-ZATCA_PHASE_2"]');
     await Promise.all([
-      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/compliance/subscriptions`) && r.status() === 200),
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/compliance/subscriptions`) && r.status() === 201),
       checkerPage.click('[data-testid="compliance-deactivate-ZATCA_PHASE_2"]'),
     ]);
     await checkerPage.waitForSelector('[data-testid="compliance-activate-ZATCA_PHASE_2"]');
@@ -2123,7 +2123,7 @@ async function main() {
     await checkerPage.waitForSelector(`[data-testid="my-device-${enrolledDeviceId}"]`);
     await checkerPage.fill('[data-testid="device-challenge-id"]', enrolledDeviceId);
     const [challengeRes] = await Promise.all([
-      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/devices/challenge`) && r.status() === 201),
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/devices/challenge`) && r.status() === 200),
       checkerPage.click('[data-testid="device-challenge-submit"]'),
     ]);
     const challengeNonce = (await challengeRes.json())?.data?.challenge_nonce;
