@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MizanWebApiClient } from "../src/api/mizanApiClient";
-import { PriceTiersView } from "../src/components/commercial/PriceTiersView";
+import { createPriceTierRequestGuard, PriceTiersView } from "../src/components/commercial/PriceTiersView";
 import { createEmptyTenantContext } from "../src/domain/onlineOnlyGuard";
 
 const AE_ID = "00000000-0000-4000-8000-000000000001";
@@ -127,4 +127,34 @@ test("E3 Price Tiers SSR is bilingual, online-only, and hides create controls wi
   assert.ok(html.includes('data-testid="price-tier-readonly"'));
   assert.equal(html.includes('data-testid="price-tier-create-form"'), false);
   assert.ok(html.includes("التسعير حسب شرائح الكمية"));
+
+  const englishHtml = renderToStaticMarkup(React.createElement(PriceTiersView, {
+    locale: "en",
+    isOnline: true,
+    tenantContext,
+    entityContext: null,
+    apiClient: client,
+    items,
+  }));
+  assert.ok(englishHtml.includes("Quantity Price Tiers"));
+  assert.ok(englishHtml.includes("You can view price tiers, but creating them requires pricing-management permission."));
+});
+
+
+test("E3 Price Tiers request guard invalidates stale tenant responses and superseded refreshes", () => {
+  const guard = createPriceTierRequestGuard();
+  const tenantARequest = guard.begin();
+  assert.equal(guard.isCurrent(tenantARequest), true);
+
+  // Tenant switch / effect cleanup invalidates the in-flight response.
+  guard.invalidate();
+  assert.equal(guard.isCurrent(tenantARequest), false);
+
+  const tenantBRequest = guard.begin();
+  assert.equal(guard.isCurrent(tenantBRequest), true);
+
+  // A newer refresh supersedes an older refresh for the same entity too.
+  const newerTenantBRequest = guard.begin();
+  assert.equal(guard.isCurrent(tenantBRequest), false);
+  assert.equal(guard.isCurrent(newerTenantBRequest), true);
 });
