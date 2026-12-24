@@ -118,13 +118,22 @@ BEGIN
     END IF;
     RETURN OLD;
   END IF;
-  IF OLD.status <> 'draft' THEN
-    RAISE EXCEPTION 'QUOTATION_REVISION_IMMUTABLE' USING ERRCODE = '23514';
-  END IF;
   IF NEW.accounting_entity_id <> OLD.accounting_entity_id
      OR NEW.quotation_id <> OLD.quotation_id
      OR NEW.revision_no <> OLD.revision_no THEN
     RAISE EXCEPTION 'QUOTATION_REVISION_IDENTITY_IMMUTABLE' USING ERRCODE = '23514';
+  END IF;
+  IF OLD.status <> 'draft'
+     AND (to_jsonb(NEW) - 'status' - 'sent_at_utc')
+         IS DISTINCT FROM (to_jsonb(OLD) - 'status' - 'sent_at_utc') THEN
+    RAISE EXCEPTION 'QUOTATION_REVISION_IMMUTABLE' USING ERRCODE = '23514';
+  END IF;
+  IF OLD.status <> 'draft' AND NOT (
+       (OLD.status = 'sent' AND NEW.status IN ('accepted', 'expired', 'superseded'))
+       OR (OLD.status = 'accepted' AND NEW.status IN ('converted', 'expired', 'superseded'))
+       OR (OLD.status = 'expired' AND NEW.status = 'superseded')
+     ) THEN
+    RAISE EXCEPTION 'QUOTATION_REVISION_INVALID_TRANSITION' USING ERRCODE = '23514';
   END IF;
   IF NEW.status = 'sent' AND NEW.sent_at_utc IS NULL THEN
     NEW.sent_at_utc := now();
