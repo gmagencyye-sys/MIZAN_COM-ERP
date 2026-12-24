@@ -710,10 +710,9 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       await db.adminExec.query(
         `INSERT INTO public.items (
            id, accounting_entity_id, sku, name, item_type, uom_id, valuation_method,
-           inventory_account_id, cogs_account_id, revenue_account_id, is_active,
-           created_by_user_id, created_by_name, updated_by_user_id, updated_by_name
-         ) VALUES ($1, $2, 'SKU-E3-WAVG0', 'WAVG Zero Cost Item', 'stock', $3, 'wavg', $4, $5, $6, true, $7, 'Owner A', $7, 'Owner A')`,
-        [itemWavgZeroCostId, aeA, uomIdA, glInventoryA, glCogsA, glSalesA, ownerA]
+           inventory_account_id, cogs_account_id, revenue_account_id, is_active
+         ) VALUES ($1, $2, 'SKU-E3-WAVG0', 'WAVG Zero Cost Item', 'stock', $3, 'wavg', $4, $5, $6, true)`,
+        [itemWavgZeroCostId, aeA, uomIdA, glInventoryA, glCogsA, glSalesA]
       );
       await db.adminExec.query(
         `INSERT INTO public.stock_movements (
