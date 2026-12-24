@@ -317,6 +317,72 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       );
       assert.equal(noSalesOrderFromQuote.rows[0]?.count, "0", "Rejected conversion must not create an empty Sales Order.");
 
+      // M07 revision snapshots: sent lines are immutable and accepted lines transfer atomically.
+      const qWithLineRes = await signedPost(app, "tok-e3-owner-a", aeA, "/quotations", {
+        party_link_id: partyIdA,
+        issue_date: "2026-04-01",
+        valid_until: "2026-04-30",
+        currency_code: "SAR",
+        grand_total_minor: "11500",
+        lines: [{
+          item_id: itemIdA,
+          warehouse_id: whIdA,
+          qty_scaled: "100",
+          unit_price_minor: "10000",
+          tax_rate_id: taxVatId,
+        }],
+      });
+      assert.equal(qWithLineRes.status, 201);
+      const qWithLine = (await qWithLineRes.json()) as any;
+      const qWithLineId = qWithLine.resource_id as string;
+      assert.equal(qWithLine.data.revision_no, 1);
+      assert.equal(qWithLine.data.lines.length, 1);
+      assert.equal(qWithLine.data.lines[0].tax_minor, "1500");
+      const quoteRevisionId = qWithLine.data.revision_id as string;
+      const quoteLineId = qWithLine.data.lines[0].id as string;
+
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/quotations/${qWithLineId}/transition`, { target_status: "sent" })).status, 200);
+      await assert.rejects(
+        () => db.adminExec.query(
+          "UPDATE public.quotation_lines SET unit_price_minor = 1 WHERE accounting_entity_id = $1 AND id = $2",
+          [aeA, quoteLineId]
+        ),
+        /QUOTATION_LINES_FROZEN_AFTER_SENT/
+      );
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/quotations/${qWithLineId}/transition`, { target_status: "accepted" })).status, 200);
+      const convertedQuote = await signedPost(app, "tok-e3-owner-a", aeA, `/quotations/${qWithLineId}/convert-to-order`, { order_date: "2026-04-05" });
+      assert.equal(convertedQuote.status, 201);
+      const convertedQuoteJson = (await convertedQuote.json()) as any;
+      assert.equal(convertedQuoteJson.data.lines.length, 1);
+      const transferredQuoteLine = await db.adminExec.query<{
+        source_quotation_line_id: string;
+        unit_price_minor: string;
+        tax_minor: string;
+        line_total_minor: string;
+      }>(
+        `SELECT source_quotation_line_id, unit_price_minor::text, tax_minor::text, line_total_minor::text
+         FROM public.sales_order_lines
+         WHERE accounting_entity_id = $1 AND sales_order_id = $2`,
+        [aeA, convertedQuoteJson.resource_id]
+      );
+      assert.equal(transferredQuoteLine.rows.length, 1);
+      assert.equal(transferredQuoteLine.rows[0]?.source_quotation_line_id, quoteLineId);
+      assert.equal(transferredQuoteLine.rows[0]?.unit_price_minor, "10000");
+      assert.equal(transferredQuoteLine.rows[0]?.tax_minor, "1500");
+      assert.equal(transferredQuoteLine.rows[0]?.line_total_minor, "11500");
+      const quoteRls = await db.adminExec.query<{ relname: string; relrowsecurity: boolean; relforcerowsecurity: boolean }>(
+        `SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'public' AND c.relname IN ('quotation_revisions', 'quotation_lines')
+         ORDER BY c.relname`
+      );
+      assert.equal(quoteRls.rows.length, 2);
+      for (const table of quoteRls.rows) {
+        assert.equal(table.relrowsecurity, true, `${table.relname} must enable RLS`);
+        assert.equal(table.relforcerowsecurity, true, `${table.relname} must force RLS`);
+      }
+      assert.ok(quoteRevisionId);
+
       // M24 Price Tiers
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, "/price-tiers", {
         item_id: itemIdA, tier_code: "WHOLESALE", currency_code: "SAR", min_qty_scaled: "100", unit_price_minor: "1000",
