@@ -2192,7 +2192,7 @@ async function main() {
     assert.ok(csvDownloadPath, "Audit CSV download must produce a file path");
     const csvContent = readFileSync(csvDownloadPath, "utf8");
     assert.ok(
-      csvContent.includes("Audit ID,Action,Target Table,Target ID,Actor User ID,Created At (UTC)"),
+      csvContent.includes('"Audit ID","Action","Target Table","Target ID","Actor User ID","Created At (UTC)"'),
       "Audit CSV must contain canonical header columns"
     );
     assert.ok(
