@@ -149,9 +149,9 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         [glArA, glCashA, glSalesA, glCogsA, glInventoryA, glTaxOutA, aeA]
       );
       await db.adminExec.query(
-        `INSERT INTO public.posting_maps (id, accounting_entity_id, mapping_key, account_id, is_active)
-         VALUES ($1, $2, 'tax_output', $3, true)`,
-        [randomUUID(), aeA, glTaxOutA]
+        `INSERT INTO public.posting_maps (id, accounting_entity_id, mapping_key, account_id, is_active, updated_by_user_id)
+         VALUES ($1, $2, 'tax_output', $3, true, $4)`,
+        [randomUUID(), aeA, glTaxOutA, ownerA]
       );
 
       await db.adminExec.query(
