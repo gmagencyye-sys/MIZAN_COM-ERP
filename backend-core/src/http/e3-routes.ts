@@ -11,6 +11,7 @@ import {
   CreatePriceTierPayloadSchema,
   CreatePurchaseOrderPayloadSchema,
   CreateQuotationPayloadSchema,
+  CreateQuotationRevisionPayloadSchema,
   CreateRecurringTemplatePayloadSchema,
   CreateSalesDeliveryPayloadSchema,
   CreateSalesOrderPayloadSchema,
@@ -155,6 +156,25 @@ export function registerE3Routes(deps: {
       requireIdempotencyKeyHeader,
     });
     const res = await e3.createQuotation({ ctx, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
+    return c.json(res.body, res.statusCode);
+  });
+
+  app.post("/api/v1/entities/:aeId/quotations/:quotationId/revisions", async (c) => {
+    const meta = buildMeta(c);
+    const quotationId = assertUuidParam(c.req.param("quotationId"), "quotationId");
+    const { aeId, ctx, e3 } = await authAndPerm(c, "sales_invoice.create");
+    const cmd = await parseE3Command({
+      c,
+      schema: CreateQuotationRevisionPayloadSchema,
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/quotations/${quotationId}/revisions`,
+      aeId,
+      label: "quotation revision",
+      requireIdempotencyKeyHeader,
+    });
+    const res = await e3.createQuotationRevision({
+      ctx, quotationId, ...cmd, nowUtcIso: clock.nowUtcIso(), meta,
+    });
     return c.json(res.body, res.statusCode);
   });
 
