@@ -418,7 +418,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
           tax_rate_bps: 1500,
         }],
       };
-      const invPatchHash = computeCanonicalRequestHash({ method: "PATCH", path: invPatchPath, accountingEntityId: aeA, payload: invPatchBody }).requestHash;
+      const invPatchHash = computeCanonicalRequestHash({ method: "PATCH", path: invPatchPath, accountingEntityId: aeA, payload: invPatchBody, expectedVersion: 1 }).requestHash;
       const invUpd = await app.request(invPatchPath, {
         method: "PATCH",
         headers: { Authorization: "Bearer tok-e3-owner-a", "Content-Type": "application/json", "Idempotency-Key": `idem-${randomUUID()}`, "X-Request-Hash": invPatchHash },
@@ -454,7 +454,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
           description: "Delivered Widget (Part 2)", quantity_scaled: "80", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500,
         }],
       };
-      const inv2PatchHash = computeCanonicalRequestHash({ method: "PATCH", path: inv2PatchPath, accountingEntityId: aeA, payload: inv2PatchBody }).requestHash;
+      const inv2PatchHash = computeCanonicalRequestHash({ method: "PATCH", path: inv2PatchPath, accountingEntityId: aeA, payload: inv2PatchBody, expectedVersion: 1 }).requestHash;
       assert.equal((await app.request(inv2PatchPath, {
         method: "PATCH",
         headers: { Authorization: "Bearer tok-e3-owner-a", "Content-Type": "application/json", "Idempotency-Key": `idem-${randomUUID()}`, "X-Request-Hash": inv2PatchHash },
@@ -477,7 +477,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
           description: "Delivered Widget (Over)", quantity_scaled: "10", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500,
         }],
       };
-      const inv3PatchHash = computeCanonicalRequestHash({ method: "PATCH", path: inv3PatchPath, accountingEntityId: aeA, payload: inv3PatchBody }).requestHash;
+      const inv3PatchHash = computeCanonicalRequestHash({ method: "PATCH", path: inv3PatchPath, accountingEntityId: aeA, payload: inv3PatchBody, expectedVersion: 1 }).requestHash;
       assert.equal((await app.request(inv3PatchPath, {
         method: "PATCH",
         headers: { Authorization: "Bearer tok-e3-owner-a", "Content-Type": "application/json", "Idempotency-Key": `idem-${randomUUID()}`, "X-Request-Hash": inv3PatchHash },
@@ -500,7 +500,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
           { item_id: itemIdA, warehouse_id: whIdA, sales_delivery_line_id: del1LineId, description: "Dup 2", quantity_scaled: "50", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500 },
         ],
       };
-      const invDupPatchHash = computeCanonicalRequestHash({ method: "PATCH", path: invDupPatchPath, accountingEntityId: aeA, payload: invDupPatchBody }).requestHash;
+      const invDupPatchHash = computeCanonicalRequestHash({ method: "PATCH", path: invDupPatchPath, accountingEntityId: aeA, payload: invDupPatchBody, expectedVersion: 1 }).requestHash;
       assert.equal((await app.request(invDupPatchPath, {
         method: "PATCH",
         headers: { Authorization: "Bearer tok-e3-owner-a", "Content-Type": "application/json", "Idempotency-Key": `idem-${randomUUID()}`, "X-Request-Hash": invDupPatchHash },
