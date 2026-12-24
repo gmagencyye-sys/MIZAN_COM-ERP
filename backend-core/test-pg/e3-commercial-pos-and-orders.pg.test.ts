@@ -191,6 +191,18 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
          VALUES ($1, $2, 'CSH-POS', 'POS Cash', 'SAR', $3, true)`,
         [cashAcctA, aeA, glCashA]
       );
+      await db.adminExec.query(
+        `INSERT INTO public.journals (
+           id, accounting_entity_id, code, name, journal_type, is_active,
+           created_by_user_id, created_by_name, updated_by_user_id, updated_by_name
+         ) VALUES ($1, $2, 'SAL', 'POS & Sales Journal', 'sales', true, $3, 'Owner A', $3, 'Owner A')`,
+        [randomUUID(), aeA, ownerA]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.fiscal_periods (id, accounting_entity_id, code, name, start_date, end_date, status)
+         VALUES ($1, $2, 'FY2026', 'FY 2026', '2026-01-01', '2026-12-31', 'open')`,
+        [randomUUID(), aeA]
+      );
 
       const app = createMizanBackendApp({
         tokenVerifier: createMapTokenVerifier({
@@ -248,6 +260,28 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.equal(posOpen.status, 201);
       const posSessionId = ((await posOpen.json()) as any).resource_id as string;
 
+      const chkEmpty = await signedPost(app, "tok-e3-owner-a", aeA, "/pos/checkout", {
+        pos_session_id: posSessionId,
+        party_link_id: partyIdA,
+        currency_code: "SAR",
+        subtotal_minor: "10000",
+        tax_total_minor: "1500",
+        grand_total_minor: "11500",
+        lines: [],
+      });
+      assert.equal(chkEmpty.status, 422);
+
+      const chkMismatch = await signedPost(app, "tok-e3-owner-a", aeA, "/pos/checkout", {
+        pos_session_id: posSessionId,
+        party_link_id: partyIdA,
+        currency_code: "SAR",
+        subtotal_minor: "9999",
+        tax_total_minor: "1500",
+        grand_total_minor: "11499",
+        lines: [{ item_id: itemIdA, warehouse_id: whIdA, qty_scaled: "100", unit_price_minor: "10000" }],
+      });
+      assert.equal(chkMismatch.status, 422);
+
       const checkoutIdem = `pos-chk-${randomUUID()}`;
       const chk1 = await signedPost(app, "tok-e3-owner-a", aeA, "/pos/checkout", {
         pos_session_id: posSessionId,
@@ -259,6 +293,20 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         lines: [{ item_id: itemIdA, warehouse_id: whIdA, qty_scaled: "100", unit_price_minor: "10000" }],
       }, checkoutIdem);
       assert.equal(chk1.status, 201);
+      const chk1Json = (await chk1.json()) as any;
+      assert.ok(chk1Json.data.journal_entry_id, "POS checkout must post a balanced GL journal entry");
+      const jeBalanceRes = await db.adminExec.query<{ net: string }>(
+        `SELECT COALESCE(SUM(amount_minor), 0)::text AS net FROM public.postings WHERE accounting_entity_id = $1 AND journal_entry_id = $2`,
+        [aeA, chk1Json.data.journal_entry_id]
+      );
+      assert.equal(jeBalanceRes.rows[0]?.net, "0");
+      const posMovRes = await db.adminExec.query<{ unit_cost_minor: string; total_cost_minor: string }>(
+        `SELECT unit_cost_minor::text AS unit_cost_minor, total_cost_minor::text AS total_cost_minor
+         FROM public.stock_movements WHERE accounting_entity_id = $1 AND journal_entry_id = $2`,
+        [aeA, chk1Json.data.journal_entry_id]
+      );
+      assert.equal(posMovRes.rows[0]?.unit_cost_minor, "500");
+      assert.equal(posMovRes.rows[0]?.total_cost_minor, "-500");
       const chkReplay = await signedPost(app, "tok-e3-owner-a", aeA, "/pos/checkout", {
         pos_session_id: posSessionId,
         party_link_id: partyIdA,

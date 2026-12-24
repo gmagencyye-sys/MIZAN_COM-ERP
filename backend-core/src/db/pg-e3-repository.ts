@@ -166,9 +166,26 @@ async function assertPartyInAe(tx: SqlExecutor, aeId: string, partyLinkId: strin
   }
 }
 
-async function assertItemInAe(tx: SqlExecutor, aeId: string, itemId: string): Promise<{ unit_scale: number; code: string }> {
-  const res = await tx.query<{ unit_scale: number; code: string }>(
-    `SELECT u.unit_scale, i.sku AS code
+async function assertItemInAe(
+  tx: SqlExecutor,
+  aeId: string,
+  itemId: string
+): Promise<{
+  unit_scale: number;
+  code: string;
+  inventory_account_id: string;
+  cogs_account_id: string;
+  revenue_account_id: string;
+}> {
+  const res = await tx.query<{
+    unit_scale: number;
+    code: string;
+    inventory_account_id: string;
+    cogs_account_id: string;
+    revenue_account_id: string;
+  }>(
+    `SELECT u.unit_scale, i.sku AS code,
+            i.inventory_account_id, i.cogs_account_id, i.revenue_account_id
      FROM public.items i
      JOIN public.units_of_measure u
        ON u.accounting_entity_id = i.accounting_entity_id AND u.id = i.uom_id
@@ -899,8 +916,18 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
-          const sRes = await tx.query<{ status: string; currency_code: string; session_code: string }>(
-            `SELECT status, currency_code, session_code FROM public.pos_sessions WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
+          const sRes = await tx.query<{
+            status: string;
+            currency_code: string;
+            session_code: string;
+            cash_ledger_account_id: string;
+          }>(
+            `SELECT ps.status, ps.currency_code, ps.session_code, ca.ledger_account_id AS cash_ledger_account_id
+             FROM public.pos_sessions ps
+             JOIN public.cash_accounts ca
+               ON ca.accounting_entity_id = ps.accounting_entity_id AND ca.id = ps.cash_account_id
+             WHERE ps.accounting_entity_id = $1 AND ps.id = $2
+             FOR UPDATE OF ps`,
             [aeId, payload.pos_session_id]
           );
           const sess = sRes.rows[0];
@@ -922,35 +949,191 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             throw new MizanApiError("VALIDATION_FAILED", "subtotal_minor + tax_total_minor must equal grand_total_minor.");
           }
 
+          const resolvedLines: Array<{
+            readonly item_id: string;
+            readonly warehouse_id: string;
+            readonly qty: bigint;
+            readonly unit_scale: number;
+            readonly lineSubtotal: bigint;
+            readonly unitCost: bigint;
+            readonly lineCost: bigint;
+            readonly inventoryAccountId: string;
+            readonly cogsAccountId: string;
+            readonly revenueAccountId: string;
+          }> = [];
+          let serverSubtotal = 0n;
+
+          for (const line of payload.lines) {
+            const item = await assertItemInAe(tx, aeId, line.item_id);
+            await assertWarehouseInAe(tx, aeId, line.warehouse_id);
+            const qty = parseBigIntMinorString(line.qty_scaled, "qty_scaled");
+            const unitPrice = parseBigIntMinorString(line.unit_price_minor, "unit_price_minor");
+            const scalePow = 10n ** BigInt(item.unit_scale);
+            const lineSubtotal = (qty * unitPrice) / scalePow;
+            serverSubtotal += lineSubtotal;
+
+            const costRes = await tx.query<{ qty_sum: string; cost_sum: string }>(
+              `SELECT COALESCE(SUM(quantity_scaled), 0)::text AS qty_sum,
+                      COALESCE(SUM(total_cost_minor), 0)::text AS cost_sum
+               FROM public.stock_movements
+               WHERE accounting_entity_id = $1 AND item_id = $2`,
+              [aeId, line.item_id]
+            );
+            const qtySum = BigInt(costRes.rows[0]?.qty_sum ?? "0");
+            const costSum = BigInt(costRes.rows[0]?.cost_sum ?? "0");
+            const lineCost = qtySum > 0n && costSum > 0n ? (qty * costSum) / qtySum : 0n;
+            const unitCost = qty > 0n && lineCost > 0n ? (lineCost * scalePow) / qty : 0n;
+
+            resolvedLines.push({
+              item_id: line.item_id,
+              warehouse_id: line.warehouse_id,
+              qty,
+              unit_scale: item.unit_scale,
+              lineSubtotal,
+              unitCost,
+              lineCost,
+              inventoryAccountId: item.inventory_account_id,
+              cogsAccountId: item.cogs_account_id,
+              revenueAccountId: item.revenue_account_id,
+            });
+          }
+
+          if (serverSubtotal !== subtotal) {
+            throw new MizanApiError(
+              "VALIDATION_FAILED",
+              `POS subtotal_minor '${subtotal.toString()}' does not match server-computed line total '${serverSubtotal.toString()}'.`
+            );
+          }
+
+          const jRes = await tx.query<{ id: string }>(
+            `SELECT id FROM public.journals WHERE accounting_entity_id = $1 AND is_active = true ORDER BY code ASC LIMIT 1`,
+            [aeId]
+          );
+          const journalRow = jRes.rows[0];
+          const pRes = await tx.query<{ id: string }>(
+            `SELECT id FROM public.fiscal_periods WHERE accounting_entity_id = $1 AND status = 'open' ORDER BY start_date DESC LIMIT 1`,
+            [aeId]
+          );
+          const periodRow = pRes.rows[0];
+          if (!journalRow || !periodRow) {
+            throw new MizanApiError(
+              "CONFLICT",
+              "Active journal and open fiscal period are required to post POS checkout.",
+              { conflict_reason: "JOURNAL_OR_PERIOD_NOT_CONFIGURED" }
+            );
+          }
+
           const docNum = `POSO-${shortDocSuffix()}`;
-          if (payload.lines && payload.lines.length > 0) {
-            for (const line of payload.lines) {
-              const item = await assertItemInAe(tx, aeId, line.item_id);
-              await assertWarehouseInAe(tx, aeId, line.warehouse_id);
-              const qty = parseBigIntMinorString(line.qty_scaled, "qty_scaled");
-              const movId = randomUUID();
-              await tx.query(
-                `INSERT INTO public.stock_movements (
-                   id, accounting_entity_id, document_number, item_id, warehouse_id, movement_type,
-                   quantity_scaled, unit_scale, unit_cost_minor, total_cost_minor, journal_entry_id,
-                   created_by_user_id, created_by_name, created_at_utc
-                 ) VALUES ($1,$2,$3,$4,$5,'issue',$6,$7,$8,$9,NULL,$10,$11,$12)`,
-                [
-                  movId,
-                  aeId,
-                  docNum,
-                  line.item_id,
-                  line.warehouse_id,
-                  (-qty).toString(),
-                  item.unit_scale,
-                  "0",
-                  "0",
-                  ctx.actor.user_id,
-                  ctx.actor.display_name,
-                  nowUtcIso,
-                ]
-              );
+          const jeId = randomUUID();
+          const jeDocSeqRes = await tx.query<{ seq: string }>(
+            `SELECT public.fn_allocate_document_sequence($1::uuid, $2::text, 'JE')::text AS seq`,
+            [aeId, ctx.entity.site_code]
+          );
+          const jeEntrySeqRes = await tx.query<{ seq: string }>(
+            `SELECT public.fn_allocate_document_sequence($1::uuid, 'GLOBAL', 'JE_ENTRY_NUM')::text AS seq`,
+            [aeId]
+          );
+          const jeDocNum = `JE-${ctx.entity.site_code}-${String(jeDocSeqRes.rows[0]?.seq ?? "1").padStart(6, "0")}`;
+          const jeEntryNum = String(jeEntrySeqRes.rows[0]?.seq ?? "1");
+          const entryDate = nowUtcIso.slice(0, 10);
+
+          await tx.query(
+            `INSERT INTO public.journal_entries (
+               id, accounting_entity_id, site_id, journal_id, document_number, entry_number,
+               fiscal_period_id, entry_date, description, idempotency_key,
+               request_hash, request_hash_version, reversal_of_id,
+               entity_name_snapshot, legal_entity_id, legal_entity_name_snapshot,
+               site_code_snapshot, site_name_snapshot,
+               created_by_user_id, created_by_name, created_by_role, created_at_utc,
+               updated_by_user_id, updated_by_name, updated_at_utc,
+               approved_by_user_id, approved_by_name, approved_at_utc
+             ) VALUES (
+               $1,$2,$3,$4,$5,$6,$7,$8::date,$9,$10,$11,$12,NULL,
+               $13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27
+             )`,
+            [
+              jeId,
+              aeId,
+              ctx.entity.site_id,
+              journalRow.id,
+              jeDocNum,
+              jeEntryNum,
+              periodRow.id,
+              entryDate,
+              `POS Checkout ${docNum}`,
+              `pos-je-${idempotencyKey}`,
+              requestHash,
+              1,
+              ctx.entity.accounting_entity_name,
+              ctx.entity.legal_entity_id,
+              ctx.entity.legal_entity_name,
+              ctx.entity.site_code,
+              ctx.entity.site_name,
+              ctx.actor.user_id,
+              ctx.actor.display_name,
+              ctx.actor.role_code,
+              nowUtcIso,
+              ctx.actor.user_id,
+              ctx.actor.display_name,
+              nowUtcIso,
+              ctx.actor.user_id,
+              ctx.actor.display_name,
+              nowUtcIso,
+            ]
+          );
+
+          const postingLines: Array<{ accountId: string; amount: bigint; memo: string }> = [
+            { accountId: sess.cash_ledger_account_id, amount: grand, memo: `POS Cash ${docNum}` },
+          ];
+          const firstLine = resolvedLines[0]!;
+          for (const rl of resolvedLines) {
+            if (rl.lineSubtotal > 0n) {
+              postingLines.push({ accountId: rl.revenueAccountId, amount: -rl.lineSubtotal, memo: `POS Revenue ${docNum}` });
             }
+            if (rl.lineCost > 0n) {
+              postingLines.push({ accountId: rl.cogsAccountId, amount: rl.lineCost, memo: `POS COGS ${docNum}` });
+              postingLines.push({ accountId: rl.inventoryAccountId, amount: -rl.lineCost, memo: `POS Inventory Issue ${docNum}` });
+            }
+          }
+          if (tax > 0n) {
+            postingLines.push({ accountId: firstLine.revenueAccountId, amount: -tax, memo: `POS Tax ${docNum}` });
+          }
+
+          let lineNo = 1;
+          for (const pl of postingLines) {
+            await tx.query(
+              `INSERT INTO public.postings (
+                 accounting_entity_id, journal_entry_id, line_no, account_id,
+                 currency_code, amount_minor, exchange_rate, base_amount_minor, memo
+               ) VALUES ($1,$2,$3,$4,$5,$6::bigint,'1.000000',$6::bigint,$7)`,
+              [aeId, jeId, lineNo++, pl.accountId, payload.currency_code, pl.amount.toString(), pl.memo]
+            );
+          }
+
+          for (const rl of resolvedLines) {
+            const movId = randomUUID();
+            await tx.query(
+              `INSERT INTO public.stock_movements (
+                 id, accounting_entity_id, document_number, item_id, warehouse_id, movement_type,
+                 quantity_scaled, unit_scale, unit_cost_minor, total_cost_minor, journal_entry_id,
+                 created_by_user_id, created_by_name, created_at_utc
+               ) VALUES ($1,$2,$3,$4,$5,'issue',$6,$7,$8,$9,$10,$11,$12,$13)`,
+              [
+                movId,
+                aeId,
+                docNum,
+                rl.item_id,
+                rl.warehouse_id,
+                (-rl.qty).toString(),
+                rl.unit_scale,
+                rl.unitCost.toString(),
+                (-rl.lineCost).toString(),
+                jeId,
+                ctx.actor.user_id,
+                ctx.actor.display_name,
+                nowUtcIso,
+              ]
+            );
           }
 
           const orderId = randomUUID();
@@ -959,10 +1142,10 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
                id, accounting_entity_id, pos_session_id, document_number, party_link_id,
                currency_code, subtotal_minor, tax_total_minor, grand_total_minor, status,
                journal_entry_id, idempotency_key, request_hash, created_by_user_id
-             ) VALUES ($1,$2,$3,$4,$5,$6,$7::bigint,$8::bigint,$9::bigint,'completed',NULL,$10,$11,$12)
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7::bigint,$8::bigint,$9::bigint,'completed',$10,$11,$12,$13)
              RETURNING id, accounting_entity_id, pos_session_id, document_number, party_link_id, currency_code,
                        subtotal_minor::text AS subtotal_minor, tax_total_minor::text AS tax_total_minor,
-                       grand_total_minor::text AS grand_total_minor, status, created_by_user_id, created_at_utc`,
+                       grand_total_minor::text AS grand_total_minor, status, journal_entry_id, created_by_user_id, created_at_utc`,
             [
               orderId,
               aeId,
@@ -973,6 +1156,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
               subtotal.toString(),
               tax.toString(),
               grand.toString(),
+              jeId,
               idempotencyKey,
               requestHash,
               ctx.actor.user_id,
@@ -987,7 +1171,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             entityTable: "pos_orders",
             entityId: orderId,
             documentNumber: docNum,
-            summary: `Completed POS checkout ${docNum} (${grand.toString()} ${payload.currency_code})`,
+            summary: `Completed POS checkout ${docNum} (${grand.toString()} ${payload.currency_code}, JE=${jeDocNum})`,
             requestId: meta.request_id,
           });
           const row = { ...res.rows[0]!, created_at_utc: normalizeIsoTs(res.rows[0]!["created_at_utc"]) };

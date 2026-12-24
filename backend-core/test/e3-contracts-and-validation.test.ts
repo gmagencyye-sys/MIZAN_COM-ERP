@@ -118,4 +118,15 @@ test("E3 Contracts: accept canonical minor-unit strings for Quotations, SO, PO, 
     }).success,
     true
   );
+  assert.equal(
+    PosCheckoutPayloadSchema.safeParse({
+      pos_session_id: SAMPLE_UUID,
+      currency_code: "SAR",
+      subtotal_minor: "1000",
+      tax_total_minor: "150",
+      grand_total_minor: "1150",
+      lines: [],
+    }).success,
+    false
+  );
 });

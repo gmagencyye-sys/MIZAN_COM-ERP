@@ -131,7 +131,7 @@ export const PosCheckoutPayloadSchema = z.strictObject({
   subtotal_minor: NonNegativeMinorStringSchema,
   tax_total_minor: NonNegativeMinorStringSchema,
   grand_total_minor: PositiveMinorStringSchema,
-  lines: z.array(PosCheckoutLineSchema).min(1).max(100).optional(),
+  lines: z.array(PosCheckoutLineSchema).min(1).max(100),
 });
 export type PosCheckoutPayload = z.infer<typeof PosCheckoutPayloadSchema>;
 
