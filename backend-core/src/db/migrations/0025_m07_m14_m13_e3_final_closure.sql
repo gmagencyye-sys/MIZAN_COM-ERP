@@ -146,10 +146,72 @@ CREATE TRIGGER trg_quotation_revisions_immutable
 BEFORE UPDATE OR DELETE ON public.quotation_revisions
 FOR EACH ROW EXECUTE FUNCTION public.fn_guard_quotation_revision_immutable();
 
+CREATE OR REPLACE FUNCTION public.fn_guard_quotation_document_immutable()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $
+DECLARE
+  v_valid_new_revision BOOLEAN := FALSE;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF OLD.status <> 'draft' THEN
+      RAISE EXCEPTION 'QUOTATION_DOCUMENT_IMMUTABLE' USING ERRCODE = '23514';
+    END IF;
+    RETURN OLD;
+  END IF;
+
+  IF OLD.status = 'draft' THEN
+    RETURN NEW;
+  END IF;
+
+  IF NEW.current_revision_no = OLD.current_revision_no
+     AND (to_jsonb(NEW) - 'status') IS NOT DISTINCT FROM (to_jsonb(OLD) - 'status')
+     AND (
+       (OLD.status = 'sent' AND NEW.status IN ('accepted', 'expired'))
+       OR (OLD.status = 'accepted' AND NEW.status IN ('expired', 'converted'))
+     ) THEN
+    RETURN NEW;
+  END IF;
+
+  IF NEW.status = 'draft'
+     AND NEW.current_revision_no = OLD.current_revision_no + 1
+     AND (to_jsonb(NEW) - ARRAY['status', 'current_revision_no', 'issue_date', 'valid_until', 'currency_code', 'grand_total_minor'])
+         IS NOT DISTINCT FROM
+         (to_jsonb(OLD) - ARRAY['status', 'current_revision_no', 'issue_date', 'valid_until', 'currency_code', 'grand_total_minor']) THEN
+    SELECT EXISTS (
+      SELECT 1
+      FROM public.quotation_revisions next_revision
+      JOIN public.quotation_revisions prior_revision
+        ON prior_revision.accounting_entity_id = next_revision.accounting_entity_id
+       AND prior_revision.id = next_revision.supersedes_revision_id
+      WHERE next_revision.accounting_entity_id = OLD.accounting_entity_id
+        AND next_revision.quotation_id = OLD.id
+        AND next_revision.revision_no = NEW.current_revision_no
+        AND next_revision.status = 'draft'
+        AND next_revision.issue_date = NEW.issue_date
+        AND next_revision.valid_until = NEW.valid_until
+        AND next_revision.currency_code = NEW.currency_code
+        AND next_revision.grand_total_minor = NEW.grand_total_minor
+        AND prior_revision.revision_no = OLD.current_revision_no
+        AND prior_revision.status = 'superseded'
+    ) INTO v_valid_new_revision;
+    IF v_valid_new_revision THEN
+      RETURN NEW;
+    END IF;
+  END IF;
+
+  RAISE EXCEPTION 'QUOTATION_DOCUMENT_IMMUTABLE' USING ERRCODE = '23514';
+END;
+$;
+
+CREATE TRIGGER trg_quotations_immutable_after_issue
+BEFORE UPDATE OR DELETE ON public.quotations
+FOR EACH ROW EXECUTE FUNCTION public.fn_guard_quotation_document_immutable();
+
 CREATE OR REPLACE FUNCTION public.fn_guard_quotation_line_revision_state()
 RETURNS trigger
 LANGUAGE plpgsql
-AS $$
+AS $
 DECLARE
   v_status TEXT;
 BEGIN
@@ -195,5 +257,6 @@ BEGIN
   END LOOP;
 END $$;
 
+GRANT EXECUTE ON FUNCTION public.fn_guard_quotation_document_immutable() TO mizan_app, mizan_internal;
 GRANT EXECUTE ON FUNCTION public.fn_guard_quotation_revision_immutable() TO mizan_app, mizan_internal;
 GRANT EXECUTE ON FUNCTION public.fn_guard_quotation_line_revision_state() TO mizan_app, mizan_internal;
