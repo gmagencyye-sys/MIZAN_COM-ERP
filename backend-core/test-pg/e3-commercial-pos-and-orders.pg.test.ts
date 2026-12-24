@@ -211,10 +211,11 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
          ) VALUES ($1, $2, 'SAL', 'POS & Sales Journal', 'sales', true, $3, 'Owner A', $3, 'Owner A')`,
         [randomUUID(), aeA, ownerA]
       );
+      const fiscalPeriodIdA = randomUUID();
       await db.adminExec.query(
         `INSERT INTO public.fiscal_periods (id, accounting_entity_id, code, name, start_date, end_date, status)
          VALUES ($1, $2, 'FY2026', 'FY 2026', '2026-01-01', '2026-12-31', 'open')`,
-        [randomUUID(), aeA]
+        [fiscalPeriodIdA, aeA]
       );
       await db.adminExec.query(
         `INSERT INTO public.items (
@@ -386,10 +387,21 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         [randomUUID(), glArA, glSalesA, glCogsA, aeA, ownerA, randomUUID(), randomUUID(), randomUUID(), glInventoryA]
       );
       const invDraft = await signedPost(app, "tok-e3-owner-a", aeA, "/sales-invoices", {
-        party_link_id: partyIdA,
+        party_id: partyIdA,
+        fiscal_period_id: fiscalPeriodIdA,
         issue_date: "2026-04-08",
         due_date: "2026-05-08",
         currency_code: "SAR",
+        exchange_rate: "1.000000",
+        lines: [{
+          item_id: itemIdA,
+          warehouse_id: whIdA,
+          description: "Initial Draft Line",
+          quantity_scaled: "120",
+          unit_scale: 2,
+          unit_price_minor: "10000",
+          tax_rate_bps: 1500,
+        }],
       });
       assert.equal(invDraft.status, 201);
       const invId = ((await invDraft.json()) as any).resource_id as string;
@@ -430,7 +442,8 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
 
       // Second partial invoice (80 of 200 delivered -> cumulative 200 == 200 -> 200)
       const inv2Draft = await signedPost(app, "tok-e3-owner-a", aeA, "/sales-invoices", {
-        party_link_id: partyIdA, issue_date: "2026-04-08", due_date: "2026-05-08", currency_code: "SAR",
+        party_id: partyIdA, fiscal_period_id: fiscalPeriodIdA, issue_date: "2026-04-08", due_date: "2026-05-08", currency_code: "SAR", exchange_rate: "1.000000",
+        lines: [{ item_id: itemIdA, warehouse_id: whIdA, description: "Initial Draft Line", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500 }],
       });
       assert.equal(inv2Draft.status, 201);
       const inv2Id = ((await inv2Draft.json()) as any).resource_id as string;
@@ -452,7 +465,8 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
 
       // Over-invoicing beyond delivered qty (10 more -> cumulative 210 > 200 -> 409)
       const inv3Draft = await signedPost(app, "tok-e3-owner-a", aeA, "/sales-invoices", {
-        party_link_id: partyIdA, issue_date: "2026-04-08", due_date: "2026-05-08", currency_code: "SAR",
+        party_id: partyIdA, fiscal_period_id: fiscalPeriodIdA, issue_date: "2026-04-08", due_date: "2026-05-08", currency_code: "SAR", exchange_rate: "1.000000",
+        lines: [{ item_id: itemIdA, warehouse_id: whIdA, description: "Initial Draft Line", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500 }],
       });
       assert.equal(inv3Draft.status, 201);
       const inv3Id = ((await inv3Draft.json()) as any).resource_id as string;
@@ -474,7 +488,8 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
 
       // Duplicate sales_delivery_line_id within the same invoice fails closed (422)
       const invDupDraft = await signedPost(app, "tok-e3-owner-a", aeA, "/sales-invoices", {
-        party_link_id: partyIdA, issue_date: "2026-04-08", due_date: "2026-05-08", currency_code: "SAR",
+        party_id: partyIdA, fiscal_period_id: fiscalPeriodIdA, issue_date: "2026-04-08", due_date: "2026-05-08", currency_code: "SAR", exchange_rate: "1.000000",
+        lines: [{ item_id: itemIdA, warehouse_id: whIdA, description: "Initial Draft Line", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500 }],
       });
       assert.equal(invDupDraft.status, 201);
       const invDupId = ((await invDupDraft.json()) as any).resource_id as string;
