@@ -649,6 +649,13 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
                        status, created_by_user_id, created_at_utc`,
             [aeId, quotationId, payload.target_status]
           );
+          await tx.query(
+            `UPDATE public.quotation_revisions
+             SET status = $3
+             WHERE accounting_entity_id = $1 AND quotation_id = $2
+               AND revision_no = (SELECT current_revision_no FROM public.quotations WHERE accounting_entity_id = $1 AND id = $2)`,
+            [aeId, quotationId, payload.target_status]
+          );
           const row = { ...upd.rows[0]!, created_at_utc: normalizeIsoTs(upd.rows[0]!["created_at_utc"]) };
           await appendE3Audit(tx, {
             aeId,
