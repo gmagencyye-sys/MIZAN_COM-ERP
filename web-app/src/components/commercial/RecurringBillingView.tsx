@@ -36,8 +36,6 @@ export const RecurringBillingView: React.FC<Props> = ({ locale, isOnline, tenant
     return baseCurrency ? [{ code: baseCurrency, name: baseCurrency, minor_unit_scale: scale }] : [];
   }, [entityContext?.currencies, entityContext?.base_currency?.minor_unit_scale, tenantContext.currencyScale, baseCurrency]);
   const [currency, setCurrency] = useState(baseCurrency);
-  const scale = currencies.find((item) => item.code === currency)?.minor_unit_scale ??
-    (currency === baseCurrency ? entityContext?.base_currency?.minor_unit_scale ?? tenantContext.currencyScale : null);
   const [templates, setTemplates] = useState<readonly E3RecurringTemplate[]>([]);
   const [schedules, setSchedules] = useState<readonly E3InstallmentSchedule[]>([]);
   const [entityForData, setEntityForData] = useState(aeId);
