@@ -306,6 +306,12 @@ async function verifyViewport(browser, baseUrl, viewport, targetLocale) {
           assert.ok(label.length > 0, `${screenLabel}: commercial tab[${index}] must have a localized label`);
 
           await tab.click();
+          if (index === 4) {
+            assert.ok(
+              await page.locator('[data-testid="m13-recurring-workspace"]').isVisible(),
+              `${screenLabel}: M13 workspace must render when its fifth tab is selected`
+            );
+          }
           const selectedClass = await tab.getAttribute("class");
           assert.ok(
             selectedClass?.includes("text-white"),
@@ -313,10 +319,6 @@ async function verifyViewport(browser, baseUrl, viewport, targetLocale) {
           );
         }
 
-        assert.ok(
-          await page.locator('[data-testid="m13-recurring-workspace"]').isVisible(),
-          `${screenLabel}: M13 workspace must render when the sixth tab is selected`
-        );
         await assertNoHorizontalOverflow(page, `${screenLabel} after selecting all six commercial tabs`);
         await assertNoDuplicateTestIdsInDom(page, `${screenLabel} after selecting all six commercial tabs`);
         await assertVisibleControlsWithinBounds(
