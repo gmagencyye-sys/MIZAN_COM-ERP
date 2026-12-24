@@ -149,7 +149,7 @@ FOR EACH ROW EXECUTE FUNCTION public.fn_guard_quotation_revision_immutable();
 CREATE OR REPLACE FUNCTION public.fn_guard_quotation_document_immutable()
 RETURNS trigger
 LANGUAGE plpgsql
-AS $
+AS $m07_doc$
 DECLARE
   v_valid_new_revision BOOLEAN := FALSE;
 BEGIN
@@ -202,7 +202,7 @@ BEGIN
 
   RAISE EXCEPTION 'QUOTATION_DOCUMENT_IMMUTABLE' USING ERRCODE = '23514';
 END;
-$;
+$m07_doc$;
 
 CREATE TRIGGER trg_quotations_immutable_after_issue
 BEFORE UPDATE OR DELETE ON public.quotations
@@ -211,7 +211,7 @@ FOR EACH ROW EXECUTE FUNCTION public.fn_guard_quotation_document_immutable();
 CREATE OR REPLACE FUNCTION public.fn_guard_quotation_line_revision_state()
 RETURNS trigger
 LANGUAGE plpgsql
-AS $
+AS $m07_line$
 DECLARE
   v_status TEXT;
 BEGIN
@@ -233,7 +233,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$$;
+$m07_line$;
 
 CREATE TRIGGER trg_quotation_lines_revision_state
 BEFORE INSERT OR UPDATE OR DELETE ON public.quotation_lines
