@@ -80,6 +80,7 @@ import { FinancialReportsView } from "./components/batch3/FinancialReportsView";
 import { UnifiedPartiesView } from "./components/o2c/UnifiedPartiesView";
 import { PriceTiersView } from "./components/commercial/PriceTiersView";
 import { CrmWorkspaceView } from "./components/commercial/CrmWorkspaceView";
+import { RecurringBillingView } from "./components/commercial/RecurringBillingView";
 
 export const App: React.FC = () => {
   const [locale, setLocale] = useState<LocaleCode>("ar");
@@ -87,7 +88,7 @@ export const App: React.FC = () => {
   const [activeSection, setActiveSection] = useState<WorkspaceSectionId>("overview");
   const [ledgerSubTab, setLedgerSubTab] = useState<"journal" | "coa">("journal");
   const [governanceSubTab, setGovernanceSubTab] = useState<"rbac" | "approvals">("rbac");
-  const [commercialSubTab, setCommercialSubTab] = useState<"o2c" | "debit_note" | "parties" | "price_tiers" | "crm">("o2c");
+  const [commercialSubTab, setCommercialSubTab] = useState<"o2c" | "debit_note" | "parties" | "price_tiers" | "crm" | "recurring">("o2c");
   const [settingsSubTab, setSettingsSubTab] = useState<"general" | "studio" | "diagnostics">("general");
   const [o2cTabReq, setO2cTabReq] = useState<{ readonly tab: O2cTabId; readonly nonce: number } | null>(null);
   const [p2pTabReq, setP2pTabReq] = useState<{ readonly tab: P2pTabId; readonly nonce: number } | null>(null);
@@ -1027,6 +1028,18 @@ export const App: React.FC = () => {
             </button>
             <button
               type="button"
+              data-testid="commercial-tab-recurring"
+              onClick={() => setCommercialSubTab("recurring")}
+              className={`min-h-[44px] px-3.5 py-2 rounded-md text-xs font-semibold ${
+                commercialSubTab === "recurring"
+                  ? "bg-[#881C2D] text-white"
+                  : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
+              }`}
+            >
+              {locale === "ar" ? "الفوترة المتكررة والأقساط (M13)" : "Recurring Billing & Installments (M13)"}
+            </button>
+            <button
+              type="button"
               data-testid="commercial-tab-crm"
               onClick={() => setCommercialSubTab("crm")}
               className={`min-h-[44px] px-3.5 py-2 rounded-md text-xs font-semibold ${
@@ -1090,6 +1103,14 @@ export const App: React.FC = () => {
               entityContext={entityContext}
               apiClient={apiClient}
               items={o2cData.items}
+            />
+          ) : commercialSubTab === "recurring" ? (
+            <RecurringBillingView
+              locale={locale}
+              isOnline={isOnline}
+              tenantContext={tenantContext}
+              entityContext={entityContext}
+              apiClient={apiClient}
             />
           ) : (
             <CrmWorkspaceView
