@@ -81,9 +81,25 @@ test("E3 Contracts: accept canonical minor-unit strings for Quotations, SO, PO, 
       party_link_id: SAMPLE_UUID,
       order_date: "2026-04-10",
       currency_code: "SAR",
-      grand_total_minor: "11500",
+      lines: [
+        {
+          item_id: SAMPLE_UUID,
+          warehouse_id: SAMPLE_UUID,
+          qty_ordered_scaled: "200",
+          unit_price_minor: "5750",
+        },
+      ],
     }).success,
     true
+  );
+  assert.equal(
+    CreateSalesOrderPayloadSchema.safeParse({
+      party_link_id: SAMPLE_UUID,
+      order_date: "2026-04-10",
+      currency_code: "SAR",
+      lines: [],
+    }).success,
+    false
   );
   assert.equal(
     OpenPosSessionPayloadSchema.safeParse({
@@ -96,12 +112,23 @@ test("E3 Contracts: accept canonical minor-unit strings for Quotations, SO, PO, 
   assert.equal(
     CreateSalesDeliveryPayloadSchema.safeParse({
       sales_order_id: SAMPLE_UUID,
-      warehouse_id: SAMPLE_UUID,
-      item_id: SAMPLE_UUID,
-      qty_scaled: "200",
       movement_date: "2026-04-11",
+      lines: [
+        {
+          sales_order_line_id: SAMPLE_UUID,
+          qty_delivered_scaled: "200",
+        },
+      ],
     }).success,
     true
+  );
+  assert.equal(
+    CreateSalesDeliveryPayloadSchema.safeParse({
+      sales_order_id: SAMPLE_UUID,
+      movement_date: "2026-04-11",
+      lines: [],
+    }).success,
+    false
   );
   assert.equal(
     RecordInstallmentPaymentPayloadSchema.safeParse({
@@ -128,5 +155,21 @@ test("E3 Contracts: accept canonical minor-unit strings for Quotations, SO, PO, 
       lines: [],
     }).success,
     false
+  );
+  assert.equal(
+    PosCheckoutPayloadSchema.safeParse({
+      pos_session_id: SAMPLE_UUID,
+      currency_code: "SAR",
+      lines: [
+        {
+          item_id: SAMPLE_UUID,
+          warehouse_id: SAMPLE_UUID,
+          qty_scaled: "100",
+          unit_price_minor: "10000",
+          tax_rate_id: SAMPLE_UUID,
+        },
+      ],
+    }).success,
+    true
   );
 });

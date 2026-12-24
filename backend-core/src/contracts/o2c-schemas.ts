@@ -278,6 +278,7 @@ export const UpdateSalesInvoiceDraftPayloadSchema = z.strictObject({
       z.strictObject({
         item_id: z.string().uuid().optional(),
         warehouse_id: z.string().uuid().optional(),
+        sales_delivery_line_id: z.string().uuid().optional(),
         item_batch_id: z.string().uuid().nullable().optional(),
         lot_number: z.string().trim().min(1).max(128).nullable().optional(),
         description: z.string().min(1).max(300),

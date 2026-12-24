@@ -84,18 +84,27 @@ export const SalesOrderStatusSchema = z.enum([
 ]);
 export type SalesOrderStatus = z.infer<typeof SalesOrderStatusSchema>;
 
+export const CreateSalesOrderLineSchema = z.strictObject({
+  item_id: z.string().uuid(),
+  warehouse_id: z.string().uuid(),
+  qty_ordered_scaled: PositiveMinorStringSchema,
+  unit_price_minor: NonNegativeMinorStringSchema,
+  tax_rate_id: z.string().uuid().optional(),
+});
+
 export const CreateSalesOrderPayloadSchema = z.strictObject({
   quotation_id: z.string().uuid().optional(),
   party_link_id: z.string().uuid(),
   document_number: z.string().trim().min(2).max(64).optional(),
   order_date: IsoDateOnlySchema,
   currency_code: CurrencyCodeSchema,
-  grand_total_minor: NonNegativeMinorStringSchema,
+  grand_total_minor: NonNegativeMinorStringSchema.optional(),
+  lines: z.array(CreateSalesOrderLineSchema).min(1).max(200),
 });
 export type CreateSalesOrderPayload = z.infer<typeof CreateSalesOrderPayloadSchema>;
 
 export const TransitionSalesOrderPayloadSchema = z.strictObject({
-  target_status: z.enum(["open", "partially_delivered", "fulfilled", "cancelled"]),
+  target_status: z.enum(["open", "cancelled"]),
 });
 export type TransitionSalesOrderPayload = z.infer<typeof TransitionSalesOrderPayloadSchema>;
 
@@ -122,31 +131,35 @@ export const PosCheckoutLineSchema = z.strictObject({
   warehouse_id: z.string().uuid(),
   qty_scaled: PositiveMinorStringSchema,
   unit_price_minor: NonNegativeMinorStringSchema,
+  tax_rate_id: z.string().uuid().optional(),
 });
 
 export const PosCheckoutPayloadSchema = z.strictObject({
   pos_session_id: z.string().uuid(),
   party_link_id: z.string().uuid().optional(),
   currency_code: CurrencyCodeSchema,
-  subtotal_minor: NonNegativeMinorStringSchema,
-  tax_total_minor: NonNegativeMinorStringSchema,
-  grand_total_minor: PositiveMinorStringSchema,
+  subtotal_minor: NonNegativeMinorStringSchema.optional(),
+  tax_total_minor: NonNegativeMinorStringSchema.optional(),
+  grand_total_minor: PositiveMinorStringSchema.optional(),
   lines: z.array(PosCheckoutLineSchema).min(1).max(100),
 });
 export type PosCheckoutPayload = z.infer<typeof PosCheckoutPayloadSchema>;
 
 // =============================================================================
-// M11 — Sales Delivery (Linked to Sales Orders & Stock Movements)
+// M11 — Sales Delivery (Linked to Sales Orders, Lines, Stock & GL)
 // =============================================================================
+
+export const CreateSalesDeliveryLineSchema = z.strictObject({
+  sales_order_line_id: z.string().uuid(),
+  warehouse_id: z.string().uuid().optional(),
+  qty_delivered_scaled: PositiveMinorStringSchema,
+});
 
 export const CreateSalesDeliveryPayloadSchema = z.strictObject({
   sales_order_id: z.string().uuid(),
-  warehouse_id: z.string().uuid(),
-  item_id: z.string().uuid(),
-  qty_scaled: PositiveMinorStringSchema,
   movement_date: IsoDateOnlySchema,
-  mark_fulfilled: z.boolean().optional(),
   reference_note: z.string().trim().max(240).optional(),
+  lines: z.array(CreateSalesDeliveryLineSchema).min(1).max(200),
 });
 export type CreateSalesDeliveryPayload = z.infer<typeof CreateSalesDeliveryPayloadSchema>;
 

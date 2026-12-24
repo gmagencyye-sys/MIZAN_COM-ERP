@@ -1,5 +1,11 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { parseBigIntMinorString } from "../accounting/money-engine.js";
+import {
+  computeTaxMinor,
+  divideRoundHalfAwayFromZero,
+  parseBigIntMinorString,
+  safeAdd,
+  safeSubtract,
+} from "../accounting/money-engine.js";
 import { assertIdempotencyHashMatches, REQUEST_HASH_VERSION } from "../contracts/canonical-hash.js";
 import { attachInternalErrorDiagnostic, MizanApiError } from "../contracts/error-catalog.js";
 import type { E3CommandResult, MizanE3PersistencePort } from "./e3-port.js";
@@ -169,26 +175,44 @@ async function assertPartyInAe(tx: SqlExecutor, aeId: string, partyLinkId: strin
   }
 }
 
+async function assertCurrencyInAe(tx: SqlExecutor, aeId: string, currencyCode: string): Promise<void> {
+  const res = await tx.query<{ code: string }>(
+    `SELECT code FROM public.currencies WHERE accounting_entity_id = $1 AND code = $2 LIMIT 1`,
+    [aeId, currencyCode]
+  );
+  if (res.rows.length === 0) {
+    throw new MizanApiError("VALIDATION_FAILED", `Currency '${currencyCode}' is not configured in this accounting entity.`);
+  }
+}
+
+interface ItemInAe {
+  readonly id: string;
+  readonly uom_id: string;
+  readonly unit_scale: number;
+  readonly code: string;
+  readonly valuation_method: "fifo" | "wavg";
+  readonly inventory_account_id: string;
+  readonly cogs_account_id: string;
+  readonly revenue_account_id: string;
+}
+
 async function assertItemInAe(
   tx: SqlExecutor,
   aeId: string,
   itemId: string,
   lockItem = false
-): Promise<{
-  unit_scale: number;
-  code: string;
-  inventory_account_id: string;
-  cogs_account_id: string;
-  revenue_account_id: string;
-}> {
+): Promise<ItemInAe> {
   const res = await tx.query<{
+    id: string;
+    uom_id: string;
     unit_scale: number;
     code: string;
+    valuation_method: "fifo" | "wavg";
     inventory_account_id: string;
     cogs_account_id: string;
     revenue_account_id: string;
   }>(
-    `SELECT u.unit_scale, i.sku AS code,
+    `SELECT i.id, i.uom_id, u.unit_scale, i.sku AS code, i.valuation_method,
             i.inventory_account_id, i.cogs_account_id, i.revenue_account_id
      FROM public.items i
      JOIN public.units_of_measure u
@@ -201,6 +225,201 @@ async function assertItemInAe(
     throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Active item '${itemId}' not found in this accounting entity.`);
   }
   return row;
+}
+
+interface ResolvedTaxSnapshot {
+  readonly taxRateId: string | null;
+  readonly taxCode: string | null;
+  readonly taxName: string | null;
+  readonly taxCategory: "standard" | "zero_rated" | "exempt" | "out_of_scope" | null;
+  readonly taxRateBps: number | null;
+  readonly taxCalcMode: "exclusive" | "inclusive" | null;
+  readonly taxableBaseMinor: bigint;
+  readonly taxMinor: bigint;
+  readonly lineTotalMinor: bigint;
+}
+
+async function resolveTaxSnapshot(
+  tx: SqlExecutor,
+  aeId: string,
+  taxRateId: string | undefined,
+  lineSubtotalMinor: bigint
+): Promise<ResolvedTaxSnapshot> {
+  if (!taxRateId) {
+    return {
+      taxRateId: null,
+      taxCode: null,
+      taxName: null,
+      taxCategory: null,
+      taxRateBps: null,
+      taxCalcMode: null,
+      taxableBaseMinor: lineSubtotalMinor,
+      taxMinor: 0n,
+      lineTotalMinor: lineSubtotalMinor,
+    };
+  }
+  const res = await tx.query<{
+    id: string;
+    code: string;
+    name: string;
+    rate_bps: number;
+    is_active: boolean;
+    tax_category: "standard" | "zero_rated" | "exempt" | "out_of_scope" | null;
+    calculation_mode: "exclusive" | "inclusive" | null;
+  }>(
+    `SELECT id, code, name, rate_bps, is_active, tax_category, calculation_mode
+     FROM public.tax_rates
+     WHERE accounting_entity_id = $1 AND id = $2
+     LIMIT 1`,
+    [aeId, taxRateId]
+  );
+  const rate = res.rows[0];
+  if (!rate) {
+    throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Tax rate '${taxRateId}' not found in this accounting entity.`);
+  }
+  if (!rate.is_active) {
+    throw new MizanApiError("CONFLICT", `Tax rate '${rate.code}' is inactive.`, {
+      conflict_reason: "TAX_RATE_INACTIVE",
+    });
+  }
+  if (!rate.tax_category || !rate.calculation_mode) {
+    throw new MizanApiError(
+      "CONFLICT",
+      `Tax rate '${rate.code}' is unclassified; tax_category and calculation_mode are required.`,
+      { conflict_reason: "TAX_RATE_UNCLASSIFIED" }
+    );
+  }
+  const rateBps = Number(rate.rate_bps);
+  if (rate.tax_category !== "standard" && rateBps !== 0) {
+    throw new MizanApiError("VALIDATION_FAILED", `Non-standard tax rate '${rate.code}' (${rate.tax_category}) must have rate_bps = 0.`);
+  }
+  let taxableBaseMinor: bigint;
+  let taxMinor: bigint;
+  let lineTotalMinor: bigint;
+  if (rate.tax_category !== "standard" || rateBps === 0) {
+    taxableBaseMinor = lineSubtotalMinor;
+    taxMinor = 0n;
+    lineTotalMinor = lineSubtotalMinor;
+  } else if (rate.calculation_mode === "inclusive") {
+    taxableBaseMinor = divideRoundHalfAwayFromZero(lineSubtotalMinor * 10000n, 10000n + BigInt(rateBps));
+    taxMinor = lineSubtotalMinor - taxableBaseMinor;
+    lineTotalMinor = lineSubtotalMinor;
+  } else {
+    taxableBaseMinor = lineSubtotalMinor;
+    taxMinor = computeTaxMinor(taxableBaseMinor, rateBps);
+    lineTotalMinor = taxableBaseMinor + taxMinor;
+  }
+  return {
+    taxRateId: rate.id,
+    taxCode: rate.code,
+    taxName: rate.name,
+    taxCategory: rate.tax_category,
+    taxRateBps: rateBps,
+    taxCalcMode: rate.calculation_mode,
+    taxableBaseMinor,
+    taxMinor,
+    lineTotalMinor,
+  };
+}
+
+async function consumeStockWithValuation(
+  tx: SqlExecutor,
+  aeId: string,
+  item: ItemInAe,
+  warehouseId: string,
+  allowNegativeStock: boolean,
+  qtyScaled: bigint
+): Promise<{ readonly valuationMethod: "fifo" | "wavg"; readonly unitCostMinor: bigint; readonly lineCostMinor: bigint }> {
+  const scalePow = 10n ** BigInt(item.unit_scale);
+
+  if (item.valuation_method === "fifo") {
+    const layersRes = await tx.query<{
+      id: string;
+      remaining_qty_scaled: string;
+      unit_scale: number;
+      unit_cost_minor: string;
+    }>(
+      `SELECT id, remaining_qty_scaled::text, unit_scale, unit_cost_minor::text
+       FROM public.inventory_fifo_layers
+       WHERE accounting_entity_id = $1 AND warehouse_id = $2 AND item_id = $3 AND remaining_qty_scaled > 0
+       ORDER BY received_at_utc ASC, id ASC
+       FOR UPDATE`,
+      [aeId, warehouseId, item.id]
+    );
+    let available = 0n;
+    for (const lay of layersRes.rows) {
+      available = safeAdd(available, BigInt(lay.remaining_qty_scaled));
+    }
+    if (available < qtyScaled) {
+      if (!allowNegativeStock) {
+        throw new MizanApiError(
+          "CONFLICT",
+          `Insufficient FIFO stock for item '${item.code}': available=${available.toString()}, requested=${qtyScaled.toString()}.`,
+          { conflict_reason: "STOCK_UNAVAILABLE" }
+        );
+      }
+      throw new MizanApiError(
+        "CONFLICT",
+        `Negative stock allowed on warehouse, but valued FIFO stock (${available.toString()}) is below requested (${qtyScaled.toString()}) without an approved reference cost.`,
+        { conflict_reason: "NEGATIVE_STOCK_COST_UNAVAILABLE" }
+      );
+    }
+
+    let remainingToConsume = qtyScaled;
+    let lineCostMinor = 0n;
+    for (const lay of layersRes.rows) {
+      if (remainingToConsume <= 0n) break;
+      const layQty = BigInt(lay.remaining_qty_scaled);
+      const layCost = BigInt(lay.unit_cost_minor);
+      const layScalePow = 10n ** BigInt(Number(lay.unit_scale));
+      const take = layQty >= remainingToConsume ? remainingToConsume : layQty;
+      const newRem = layQty - take;
+      const valBefore = divideRoundHalfAwayFromZero(layQty * layCost, layScalePow);
+      const valAfter = divideRoundHalfAwayFromZero(newRem * layCost, layScalePow);
+      const deltaCost = safeSubtract(valBefore, valAfter);
+
+      await tx.query(
+        `UPDATE public.inventory_fifo_layers
+         SET remaining_qty_scaled = $3
+         WHERE accounting_entity_id = $1 AND id = $2`,
+        [aeId, lay.id, newRem.toString()]
+      );
+      lineCostMinor = safeAdd(lineCostMinor, deltaCost);
+      remainingToConsume -= take;
+    }
+    const unitCostMinor = qtyScaled > 0n ? divideRoundHalfAwayFromZero(lineCostMinor * scalePow, qtyScaled) : 0n;
+    return { valuationMethod: "fifo", unitCostMinor, lineCostMinor };
+  }
+
+  // Moving WAVG scoped by (accounting_entity_id, item_id, warehouse_id)
+  const costRes = await tx.query<{ qty_sum: string; cost_sum: string }>(
+    `SELECT COALESCE(SUM(quantity_scaled), 0)::text AS qty_sum,
+            COALESCE(SUM(total_cost_minor), 0)::text AS cost_sum
+     FROM public.stock_movements
+     WHERE accounting_entity_id = $1 AND item_id = $2 AND warehouse_id = $3`,
+    [aeId, item.id, warehouseId]
+  );
+  const qtySum = BigInt(costRes.rows[0]?.qty_sum ?? "0");
+  const costSum = BigInt(costRes.rows[0]?.cost_sum ?? "0");
+  if (qtySum < qtyScaled) {
+    if (!allowNegativeStock) {
+      throw new MizanApiError(
+        "CONFLICT",
+        `Insufficient warehouse stock for item '${item.code}': available=${qtySum.toString()}, requested=${qtyScaled.toString()}.`,
+        { conflict_reason: "STOCK_UNAVAILABLE" }
+      );
+    }
+    if (qtySum <= 0n || costSum <= 0n) {
+      throw new MizanApiError(
+        "CONFLICT",
+        `Negative stock allowed on warehouse, but no valued WAVG stock or approved reference cost is available for item '${item.code}'.`,
+        { conflict_reason: "NEGATIVE_STOCK_COST_UNAVAILABLE" }
+      );
+    }
+  }
+  const lineCostMinor = qtySum > 0n && costSum > 0n ? divideRoundHalfAwayFromZero(qtyScaled * costSum, qtySum) : 0n;
+  const unitCostMinor = qtyScaled > 0n && lineCostMinor > 0n ? divideRoundHalfAwayFromZero(lineCostMinor * scalePow, qtyScaled) : 0n;
+  return { valuationMethod: "wavg", unitCostMinor, lineCostMinor };
 }
 
 async function assertWarehouseInAe(
@@ -440,6 +659,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           if (replay) return replay;
 
           await assertItemInAe(tx, aeId, payload.item_id);
+          await assertCurrencyInAe(tx, aeId, payload.currency_code);
           const minQty = parseBigIntMinorString(payload.min_qty_scaled, "min_qty_scaled");
           const unitPrice = parseBigIntMinorString(payload.unit_price_minor, "unit_price_minor");
           const id = randomUUID();
@@ -580,6 +800,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           if (payload.party_link_id) {
             await assertPartyInAe(tx, aeId, payload.party_link_id);
           }
+          await assertCurrencyInAe(tx, aeId, payload.currency_code);
 
           const expectedVal = parseBigIntMinorString(payload.expected_value_minor, "expected_value_minor");
           const id = randomUUID();
@@ -649,6 +870,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           if (replay) return replay;
 
           await assertPartyInAe(tx, aeId, payload.party_link_id);
+          await assertCurrencyInAe(tx, aeId, payload.currency_code);
           if (payload.quotation_id) {
             const qRes = await tx.query<{ id: string }>(
               `SELECT id FROM public.quotations WHERE accounting_entity_id = $1 AND id = $2`,
@@ -658,7 +880,51 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
               throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Quotation '${payload.quotation_id}' not found in this entity.`);
             }
           }
-          const totalMinor = parseBigIntMinorString(payload.grand_total_minor, "grand_total_minor");
+
+          const resolvedSoLines: Array<{
+            readonly id: string;
+            readonly lineNo: number;
+            readonly item: ItemInAe;
+            readonly warehouseId: string;
+            readonly qtyOrderedScaled: bigint;
+            readonly unitPriceMinor: bigint;
+            readonly lineSubtotalMinor: bigint;
+            readonly tax: ResolvedTaxSnapshot;
+          }> = [];
+          let serverGrandTotal = 0n;
+
+          for (let idx = 0; idx < payload.lines.length; idx++) {
+            const line = payload.lines[idx]!;
+            const item = await assertItemInAe(tx, aeId, line.item_id);
+            await assertWarehouseInAe(tx, aeId, line.warehouse_id);
+            const qtyOrdered = parseBigIntMinorString(line.qty_ordered_scaled, `lines[${idx}].qty_ordered_scaled`);
+            const unitPrice = parseBigIntMinorString(line.unit_price_minor, `lines[${idx}].unit_price_minor`);
+            const scalePow = 10n ** BigInt(item.unit_scale);
+            const lineSubtotal = divideRoundHalfAwayFromZero(qtyOrdered * unitPrice, scalePow);
+            const taxSnap = await resolveTaxSnapshot(tx, aeId, line.tax_rate_id, lineSubtotal);
+            serverGrandTotal = safeAdd(serverGrandTotal, taxSnap.lineTotalMinor);
+            resolvedSoLines.push({
+              id: randomUUID(),
+              lineNo: idx + 1,
+              item,
+              warehouseId: line.warehouse_id,
+              qtyOrderedScaled: qtyOrdered,
+              unitPriceMinor: unitPrice,
+              lineSubtotalMinor: lineSubtotal,
+              tax: taxSnap,
+            });
+          }
+
+          if (payload.grand_total_minor !== undefined) {
+            const clientGrand = parseBigIntMinorString(payload.grand_total_minor, "grand_total_minor");
+            if (clientGrand !== serverGrandTotal) {
+              throw new MizanApiError(
+                "VALIDATION_FAILED",
+                `Sales order grand_total_minor '${clientGrand.toString()}' does not match server-computed total '${serverGrandTotal.toString()}'.`
+              );
+            }
+          }
+
           const id = randomUUID();
           const docNum = payload.document_number ?? `SO-${shortDocSuffix()}`;
           const res = await tx.query<Record<string, unknown>>(
@@ -669,8 +935,56 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
              RETURNING id, accounting_entity_id, quotation_id, document_number, party_link_id,
                        order_date::text AS order_date, currency_code,
                        grand_total_minor::text AS grand_total_minor, status, created_by_user_id, created_at_utc`,
-            [id, aeId, payload.quotation_id ?? null, docNum, payload.party_link_id, payload.order_date, payload.currency_code, totalMinor.toString(), ctx.actor.user_id]
+            [id, aeId, payload.quotation_id ?? null, docNum, payload.party_link_id, payload.order_date, payload.currency_code, serverGrandTotal.toString(), ctx.actor.user_id]
           );
+
+          const insertedLines: Record<string, unknown>[] = [];
+          for (const sl of resolvedSoLines) {
+            const lineRes = await tx.query<Record<string, unknown>>(
+              `INSERT INTO public.sales_order_lines (
+                 id, accounting_entity_id, sales_order_id, line_no, item_id, warehouse_id, uom_id,
+                 qty_ordered_scaled, unit_scale, currency_code, unit_price_minor, line_subtotal_minor,
+                 tax_rate_id, tax_code_snapshot, tax_name_snapshot, tax_category_snapshot,
+                 tax_rate_bps_snapshot, tax_calculation_mode_snapshot,
+                 taxable_base_minor, tax_minor, line_total_minor, created_by_user_id
+               ) VALUES (
+                 $1,$2,$3,$4,$5,$6,$7,$8::bigint,$9,$10,$11::bigint,$12::bigint,
+                 $13,$14,$15,$16,$17,$18,$19::bigint,$20::bigint,$21::bigint,$22
+               )
+               RETURNING id, line_no, item_id, warehouse_id, uom_id,
+                         qty_ordered_scaled::text AS qty_ordered_scaled, unit_scale, currency_code,
+                         unit_price_minor::text AS unit_price_minor, line_subtotal_minor::text AS line_subtotal_minor,
+                         tax_rate_id, tax_code_snapshot, tax_category_snapshot, tax_rate_bps_snapshot,
+                         tax_calculation_mode_snapshot, taxable_base_minor::text AS taxable_base_minor,
+                         tax_minor::text AS tax_minor, line_total_minor::text AS line_total_minor`,
+              [
+                sl.id,
+                aeId,
+                id,
+                sl.lineNo,
+                sl.item.id,
+                sl.warehouseId,
+                sl.item.uom_id,
+                sl.qtyOrderedScaled.toString(),
+                sl.item.unit_scale,
+                payload.currency_code,
+                sl.unitPriceMinor.toString(),
+                sl.lineSubtotalMinor.toString(),
+                sl.tax.taxRateId,
+                sl.tax.taxCode,
+                sl.tax.taxName,
+                sl.tax.taxCategory,
+                sl.tax.taxRateBps,
+                sl.tax.taxCalcMode,
+                sl.tax.taxableBaseMinor.toString(),
+                sl.tax.taxMinor.toString(),
+                sl.tax.lineTotalMinor.toString(),
+                ctx.actor.user_id,
+              ]
+            );
+            insertedLines.push(lineRes.rows[0]!);
+          }
+
           await appendE3Audit(tx, {
             aeId,
             actorUserId: ctx.actor.user_id,
@@ -680,10 +994,14 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             entityTable: "sales_orders",
             entityId: id,
             documentNumber: docNum,
-            summary: `Created sales order ${docNum} (${totalMinor.toString()} ${payload.currency_code})`,
+            summary: `Created sales order ${docNum} (${serverGrandTotal.toString()} ${payload.currency_code}, ${resolvedSoLines.length} lines)`,
             requestId: meta.request_id,
           });
-          const row = { ...res.rows[0]!, created_at_utc: normalizeIsoTs(res.rows[0]!["created_at_utc"]) };
+          const row = {
+            ...res.rows[0]!,
+            created_at_utc: normalizeIsoTs(res.rows[0]!["created_at_utc"]),
+            lines: insertedLines,
+          };
           const body = { ok: true as const, command_id: commandId, resource_id: id, data: row, meta };
           await saveE3Idem(tx, aeId, idempotencyKey, requestHash, id, ctx.actor.user_id, body);
           return { statusCode: 201, body };
@@ -709,8 +1027,8 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
 
           const validTransitions: Record<string, readonly string[]> = {
             draft: ["open", "cancelled"],
-            open: ["partially_delivered", "fulfilled", "cancelled"],
-            partially_delivered: ["fulfilled", "cancelled"],
+            open: ["cancelled"],
+            partially_delivered: ["cancelled"],
           };
           if (!(validTransitions[so.status] ?? []).includes(payload.target_status)) {
             throw new MizanApiError("CONFLICT", `Cannot transition sales order from '${so.status}' to '${payload.target_status}'.`);
@@ -963,74 +1281,68 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             await assertPartyInAe(tx, aeId, payload.party_link_id);
           }
 
-          const subtotal = parseBigIntMinorString(payload.subtotal_minor, "subtotal_minor");
-          const tax = parseBigIntMinorString(payload.tax_total_minor, "tax_total_minor");
-          const grand = parseBigIntMinorString(payload.grand_total_minor, "grand_total_minor");
-          if (subtotal + tax !== grand) {
-            throw new MizanApiError("VALIDATION_FAILED", "subtotal_minor + tax_total_minor must equal grand_total_minor.");
-          }
-
           const resolvedLines: Array<{
-            readonly item_id: string;
+            readonly lineNo: number;
+            readonly item: ItemInAe;
             readonly warehouse_id: string;
             readonly qty: bigint;
-            readonly unit_scale: number;
+            readonly unitPrice: bigint;
             readonly lineSubtotal: bigint;
+            readonly tax: ResolvedTaxSnapshot;
+            readonly valuationMethod: "fifo" | "wavg";
             readonly unitCost: bigint;
             readonly lineCost: bigint;
-            readonly inventoryAccountId: string;
-            readonly cogsAccountId: string;
-            readonly revenueAccountId: string;
           }> = [];
           let serverSubtotal = 0n;
+          let serverTaxTotal = 0n;
+          let serverGrandTotal = 0n;
 
-          for (const line of payload.lines) {
+          for (let idx = 0; idx < payload.lines.length; idx++) {
+            const line = payload.lines[idx]!;
             const item = await assertItemInAe(tx, aeId, line.item_id, true);
             const wh = await assertWarehouseInAe(tx, aeId, line.warehouse_id, true);
-            const qty = parseBigIntMinorString(line.qty_scaled, "qty_scaled");
-            const unitPrice = parseBigIntMinorString(line.unit_price_minor, "unit_price_minor");
+            const qty = parseBigIntMinorString(line.qty_scaled, `lines[${idx}].qty_scaled`);
+            const unitPrice = parseBigIntMinorString(line.unit_price_minor, `lines[${idx}].unit_price_minor`);
             const scalePow = 10n ** BigInt(item.unit_scale);
-            const lineSubtotal = (qty * unitPrice) / scalePow;
-            serverSubtotal += lineSubtotal;
+            const lineSubtotal = divideRoundHalfAwayFromZero(qty * unitPrice, scalePow);
+            const taxSnap = await resolveTaxSnapshot(tx, aeId, line.tax_rate_id, lineSubtotal);
+            const val = await consumeStockWithValuation(tx, aeId, item, line.warehouse_id, wh.allow_negative_stock, qty);
 
-            const costRes = await tx.query<{ qty_sum: string; cost_sum: string }>(
-              `SELECT COALESCE(SUM(quantity_scaled), 0)::text AS qty_sum,
-                      COALESCE(SUM(total_cost_minor), 0)::text AS cost_sum
-               FROM public.stock_movements
-               WHERE accounting_entity_id = $1 AND item_id = $2 AND warehouse_id = $3`,
-              [aeId, line.item_id, line.warehouse_id]
-            );
-            const qtySum = BigInt(costRes.rows[0]?.qty_sum ?? "0");
-            const costSum = BigInt(costRes.rows[0]?.cost_sum ?? "0");
-            if (!wh.allow_negative_stock && qtySum < qty) {
-              throw new MizanApiError(
-                "CONFLICT",
-                `Insufficient warehouse stock for item '${item.code}': available=${qtySum.toString()}, requested=${qty.toString()}.`,
-                { conflict_reason: "STOCK_UNAVAILABLE" }
-              );
-            }
-            const lineCost = qtySum > 0n && costSum > 0n ? (qty * costSum) / qtySum : 0n;
-            const unitCost = qty > 0n && lineCost > 0n ? (lineCost * scalePow) / qty : 0n;
+            serverSubtotal = safeAdd(serverSubtotal, taxSnap.taxableBaseMinor);
+            serverTaxTotal = safeAdd(serverTaxTotal, taxSnap.taxMinor);
+            serverGrandTotal = safeAdd(serverGrandTotal, taxSnap.lineTotalMinor);
 
             resolvedLines.push({
-              item_id: line.item_id,
+              lineNo: idx + 1,
+              item,
               warehouse_id: line.warehouse_id,
               qty,
-              unit_scale: item.unit_scale,
+              unitPrice,
               lineSubtotal,
-              unitCost,
-              lineCost,
-              inventoryAccountId: item.inventory_account_id,
-              cogsAccountId: item.cogs_account_id,
-              revenueAccountId: item.revenue_account_id,
+              tax: taxSnap,
+              valuationMethod: val.valuationMethod,
+              unitCost: val.unitCostMinor,
+              lineCost: val.lineCostMinor,
             });
           }
 
-          if (serverSubtotal !== subtotal) {
-            throw new MizanApiError(
-              "VALIDATION_FAILED",
-              `POS subtotal_minor '${subtotal.toString()}' does not match server-computed line total '${serverSubtotal.toString()}'.`
-            );
+          if (payload.subtotal_minor !== undefined) {
+            const clientSub = parseBigIntMinorString(payload.subtotal_minor, "subtotal_minor");
+            if (clientSub !== serverSubtotal) {
+              throw new MizanApiError("VALIDATION_FAILED", `POS subtotal_minor '${clientSub.toString()}' does not match server-computed subtotal '${serverSubtotal.toString()}'.`);
+            }
+          }
+          if (payload.tax_total_minor !== undefined) {
+            const clientTax = parseBigIntMinorString(payload.tax_total_minor, "tax_total_minor");
+            if (clientTax !== serverTaxTotal) {
+              throw new MizanApiError("VALIDATION_FAILED", `POS tax_total_minor '${clientTax.toString()}' does not match server-computed tax '${serverTaxTotal.toString()}'.`);
+            }
+          }
+          if (payload.grand_total_minor !== undefined) {
+            const clientGrand = parseBigIntMinorString(payload.grand_total_minor, "grand_total_minor");
+            if (clientGrand !== serverGrandTotal) {
+              throw new MizanApiError("VALIDATION_FAILED", `POS grand_total_minor '${clientGrand.toString()}' does not match server-computed total '${serverGrandTotal.toString()}'.`);
+            }
           }
 
           const jRes = await tx.query<{ id: string }>(
@@ -1111,18 +1423,18 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           );
 
           const postingLines: Array<{ accountId: string; amount: bigint; memo: string }> = [
-            { accountId: sess.cash_ledger_account_id, amount: grand, memo: `POS Cash ${docNum}` },
+            { accountId: sess.cash_ledger_account_id, amount: serverGrandTotal, memo: `POS Cash ${docNum}` },
           ];
           for (const rl of resolvedLines) {
-            if (rl.lineSubtotal > 0n) {
-              postingLines.push({ accountId: rl.revenueAccountId, amount: -rl.lineSubtotal, memo: `POS Revenue ${docNum}` });
+            if (rl.tax.taxableBaseMinor > 0n) {
+              postingLines.push({ accountId: rl.item.revenue_account_id, amount: -rl.tax.taxableBaseMinor, memo: `POS Revenue ${docNum}` });
             }
             if (rl.lineCost > 0n) {
-              postingLines.push({ accountId: rl.cogsAccountId, amount: rl.lineCost, memo: `POS COGS ${docNum}` });
-              postingLines.push({ accountId: rl.inventoryAccountId, amount: -rl.lineCost, memo: `POS Inventory Issue ${docNum}` });
+              postingLines.push({ accountId: rl.item.cogs_account_id, amount: rl.lineCost, memo: `POS COGS ${docNum}` });
+              postingLines.push({ accountId: rl.item.inventory_account_id, amount: -rl.lineCost, memo: `POS Inventory Issue ${docNum}` });
             }
           }
-          if (tax > 0n) {
+          if (serverTaxTotal > 0n) {
             const taxAccRes = await tx.query<{ account_id: string }>(
               `SELECT account_id
                FROM public.posting_maps
@@ -1136,7 +1448,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
                 conflict_reason: "TAX_ACCOUNT_NOT_CONFIGURED",
               });
             }
-            postingLines.push({ accountId: taxAcc.account_id, amount: -tax, memo: `POS Tax Output ${docNum}` });
+            postingLines.push({ accountId: taxAcc.account_id, amount: -serverTaxTotal, memo: `POS Tax Output ${docNum}` });
           }
 
           let lineNo = 1;
@@ -1162,10 +1474,10 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
                 movId,
                 aeId,
                 docNum,
-                rl.item_id,
+                rl.item.id,
                 rl.warehouse_id,
                 (-rl.qty).toString(),
-                rl.unit_scale,
+                rl.item.unit_scale,
                 rl.unitCost.toString(),
                 (-rl.lineCost).toString(),
                 jeId,
@@ -1193,15 +1505,69 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
               docNum,
               payload.party_link_id ?? null,
               payload.currency_code,
-              subtotal.toString(),
-              tax.toString(),
-              grand.toString(),
+              serverSubtotal.toString(),
+              serverTaxTotal.toString(),
+              serverGrandTotal.toString(),
               jeId,
               idempotencyKey,
               requestHash,
               ctx.actor.user_id,
             ]
           );
+
+          const insertedPosLines: Record<string, unknown>[] = [];
+          for (const rl of resolvedLines) {
+            const posLineRes = await tx.query<Record<string, unknown>>(
+              `INSERT INTO public.pos_order_lines (
+                 id, accounting_entity_id, pos_order_id, line_no, item_id, warehouse_id, uom_id,
+                 qty_scaled, unit_scale, currency_code, unit_price_minor, line_subtotal_minor,
+                 tax_rate_id, tax_code_snapshot, tax_name_snapshot, tax_category_snapshot,
+                 tax_rate_bps_snapshot, tax_calculation_mode_snapshot,
+                 taxable_base_minor, tax_minor, line_total_minor,
+                 valuation_method, unit_cost_minor, total_cost_minor, created_by_user_id
+               ) VALUES (
+                 $1,$2,$3,$4,$5,$6,$7,$8::bigint,$9,$10,$11::bigint,$12::bigint,
+                 $13,$14,$15,$16,$17,$18,$19::bigint,$20::bigint,$21::bigint,
+                 $22,$23::bigint,$24::bigint,$25
+               )
+               RETURNING id, line_no, item_id, warehouse_id, uom_id,
+                         qty_scaled::text AS qty_scaled, unit_scale, currency_code,
+                         unit_price_minor::text AS unit_price_minor, line_subtotal_minor::text AS line_subtotal_minor,
+                         tax_rate_id, tax_code_snapshot, tax_category_snapshot, tax_rate_bps_snapshot,
+                         tax_calculation_mode_snapshot, taxable_base_minor::text AS taxable_base_minor,
+                         tax_minor::text AS tax_minor, line_total_minor::text AS line_total_minor,
+                         valuation_method, unit_cost_minor::text AS unit_cost_minor, total_cost_minor::text AS total_cost_minor`,
+              [
+                randomUUID(),
+                aeId,
+                orderId,
+                rl.lineNo,
+                rl.item.id,
+                rl.warehouse_id,
+                rl.item.uom_id,
+                rl.qty.toString(),
+                rl.item.unit_scale,
+                payload.currency_code,
+                rl.unitPrice.toString(),
+                rl.lineSubtotal.toString(),
+                rl.tax.taxRateId,
+                rl.tax.taxCode,
+                rl.tax.taxName,
+                rl.tax.taxCategory,
+                rl.tax.taxRateBps,
+                rl.tax.taxCalcMode,
+                rl.tax.taxableBaseMinor.toString(),
+                rl.tax.taxMinor.toString(),
+                rl.tax.lineTotalMinor.toString(),
+                rl.valuationMethod,
+                rl.unitCost.toString(),
+                rl.lineCost.toString(),
+                ctx.actor.user_id,
+              ]
+            );
+            insertedPosLines.push(posLineRes.rows[0]!);
+          }
+
           await appendE3Audit(tx, {
             aeId,
             actorUserId: ctx.actor.user_id,
@@ -1211,10 +1577,14 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             entityTable: "pos_orders",
             entityId: orderId,
             documentNumber: docNum,
-            summary: `Completed POS checkout ${docNum} (${grand.toString()} ${payload.currency_code}, JE=${jeDocNum})`,
+            summary: `Completed POS checkout ${docNum} (${serverGrandTotal.toString()} ${payload.currency_code}, JE=${jeDocNum})`,
             requestId: meta.request_id,
           });
-          const row = { ...res.rows[0]!, created_at_utc: normalizeIsoTs(res.rows[0]!["created_at_utc"]) };
+          const row = {
+            ...res.rows[0]!,
+            created_at_utc: normalizeIsoTs(res.rows[0]!["created_at_utc"]),
+            lines: insertedPosLines,
+          };
           const body = { ok: true as const, command_id: commandId, resource_id: orderId, data: row, meta };
           await saveE3Idem(tx, aeId, idempotencyKey, requestHash, orderId, ctx.actor.user_id, body);
           return { statusCode: 201, body };
@@ -1225,7 +1595,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
     },
 
     // -------------------------------------------------------------------------
-    // M11 — Sales Delivery
+    // M11 — Sales Delivery (Reconciled to Sales Order Lines + COGS GL Posting)
     // -------------------------------------------------------------------------
     async createSalesDelivery({ ctx, commandId, idempotencyKey, requestHash, payload, nowUtcIso, meta }) {
       const aeId = ctx.entity.accounting_entity_id;
@@ -1234,8 +1604,11 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
-          const soRes = await tx.query<{ status: string; document_number: string }>(
-            `SELECT status, document_number FROM public.sales_orders WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
+          const soRes = await tx.query<{ status: string; document_number: string; currency_code: string }>(
+            `SELECT status, document_number, currency_code
+             FROM public.sales_orders
+             WHERE accounting_entity_id = $1 AND id = $2
+             FOR UPDATE`,
             [aeId, payload.sales_order_id]
           );
           const so = soRes.rows[0];
@@ -1244,54 +1617,295 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             throw new MizanApiError("CONFLICT", `Sales order '${so.document_number}' status '${so.status}' cannot accept deliveries.`);
           }
 
-          const item = await assertItemInAe(tx, aeId, payload.item_id, true);
-          const wh = await assertWarehouseInAe(tx, aeId, payload.warehouse_id, true);
-          const qty = parseBigIntMinorString(payload.qty_scaled, "qty_scaled");
-          const scalePow = 10n ** BigInt(item.unit_scale);
-          const costRes = await tx.query<{ qty_sum: string; cost_sum: string }>(
-            `SELECT COALESCE(SUM(quantity_scaled), 0)::text AS qty_sum,
-                    COALESCE(SUM(total_cost_minor), 0)::text AS cost_sum
-             FROM public.stock_movements
-             WHERE accounting_entity_id = $1 AND item_id = $2 AND warehouse_id = $3`,
-            [aeId, payload.item_id, payload.warehouse_id]
+          const soLinesRes = await tx.query<{
+            id: string;
+            item_id: string;
+            warehouse_id: string;
+            qty_ordered_scaled: string;
+          }>(
+            `SELECT id, item_id, warehouse_id, qty_ordered_scaled::text AS qty_ordered_scaled
+             FROM public.sales_order_lines
+             WHERE accounting_entity_id = $1 AND sales_order_id = $2
+             ORDER BY id ASC
+             FOR UPDATE`,
+            [aeId, payload.sales_order_id]
           );
-          const qtySum = BigInt(costRes.rows[0]?.qty_sum ?? "0");
-          const costSum = BigInt(costRes.rows[0]?.cost_sum ?? "0");
-          if (!wh.allow_negative_stock && qtySum < qty) {
+          if (soLinesRes.rows.length === 0) {
+            throw new MizanApiError("CONFLICT", `Sales order '${so.document_number}' has no sales_order_lines to deliver.`, {
+              conflict_reason: "SALES_ORDER_HAS_NO_LINES",
+            });
+          }
+          const soLineMap = new Map(soLinesRes.rows.map((r) => [r.id, r]));
+
+          const seenSoLineIds = new Set<string>();
+          for (const reqLine of payload.lines) {
+            if (seenSoLineIds.has(reqLine.sales_order_line_id)) {
+              throw new MizanApiError("VALIDATION_FAILED", `Duplicate sales_order_line_id '${reqLine.sales_order_line_id}' in delivery payload.`);
+            }
+            seenSoLineIds.add(reqLine.sales_order_line_id);
+          }
+
+          const aeCurRes = await tx.query<{ base_currency_code: string | null }>(
+            `SELECT base_currency_code FROM public.accounting_entities WHERE id = $1`,
+            [aeId]
+          );
+          const baseCurrencyCode = aeCurRes.rows[0]?.base_currency_code;
+          if (!baseCurrencyCode) {
+            throw new MizanApiError("CONFLICT", "Base currency must be configured before posting delivery COGS.");
+          }
+
+          const jRes = await tx.query<{ id: string }>(
+            `SELECT id FROM public.journals WHERE accounting_entity_id = $1 AND is_active = true ORDER BY code ASC LIMIT 1`,
+            [aeId]
+          );
+          const journalRow = jRes.rows[0];
+          const pRes = await tx.query<{ id: string }>(
+            `SELECT id FROM public.fiscal_periods
+             WHERE accounting_entity_id = $1 AND status = 'open'
+               AND $2::date BETWEEN start_date AND end_date
+             ORDER BY start_date DESC LIMIT 1`,
+            [aeId, payload.movement_date]
+          );
+          const periodRow = pRes.rows[0];
+          if (!journalRow || !periodRow) {
             throw new MizanApiError(
               "CONFLICT",
-              `Insufficient warehouse stock for item '${item.code}': available=${qtySum.toString()}, requested=${qty.toString()}.`,
-              { conflict_reason: "STOCK_UNAVAILABLE" }
+              `Active journal and open fiscal period covering '${payload.movement_date}' are required to post delivery COGS.`,
+              { conflict_reason: "JOURNAL_OR_PERIOD_NOT_CONFIGURED" }
             );
           }
-          const lineCost = qtySum > 0n && costSum > 0n ? (qty * costSum) / qtySum : 0n;
-          const unitCost = qty > 0n && lineCost > 0n ? (lineCost * scalePow) / qty : 0n;
-          const movId = randomUUID();
+
+          const resolvedDeliveryLines: Array<{
+            readonly salesOrderLineId: string;
+            readonly item: ItemInAe;
+            readonly warehouseId: string;
+            readonly qtyDelivered: bigint;
+            readonly valuationMethod: "fifo" | "wavg";
+            readonly unitCostMinor: bigint;
+            readonly lineCostMinor: bigint;
+          }> = [];
+
+          const deliveredNowByLine = new Map<string, bigint>();
+          for (let idx = 0; idx < payload.lines.length; idx++) {
+            const reqLine = payload.lines[idx]!;
+            const soLine = soLineMap.get(reqLine.sales_order_line_id);
+            if (!soLine) {
+              throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Sales order line '${reqLine.sales_order_line_id}' not found on sales order '${so.document_number}'.`);
+            }
+            const qtyDelivered = parseBigIntMinorString(reqLine.qty_delivered_scaled, `lines[${idx}].qty_delivered_scaled`);
+            const priorRes = await tx.query<{ delivered_sum: string }>(
+              `SELECT COALESCE(SUM(sdl.qty_delivered_scaled), 0)::text AS delivered_sum
+               FROM public.sales_delivery_lines sdl
+               JOIN public.sales_deliveries sd
+                 ON sd.accounting_entity_id = sdl.accounting_entity_id AND sd.id = sdl.sales_delivery_id
+               WHERE sdl.accounting_entity_id = $1 AND sdl.sales_order_line_id = $2 AND sd.status = 'posted'`,
+              [aeId, soLine.id]
+            );
+            const alreadyDelivered = BigInt(priorRes.rows[0]?.delivered_sum ?? "0");
+            const qtyOrdered = BigInt(soLine.qty_ordered_scaled);
+            if (safeAdd(alreadyDelivered, qtyDelivered) > qtyOrdered) {
+              throw new MizanApiError(
+                "CONFLICT",
+                `Over-delivery rejected on sales_order_line '${soLine.id}': ordered=${qtyOrdered.toString()}, already_delivered=${alreadyDelivered.toString()}, requested=${qtyDelivered.toString()}.`,
+                { conflict_reason: "OVER_DELIVERY_FORBIDDEN" }
+              );
+            }
+
+            const targetWarehouseId = reqLine.warehouse_id ?? soLine.warehouse_id;
+            const item = await assertItemInAe(tx, aeId, soLine.item_id, true);
+            const wh = await assertWarehouseInAe(tx, aeId, targetWarehouseId, true);
+            const val = await consumeStockWithValuation(tx, aeId, item, targetWarehouseId, wh.allow_negative_stock, qtyDelivered);
+
+            deliveredNowByLine.set(soLine.id, safeAdd(alreadyDelivered, qtyDelivered));
+            resolvedDeliveryLines.push({
+              salesOrderLineId: soLine.id,
+              item,
+              warehouseId: targetWarehouseId,
+              qtyDelivered,
+              valuationMethod: val.valuationMethod,
+              unitCostMinor: val.unitCostMinor,
+              lineCostMinor: val.lineCostMinor,
+            });
+          }
+
           const docNum = `DEL-${shortDocSuffix()}`;
+          const deliveryId = randomUUID();
+          const jeId = randomUUID();
+          const jeDocSeqRes = await tx.query<{ seq: string }>(
+            `SELECT public.fn_allocate_document_sequence($1::uuid, $2::text, 'JE')::text AS seq`,
+            [aeId, ctx.entity.site_code]
+          );
+          const jeEntrySeqRes = await tx.query<{ seq: string }>(
+            `SELECT public.fn_allocate_document_sequence($1::uuid, 'GLOBAL', 'JE_ENTRY_NUM')::text AS seq`,
+            [aeId]
+          );
+          const jeDocNum = `JE-${ctx.entity.site_code}-${String(jeDocSeqRes.rows[0]?.seq ?? "1").padStart(6, "0")}`;
+          const jeEntryNum = String(jeEntrySeqRes.rows[0]?.seq ?? "1");
 
           await tx.query(
-            `INSERT INTO public.stock_movements (
-               id, accounting_entity_id, document_number, item_id, warehouse_id, movement_type,
-               quantity_scaled, unit_scale, unit_cost_minor, total_cost_minor, journal_entry_id,
-               created_by_user_id, created_by_name, created_at_utc
-             ) VALUES ($1,$2,$3,$4,$5,'issue',$6,$7,$8,$9,NULL,$10,$11,$12)`,
+            `INSERT INTO public.journal_entries (
+               id, accounting_entity_id, site_id, journal_id, document_number, entry_number,
+               fiscal_period_id, entry_date, description, idempotency_key,
+               request_hash, request_hash_version, reversal_of_id,
+               entity_name_snapshot, legal_entity_id, legal_entity_name_snapshot,
+               site_code_snapshot, site_name_snapshot,
+               created_by_user_id, created_by_name, created_by_role, created_at_utc,
+               updated_by_user_id, updated_by_name, updated_at_utc,
+               approved_by_user_id, approved_by_name, approved_at_utc
+             ) VALUES (
+               $1,$2,$3,$4,$5,$6,$7,$8::date,$9,$10,$11,$12,NULL,
+               $13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27
+             )`,
             [
-              movId,
+              jeId,
               aeId,
-              docNum,
-              payload.item_id,
-              payload.warehouse_id,
-              (-qty).toString(),
-              item.unit_scale,
-              unitCost.toString(),
-              (-lineCost).toString(),
+              ctx.entity.site_id,
+              journalRow.id,
+              jeDocNum,
+              jeEntryNum,
+              periodRow.id,
+              payload.movement_date,
+              `Sales Delivery ${docNum} (${so.document_number})`,
+              `del-je-${idempotencyKey}`,
+              requestHash,
+              1,
+              ctx.entity.accounting_entity_name,
+              ctx.entity.legal_entity_id,
+              ctx.entity.legal_entity_name,
+              ctx.entity.site_code,
+              ctx.entity.site_name,
+              ctx.actor.user_id,
+              ctx.actor.display_name,
+              ctx.actor.role_code,
+              nowUtcIso,
+              ctx.actor.user_id,
+              ctx.actor.display_name,
+              nowUtcIso,
               ctx.actor.user_id,
               ctx.actor.display_name,
               nowUtcIso,
             ]
           );
 
-          const nextSoStatus = payload.mark_fulfilled ? "fulfilled" : "partially_delivered";
+          let lineNo = 1;
+          for (const dl of resolvedDeliveryLines) {
+            if (dl.lineCostMinor > 0n) {
+              await tx.query(
+                `INSERT INTO public.postings (
+                   accounting_entity_id, journal_entry_id, line_no, account_id,
+                   currency_code, amount_minor, exchange_rate, base_amount_minor, memo
+                 ) VALUES ($1,$2,$3,$4,$5,$6::bigint,'1.000000',$6::bigint,$7)`,
+                [aeId, jeId, lineNo++, dl.item.cogs_account_id, baseCurrencyCode, dl.lineCostMinor.toString(), `Delivery COGS ${docNum}`]
+              );
+              await tx.query(
+                `INSERT INTO public.postings (
+                   accounting_entity_id, journal_entry_id, line_no, account_id,
+                   currency_code, amount_minor, exchange_rate, base_amount_minor, memo
+                 ) VALUES ($1,$2,$3,$4,$5,$6::bigint,'1.000000',$6::bigint,$7)`,
+                [aeId, jeId, lineNo++, dl.item.inventory_account_id, baseCurrencyCode, (-dl.lineCostMinor).toString(), `Delivery Inventory Issue ${docNum}`]
+              );
+            }
+          }
+
+          await tx.query(
+            `INSERT INTO public.sales_deliveries (
+               id, accounting_entity_id, sales_order_id, document_number, movement_date, status,
+               journal_entry_id, idempotency_key, request_hash, reference_note,
+               created_by_user_id, created_by_name, created_at_utc
+             ) VALUES ($1,$2,$3,$4,$5::date,'posted',$6,$7,$8,$9,$10,$11,$12)`,
+            [
+              deliveryId,
+              aeId,
+              payload.sales_order_id,
+              docNum,
+              payload.movement_date,
+              jeId,
+              idempotencyKey,
+              requestHash,
+              payload.reference_note ?? null,
+              ctx.actor.user_id,
+              ctx.actor.display_name,
+              nowUtcIso,
+            ]
+          );
+
+          const insertedDeliveryLines: Record<string, unknown>[] = [];
+          for (const dl of resolvedDeliveryLines) {
+            const movId = randomUUID();
+            await tx.query(
+              `INSERT INTO public.stock_movements (
+                 id, accounting_entity_id, document_number, item_id, warehouse_id, movement_type,
+                 quantity_scaled, unit_scale, unit_cost_minor, total_cost_minor, journal_entry_id,
+                 created_by_user_id, created_by_name, created_at_utc
+               ) VALUES ($1,$2,$3,$4,$5,'issue',$6,$7,$8,$9,$10,$11,$12,$13)`,
+              [
+                movId,
+                aeId,
+                docNum,
+                dl.item.id,
+                dl.warehouseId,
+                (-dl.qtyDelivered).toString(),
+                dl.item.unit_scale,
+                dl.unitCostMinor.toString(),
+                (-dl.lineCostMinor).toString(),
+                jeId,
+                ctx.actor.user_id,
+                ctx.actor.display_name,
+                nowUtcIso,
+              ]
+            );
+            const delLineRes = await tx.query<Record<string, unknown>>(
+              `INSERT INTO public.sales_delivery_lines (
+                 id, accounting_entity_id, sales_delivery_id, sales_order_line_id,
+                 item_id, warehouse_id, uom_id, qty_delivered_scaled, unit_scale,
+                 valuation_method, unit_cost_minor, total_cost_minor, stock_movement_id, created_by_user_id
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::bigint,$9,$10,$11::bigint,$12::bigint,$13,$14)
+               RETURNING id, sales_delivery_id, sales_order_line_id, item_id, warehouse_id, uom_id,
+                         qty_delivered_scaled::text AS qty_delivered_scaled, unit_scale,
+                         valuation_method, unit_cost_minor::text AS unit_cost_minor,
+                         total_cost_minor::text AS total_cost_minor, stock_movement_id`,
+              [
+                randomUUID(),
+                aeId,
+                deliveryId,
+                dl.salesOrderLineId,
+                dl.item.id,
+                dl.warehouseId,
+                dl.item.uom_id,
+                dl.qtyDelivered.toString(),
+                dl.item.unit_scale,
+                dl.valuationMethod,
+                dl.unitCostMinor.toString(),
+                dl.lineCostMinor.toString(),
+                movId,
+                ctx.actor.user_id,
+              ]
+            );
+            insertedDeliveryLines.push(delLineRes.rows[0]!);
+          }
+
+          // Reconcile fulfillment status across ALL sales_order_lines
+          let allLinesFulfilled = true;
+          for (const soLine of soLinesRes.rows) {
+            let totalDelivered = deliveredNowByLine.get(soLine.id);
+            if (totalDelivered === undefined) {
+              const priorRes = await tx.query<{ delivered_sum: string }>(
+                `SELECT COALESCE(SUM(sdl.qty_delivered_scaled), 0)::text AS delivered_sum
+                 FROM public.sales_delivery_lines sdl
+                 JOIN public.sales_deliveries sd
+                   ON sd.accounting_entity_id = sdl.accounting_entity_id AND sd.id = sdl.sales_delivery_id
+                 WHERE sdl.accounting_entity_id = $1 AND sdl.sales_order_line_id = $2 AND sd.status = 'posted'`,
+                [aeId, soLine.id]
+              );
+              totalDelivered = BigInt(priorRes.rows[0]?.delivered_sum ?? "0");
+            }
+            if (totalDelivered < BigInt(soLine.qty_ordered_scaled)) {
+              allLinesFulfilled = false;
+              break;
+            }
+          }
+
+          const nextSoStatus = allLinesFulfilled ? "fulfilled" : "partially_delivered";
           await tx.query(
             `UPDATE public.sales_orders SET status = $3 WHERE accounting_entity_id = $1 AND id = $2`,
             [aeId, payload.sales_order_id, nextSoStatus]
@@ -1303,29 +1917,29 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             actorName: ctx.actor.display_name,
             actorRole: ctx.actor.role_code,
             action: "sales_delivery.post",
-            entityTable: "stock_movements",
-            entityId: movId,
+            entityTable: "sales_deliveries",
+            entityId: deliveryId,
             documentNumber: docNum,
-            summary: `Dispatched delivery ${docNum} for ${so.document_number} (qty_scaled=${qty.toString()})`,
+            summary: `Posted delivery ${docNum} for ${so.document_number} (status=${nextSoStatus}, JE=${jeDocNum}, lines=${insertedDeliveryLines.length})`,
             requestId: meta.request_id,
           });
 
           const body = {
             ok: true as const,
             command_id: commandId,
-            resource_id: movId,
+            resource_id: deliveryId,
             data: {
-              movement_id: movId,
+              id: deliveryId,
               document_number: docNum,
               sales_order_id: payload.sales_order_id,
               sales_order_status: nextSoStatus,
-              item_id: payload.item_id,
-              warehouse_id: payload.warehouse_id,
-              qty_scaled: qty.toString(),
+              journal_entry_id: jeId,
+              movement_date: payload.movement_date,
+              lines: insertedDeliveryLines,
             },
             meta,
           };
-          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, movId, ctx.actor.user_id, body);
+          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, deliveryId, ctx.actor.user_id, body);
           return { statusCode: 201, body };
         });
       } catch (err) {

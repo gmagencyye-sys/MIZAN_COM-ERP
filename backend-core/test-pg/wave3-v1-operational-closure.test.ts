@@ -34,9 +34,9 @@ describe("Wave 3 — V1.0 Operational Closure (PostgreSQL / PGlite Suite)", () =
     try {
       // 1. Migrations strictly 0001..0020 (zero new 0021)
       const files = listMigrationFiles(DEFAULT_MIGRATIONS_DIR);
-      assert.equal(files.length, 23);
+      assert.equal(files.length, 24);
       const applied = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(applied.length, 23);
+      assert.equal(applied.length, 24);
       const rerun = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
       assert.ok(rerun.every((r) => r.newlyApplied === false));
 
