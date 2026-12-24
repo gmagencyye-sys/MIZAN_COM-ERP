@@ -664,7 +664,36 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         currency_code: "SAR",
         lines: [{ item_id: itemIdA, warehouse_id: whNegNoCostA, qty_scaled: "150", unit_price_minor: "10000", tax_category: "exempt" }],
       });
-      assert.equal(chkWavgPartialShortage.status, 409);
+      assert.equal(chkWavgPartialShortage.status, 201);
+      const chkWavgPartialJson = (await chkWavgPartialShortage.json()) as any;
+      assert.equal(chkWavgPartialJson.data.lines[0].valuation_method, "wavg");
+      assert.equal(chkWavgPartialJson.data.lines[0].total_cost_minor, "750");
+
+      // WAVG partial shortage WITHOUT valued cost (costSum = 0) fails closed (409 NEGATIVE_STOCK_COST_UNAVAILABLE)
+      const itemWavgZeroCostId = randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.items (
+           id, accounting_entity_id, sku, name, item_type, uom_id, valuation_method,
+           inventory_account_id, cogs_account_id, revenue_account_id, is_active,
+           created_by_user_id, created_by_name, updated_by_user_id, updated_by_name
+         ) VALUES ($1, $2, 'SKU-E3-WAVG0', 'WAVG Zero Cost Item', 'stock', $3, 'wavg', $4, $5, $6, true, $7, 'Owner A', $7, 'Owner A')`,
+        [itemWavgZeroCostId, aeA, uomIdA, glInventoryA, glCogsA, glSalesA, ownerA]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.stock_movements (
+           id, accounting_entity_id, document_number, item_id, warehouse_id, movement_type,
+           quantity_scaled, unit_scale, unit_cost_minor, total_cost_minor, journal_entry_id,
+           created_by_user_id, created_by_name
+         ) VALUES ($1, $2, 'OPEN-E3-NEG-02', $3, $4, 'receipt', 100, 2, 0, 0, NULL, $5, 'Owner A')`,
+        [randomUUID(), aeA, itemWavgZeroCostId, whNegNoCostA, ownerA]
+      );
+      const chkWavgZeroCostShortage = await signedPost(app, "tok-e3-owner-a", aeA, "/pos/checkout", {
+        pos_session_id: posSessionNegId,
+        party_link_id: partyIdA,
+        currency_code: "SAR",
+        lines: [{ item_id: itemWavgZeroCostId, warehouse_id: whNegNoCostA, qty_scaled: "150", unit_price_minor: "10000", tax_category: "exempt" }],
+      });
+      assert.equal(chkWavgZeroCostShortage.status, 409);
 
       // M13 Recurring Template & Installment Schedule (with overpayment guard)
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, "/recurring-templates", {
