@@ -1046,6 +1046,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                     <label className="block text-xs font-semibold mb-1">{isAr ? "النطاق" : "Scope"}</label>
                     <select
                       aria-label={isAr ? "نطاق الإعداد" : "Config Scope"}
+                      data-testid="studio-config-scope-select"
                       value={cfgScope}
                       onChange={(e) => setCfgScope(e.target.value as Exclude<ConfigScopeType, "PLATFORM">)}
                       className={inputClass}
@@ -1059,6 +1060,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                     <label className="block text-xs font-semibold mb-1">{isAr ? "نوع القيمة" : "Value Type"}</label>
                     <select
                       aria-label={isAr ? "نوع قيمة الإعداد" : "Config Value Type"}
+                      data-testid="studio-config-value-type-select"
                       value={cfgValueType}
                       onChange={(e) => setCfgValueType(e.target.value as ConfigValueType)}
                       className={inputClass}
@@ -1089,6 +1091,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                     <label className="block text-xs font-semibold mb-1">Namespace</label>
                     <input
                       type="text"
+                      data-testid="studio-config-namespace-input"
                       value={cfgNamespace}
                       onChange={(e) => setCfgNamespace(e.target.value)}
                       required
@@ -1099,6 +1102,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                     <label className="block text-xs font-semibold mb-1">Key</label>
                     <input
                       type="text"
+                      data-testid="studio-config-key-input"
                       value={cfgKey}
                       onChange={(e) => setCfgKey(e.target.value)}
                       required
@@ -1110,6 +1114,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                   <label className="block text-xs font-semibold mb-1">{isAr ? "القيمة" : "Value"}</label>
                   <input
                     type="text"
+                    data-testid="studio-config-value-input"
                     value={cfgValueText}
                     onChange={(e) => setCfgValueText(e.target.value)}
                     required
@@ -1142,6 +1147,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <input
                     type="text"
+                    data-testid="studio-resolve-namespace-input"
                     value={resolveNamespace}
                     onChange={(e) => setResolveNamespace(e.target.value)}
                     placeholder="namespace"
@@ -1149,6 +1155,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                   />
                   <input
                     type="text"
+                    data-testid="studio-resolve-key-input"
                     value={resolveKey}
                     onChange={(e) => setResolveKey(e.target.value)}
                     placeholder="key"

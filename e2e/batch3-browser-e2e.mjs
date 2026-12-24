@@ -263,11 +263,13 @@ async function main() {
     assert.equal(appliedMigrations[21]?.filename, "0022_e1_universal_foundation.sql");
     assert.equal(appliedMigrations[22]?.filename, "0023_e1_registry_sync_and_e2_completion.sql");
 
-    // Provision TWO distinct Firebase Auth Emulator users:
-    //   Maker   = accountant (creates/submits Batch 3 docs, cannot approve/reopen/lock or create bank/cash accounts)
-    //   Checker = owner      (creates bank/cash accounts, approves/reviews/reopens/locks/annual-closes)
+    // Provision THREE distinct Firebase Auth Emulator users:
+    //   Maker        = accountant (creates/submits Batch 3 docs, lacks approval.approve -> 403 RBAC proof)
+    //   Admin Maker  = admin      (has approval.approve, creates M45 approval -> 409 SELF_APPROVAL_FORBIDDEN proof)
+    //   Checker      = owner      (creates bank/cash accounts, approves/reviews/reopens/locks/annual-closes)
     const suffix = randomBytes(3).toString("hex");
     const makerEmail = `maker.b3.${suffix}@mizan.test`;
+    const adminMakerEmail = `adminmaker.b3.${suffix}@mizan.test`;
     const checkerEmail = `checker.b3.${suffix}@mizan.test`;
     const e2ePassword = "MizanB3E2e#2026!";
 
@@ -276,6 +278,12 @@ async function main() {
       email: makerEmail,
       password: e2ePassword,
       displayName: "Tariq Batch3 Maker",
+    });
+    const adminMakerAuth = await createEmulatorUserAndVerify({
+      authEmulatorHost,
+      email: adminMakerEmail,
+      password: e2ePassword,
+      displayName: "Nadia Batch3 Admin Maker",
     });
     const checkerAuth = await createEmulatorUserAndVerify({
       authEmulatorHost,
@@ -292,6 +300,7 @@ async function main() {
     const aprilPeriodId = randomUUID();
     const mayPeriodId = randomUUID();
     const makerId = randomUUID();
+    const adminMakerId = randomUUID();
     const checkerId = randomUUID();
 
     const cashGlId = randomUUID();
@@ -325,8 +334,19 @@ async function main() {
     await adminExec.query(
       `INSERT INTO public.principals (id, firebase_uid, username, display_name, email, status) VALUES
          ($1, $2, 'b3_maker', 'Tariq Batch3 Maker', $3, 'active'),
-         ($4, $5, 'b3_checker', 'Salma Batch3 Checker', $6, 'active')`,
-      [makerId, makerAuth.firebaseUid, makerEmail, checkerId, checkerAuth.firebaseUid, checkerEmail]
+         ($4, $5, 'b3_admin_maker', 'Nadia Batch3 Admin Maker', $6, 'active'),
+         ($7, $8, 'b3_checker', 'Salma Batch3 Checker', $9, 'active')`,
+      [
+        makerId,
+        makerAuth.firebaseUid,
+        makerEmail,
+        adminMakerId,
+        adminMakerAuth.firebaseUid,
+        adminMakerEmail,
+        checkerId,
+        checkerAuth.firebaseUid,
+        checkerEmail,
+      ]
     );
     await adminExec.query(
       `INSERT INTO public.workspaces (
@@ -360,8 +380,9 @@ async function main() {
     await adminExec.query(
       `INSERT INTO public.accounting_entity_memberships (accounting_entity_id, principal_id, role_code, status) VALUES
          ($1, $2, 'accountant', 'active'),
-         ($1, $3, 'owner', 'active')`,
-      [aeId, makerId, checkerId]
+         ($1, $3, 'admin', 'active'),
+         ($1, $4, 'owner', 'active')`,
+      [aeId, makerId, adminMakerId, checkerId]
     );
     await adminExec.query(
       `INSERT INTO public.currencies (accounting_entity_id, code, name, symbol, minor_unit_scale, display_scale, is_base) VALUES
@@ -1609,26 +1630,80 @@ async function main() {
     const mayFxPropId = fxProp2Db.rows[0].id;
     const mayFxPropDoc = fxProp2Db.rows[0].document_number;
 
-    // Real Browser E2E — M45 Unified Approvals Inbox (Maker 403 Denial -> Checker UI Approve -> Reload Persistence)
-    const m45DecidePath = `/api/v1/entities/${aeId}/approvals/${mayFxPropId}/decide`;
-    const m45NegativePayload = { decision: "approve" };
-    const { requestHash: m45NegHash } = hashMod.computeCanonicalRequestHash({
-      method: "POST",
-      path: m45DecidePath,
-      accountingEntityId: aeId,
-      payload: m45NegativePayload,
+    // Real Browser E2E — M45 Unified Approvals Inbox:
+    //   1) Accountant (lacks approval.approve) -> 403 FORBIDDEN (RBAC guard)
+    //   2) Admin Maker (has approval.approve) submits approval_instances & attempts self-approve -> 409 SELF_APPROVAL_FORBIDDEN
+    //   3) Checker (distinct Owner) approves via real Browser UI -> Reload Persistence -> PG verification
+    const rawSignedPost = async (idToken, subPath, payload) => {
+      const fullPath = `/api/v1/entities/${aeId}${subPath}`;
+      const { requestHash } = hashMod.computeCanonicalRequestHash({
+        method: "POST",
+        path: fullPath,
+        accountingEntityId: aeId,
+        payload,
+      });
+      const res = await fetch(`${apiBaseUrl}${fullPath}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+          "Content-Type": "application/json",
+          "Idempotency-Key": `b3-e2e-m45-${randomUUID()}`,
+          "X-Request-Hash": requestHash,
+        },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json().catch(() => ({}));
+      return { status: res.status, json };
+    };
+
+    const m45RbacDenyRes = await rawSignedPost(makerAuth.idToken, `/approvals/${mayFxPropId}/decide`, {
+      decision: "approve",
     });
-    const m45SelfApproveRes = await fetch(`${apiBaseUrl}${m45DecidePath}`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${makerAuth.idToken}`,
-        "Content-Type": "application/json",
-        "Idempotency-Key": `b3-e2e-m45-neg-${randomUUID()}`,
-        "X-Request-Hash": m45NegHash,
-      },
-      body: JSON.stringify(m45NegativePayload),
+    assert.equal(m45RbacDenyRes.status, 403, "Accountant lacking approval.approve must fail 403 on M45 decide");
+
+    const m45SubmitRes = await rawSignedPost(adminMakerAuth.idToken, "/approvals/submit", {
+      document_type: "exchange_rate_proposal",
+      document_id: mayFxPropId,
+      note: "Admin Maker M45 approval submission",
     });
-    assert.equal(m45SelfApproveRes.status, 403, "Maker calling M45 approval decide must fail 403");
+    assert.equal(m45SubmitRes.status, 201, `Admin Maker submitting approval must succeed 201, got ${JSON.stringify(m45SubmitRes.json)}`);
+    const m45ApprovalId = String(m45SubmitRes.json?.data?.id ?? "");
+    assert.ok(m45ApprovalId.length > 0, "Expected non-empty approval_instances id from POST /approvals/submit");
+
+    const m45SelfApproveRes = await rawSignedPost(adminMakerAuth.idToken, `/approvals/${m45ApprovalId}/decide`, {
+      decision: "approve",
+      note: "Attempt self-approval by admin maker",
+    });
+    assert.equal(
+      m45SelfApproveRes.status,
+      409,
+      `Maker with approval.approve self-approving must fail 409, got ${m45SelfApproveRes.status}: ${JSON.stringify(m45SelfApproveRes.json)}`
+    );
+    assert.equal(
+      m45SelfApproveRes.json?.error?.details?.conflict_reason,
+      "SELF_APPROVAL_FORBIDDEN",
+      `Expected conflict_reason=SELF_APPROVAL_FORBIDDEN, got ${JSON.stringify(m45SelfApproveRes.json)}`
+    );
+
+    const m45PendingCheck = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+      const appRes = await tx.query(
+        `SELECT status, maker_user_id, checker_user_id
+         FROM public.approval_instances
+         WHERE accounting_entity_id = $1 AND id = $2::uuid`,
+        [aeId, m45ApprovalId]
+      );
+      const audRes = await tx.query(
+        `SELECT count(*)::int AS cnt
+         FROM public.audit_logs
+         WHERE accounting_entity_id = $1 AND entity_table = 'approval_instances' AND entity_id = $2::uuid AND action = 'approval.approved'`,
+        [aeId, m45ApprovalId]
+      );
+      return { row: appRes.rows[0] ?? null, approvedAudits: audRes.rows[0]?.cnt ?? 0 };
+    });
+    assert.equal(m45PendingCheck.row?.status, "pending", "Approval must remain pending after 409 SELF_APPROVAL_FORBIDDEN");
+    assert.equal(m45PendingCheck.row?.maker_user_id, adminMakerId, "Approval maker_user_id must match adminMakerId");
+    assert.equal(m45PendingCheck.row?.checker_user_id, null, "checker_user_id must remain NULL after 409 SELF_APPROVAL_FORBIDDEN");
+    assert.equal(m45PendingCheck.approvedAudits, 0, "No approval.approved audit event may exist before Checker approves");
 
     await syncPageToTab(checkerPage, "nav-governance");
     await checkerPage.waitForSelector('[data-testid="governance-tab-approvals"]');
@@ -1637,12 +1712,12 @@ async function main() {
       checkerPage.click('[data-testid="governance-tab-approvals"]'),
     ]);
     await checkerPage.waitForSelector('[data-testid="approvals-inbox-view"]');
-    await checkerPage.waitForSelector(`[data-testid="approval-open-${mayFxPropId}"]`);
-    await checkerPage.click(`[data-testid="approval-open-${mayFxPropId}"]`);
+    await checkerPage.waitForSelector(`[data-testid="approval-open-${m45ApprovalId}"]`);
+    await checkerPage.click(`[data-testid="approval-open-${m45ApprovalId}"]`);
     await checkerPage.waitForSelector('[data-testid="approval-detail-card"]');
     await checkerPage.fill('[data-testid="approval-decision-note"]', "M45 E2E approved May closing FX rate");
     await Promise.all([
-      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/approvals/${mayFxPropId}/decide`) && r.status() === 200),
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/approvals/${m45ApprovalId}/decide`) && r.status() === 200),
       checkerPage.click('[data-testid="approval-approve-btn"]'),
     ]);
     await checkerPage.reload({ waitUntil: "networkidle" });
@@ -1834,7 +1909,16 @@ async function main() {
       }
     );
 
-    // Real Browser E2E — M48 Configuration Studio (GET /config + GET /modules/universal-catalog + PUT /config -> Reload Persistence)
+    // Real Browser E2E — M48 Configuration Studio (Initial Resolve STANDARD -> UI Update to EXTENDED_UNIVERSAL -> Reload + REST + PG Persistence)
+    const resolveBeforeRes = await fetch(
+      `${apiBaseUrl}/api/v1/entities/${aeId}/config/resolve?namespace=accounting&key=default_coa_mode`,
+      { headers: { Authorization: `Bearer ${checkerAuth.idToken}` } }
+    );
+    assert.equal(resolveBeforeRes.status, 200, "Initial GET /config/resolve must return 200");
+    const resolveBeforeJson = await resolveBeforeRes.json();
+    assert.equal(resolveBeforeJson?.data?.effective_value, "STANDARD", "Initial default_coa_mode must be STANDARD");
+    assert.equal(resolveBeforeJson?.data?.resolved_scope, "PLATFORM", "Initial default_coa_mode scope must be PLATFORM");
+
     await clickNavTestId(checkerPage, "nav-settings");
     await checkerPage.waitForSelector('[data-testid="settings-tab-studio"]');
     await Promise.all([
@@ -1842,7 +1926,8 @@ async function main() {
       checkerPage.click('[data-testid="settings-tab-studio"]'),
     ]);
     await checkerPage.waitForSelector('[data-testid="configuration-studio-view"]');
-    await checkerPage.waitForSelector('[data-testid="studio-save-config-btn"]');
+    await checkerPage.waitForSelector('[data-testid="studio-config-value-input"]');
+    await checkerPage.fill('[data-testid="studio-config-value-input"]', "EXTENDED_UNIVERSAL");
     await Promise.all([
       checkerPage.waitForResponse((r) => r.request().method() === "PUT" && r.url().includes(`/api/v1/entities/${aeId}/config`) && r.status() === 200),
       checkerPage.click('[data-testid="studio-save-config-btn"]'),
@@ -1870,11 +1955,68 @@ async function main() {
     await checkerPage.waitForFunction(
       () => {
         const text = document.querySelector('[data-testid="configuration-studio-view"]')?.textContent ?? "";
-        return text.includes("accounting.default_coa_mode") && text.includes("STANDARD");
+        return text.includes("accounting.default_coa_mode") && text.includes("EXTENDED_UNIVERSAL");
       }
     );
+    const resolveAfterRes = await fetch(
+      `${apiBaseUrl}/api/v1/entities/${aeId}/config/resolve?namespace=accounting&key=default_coa_mode`,
+      { headers: { Authorization: `Bearer ${checkerAuth.idToken}` } }
+    );
+    assert.equal(resolveAfterRes.status, 200, "Post-reload GET /config/resolve must return 200");
+    const resolveAfterJson = await resolveAfterRes.json();
+    assert.equal(resolveAfterJson?.data?.effective_value, "EXTENDED_UNIVERSAL", "Resolved default_coa_mode must persist EXTENDED_UNIVERSAL");
+    assert.equal(resolveAfterJson?.data?.resolved_scope, "ACCOUNTING_ENTITY", "Resolved scope must override to ACCOUNTING_ENTITY");
 
-    // Direct PostgreSQL Zero-Variance, M03/M06/M45/M48 & Audit Log Assertions
+    // Real Browser E2E — M55 Governance Audit Log UI (actor, target, timestamp, search & server pagination with 0 pageerror)
+    await clickNavTestId(checkerPage, "nav-governance");
+    await checkerPage.waitForSelector('[data-testid="governance-tab-rbac"]');
+    await checkerPage.waitForSelector('#audit-log-search');
+    assert.equal(await checkerPage.locator('[data-testid="audit-error"]').count(), 0, "Audit log must not display audit-error");
+    assert.equal(await checkerPage.locator('[data-testid="audit-empty"]').count(), 0, "Audit log must not be empty");
+    await checkerPage.waitForFunction(
+      (expectedActorId) => {
+        const bodyText = document.body.textContent ?? "";
+        return bodyText.includes(expectedActorId) && bodyText.includes("UTC") && bodyText.includes("#");
+      },
+      checkerId
+    );
+    await checkerPage.fill("#audit-log-search", "configuration.upsert");
+    await checkerPage.waitForFunction(
+      () => {
+        const bodyText = document.body.textContent ?? "";
+        return bodyText.includes("configuration.upsert") && bodyText.includes("configuration_entries");
+      }
+    );
+    await checkerPage.click('[data-testid="toolbar-clear-filters-btn"]');
+    await checkerPage.waitForSelector('[data-testid="audit-pagination-bar"]');
+    await Promise.all([
+      checkerPage.waitForResponse(
+        (r) =>
+          r.request().method() === "GET" &&
+          r.url().includes(`/api/v1/entities/${aeId}/audit-events`) &&
+          r.url().includes("offset=25") &&
+          r.status() === 200
+      ),
+      checkerPage.click('[data-testid="audit-pagination-next"]'),
+    ]);
+    await checkerPage.waitForFunction(
+      () => {
+        const pagText = document.querySelector('[data-testid="audit-pagination-bar"]')?.textContent ?? "";
+        return pagText.includes("26");
+      }
+    );
+    await Promise.all([
+      checkerPage.waitForResponse(
+        (r) =>
+          r.request().method() === "GET" &&
+          r.url().includes(`/api/v1/entities/${aeId}/audit-events`) &&
+          r.url().includes("offset=0") &&
+          r.status() === 200
+      ),
+      checkerPage.click('[data-testid="audit-pagination-prev"]'),
+    ]);
+
+    // Direct PostgreSQL Zero-Variance, M03/M06/M45/M48/M55 & Audit Log Assertions
     const pgCheck = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
       const ar = await tx.query(`SELECT variance_minor::text FROM public.v_reconciliation_ap WHERE accounting_entity_id = $1`, [aeId]);
       const recAr = await tx.query(`SELECT variance_minor::text FROM public.v_reconciliation_ar WHERE accounting_entity_id = $1`, [aeId]);
@@ -1882,6 +2024,12 @@ async function main() {
       const cash = await tx.query(`SELECT variance_minor::text FROM public.v_reconciliation_cash WHERE accounting_entity_id = $1`, [aeId]);
       const fa = await tx.query(`SELECT variance_minor::text FROM public.v_reconciliation_fixed_assets WHERE accounting_entity_id = $1`, [aeId]);
       const audits = await tx.query(`SELECT action FROM public.audit_logs WHERE accounting_entity_id = $1`, [aeId]);
+      const m45Audits = await tx.query(
+        `SELECT count(*)::int AS cnt
+         FROM public.audit_logs
+         WHERE accounting_entity_id = $1 AND entity_table = 'approval_instances' AND entity_id = $2::uuid AND action = 'approval.approved'`,
+        [aeId, m45ApprovalId]
+      );
       const journalRow = await tx.query(
         `SELECT code, name, journal_type FROM public.journals WHERE accounting_entity_id = $1 AND code = 'GEN-E2E' LIMIT 1`,
         [aeId]
@@ -1902,11 +2050,11 @@ async function main() {
         [aeId]
       );
       const approvalRow = await tx.query(
-        `SELECT status, maker_user_id, checker_user_id
+        `SELECT id, status, maker_user_id, checker_user_id
          FROM public.approval_instances
-         WHERE accounting_entity_id = $1 AND entity_table = 'exchange_rate_proposals' AND entity_id = $2::uuid
+         WHERE accounting_entity_id = $1 AND id = $2::uuid
          LIMIT 1`,
-        [aeId, mayFxPropId]
+        [aeId, m45ApprovalId]
       );
       return {
         ap: ar.rows[0]?.variance_minor,
@@ -1915,6 +2063,7 @@ async function main() {
         cash: cash.rows[0]?.variance_minor,
         fa: fa.rows[0]?.variance_minor,
         actions: audits.rows.map((r) => r.action),
+        m45ApprovedAuditCount: m45Audits.rows[0]?.cnt ?? 0,
         journal: journalRow.rows[0] ?? null,
         party: partyRow.rows[0] ?? null,
         config: configRow.rows[0] ?? null,
@@ -1932,12 +2081,16 @@ async function main() {
     assert.equal(pgCheck.party?.code, "UP-E2E-01", "Direct PG party link must contain UP-E2E-01");
     assert.equal(pgCheck.party?.party_kind, "both", "UP-E2E-01 party_kind must be both");
     assert.equal(pgCheck.config?.scope_type, "ACCOUNTING_ENTITY", "Direct PG configuration_entries scope_type must be ACCOUNTING_ENTITY");
-    assert.equal(JSON.parse(pgCheck.config?.config_value ?? "null"), "STANDARD", "Direct PG configuration_entries value must be STANDARD");
+    assert.equal(JSON.parse(pgCheck.config?.config_value ?? "null"), "EXTENDED_UNIVERSAL", "Direct PG configuration_entries value must be EXTENDED_UNIVERSAL");
+    assert.equal(pgCheck.approval?.id, m45ApprovalId, "Direct PG approval_instances id must match m45ApprovalId");
     assert.equal(pgCheck.approval?.status, "approved", "Direct PG approval_instances status must be approved");
+    assert.equal(pgCheck.approval?.maker_user_id, adminMakerId, "Direct PG approval_instances maker_user_id must match adminMakerId");
+    assert.equal(pgCheck.approval?.checker_user_id, checkerId, "Direct PG approval_instances checker_user_id must match checkerId");
     assert.ok(
       pgCheck.approval?.checker_user_id && pgCheck.approval?.checker_user_id !== pgCheck.approval?.maker_user_id,
       "Direct PG approval_instances must enforce checker_user_id <> maker_user_id"
     );
+    assert.equal(pgCheck.m45ApprovedAuditCount, 1, "Direct PG audit_logs must record exactly 1 approval.approved for m45ApprovalId");
     assert.ok(pgCheck.actions.includes("export.csv"), "Audit log must contain export.csv");
     assert.ok(pgCheck.actions.includes("fiscal_period.lock"), "Audit log must contain fiscal_period.lock");
     assert.ok(pgCheck.actions.includes("fiscal_period.annual_close"), "Audit log must contain fiscal_period.annual_close");
@@ -1946,7 +2099,7 @@ async function main() {
 
     assert.equal(pageErrors.length, 0, `Uncaught browser page errors: ${pageErrors.join("; ")}`);
     assert.equal(unexpectedServerErrors.length, 0, `Unexpected HTTP 5xx responses: ${unexpectedServerErrors.join("; ")}`);
-    assert.ok(diagnosticLogs.length >= 6, "Expected structured internal diagnostics for 403/409 negative checks");
+    assert.ok(diagnosticLogs.length >= 7, "Expected structured internal diagnostics for 403/409 negative checks");
     for (const d of diagnosticLogs) {
       const serialized = JSON.stringify(d);
       assert.equal(d.event, "mizan.http.error");
@@ -1954,7 +2107,7 @@ async function main() {
       assert.equal(/SELECT|INSERT|UPDATE|Bearer|password|MizanB3E2e/i.test(serialized), false, `Diagnostic leaked sensitive data: ${serialized}`);
     }
 
-    console.log("PASS: Real Browser Batch 3 E2E completed (Dual Maker/Checker Chromium -> Vite -> node:http -> PostgreSQL -> UI) with M03/M06/M45/M48 persistence and 0.00 AR/AP/INVENTORY/CASH/FIXED_ASSETS variance.");
+    console.log("PASS: Real Browser Batch 3 E2E completed (Triple-Actor Chromium -> Vite -> node:http -> PostgreSQL -> UI) with M03/M06/M45/M48/M55 persistence and 0.00 AR/AP/INVENTORY/CASH/FIXED_ASSETS variance.");
   } finally {
     await browser?.close().catch(() => {});
     if (viteProc && !viteProc.killed) {

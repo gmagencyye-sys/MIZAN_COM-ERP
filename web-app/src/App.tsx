@@ -124,7 +124,7 @@ export const App: React.FC = () => {
   const [auditEvents, setAuditEvents] = useState<AuditEventRecord[]>([]);
   const [auditTotalCount, setAuditTotalCount] = useState<number>(0);
   const [auditOffset, setAuditOffset] = useState<number>(0);
-  const auditPageLimit = 50;
+  const auditPageLimit = 25;
   const [o2cData, setO2cData] = useState<O2cDataBundle>(EMPTY_O2C_BUNDLE);
   const [p2pData, setP2pData] = useState<P2pDataBundle>(EMPTY_P2P_BUNDLE);
   const [treasuryData, setTreasuryData] = useState<TreasuryBundle>(EMPTY_TREASURY_BUNDLE);
@@ -650,7 +650,7 @@ export const App: React.FC = () => {
         apiClient.getTrialBalance(aeId),
         apiClient.getSubledgerReconciliation(aeId, false),
         apiClient.getRbacCatalog(aeId),
-        apiClient.getAuditEvents(aeId, 50),
+        apiClient.getAuditEvents(aeId, auditPageLimit),
         apiClient.listCustomers(aeId, true),
         apiClient.listUoms(aeId),
         apiClient.listItems(aeId, true),

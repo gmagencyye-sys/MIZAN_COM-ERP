@@ -161,6 +161,41 @@ export interface AuditEventRecord {
   readonly created_at: string;
 }
 
+export interface RawAuditEventRecord {
+  readonly id?: unknown;
+  readonly action_type?: unknown;
+  readonly action?: unknown;
+  readonly target_table?: unknown;
+  readonly entity_table?: unknown;
+  readonly target_id?: unknown;
+  readonly entity_id?: unknown;
+  readonly actor_user_id?: unknown;
+  readonly created_at?: unknown;
+  readonly created_at_utc?: unknown;
+}
+
+function requireNonEmptyAuditField(value: unknown, fieldName: string, eventIdHint: string): string {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw new Error(`INVALID_AUDIT_EVENT_RECORD: missing or invalid '${fieldName}' for event ${eventIdHint}`);
+  }
+  return value.trim();
+}
+
+export function normalizeAuditEventRecord(raw: RawAuditEventRecord): AuditEventRecord {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("INVALID_AUDIT_EVENT_RECORD: audit event row must be an object");
+  }
+  const idHint = typeof raw.id === "string" && raw.id.trim().length > 0 ? raw.id.trim() : "<unknown>";
+  return {
+    id: requireNonEmptyAuditField(raw.id, "id", idHint),
+    action_type: requireNonEmptyAuditField(raw.action_type ?? raw.action, "action_type/action", idHint),
+    target_table: requireNonEmptyAuditField(raw.target_table ?? raw.entity_table, "target_table/entity_table", idHint),
+    target_id: requireNonEmptyAuditField(raw.target_id ?? raw.entity_id, "target_id/entity_id", idHint),
+    actor_user_id: requireNonEmptyAuditField(raw.actor_user_id, "actor_user_id", idHint),
+    created_at: requireNonEmptyAuditField(raw.created_at ?? raw.created_at_utc, "created_at/created_at_utc", idHint),
+  };
+}
+
 // =============================================================================
 // P1 V1.0 O2C Authoritative Contracts (1:1 with backend-core/src/contracts/o2c-schemas.ts)
 // =============================================================================
@@ -1438,10 +1473,18 @@ export class MizanWebApiClient {
     );
   }
 
-  getAuditEvents(aeId: string, limit = 100, offset = 0) {
-    return this.requestJson<{
+  async getAuditEvents(aeId: string, limit = 100, offset = 0): Promise<
+    ApiHttpResult<{
       accounting_entity_id?: string;
       events: AuditEventRecord[];
+      total_count?: number;
+      limit?: number;
+      offset?: number;
+    }>
+  > {
+    const res = await this.requestJson<{
+      accounting_entity_id?: string;
+      events?: RawAuditEventRecord[];
       total_count?: number;
       limit?: number;
       offset?: number;
@@ -1449,6 +1492,39 @@ export class MizanWebApiClient {
       "GET",
       `/api/v1/entities/${encodeURIComponent(aeId)}/audit-events?limit=${encodeURIComponent(String(limit))}&offset=${encodeURIComponent(String(offset))}`
     );
+    if (!res.ok || !res.data) {
+      return res as ApiHttpResult<{
+        accounting_entity_id?: string;
+        events: AuditEventRecord[];
+        total_count?: number;
+        limit?: number;
+        offset?: number;
+      }>;
+    }
+    if (!Array.isArray(res.data.events)) {
+      return {
+        ok: false,
+        status: res.status,
+        errorCode: "INVALID_AUDIT_EVENT_PAYLOAD",
+        errorMessage: "Audit events response missing 'events' array.",
+      };
+    }
+    try {
+      return {
+        ...res,
+        data: {
+          ...res.data,
+          events: res.data.events.map(normalizeAuditEventRecord),
+        },
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        status: res.status,
+        errorCode: "INVALID_AUDIT_EVENT_PAYLOAD",
+        errorMessage: err instanceof Error ? err.message : "Invalid audit event payload",
+      };
+    }
   }
 
   postJournalEntry(aeId: string, payload: Record<string, unknown>, idempotencyKey?: string) {

@@ -2,45 +2,44 @@
   "schema_version": "1.0",
   "project": "MIZANCOM ERP360",
   "snapshot_type": "EXTERNAL_TRUTH",
-  "generated_at_utc": "2026-12-23T23:45:00Z",
+  "generated_at_utc": "2026-12-24T01:30:00Z",
   "repository": {
     "name": "gmagencyye-sys/MIZAN_COM-ERP",
     "branch": "main",
-    "last_verified_commit": "03e434c86fc066d3da895075bccc6a85fce252c7",
-    "observed_head_commit": "03e434c86fc066d3da895075bccc6a85fce252c7",
-    "head_commit": "03e434c86fc066d3da895075bccc6a85fce252c7",
+    "last_verified_commit": "2000b1d1ba0a25148ee09ae7c5048561c14cd2d3",
+    "observed_head_commit": "2000b1d1ba0a25148ee09ae7c5048561c14cd2d3",
+    "head_commit": "2000b1d1ba0a25148ee09ae7c5048561c14cd2d3",
     "last_successful_verified_commit": "03e434c86fc066d3da895075bccc6a85fce252c7",
     "run_120_verified_commit": "d3037701ff4ba9675879f58a756a6677e635c628",
-    "commit_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/commit/03e434c86fc066d3da895075bccc6a85fce252c7",
+    "commit_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/commit/2000b1d1ba0a25148ee09ae7c5048561c14cd2d3",
     "branch_protected": false
   },
   "latest_verified_workflow": {
-    "run_number": 125,
-    "run_id": 51462516021,
-    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51462516021",
-    "head_sha": "03e434c86fc066d3da895075bccc6a85fce252c7",
-    "conclusion": "success",
+    "run_number": 126,
+    "run_id": 51467025765,
+    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51467025765",
+    "head_sha": "2000b1d1ba0a25148ee09ae7c5048561c14cd2d3",
+    "conclusion": "failure",
     "jobs_total": 10,
-    "jobs_success": 10,
-    "jobs_failure": 0,
+    "jobs_success": 9,
+    "jobs_failure": 1,
     "proven_p0_count": 0,
-    "pg16_tests_passed": 50,
-    "pg17_tests_passed": 50,
-    "batch3_m03_m06_variance": "0.00",
-    "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
-    "room_v8_sha256_match": true,
+    "failed_jobs": [
+      "Real Browser Batch 3 Final V1.0 E2E (e2e/batch3-browser-e2e.mjs:1634 undefined.trim() in GovernanceRbacView audit event wire mismatch)"
+    ],
     "passed_jobs": [
-      "postgres_16 (50/50)",
-      "postgres_17 (50/50)",
-      "batch3_browser_e2e (M03/M06, 0.00 variance)",
-      "o2c_browser_e2e",
-      "p2p_browser_e2e",
-      "docker_runtime_23_migrations",
-      "android_and_room_v8",
-      "web_build_and_tests",
-      "mobile_viewport_e2e",
-      "firestore_rules"
-    ]
+      "Backend Core + Live PostgreSQL 16 RLS & Concurrency",
+      "Backend Core + Live PostgreSQL 17 RLS & Concurrency",
+      "Backend Docker Image Runtime & Fail-Closed Migrator Verification (No Push)",
+      "Android Build, Robolectric Suite & Room v8 Freeze Check",
+      "Web ERP PWA (Online-Only) Typecheck, Invariant Tests & Build",
+      "Real Browser O2C E2E",
+      "Real Browser P2P & Inventory E2E",
+      "Real Browser Mobile & Tablet Viewport E2E",
+      "Firestore CON-10 Lockdown Security Rules Emulator Suite"
+    ],
+    "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
+    "room_v8_sha256_match": true
   },
   "last_successful_workflow": {
     "run_number": 125,
@@ -51,6 +50,9 @@
     "jobs_total": 10,
     "jobs_success": 10,
     "jobs_failure": 0,
+    "pg16_tests_passed": 50,
+    "pg17_tests_passed": 50,
+    "batch3_m03_m06_variance": "0.00",
     "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
     "room_v8_sha256_match": true
   },
@@ -84,12 +86,17 @@
       "head_sha": "3a48e5a33df89e8fc9522dc9b4144549486a482a",
       "conclusion": "failure",
       "jobs_summary": "7/10 FAILURE, 0 P0 (SQL workspace_party_id + TrialBalance wire mismatch)"
+    },
+    "run_125": {
+      "run_id": 51462516021,
+      "head_sha": "03e434c86fc066d3da895075bccc6a85fce252c7",
+      "conclusion": "success",
+      "jobs_summary": "10/10 SUCCESS, 0 P0 (PG16 50/50, PG17 50/50, Batch3 M03/M06 0.00 variance)"
     }
   },
   "wave_e1_and_e2": {
-    "status": "LOCAL_VERIFIED_PENDING_SYNC",
-    "scope": "Run 126 Final E1/E2 Closure Pack (real Browser E2E for M48 Configuration Studio & M45 Maker-Checker Approvals, E1_E2_CLOSURE_EVIDENCE_MATRIX.md, Run 125 10/10 truth sync; zero E3 scope)",
-    "target_run_number": 126,
+    "status": "REPAIR_PREPARED_PENDING_OWNER_APPROVAL",
+    "scope": "Run 127 Surgical Repair & E1/E2 Verification (M55 fail-closed normalizeAuditEventRecord in mizanApiClient.ts, M45 403+409 SELF_APPROVAL_FORBIDDEN+Checker UI, M48 real value transition STANDARD->EXTENDED_UNIVERSAL, M55 Governance UI search/pagination E2E; zero E3 scope)",
     "evidence_matrix_path": "docs/v2_migration/E1_E2_CLOSURE_EVIDENCE_MATRIX.md",
     "adrs": {
       "adr_023": "FROZEN — RATIFIED",
@@ -99,10 +106,8 @@
     "database_migrations": {
       "total_count": 23,
       "latest_migration": "0023_e1_registry_sync_and_e2_completion.sql",
-      "new_migrations_in_run_126": 0,
-      "force_rls_tables_count": 135,
-      "previous_force_rls_tables_count": 134,
-      "new_tables_in_0023": ["journals"]
+      "new_migrations_since_run_126": 0,
+      "force_rls_tables_count": 135
     },
     "openapi": {
       "version": "3.1.0",
@@ -118,37 +123,18 @@
         "E4": 17,
         "E5": 8
       },
-      "capability_axes": ["implemented", "enabled", "entitled", "authorized", "released", "quota_available"],
-      "m03_canonical_path": "/journals",
       "m59_canonical": {
         "id": "FUNCTIONAL-59",
         "code": "M59",
         "name_en": "A4 Printing & Stationery Layouts",
         "wave": "E5",
-        "excel_source_discrepancy": "External workbook MIZAN_Functional_Diff_Register_v1.0.1_ADR023_FINAL.xlsx (not present in /app/applet; BLOCKED — SOURCE NOT FOUND locally) reports فروقات_الوحدات!B63 = 'A4 Printing', lifecycle C63 = 'Post-V1.0 / V1.x'; owner-approved roadmap places M59 in wave E5 and migration 0023 uses 'A4 Printing & Stationery Layouts'. See docs/v2_migration/OWNER_CONFLICT_DECISION_TABLE.md."
-      },
-      "m60_canonical": { "id": "FUNCTIONAL-60", "code": "M60", "wave": "E5" },
-      "rentals_canonical": { "id": "FUNCTIONAL-44", "code": "M44", "wave": "E4" },
-      "offline_sync_separation": {
-        "web_contracts": "WEB-M57",
-        "functional_module": "FUNCTIONAL-57",
-        "device_permissions": "device.*"
+        "excel_source_discrepancy": "External workbook MIZAN_Functional_Diff_Register_v1.0.1_ADR023_FINAL.xlsx (not present locally) reports فروقات_الوحدات!B63 = 'A4 Printing', lifecycle C63 = 'Post-V1.0 / V1.x'; owner-approved roadmap places M59 in wave E5 and migration 0023 uses 'A4 Printing & Stationery Layouts'. See docs/v2_migration/OWNER_CONFLICT_DECISION_TABLE.md."
       }
     },
-    "run_126_closure_additions": {
-      "m48_configuration_studio_browser_e2e": "Added in e2e/batch3-browser-e2e.mjs (GET /config, PUT /config, GET /modules/universal-catalog, reload persistence, PG configuration_entries + audit_logs configuration.upsert)",
-      "m45_approvals_inbox_browser_e2e": "Added in e2e/batch3-browser-e2e.mjs (unwrapped maker 403 denial, ApprovalsInboxView checker approve, reload persistence, PG approval_instances checker<>maker + audit_logs approval.approved)",
-      "production_code_modified": false
-    },
-    "local_gates_passed": {
-      "backend_typecheck": "PASS (tsc --noEmit)",
-      "backend_build": "PASS",
-      "backend_unit_tests": "124/124 PASS (25 suites)",
-      "backend_sql_static_audit": "23 migrations PASS (0 float types)",
-      "web_app_typecheck": "PASS (tsc --noEmit)",
-      "web_app_unit_tests": "90/90 PASS",
-      "web_app_build": "PASS (Vite + Workbox)",
-      "e2e_syntax_check": "4/4 .mjs PASS (node --check)"
+    "vm_checks": {
+      "sql_static_audit_node22": "PASS (23 migrations verified, 0 float types)",
+      "e2e_syntax_check": "4/4 .mjs PASS (node --check)",
+      "npm_ci_and_docker_pg_e2e": "BLOCKED in VM (outbound DNS restricted to github.com/api.github.com; registry.npmjs.org and registry-1.docker.io unreachable)"
     }
   },
   "security": {
@@ -163,24 +149,24 @@
   "evidence_boundary": {
     "ci_verified": [
       "RUN125_10_OF_10_SUCCESS",
-      "PG16_50_OF_50_AND_PG17_50_OF_50",
-      "O2C_P2P_BATCH3_M03_M06_BROWSER_E2E_0_00_VARIANCE",
-      "DOCKER_23_MIGRATIONS",
-      "ANDROID_AND_ROOM_V8_MATCH",
-      "WEB_MOBILE_VIEWPORT_FIRESTORE_RULES"
+      "RUN126_9_OF_10_PASSED_EXCLUDING_BATCH3_E2E"
     ],
-    "local_verified_pending_sync": [
-      "M48_M45_BATCH3_BROWSER_E2E_CODE_AND_STATIC_PARITY",
-      "E1_E2_CLOSURE_EVIDENCE_MATRIX",
-      "LOCAL_BACKEND_124_OF_124_SQL_AUDIT_23",
-      "LOCAL_WEB_90_OF_90_AND_BUILD"
+    "vm_verified_pending_github_ci": [
+      "SQL_STATIC_AUDIT_23_MIGRATIONS_NODE22",
+      "E2E_SYNTAX_4_OF_4_MJS",
+      "ROOM_V8_CHECKSUM_UNCHANGED"
+    ],
+    "blocked_in_vm": [
+      "NPM_CI_REGISTRY_DNS_RESTRICTED",
+      "DOCKER_PG_PULL_DNS_RESTRICTED",
+      "PLAYWRIGHT_NODE_E2E_REQUIRES_NPM_CI_AND_PG"
     ],
     "not_verified": [
-      "RUN126_CI_10_OF_10",
-      "M48_M45_BROWSER_E2E_IN_CI",
+      "RUN127_CI_10_OF_10",
       "STAGING_AT_HEAD_SHA",
-      "BACKUP_AND_RESTORE_E2E",
+      "LIVE_FIRESTORE_RULES",
       "PHYSICAL_DEVICE",
+      "PRINTER",
       "PRODUCTION"
     ]
   }
