@@ -2,26 +2,35 @@
   "schema_version": "1.0",
   "project": "MIZANCOM ERP360",
   "snapshot_type": "EXTERNAL_TRUTH",
-  "generated_at_utc": "2026-12-24T22:32:06.026Z",
+  "generated_at_utc": "2026-12-24T22:52:00.485Z",
   "repository": {
     "name": "gmagencyye-sys/MIZAN_COM-ERP",
     "branch": "feat/e1-functional-closure",
-    "last_verified_commit": "a7c9006fc264be4af68fe92773b457e5cbf282e8",
-    "observed_head_commit": "a7c9006fc264be4af68fe92773b457e5cbf282e8",
-    "head_commit": "a7c9006fc264be4af68fe92773b457e5cbf282e8",
-    "last_successful_verified_commit": "a7c9006fc264be4af68fe92773b457e5cbf282e8",
+    "last_verified_commit": "b8d62ee6742674bc92315256097b960d7655cc27",
+    "observed_head_commit": "b8d62ee6742674bc92315256097b960d7655cc27",
+    "head_commit": "b8d62ee6742674bc92315256097b960d7655cc27",
+    "last_successful_verified_commit": "b8d62ee6742674bc92315256097b960d7655cc27",
     "run_120_verified_commit": "d3037701ff4ba9675879f58a756a6677e635c628",
-    "commit_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/commit/a7c9006fc264be4af68fe92773b457e5cbf282e8",
+    "commit_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/commit/b8d62ee6742674bc92315256097b960d7655cc27",
     "branch_protected": false,
     "base_branch": "main",
     "base_head_commit": "c6d36416260337882f6e777e53906766ab81ffcf",
-    "branch_protection_decision": "OWNER_ACCEPTED_NOT_ENABLED"
+    "branch_protection_decision": "OWNER_ACCEPTED_NOT_ENABLED",
+    "pull_request": {
+      "number": 2,
+      "state": "OPEN",
+      "merged": false,
+      "base": "main",
+      "base_sha": "c6d36416260337882f6e777e53906766ab81ffcf",
+      "head": "feat/e1-functional-closure",
+      "head_sha": "b8d62ee6742674bc92315256097b960d7655cc27"
+    }
   },
   "latest_verified_workflow": {
-    "run_number": 202,
-    "run_id": 51666620130,
-    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51666620130",
-    "head_sha": "a7c9006fc264be4af68fe92773b457e5cbf282e8",
+    "run_number": 211,
+    "run_id": 51680646694,
+    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51680646694",
+    "head_sha": "b8d62ee6742674bc92315256097b960d7655cc27",
     "conclusion": "success",
     "jobs_total": 10,
     "jobs_success": 10,
@@ -29,38 +38,96 @@
     "proven_p0_count": 0,
     "failed_jobs": [],
     "passed_jobs": [
-      "Web ERP PWA (Online-Only) Typecheck, Invariant Tests & Build",
-      "Android Build, Robolectric Suite & Room v8 Freeze Check",
-      "Backend Core + Live PostgreSQL 17 RLS & Concurrency",
-      "Backend Docker Image Runtime & Fail-Closed Migrator Verification (No Push)",
       "Real Browser Batch 3 Final V1.0 E2E (Chromium -> Vite -> node:http -> PostgreSQL 16 + Auth Emulator)",
-      "Real Browser O2C E2E",
-      "Real Browser Mobile & Tablet Viewport E2E",
+      "Real Browser P2P & Inventory E2E (Chromium -> Vite -> node:http -> PostgreSQL 16 + Auth Emulator)",
+      "Backend Core + Live PostgreSQL 16 RLS & Concurrency",
+      "Real Browser O2C E2E (Chromium -> Vite -> node:http -> PostgreSQL 16 + Auth Emulator)",
       "Firestore CON-10 Lockdown Security Rules Emulator Suite",
-      "Real Browser P2P & Inventory E2E",
-      "Backend Core + Live PostgreSQL 16 RLS & Concurrency"
+      "Android Build, Robolectric Suite & Room v8 Freeze Check",
+      "Real Browser Mobile & Tablet Viewport E2E (390x844 & 768x1024, AR/EN, Light/Dark)",
+      "Web ERP PWA (Online-Only) Typecheck, Invariant Tests & Build",
+      "Backend Core + Live PostgreSQL 17 RLS & Concurrency",
+      "Backend Docker Image Runtime & Fail-Closed Migrator Verification (No Push)"
     ],
+    "docker_migration_count": 24,
+    "force_rls_tables_count": 139,
+    "postgresql16": {
+      "static_sql_audit": "PASS — 24 migrations, 0 float types",
+      "tests": 51,
+      "passed": 51,
+      "failed": 0
+    },
+    "postgresql17": {
+      "static_sql_audit": "PASS — 24 migrations, 0 float types",
+      "tests": 51,
+      "passed": 51,
+      "failed": 0
+    },
+    "android": {
+      "apk": "BUILD SUCCESSFUL",
+      "unit_robolectric": "BUILD SUCCESSFUL",
+      "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
+      "room_v8_sha256_match": true
+    },
+    "browser": {
+      "batch3": "PASS",
+      "p2p_inventory": "PASS — 0.00 AP/INVENTORY/CASH/GRNI",
+      "batch3_variance": "0.00 AR/AP/INVENTORY/CASH/FIXED_ASSETS",
+      "e3_crm_price_tiers": "PASS — Chromium CRUD, REST 201/200, PostgreSQL persistence, audit, reload",
+      "e3_m13": "PASS — template/schedule create-list; M28-only settlement enforced by REST 409; PostgreSQL no-mutation proof; audit"
+    },
     "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
     "room_v8_sha256_match": true
   },
   "last_successful_workflow": {
-    "run_number": 202,
-    "run_id": 51666620130,
-    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51666620130",
-    "head_sha": "a7c9006fc264be4af68fe92773b457e5cbf282e8",
+    "run_number": 211,
+    "run_id": 51680646694,
+    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51680646694",
+    "head_sha": "b8d62ee6742674bc92315256097b960d7655cc27",
     "conclusion": "success",
     "jobs_total": 10,
     "jobs_success": 10,
     "jobs_failure": 0,
+    "proven_p0_count": 0,
+    "failed_jobs": [],
+    "passed_jobs": [
+      "Real Browser Batch 3 Final V1.0 E2E (Chromium -> Vite -> node:http -> PostgreSQL 16 + Auth Emulator)",
+      "Real Browser P2P & Inventory E2E (Chromium -> Vite -> node:http -> PostgreSQL 16 + Auth Emulator)",
+      "Backend Core + Live PostgreSQL 16 RLS & Concurrency",
+      "Real Browser O2C E2E (Chromium -> Vite -> node:http -> PostgreSQL 16 + Auth Emulator)",
+      "Firestore CON-10 Lockdown Security Rules Emulator Suite",
+      "Android Build, Robolectric Suite & Room v8 Freeze Check",
+      "Real Browser Mobile & Tablet Viewport E2E (390x844 & 768x1024, AR/EN, Light/Dark)",
+      "Web ERP PWA (Online-Only) Typecheck, Invariant Tests & Build",
+      "Backend Core + Live PostgreSQL 17 RLS & Concurrency",
+      "Backend Docker Image Runtime & Fail-Closed Migrator Verification (No Push)"
+    ],
     "docker_migration_count": 24,
     "force_rls_tables_count": 139,
-    "browser_variance": {
-      "batch3": "0.00 AR/AP/INVENTORY/CASH/FIXED_ASSETS",
-      "p2p": "0.00 AP/INVENTORY/CASH/GRNI"
+    "postgresql16": {
+      "static_sql_audit": "PASS — 24 migrations, 0 float types",
+      "tests": 51,
+      "passed": 51,
+      "failed": 0
     },
-    "e3_browser_evidence": {
-      "crm_price_tiers": "PASS — CRUD, REST 201/200, PostgreSQL persistence, audit, reload",
-      "recurring_installments": "PASS — UI create/list/partial-pay, REST 201/200, PostgreSQL persistence, audit"
+    "postgresql17": {
+      "static_sql_audit": "PASS — 24 migrations, 0 float types",
+      "tests": 51,
+      "passed": 51,
+      "failed": 0
+    },
+    "android": {
+      "apk": "BUILD SUCCESSFUL",
+      "unit_robolectric": "BUILD SUCCESSFUL",
+      "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
+      "room_v8_sha256_match": true
+    },
+    "browser": {
+      "batch3": "PASS",
+      "p2p_inventory": "PASS — 0.00 AP/INVENTORY/CASH/GRNI",
+      "batch3_variance": "0.00 AR/AP/INVENTORY/CASH/FIXED_ASSETS",
+      "e3_crm_price_tiers": "PASS — Chromium CRUD, REST 201/200, PostgreSQL persistence, audit, reload",
+      "e3_m13": "PASS — template/schedule create-list; M28-only settlement enforced by REST 409; PostgreSQL no-mutation proof; audit"
     },
     "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
     "room_v8_sha256_match": true
@@ -106,12 +173,18 @@
       "run_id": 51666620130,
       "head_sha": "a7c9006fc264be4af68fe92773b457e5cbf282e8",
       "conclusion": "success",
-      "jobs_summary": "10/10 SUCCESS; Docker runtime contains 24 migrations; live PostgreSQL asserts 139 FORCE RLS tables; Batch3/P2P reconciliation variances 0.00; E3 CRM/price-tiers and recurring-installment browser subflows PASS."
+      "jobs_summary": "10/10 SUCCESS; baseline run on initial PR2 candidate."
+    },
+    "run_211": {
+      "run_id": 51680646694,
+      "head_sha": "b8d62ee6742674bc92315256097b960d7655cc27",
+      "conclusion": "success",
+      "jobs_summary": "10/10 SUCCESS; PostgreSQL16/17 each 51/51; SQL audit 24 migrations/0 float; Docker 24 migrations; 139 FORCE RLS tables; Android APK/Robolectric success and Room v8 checksum match; Browser Batch3/P2P/O2C/Mobile/Firestore all successful; E3 M07/M13 fail-closed guards verified."
     }
   },
   "wave_e1_and_e2": {
     "status": "CI_VERIFIED_PENDING_PR_MERGE",
-    "scope": "Run 202 verified PR #2 candidate a7c9006...; PR #2 remains open and unmerged. NOT_VERIFIED claims remain open unless Run 202 evidence explicitly proves them.",
+    "scope": "Run 211 verifies PR #2 candidate at b8d62ee...; PR #2 remains OPEN and unmerged. This docs commit follows Run 211 and does not claim its own future CI run.",
     "evidence_matrix_path": "docs/v2_migration/E1_E2_CLOSURE_EVIDENCE_MATRIX.md",
     "adrs": {
       "adr_023": "FROZEN",
@@ -148,8 +221,8 @@
       }
     },
     "vm_checks": {
-      "current_pr_head_vm_verified": "NOT_VERIFIED — Run 202 is GitHub Actions CI evidence; no fresh VM execution is claimed by this snapshot.",
-      "prior_vm_network_limitation": "Historical only: npm registry / Docker registry DNS restriction previously blocked local VM dependency and PostgreSQL E2E setup."
+      "current_pr_head_vm_verified": "NOT_VERIFIED — Run 211 is GitHub Actions CI evidence; no fresh VM run is claimed.",
+      "prior_vm_network_limitation": "Historical only: npm/Docker registry DNS restrictions previously blocked local VM dependencies."
     }
   },
   "security": {
@@ -165,14 +238,16 @@
   },
   "evidence_boundary": {
     "ci_verified": [
-      "RUN202_10_OF_10_SUCCESS_ON_PR_HEAD_a7c9006fc264be4af68fe92773b457e5cbf282e8",
-      "DOCKER_RUNTIME_MIGRATION_COUNT_24",
+      "RUN211_10_OF_10_SUCCESS_ON_PR_HEAD_b8d62ee6742674bc92315256097b960d7655cc27",
+      "POSTGRESQL16_51_OF_51_AND_POSTGRESQL17_51_OF_51",
+      "SQL_AUDIT_24_MIGRATIONS_ZERO_FLOAT_TYPES",
+      "DOCKER_RUNTIME_24_MIGRATIONS",
       "POSTGRESQL_FORCE_RLS_139_TABLES",
-      "BATCH3_BROWSER_VARIANCE_0.00",
-      "P2P_INVENTORY_BROWSER_VARIANCE_0.00",
-      "E3_CRM_PRICE_TIERS_BROWSER_SUBFLOW_PASS",
-      "E3_M13_RECURRING_INSTALLMENTS_BROWSER_SUBFLOW_PASS",
-      "ANDROID_ROOM_V8_CHECKSUM_MATCH"
+      "ANDROID_APK_AND_ROBOLECTRIC_SUCCESS_ROOM_V8_CHECKSUM_MATCH",
+      "BATCH3_VARIANCE_0.00",
+      "P2P_INVENTORY_VARIANCE_0.00",
+      "E3_M07_QUOTATION_CONVERSION_GUARD_409",
+      "E3_M13_M28_SETTLEMENT_GUARD_409_AND_NO_DATABASE_MUTATION"
     ],
     "vm_verified_pending_github_ci": [],
     "blocked_in_vm": [
@@ -180,7 +255,7 @@
     ],
     "not_verified": [
       "PR2_MERGE_AND_MAIN_PUSH_CI",
-      "M07_QUOTATION_LINES_REVISION_AND_CONVERSION",
+      "M07_QUOTATION_LINES_REVISIONS_AND_TRANSFER",
       "M13_AUTOMATIC_INVOICE_OCCURRENCES_AND_M28_SETTLEMENT",
       "M14_PO_LINES_PO_GR_AND_TYPE_SPECIFIC_FINANCIAL_EFFECT",
       "STAGING_AT_MAIN_HEAD",
@@ -192,38 +267,41 @@
   },
   "e3_partial_evidence": {
     "m07_quotations_and_price_tiers_crm": {
-      "status": "PARTIAL_CI_VERIFIED",
+      "status": "PARTIAL_CI_VERIFIED_WITH_FAIL_CLOSED_CONVERSION",
       "verified": [
-        "CRM and Price Tier browser CRUD with REST 201/200, PostgreSQL persistence, audit, and reload in Run 202.",
-        "Existing quotation header lifecycle tests are present in backend-core/test-pg/e3-commercial-pos-and-orders.pg.test.ts."
+        "CRM and Price Tier Browser CRUD with REST 201/200, PostgreSQL persistence, audit and reload in Run 211.",
+        "Quotation header lifecycle has PostgreSQL coverage.",
+        "Attempted conversion is blocked by 409 QUOTATION_LINES_REQUIRED; accepted quotation remains unchanged and no empty Sales Order is created."
       ],
       "not_verified_or_missing": [
-        "Quotation line persistence and immutable sent-version/revision model.",
-        "Atomic copying of accepted quotation lines and snapshots into sales_order_lines."
+        "Quotation line persistence with explicit immutable revision/version history after sent.",
+        "Atomic and idempotent transfer of accepted quotation lines and frozen price/tax/UOM snapshots to sales_order_lines."
       ]
     },
     "m13_recurring_billing_and_installments": {
-      "status": "PARTIAL_CI_VERIFIED",
+      "status": "PARTIAL_CI_VERIFIED_WITH_FAIL_CLOSED_SETTLEMENT",
       "verified": [
-        "Recurring template and installment UI create/list/partial-pay subflow with REST persistence and audit in Run 202."
+        "Chromium template/schedule create-list flow with REST persistence, PostgreSQL persistence and audit in Run 211.",
+        "Schedule-only payment is blocked with 409 M28_SETTLEMENT_REQUIRED; database paid amount/status remain unchanged; UI exposes no synthetic pay action.",
+        "Recurring journal_entry and sales_orders installment source are rejected at the contract boundary."
       ],
       "not_verified_or_missing": [
-        "Automatic generation of invoice occurrences through sales/supplier invoice services.",
-        "M28 cash receipt/payment documents and allocations / resulting GL effect for installment settlement.",
-        "Sales-order installment source remains to be explicitly blocked pending customer-advance policy."
+        "Structured recurring template lines and automatic recurring invoice occurrence generation via approved invoice document services.",
+        "M28 cash receipt/payment documents, invoice allocations and reconciled GL effect for installment settlement."
       ]
     },
     "m14_purchase_orders": {
-      "status": "CODE_PRESENT_NOT_CLOSED",
+      "status": "CODE_PRESENT_NOT_CLOSED_WITH_FAIL_CLOSED_DIRECT_RECEIPT",
       "verified": [
-        "Purchase-order header endpoints and state handling exist in the current E3 code."
+        "Purchase-order header endpoints/state handling exist.",
+        "Direct transition to received is rejected with 409 GOODS_RECEIPT_REQUIRED and PG tests prove no PO state mutation."
       ],
       "not_verified_or_missing": [
         "purchase_order_lines and PO-to-GR line linkage.",
-        "Partial receipt and concurrency-safe overreceipt rejection.",
-        "Type-specific stock/service/expense/asset posting and reconciled financial effect."
+        "Partial receipts, deterministic row locking and concurrency-safe overreceipt rejection.",
+        "Stock/FIFO/GRNI effect and fail-closed configured accounts for service/expense/asset lines."
       ]
     }
   },
-  "snapshot_causality": "This snapshot is in a commit created after Run 202 completed. It records Run 202 on its tested PR head; it intentionally does not claim or record the CI result of the documentation commit that contains this snapshot."
+  "snapshot_causality": "This snapshot commit is created after Run 211 completed. It records Run 211 on tested code HEAD b8d62ee... only; it does not claim the CI outcome of the docs commit containing this snapshot."
 }
