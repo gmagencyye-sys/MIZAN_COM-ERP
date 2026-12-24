@@ -647,7 +647,17 @@ describe("Wave 3 — V1.0 Operational Closure (PostgreSQL / PGlite Suite)", () =
       assert.equal(a1["limit"], 2);
       assert.equal(a1["offset"], 0);
       assert.equal(a2["offset"], 2);
-      const ids1 = new Set(((a1["events"] as Array<Record<string, unknown>>)).map((e) => String(e["id"])));
+      const events1 = a1["events"] as Array<Record<string, unknown>>;
+      assert.ok(events1.length > 0, "Expected audit events on first page");
+      for (const ev of events1) {
+        assert.equal(typeof ev["id"], "string");
+        assert.equal(typeof ev["action"], "string");
+        assert.equal(typeof ev["entity_table"], "string");
+        assert.equal(typeof ev["entity_id"], "string");
+        assert.equal(typeof ev["actor_user_id"], "string");
+        assert.equal(typeof ev["created_at_utc"], "string");
+      }
+      const ids1 = new Set(events1.map((e) => String(e["id"])));
       const ids2 = ((a2["events"] as Array<Record<string, unknown>>)).map((e) => String(e["id"]));
       for (const id2 of ids2) {
         assert.ok(!ids1.has(id2), "Audit pagination pages must be strictly disjoint");

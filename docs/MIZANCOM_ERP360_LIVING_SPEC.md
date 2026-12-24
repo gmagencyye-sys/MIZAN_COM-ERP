@@ -1,6 +1,6 @@
 # MIZANCOM ERP360 — Living Spec & Module Parity Reference
 
-> **وثيقة مرجعية حيّة مضغوطة** مبنية على الواقع الحي في `/app/applet` وعلى لقطة الحقيقة الخارجية `docs/EXTERNAL_TRUTH_SNAPSHOT.json` (**Run 125** `51462516021` على `03e434c86fc066d3da895075bccc6a85fce252c7`: **`10/10 SUCCESS`, `0 P0`** | `PG16 50/50` | `PG17 50/50` | `Batch 3` مع `M03/M06` بتباين `0.00` | `Room v8` MATCH) + حزمة إغلاق **`E1/E2` (`Run 126`)** المرجعية في `docs/v2_migration/E1_E2_CLOSURE_EVIDENCE_MATRIX.md`.
+> **وثيقة مرجعية حيّة مضغوطة** مبنية على الواقع الحي وعلى لقطة الحقيقة الخارجية `docs/EXTERNAL_TRUTH_SNAPSHOT.json`: آخر نجاح CI كامل **Run 125** (`51462516021` على `03e434c86fc066d3da895075bccc6a85fce252c7`: **`10/10 SUCCESS`**)، وآخر تشغيل مرصود **Run 126** (`51467025765` على `2000b1d1ba0a25148ee09ae7c5048561c14cd2d3`: **`9/10 FAILURE`** في `Batch 3 Browser E2E` فقط)، وإصلاح **Run 127** قيد مراجعة المالك في `docs/v2_migration/E1_E2_CLOSURE_EVIDENCE_MATRIX.md`.
 
 ---
 
@@ -205,11 +205,12 @@
 
 ---
 
-## 11. إغلاق الموجتَين `E1` و`E2` — نتيجة **Run 125 (`10/10`)** وحزمة **`Run 126`**
-- **خط الأساس الأخضر المعتمد خارجياً:** **`Run 125`** (`51462516021` | Commit `03e434c86fc066d3da895075bccc6a85fce252c7`): **`10/10 SUCCESS`, `0 P0`** (`PG16 50/50`, `PG17 50/50`, `Batch 3` مع `M03/M06` وتباين `0.00`, `O2C`, `P2P`, `Docker 23`, `Android + Room v8`, `Web`, `Mobile Viewport`, `Firestore`).
-- **مصفوفة الأدلة الرسمية المعتمدة:** `docs/v2_migration/E1_E2_CLOSURE_EVIDENCE_MATRIX.md` (تغطية `E1` + المحاور الثمانية + جميع وحدات `E2` الـ `17` بمراجع `file:line` حقيقية وفصل صادق بين `CI_VERIFIED` و`NOT_VERIFIED`).
-- **توثيق تباين `M59` بصدق:** ملف Excel `MIZAN_Functional_Diff_Register_v1.0.1_ADR023_FINAL.xlsx` (غير موجود محلياً) يذكر `فروقات_الوحدات!B63 = A4 Printing`, `C63 = Post-V1.0 / V1.x`؛ بينما يضع خارطة الطريق المعتمدة من المالك `M59` في الموجة `E5` ويسمّيه الترحيل `0023` باسم `A4 Printing & Stationery Layouts` (`OWNER_CONFLICT_DECISION_TABLE.md`).
-- **حزمة إغلاق `Run 126` (`LOCAL_VERIFIED_PENDING_SYNC` — صفر ترحيلات جديدة، صفر تعديل إنتاج، صفر نطاق `E3`):**
-  1. **`M48` (`ConfigurationStudioView`) Browser E2E** في `e2e/batch3-browser-e2e.mjs` (`GET/PUT /config`, `GET /modules/universal-catalog`, Reload, تحقق PG من `configuration_entries` و`audit_logs: configuration.upsert`).
-  2. **`M45` (`ApprovalsInboxView`) Browser E2E** في `e2e/batch3-browser-e2e.mjs` (رفض Maker غير مغلّف `403`, اعتماد Checker عبر الواجهة, Reload على فلتر `approved`, تحقق PG من `approval_instances` `checker <> maker` و`audit_logs: approval.approved`).
-- **الصدق الدليلي:** `LOCAL_VERIFIED_PENDING_SYNC` بانتظار مزامنة يدوية واحدة لـ **`Run 126`** (`M48/M45` في GitHub CI)، ثم الانتقال النظيف إلى **`Wave E3`**.
+## 11. إغلاق الموجتَين `E1` و`E2` — نتيجة **Run 125 (`10/10`)**، **Run 126 (`9/10 FAILURE`)**، وتحضيرات **`Run 127`**
+- **آخر خط أساس أخضر كامل (`CI_VERIFIED`):** **`Run 125`** (`51462516021` | `03e434c86fc066d3da895075bccc6a85fce252c7`): **`10/10 SUCCESS`, `0 P0`**.
+- **آخر تشغيل CI مكتمل (`Run 126` — `51467025765` | `2000b1d1ba0a25148ee09ae7c5048561c14cd2d3`):** **`9/10 FAILURE`** — نجحت 9 وظائف شاملة PG16/PG17/Docker/Android/O2C/P2P/Web/Mobile/Firestore، وفشلت `Real Browser Batch 3 Final V1.0 E2E` عند `e2e/batch3-browser-e2e.mjs:1634` بسبب عدم تطابق عقد `/audit-events` (`undefined.trim()` في `GovernanceRbacView.tsx:57`).
+- **مصفوفة الأدلة الرسمية المعتمدة:** `docs/v2_migration/E1_E2_CLOSURE_EVIDENCE_MATRIX.md` (مع فصل صريح بين `Audit Write Persistence` و`Audit Read REST / Governance UI`).
+- **حزمة تحضير `Run 127` (معلّقة لمراجعة المالك — صفر ترحيلات جديدة، صفر تعديل `app/`, `8.json`, `0001..0023`, أو نطاق `E3`):**
+  1. **`M55` (`mizanApiClient.ts` + `GovernanceRbacView.tsx` + `audit-events-wire-normalization.test.ts`):** تطبيع Fail-Closed لعقد `/audit-events` (`action/entity_table/entity_id/created_at_utc`) دون كسر Android أو OpenAPI أو PG، مع تحقق Browser E2E لـ search وpagination.
+  2. **`M45` (`e2e/batch3-browser-e2e.mjs`):** إبقاء إثبات `403` لـ Accountant + إضافة Maker يملك `approval.approve` لإثبات **`409 SELF_APPROVAL_FORBIDDEN`** وبقاء الطلب `pending` في PG + اعتماد Checker عبر UI.
+  3. **`M48` (`ConfigurationStudioView.tsx` + `e2e/batch3-browser-e2e.mjs`):** تبديل فعلي من `STANDARD` إلى `EXTENDED_UNIVERSAL` والتحقق من بقائه بعد `reload()` عبر UI وREST و`configuration_entries` و`audit_logs`.
+- **الصدق الدليلي:** `sql:audit` (`23` ترحيلاً) و`node --check` (`4/4 .mjs`) منفّذان في VM؛ أمّا `npm ci`/`Docker PG`/`Playwright` فمحجوبة بقيود DNS/الشبكة في VM، و`Run 127` بانتظار موافقة المالك والرفع.

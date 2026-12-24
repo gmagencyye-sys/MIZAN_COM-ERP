@@ -276,6 +276,9 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
           </div>
 
           <DataTableToolbar
+            testId="audit-log-toolbar"
+            searchId="audit-log-search"
+            statusId="audit-log-action-filter"
             locale={locale}
             searchValue={auditQuery}
             onSearchChange={setAuditQuery}
