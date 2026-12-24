@@ -5,6 +5,7 @@ import {
   CreatePriceTierPayloadSchema,
   CreatePurchaseOrderPayloadSchema,
   CreateQuotationPayloadSchema,
+  CreateQuotationRevisionPayloadSchema,
   CreateSalesDeliveryPayloadSchema,
   CreateRecurringTemplatePayloadSchema,
   CreateSalesOrderPayloadSchema,
@@ -92,6 +93,35 @@ test("M13 contracts fail closed for recurring journal entries and sales-order in
 });
 
 test("E3 Contracts: accept canonical minor-unit strings for Quotations, SO, PO, POS, Delivery, Price Tiers, Installments", () => {
+  const validQuotation = {
+    party_link_id: SAMPLE_UUID,
+    issue_date: "2026-04-01",
+    valid_until: "2026-04-30",
+    currency_code: "SAR",
+    grand_total_minor: "1150",
+    lines: [{
+      item_id: SAMPLE_UUID,
+      warehouse_id: SAMPLE_UUID,
+      qty_scaled: "100",
+      unit_price_minor: "1000",
+      tax_category: "exempt" as const,
+    }],
+  };
+  assert.equal(CreateQuotationPayloadSchema.safeParse(validQuotation).success, true);
+  assert.equal(CreateQuotationRevisionPayloadSchema.safeParse({
+    issue_date: "2026-04-02",
+    valid_until: "2026-05-01",
+    currency_code: "SAR",
+    grand_total_minor: "1150",
+    lines: validQuotation.lines,
+  }).success, true);
+  assert.equal(CreateQuotationPayloadSchema.safeParse({
+    party_link_id: SAMPLE_UUID,
+    issue_date: "2026-04-01",
+    valid_until: "2026-04-30",
+    currency_code: "SAR",
+    grand_total_minor: "1150",
+  }).success, false);
   assert.equal(
     CreatePriceTierPayloadSchema.safeParse({
       item_id: SAMPLE_UUID,
