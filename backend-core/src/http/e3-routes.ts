@@ -114,8 +114,8 @@ export function registerE3Routes(deps: {
 }): void {
   const { app, tokenVerifier, membershipStore, persistence, clock, buildMeta, requireIdempotencyKeyHeader } = deps;
 
-  async function authAndPerm(c: Context, perm: PermissionCode) {
-    const aeId = assertUuidParam(c.req.param("aeId"), "aeId");
+  async function authAndPerm(c: Context, perm: string) {
+    const aeId = assertUuidParam(c.req.param("aeId") ?? "", "aeId");
     const ctx = await authenticateAndResolveContext({
       authorizationHeader: c.req.header("Authorization"),
       accountingEntityId: aeId,
