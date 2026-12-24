@@ -523,6 +523,22 @@ test("Wave E1 — HTTP API Integration Routes, 4-Axis Flags, PII Redaction, Quot
     persistence,
   });
 
+  // M55 audit export must fail closed when the adapter cannot durably append the export event.
+  const auditExportUnavailableRes = await app.request(
+    `/api/v1/entities/${TEST_AE_ID}/audit-events/export-csv`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer valid-owner-token",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ row_count: 1, action_filter: "quota.reserve" }),
+    }
+  );
+  assert.equal(auditExportUnavailableRes.status, 503);
+  const auditExportUnavailableBody: any = await auditExportUnavailableRes.json();
+  assert.equal(auditExportUnavailableBody.error.code, "DEPENDENCY_UNAVAILABLE");
+
   // 1. Axis A: 6 independent booleans (implemented, enabled, entitled, authorized, released, quota_available)
   const catOwnerRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/modules/universal-catalog`, {
     headers: { Authorization: "Bearer valid-owner-token" },
