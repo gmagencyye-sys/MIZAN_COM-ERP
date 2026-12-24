@@ -2546,6 +2546,7 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
           const inventoryByAccount = new Map<string, bigint>();
           const batchEffects: Record<string, unknown>[] = [];
           const expiryWarnings: ExpiryWarningEffect[] = [];
+          const seenDeliveryLineIds = new Set<string>();
 
           for (const line of linesRes.rows) {
             const lineId = String(line["id"]);
@@ -2580,6 +2581,13 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
 
               if (item.item_type === "stock" && line["sales_delivery_line_id"]) {
                 const delLineId = String(line["sales_delivery_line_id"]);
+                if (seenDeliveryLineIds.has(delLineId)) {
+                  throw new MizanApiError(
+                    "VALIDATION_FAILED",
+                    `Duplicate sales_delivery_line_id '${delLineId}' within the same invoice.`
+                  );
+                }
+                seenDeliveryLineIds.add(delLineId);
                 const delCheck = await tx.query<{ item_id: string; qty_delivered_scaled: string; status: string }>(
                   `SELECT sdl.item_id, sdl.qty_delivered_scaled::text AS qty_delivered_scaled, sd.status
                    FROM public.sales_delivery_lines sdl
@@ -2596,20 +2604,22 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
                 if (dl.item_id !== itemId || BigInt(dl.qty_delivered_scaled) < qtyScaled) {
                   throw new MizanApiError("VALIDATION_FAILED", `Invoice line quantity or item does not match delivered line '${delLineId}'.`);
                 }
-                const dupInv = await tx.query<{ id: string }>(
-                  `SELECT sil.id
+                const invoicedRes = await tx.query<{ invoiced_qty_scaled: string }>(
+                  `SELECT COALESCE(SUM(sil.qty_scaled), 0)::text AS invoiced_qty_scaled
                    FROM public.sales_invoice_lines sil
                    JOIN public.sales_invoices si
                      ON si.accounting_entity_id = sil.accounting_entity_id AND si.id = sil.sales_invoice_id
                    WHERE sil.accounting_entity_id = $1 AND sil.sales_delivery_line_id = $2
-                     AND si.status = 'posted' AND si.id <> $3
-                   LIMIT 1`,
+                     AND si.status = 'posted' AND si.id <> $3`,
                   [aeId, delLineId, invoiceId]
                 );
-                if (dupInv.rows.length > 0) {
-                  throw new MizanApiError("CONFLICT", `Delivery line '${delLineId}' is already invoiced on a posted invoice.`, {
-                    conflict_reason: "DELIVERY_LINE_ALREADY_INVOICED",
-                  });
+                const alreadyInvoiced = BigInt(invoicedRes.rows[0]?.invoiced_qty_scaled ?? "0");
+                if (alreadyInvoiced + qtyScaled > BigInt(dl.qty_delivered_scaled)) {
+                  throw new MizanApiError(
+                    "CONFLICT",
+                    `Cumulative invoiced quantity for delivery line '${delLineId}' exceeds delivered quantity.`,
+                    { conflict_reason: "OVER_INVOICING_DELIVERY_FORBIDDEN" }
+                  );
                 }
               } else if (item.item_type === "stock") {
                 const warehouseId = line["warehouse_id"] ? String(line["warehouse_id"]) : null;

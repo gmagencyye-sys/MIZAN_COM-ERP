@@ -306,6 +306,14 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       })).status, 201);
 
       // M08 Sales Order with durable sales_order_lines + M11 Partial -> Over-delivery 409 -> Final Delivery -> O2C Invoice non-duplication
+      const soMissingTax = await signedPost(app, "tok-e3-owner-a", aeA, "/sales-orders", {
+        party_link_id: partyIdA,
+        order_date: "2026-04-05",
+        currency_code: "SAR",
+        lines: [{ item_id: itemIdA, warehouse_id: whIdA, qty_ordered_scaled: "100", unit_price_minor: "10000" }],
+      });
+      assert.equal(soMissingTax.status, 422);
+
       const soLineRes = await signedPost(app, "tok-e3-owner-a", aeA, "/sales-orders", {
         party_link_id: partyIdA,
         order_date: "2026-04-05",
@@ -391,8 +399,8 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
           item_id: itemIdA,
           warehouse_id: whIdA,
           sales_delivery_line_id: del1LineId,
-          description: "Delivered Widget",
-          quantity_scaled: "200",
+          description: "Delivered Widget (Part 1)",
+          quantity_scaled: "120",
           unit_scale: 2,
           unit_price_minor: "10000",
           tax_rate_bps: 1500,
@@ -419,6 +427,72 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         [aeA, invJeId, glCogsA, glInventoryA]
       );
       assert.equal(invCogsPostings.rows[0]?.cnt, "0", "Invoicing a delivered line must not repost COGS/Inventory");
+
+      // Second partial invoice (80 of 200 delivered -> cumulative 200 == 200 -> 200)
+      const inv2Draft = await signedPost(app, "tok-e3-owner-a", aeA, "/sales-invoices", {
+        party_link_id: partyIdA, issue_date: "2026-04-08", due_date: "2026-05-08", currency_code: "SAR",
+      });
+      assert.equal(inv2Draft.status, 201);
+      const inv2Id = ((await inv2Draft.json()) as any).resource_id as string;
+      const inv2PatchPath = `/api/v1/entities/${aeA}/sales-invoices/${inv2Id}`;
+      const inv2PatchBody = {
+        lines: [{
+          item_id: itemIdA, warehouse_id: whIdA, sales_delivery_line_id: del1LineId,
+          description: "Delivered Widget (Part 2)", quantity_scaled: "80", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500,
+        }],
+      };
+      const inv2PatchHash = computeCanonicalRequestHash({ method: "PATCH", path: inv2PatchPath, accountingEntityId: aeA, payload: inv2PatchBody }).requestHash;
+      assert.equal((await app.request(inv2PatchPath, {
+        method: "PATCH",
+        headers: { Authorization: "Bearer tok-e3-owner-a", "Content-Type": "application/json", "Idempotency-Key": `idem-${randomUUID()}`, "X-Request-Hash": inv2PatchHash },
+        body: JSON.stringify({ command_id: randomUUID(), expected_version: 1, payload: inv2PatchBody }),
+      })).status, 200);
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${inv2Id}/validate`, { confirm: true })).status, 200);
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${inv2Id}/post`, { confirm_post: true })).status, 200);
+
+      // Over-invoicing beyond delivered qty (10 more -> cumulative 210 > 200 -> 409)
+      const inv3Draft = await signedPost(app, "tok-e3-owner-a", aeA, "/sales-invoices", {
+        party_link_id: partyIdA, issue_date: "2026-04-08", due_date: "2026-05-08", currency_code: "SAR",
+      });
+      assert.equal(inv3Draft.status, 201);
+      const inv3Id = ((await inv3Draft.json()) as any).resource_id as string;
+      const inv3PatchPath = `/api/v1/entities/${aeA}/sales-invoices/${inv3Id}`;
+      const inv3PatchBody = {
+        lines: [{
+          item_id: itemIdA, warehouse_id: whIdA, sales_delivery_line_id: del1LineId,
+          description: "Delivered Widget (Over)", quantity_scaled: "10", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500,
+        }],
+      };
+      const inv3PatchHash = computeCanonicalRequestHash({ method: "PATCH", path: inv3PatchPath, accountingEntityId: aeA, payload: inv3PatchBody }).requestHash;
+      assert.equal((await app.request(inv3PatchPath, {
+        method: "PATCH",
+        headers: { Authorization: "Bearer tok-e3-owner-a", "Content-Type": "application/json", "Idempotency-Key": `idem-${randomUUID()}`, "X-Request-Hash": inv3PatchHash },
+        body: JSON.stringify({ command_id: randomUUID(), expected_version: 1, payload: inv3PatchBody }),
+      })).status, 200);
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${inv3Id}/validate`, { confirm: true })).status, 200);
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${inv3Id}/post`, { confirm_post: true })).status, 409);
+
+      // Duplicate sales_delivery_line_id within the same invoice fails closed (422)
+      const invDupDraft = await signedPost(app, "tok-e3-owner-a", aeA, "/sales-invoices", {
+        party_link_id: partyIdA, issue_date: "2026-04-08", due_date: "2026-05-08", currency_code: "SAR",
+      });
+      assert.equal(invDupDraft.status, 201);
+      const invDupId = ((await invDupDraft.json()) as any).resource_id as string;
+      const invDupPatchPath = `/api/v1/entities/${aeA}/sales-invoices/${invDupId}`;
+      const invDupPatchBody = {
+        lines: [
+          { item_id: itemIdA, warehouse_id: whIdA, sales_delivery_line_id: del1LineId, description: "Dup 1", quantity_scaled: "50", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500 },
+          { item_id: itemIdA, warehouse_id: whIdA, sales_delivery_line_id: del1LineId, description: "Dup 2", quantity_scaled: "50", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500 },
+        ],
+      };
+      const invDupPatchHash = computeCanonicalRequestHash({ method: "PATCH", path: invDupPatchPath, accountingEntityId: aeA, payload: invDupPatchBody }).requestHash;
+      assert.equal((await app.request(invDupPatchPath, {
+        method: "PATCH",
+        headers: { Authorization: "Bearer tok-e3-owner-a", "Content-Type": "application/json", "Idempotency-Key": `idem-${randomUUID()}`, "X-Request-Hash": invDupPatchHash },
+        body: JSON.stringify({ command_id: randomUUID(), expected_version: 1, payload: invDupPatchBody }),
+      })).status, 200);
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${invDupId}/validate`, { confirm: true })).status, 200);
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${invDupId}/post`, { confirm_post: true })).status, 422);
 
       // M09 POS Session -> Server Tax + FIFO + WAVG + Immutable pos_order_lines -> Close Variance = 0
       const posOpen = await signedPost(app, "tok-e3-owner-a", aeA, "/pos/sessions", {
@@ -447,23 +521,30 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       });
       assert.equal(chkMismatch.status, 422);
 
+      // Omitting both tax_rate_id and tax_category fails closed (422)
+      const chkMissingTax = await signedPost(app, "tok-e3-owner-a", aeA, "/pos/checkout", {
+        pos_session_id: posSessionId, party_link_id: partyIdA, currency_code: "SAR",
+        lines: [{ item_id: itemIdA, warehouse_id: whIdA, qty_scaled: "100", unit_price_minor: "10000" }],
+      });
+      assert.equal(chkMissingTax.status, 422);
+
       const chkFxMismatch = await signedPost(app, "tok-e3-owner-a", aeA, "/pos/checkout", {
         pos_session_id: posSessionId, party_link_id: partyIdA, currency_code: "USD",
-        lines: [{ item_id: itemIdA, warehouse_id: whIdA, qty_scaled: "100", unit_price_minor: "10000" }],
+        lines: [{ item_id: itemIdA, warehouse_id: whIdA, qty_scaled: "100", unit_price_minor: "10000", tax_category: "exempt" }],
       });
       assert.equal(chkFxMismatch.status, 422);
 
       // Negative-allowed warehouse WITHOUT valued stock fails closed (409 NEGATIVE_STOCK_COST_UNAVAILABLE)
       const chkNegNoCost = await signedPost(app, "tok-e3-owner-a", aeA, "/pos/checkout", {
         pos_session_id: posSessionId, party_link_id: partyIdA, currency_code: "SAR",
-        lines: [{ item_id: itemIdA, warehouse_id: whNegNoCostA, qty_scaled: "100", unit_price_minor: "10000" }],
+        lines: [{ item_id: itemIdA, warehouse_id: whNegNoCostA, qty_scaled: "100", unit_price_minor: "10000", tax_category: "exempt" }],
       });
       assert.equal(chkNegNoCost.status, 409);
 
       // Oversell / negative-stock guard (available = 700 scaled; request 800 -> 409)
       const chkOversell = await signedPost(app, "tok-e3-owner-a", aeA, "/pos/checkout", {
         pos_session_id: posSessionId, party_link_id: partyIdA, currency_code: "SAR",
-        lines: [{ item_id: itemIdA, warehouse_id: whIdA, qty_scaled: "800", unit_price_minor: "10000" }],
+        lines: [{ item_id: itemIdA, warehouse_id: whIdA, qty_scaled: "800", unit_price_minor: "10000", tax_category: "exempt" }],
       });
       assert.equal(chkOversell.status, 409);
 
@@ -532,6 +613,58 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       });
       assert.equal(closeRes.status, 200);
       assert.equal(((await closeRes.json()) as any).data.variance_minor, "0");
+
+      // Explicit tax_category: 'exempt' on POS checkout saves non-null snapshot & zero tax;
+      // FIFO & WAVG partial shortage on allow_negative_stock=true warehouse fail closed (409 NEGATIVE_STOCK_COST_UNAVAILABLE)
+      const posOpenNeg = await signedPost(app, "tok-e3-owner-a", aeA, "/pos/sessions", {
+        cash_account_id: cashAcctA, currency_code: "SAR", opening_float_minor: "0",
+      });
+      assert.equal(posOpenNeg.status, 201);
+      const posSessionNegId = ((await posOpenNeg.json()) as any).resource_id as string;
+
+      const chkExempt = await signedPost(app, "tok-e3-owner-a", aeA, "/pos/checkout", {
+        pos_session_id: posSessionNegId,
+        party_link_id: partyIdA,
+        currency_code: "SAR",
+        lines: [{ item_id: itemFifoIdA, warehouse_id: whIdA, qty_scaled: "100", unit_price_minor: "5000", tax_category: "exempt" }],
+      });
+      assert.equal(chkExempt.status, 201);
+      const chkExemptJson = (await chkExempt.json()) as any;
+      assert.equal(chkExemptJson.data.tax_total_minor, "0");
+      assert.equal(chkExemptJson.data.lines[0].tax_category_snapshot, "exempt");
+      assert.equal(chkExemptJson.data.lines[0].tax_rate_bps_snapshot, 0);
+
+      await db.adminExec.query(
+        `INSERT INTO public.inventory_fifo_layers (
+           id, accounting_entity_id, warehouse_id, item_id, source_movement_id,
+           received_at_utc, initial_qty_scaled, remaining_qty_scaled, unit_scale, unit_cost_minor
+         ) VALUES ($1, $2, $3, $4, $5, '2026-04-02T10:00:00Z', 100, 100, 2, 400)`,
+        [randomUUID(), aeA, whNegNoCostA, itemFifoIdA, randomUUID()]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.stock_movements (
+           id, accounting_entity_id, document_number, item_id, warehouse_id, movement_type,
+           quantity_scaled, unit_scale, unit_cost_minor, total_cost_minor, journal_entry_id,
+           created_by_user_id, created_by_name
+         ) VALUES ($1, $2, 'OPEN-E3-NEG-01', $3, $4, 'receipt', 100, 2, 500, 500, NULL, $5, 'Owner A')`,
+        [randomUUID(), aeA, itemIdA, whNegNoCostA, ownerA]
+      );
+
+      const chkFifoPartialShortage = await signedPost(app, "tok-e3-owner-a", aeA, "/pos/checkout", {
+        pos_session_id: posSessionNegId,
+        party_link_id: partyIdA,
+        currency_code: "SAR",
+        lines: [{ item_id: itemFifoIdA, warehouse_id: whNegNoCostA, qty_scaled: "150", unit_price_minor: "10000", tax_category: "exempt" }],
+      });
+      assert.equal(chkFifoPartialShortage.status, 409);
+
+      const chkWavgPartialShortage = await signedPost(app, "tok-e3-owner-a", aeA, "/pos/checkout", {
+        pos_session_id: posSessionNegId,
+        party_link_id: partyIdA,
+        currency_code: "SAR",
+        lines: [{ item_id: itemIdA, warehouse_id: whNegNoCostA, qty_scaled: "150", unit_price_minor: "10000", tax_category: "exempt" }],
+      });
+      assert.equal(chkWavgPartialShortage.status, 409);
 
       // M13 Recurring Template & Installment Schedule (with overpayment guard)
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, "/recurring-templates", {
@@ -615,7 +748,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         subtotal_minor: "40000",
         tax_total_minor: "0",
         grand_total_minor: "40000",
-        lines: [{ item_id: itemIdA, warehouse_id: whIdA, qty_scaled: "400", unit_price_minor: "10000" }],
+        lines: [{ item_id: itemIdA, warehouse_id: whIdA, qty_scaled: "400", unit_price_minor: "10000", tax_category: "exempt" }],
       };
       const [s1, s2] = await Promise.all([
         signedPost(app, "tok-e3-owner-a", aeA, "/pos/checkout", racePayload),

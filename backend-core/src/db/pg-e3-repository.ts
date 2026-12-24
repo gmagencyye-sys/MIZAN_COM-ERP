@@ -229,11 +229,11 @@ async function assertItemInAe(
 
 interface ResolvedTaxSnapshot {
   readonly taxRateId: string | null;
-  readonly taxCode: string | null;
-  readonly taxName: string | null;
-  readonly taxCategory: "standard" | "zero_rated" | "exempt" | "out_of_scope" | null;
-  readonly taxRateBps: number | null;
-  readonly taxCalcMode: "exclusive" | "inclusive" | null;
+  readonly taxCode: string;
+  readonly taxName: string;
+  readonly taxCategory: "standard" | "zero_rated" | "exempt" | "out_of_scope";
+  readonly taxRateBps: number;
+  readonly taxCalcMode: "exclusive" | "inclusive";
   readonly taxableBaseMinor: bigint;
   readonly taxMinor: bigint;
   readonly lineTotalMinor: bigint;
@@ -243,16 +243,29 @@ async function resolveTaxSnapshot(
   tx: SqlExecutor,
   aeId: string,
   taxRateId: string | undefined,
+  explicitTaxCategory: "exempt" | "zero_rated" | "out_of_scope" | undefined,
   lineSubtotalMinor: bigint
 ): Promise<ResolvedTaxSnapshot> {
+  if (taxRateId && explicitTaxCategory) {
+    throw new MizanApiError(
+      "VALIDATION_FAILED",
+      "Provide either tax_rate_id or explicit tax_category, not both."
+    );
+  }
   if (!taxRateId) {
+    if (!explicitTaxCategory) {
+      throw new MizanApiError(
+        "VALIDATION_FAILED",
+        "Either tax_rate_id or explicit tax_category (exempt, zero_rated, out_of_scope) is required."
+      );
+    }
     return {
       taxRateId: null,
-      taxCode: null,
-      taxName: null,
-      taxCategory: null,
-      taxRateBps: null,
-      taxCalcMode: null,
+      taxCode: explicitTaxCategory.toUpperCase(),
+      taxName: explicitTaxCategory,
+      taxCategory: explicitTaxCategory,
+      taxRateBps: 0,
+      taxCalcMode: "exclusive",
       taxableBaseMinor: lineSubtotalMinor,
       taxMinor: 0n,
       lineTotalMinor: lineSubtotalMinor,
@@ -901,7 +914,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             const unitPrice = parseBigIntMinorString(line.unit_price_minor, `lines[${idx}].unit_price_minor`);
             const scalePow = 10n ** BigInt(item.unit_scale);
             const lineSubtotal = divideRoundHalfAwayFromZero(qtyOrdered * unitPrice, scalePow);
-            const taxSnap = await resolveTaxSnapshot(tx, aeId, line.tax_rate_id, lineSubtotal);
+            const taxSnap = await resolveTaxSnapshot(tx, aeId, line.tax_rate_id, line.tax_category, lineSubtotal);
             serverGrandTotal = safeAdd(serverGrandTotal, taxSnap.lineTotalMinor);
             resolvedSoLines.push({
               id: randomUUID(),
@@ -1305,7 +1318,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             const unitPrice = parseBigIntMinorString(line.unit_price_minor, `lines[${idx}].unit_price_minor`);
             const scalePow = 10n ** BigInt(item.unit_scale);
             const lineSubtotal = divideRoundHalfAwayFromZero(qty * unitPrice, scalePow);
-            const taxSnap = await resolveTaxSnapshot(tx, aeId, line.tax_rate_id, lineSubtotal);
+            const taxSnap = await resolveTaxSnapshot(tx, aeId, line.tax_rate_id, line.tax_category, lineSubtotal);
             const val = await consumeStockWithValuation(tx, aeId, item, line.warehouse_id, wh.allow_negative_stock, qty);
 
             serverSubtotal = safeAdd(serverSubtotal, taxSnap.taxableBaseMinor);

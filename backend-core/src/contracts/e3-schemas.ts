@@ -90,6 +90,17 @@ export const CreateSalesOrderLineSchema = z.strictObject({
   qty_ordered_scaled: PositiveMinorStringSchema,
   unit_price_minor: NonNegativeMinorStringSchema,
   tax_rate_id: z.string().uuid().optional(),
+  tax_category: z.enum(["exempt", "zero_rated", "out_of_scope"]).optional(),
+}).superRefine((val, ctx) => {
+  const hasRate = typeof val.tax_rate_id === "string";
+  const hasCat = typeof val.tax_category === "string";
+  if (hasRate === hasCat) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Exactly one of tax_rate_id or tax_category (exempt, zero_rated, out_of_scope) is required.",
+      path: [hasRate ? "tax_category" : "tax_rate_id"],
+    });
+  }
 });
 
 export const CreateSalesOrderPayloadSchema = z.strictObject({
@@ -132,6 +143,17 @@ export const PosCheckoutLineSchema = z.strictObject({
   qty_scaled: PositiveMinorStringSchema,
   unit_price_minor: NonNegativeMinorStringSchema,
   tax_rate_id: z.string().uuid().optional(),
+  tax_category: z.enum(["exempt", "zero_rated", "out_of_scope"]).optional(),
+}).superRefine((val, ctx) => {
+  const hasRate = typeof val.tax_rate_id === "string";
+  const hasCat = typeof val.tax_category === "string";
+  if (hasRate === hasCat) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Exactly one of tax_rate_id or tax_category (exempt, zero_rated, out_of_scope) is required.",
+      path: [hasRate ? "tax_category" : "tax_rate_id"],
+    });
+  }
 });
 
 export const PosCheckoutPayloadSchema = z.strictObject({

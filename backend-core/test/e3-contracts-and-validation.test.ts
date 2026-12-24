@@ -87,6 +87,7 @@ test("E3 Contracts: accept canonical minor-unit strings for Quotations, SO, PO, 
           warehouse_id: SAMPLE_UUID,
           qty_ordered_scaled: "200",
           unit_price_minor: "5750",
+          tax_category: "exempt",
         },
       ],
     }).success,
@@ -167,6 +168,95 @@ test("E3 Contracts: accept canonical minor-unit strings for Quotations, SO, PO, 
           qty_scaled: "100",
           unit_price_minor: "10000",
           tax_rate_id: SAMPLE_UUID,
+        },
+      ],
+    }).success,
+    true
+  );
+});
+
+test("E3 Contracts: fail-closed tax classification on SO and POS lines (forbid silent NULL tax)", () => {
+  assert.equal(
+    CreateSalesOrderPayloadSchema.safeParse({
+      party_link_id: SAMPLE_UUID,
+      order_date: "2026-04-10",
+      currency_code: "SAR",
+      lines: [
+        {
+          item_id: SAMPLE_UUID,
+          warehouse_id: SAMPLE_UUID,
+          qty_ordered_scaled: "100",
+          unit_price_minor: "5000",
+        },
+      ],
+    }).success,
+    false
+  );
+
+  assert.equal(
+    CreateSalesOrderPayloadSchema.safeParse({
+      party_link_id: SAMPLE_UUID,
+      order_date: "2026-04-10",
+      currency_code: "SAR",
+      lines: [
+        {
+          item_id: SAMPLE_UUID,
+          warehouse_id: SAMPLE_UUID,
+          qty_ordered_scaled: "100",
+          unit_price_minor: "5000",
+          tax_rate_id: SAMPLE_UUID,
+          tax_category: "exempt",
+        },
+      ],
+    }).success,
+    false
+  );
+
+  assert.equal(
+    PosCheckoutPayloadSchema.safeParse({
+      pos_session_id: SAMPLE_UUID,
+      currency_code: "SAR",
+      lines: [
+        {
+          item_id: SAMPLE_UUID,
+          warehouse_id: SAMPLE_UUID,
+          qty_scaled: "100",
+          unit_price_minor: "5000",
+        },
+      ],
+    }).success,
+    false
+  );
+
+  assert.equal(
+    PosCheckoutPayloadSchema.safeParse({
+      pos_session_id: SAMPLE_UUID,
+      currency_code: "SAR",
+      lines: [
+        {
+          item_id: SAMPLE_UUID,
+          warehouse_id: SAMPLE_UUID,
+          qty_scaled: "100",
+          unit_price_minor: "5000",
+          tax_rate_id: SAMPLE_UUID,
+          tax_category: "zero_rated",
+        },
+      ],
+    }).success,
+    false
+  );
+
+  assert.equal(
+    PosCheckoutPayloadSchema.safeParse({
+      pos_session_id: SAMPLE_UUID,
+      currency_code: "SAR",
+      lines: [
+        {
+          item_id: SAMPLE_UUID,
+          warehouse_id: SAMPLE_UUID,
+          qty_scaled: "100",
+          unit_price_minor: "5000",
+          tax_category: "out_of_scope",
         },
       ],
     }).success,
