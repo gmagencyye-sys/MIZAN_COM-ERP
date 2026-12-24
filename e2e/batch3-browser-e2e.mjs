@@ -1242,18 +1242,20 @@ async function main() {
       m13ScheduleId
     );
 
-    await makerPage.fill('[data-testid="m13-payment-input-' + m13ScheduleId + '"]', "100000");
-    const [m13PaymentResponse] = await Promise.all([
-      makerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/api/v1/entities/" + aeId + "/installment-schedules/" + m13ScheduleId + "/pay")),
-      makerPage.click('[data-testid="m13-payment-submit-' + m13ScheduleId + '"]'),
-    ]);
-    assert.equal(m13PaymentResponse.status(), 200, "M13 partial payment must return 200");
-    await makerPage.waitForFunction((id) => {
-      const row = document.querySelector('[data-testid="m13-installment-row"][data-schedule-id="' + id + '"]');
-      return row?.getAttribute("data-amount-paid-minor") === "100000" && row?.getAttribute("data-status") === "partial";
-    }, m13ScheduleId);
-
-    const m13Persisted = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    await makerPage.waitForSelector('[data-testid="m13-payment-m28-required-' + m13ScheduleId + ']');
+    assert.equal(
+      await makerPage.locator('[data-testid="m13-payment-input-' + m13ScheduleId + '"]').count(),
+      0,
+      "M13 UI must not expose schedule-only payment controls before M28 settlement is integrated."
+    );
+    const m13PaymentResponse = await signedApiRequest(
+      makerAuth.idToken,
+      "POST",
+      `/installment-schedules/${m13ScheduleId}/pay`,
+      { amount_paid_minor: "100000" }
+    );
+    assert.equal(m13PaymentResponse.status, 409, "M13 schedule-only payment must fail closed and require M28.");
+        const m13Persisted = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
       const template = await tx.query(
         "SELECT id, template_code, amount_minor::text AS amount_minor, cadence FROM public.recurring_templates WHERE accounting_entity_id = $1 AND template_code = $2",
         [aeId, m13TemplateCode]
@@ -1277,11 +1279,11 @@ async function main() {
     assert.equal(m13Persisted.template?.amount_minor, "250000");
     assert.equal(m13Persisted.schedule?.source_id, sinvId);
     assert.equal(m13Persisted.schedule?.amount_due_minor, "500000");
-    assert.equal(m13Persisted.schedule?.amount_paid_minor, "100000");
-    assert.equal(m13Persisted.schedule?.status, "partial");
+    assert.equal(m13Persisted.schedule?.amount_paid_minor, "0", "Rejected schedule-only settlement must not alter paid amount.");
+    assert.equal(m13Persisted.schedule?.status, "pending", "Rejected schedule-only settlement must leave schedule pending.");
     assert.equal(m13Persisted.templateAuditCount, 1);
-    assert.equal(m13Persisted.scheduleAuditCount, 2, "Installment create and payment must both be audited");
-    console.log("E3_M13_RECURRING_INSTALLMENTS_BROWSER_E2E=PASS (Chromium UI create/list/partial-pay, REST 201/200, PostgreSQL persistence, audit)");
+    assert.equal(m13Persisted.scheduleAuditCount, 1, "Only schedule creation is audited; rejected settlement must not append a payment event.");
+    console.log("E3_M13_RECURRING_INSTALLMENTS_BROWSER_E2E=PASS (Chromium template/schedule create-list, M28-only settlement enforced with REST 409, PostgreSQL no-mutation proof, audit)");
 
     const crRes = await signedApiRequest(makerAuth.idToken, "POST", "/cash-receipts", {
       party_id: customerId,

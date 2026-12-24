@@ -2057,9 +2057,6 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           } else if (payload.source_table === "supplier_invoices") {
             const r = await tx.query(`SELECT 1 FROM public.supplier_invoices WHERE accounting_entity_id = $1 AND id = $2`, [aeId, payload.source_id]);
             sourceExists = r.rows.length > 0;
-          } else if (payload.source_table === "sales_orders") {
-            const r = await tx.query(`SELECT 1 FROM public.sales_orders WHERE accounting_entity_id = $1 AND id = $2`, [aeId, payload.source_id]);
-            sourceExists = r.rows.length > 0;
           }
           if (!sourceExists) {
             throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Source document '${payload.source_id}' not found in '${payload.source_table}' for this entity.`);
@@ -2099,63 +2096,14 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
       }
     },
 
-    async recordInstallmentPayment({ ctx, commandId, idempotencyKey, requestHash, scheduleId, payload, meta }) {
-      const aeId = ctx.entity.accounting_entity_id;
-      try {
-        return await withTenantAppTransaction(runner, aeId, async (tx) => {
-          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
-          if (replay) return replay;
-
-          const cur = await tx.query<{ amount_due_minor: string; amount_paid_minor: string; status: string; currency_code: string }>(
-            `SELECT amount_due_minor::text AS amount_due_minor, amount_paid_minor::text AS amount_paid_minor, status, currency_code
-             FROM public.installment_schedules WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
-            [aeId, scheduleId]
-          );
-          const sched = cur.rows[0];
-          if (!sched) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Installment schedule not found.");
-
-          const due = BigInt(sched.amount_due_minor);
-          const alreadyPaid = BigInt(sched.amount_paid_minor);
-          const payAmt = parseBigIntMinorString(payload.amount_paid_minor, "amount_paid_minor");
-          const nextPaid = alreadyPaid + payAmt;
-          if (nextPaid > due) {
-            throw new MizanApiError("CONFLICT", `Installment overpayment rejected: paid (${nextPaid.toString()}) exceeds due (${due.toString()}).`, {
-              conflict_reason: "OVERPAYMENT_FORBIDDEN",
-            });
-          }
-          const nextStatus = nextPaid === due ? "paid" : "partial";
-          const upd = await tx.query<Record<string, unknown>>(
-            `UPDATE public.installment_schedules
-             SET amount_paid_minor = $3::bigint, status = $4
-             WHERE accounting_entity_id = $1 AND id = $2
-             RETURNING id, accounting_entity_id, source_table, source_id, installment_no,
-                       due_date::text AS due_date, currency_code,
-                       amount_due_minor::text AS amount_due_minor,
-                       amount_paid_minor::text AS amount_paid_minor, status`,
-            [aeId, scheduleId, nextPaid.toString(), nextStatus]
-          );
-          await appendE3Audit(tx, {
-            aeId,
-            actorUserId: ctx.actor.user_id,
-            actorName: ctx.actor.display_name,
-            actorRole: ctx.actor.role_code,
-            action: "installment_schedule.payment",
-            entityTable: "installment_schedules",
-            entityId: scheduleId,
-            documentNumber: null,
-            summary: `Recorded installment payment ${payAmt.toString()} ${sched.currency_code} (status=${nextStatus})`,
-            requestId: meta.request_id,
-          });
-          const body = { ok: true as const, command_id: commandId, resource_id: scheduleId, data: upd.rows[0]!, meta };
-          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, scheduleId, ctx.actor.user_id, body);
-          return { statusCode: 200, body };
-        });
-      } catch (err) {
-        mapE3PgError(err);
-      }
+    async recordInstallmentPayment(_command) {
+      throw new MizanApiError(
+        "CONFLICT",
+        "Installment settlement must be recorded through an M28 cash receipt/payment and allocation; schedule-only payment updates are disabled.",
+        { conflict_reason: "M28_SETTLEMENT_REQUIRED" }
+      );
     },
 
-    // -------------------------------------------------------------------------
     // M14 — Purchase Orders
     // -------------------------------------------------------------------------
     async listPurchaseOrders({ ctx }) {

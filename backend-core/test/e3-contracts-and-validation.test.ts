@@ -6,6 +6,7 @@ import {
   CreatePurchaseOrderPayloadSchema,
   CreateQuotationPayloadSchema,
   CreateSalesDeliveryPayloadSchema,
+  CreateRecurringTemplatePayloadSchema,
   CreateSalesOrderPayloadSchema,
   OpenPosSessionPayloadSchema,
   PosCheckoutPayloadSchema,
@@ -63,6 +64,31 @@ test("E3 Contracts: reject arbitrary source_table in installment_schedules (no d
     amount_due_minor: "5000",
   });
   assert.equal(validTable.success, true);
+});
+
+test("M13 contracts fail closed for recurring journal entries and sales-order installments", () => {
+  assert.equal(
+    CreateRecurringTemplatePayloadSchema.safeParse({
+      template_code: "REC-JE",
+      document_kind: "journal_entry",
+      cadence: "monthly",
+      next_run_date: "2026-05-01",
+      currency_code: "SAR",
+      amount_minor: "10000",
+    }).success,
+    false
+  );
+  assert.equal(
+    CreateInstallmentSchedulePayloadSchema.safeParse({
+      source_table: "sales_orders",
+      source_id: SAMPLE_UUID,
+      installment_no: 1,
+      due_date: "2026-05-01",
+      currency_code: "SAR",
+      amount_due_minor: "5000",
+    }).success,
+    false
+  );
 });
 
 test("E3 Contracts: accept canonical minor-unit strings for Quotations, SO, PO, POS, Delivery, Price Tiers, Installments", () => {

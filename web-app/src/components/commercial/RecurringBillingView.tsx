@@ -53,7 +53,6 @@ export const RecurringBillingView: React.FC<Props> = ({ locale, isOnline, tenant
   const [installmentNo, setInstallmentNo] = useState("1");
   const [dueDate, setDueDate] = useState(today);
   const [installmentAmount, setInstallmentAmount] = useState("");
-  const [payments, setPayments] = useState<Record<string, string>>({});
   const generation = useRef(0);
   const activeAe = useRef(aeId);
   activeAe.current = aeId;
@@ -69,7 +68,7 @@ export const RecurringBillingView: React.FC<Props> = ({ locale, isOnline, tenant
     const requestedAe = aeId;
     const requestGeneration = ++generation.current;
     const current = () => generation.current === requestGeneration && activeAe.current === requestedAe;
-    setTemplates([]); setSchedules([]); setPayments({}); setEntityForData(requestedAe);
+    setTemplates([]); setSchedules([]); setEntityForData(requestedAe);
     if (!requestedAe || !isOnline || !canRead) {
       setLoading(false);
       setError(!isOnline
@@ -134,19 +133,6 @@ export const RecurringBillingView: React.FC<Props> = ({ locale, isOnline, tenant
     finally { setBusy(false); }
   };
 
-  const pay = async (item: E3InstallmentSchedule) => {
-    const amount = payments[item.id] ?? "";
-    if (!/^[0-9]+$/.test(amount) || BigInt(amount) <= 0n) { setError(ar ? "أدخل مبلغ سداد موجباً." : "Enter a positive payment amount."); return; }
-    setBusy(true); setError(null); setNotice(null);
-    try {
-      const result = await apiClient.recordInstallmentPayment(aeId, item.id, { amount_paid_minor: amount });
-      if (!result.ok) throw new Error(result.errorMessage ?? (ar ? "تعذر تسجيل السداد." : "Could not record payment."));
-      setNotice(ar ? "تم تسجيل السداد وتحديث حالة القسط." : "Payment recorded and installment status updated.");
-      setPayments((prev) => ({ ...prev, [item.id]: "" })); await refresh();
-    } catch (err) { setError(err instanceof Error ? err.message : (ar ? "تعذر تسجيل السداد." : "Could not record payment.")); }
-    finally { setBusy(false); }
-  };
-
   const input = "w-full min-h-[44px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm";
   const button = "min-h-[44px] rounded-lg bg-[#881C2D] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50";
   const label = "mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300";
@@ -160,8 +146,8 @@ export const RecurringBillingView: React.FC<Props> = ({ locale, isOnline, tenant
     <header className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
       <p className="text-xs font-semibold uppercase tracking-wide text-[#881C2D]">M13 · RECURRING BILLING &amp; INSTALLMENTS</p>
       <h2 className="mt-1 text-xl font-bold text-slate-900 dark:text-white">{ar ? "الفوترة المتكررة والأقساط" : "Recurring Billing & Installments"}</h2>
-      <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{ar ? "إدارة قوالب الفوترة وجداول الاستحقاق وتسجيل مبالغ السداد عبر واجهات REST الحالية." : "Manage recurring templates, installment schedules and recorded payment amounts through the current REST API."}</p>
-      <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{ar ? "حدود الوظائف الحالية: إنشاء القوالب لا يشغّل إصدار الفواتير دورياً تلقائياً، وتسجيل مبلغ القسط يحدّث سجل القسط والتدقيق فقط ولا ينشئ سند قبض أو قيداً محاسبياً." : "Current API boundary: creating a template does not automatically issue recurring invoices; recording an installment payment updates the schedule and audit trail only, and does not create a cash receipt or journal entry."}</p>
+      <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{ar ? "إدارة قوالب الفوترة وجداول الاستحقاق. لا يُسجّل السداد إلا من خلال مستندات M28 وتخصيصاتها." : "Manage recurring templates and installment schedules. Settlements must be posted through M28 receipt/payment documents and allocations."}</p>
+      <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{ar ? "حدود الوظائف الحالية: إنشاء القوالب لا يصدر الفواتير تلقائياً. سداد الأقساط معطّل هنا حتى يُنفّذ عبر سند قبض/دفع M28 مع التخصيص والقيد المحاسبي." : "Current API boundary: templates do not automatically issue invoices. Installment settlement is disabled here until an M28 receipt/payment, allocation and accounting entry are created."}</p>
     </header>
     {error && <div role="alert" className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800 dark:bg-rose-950/30 dark:text-rose-200">{error}</div>}
     {notice && <div role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200">{notice}</div>}
@@ -173,7 +159,7 @@ export const RecurringBillingView: React.FC<Props> = ({ locale, isOnline, tenant
         <h3 className="font-bold">{ar ? "قالب فوترة متكررة جديد" : "New recurring template"}</h3>
         <label className={label}>{ar ? "رمز القالب" : "Template code"}<input className={input} required minLength={2} maxLength={48} value={code} onChange={(e) => setCode(e.target.value)} disabled={!canCreate || busy} data-testid="m13-template-code"/></label>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <label className={label}>{ar ? "نوع المستند" : "Document kind"}<select className={input} value={kind} onChange={(e) => setKind(e.target.value as E3RecurringTemplate["document_kind"])} disabled={!canCreate || busy}><option value="sales_invoice">{ar ? "فاتورة مبيعات" : "Sales invoice"}</option><option value="supplier_invoice">{ar ? "فاتورة مورد" : "Supplier invoice"}</option><option value="journal_entry">{ar ? "قيد يومية" : "Journal entry"}</option></select></label>
+          <label className={label}>{ar ? "نوع المستند" : "Document kind"}<select className={input} value={kind} onChange={(e) => setKind(e.target.value as E3RecurringTemplate["document_kind"])} disabled={!canCreate || busy}><option value="sales_invoice">{ar ? "فاتورة مبيعات" : "Sales invoice"}</option><option value="supplier_invoice">{ar ? "فاتورة مورد" : "Supplier invoice"}</option></select></label>
           <label className={label}>{ar ? "الدورية" : "Cadence"}<select className={input} value={cadence} onChange={(e) => setCadence(e.target.value as E3RecurringTemplate["cadence"])} disabled={!canCreate || busy}><option value="weekly">{ar ? "أسبوعي" : "Weekly"}</option><option value="monthly">{ar ? "شهري" : "Monthly"}</option><option value="quarterly">{ar ? "ربع سنوي" : "Quarterly"}</option><option value="annual">{ar ? "سنوي" : "Annual"}</option></select></label>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -186,7 +172,7 @@ export const RecurringBillingView: React.FC<Props> = ({ locale, isOnline, tenant
 
       <form data-testid="m13-installment-form" onSubmit={createSchedule} className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
         <h3 className="font-bold">{ar ? "إضافة قسط إلى مستند" : "Add installment to source document"}</h3>
-        <label className={label}>{ar ? "نوع المستند المصدر" : "Source document type"}<select className={input} value={sourceTable} onChange={(e) => setSourceTable(e.target.value as E3InstallmentSchedule["source_table"])} disabled={!canCreate || busy}><option value="sales_invoices">{ar ? "فاتورة مبيعات" : "Sales invoice"}</option><option value="supplier_invoices">{ar ? "فاتورة مورد" : "Supplier invoice"}</option><option value="sales_orders">{ar ? "أمر بيع" : "Sales order"}</option></select></label>
+        <label className={label}>{ar ? "نوع المستند المصدر" : "Source document type"}<select className={input} value={sourceTable} onChange={(e) => setSourceTable(e.target.value as E3InstallmentSchedule["source_table"])} disabled={!canCreate || busy}><option value="sales_invoices">{ar ? "فاتورة مبيعات" : "Sales invoice"}</option><option value="supplier_invoices">{ar ? "فاتورة مورد" : "Supplier invoice"}</option></select></label>
         <label className={label}>{ar ? "معرّف المستند المصدر (UUID)" : "Source document ID (UUID)"}<input className={input} required value={sourceId} onChange={(e) => setSourceId(e.target.value)} disabled={!canCreate || busy} data-testid="m13-source-id"/></label>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className={label}>{ar ? "رقم القسط" : "Installment number"}<input className={input} type="number" min={1} max={360} step={1} required value={installmentNo} onChange={(e) => setInstallmentNo(e.target.value)} disabled={!canCreate || busy} data-testid="m13-installment-no"/></label>
@@ -206,7 +192,7 @@ export const RecurringBillingView: React.FC<Props> = ({ locale, isOnline, tenant
     <section className="space-y-3">
       <h3 className="font-bold">{ar ? "جدول الأقساط والتحصيل" : "Installment schedules & collections"}</h3>
       {loading ? <p className="text-sm text-slate-500">{ar ? "جارٍ التحميل..." : "Loading..."}</p> : visibleSchedules.length === 0 ? <p className="rounded-lg bg-slate-50 dark:bg-slate-900 p-4 text-sm text-slate-500">{ar ? "لا توجد أقساط مسجلة." : "No installment schedules found."}</p> :
-        <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800"><table className="w-full min-w-[900px] text-sm"><thead className="bg-slate-50 dark:bg-slate-900"><tr><th className="p-3 text-start">{ar ? "المصدر" : "Source"}</th><th className="p-3 text-start">{ar ? "رقم القسط" : "No."}</th><th className="p-3 text-start">{ar ? "الاستحقاق" : "Due date"}</th><th className="p-3 text-end">{ar ? "المستحق" : "Due"}</th><th className="p-3 text-end">{ar ? "المسدد" : "Paid"}</th><th className="p-3 text-start">{ar ? "الحالة" : "Status"}</th><th className="p-3 text-start">{ar ? "تسجيل سداد (minor)" : "Record payment (minor)"}</th></tr></thead><tbody>{visibleSchedules.map((item) => <tr key={item.id} data-testid="m13-installment-row" data-schedule-id={item.id} data-amount-paid-minor={item.amount_paid_minor} data-status={item.status} className="border-t border-slate-100 dark:border-slate-800"><td className="p-3"><span className="font-semibold">{item.source_table}</span><br/><span className="text-xs text-slate-500">{item.source_id}</span></td><td className="p-3">{item.installment_no}</td><td className="p-3">{item.due_date}</td><td className="p-3 text-end tabular-nums">{amount(item.amount_due_minor, item.currency_code)}</td><td className="p-3 text-end tabular-nums">{amount(item.amount_paid_minor, item.currency_code)}</td><td className="p-3">{item.status === "paid" ? (ar ? "مسدد" : "Paid") : item.status === "partial" ? (ar ? "جزئي" : "Partial") : (ar ? "معلق" : "Pending")}</td><td className="p-3"><div className="flex min-w-[220px] gap-2"><input aria-label={ar ? "مبلغ السداد بوحدة العملة الصغرى" : "Payment amount in minor units"} className="min-h-[44px] w-32 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2" inputMode="numeric" pattern="[0-9]+" value={payments[item.id] ?? ""} data-testid={"m13-payment-input-" + item.id} onChange={(e) => setPayments((prev) => ({ ...prev, [item.id]: e.target.value }))} disabled={!canCreate || busy || !isOnline || item.status === "paid"}/><button type="button" data-testid={"m13-payment-submit-" + item.id} className={button} onClick={() => void pay(item)} disabled={!canCreate || busy || !isOnline || item.status === "paid"}>{ar ? "سداد" : "Pay"}</button></div></td></tr>)}</tbody></table></div>}
+        <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800"><table className="w-full min-w-[900px] text-sm"><thead className="bg-slate-50 dark:bg-slate-900"><tr><th className="p-3 text-start">{ar ? "المصدر" : "Source"}</th><th className="p-3 text-start">{ar ? "رقم القسط" : "No."}</th><th className="p-3 text-start">{ar ? "الاستحقاق" : "Due date"}</th><th className="p-3 text-end">{ar ? "المستحق" : "Due"}</th><th className="p-3 text-end">{ar ? "المسدد" : "Paid"}</th><th className="p-3 text-start">{ar ? "الحالة" : "Status"}</th><th className="p-3 text-start">{ar ? "التسوية عبر M28" : "Settlement via M28"}</th></tr></thead><tbody>{visibleSchedules.map((item) => <tr key={item.id} data-testid="m13-installment-row" data-schedule-id={item.id} data-amount-paid-minor={item.amount_paid_minor} data-status={item.status} className="border-t border-slate-100 dark:border-slate-800"><td className="p-3"><span className="font-semibold">{item.source_table}</span><br/><span className="text-xs text-slate-500">{item.source_id}</span></td><td className="p-3">{item.installment_no}</td><td className="p-3">{item.due_date}</td><td className="p-3 text-end tabular-nums">{amount(item.amount_due_minor, item.currency_code)}</td><td className="p-3 text-end tabular-nums">{amount(item.amount_paid_minor, item.currency_code)}</td><td className="p-3">{item.status === "paid" ? (ar ? "مسدد" : "Paid") : item.status === "partial" ? (ar ? "جزئي" : "Partial") : (ar ? "معلق" : "Pending")}</td><td className="p-3"><span className="text-xs text-slate-500" data-testid={"m13-payment-m28-required-" + item.id}>{ar ? "يُسجّل السداد عبر سند قبض/دفع M28 بعد التخصيص والترحيل." : "Post settlement through an M28 receipt/payment, allocation and posting."}</span></td></td></tr>)}</tbody></table></div>}
     </section>
   </section>;
 };

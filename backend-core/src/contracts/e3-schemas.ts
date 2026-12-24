@@ -191,7 +191,7 @@ export type CreateSalesDeliveryPayload = z.infer<typeof CreateSalesDeliveryPaylo
 
 export const CreateRecurringTemplatePayloadSchema = z.strictObject({
   template_code: z.string().trim().min(2).max(48),
-  document_kind: z.enum(["sales_invoice", "supplier_invoice", "journal_entry"]),
+  document_kind: z.enum(["sales_invoice", "supplier_invoice"]),
   cadence: z.enum(["weekly", "monthly", "quarterly", "annual"]),
   next_run_date: IsoDateOnlySchema,
   currency_code: CurrencyCodeSchema,
@@ -202,7 +202,6 @@ export type CreateRecurringTemplatePayload = z.infer<typeof CreateRecurringTempl
 export const AllowedInstallmentSourceTableSchema = z.enum([
   "sales_invoices",
   "supplier_invoices",
-  "sales_orders",
 ]);
 
 export const CreateInstallmentSchedulePayloadSchema = z.strictObject({

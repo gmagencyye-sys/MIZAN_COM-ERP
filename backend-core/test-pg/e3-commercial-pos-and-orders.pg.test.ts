@@ -730,20 +730,20 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       });
       assert.equal(chkWavgZeroCostShortage.status, 409);
 
-      // M13 Recurring Template & Installment Schedule (with overpayment guard)
+      // M13 fail-closed boundaries: no unbalanced journal template, no sales-order advance schedule,
+      // and no schedule-only payment until it creates an actual M28 receipt/payment + allocation.
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, "/recurring-templates", {
+        template_code: "REC-JE-01", document_kind: "journal_entry", cadence: "monthly", next_run_date: "2026-05-01", currency_code: "SAR", amount_minor: "10000",
+      })).status, 422, "Recurring journal_entry is disabled until balanced multi-line templates exist.");
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, "/recurring-templates", {
         template_code: "REC-01", document_kind: "sales_invoice", cadence: "monthly", next_run_date: "2026-05-01", currency_code: "SAR", amount_minor: "10000",
       })).status, 201);
-      const instRes = await signedPost(app, "tok-e3-owner-a", aeA, "/installment-schedules", {
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, "/installment-schedules", {
         source_table: "sales_orders", source_id: soId, installment_no: 1, due_date: "2026-05-01", currency_code: "SAR", amount_due_minor: "10000",
-      });
-      assert.equal(instRes.status, 201);
-      const schedId = ((await instRes.json()) as any).resource_id as string;
-      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/installment-schedules/${schedId}/pay`, { amount_paid_minor: "4000" })).status, 200);
-      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/installment-schedules/${schedId}/pay`, { amount_paid_minor: "7000" })).status, 409);
-      const paidFull = await signedPost(app, "tok-e3-owner-a", aeA, `/installment-schedules/${schedId}/pay`, { amount_paid_minor: "6000" });
-      assert.equal(paidFull.status, 200);
-      assert.equal(((await paidFull.json()) as any).data.status, "paid");
+      })).status, 422, "Sales-order installment source is blocked pending the approved customer-advance policy.");
+      const scheduleOnlyPayment = await signedPost(app, "tok-e3-owner-a", aeA, `/installment-schedules/${randomUUID()}/pay`, { amount_paid_minor: "4000" });
+      assert.equal(scheduleOnlyPayment.status, 409, "Schedule-only payment cannot be recorded without M28 settlement.");
+      assert.match(JSON.stringify(await scheduleOnlyPayment.json()), /M28_SETTLEMENT_REQUIRED/);
 
       // M14 Purchase Order lifecycle
       const poRes = await signedPost(app, "tok-e3-owner-a", aeA, "/purchase-orders", {

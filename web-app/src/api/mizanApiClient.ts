@@ -338,14 +338,14 @@ export interface E3PriceTierResolveResponse {
 
 export interface E3RecurringTemplate {
   readonly id: string; readonly accounting_entity_id: string; readonly template_code: string;
-  readonly document_kind: "sales_invoice" | "supplier_invoice" | "journal_entry";
+  readonly document_kind: "sales_invoice" | "supplier_invoice";
   readonly cadence: "weekly" | "monthly" | "quarterly" | "annual";
   readonly next_run_date: string; readonly currency_code: string; readonly amount_minor: string;
   readonly is_active: boolean; readonly created_by_user_id: string; readonly created_at_utc: string;
 }
 export interface E3InstallmentSchedule {
   readonly id: string; readonly accounting_entity_id: string;
-  readonly source_table: "sales_invoices" | "supplier_invoices" | "sales_orders";
+  readonly source_table: "sales_invoices" | "supplier_invoices";
   readonly source_id: string; readonly installment_no: number; readonly due_date: string;
   readonly currency_code: string; readonly amount_due_minor: string; readonly amount_paid_minor: string;
   readonly status: "pending" | "partial" | "paid";
