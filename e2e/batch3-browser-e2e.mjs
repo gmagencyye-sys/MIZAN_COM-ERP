@@ -995,6 +995,183 @@ async function main() {
     assert.equal(itemRes.status, 201);
     const svcItemId = itemRes.json.resource_id;
 
+    // Real Chromium E2E — E3 CRM + Price Tiers (REST -> PostgreSQL -> reload persistence)
+    // This scenario deliberately reuses the isolated PostgreSQL/Auth Emulator/Node/Hono/Vite
+    // harness and seeded customer + item above; no mocked fetch or local financial cache.
+    const e3LeadCode = `CRM-E3-${suffix}`;
+    const e3LeadContact = `E3 Browser Contact ${suffix}`;
+    const e3OpportunityTitle = `E3 Browser Opportunity ${suffix}`;
+    const e3TierCode = `PT-E3-${suffix}`;
+
+    await syncPageToTab(checkerPage, "nav-commercial");
+    await checkerPage.waitForSelector('[data-testid="commercial-tab-crm"]');
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/crm/leads`) && r.status() === 200),
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/crm/opportunities`) && r.status() === 200),
+      checkerPage.click('[data-testid="commercial-tab-crm"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="crm-create-lead-form"]');
+    await checkerPage.fill('[data-testid="crm-lead-code"]', e3LeadCode);
+    await checkerPage.fill('[data-testid="crm-contact-name"]', e3LeadContact);
+    await checkerPage.fill('[data-testid="crm-organization-name"]', `E3 Browser Org ${suffix}`);
+    const [e3LeadResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/crm/leads`)),
+      checkerPage.click('[data-testid="crm-create-lead-submit"]'),
+    ]);
+    assert.equal(e3LeadResponse.status(), 201, "CRM lead creation must reach REST and return 201");
+    const e3LeadBody = await e3LeadResponse.json();
+    const e3LeadId = e3LeadBody?.resource_id ?? e3LeadBody?.data?.id ?? e3LeadBody?.data?.lead?.id;
+    assert.ok(e3LeadId, "CRM lead REST response must identify the created lead");
+    await checkerPage.waitForFunction(
+      (code) => [...document.querySelectorAll('[data-testid="crm-lead-row"]')].some((row) => row.textContent?.includes(code)),
+      e3LeadCode
+    );
+
+    await checkerPage.waitForFunction(
+      (customerId) => {
+        const select = document.querySelector('[data-testid="crm-opportunity-customer"]');
+        return select instanceof HTMLSelectElement && [...select.options].some((option) => option.value === customerId);
+      },
+      customerId
+    );
+    await checkerPage.selectOption('[data-testid="crm-opportunity-lead"]', e3LeadId);
+    await checkerPage.selectOption('[data-testid="crm-opportunity-customer"]', customerId);
+    await checkerPage.fill('[data-testid="crm-opportunity-title"]', e3OpportunityTitle);
+    await checkerPage.selectOption('[data-testid="crm-opportunity-currency"]', "SAR");
+    await checkerPage.fill('[data-testid="crm-opportunity-probability"]', "6500");
+    await checkerPage.fill('[data-testid="crm-opportunity-expected-value"]', "125000");
+    const [e3OpportunityResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/crm/opportunities`)),
+      checkerPage.click('[data-testid="crm-create-opportunity-submit"]'),
+    ]);
+    assert.equal(e3OpportunityResponse.status(), 201, "CRM opportunity creation must reach REST and return 201");
+    const e3OpportunityBody = await e3OpportunityResponse.json();
+    const e3OpportunityId = e3OpportunityBody?.resource_id ?? e3OpportunityBody?.data?.id ?? e3OpportunityBody?.data?.opportunity?.id;
+    assert.ok(e3OpportunityId, "CRM opportunity REST response must identify the created opportunity");
+    await checkerPage.waitForFunction(
+      (title) => [...document.querySelectorAll('[data-testid="crm-opportunity-row"]')].some((row) => row.textContent?.includes(title)),
+      e3OpportunityTitle
+    );
+
+    await checkerPage.click('[data-testid="commercial-tab-price-tiers"]');
+    await checkerPage.waitForSelector('[data-testid="price-tier-create-form"]');
+    await checkerPage.waitForFunction(
+      (itemId) => {
+        const select = document.querySelector('[data-testid="price-tier-item-select"]');
+        return select instanceof HTMLSelectElement && [...select.options].some((option) => option.value === itemId);
+      },
+      svcItemId
+    );
+    await checkerPage.selectOption('[data-testid="price-tier-item-select"]', svcItemId);
+    await checkerPage.fill('[data-testid="price-tier-code"]', e3TierCode);
+    await checkerPage.selectOption('[data-testid="price-tier-currency"]', "SAR");
+    await checkerPage.fill('[data-testid="price-tier-min-qty"]', "100");
+    await checkerPage.fill('[data-testid="price-tier-unit-price"]', "12345");
+    const [e3PriceTierResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/price-tiers`)),
+      checkerPage.click('[data-testid="price-tier-create-submit"]'),
+    ]);
+    assert.equal(e3PriceTierResponse.status(), 201, "Price Tier creation must reach REST and return 201");
+    await checkerPage.waitForFunction(
+      (code) => [...document.querySelectorAll('[data-testid="price-tier-row"]')].some((row) => row.textContent?.includes(code)),
+      e3TierCode
+    );
+
+    await checkerPage.fill('[data-testid="price-tier-resolve-qty"]', "200");
+    await checkerPage.fill('[data-testid="price-tier-resolve-form"] input:not([data-testid])', e3TierCode);
+    const [e3ResolveResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/price-tiers/resolve`) && r.status() === 200),
+      checkerPage.click('[data-testid="price-tier-resolve-submit"]'),
+    ]);
+    assert.equal(e3ResolveResponse.status(), 200, "Price Tier resolve must reach REST and return 200");
+    const e3ResolvedBody = await e3ResolveResponse.json();
+    assert.equal(e3ResolvedBody?.data?.tier?.tier_code, e3TierCode, "Server must resolve the newly-created tier");
+    assert.equal(e3ResolvedBody?.data?.tier?.unit_price_minor, "12345", "Server must return the persisted minor-unit price");
+    await checkerPage.waitForFunction(
+      (code) => document.querySelector('[data-testid="price-tier-resolved-value"]')?.textContent?.includes(code) ?? false,
+      e3TierCode
+    );
+
+    // Reload the real browser, re-authenticate, and prove both CRM records + pricing survive.
+    await checkerPage.reload({ waitUntil: "networkidle" });
+    await signInAndSync(checkerPage, checkerEmail);
+    await clickNavTestId(checkerPage, "nav-commercial");
+    await checkerPage.waitForSelector('[data-testid="commercial-tab-crm"]');
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/crm/leads`) && r.status() === 200),
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/crm/opportunities`) && r.status() === 200),
+      checkerPage.click('[data-testid="commercial-tab-crm"]'),
+    ]);
+    await checkerPage.waitForFunction(
+      ({ code, title }) => {
+        const leads = [...document.querySelectorAll('[data-testid="crm-lead-row"]')].some((row) => row.textContent?.includes(code));
+        const opportunities = [...document.querySelectorAll('[data-testid="crm-opportunity-row"]')].some((row) => row.textContent?.includes(title));
+        return leads && opportunities;
+      },
+      { code: e3LeadCode, title: e3OpportunityTitle }
+    );
+    await checkerPage.click('[data-testid="commercial-tab-price-tiers"]');
+    await checkerPage.waitForSelector('[data-testid="price-tier-row"]');
+    await checkerPage.waitForFunction(
+      (code) => [...document.querySelectorAll('[data-testid="price-tier-row"]')].some((row) => row.textContent?.includes(code)),
+      e3TierCode
+    );
+    await checkerPage.fill('[data-testid="price-tier-resolve-qty"]', "200");
+    await checkerPage.fill('[data-testid="price-tier-resolve-form"] input:not([data-testid])', e3TierCode);
+    const [e3ResolveAfterReload] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/price-tiers/resolve`) && r.status() === 200),
+      checkerPage.click('[data-testid="price-tier-resolve-submit"]'),
+    ]);
+    assert.equal((await e3ResolveAfterReload.json())?.data?.tier?.tier_code, e3TierCode, "Price Tier resolve must still work after reload");
+
+    const e3Persisted = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+      const lead = await tx.query(
+        `SELECT id, lead_code, contact_name FROM public.crm_leads WHERE accounting_entity_id = $1 AND id = $2::uuid`,
+        [aeId, e3LeadId]
+      );
+      const opportunity = await tx.query(
+        `SELECT id, lead_id, party_link_id, title, expected_value_minor::text, probability_bps FROM public.crm_opportunities WHERE accounting_entity_id = $1 AND id = $2::uuid`,
+        [aeId, e3OpportunityId]
+      );
+      const tier = await tx.query(
+        `SELECT id, item_id, tier_code, currency_code, min_qty_scaled::text, unit_price_minor::text FROM public.price_tiers WHERE accounting_entity_id = $1 AND item_id = $2::uuid AND tier_code = $3`,
+        [aeId, svcItemId, e3TierCode]
+      );
+      const leadAudit = await tx.query(
+        `SELECT COUNT(*)::int AS count FROM public.audit_logs WHERE accounting_entity_id = $1 AND entity_id = $2::uuid`,
+        [aeId, e3LeadId]
+      );
+      const opportunityAudit = await tx.query(
+        `SELECT COUNT(*)::int AS count FROM public.audit_logs WHERE accounting_entity_id = $1 AND entity_id = $2::uuid`,
+        [aeId, e3OpportunityId]
+      );
+      const tierAudit = await tx.query(
+        `SELECT COUNT(*)::int AS count FROM public.audit_logs WHERE accounting_entity_id = $1 AND entity_id = $2::uuid`,
+        [aeId, tier.rows[0]?.id ?? randomUUID()]
+      );
+      return {
+        lead: lead.rows[0] ?? null,
+        opportunity: opportunity.rows[0] ?? null,
+        tier: tier.rows[0] ?? null,
+        leadAuditCount: leadAudit.rows[0]?.count ?? 0,
+        opportunityAuditCount: opportunityAudit.rows[0]?.count ?? 0,
+        tierAuditCount: tierAudit.rows[0]?.count ?? 0,
+      };
+    });
+    assert.equal(e3Persisted.lead?.id, e3LeadId, "CRM lead must persist in PostgreSQL");
+    assert.equal(e3Persisted.opportunity?.id, e3OpportunityId, "CRM opportunity must persist in PostgreSQL");
+    assert.equal(e3Persisted.opportunity?.lead_id, e3LeadId, "CRM opportunity must retain its lead link");
+    assert.equal(e3Persisted.opportunity?.party_link_id, customerId, "CRM opportunity must persist the exact accounting-entity party-link id");
+    assert.equal(e3Persisted.opportunity?.expected_value_minor, "125000");
+    assert.equal(e3Persisted.opportunity?.probability_bps, 6500);
+    assert.equal(e3Persisted.tier?.tier_code, e3TierCode, "Price Tier must persist in PostgreSQL");
+    assert.equal(e3Persisted.tier?.item_id, svcItemId);
+    assert.equal(e3Persisted.tier?.unit_price_minor, "12345");
+    assert.equal(e3Persisted.leadAuditCount, 1, "CRM lead must have one audit record");
+    assert.equal(e3Persisted.opportunityAuditCount, 1, "CRM opportunity must have one audit record");
+    assert.equal(e3Persisted.tierAuditCount, 1, "Price Tier must have one audit record");
+    console.log("E3_CRM_PRICE_TIERS_BROWSER_E2E=PASS (Chromium UI CRUD, REST 201/200, PostgreSQL persistence, audit, reload)");
+    
     const sinvRes = await signedApiRequest(makerAuth.idToken, "POST", "/sales-invoices", {
       party_id: customerId,
       fiscal_period_id: aprilPeriodId,
