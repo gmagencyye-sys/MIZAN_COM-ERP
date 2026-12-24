@@ -2607,7 +2607,7 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
                   throw new MizanApiError("VALIDATION_FAILED", `Invoice line quantity or item does not match delivered line '${delLineId}'.`);
                 }
                 const invoicedRes = await tx.query<{ invoiced_qty_scaled: string }>(
-                  `SELECT COALESCE(SUM(sil.qty_scaled), 0)::text AS invoiced_qty_scaled
+                  `SELECT COALESCE(SUM(sil.quantity_scaled), 0)::text AS invoiced_qty_scaled
                    FROM public.sales_invoice_lines sil
                    JOIN public.sales_invoices si
                      ON si.accounting_entity_id = sil.accounting_entity_id AND si.id = sil.sales_invoice_id
