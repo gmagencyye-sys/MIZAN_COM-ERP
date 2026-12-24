@@ -295,12 +295,12 @@ async function verifyViewport(browser, baseUrl, viewport, targetLocale) {
           const box = await tab.boundingBox();
           assert.ok(box, `${screenLabel}: commercial tab[${index}] must have a bounding box`);
           assert.ok(
-            box!.x >= -2 && box!.x + box!.width <= viewport.width + 2,
+            box.x >= -2 && box.x + box.width <= viewport.width + 2,
             `${screenLabel}: commercial tab[${index}] must stay inside viewport, box=${JSON.stringify(box)}`
           );
           assert.ok(
-            box!.height >= 44,
-            `${screenLabel}: commercial tab[${index}] must be at least 44px high, height=${box!.height}`
+            box.height >= 44,
+            `${screenLabel}: commercial tab[${index}] must be at least 44px high, height=${box.height}`
           );
           const label = (await tab.innerText()).trim();
           assert.ok(label.length > 0, `${screenLabel}: commercial tab[${index}] must have a localized label`);
