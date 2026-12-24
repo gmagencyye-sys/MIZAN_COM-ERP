@@ -122,13 +122,14 @@ export function registerE3Routes(deps: {
       tokenVerifier,
       membershipStore,
     });
-    return { aeId, ctx, e3: requireE3Port(persistence) };
+    return { aeId, ctx };
   }
 
   async function authAndPerm(c: Context, perm: string) {
     const auth = await authContext(c);
     assertPermission(auth.ctx.actor.role_code, perm);
-    return auth;
+    // Resolve optional module persistence only after authorization, preserving fail-closed 403 semantics.
+    return { ...auth, e3: requireE3Port(persistence) };
   }
 
   // ===========================================================================
@@ -420,17 +421,18 @@ export function registerE3Routes(deps: {
   // ===========================================================================
   app.get("/api/v1/entities/:aeId/recurring-templates", async (c) => {
     const meta = buildMeta(c);
-    const { ctx, e3 } = await authContext(c);
+    const { ctx } = await authContext(c);
     // The list contains both sales and supplier templates, so require both canonical read grants.
     assertPermission(ctx.actor.role_code, "sales_invoice.read");
     assertPermission(ctx.actor.role_code, "supplier_invoice.read");
+    const e3 = requireE3Port(persistence);
     const items = await e3.listRecurringTemplates({ ctx });
     return c.json({ ok: true, data: { items }, meta }, 200);
   });
 
   app.post("/api/v1/entities/:aeId/recurring-templates", async (c) => {
     const meta = buildMeta(c);
-    const { aeId, ctx, e3 } = await authContext(c);
+    const { aeId, ctx } = await authContext(c);
     const cmd = await parseE3Command({
       c,
       schema: CreateRecurringTemplatePayloadSchema,
@@ -444,13 +446,14 @@ export function registerE3Routes(deps: {
       ctx.actor.role_code,
       cmd.payload.document_kind === "supplier_invoice" ? "supplier_invoice.create" : "sales_invoice.create"
     );
+    const e3 = requireE3Port(persistence);
     const res = await e3.createRecurringTemplate({ ctx, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
     return c.json(res.body, res.statusCode);
   });
 
   app.get("/api/v1/entities/:aeId/installment-schedules", async (c) => {
     const meta = buildMeta(c);
-    const { ctx, e3 } = await authContext(c);
+    const { ctx } = await authContext(c);
     const sourceTable = c.req.query("source_table")?.trim();
     if (sourceTable && sourceTable !== "sales_invoices" && sourceTable !== "supplier_invoices") {
       throw new MizanApiError("VALIDATION_FAILED", "source_table must be sales_invoices or supplier_invoices.");
@@ -460,10 +463,10 @@ export function registerE3Routes(deps: {
     } else if (sourceTable === "supplier_invoices") {
       assertPermission(ctx.actor.role_code, "supplier_invoice.read");
     } else {
-      // An unfiltered result includes both types; do not expose supplier schedules to sales-only readers.
       assertPermission(ctx.actor.role_code, "sales_invoice.read");
       assertPermission(ctx.actor.role_code, "supplier_invoice.read");
     }
+    const e3 = requireE3Port(persistence);
     const rawSourceId = c.req.query("source_id");
     const sourceId = rawSourceId ? assertUuidParam(rawSourceId, "source_id") : undefined;
     const items = await e3.listInstallmentSchedules({ ctx, sourceTable, sourceId });
@@ -472,7 +475,7 @@ export function registerE3Routes(deps: {
 
   app.post("/api/v1/entities/:aeId/installment-schedules", async (c) => {
     const meta = buildMeta(c);
-    const { aeId, ctx, e3 } = await authContext(c);
+    const { aeId, ctx } = await authContext(c);
     const cmd = await parseE3Command({
       c,
       schema: CreateInstallmentSchedulePayloadSchema,
@@ -486,6 +489,7 @@ export function registerE3Routes(deps: {
       ctx.actor.role_code,
       cmd.payload.source_table === "supplier_invoices" ? "supplier_invoice.create" : "sales_invoice.create"
     );
+    const e3 = requireE3Port(persistence);
     const res = await e3.createInstallmentSchedule({ ctx, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
     return c.json(res.body, res.statusCode);
   });
@@ -507,7 +511,6 @@ export function registerE3Routes(deps: {
     return c.json(res.body, res.statusCode);
   });
 
-  // ===========================================================================
   // M14 — Purchase Orders
   // ===========================================================================
   app.get("/api/v1/entities/:aeId/purchase-orders", async (c) => {
