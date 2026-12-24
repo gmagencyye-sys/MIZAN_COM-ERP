@@ -1242,7 +1242,7 @@ async function main() {
       m13ScheduleId
     );
 
-    await makerPage.waitForSelector('[data-testid="m13-payment-m28-required-' + m13ScheduleId + ']');
+    await makerPage.waitForSelector('[data-testid="m13-payment-m28-required-' + m13ScheduleId + '"]');
     assert.equal(
       await makerPage.locator('[data-testid="m13-payment-input-' + m13ScheduleId + '"]').count(),
       0,

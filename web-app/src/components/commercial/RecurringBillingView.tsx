@@ -27,8 +27,11 @@ const today = () => new Date().toISOString().slice(0, 10);
 export const RecurringBillingView: React.FC<Props> = ({ locale, isOnline, tenantContext, entityContext, apiClient }) => {
   const ar = locale === "ar";
   const aeId = tenantContext.accountingEntityId.trim();
-  const canRead = tenantContext.actorPermissions.includes("sales_invoice.read");
-  const canCreate = tenantContext.actorPermissions.includes("sales_invoice.create");
+  const canRead = tenantContext.actorPermissions.includes("sales_invoice.read")
+    && tenantContext.actorPermissions.includes("supplier_invoice.read");
+  const canCreateSales = tenantContext.actorPermissions.includes("sales_invoice.create");
+  const canCreateSupplier = tenantContext.actorPermissions.includes("supplier_invoice.create");
+  const canCreate = canCreateSales || canCreateSupplier;
   const baseCurrency = entityContext?.base_currency?.code ?? tenantContext.currencyCode ?? "";
   const currencies = useMemo(() => {
     if (entityContext?.currencies?.length) return entityContext.currencies;
@@ -49,6 +52,8 @@ export const RecurringBillingView: React.FC<Props> = ({ locale, isOnline, tenant
   const [nextRun, setNextRun] = useState(today);
   const [templateAmount, setTemplateAmount] = useState("");
   const [sourceTable, setSourceTable] = useState<E3InstallmentSchedule["source_table"]>("sales_invoices");
+  const canCreateTemplate = kind === "supplier_invoice" ? canCreateSupplier : canCreateSales;
+  const canCreateSchedule = sourceTable === "supplier_invoices" ? canCreateSupplier : canCreateSales;
   const [sourceId, setSourceId] = useState("");
   const [installmentNo, setInstallmentNo] = useState("1");
   const [dueDate, setDueDate] = useState(today);
@@ -95,7 +100,7 @@ export const RecurringBillingView: React.FC<Props> = ({ locale, isOnline, tenant
 
   const createTemplate = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!canCreate || !isOnline || !aeId) return;
+    if (!canCreateTemplate || !isOnline || !aeId) return;
     if (!/^[0-9]+$/.test(templateAmount) || BigInt(templateAmount) <= 0n) {
       setError(ar ? "أدخل مبلغاً موجباً بوحدة العملة الصغرى." : "Enter a positive amount in currency minor units."); return;
     }
@@ -114,7 +119,7 @@ export const RecurringBillingView: React.FC<Props> = ({ locale, isOnline, tenant
 
   const createSchedule = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!canCreate || !isOnline || !aeId) return;
+    if (!canCreateSchedule || !isOnline || !aeId) return;
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
     if (!uuid.test(sourceId.trim())) { setError(ar ? "أدخل UUID صحيحاً للمستند المصدر." : "Enter a valid source document UUID."); return; }
     if (!/^[0-9]+$/.test(installmentAmount) || BigInt(installmentAmount) <= 0n) { setError(ar ? "أدخل مبلغ قسط موجباً." : "Enter a positive installment amount."); return; }
@@ -157,29 +162,29 @@ export const RecurringBillingView: React.FC<Props> = ({ locale, isOnline, tenant
     <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
       <form data-testid="m13-template-form" onSubmit={createTemplate} className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
         <h3 className="font-bold">{ar ? "قالب فوترة متكررة جديد" : "New recurring template"}</h3>
-        <label className={label}>{ar ? "رمز القالب" : "Template code"}<input className={input} required minLength={2} maxLength={48} value={code} onChange={(e) => setCode(e.target.value)} disabled={!canCreate || busy} data-testid="m13-template-code"/></label>
+        <label className={label}>{ar ? "رمز القالب" : "Template code"}<input className={input} required minLength={2} maxLength={48} value={code} onChange={(e) => setCode(e.target.value)} disabled={!canCreateTemplate || busy} data-testid="m13-template-code"/></label>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <label className={label}>{ar ? "نوع المستند" : "Document kind"}<select className={input} value={kind} onChange={(e) => setKind(e.target.value as E3RecurringTemplate["document_kind"])} disabled={!canCreate || busy}><option value="sales_invoice">{ar ? "فاتورة مبيعات" : "Sales invoice"}</option><option value="supplier_invoice">{ar ? "فاتورة مورد" : "Supplier invoice"}</option></select></label>
-          <label className={label}>{ar ? "الدورية" : "Cadence"}<select className={input} value={cadence} onChange={(e) => setCadence(e.target.value as E3RecurringTemplate["cadence"])} disabled={!canCreate || busy}><option value="weekly">{ar ? "أسبوعي" : "Weekly"}</option><option value="monthly">{ar ? "شهري" : "Monthly"}</option><option value="quarterly">{ar ? "ربع سنوي" : "Quarterly"}</option><option value="annual">{ar ? "سنوي" : "Annual"}</option></select></label>
+          <label className={label}>{ar ? "نوع المستند" : "Document kind"}<select className={input} value={kind} onChange={(e) => setKind(e.target.value as E3RecurringTemplate["document_kind"])} disabled={!canCreateTemplate || busy}><option value="sales_invoice">{ar ? "فاتورة مبيعات" : "Sales invoice"}</option><option value="supplier_invoice">{ar ? "فاتورة مورد" : "Supplier invoice"}</option></select></label>
+          <label className={label}>{ar ? "الدورية" : "Cadence"}<select className={input} value={cadence} onChange={(e) => setCadence(e.target.value as E3RecurringTemplate["cadence"])} disabled={!canCreateTemplate || busy}><option value="weekly">{ar ? "أسبوعي" : "Weekly"}</option><option value="monthly">{ar ? "شهري" : "Monthly"}</option><option value="quarterly">{ar ? "ربع سنوي" : "Quarterly"}</option><option value="annual">{ar ? "سنوي" : "Annual"}</option></select></label>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <label className={label}>{ar ? "تاريخ التشغيل التالي" : "Next run date"}<input className={input} type="date" required value={nextRun} onChange={(e) => setNextRun(e.target.value)} disabled={!canCreate || busy} data-testid="m13-next-run-date"/></label>
-          <label className={label}>{ar ? "العملة" : "Currency"}<select className={input} required value={currency} onChange={(e) => setCurrency(e.target.value)} disabled={!canCreate || busy || currencies.length === 0}>{currencies.map((c) => <option key={c.code} value={c.code}>{c.code} — {c.name}</option>)}</select></label>
+          <label className={label}>{ar ? "تاريخ التشغيل التالي" : "Next run date"}<input className={input} type="date" required value={nextRun} onChange={(e) => setNextRun(e.target.value)} disabled={!canCreateTemplate || busy} data-testid="m13-next-run-date"/></label>
+          <label className={label}>{ar ? "العملة" : "Currency"}<select className={input} required value={currency} onChange={(e) => setCurrency(e.target.value)} disabled={!canCreateTemplate || busy || currencies.length === 0}>{currencies.map((c) => <option key={c.code} value={c.code}>{c.code} — {c.name}</option>)}</select></label>
         </div>
-        <label className={label}>{ar ? "المبلغ بوحدة العملة الصغرى (عدد صحيح)" : "Amount in currency minor units (integer)"}<input className={input} inputMode="numeric" pattern="[0-9]+" required value={templateAmount} onChange={(e) => setTemplateAmount(e.target.value)} disabled={!canCreate || busy} data-testid="m13-template-amount"/></label>
-        <button data-testid="m13-template-submit" className={button} type="submit" disabled={!canCreate || busy || !isOnline || !aeId || !currency}>{ar ? "إنشاء القالب" : "Create template"}</button>
+        <label className={label}>{ar ? "المبلغ بوحدة العملة الصغرى (عدد صحيح)" : "Amount in currency minor units (integer)"}<input className={input} inputMode="numeric" pattern="[0-9]+" required value={templateAmount} onChange={(e) => setTemplateAmount(e.target.value)} disabled={!canCreateTemplate || busy} data-testid="m13-template-amount"/></label>
+        <button data-testid="m13-template-submit" className={button} type="submit" disabled={!canCreateTemplate || busy || !isOnline || !aeId || !currency}>{ar ? "إنشاء القالب" : "Create template"}</button>
       </form>
 
       <form data-testid="m13-installment-form" onSubmit={createSchedule} className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
         <h3 className="font-bold">{ar ? "إضافة قسط إلى مستند" : "Add installment to source document"}</h3>
-        <label className={label}>{ar ? "نوع المستند المصدر" : "Source document type"}<select className={input} value={sourceTable} onChange={(e) => setSourceTable(e.target.value as E3InstallmentSchedule["source_table"])} disabled={!canCreate || busy}><option value="sales_invoices">{ar ? "فاتورة مبيعات" : "Sales invoice"}</option><option value="supplier_invoices">{ar ? "فاتورة مورد" : "Supplier invoice"}</option></select></label>
-        <label className={label}>{ar ? "معرّف المستند المصدر (UUID)" : "Source document ID (UUID)"}<input className={input} required value={sourceId} onChange={(e) => setSourceId(e.target.value)} disabled={!canCreate || busy} data-testid="m13-source-id"/></label>
+        <label className={label}>{ar ? "نوع المستند المصدر" : "Source document type"}<select className={input} value={sourceTable} onChange={(e) => setSourceTable(e.target.value as E3InstallmentSchedule["source_table"])} disabled={!canCreateSchedule || busy}><option value="sales_invoices">{ar ? "فاتورة مبيعات" : "Sales invoice"}</option><option value="supplier_invoices">{ar ? "فاتورة مورد" : "Supplier invoice"}</option></select></label>
+        <label className={label}>{ar ? "معرّف المستند المصدر (UUID)" : "Source document ID (UUID)"}<input className={input} required value={sourceId} onChange={(e) => setSourceId(e.target.value)} disabled={!canCreateSchedule || busy} data-testid="m13-source-id"/></label>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <label className={label}>{ar ? "رقم القسط" : "Installment number"}<input className={input} type="number" min={1} max={360} step={1} required value={installmentNo} onChange={(e) => setInstallmentNo(e.target.value)} disabled={!canCreate || busy} data-testid="m13-installment-no"/></label>
-          <label className={label}>{ar ? "تاريخ الاستحقاق" : "Due date"}<input className={input} type="date" required value={dueDate} onChange={(e) => setDueDate(e.target.value)} disabled={!canCreate || busy} data-testid="m13-due-date"/></label>
+          <label className={label}>{ar ? "رقم القسط" : "Installment number"}<input className={input} type="number" min={1} max={360} step={1} required value={installmentNo} onChange={(e) => setInstallmentNo(e.target.value)} disabled={!canCreateSchedule || busy} data-testid="m13-installment-no"/></label>
+          <label className={label}>{ar ? "تاريخ الاستحقاق" : "Due date"}<input className={input} type="date" required value={dueDate} onChange={(e) => setDueDate(e.target.value)} disabled={!canCreateSchedule || busy} data-testid="m13-due-date"/></label>
         </div>
-        <label className={label}>{ar ? "مبلغ القسط بوحدة العملة الصغرى" : "Installment amount in minor units"}<input className={input} inputMode="numeric" pattern="[0-9]+" required value={installmentAmount} onChange={(e) => setInstallmentAmount(e.target.value)} disabled={!canCreate || busy} data-testid="m13-installment-amount"/></label>
-        <button data-testid="m13-installment-submit" className={button} type="submit" disabled={!canCreate || busy || !isOnline || !aeId || !currency}>{ar ? "إنشاء جدول القسط" : "Create installment"}</button>
+        <label className={label}>{ar ? "مبلغ القسط بوحدة العملة الصغرى" : "Installment amount in minor units"}<input className={input} inputMode="numeric" pattern="[0-9]+" required value={installmentAmount} onChange={(e) => setInstallmentAmount(e.target.value)} disabled={!canCreateSchedule || busy} data-testid="m13-installment-amount"/></label>
+        <button data-testid="m13-installment-submit" className={button} type="submit" disabled={!canCreateSchedule || busy || !isOnline || !aeId || !currency}>{ar ? "إنشاء جدول القسط" : "Create installment"}</button>
       </form>
     </div>
 
