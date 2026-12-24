@@ -349,6 +349,35 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         ),
         /QUOTATION_LINES_FROZEN_AFTER_SENT/
       );
+      const qRevisionRes = await signedPost(app, "tok-e3-owner-a", aeA, `/quotations/${qWithLineId}/revisions`, {
+        issue_date: "2026-04-02",
+        valid_until: "2026-05-01",
+        currency_code: "SAR",
+        grand_total_minor: "13800",
+        lines: [{
+          item_id: itemIdA,
+          warehouse_id: whIdA,
+          qty_scaled: "100",
+          unit_price_minor: "12000",
+          tax_rate_id: taxVatId,
+        }],
+      });
+      assert.equal(qRevisionRes.status, 201);
+      const qRevisionJson = (await qRevisionRes.json()) as any;
+      assert.equal(qRevisionJson.data.revision_no, 2);
+      assert.equal(qRevisionJson.data.lines.length, 1);
+      const quoteRevisionId2 = qRevisionJson.data.revision_id as string;
+      const quoteLineId2 = qRevisionJson.data.lines[0].id as string;
+      const revisionHistory = await db.adminExec.query<{ revision_no: number; status: string }>(
+        `SELECT revision_no, status FROM public.quotation_revisions
+         WHERE accounting_entity_id = $1 AND quotation_id = $2 ORDER BY revision_no`,
+        [aeA, qWithLineId]
+      );
+      assert.deepEqual(revisionHistory.rows, [
+        { revision_no: 1, status: "superseded" },
+        { revision_no: 2, status: "draft" },
+      ]);
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/quotations/${qWithLineId}/transition`, { target_status: "sent" })).status, 200);
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/quotations/${qWithLineId}/transition`, { target_status: "accepted" })).status, 200);
       const convertedQuote = await signedPost(app, "tok-e3-owner-a", aeA, `/quotations/${qWithLineId}/convert-to-order`, { order_date: "2026-04-05" });
       assert.equal(convertedQuote.status, 201);
@@ -366,10 +395,11 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         [aeA, convertedQuoteJson.resource_id]
       );
       assert.equal(transferredQuoteLine.rows.length, 1);
-      assert.equal(transferredQuoteLine.rows[0]?.source_quotation_line_id, quoteLineId);
-      assert.equal(transferredQuoteLine.rows[0]?.unit_price_minor, "10000");
-      assert.equal(transferredQuoteLine.rows[0]?.tax_minor, "1500");
-      assert.equal(transferredQuoteLine.rows[0]?.line_total_minor, "11500");
+      assert.equal(transferredQuoteLine.rows[0]?.source_quotation_line_id, quoteLineId2);
+      assert.equal(transferredQuoteLine.rows[0]?.unit_price_minor, "12000");
+      assert.equal(transferredQuoteLine.rows[0]?.tax_minor, "1800");
+      assert.equal(transferredQuoteLine.rows[0]?.line_total_minor, "13800");
+      assert.ok(quoteRevisionId2);
       const quoteRls = await db.adminExec.query<{ relname: string; relrowsecurity: boolean; relforcerowsecurity: boolean }>(
         `SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
