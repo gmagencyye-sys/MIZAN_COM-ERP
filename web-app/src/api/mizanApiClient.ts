@@ -282,6 +282,32 @@ export interface EntityContextData {
   };
 }
 
+export interface E3PriceTier {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly item_id: string;
+  readonly tier_code: string;
+  readonly currency_code: string;
+  readonly min_qty_scaled: string;
+  readonly unit_price_minor: string;
+}
+
+export interface E3PriceTierListResponse {
+  readonly items: readonly E3PriceTier[];
+}
+
+export interface E3PriceTierMutationResponse {
+  readonly ok: true;
+  readonly command_id: string;
+  readonly resource_id: string;
+  readonly data: E3PriceTier;
+  readonly meta?: Record<string, unknown>;
+}
+
+export interface E3PriceTierResolveResponse {
+  readonly tier: E3PriceTier | null;
+}
+
 export interface O2cCustomer {
   readonly id: string;
   readonly party_identity_id: string;
@@ -3374,6 +3400,61 @@ export class MizanWebApiClient {
       "POST",
       "/api/v1/me/notifications/read-all",
       { wrapCommandEnvelope: false }
+    );
+  }
+
+  // --- E3 Commercial: Price Tiers (neutral domain label; module numbering remains owner-governed) ---
+  listPriceTiers(aeId: string, itemId?: string) {
+    const query = new URLSearchParams();
+    if (itemId) query.set("item_id", itemId);
+    const suffix = query.toString() ? "?" + query.toString() : "";
+    return this.requestJson<E3PriceTierListResponse>(
+      "GET",
+      "/api/v1/entities/" + encodeURIComponent(aeId) + "/price-tiers" + suffix
+    );
+  }
+
+  createPriceTier(
+    aeId: string,
+    payload: {
+      readonly item_id: string;
+      readonly tier_code: string;
+      readonly currency_code: string;
+      readonly min_qty_scaled: string;
+      readonly unit_price_minor: string;
+    },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<E3PriceTierMutationResponse>(
+      "POST",
+      "/api/v1/entities/" + encodeURIComponent(aeId) + "/price-tiers",
+      {
+        accountingEntityId: aeId,
+        payload,
+        idempotencyKey,
+        wrapCommandEnvelope: true,
+      }
+    );
+  }
+
+  resolvePriceTier(
+    aeId: string,
+    params: {
+      readonly itemId: string;
+      readonly currencyCode: string;
+      readonly qtyScaled: string;
+      readonly tierCode?: string;
+    }
+  ) {
+    const query = new URLSearchParams({
+      item_id: params.itemId,
+      currency_code: params.currencyCode,
+      qty_scaled: params.qtyScaled,
+    });
+    if (params.tierCode?.trim()) query.set("tier_code", params.tierCode.trim());
+    return this.requestJson<E3PriceTierResolveResponse>(
+      "GET",
+      "/api/v1/entities/" + encodeURIComponent(aeId) + "/price-tiers/resolve?" + query.toString()
     );
   }
 
