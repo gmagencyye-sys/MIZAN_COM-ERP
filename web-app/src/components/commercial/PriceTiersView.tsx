@@ -55,11 +55,19 @@ export const PriceTiersView: React.FC<PriceTiersViewProps> = ({
   const aeId = tenantContext.accountingEntityId.trim();
   const baseCurrency = entityContext?.base_currency?.code ?? tenantContext.currencyCode ?? "";
   const currencies = entityContext?.currencies ?? [];
-  const currencyOptions = useMemo(() => {
+  const currencyOptions = useMemo<Array<{
+    readonly code: string;
+    readonly name: string;
+    readonly minor_unit_scale: number | null;
+    readonly is_base?: boolean;
+  }>>(() => {
     if (currencies.length > 0) return currencies;
-    return baseCurrency ? [{ code: baseCurrency, name: baseCurrency, minor_unit_scale: tenantContext.currencyScale ?? 0, is_base: true }] : [];
-  }, [currencies, baseCurrency, tenantContext.currencyScale]);
-  const [selectedItemId, setSelectedItemId] = useState(items[0]?.id ?? "");
+    const knownScale = entityContext?.base_currency?.minor_unit_scale ?? tenantContext.currencyScale;
+    return baseCurrency
+      ? [{ code: baseCurrency, name: baseCurrency, minor_unit_scale: knownScale, is_base: true }]
+      : [];
+  }, [currencies, baseCurrency, entityContext?.base_currency?.minor_unit_scale, tenantContext.currencyScale]);
+  const [selectedItemId, setSelectedItemId] = useState(items.find((item) => item.is_active)?.id ?? "");
   const [tierCode, setTierCode] = useState("WHOLESALE");
   const [currencyCode, setCurrencyCode] = useState(baseCurrency);
   const [minQtyScaled, setMinQtyScaled] = useState("100");
@@ -84,18 +92,23 @@ export const PriceTiersView: React.FC<PriceTiersViewProps> = ({
   const activeItems = useMemo(() => items.filter((item) => item.is_active), [items]);
 
   useEffect(() => {
-    if (items.length === 0) {
+    if (activeItems.length === 0) {
       setSelectedItemId("");
       return;
     }
-    if (!items.some((item) => item.id === selectedItemId)) {
-      setSelectedItemId(items[0]!.id);
+    if (!activeItems.some((item) => item.id === selectedItemId)) {
+      setSelectedItemId(activeItems[0]!.id);
     }
-  }, [items, selectedItemId]);
+  }, [activeItems, selectedItemId]);
 
   useEffect(() => {
-    if (baseCurrency && !currencyCode) setCurrencyCode(baseCurrency);
-  }, [baseCurrency, currencyCode]);
+    const availableCodes = currencyOptions.map((currency) => currency.code);
+    if (baseCurrency && availableCodes.includes(baseCurrency) && !availableCodes.includes(currencyCode)) {
+      setCurrencyCode(baseCurrency);
+    } else if (!availableCodes.includes(currencyCode)) {
+      setCurrencyCode(availableCodes[0] ?? "");
+    }
+  }, [baseCurrency, currencyOptions, currencyCode]);
 
   const refresh = useCallback(async () => {
     if (!aeId || !isOnline) {
@@ -165,7 +178,7 @@ export const PriceTiersView: React.FC<PriceTiersViewProps> = ({
         min_qty_scaled: minQtyScaled.trim(),
         unit_price_minor: unitPriceMinor.trim(),
       });
-      if (!result.ok || !result.data?.data) {
+      if (!result.ok || !result.data) {
         throw new Error(result.errorMessage ?? (isAr ? "تعذر حفظ شريحة السعر." : "Could not save price tier."));
       }
       setNotice(isAr ? "تم حفظ شريحة السعر وتسجيل حدث التدقيق." : "Price tier saved and audit event recorded.");
