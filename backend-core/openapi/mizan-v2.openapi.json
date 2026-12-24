@@ -3673,14 +3673,11 @@
           "200": {
             "description": "Audit CSV export event recorded"
           },
-          "400": {
-            "description": "MALFORMED_REQUEST / INVALID_JSON / MISSING_REQUIRED_HEADER."
-          },
           "401": {
-            "description": "UNAUTHENTICATED / TOKEN_EXPIRED / TOKEN_REVOKED."
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
           },
           "403": {
-            "description": "FORBIDDEN / TENANT_ISOLATION_VIOLATION / ANONYMOUS_USER_FORBIDDEN."
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
           },
           "404": {
             "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
