@@ -262,6 +262,16 @@ export interface MizanPersistencePort {
     readonly accountingEntityId: string;
   }): Promise<number>;
 
+  recordAuditCsvExport?(params: {
+    readonly accountingEntityId: string;
+    readonly actorUserId: string;
+    readonly actorName: string;
+    readonly actorRole: string;
+    readonly rowCount: number;
+    readonly actionFilter?: string | undefined;
+    readonly requestId: string;
+  }): Promise<void>;
+
   readonly o2c?: MizanO2cPersistencePort;
   readonly p2p?: MizanP2pPersistencePort;
   readonly batch3?: MizanBatch3PersistencePort;

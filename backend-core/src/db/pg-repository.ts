@@ -2068,6 +2068,36 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
       });
     },
 
+    async recordAuditCsvExport({
+      accountingEntityId,
+      actorUserId,
+      actorName,
+      actorRole,
+      rowCount,
+      actionFilter,
+      requestId,
+    }) {
+      await withTenantAppTransaction(runner, accountingEntityId, async (tx) => {
+        const filterLabel = actionFilter ? ` (filter=${actionFilter})` : "";
+        await tx.query(
+          `SELECT public.fn_append_audit_log($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+          [
+            accountingEntityId,
+            null,
+            actorUserId,
+            actorName,
+            actorRole,
+            "audit_log.export_csv",
+            "audit_logs",
+            accountingEntityId,
+            null,
+            `Exported ${rowCount} audit log row(s) to CSV${filterLabel}`,
+            requestId,
+          ]
+        );
+      });
+    },
+
     o2c: createPgO2cPersistencePort(runner),
     p2p: createPgP2pPersistencePort(runner),
     batch3: createPgBatch3PersistencePort(runner),

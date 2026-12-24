@@ -305,55 +305,76 @@ function compareScalars(a: unknown, b: unknown): number | null {
   return na < nb ? -1 : na > nb ? 1 : 0;
 }
 
-export function evalAstNode(node: AstNode, context: Record<string, unknown>, depth = 0): boolean {
+export function evalAstNode(
+  node: AstNode,
+  context: Record<string, unknown>,
+  depth = 0,
+  budget: { count: number } = { count: 0 }
+): boolean {
   if (depth > 10) {
     throw new UniversalFoundationError(422, "VALIDATION_FAILED", "Declarative rule AST exceeds max depth (10).");
   }
+  budget.count += 1;
+  if (budget.count > 64) {
+    throw new UniversalFoundationError(422, "VALIDATION_FAILED", "Declarative rule AST exceeds max node count (64).");
+  }
   switch (node.op) {
-    case "AND":
-      return (node.children ?? []).every((child) => evalAstNode(child, context, depth + 1));
-    case "OR":
-      return (node.children ?? []).some((child) => evalAstNode(child, context, depth + 1));
-    case "NOT":
-      return !(node.children?.[0] && evalAstNode(node.children[0], context, depth + 1));
+    case "AND": {
+      if (!node.children || node.children.length === 0) {
+        throw new UniversalFoundationError(422, "VALIDATION_FAILED", "AND operator requires at least one child node.");
+      }
+      return node.children.every((child) => evalAstNode(child, context, depth + 1, budget));
+    }
+    case "OR": {
+      if (!node.children || node.children.length === 0) {
+        throw new UniversalFoundationError(422, "VALIDATION_FAILED", "OR operator requires at least one child node.");
+      }
+      return node.children.some((child) => evalAstNode(child, context, depth + 1, budget));
+    }
+    case "NOT": {
+      if (!node.children || node.children.length !== 1 || !node.children[0]) {
+        throw new UniversalFoundationError(422, "VALIDATION_FAILED", "NOT operator requires exactly one child node.");
+      }
+      return !evalAstNode(node.children[0], context, depth + 1, budget);
+    }
     case "EQ": {
-      if (!node.field) return false;
+      if (!node.field || !Object.hasOwn(context, node.field)) return false;
       const val = context[node.field];
       if (val === node.value) return true;
       return compareScalars(val, node.value) === 0;
     }
     case "NEQ": {
-      if (!node.field) return false;
+      if (!node.field || !Object.hasOwn(context, node.field)) return false;
       const val = context[node.field];
       const cmp = compareScalars(val, node.value);
       return cmp !== null ? cmp !== 0 : val !== node.value;
     }
     case "GT": {
-      if (!node.field) return false;
+      if (!node.field || !Object.hasOwn(context, node.field)) return false;
       const cmp = compareScalars(context[node.field], node.value);
       return cmp !== null ? cmp > 0 : false;
     }
     case "GTE": {
-      if (!node.field) return false;
+      if (!node.field || !Object.hasOwn(context, node.field)) return false;
       const cmp = compareScalars(context[node.field], node.value);
       return cmp !== null ? cmp >= 0 : false;
     }
     case "LT": {
-      if (!node.field) return false;
+      if (!node.field || !Object.hasOwn(context, node.field)) return false;
       const cmp = compareScalars(context[node.field], node.value);
       return cmp !== null ? cmp < 0 : false;
     }
     case "LTE": {
-      if (!node.field) return false;
+      if (!node.field || !Object.hasOwn(context, node.field)) return false;
       const cmp = compareScalars(context[node.field], node.value);
       return cmp !== null ? cmp <= 0 : false;
     }
     case "IN":
-      return node.field && Array.isArray(node.value)
+      return node.field && Object.hasOwn(context, node.field) && Array.isArray(node.value)
         ? (node.value as unknown[]).includes(context[node.field])
         : false;
     case "NOT_IN":
-      return node.field && Array.isArray(node.value)
+      return node.field && Object.hasOwn(context, node.field) && Array.isArray(node.value)
         ? !(node.value as unknown[]).includes(context[node.field])
         : false;
     default:
@@ -1533,6 +1554,13 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
              LIMIT 2`,
             [accountingEntityId, payload.field_key]
           );
+          if (defRes.rows.length > 1) {
+            throw new UniversalFoundationError(
+              409,
+              "CONFLICT",
+              `Ambiguous custom field key '${payload.field_key}' matches multiple entity types.`
+            );
+          }
           const def = defRes.rows[0];
           if (!def) {
             throw new UniversalFoundationError(
@@ -1990,10 +2018,11 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
           id: string;
           accounting_entity_id: string;
           user_uid: string;
+          enrolled_by_principal_id: string;
           public_key_spki_base64: string;
           status: string;
         }>(
-          `SELECT id, accounting_entity_id, user_uid, public_key_spki_base64, status
+          `SELECT id, accounting_entity_id, user_uid, enrolled_by_principal_id, public_key_spki_base64, status
            FROM public.registered_devices
            WHERE id = $1`,
           [deviceId]
@@ -2066,6 +2095,22 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
            WHERE id = $1`,
           [deviceId]
         );
+
+        await appendUniversalAudit(tx, {
+          accountingEntityId: device.accounting_entity_id,
+          actorPrincipalId: device.enrolled_by_principal_id,
+          auditCtx: {
+            principalId: device.enrolled_by_principal_id,
+            actorName: actorUid ?? device.user_uid,
+            actorRole: "device_holder",
+            requestId: `req_${randomBytes(6).toString("hex")}`,
+          },
+          action: "device.verify_signature",
+          entityTable: "registered_devices",
+          entityId: deviceId,
+          documentNumber: challengeNonce.slice(0, 16),
+          summary: `Verified ECDSA P-256 signature for device ${deviceId}`,
+        });
 
         return { valid: true, device_id: deviceId };
       });
@@ -2619,9 +2664,17 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     accountingEntityId: string,
     payload: SetCustomFieldValuePayload
   ): Promise<{ success: boolean }> {
-    const def = Array.from(this.customFieldDefs.values()).find(
-      (d) => d.accounting_entity_id === accountingEntityId && d.field_key === payload.field_key
+    const matchingDefs = Array.from(this.customFieldDefs.values()).filter(
+      (d) => d.accounting_entity_id === accountingEntityId && d.field_key === payload.field_key && d.is_active
     );
+    if (matchingDefs.length > 1) {
+      throw new UniversalFoundationError(
+        409,
+        "CONFLICT",
+        `Ambiguous custom field key '${payload.field_key}' matches multiple entity types.`
+      );
+    }
+    const def = matchingDefs[0];
     if (!def) {
       throw new UniversalFoundationError(404, "NOT_FOUND", `Custom field '${payload.field_key}' not found.`);
     }
@@ -2757,6 +2810,10 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     accountingEntityId: string,
     payload: SubscribeCompliancePackPayload
   ): Promise<EntityComplianceSubscriptionResponse> {
+    const packs = await this.listCompliancePacks();
+    if (!packs.some((p) => p.pack_code === payload.pack_code)) {
+      throw new UniversalFoundationError(404, "NOT_FOUND", `Compliance pack ${payload.pack_code} not found`);
+    }
     const key = `${accountingEntityId}:${payload.pack_code}`;
     const now = new Date().toISOString();
     const sub: EntityComplianceSubscriptionResponse = {

@@ -1527,6 +1527,20 @@ export class MizanWebApiClient {
     }
   }
 
+  recordAuditCsvExport(
+    aeId: string,
+    payload: { row_count: number; action_filter?: string }
+  ) {
+    return this.requestJson<{ recorded: boolean }>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/audit-events/export-csv`,
+      {
+        accountingEntityId: aeId,
+        body: payload,
+      }
+    );
+  }
+
   postJournalEntry(aeId: string, payload: Record<string, unknown>, idempotencyKey?: string) {
     return this.requestJson<Record<string, unknown>>(
       "POST",

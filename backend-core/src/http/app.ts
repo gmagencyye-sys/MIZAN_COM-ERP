@@ -1051,6 +1051,39 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
     );
   });
 
+  app.post("/api/v1/entities/:aeId/audit-events/export-csv", async (c) => {
+    const aeId = c.req.param("aeId");
+    const meta = buildMeta(c);
+    const ctx = await authenticateAndResolveContext({
+      authorizationHeader: c.req.header("Authorization"),
+      accountingEntityId: aeId,
+      tokenVerifier: deps.tokenVerifier,
+      membershipStore: deps.membershipStore,
+    });
+    assertPermission(ctx.actor.role_code, "audit_event.read");
+    assertPermission(ctx.actor.role_code, "export.csv");
+
+    const rawBody = await c.req.json().catch(() => ({}));
+    const bodyObj = typeof rawBody === "object" && rawBody !== null ? (rawBody as Record<string, unknown>) : {};
+    const rowCount = typeof bodyObj.row_count === "number" && Number.isFinite(bodyObj.row_count)
+      ? Math.max(0, Math.floor(bodyObj.row_count))
+      : 0;
+    const actionFilter = typeof bodyObj.action_filter === "string" ? bodyObj.action_filter.trim().slice(0, 80) : undefined;
+
+    if (persistence.recordAuditCsvExport) {
+      await persistence.recordAuditCsvExport({
+        accountingEntityId: aeId,
+        actorUserId: ctx.actor.user_id,
+        actorName: ctx.actor.display_name || ctx.actor.email || ctx.actor.user_id,
+        actorRole: ctx.actor.role_code,
+        rowCount,
+        actionFilter,
+        requestId: meta.request_id,
+      });
+    }
+    return c.json({ ok: true, data: { recorded: true }, meta }, 200);
+  });
+
   // --- Phase 2-B/D: Canonical 187-Permission RBAC Catalog & Actor Grants ---
   app.get("/api/v1/entities/:aeId/rbac/catalog", async (c) => {
     const aeId = c.req.param("aeId");

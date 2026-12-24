@@ -1140,6 +1140,14 @@ export const App: React.FC = () => {
               onAuditPageChange={(nextOffset) => {
                 void handleAuditPageChange(nextOffset);
               }}
+              onExportAuditCsv={({ rowCount, actionFilter }) => {
+                const aeId = tenantContext.accountingEntityId.trim();
+                if (!aeId) return;
+                void apiClient.recordAuditCsvExport(aeId, {
+                  row_count: rowCount,
+                  ...(actionFilter ? { action_filter: actionFilter } : {}),
+                });
+              }}
             />
           ) : (
             <ApprovalsInboxView

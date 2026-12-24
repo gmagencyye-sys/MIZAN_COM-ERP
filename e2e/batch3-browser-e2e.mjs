@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { createSign, generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -1967,6 +1967,188 @@ async function main() {
     assert.equal(resolveAfterJson?.data?.effective_value, "EXTENDED_UNIVERSAL", "Resolved default_coa_mode must persist EXTENDED_UNIVERSAL");
     assert.equal(resolveAfterJson?.data?.resolved_scope, "ACCOUNTING_ENTITY", "Resolved scope must override to ACCOUNTING_ENTITY");
 
+    // Real Browser E2E — E1 Axis D: Quotas (Reserve -> Consume -> Reserve -> Release -> Reload Persistence)
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/quotas/status`) && r.status() === 200),
+      checkerPage.click('[data-testid="studio-tab-quotas"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="quota-card-API_CALL"]');
+    await checkerPage.selectOption('[data-testid="quota-reserve-resource"]', "API_CALL");
+    await checkerPage.fill('[data-testid="quota-reserve-amount"]', "5");
+    await checkerPage.fill('[data-testid="quota-reserve-ttl"]', "300");
+    const [reserveRes1] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/quotas/reserve`) && r.status() === 201),
+      checkerPage.click('[data-testid="quota-reserve-submit"]'),
+    ]);
+    const reserveJson1 = await reserveRes1.json();
+    const quotaResId1 = reserveJson1?.data?.id;
+    assert.ok(quotaResId1, "First quota reservation must return id");
+    await checkerPage.waitForSelector(`[data-testid="quota-reservation-${quotaResId1}"]`);
+    await checkerPage.selectOption('[data-testid="quota-consume-resource"]', "API_CALL");
+    await checkerPage.fill('[data-testid="quota-consume-amount"]', "2");
+    await checkerPage.fill('[data-testid="quota-consume-reservation-id"]', quotaResId1);
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/quotas/consume`) && r.status() === 200),
+      checkerPage.click('[data-testid="quota-consume-submit"]'),
+    ]);
+    await checkerPage.selectOption('[data-testid="quota-reserve-resource"]', "API_CALL");
+    await checkerPage.fill('[data-testid="quota-reserve-amount"]', "3");
+    const [reserveRes2] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/quotas/reserve`) && r.status() === 201),
+      checkerPage.click('[data-testid="quota-reserve-submit"]'),
+    ]);
+    const quotaResId2 = (await reserveRes2.json())?.data?.id;
+    assert.ok(quotaResId2, "Second quota reservation must return id");
+    await checkerPage.waitForSelector(`[data-testid="quota-release-${quotaResId2}"]`);
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/quotas/release/${quotaResId2}`) && r.status() === 200),
+      checkerPage.click(`[data-testid="quota-release-${quotaResId2}"]`),
+    ]);
+    await checkerPage.waitForFunction(
+      () => {
+        const text = document.querySelector('[data-testid="quota-card-API_CALL"]')?.textContent ?? "";
+        return text.includes("Used: 2") && text.includes("Reserved: 0");
+      }
+    );
+
+    // Real Browser E2E — E1 Axis E: Custom Fields (Define RESTRICTED_PII -> Set Value -> PII Redaction Check)
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/custom-fields/definitions`) && r.status() === 200),
+      checkerPage.click('[data-testid="studio-tab-custom_fields"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="cf-new-key"]');
+    await checkerPage.fill('[data-testid="cf-new-key"]', "e1_driver_nid");
+    await checkerPage.fill('[data-testid="cf-new-label-ar"]', "هوية السائق");
+    await checkerPage.fill('[data-testid="cf-new-label-en"]', "Driver National ID");
+    await checkerPage.selectOption('[data-testid="cf-new-type"]', "text");
+    await checkerPage.selectOption('[data-testid="cf-new-pii"]', "RESTRICTED_PII");
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/custom-fields/definitions`) && r.status() === 201),
+      checkerPage.click('[data-testid="cf-save-def-btn"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="cf-def-e1_driver_nid"]');
+    const cfTargetUuid = "00000000-0000-4000-8000-00000000e101";
+    await checkerPage.fill('[data-testid="cf-inspect-target-id"]', cfTargetUuid);
+    await checkerPage.fill('[data-testid="cf-write-key"]', "e1_driver_nid");
+    await checkerPage.fill('[data-testid="cf-write-val"]', "NID-99887766");
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/custom-fields/values`) && r.status() === 200),
+      checkerPage.click('[data-testid="cf-write-submit-btn"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="cf-values-output"]');
+    await checkerPage.waitForFunction(
+      () => (document.querySelector('[data-testid="cf-values-output"]')?.textContent ?? "").includes("NID-99887766")
+    );
+    const cfPiiCheckRes = await fetch(
+      `${apiBaseUrl}/api/v1/entities/${aeId}/custom-fields/values/${cfTargetUuid}`,
+      { headers: { Authorization: `Bearer ${makerAuth.idToken}` } }
+    );
+    assert.equal(cfPiiCheckRes.status, 200, "Accountant GET /custom-fields/values must return 200");
+    const cfPiiCheckJson = await cfPiiCheckRes.json();
+    assert.equal(
+      cfPiiCheckJson?.data?.e1_driver_nid,
+      "***REDACTED***",
+      "RESTRICTED_PII custom field must be redacted for non-admin accountant"
+    );
+
+    // Real Browser E2E — E1 Axis F: AST Rules Engine (Create -> Persist -> Evaluate)
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/rules`) && r.status() === 200),
+      checkerPage.click('[data-testid="studio-tab-rules"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="rule-new-code"]');
+    await checkerPage.fill('[data-testid="rule-new-code"]', "E1_HIGH_VAL");
+    await checkerPage.fill('[data-testid="rule-new-name-ar"]', "قاعدة مبلغ مرتفع");
+    await checkerPage.fill('[data-testid="rule-new-name-en"]', "High Value Approval Rule");
+    await checkerPage.selectOption('[data-testid="rule-new-event"]', "ON_INVOICE_SUBMIT");
+    await checkerPage.selectOption('[data-testid="rule-new-action"]', "REQUIRE_APPROVAL");
+    await checkerPage.fill('[data-testid="rule-new-field"]', "amount_minor");
+    await checkerPage.selectOption('[data-testid="rule-new-op"]', "GTE");
+    await checkerPage.fill('[data-testid="rule-new-value"]', "50000");
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/rules`) && r.status() === 201),
+      checkerPage.click('[data-testid="rule-save-btn"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="rule-item-E1_HIGH_VAL"]');
+    await checkerPage.selectOption('[data-testid="rule-eval-event"]', "ON_INVOICE_SUBMIT");
+    await checkerPage.fill('[data-testid="rule-eval-context"]', '{"amount_minor": 75000}');
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/rules/evaluate`) && r.status() === 200),
+      checkerPage.click('[data-testid="rule-eval-btn"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="rule-eval-output"]');
+    await checkerPage.waitForFunction(
+      () => {
+        const text = document.querySelector('[data-testid="rule-eval-output"]')?.textContent ?? "";
+        return text.includes("E1_HIGH_VAL") && text.includes('"matched": true');
+      }
+    );
+
+    // Real Browser E2E — E1 Axis G: Compliance Packs (ZATCA Disabled By Default -> Opt-In Activate -> Deactivate)
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/compliance/packs`) && r.status() === 200),
+      checkerPage.click('[data-testid="studio-tab-compliance"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="compliance-pack-ZATCA_PHASE_2"]');
+    const zatcaInitial = await checkerPage.locator('[data-testid="compliance-status-ZATCA_PHASE_2"]').textContent();
+    assert.ok(zatcaInitial?.includes("INACTIVE"), `ZATCA_PHASE_2 must start INACTIVE by default, got ${zatcaInitial}`);
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/compliance/subscriptions`) && r.status() === 200),
+      checkerPage.click('[data-testid="compliance-activate-ZATCA_PHASE_2"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="compliance-deactivate-ZATCA_PHASE_2"]');
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/compliance/subscriptions`) && r.status() === 200),
+      checkerPage.click('[data-testid="compliance-deactivate-ZATCA_PHASE_2"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="compliance-activate-ZATCA_PHASE_2"]');
+
+    // Real Browser E2E — E1 Axis H: Device Trust (ECDSA P-256 Enroll -> Challenge -> Verify -> Revoke)
+    const { publicKey: devPubKey, privateKey: devPrivKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+    const devSpkiBase64 = devPubKey.export({ format: "der", type: "spki" }).toString("base64");
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/profile/devices`) && r.status() === 200),
+      checkerPage.click('[data-testid="studio-tab-devices"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="device-enroll-name"]');
+    await checkerPage.fill('[data-testid="device-enroll-name"]', "E1 Chromium Terminal");
+    await checkerPage.selectOption('[data-testid="device-enroll-platform"]', "web");
+    await checkerPage.fill('[data-testid="device-enroll-spki"]', devSpkiBase64);
+    const [enrollDevRes] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/profile/devices/enroll`) && r.status() === 201),
+      checkerPage.click('[data-testid="device-enroll-submit"]'),
+    ]);
+    const enrolledDeviceId = (await enrollDevRes.json())?.data?.id;
+    assert.ok(enrolledDeviceId, "Enrolled device must return id");
+    await checkerPage.waitForSelector(`[data-testid="my-device-${enrolledDeviceId}"]`);
+    await checkerPage.fill('[data-testid="device-challenge-id"]', enrolledDeviceId);
+    const [challengeRes] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/devices/challenge`) && r.status() === 201),
+      checkerPage.click('[data-testid="device-challenge-submit"]'),
+    ]);
+    const challengeNonce = (await challengeRes.json())?.data?.challenge_nonce;
+    assert.ok(challengeNonce, "Device challenge must return nonce");
+    await checkerPage.waitForSelector('[data-testid="device-challenge-nonce"]');
+    const payloadCanonicalHash = "a".repeat(64);
+    const signer = createSign("SHA256");
+    signer.update(`${challengeNonce}:${payloadCanonicalHash}`);
+    const sigBase64 = signer.sign(devPrivKey).toString("base64");
+    await checkerPage.fill('[data-testid="device-verify-hash"]', payloadCanonicalHash);
+    await checkerPage.fill('[data-testid="device-verify-sig"]', sigBase64);
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/devices/verify-signature`) && r.status() === 200),
+      checkerPage.click('[data-testid="device-verify-submit"]'),
+    ]);
+    await checkerPage.waitForSelector(`[data-testid="device-revoke-${enrolledDeviceId}"]`);
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/devices/${enrolledDeviceId}/status`) && r.status() === 200),
+      checkerPage.click(`[data-testid="device-revoke-${enrolledDeviceId}"]`),
+    ]);
+    await checkerPage.waitForFunction(
+      (devId) => (document.querySelector(`[data-testid="entity-device-${devId}"]`)?.textContent ?? "").includes("REVOKED"),
+      enrolledDeviceId
+    );
+
     // Real Browser E2E — M55 Governance Audit Log UI (actor, target, timestamp, search & server pagination with 0 pageerror)
     await clickNavTestId(checkerPage, "nav-governance");
     await checkerPage.waitForSelector('[data-testid="governance-tab-rbac"]');
@@ -1986,6 +2168,36 @@ async function main() {
         const bodyText = document.body.textContent ?? "";
         return bodyText.includes("configuration.upsert") && bodyText.includes("configuration_entries");
       }
+    );
+    await checkerPage.click('[data-testid="toolbar-clear-filters-btn"]');
+    await checkerPage.waitForSelector("#audit-log-action-filter");
+    await checkerPage.selectOption("#audit-log-action-filter", "configuration.upsert");
+    await checkerPage.waitForFunction(
+      () => {
+        const bodyText = document.body.textContent ?? "";
+        return bodyText.includes("configuration.upsert") && !bodyText.includes("fiscal_period.lock");
+      }
+    );
+    const [auditDownload] = await Promise.all([
+      checkerPage.waitForEvent("download"),
+      checkerPage.waitForResponse(
+        (r) =>
+          r.request().method() === "POST" &&
+          r.url().includes(`/api/v1/entities/${aeId}/audit-events/export-csv`) &&
+          r.status() === 200
+      ),
+      checkerPage.click('[data-testid="audit-export-csv-btn"]'),
+    ]);
+    const csvDownloadPath = await auditDownload.path();
+    assert.ok(csvDownloadPath, "Audit CSV download must produce a file path");
+    const csvContent = readFileSync(csvDownloadPath, "utf8");
+    assert.ok(
+      csvContent.includes("Audit ID,Action,Target Table,Target ID,Actor User ID,Created At (UTC)"),
+      "Audit CSV must contain canonical header columns"
+    );
+    assert.ok(
+      csvContent.includes("configuration.upsert") && !csvContent.includes("fiscal_period.lock"),
+      "Audit CSV must contain only filtered configuration.upsert rows"
     );
     await checkerPage.click('[data-testid="toolbar-clear-filters-btn"]');
     await checkerPage.waitForSelector('[data-testid="audit-pagination-bar"]');
@@ -2096,6 +2308,17 @@ async function main() {
     assert.ok(pgCheck.actions.includes("fiscal_period.annual_close"), "Audit log must contain fiscal_period.annual_close");
     assert.ok(pgCheck.actions.includes("configuration.upsert"), "Audit log must contain configuration.upsert");
     assert.ok(pgCheck.actions.includes("approval.approved"), "Audit log must contain approval.approved");
+    assert.ok(pgCheck.actions.includes("quota.reserve"), "Audit log must contain quota.reserve");
+    assert.ok(pgCheck.actions.includes("quota.consume"), "Audit log must contain quota.consume");
+    assert.ok(pgCheck.actions.includes("quota.release"), "Audit log must contain quota.release");
+    assert.ok(pgCheck.actions.includes("custom_field.create_def"), "Audit log must contain custom_field.create_def");
+    assert.ok(pgCheck.actions.includes("custom_field.set_pii_value"), "Audit log must contain custom_field.set_pii_value");
+    assert.ok(pgCheck.actions.includes("declarative_rule.upsert"), "Audit log must contain declarative_rule.upsert");
+    assert.ok(pgCheck.actions.includes("compliance_pack.subscribe"), "Audit log must contain compliance_pack.subscribe");
+    assert.ok(pgCheck.actions.includes("device.enroll"), "Audit log must contain device.enroll");
+    assert.ok(pgCheck.actions.includes("device.verify_signature"), "Audit log must contain device.verify_signature");
+    assert.ok(pgCheck.actions.includes("device.revoked"), "Audit log must contain device.revoked");
+    assert.ok(pgCheck.actions.includes("audit_log.export_csv"), "Audit log must contain audit_log.export_csv");
 
     assert.equal(pageErrors.length, 0, `Uncaught browser page errors: ${pageErrors.join("; ")}`);
     assert.equal(unexpectedServerErrors.length, 0, `Unexpected HTTP 5xx responses: ${unexpectedServerErrors.join("; ")}`);
