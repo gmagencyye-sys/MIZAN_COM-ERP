@@ -422,7 +422,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       const invUpd = await app.request(invPatchPath, {
         method: "PATCH",
         headers: { Authorization: "Bearer tok-e3-owner-a", "Content-Type": "application/json", "Idempotency-Key": `idem-${randomUUID()}`, "X-Request-Hash": invPatchHash },
-        body: JSON.stringify({ command_id: randomUUID(), expected_version: 1, payload: invPatchBody }),
+        body: JSON.stringify({ command_id: randomUUID(), execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL", schema_version: 1, expected_version: 1, payload: invPatchBody }),
       });
       assert.equal(invUpd.status, 200);
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${invId}/validate`, { confirm: true })).status, 200);
@@ -458,7 +458,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.equal((await app.request(inv2PatchPath, {
         method: "PATCH",
         headers: { Authorization: "Bearer tok-e3-owner-a", "Content-Type": "application/json", "Idempotency-Key": `idem-${randomUUID()}`, "X-Request-Hash": inv2PatchHash },
-        body: JSON.stringify({ command_id: randomUUID(), expected_version: 1, payload: inv2PatchBody }),
+        body: JSON.stringify({ command_id: randomUUID(), execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL", schema_version: 1, expected_version: 1, payload: inv2PatchBody }),
       })).status, 200);
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${inv2Id}/validate`, { confirm: true })).status, 200);
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${inv2Id}/post`, { confirm_post: true })).status, 200);
@@ -481,7 +481,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.equal((await app.request(inv3PatchPath, {
         method: "PATCH",
         headers: { Authorization: "Bearer tok-e3-owner-a", "Content-Type": "application/json", "Idempotency-Key": `idem-${randomUUID()}`, "X-Request-Hash": inv3PatchHash },
-        body: JSON.stringify({ command_id: randomUUID(), expected_version: 1, payload: inv3PatchBody }),
+        body: JSON.stringify({ command_id: randomUUID(), execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL", schema_version: 1, expected_version: 1, payload: inv3PatchBody }),
       })).status, 200);
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${inv3Id}/validate`, { confirm: true })).status, 200);
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${inv3Id}/post`, { confirm_post: true })).status, 409);
@@ -504,7 +504,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.equal((await app.request(invDupPatchPath, {
         method: "PATCH",
         headers: { Authorization: "Bearer tok-e3-owner-a", "Content-Type": "application/json", "Idempotency-Key": `idem-${randomUUID()}`, "X-Request-Hash": invDupPatchHash },
-        body: JSON.stringify({ command_id: randomUUID(), expected_version: 1, payload: invDupPatchBody }),
+        body: JSON.stringify({ command_id: randomUUID(), execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL", schema_version: 1, expected_version: 1, payload: invDupPatchBody }),
       })).status, 200);
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${invDupId}/validate`, { confirm: true })).status, 200);
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${invDupId}/post`, { confirm_post: true })).status, 422);
