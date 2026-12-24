@@ -370,7 +370,7 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
             items={filteredAuditEvents}
             getKey={(ev) => ev.id}
             tableContent={
-              <table className="w-full text-xs border-collapse">
+              <table data-testid="audit-events-table" className="w-full text-xs border-collapse">
                 <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
                   <tr>
                     <th className="py-2 px-4 text-start">{dict.colAction}</th>

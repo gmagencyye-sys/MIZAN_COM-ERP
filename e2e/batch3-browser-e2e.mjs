@@ -2174,7 +2174,7 @@ async function main() {
     await checkerPage.selectOption("#audit-log-action-filter", "configuration.upsert");
     await checkerPage.waitForFunction(
       () => {
-        const tbodyText = document.querySelector("table tbody")?.textContent ?? "";
+        const tbodyText = document.querySelector('[data-testid="audit-events-table"] tbody')?.textContent ?? "";
         return tbodyText.includes("configuration.upsert") && !tbodyText.includes("fiscal_period.lock");
       }
     );
