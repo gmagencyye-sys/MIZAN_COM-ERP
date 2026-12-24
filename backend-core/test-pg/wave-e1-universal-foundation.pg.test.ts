@@ -91,7 +91,7 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (139 tables), Res
        JOIN pg_namespace n ON n.oid = c.relnamespace
        WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true AND c.relforcerowsecurity = true`
     );
-    assert.equal(rlsRes.rows[0]?.cnt, 139, "FORCE RLS table count must equal 141 after Migration 0025");
+    assert.equal(rlsRes.rows[0]?.cnt, 141, "FORCE RLS table count must equal 141 after Migration 0025");
 
     // Seed Principals, Workspaces, Accounting Entities A & B, Legal Entity, Site, Memberships
     await db.adminExec.query(
