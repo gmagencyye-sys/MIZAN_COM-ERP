@@ -288,34 +288,14 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       });
 
       // M07 Quotations + Convert to M08 Sales Order + M24 Price Tiers
-      const qRes = await signedPost(app, "tok-e3-owner-a", aeA, "/quotations", {
+      const emptyQuotation = await signedPost(app, "tok-e3-owner-a", aeA, "/quotations", {
         party_link_id: partyIdA,
         issue_date: "2026-04-01",
         valid_until: "2026-04-30",
         currency_code: "SAR",
         grand_total_minor: "15000",
       });
-      assert.equal(qRes.status, 201);
-      const qId = ((await qRes.json()) as any).resource_id as string;
-
-      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/quotations/${qId}/transition`, { target_status: "sent" })).status, 200);
-      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/quotations/${qId}/transition`, { target_status: "accepted" })).status, 200);
-
-      // Conversion is deliberately blocked until Migration 0025 stores immutable quote lines
-      // and atomically transfers their snapshots into sales_order_lines.
-      const convRes = await signedPost(app, "tok-e3-owner-a", aeA, `/quotations/${qId}/convert-to-order`, { order_date: "2026-04-05" });
-      assert.equal(convRes.status, 409);
-      assert.match(JSON.stringify(await convRes.json()), /QUOTATION_LINES_REQUIRED/);
-      const quoteAfterRejectedConversion = await db.adminExec.query<{ status: string }>(
-        "SELECT status FROM public.quotations WHERE accounting_entity_id = $1 AND id = $2",
-        [aeA, qId]
-      );
-      assert.equal(quoteAfterRejectedConversion.rows[0]?.status, "accepted", "Rejected conversion must not mutate quotation status.");
-      const noSalesOrderFromQuote = await db.adminExec.query<{ count: string }>(
-        "SELECT COUNT(*)::text AS count FROM public.sales_orders WHERE accounting_entity_id = $1 AND quotation_id = $2",
-        [aeA, qId]
-      );
-      assert.equal(noSalesOrderFromQuote.rows[0]?.count, "0", "Rejected conversion must not create an empty Sales Order.");
+      assert.equal(emptyQuotation.status, 422, "A quotation without line snapshots must be rejected.");
 
       // M07 revision snapshots: sent lines are immutable and accepted lines transfer atomically.
       const qWithLineRes = await signedPost(app, "tok-e3-owner-a", aeA, "/quotations", {
