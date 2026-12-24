@@ -30,19 +30,6 @@ function shortDocSuffix(): string {
   return randomBytes(3).toString("hex").toUpperCase();
 }
 
-/**
- * Fail closed until quotation revisions, immutable line/tax/UOM snapshots, and
- * atomic transfer into sales_order_lines are implemented together.
- * Migration 0025 will replace this guard with the complete line-transfer path.
- */
-function assertM07QuotationLineTransferReady(): void {
-  throw new MizanApiError(
-    "CONFLICT",
-    "Quotation conversion is disabled until accepted quotation lines and immutable snapshots can be transferred atomically to the sales order.",
-    { conflict_reason: "QUOTATION_LINES_REQUIRED" }
-  );
-}
-
 function mapE3PgError(err: unknown): never {
   if (err instanceof MizanApiError) throw err;
   const pgErr = err as { code?: string; message?: string };
