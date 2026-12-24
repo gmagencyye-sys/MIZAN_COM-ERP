@@ -1520,6 +1520,31 @@ async function main() {
       checkerPage.click(`[data-testid="post-fx-batch-${aprilFxBatchDoc}"]`)
     );
 
+    // 8b) Real Browser E2E — Wave E2 M01 General Ledger (Manual JE Post -> Linked Reversal)
+    await syncPageToTab(checkerPage, "nav-ledger");
+    await checkerPage.waitForSelector('[data-testid="journal-line-account-0"]');
+    await checkerPage.selectOption('[data-testid="journal-line-account-0"]', { index: 1 });
+    await checkerPage.selectOption('[data-testid="journal-line-account-1"]', { index: 2 });
+    await checkerPage.fill("#journal-entry-date", "2026-04-15");
+    await checkerPage.fill("#journal-entry-description", "E2 M01 Manual JE E2E");
+    await checkerPage.fill("#journal-line-debit-0", "1000");
+    await checkerPage.fill("#journal-line-credit-1", "1000");
+    const [m01PostRes] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/journal-entries`) && !r.url().includes("/reverse") && r.status() === 201),
+      checkerPage.click('[data-testid="journal-post-submit-btn"]'),
+    ]);
+    const m01Json = await m01PostRes.json();
+    const postedJeId = m01Json?.resource_id ?? m01Json?.data?.id;
+    assert.ok(postedJeId, "M01 manual JE post must return entry id");
+    await checkerPage.waitForSelector(`[data-testid="journal-reverse-btn-${postedJeId}"]`);
+    await checkerPage.click(`[data-testid="journal-reverse-btn-${postedJeId}"]`);
+    await checkerPage.waitForSelector('[data-testid="reversal-reason-input"]');
+    await checkerPage.fill('[data-testid="reversal-reason-input"]', "E2 M01 Reversal E2E");
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/journal-entries/${postedJeId}/reverse`) && r.status() === 201),
+      checkerPage.click('[data-testid="confirm-reversal-submit-btn"]'),
+    ]);
+
     // 9) April Period Checklist -> Close -> 409 JE Blocked -> Reopen Request -> Checker Reopen -> Re-close -> 403 Non-Owner Lock -> Owner Lock -> 409 Locked Reopen
     await syncPageToTab(makerPage, "nav-period_close");
     await Promise.all([
@@ -1874,6 +1899,24 @@ async function main() {
     await checkerPage.waitForFunction(
       () => document.querySelector('[data-testid="named-journals-manager"]')?.textContent?.includes("E2E General Journal")
     );
+
+    // Real Browser E2E — Wave E2 M02 Chart of Accounts (Create Account -> Posting Maps)
+    await checkerPage.click('[data-testid="ledger-tab-coa"]');
+    await checkerPage.waitForSelector('[data-testid="coa-view"]');
+    await checkerPage.waitForSelector('[data-testid="coa-code-input"]');
+    await checkerPage.fill('[data-testid="coa-code-input"]', "5990");
+    await checkerPage.fill('[data-testid="coa-name-input"]', "E2 CoA E2E Expense");
+    await checkerPage.selectOption('[data-testid="coa-class-select"]', "expense");
+    await checkerPage.selectOption('[data-testid="coa-normal-side-select"]', "debit");
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/accounts`) && r.status() === 201),
+      checkerPage.click('[data-testid="coa-create-btn"]'),
+    ]);
+    await checkerPage.waitForFunction(
+      () => (document.querySelector('[data-testid="coa-view"]')?.textContent ?? "").includes("5990")
+    );
+    await checkerPage.click('[data-testid="coa-tab-posting-maps"]');
+    await checkerPage.waitForSelector('[data-testid="posting-maps-panel"]');
 
     // Real Browser E2E — M06 Unified Parties (UI -> REST -> PostgreSQL -> Reload Persistence)
     await clickNavTestId(checkerPage, "nav-commercial");
@@ -2319,6 +2362,9 @@ async function main() {
     assert.ok(pgCheck.actions.includes("device.verify_signature"), "Audit log must contain device.verify_signature");
     assert.ok(pgCheck.actions.includes("device.revoked"), "Audit log must contain device.revoked");
     assert.ok(pgCheck.actions.includes("audit_log.export_csv"), "Audit log must contain audit_log.export_csv");
+    assert.ok(pgCheck.actions.includes("journal_entry.post"), "Audit log must contain journal_entry.post");
+    assert.ok(pgCheck.actions.includes("journal_entry.reverse"), "Audit log must contain journal_entry.reverse");
+    assert.ok(pgCheck.actions.includes("account.create"), "Audit log must contain account.create");
 
     assert.equal(pageErrors.length, 0, `Uncaught browser page errors: ${pageErrors.join("; ")}`);
     assert.equal(unexpectedServerErrors.length, 0, `Unexpected HTTP 5xx responses: ${unexpectedServerErrors.join("; ")}`);
