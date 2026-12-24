@@ -12,10 +12,10 @@
 ## 1. معجم التصنيف الصادق
 | التصنيف | المعنى |
 |---|---|
-| `CODE_PRESENT` | شيفرة/اختبار موجود على القرص بانتظار المراجعة أو تشغيل CI (Run 127) |
+| `CODE_PRESENT` | الشيفرة أو الاختبار موجود؛ لا يُعد إغلاقاً دون دليل الاختبار المستهدف |
 | `TEST_VERIFIED` | مثبت عبر اختبارات آلية (Unit / PG16+PG17 / Static Audit) في Run 202 |
 | `INTEGRATION_VERIFIED` | مثبت عبر Playwright Browser E2E حقيقي (`Chromium -> Vite -> node:http -> PostgreSQL -> Reload`) في **Run 202** |
-| `NOT_VERIFIED` / `BLOCKED` | لم يُثبت بعد في CI المستهدف (`Run 127`) أو محجوب في VM/Staging/Device/Prod |
+| `NOT_VERIFIED` / `BLOCKED` | لم يثبت بعد بالدليل المستهدف أو محجوب في VM/Staging/Device/Prod |
 
 ---
 
@@ -30,14 +30,14 @@
 ### المحاور الثمانية للتأسيس المشترك (`E1` — `0022_e1_universal_foundation.sql`)
 | المحور | المرجع البرمجي الفعلي | حالة PostgreSQL/CI (Run 202) | حالة Browser E2E |
 |---|---|---|---|
-| 1. التكوين الهرمي (`Platform/Workspace/AE/Site`) | `universal-foundation-routes.ts:244,264` · `0022:87` | `TEST_VERIFIED` (`PG16/17`) | `NOT_VERIFIED` *(تبديل فعلي `STANDARD -> EXTENDED_UNIVERSAL` بانتظار Run 127)* |
-| 2. السجل الوظيفي المعياري (`60` وحدة + 6 محاور صلاحية) | `universal-foundation-routes.ts:181` · `0023` | `TEST_VERIFIED` (`PG16/17`) | `NOT_VERIFIED` *(مضاف بانتظار Run 127)* |
+| 1. التكوين الهرمي (`Platform/Workspace/AE/Site`) | `universal-foundation-routes.ts:244,264` · `0022:87` | `TEST_VERIFIED` (`PG16/17`) | `INTEGRATION_VERIFIED` (التبديل الفعلي `STANDARD -> EXTENDED_UNIVERSAL` — Run 202) |
+| 2. السجل الوظيفي المعياري (`60` وحدة + 6 محاور صلاحية) | `universal-foundation-routes.ts:181` · `0023` | `TEST_VERIFIED` (`PG16/17`) | `INTEGRATION_VERIFIED` (عرض السجل الوظيفي المعياري — Run 202) |
 | 3. دفتر الحصص والحجز الذري (`BIGINT + Idempotency`) | `pg-universal-foundation-repo.ts:1232,1374` | `TEST_VERIFIED` (`PG16/17`) | `NOT_VERIFIED` |
 | 4. الحقول المخصصة المحددة النوع و`PII` | `universal-foundation-routes.ts:450` · `0022:265` | `TEST_VERIFIED` (`PG16/17`) | `NOT_VERIFIED` |
 | 5. محرك القواعد التعريفي (`AST Allowlist`) | `pg-universal-foundation-repo.ts:1696` | `TEST_VERIFIED` (`PG16/17`) | `NOT_VERIFIED` |
 | 6. حزم الامتثال الاختيارية (`ZATCA` معطّل افتراضياً) | `pg-universal-foundation-repo.ts:1832` | `TEST_VERIFIED` (`PG16/17`) | `NOT_VERIFIED` |
 | 7. هوية الأجهزة (`ECDSA P-256 / SHA-256`) | `pg-universal-foundation-repo.ts:1914,2142` | `TEST_VERIFIED` (`PG16/17`) | `NOT_VERIFIED` |
-| 8. الصلاحيات (`187` مفتاحاً) + `audit_logs` + `409` Fail-Closed | `permissions.ts:97` · `wave-e1-universal-foundation.pg.test.ts:162` | `TEST_VERIFIED` (`PG16/17`) | `INTEGRATION_VERIFIED` (الكتابة في Run 202؛ واجهة القراءة بانتظار Run 127) |
+| 8. الصلاحيات (`187` مفتاحاً) + `audit_logs` + `409` Fail-Closed | `permissions.ts:97` · `wave-e1-universal-foundation.pg.test.ts:162` | `TEST_VERIFIED` (`PG16/17`) | `INTEGRATION_VERIFIED` (الكتابة وقراءة واجهة التدقيق — Run 202) |
 
 ---
 
