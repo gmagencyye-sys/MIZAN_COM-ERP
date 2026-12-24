@@ -1908,15 +1908,30 @@ async function main() {
     await checkerPage.fill('[data-testid="coa-name-input"]', "E2 CoA E2E Expense");
     await checkerPage.selectOption('[data-testid="coa-class-select"]', "expense");
     await checkerPage.selectOption('[data-testid="coa-normal-side-select"]', "debit");
-    await Promise.all([
+    const [m02AccountRes] = await Promise.all([
       checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/accounts`) && r.status() === 201),
       checkerPage.click('[data-testid="coa-create-btn"]'),
     ]);
+    const m02AccountBody = await m02AccountRes.json();
+    const m02AccountId = m02AccountBody?.data?.id;
+    assert.ok(m02AccountId, "M02 account create must return a persisted account id");
     await checkerPage.waitForFunction(
       () => (document.querySelector('[data-testid="coa-view"]')?.textContent ?? "").includes("5990")
     );
     await checkerPage.click('[data-testid="coa-tab-posting-maps"]');
     await checkerPage.waitForSelector('[data-testid="posting-maps-panel"]');
+    await checkerPage.selectOption('[data-testid="posting-map-select-purchase_expense"]', m02AccountId);
+    await Promise.all([
+      checkerPage.waitForResponse(
+        (r) => r.request().method() === "PUT" &&
+          r.url().includes(`/api/v1/entities/${aeId}/posting-maps/purchase_expense`) &&
+          r.status() === 200
+      ),
+      checkerPage.click('[data-testid="posting-map-save-purchase_expense"]'),
+    ]);
+    await checkerPage.waitForFunction(
+      () => (document.querySelector('[data-testid="posting-maps-panel"]')?.textContent ?? "").includes("5990")
+    );
 
     // Real Browser E2E — M06 Unified Parties (UI -> REST -> PostgreSQL -> Reload Persistence)
     await clickNavTestId(checkerPage, "nav-commercial");
@@ -2311,6 +2326,75 @@ async function main() {
          LIMIT 1`,
         [aeId, m45ApprovalId]
       );
+      const m01Reversal = await tx.query(
+        `SELECT original.id, reversal.id AS reversed_by_id, reversal.reversal_of_id
+         FROM public.journal_entries original
+         LEFT JOIN public.journal_entries reversal
+           ON reversal.accounting_entity_id = original.accounting_entity_id
+          AND reversal.reversal_of_id = original.id
+         WHERE original.accounting_entity_id = $1 AND original.id = $2::uuid
+         LIMIT 1`,
+        [aeId, postedJeId]
+      );
+      const m01Net = await tx.query(
+        `WITH target_entries AS (
+           SELECT id
+           FROM public.journal_entries
+           WHERE accounting_entity_id = $1
+             AND (id = $2::uuid OR reversal_of_id = $2::uuid)
+         ),
+         per_account AS (
+           SELECT p.account_id, p.currency_code,
+                  COALESCE(SUM(p.amount_minor), 0) AS net_minor,
+                  COALESCE(SUM(p.base_amount_minor), 0) AS net_base_minor
+           FROM public.postings p
+           JOIN target_entries te ON te.id = p.journal_entry_id
+           WHERE p.accounting_entity_id = $1
+           GROUP BY p.account_id, p.currency_code
+         )
+         SELECT
+           (SELECT COUNT(*)::int FROM target_entries) AS entry_count,
+           COUNT(*)::int AS account_currency_count,
+           COUNT(*) FILTER (WHERE net_minor <> 0)::int AS nonzero_minor_accounts,
+           COUNT(*) FILTER (WHERE net_base_minor <> 0)::int AS nonzero_base_accounts
+         FROM per_account`,
+        [aeId, postedJeId]
+      );
+      const m02Account = await tx.query(
+        `SELECT id, code, name, account_class, normal_side, is_postable, is_active
+         FROM public.ledger_accounts
+         WHERE accounting_entity_id = $1 AND id = $2::uuid
+         LIMIT 1`,
+        [aeId, m02AccountId]
+      );
+      const m02PostingMap = await tx.query(
+        `SELECT id, mapping_key, account_id, is_active
+         FROM public.posting_maps
+         WHERE accounting_entity_id = $1 AND mapping_key = 'purchase_expense'
+         LIMIT 1`,
+        [aeId]
+      );
+      const m02AccountAudit = await tx.query(
+        `SELECT COUNT(*)::int AS cnt
+         FROM public.audit_logs
+         WHERE accounting_entity_id = $1
+           AND entity_table = 'ledger_accounts'
+           AND entity_id = $2::uuid
+           AND action = 'account.created'`,
+        [aeId, m02AccountId]
+      );
+      const m02PostingMapAudit = await tx.query(
+        `SELECT COUNT(*)::int AS cnt
+         FROM public.audit_logs
+         WHERE accounting_entity_id = $1
+           AND entity_table = 'posting_maps'
+           AND entity_id = (
+             SELECT id FROM public.posting_maps
+             WHERE accounting_entity_id = $1 AND mapping_key = 'purchase_expense'
+           )
+           AND action = 'posting_map.upserted'`,
+        [aeId]
+      );
       return {
         ap: ar.rows[0]?.variance_minor,
         ar: recAr.rows[0]?.variance_minor,
@@ -2323,6 +2407,12 @@ async function main() {
         party: partyRow.rows[0] ?? null,
         config: configRow.rows[0] ?? null,
         approval: approvalRow.rows[0] ?? null,
+        m01Reversal: m01Reversal.rows[0] ?? null,
+        m01Net: m01Net.rows[0] ?? null,
+        m02Account: m02Account.rows[0] ?? null,
+        m02PostingMap: m02PostingMap.rows[0] ?? null,
+        m02AccountAuditCount: m02AccountAudit.rows[0]?.cnt ?? 0,
+        m02PostingMapAuditCount: m02PostingMapAudit.rows[0]?.cnt ?? 0,
       };
     });
 
@@ -2346,6 +2436,23 @@ async function main() {
       "Direct PG approval_instances must enforce checker_user_id <> maker_user_id"
     );
     assert.equal(pgCheck.m45ApprovedAuditCount, 1, "Direct PG audit_logs must record exactly 1 approval.approved for m45ApprovalId");
+    assert.equal(pgCheck.m01Reversal?.id, postedJeId, "M01 original journal entry must persist in PostgreSQL");
+    assert.ok(pgCheck.m01Reversal?.reversed_by_id, "M01 original journal entry must link to its reversal");
+    assert.equal(pgCheck.m01Reversal?.reversal_of_id, postedJeId, "M01 reversal must point back to the original entry");
+    assert.equal(pgCheck.m01Net?.entry_count, 2, "M01 must persist exactly the original and its reversal");
+    assert.equal(pgCheck.m01Net?.account_currency_count, 2, "M01 reversal must preserve both original account/currency legs");
+    assert.equal(pgCheck.m01Net?.nonzero_minor_accounts, 0, "M01 original + reversal must net to zero per account/currency in transaction minor units");
+    assert.equal(pgCheck.m01Net?.nonzero_base_accounts, 0, "M01 original + reversal must net to zero per account/currency in base minor units");
+    assert.equal(pgCheck.m02Account?.id, m02AccountId, "M02 created account must persist under the active accounting entity");
+    assert.equal(pgCheck.m02Account?.code, "5990", "M02 persisted account code must match the UI input");
+    assert.equal(pgCheck.m02Account?.account_class, "expense", "M02 persisted account class must match the UI input");
+    assert.equal(pgCheck.m02Account?.normal_side, "debit", "M02 persisted account normal side must match the UI input");
+    assert.equal(pgCheck.m02Account?.is_postable, true, "M02 posting-map target must be postable");
+    assert.equal(pgCheck.m02PostingMap?.mapping_key, "purchase_expense", "M02 purchase_expense posting map must persist");
+    assert.equal(pgCheck.m02PostingMap?.account_id, m02AccountId, "M02 posting map must point to the account created through the UI");
+    assert.equal(pgCheck.m02PostingMap?.is_active, true, "M02 posting map must remain active");
+    assert.equal(pgCheck.m02AccountAuditCount, 1, "M02 account creation must append exactly one account.created audit event");
+    assert.equal(pgCheck.m02PostingMapAuditCount, 1, "M02 posting map update must append exactly one posting_map.upserted audit event");
     assert.ok(pgCheck.actions.includes("export.csv"), "Audit log must contain export.csv");
     assert.ok(pgCheck.actions.includes("fiscal_period.lock"), "Audit log must contain fiscal_period.lock");
     assert.ok(pgCheck.actions.includes("fiscal_period.annual_close"), "Audit log must contain fiscal_period.annual_close");
@@ -2364,7 +2471,7 @@ async function main() {
     assert.ok(pgCheck.actions.includes("audit_log.export_csv"), "Audit log must contain audit_log.export_csv");
     assert.ok(pgCheck.actions.includes("journal_entry.post"), "Audit log must contain journal_entry.post");
     assert.ok(pgCheck.actions.includes("journal_entry.reverse"), "Audit log must contain journal_entry.reverse");
-    assert.ok(pgCheck.actions.includes("account.create"), "Audit log must contain account.create");
+    assert.ok(pgCheck.actions.includes("account.created"), "Audit log must contain account.created");
 
     assert.equal(pageErrors.length, 0, `Uncaught browser page errors: ${pageErrors.join("; ")}`);
     assert.equal(unexpectedServerErrors.length, 0, `Unexpected HTTP 5xx responses: ${unexpectedServerErrors.join("; ")}`);
