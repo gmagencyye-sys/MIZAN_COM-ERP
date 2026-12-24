@@ -2061,7 +2061,7 @@ async function main() {
     await checkerPage.fill('[data-testid="rule-new-name-ar"]', "قاعدة مبلغ مرتفع");
     await checkerPage.fill('[data-testid="rule-new-name-en"]', "High Value Approval Rule");
     await checkerPage.selectOption('[data-testid="rule-new-event"]', "ON_INVOICE_SUBMIT");
-    await checkerPage.selectOption('[data-testid="rule-new-action"]', "REQUIRE_APPROVAL");
+    await checkerPage.selectOption('[data-testid="rule-new-action"]', "ROUTE_APPROVAL");
     await checkerPage.fill('[data-testid="rule-new-field"]', "amount_minor");
     await checkerPage.selectOption('[data-testid="rule-new-op"]', "GTE");
     await checkerPage.fill('[data-testid="rule-new-value"]', "50000");
