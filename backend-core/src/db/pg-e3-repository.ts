@@ -76,13 +76,14 @@ async function lookupE3Idem(
 ): Promise<E3CommandResult | null> {
   const res = await tx.query<{
     request_hash: string;
+    request_hash_version: number;
     actor_principal_id: string | null;
     response_body: Record<string, unknown>;
   }>(
-    `SELECT request_hash, actor_principal_id, response_body
+    `SELECT request_hash, request_hash_version, actor_principal_id, response_body
      FROM public.idempotency_records
      WHERE accounting_entity_id = $1 AND idempotency_key = $2
-     FOR UPDATE`,
+     LIMIT 1`,
     [aeId, idempotencyKey]
   );
   const existing = res.rows[0];
@@ -90,6 +91,7 @@ async function lookupE3Idem(
   assertIdempotencyHashMatches({
     storedHash: existing.request_hash,
     incomingHash: requestHash,
+    requestHashVersion: Number(existing.request_hash_version),
   });
   const storedActor = existing.actor_principal_id ?? extractActorPrincipalIdFromBody(existing.response_body);
   assertIdempotencyActorMatches(storedActor, actorUserId);
@@ -938,6 +940,17 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           if (sess.currency_code !== payload.currency_code) {
             throw new MizanApiError("VALIDATION_FAILED", `POS order currency '${payload.currency_code}' must match session currency '${sess.currency_code}'.`);
           }
+          const aeCurRes = await tx.query<{ base_currency_code: string | null }>(
+            `SELECT base_currency_code FROM public.accounting_entities WHERE id = $1`,
+            [aeId]
+          );
+          const baseCurrency = aeCurRes.rows[0]?.base_currency_code;
+          if (!baseCurrency || payload.currency_code !== baseCurrency) {
+            throw new MizanApiError(
+              "VALIDATION_FAILED",
+              `POS checkout currency '${payload.currency_code}' must match entity base currency '${baseCurrency ?? "UNCONFIGURED"}'.`
+            );
+          }
           if (payload.party_link_id) {
             await assertPartyInAe(tx, aeId, payload.party_link_id);
           }
@@ -976,8 +989,8 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
               `SELECT COALESCE(SUM(quantity_scaled), 0)::text AS qty_sum,
                       COALESCE(SUM(total_cost_minor), 0)::text AS cost_sum
                FROM public.stock_movements
-               WHERE accounting_entity_id = $1 AND item_id = $2`,
-              [aeId, line.item_id]
+               WHERE accounting_entity_id = $1 AND item_id = $2 AND warehouse_id = $3`,
+              [aeId, line.item_id, line.warehouse_id]
             );
             const qtySum = BigInt(costRes.rows[0]?.qty_sum ?? "0");
             const costSum = BigInt(costRes.rows[0]?.cost_sum ?? "0");
@@ -1085,7 +1098,6 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           const postingLines: Array<{ accountId: string; amount: bigint; memo: string }> = [
             { accountId: sess.cash_ledger_account_id, amount: grand, memo: `POS Cash ${docNum}` },
           ];
-          const firstLine = resolvedLines[0]!;
           for (const rl of resolvedLines) {
             if (rl.lineSubtotal > 0n) {
               postingLines.push({ accountId: rl.revenueAccountId, amount: -rl.lineSubtotal, memo: `POS Revenue ${docNum}` });
@@ -1096,7 +1108,20 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             }
           }
           if (tax > 0n) {
-            postingLines.push({ accountId: firstLine.revenueAccountId, amount: -tax, memo: `POS Tax ${docNum}` });
+            const taxAccRes = await tx.query<{ id: string }>(
+              `SELECT id FROM public.ledger_accounts
+               WHERE accounting_entity_id = $1 AND is_active = true AND is_postable = true
+                 AND account_class = 'liability' AND code IN ('2200', '2100', '2000')
+               ORDER BY code DESC LIMIT 1`,
+              [aeId]
+            );
+            const taxAcc = taxAccRes.rows[0];
+            if (!taxAcc) {
+              throw new MizanApiError("CONFLICT", "Tax output liability account is required to post taxable POS checkout.", {
+                conflict_reason: "TAX_ACCOUNT_NOT_CONFIGURED",
+              });
+            }
+            postingLines.push({ accountId: taxAcc.id, amount: -tax, memo: `POS Tax Output ${docNum}` });
           }
 
           let lineNo = 1;
@@ -1207,6 +1232,18 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           const item = await assertItemInAe(tx, aeId, payload.item_id);
           await assertWarehouseInAe(tx, aeId, payload.warehouse_id);
           const qty = parseBigIntMinorString(payload.qty_scaled, "qty_scaled");
+          const scalePow = 10n ** BigInt(item.unit_scale);
+          const costRes = await tx.query<{ qty_sum: string; cost_sum: string }>(
+            `SELECT COALESCE(SUM(quantity_scaled), 0)::text AS qty_sum,
+                    COALESCE(SUM(total_cost_minor), 0)::text AS cost_sum
+             FROM public.stock_movements
+             WHERE accounting_entity_id = $1 AND item_id = $2 AND warehouse_id = $3`,
+            [aeId, payload.item_id, payload.warehouse_id]
+          );
+          const qtySum = BigInt(costRes.rows[0]?.qty_sum ?? "0");
+          const costSum = BigInt(costRes.rows[0]?.cost_sum ?? "0");
+          const lineCost = qtySum > 0n && costSum > 0n ? (qty * costSum) / qtySum : 0n;
+          const unitCost = qty > 0n && lineCost > 0n ? (lineCost * scalePow) / qty : 0n;
           const movId = randomUUID();
           const docNum = `DEL-${shortDocSuffix()}`;
 
@@ -1224,8 +1261,8 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
               payload.warehouse_id,
               (-qty).toString(),
               item.unit_scale,
-              "0",
-              "0",
+              unitCost.toString(),
+              (-lineCost).toString(),
               ctx.actor.user_id,
               ctx.actor.display_name,
               nowUtcIso,

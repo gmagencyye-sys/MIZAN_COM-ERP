@@ -78,6 +78,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       const cashAcctA = randomUUID();
       const glArA = randomUUID();
       const glCashA = randomUUID();
+      const glTaxOutA = randomUUID();
       const glSalesA = randomUUID();
       const glCogsA = randomUUID();
       const glInventoryA = randomUUID();
@@ -139,12 +140,13 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         `INSERT INTO public.ledger_accounts (
            id, accounting_entity_id, code, name, account_class, normal_side, currency_code, is_postable, is_active
          ) VALUES
-           ($1, $6, '1100', 'E3 Accounts Receivable', 'asset', 'debit', 'SAR', true, true),
-           ($2, $6, '1010', 'E3 Cash Drawer', 'asset', 'debit', 'SAR', true, true),
-           ($3, $6, '4100', 'E3 Sales Revenue', 'revenue', 'credit', 'SAR', true, true),
-           ($4, $6, '5100', 'E3 Cost of Goods Sold', 'expense', 'debit', 'SAR', true, true),
-           ($5, $6, '1300', 'E3 Inventory Control', 'asset', 'debit', 'SAR', true, true)`,
-        [glArA, glCashA, glSalesA, glCogsA, glInventoryA, aeA]
+           ($1, $7, '1100', 'E3 Accounts Receivable', 'asset', 'debit', 'SAR', true, true),
+           ($2, $7, '1010', 'E3 Cash Drawer', 'asset', 'debit', 'SAR', true, true),
+           ($3, $7, '4100', 'E3 Sales Revenue', 'revenue', 'credit', 'SAR', true, true),
+           ($4, $7, '5100', 'E3 Cost of Goods Sold', 'expense', 'debit', 'SAR', true, true),
+           ($5, $7, '1300', 'E3 Inventory Control', 'asset', 'debit', 'SAR', true, true),
+           ($6, $7, '2200', 'E3 VAT Output Payable', 'liability', 'credit', 'SAR', true, true)`,
+        [glArA, glCashA, glSalesA, glCogsA, glInventoryA, glTaxOutA, aeA]
       );
 
       await db.adminExec.query(
@@ -247,11 +249,19 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.equal(resolveRes.status, 200);
       assert.equal(((await resolveRes.json()) as any).data.tier.unit_price_minor, "850");
 
-      // M11 Sales Delivery (atomic stock issue + negative stock guard)
+      // M11 Sales Delivery (atomic stock issue + WAVG cost + negative stock guard)
       const delRes = await signedPost(app, "tok-e3-owner-a", aeA, "/sales-deliveries", {
         sales_order_id: soId, warehouse_id: whIdA, item_id: itemIdA, qty_scaled: "200", movement_date: "2026-04-06", mark_fulfilled: true,
       });
       assert.equal(delRes.status, 201);
+      const delMovId = ((await delRes.json()) as any).data.movement_id as string;
+      const delMovRes = await db.adminExec.query<{ unit_cost_minor: string; total_cost_minor: string }>(
+        `SELECT unit_cost_minor::text AS unit_cost_minor, total_cost_minor::text AS total_cost_minor
+         FROM public.stock_movements WHERE accounting_entity_id = $1 AND id = $2`,
+        [aeA, delMovId]
+      );
+      assert.equal(delMovRes.rows[0]?.unit_cost_minor, "500");
+      assert.equal(delMovRes.rows[0]?.total_cost_minor, "-1000");
 
       // M09 POS Session -> Checkout (idempotent) -> Close Variance = 0
       const posOpen = await signedPost(app, "tok-e3-owner-a", aeA, "/pos/sessions", {
@@ -282,6 +292,17 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       });
       assert.equal(chkMismatch.status, 422);
 
+      const chkFxMismatch = await signedPost(app, "tok-e3-owner-a", aeA, "/pos/checkout", {
+        pos_session_id: posSessionId,
+        party_link_id: partyIdA,
+        currency_code: "USD",
+        subtotal_minor: "10000",
+        tax_total_minor: "1500",
+        grand_total_minor: "11500",
+        lines: [{ item_id: itemIdA, warehouse_id: whIdA, qty_scaled: "100", unit_price_minor: "10000" }],
+      });
+      assert.equal(chkFxMismatch.status, 422);
+
       const checkoutIdem = `pos-chk-${randomUUID()}`;
       const chk1 = await signedPost(app, "tok-e3-owner-a", aeA, "/pos/checkout", {
         pos_session_id: posSessionId,
@@ -300,6 +321,16 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         [aeA, chk1Json.data.journal_entry_id]
       );
       assert.equal(jeBalanceRes.rows[0]?.net, "0");
+      const postingsRes = await db.adminExec.query<{ account_id: string; amount_minor: string }>(
+        `SELECT account_id, amount_minor::text AS amount_minor FROM public.postings WHERE accounting_entity_id = $1 AND journal_entry_id = $2`,
+        [aeA, chk1Json.data.journal_entry_id]
+      );
+      const byAcct = new Map(postingsRes.rows.map((r) => [r.account_id, r.amount_minor]));
+      assert.equal(byAcct.get(glCashA), "11500");
+      assert.equal(byAcct.get(glSalesA), "-10000");
+      assert.equal(byAcct.get(glTaxOutA), "-1500");
+      assert.equal(byAcct.get(glCogsA), "500");
+      assert.equal(byAcct.get(glInventoryA), "-500");
       const posMovRes = await db.adminExec.query<{ unit_cost_minor: string; total_cost_minor: string }>(
         `SELECT unit_cost_minor::text AS unit_cost_minor, total_cost_minor::text AS total_cost_minor
          FROM public.stock_movements WHERE accounting_entity_id = $1 AND journal_entry_id = $2`,
@@ -354,6 +385,35 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         assert.equal(bRes.status, 200);
         assert.equal(((await bRes.json()) as any).data.items.length, 0, `Tenant B must see 0 items on ${path}`);
       }
+
+      // Concurrent identical Idempotency-Key race & hash mismatch 409 guard
+      const concKey = `conc-qt-${randomUUID()}`;
+      const concPayload = {
+        document_number: "QT-CONC-01",
+        party_link_id: partyIdA,
+        issue_date: "2026-04-01",
+        valid_until: "2026-04-30",
+        currency_code: "SAR",
+        grand_total_minor: "12000",
+      };
+      const [c1, c2] = await Promise.all([
+        signedPost(app, "tok-e3-owner-a", aeA, "/quotations", concPayload, concKey),
+        signedPost(app, "tok-e3-owner-a", aeA, "/quotations", concPayload, concKey),
+      ]);
+      for (const s of [c1.status, c2.status]) {
+        assert.ok([201, 200, 409].includes(s), `Unexpected concurrent status ${s}`);
+      }
+      assert.ok(c1.status === 201 || c2.status === 201, "At least one concurrent request must succeed with 201");
+      const concCnt = await db.adminExec.query<{ cnt: string }>(
+        `SELECT COUNT(*)::text AS cnt FROM public.quotations WHERE accounting_entity_id = $1 AND document_number = 'QT-CONC-01'`,
+        [aeA]
+      );
+      assert.equal(concCnt.rows[0]?.cnt, "1");
+      const hashConflict = await signedPost(app, "tok-e3-owner-a", aeA, "/quotations", {
+        ...concPayload,
+        grand_total_minor: "13000",
+      }, concKey);
+      assert.equal(hashConflict.status, 409);
     } finally {
       await db.close();
     }
