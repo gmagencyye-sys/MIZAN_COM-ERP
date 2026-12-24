@@ -1539,6 +1539,8 @@ async function main() {
     await checkerPage.waitForSelector(`[data-testid="journal-reverse-btn-${postedJeId}"]`);
     await checkerPage.click(`[data-testid="journal-reverse-btn-${postedJeId}"]`);
     await checkerPage.waitForSelector('[data-testid="reversal-reason-input"]');
+    // Keep reversal date inside the seeded April 2026 period and after the original JE date.
+    await checkerPage.fill('[data-testid="reversal-date-input"]', "2026-04-16");
     await checkerPage.fill('[data-testid="reversal-reason-input"]', "E2 M01 Reversal E2E");
     await Promise.all([
       checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/journal-entries/${postedJeId}/reverse`) && r.status() === 201),
