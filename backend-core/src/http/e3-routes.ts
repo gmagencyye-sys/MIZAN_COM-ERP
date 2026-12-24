@@ -25,7 +25,7 @@ import {
 import { MizanApiError, type ResponseMeta } from "../contracts/error-catalog.js";
 import type { MizanE3PersistencePort } from "../db/e3-port.js";
 import type { MizanPersistencePort } from "../db/persistence-port.js";
-import { assertPermission, type PermissionCode } from "../security/permissions.js";
+import { assertPermission } from "../security/permissions.js";
 import {
   authenticateAndResolveContext,
   type MembershipStore,
