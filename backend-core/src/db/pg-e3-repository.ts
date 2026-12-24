@@ -498,11 +498,50 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           if (replay) return replay;
 
           await assertPartyInAe(tx, aeId, payload.party_link_id);
+          await assertCurrencyInAe(tx, aeId, payload.currency_code);
           if (payload.valid_until < payload.issue_date) {
             throw new MizanApiError("VALIDATION_FAILED", "Quotation valid_until must be on or after issue_date.");
           }
-          const totalMinor = parseBigIntMinorString(payload.grand_total_minor, "grand_total_minor");
+          const resolvedQuoteLines: Array<{
+            readonly id: string;
+            readonly lineNo: number;
+            readonly item: ItemInAe;
+            readonly warehouseId: string;
+            readonly qtyScaled: bigint;
+            readonly unitPriceMinor: bigint;
+            readonly lineSubtotalMinor: bigint;
+            readonly tax: ResolvedTaxSnapshot;
+          }> = [];
+          let serverGrandTotal = 0n;
+          for (let idx = 0; idx < (payload.lines ?? []).length; idx++) {
+            const line = payload.lines![idx]!;
+            const item = await assertItemInAe(tx, aeId, line.item_id);
+            await assertWarehouseInAe(tx, aeId, line.warehouse_id);
+            const qtyScaled = parseBigIntMinorString(line.qty_scaled, `lines[${idx}].qty_scaled`);
+            const unitPrice = parseBigIntMinorString(line.unit_price_minor, `lines[${idx}].unit_price_minor`);
+            const lineSubtotal = divideRoundHalfAwayFromZero(qtyScaled * unitPrice, 10n ** BigInt(item.unit_scale));
+            const taxSnap = await resolveTaxSnapshot(tx, aeId, line.tax_rate_id, line.tax_category, lineSubtotal);
+            serverGrandTotal = safeAdd(serverGrandTotal, taxSnap.lineTotalMinor);
+            resolvedQuoteLines.push({
+              id: randomUUID(),
+              lineNo: idx + 1,
+              item,
+              warehouseId: line.warehouse_id,
+              qtyScaled,
+              unitPriceMinor: unitPrice,
+              lineSubtotalMinor: lineSubtotal,
+              tax: taxSnap,
+            });
+          }
+          const totalMinor = resolvedQuoteLines.length > 0
+            ? serverGrandTotal
+            : parseBigIntMinorString(payload.grand_total_minor, "grand_total_minor");
+          if (resolvedQuoteLines.length > 0
+              && parseBigIntMinorString(payload.grand_total_minor, "grand_total_minor") !== serverGrandTotal) {
+            throw new MizanApiError("VALIDATION_FAILED", "Quotation grand_total_minor does not match the server-computed line total.");
+          }
           const id = randomUUID();
+          const revisionId = randomUUID();
           const docNum = payload.document_number ?? `QT-${shortDocSuffix()}`;
           const res = await tx.query<Record<string, unknown>>(
             `INSERT INTO public.quotations (
@@ -515,7 +554,49 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
                        status, created_by_user_id, created_at_utc`,
             [id, aeId, docNum, payload.party_link_id, payload.issue_date, payload.valid_until, payload.currency_code, totalMinor.toString(), ctx.actor.user_id]
           );
-          const row = { ...res.rows[0]!, created_at_utc: normalizeIsoTs(res.rows[0]!["created_at_utc"]) };
+          await tx.query(
+            `INSERT INTO public.quotation_revisions (
+               id, accounting_entity_id, quotation_id, revision_no, status, issue_date,
+               valid_until, currency_code, grand_total_minor, created_by_user_id
+             ) VALUES ($1,$2,$3,1,'draft',$4::date,$5::date,$6,$7::bigint,$8)`,
+            [revisionId, aeId, id, payload.issue_date, payload.valid_until, payload.currency_code, totalMinor.toString(), ctx.actor.user_id]
+          );
+          const insertedLines: Record<string, unknown>[] = [];
+          for (const ql of resolvedQuoteLines) {
+            const lineRes = await tx.query<Record<string, unknown>>(
+              `INSERT INTO public.quotation_lines (
+                 id, accounting_entity_id, quotation_revision_id, line_no, item_id, warehouse_id,
+                 uom_id, qty_scaled, unit_scale, currency_code, unit_price_minor, line_subtotal_minor,
+                 tax_rate_id, tax_code_snapshot, tax_name_snapshot, tax_category_snapshot,
+                 tax_rate_bps_snapshot, tax_calculation_mode_snapshot, taxable_base_minor,
+                 tax_minor, line_total_minor, created_by_user_id
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::bigint,$9,$10,$11::bigint,$12::bigint,
+                         $13,$14,$15,$16,$17,$18,$19::bigint,$20::bigint,$21::bigint,$22)
+               RETURNING id, line_no, item_id, warehouse_id, uom_id, qty_scaled::text AS qty_scaled,
+                         unit_scale, currency_code, unit_price_minor::text AS unit_price_minor,
+                         line_subtotal_minor::text AS line_subtotal_minor, tax_rate_id,
+                         tax_code_snapshot, tax_name_snapshot, tax_category_snapshot,
+                         tax_rate_bps_snapshot, tax_calculation_mode_snapshot,
+                         taxable_base_minor::text AS taxable_base_minor, tax_minor::text AS tax_minor,
+                         line_total_minor::text AS line_total_minor`,
+              [
+                ql.id, aeId, revisionId, ql.lineNo, ql.item.id, ql.warehouseId, ql.item.uom_id,
+                ql.qtyScaled.toString(), ql.item.unit_scale, payload.currency_code,
+                ql.unitPriceMinor.toString(), ql.lineSubtotalMinor.toString(), ql.tax.taxRateId,
+                ql.tax.taxCode, ql.tax.taxName, ql.tax.taxCategory, ql.tax.taxRateBps,
+                ql.tax.taxCalcMode, ql.tax.taxableBaseMinor.toString(), ql.tax.taxMinor.toString(),
+                ql.tax.lineTotalMinor.toString(), ctx.actor.user_id,
+              ]
+            );
+            insertedLines.push(lineRes.rows[0]!);
+          }
+          const row = {
+            ...res.rows[0]!,
+            created_at_utc: normalizeIsoTs(res.rows[0]!["created_at_utc"]),
+            revision_no: 1,
+            revision_id: revisionId,
+            lines: insertedLines,
+          };
           await appendE3Audit(tx, {
             aeId,
             actorUserId: ctx.actor.user_id,
