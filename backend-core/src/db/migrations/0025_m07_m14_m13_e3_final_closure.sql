@@ -110,6 +110,7 @@ CREATE UNIQUE INDEX uq_sales_order_lines_ae_source_quotation_line
 CREATE OR REPLACE FUNCTION public.fn_guard_quotation_revision_immutable()
 RETURNS trigger
 LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
   IF TG_OP = 'DELETE' THEN
@@ -149,6 +150,7 @@ FOR EACH ROW EXECUTE FUNCTION public.fn_guard_quotation_revision_immutable();
 CREATE OR REPLACE FUNCTION public.fn_guard_quotation_document_immutable()
 RETURNS trigger
 LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
 AS $m07_doc$
 DECLARE
   v_valid_new_revision BOOLEAN := FALSE;
@@ -211,6 +213,7 @@ FOR EACH ROW EXECUTE FUNCTION public.fn_guard_quotation_document_immutable();
 CREATE OR REPLACE FUNCTION public.fn_guard_quotation_line_revision_state()
 RETURNS trigger
 LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
 AS $m07_line$
 DECLARE
   v_status TEXT;
