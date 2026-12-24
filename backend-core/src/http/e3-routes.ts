@@ -206,7 +206,7 @@ export function registerE3Routes(deps: {
 
   app.post("/api/v1/entities/:aeId/price-tiers", async (c) => {
     const meta = buildMeta(c);
-    const { aeId, ctx, e3 } = await authAndPerm(c, "sales_invoice.create");
+    const { aeId, ctx, e3 } = await authAndPerm(c, "item.price.manage");
     const cmd = await parseE3Command({
       c,
       schema: CreatePriceTierPayloadSchema,
