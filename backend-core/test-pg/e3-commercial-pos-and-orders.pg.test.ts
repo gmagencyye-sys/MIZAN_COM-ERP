@@ -525,11 +525,16 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         422,
         "Invoice must not consume another customer's delivery line."
       );
-      const crossCustomerState = await db.adminExec.query<{ status: string; journal_entry_id: string | null }>(
-        "SELECT status, journal_entry_id FROM public.sales_invoices WHERE accounting_entity_id = $1 AND id = $2",
+      const crossCustomerState = await db.adminExec.query<{
+        status: string;
+        journal_entry_id: string | null;
+        validated_at_utc: Date | string | null;
+      }>(
+        "SELECT status, journal_entry_id, validated_at_utc FROM public.sales_invoices WHERE accounting_entity_id = $1 AND id = $2",
         [aeA, crossCustomerInvoiceId]
       );
-      assert.equal(crossCustomerState.rows[0]?.status, "validated", "Rejected cross-customer invoice must not post.");
+      assert.equal(crossCustomerState.rows[0]?.status, "draft", "Invoice validation records validation metadata but does not change the persisted draft status; rejected posting must leave it unposted.");
+      assert.ok(crossCustomerState.rows[0]?.validated_at_utc, "Validation should have completed before the rejected post attempt.");
       assert.equal(crossCustomerState.rows[0]?.journal_entry_id, null, "Rejected cross-customer invoice must not create a journal entry.");
 
       // Duplicate sales_delivery_line_id within the same invoice fails closed (422) while remaining qty (80) >= 50
