@@ -523,6 +523,22 @@ test("Wave E1 — HTTP API Integration Routes, 4-Axis Flags, PII Redaction, Quot
     persistence,
   });
 
+  // M55 audit export must fail closed when the adapter cannot durably append the export event.
+  const auditExportUnavailableRes = await app.request(
+    `/api/v1/entities/${TEST_AE_ID}/audit-events/export-csv`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer valid-owner-token",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ row_count: 1, action_filter: "quota.reserve" }),
+    }
+  );
+  assert.equal(auditExportUnavailableRes.status, 503);
+  const auditExportUnavailableBody: any = await auditExportUnavailableRes.json();
+  assert.equal(auditExportUnavailableBody.error.code, "DEPENDENCY_UNAVAILABLE");
+
   // 1. Axis A: 6 independent booleans (implemented, enabled, entitled, authorized, released, quota_available)
   const catOwnerRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/modules/universal-catalog`, {
     headers: { Authorization: "Bearer valid-owner-token" },
@@ -1089,3 +1105,142 @@ test("Wave E1 — Security & Negative Hardening: AST Depth > 10, Prototype Pollu
   assert.equal(modsAfterQuota.find((m) => m.module_code === "M48")?.quota_available, true);
 });
 
+test("Wave E1 Hardening: AST fail-closed operators/node-budget, custom field ambiguity 409, and compliance pack 404", async () => {
+  const repo = new InMemoryUniversalFoundationPort();
+
+  // 1. Empty AND/OR/NOT fail closed with 422
+  await assert.rejects(
+    () =>
+      repo.createDeclarativeRule(
+        TEST_AE_ID,
+        {
+          rule_code: "EMPTY_AND",
+          rule_name_en: "Empty AND",
+          rule_name_ar: "شرط فارغ",
+          target_event: "ON_INVOICE_SUBMIT",
+          ast_expression: { op: "AND", children: [] },
+          action_type: "FLAG_AUDIT",
+          action_payload: {},
+          is_enabled: true,
+        },
+        TEST_USER_OWNER_ID
+      ),
+    (err: unknown) => err instanceof UniversalFoundationError && err.httpStatus === 422
+  );
+  await assert.rejects(
+    () =>
+      repo.createDeclarativeRule(
+        TEST_AE_ID,
+        {
+          rule_code: "EMPTY_NOT",
+          rule_name_en: "Empty NOT",
+          rule_name_ar: "نفي فارغ",
+          target_event: "ON_INVOICE_SUBMIT",
+          ast_expression: { op: "NOT", children: [] },
+          action_type: "FLAG_AUDIT",
+          action_payload: {},
+          is_enabled: true,
+        },
+        TEST_USER_OWNER_ID
+      ),
+    (err: unknown) => err instanceof UniversalFoundationError && err.httpStatus === 422
+  );
+
+  // 2. AST total node count > 64 rejected with 422
+  const manyLeaves = Array.from({ length: 18 }, (_, i) => ({
+    op: "EQ" as const,
+    field: `f_${i}`,
+    value: i,
+  }));
+  const oversizedAst = {
+    op: "AND" as const,
+    children: [
+      { op: "OR" as const, children: manyLeaves },
+      { op: "OR" as const, children: manyLeaves },
+      { op: "OR" as const, children: manyLeaves },
+      { op: "OR" as const, children: manyLeaves },
+    ],
+  };
+  await assert.rejects(
+    () =>
+      repo.createDeclarativeRule(
+        TEST_AE_ID,
+        {
+          rule_code: "OVERSIZED_AST",
+          rule_name_en: "Oversized AST",
+          rule_name_ar: "شجرة كبيرة",
+          target_event: "ON_INVOICE_SUBMIT",
+          ast_expression: oversizedAst,
+          action_type: "FLAG_AUDIT",
+          action_payload: {},
+          is_enabled: true,
+        },
+        TEST_USER_OWNER_ID
+      ),
+    (err: unknown) => err instanceof UniversalFoundationError && err.httpStatus === 422
+  );
+
+  // 3. Prototype property & missing field fail closed (false) on NEQ and NOT_IN
+  await repo.createDeclarativeRule(
+    TEST_AE_ID,
+    {
+      rule_code: "PROTO_NOT_IN",
+      rule_name_en: "Proto NOT_IN",
+      rule_name_ar: "حماية النموذج",
+      target_event: "ON_INVOICE_SUBMIT",
+      ast_expression: { op: "NOT_IN", field: "toString", value: ["x"] },
+      action_type: "FLAG_AUDIT",
+      action_payload: {},
+      is_enabled: true,
+    },
+    TEST_USER_OWNER_ID
+  );
+  const protoNotInEval = await repo.evaluateRules(TEST_AE_ID, "ON_INVOICE_SUBMIT", {});
+  assert.equal(protoNotInEval.find((r) => r.rule_code === "PROTO_NOT_IN")?.matched, false);
+
+  // 4. Ambiguous custom field key across two entity types rejects with 409 CONFLICT
+  await repo.createCustomFieldDef(TEST_AE_ID, {
+    target_entity_type: "CUSTOMER",
+    field_key: "shared_ref",
+    field_label_en: "Shared Ref Customer",
+    field_label_ar: "مرجع عميل",
+    data_type: "text",
+    enum_options: [],
+    is_required: false,
+    pii_classification: "NONE",
+  });
+  await repo.createCustomFieldDef(TEST_AE_ID, {
+    target_entity_type: "SUPPLIER",
+    field_key: "shared_ref",
+    field_label_en: "Shared Ref Supplier",
+    field_label_ar: "مرجع مورد",
+    data_type: "text",
+    enum_options: [],
+    is_required: false,
+    pii_classification: "NONE",
+  });
+  await assert.rejects(
+    () =>
+      repo.setCustomFieldValue(TEST_AE_ID, {
+        target_entity_id: "00000000-0000-4000-8000-000000000999",
+        field_key: "shared_ref",
+        value: "ABC",
+      }),
+    (err: unknown) => err instanceof UniversalFoundationError && err.httpStatus === 409
+  );
+
+  // 5. Unknown compliance pack rejects with 404 NOT_FOUND
+  await assert.rejects(
+    () =>
+      repo.subscribeCompliancePack(
+        TEST_AE_ID,
+        {
+          pack_code: "NON_EXISTENT_PACK",
+          status: "ACTIVE",
+          configuration_data: {},
+        },
+        TEST_USER_OWNER_ID
+      ),
+    (err: unknown) => err instanceof UniversalFoundationError && err.httpStatus === 404
+  );
+});

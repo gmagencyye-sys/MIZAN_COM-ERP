@@ -280,6 +280,53 @@ async function verifyViewport(browser, baseUrl, viewport, targetLocale) {
       await assertNoHorizontalOverflow(page, screenLabel);
       await assertNoDuplicateTestIdsInDom(page, screenLabel);
       await assertVisibleControlsWithinBounds(page, viewport.width, screenLabel);
+
+      if (navId === "nav-commercial") {
+        const commercialTabs = page.locator('[data-testid="commercial-subtabs"] > button');
+        assert.equal(
+          await commercialTabs.count(),
+          6,
+          `${screenLabel}: expected exactly six commercial sub-tabs`
+        );
+
+        for (let index = 0; index < 6; index += 1) {
+          const tab = commercialTabs.nth(index);
+          await tab.scrollIntoViewIfNeeded();
+          const box = await tab.boundingBox();
+          assert.ok(box, `${screenLabel}: commercial tab[${index}] must have a bounding box`);
+          assert.ok(
+            box.x >= -2 && box.x + box.width <= viewport.width + 2,
+            `${screenLabel}: commercial tab[${index}] must stay inside viewport, box=${JSON.stringify(box)}`
+          );
+          assert.ok(
+            box.height >= 44,
+            `${screenLabel}: commercial tab[${index}] must be at least 44px high, height=${box.height}`
+          );
+          const label = (await tab.innerText()).trim();
+          assert.ok(label.length > 0, `${screenLabel}: commercial tab[${index}] must have a localized label`);
+
+          await tab.click();
+          if (index === 4) {
+            assert.ok(
+              await page.locator('[data-testid="m13-recurring-workspace"]').isVisible(),
+              `${screenLabel}: M13 workspace must render when its fifth tab is selected`
+            );
+          }
+          const selectedClass = await tab.getAttribute("class");
+          assert.ok(
+            selectedClass?.includes("text-white"),
+            `${screenLabel}: commercial tab[${index}] should become selected after click`
+          );
+        }
+
+        await assertNoHorizontalOverflow(page, `${screenLabel} after selecting all six commercial tabs`);
+        await assertNoDuplicateTestIdsInDom(page, `${screenLabel} after selecting all six commercial tabs`);
+        await assertVisibleControlsWithinBounds(
+          page,
+          viewport.width,
+          `${screenLabel} after selecting all six commercial tabs`
+        );
+      }
     }
 
     // Theme toggle test (light & dark parity on mobile/tablet)

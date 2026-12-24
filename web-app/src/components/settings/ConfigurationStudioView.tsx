@@ -695,15 +695,39 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
   const handleWriteCustomFieldValue = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedbackBanner(null);
+    const targetId = cfInspectTargetId.trim();
+    if (!targetId) {
+      setFeedbackBanner({
+        ok: false,
+        message: isAr ? "معرّف السجل المستهدف مطلوب." : "Target record UUID is required.",
+      });
+      return;
+    }
     const def = cfDefs.find((d) => d.field_key === cfWriteKey.trim());
     let typedVal: string | number | boolean | null = cfWriteVal;
     if (def?.data_type === "boolean") {
-      typedVal = cfWriteVal.trim().toLowerCase() === "true";
+      const norm = cfWriteVal.trim().toLowerCase();
+      if (norm !== "true" && norm !== "false") {
+        setFeedbackBanner({
+          ok: false,
+          message: isAr ? "القيمة المنطقية يجب أن تكون true أو false." : "Boolean field requires 'true' or 'false'.",
+        });
+        return;
+      }
+      typedVal = norm === "true";
     } else if (def?.data_type === "integer") {
-      typedVal = Number.parseInt(cfWriteVal.trim(), 10);
+      const rawInt = cfWriteVal.trim();
+      if (!/^-?\d+$/.test(rawInt)) {
+        setFeedbackBanner({
+          ok: false,
+          message: isAr ? "القيمة يجب أن تكون عدداً صحيحاً." : "Integer field requires a whole number.",
+        });
+        return;
+      }
+      typedVal = Number.parseInt(rawInt, 10);
     }
     const res = await apiClient.setCustomFieldValue(aeId, {
-      target_entity_id: cfInspectTargetId.trim(),
+      target_entity_id: targetId,
       field_key: cfWriteKey.trim(),
       value: typedVal,
     });
@@ -1409,6 +1433,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                   return (
                     <div
                       key={resType}
+                      data-testid={`quota-card-${resType}`}
                       className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1.5 text-xs"
                     >
                       <div className="font-bold text-slate-900 dark:text-white">{resType}</div>
@@ -1430,6 +1455,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                 >
                   <h3 className="text-sm font-bold">{isAr ? "حجز حصة ذرية" : "Reserve Quota Atomically"}</h3>
                   <select
+                    data-testid="quota-reserve-resource"
                     value={reserveResource}
                     onChange={(e) => setReserveResource(e.target.value as QuotaResourceType)}
                     className={inputClass}
@@ -1442,6 +1468,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                   </select>
                   <div className="grid grid-cols-2 gap-3">
                     <input
+                      data-testid="quota-reserve-amount"
                       type="text"
                       value={reserveAmount}
                       onChange={(e) => setReserveAmount(e.target.value)}
@@ -1450,6 +1477,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                       className={inputClass}
                     />
                     <input
+                      data-testid="quota-reserve-ttl"
                       type="text"
                       value={reserveTtl}
                       onChange={(e) => setReserveTtl(e.target.value)}
@@ -1458,7 +1486,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                       className={inputClass}
                     />
                   </div>
-                  <button type="submit" className={primaryBtnClass}>
+                  <button data-testid="quota-reserve-submit" type="submit" className={primaryBtnClass}>
                     {isAr ? "إنشاء حجز (POST /quotas/reserve)" : "Reserve (POST /quotas/reserve)"}
                   </button>
                 </form>
@@ -1469,6 +1497,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                 >
                   <h3 className="text-sm font-bold">{isAr ? "استهلاك حصة في الدفتر" : "Consume Quota Ledger"}</h3>
                   <select
+                    data-testid="quota-consume-resource"
                     value={consumeResource}
                     onChange={(e) => setConsumeResource(e.target.value as QuotaResourceType)}
                     className={inputClass}
@@ -1480,6 +1509,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                     ))}
                   </select>
                   <input
+                    data-testid="quota-consume-amount"
                     type="text"
                     value={consumeAmount}
                     onChange={(e) => setConsumeAmount(e.target.value)}
@@ -1488,26 +1518,31 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                     className={inputClass}
                   />
                   <input
+                    data-testid="quota-consume-reservation-id"
                     type="text"
                     value={consumeReservationId}
                     onChange={(e) => setConsumeReservationId(e.target.value)}
                     placeholder="Optional reservation_id (UUID)"
                     className={inputClass}
                   />
-                  <button type="submit" className={secondaryBtnClass}>
+                  <button data-testid="quota-consume-submit" type="submit" className={secondaryBtnClass}>
                     {isAr ? "تثبيت الاستهلاك (POST /quotas/consume)" : "Consume (POST /quotas/consume)"}
                   </button>
                 </form>
               </div>
 
               {recentReservations.length > 0 && (
-                <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2">
+                <div
+                  data-testid="quota-reservations-list"
+                  className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2"
+                >
                   <h3 className="text-sm font-bold">
                     {isAr ? "الحجوزات المنشأة في الجلسة" : "Session Reservations"}
                   </h3>
                   {recentReservations.map((res) => (
                     <div
                       key={res.id}
+                      data-testid={`quota-reservation-${res.id}`}
                       className="flex flex-wrap items-center justify-between gap-2 p-2 rounded border border-slate-200 dark:border-slate-800 text-xs"
                     >
                       <span className="font-mono-tabular">
@@ -1515,6 +1550,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                       </span>
                       {res.status === "ACTIVE" && (
                         <button
+                          data-testid={`quota-release-${res.id}`}
                           type="button"
                           onClick={() => void handleReleaseReservation(res.id)}
                           className={secondaryBtnClass}
@@ -1539,6 +1575,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
           <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-3">
             <label className="text-xs font-bold">{isAr ? "نوع السجل المستهدف" : "Target Entity"}:</label>
             <select
+              data-testid="cf-target-entity-select"
               value={cfTargetEntity}
               onChange={(e) => setCfTargetEntity(e.target.value as CustomFieldTargetEntity)}
               className={`${inputClass} w-64`}
@@ -1566,6 +1603,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                   {isAr ? "تعريف حقل مخصص جديد (بلا Float)" : "Define Custom Field (Zero-Float)"}
                 </h3>
                 <input
+                  data-testid="cf-new-key"
                   type="text"
                   value={newCfKey}
                   onChange={(e) => setNewCfKey(e.target.value)}
@@ -1575,6 +1613,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                 />
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <input
+                    data-testid="cf-new-label-ar"
                     type="text"
                     value={newCfLabelAr}
                     onChange={(e) => setNewCfLabelAr(e.target.value)}
@@ -1583,6 +1622,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                     className={inputClass}
                   />
                   <input
+                    data-testid="cf-new-label-en"
                     type="text"
                     value={newCfLabelEn}
                     onChange={(e) => setNewCfLabelEn(e.target.value)}
@@ -1593,6 +1633,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <select
+                    data-testid="cf-new-type"
                     value={newCfType}
                     onChange={(e) => setNewCfType(e.target.value as CustomFieldDataType)}
                     className={inputClass}
@@ -1604,6 +1645,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                     ))}
                   </select>
                   <select
+                    data-testid="cf-new-pii"
                     value={newCfPii}
                     onChange={(e) => setNewCfPii(e.target.value as PiiClassification)}
                     className={inputClass}
@@ -1616,6 +1658,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                 </div>
                 {newCfType === "enum" && (
                   <input
+                    data-testid="cf-new-enum"
                     type="text"
                     value={newCfEnumCsv}
                     onChange={(e) => setNewCfEnumCsv(e.target.value)}
@@ -1625,6 +1668,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                 )}
                 <label className="flex items-center gap-2 text-xs min-h-[44px]">
                   <input
+                    data-testid="cf-new-required"
                     type="checkbox"
                     checked={newCfRequired}
                     onChange={(e) => setNewCfRequired(e.target.checked)}
@@ -1632,7 +1676,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                   />
                   <span>{isAr ? "حقل إلزامي" : "Required field"}</span>
                 </label>
-                <button type="submit" className={primaryBtnClass}>
+                <button data-testid="cf-save-def-btn" type="submit" className={primaryBtnClass}>
                   <Plus className="w-4 h-4" />
                   <span>{isAr ? "حفظ التعريف" : "Save Definition"}</span>
                 </button>
@@ -1640,7 +1684,10 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
 
               {/* Definitions List + Values Inspector */}
               <div className="space-y-4">
-                <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
+                <div
+                  data-testid="cf-defs-list"
+                  className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3"
+                >
                   <h3 className="text-sm font-bold">
                     {isAr ? `الحقول المعرفة (${cfDefs.length})` : `Defined Fields (${cfDefs.length})`}
                   </h3>
@@ -1651,6 +1698,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                       {cfDefs.map((def) => (
                         <div
                           key={def.id}
+                          data-testid={`cf-def-${def.field_key}`}
                           className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 text-xs flex flex-wrap justify-between gap-2"
                         >
                           <div>
@@ -1674,6 +1722,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                   </h3>
                   <form onSubmit={(e) => void handleInspectCustomFieldValues(e)} className="flex flex-col sm:flex-row gap-2">
                     <input
+                      data-testid="cf-inspect-target-id"
                       type="text"
                       value={cfInspectTargetId}
                       onChange={(e) => setCfInspectTargetId(e.target.value)}
@@ -1681,17 +1730,21 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                       required
                       className={inputClass}
                     />
-                    <button type="submit" className={secondaryBtnClass}>
+                    <button data-testid="cf-load-values-btn" type="submit" className={secondaryBtnClass}>
                       {isAr ? "جلب القيم" : "Load Values"}
                     </button>
                   </form>
                   {cfValuesMap && (
-                    <pre className="p-3 rounded bg-slate-50 dark:bg-slate-800 text-xs font-mono-tabular overflow-x-auto">
+                    <pre
+                      data-testid="cf-values-output"
+                      className="p-3 rounded bg-slate-50 dark:bg-slate-800 text-xs font-mono-tabular overflow-x-auto"
+                    >
                       {JSON.stringify(cfValuesMap, null, 2)}
                     </pre>
                   )}
                   <form onSubmit={(e) => void handleWriteCustomFieldValue(e)} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <input
+                      data-testid="cf-write-key"
                       type="text"
                       value={cfWriteKey}
                       onChange={(e) => setCfWriteKey(e.target.value)}
@@ -1700,6 +1753,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                       className={inputClass}
                     />
                     <input
+                      data-testid="cf-write-val"
                       type="text"
                       value={cfWriteVal}
                       onChange={(e) => setCfWriteVal(e.target.value)}
@@ -1707,7 +1761,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                       required
                       className={inputClass}
                     />
-                    <button type="submit" className={primaryBtnClass}>
+                    <button data-testid="cf-write-submit-btn" type="submit" className={primaryBtnClass}>
                       {isAr ? "تحديث القيمة" : "Set Value"}
                     </button>
                   </form>
@@ -1753,6 +1807,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                   {isAr ? "إنشاء قاعدة AST تعريفية (بدون eval/JS)" : "Create AST Rule (Zero eval/JS)"}
                 </h3>
                 <input
+                  data-testid="rule-new-code"
                   type="text"
                   value={newRuleCode}
                   onChange={(e) => setNewRuleCode(e.target.value)}
@@ -1762,6 +1817,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                 />
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <input
+                    data-testid="rule-new-name-ar"
                     type="text"
                     value={newRuleNameAr}
                     onChange={(e) => setNewRuleNameAr(e.target.value)}
@@ -1770,6 +1826,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                     className={inputClass}
                   />
                   <input
+                    data-testid="rule-new-name-en"
                     type="text"
                     value={newRuleNameEn}
                     onChange={(e) => setNewRuleNameEn(e.target.value)}
@@ -1780,6 +1837,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <select
+                    data-testid="rule-new-event"
                     value={newRuleEvent}
                     onChange={(e) => setNewRuleEvent(e.target.value as RuleTargetEvent)}
                     className={inputClass}
@@ -1791,6 +1849,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                     ))}
                   </select>
                   <select
+                    data-testid="rule-new-action"
                     value={newRuleAction}
                     onChange={(e) => setNewRuleAction(e.target.value as RuleActionType)}
                     className={inputClass}
@@ -1804,6 +1863,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   <input
+                    data-testid="rule-new-field"
                     type="text"
                     value={newRuleField}
                     onChange={(e) => setNewRuleField(e.target.value)}
@@ -1812,6 +1872,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                     className={inputClass}
                   />
                   <select
+                    data-testid="rule-new-op"
                     value={newRuleOp}
                     onChange={(e) => setNewRuleOp(e.target.value as RuleOperator)}
                     className={inputClass}
@@ -1823,6 +1884,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                     ))}
                   </select>
                   <input
+                    data-testid="rule-new-value"
                     type="text"
                     value={newRuleValue}
                     onChange={(e) => setNewRuleValue(e.target.value)}
@@ -1832,20 +1894,24 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                   />
                 </div>
                 <input
+                  data-testid="rule-new-payload"
                   type="text"
                   value={newRulePayloadJson}
                   onChange={(e) => setNewRulePayloadJson(e.target.value)}
                   placeholder='{"required_role":"admin"}'
                   className={inputClass}
                 />
-                <button type="submit" className={primaryBtnClass}>
+                <button data-testid="rule-save-btn" type="submit" className={primaryBtnClass}>
                   <Plus className="w-4 h-4" />
                   <span>{isAr ? "حفظ القاعدة" : "Save Rule"}</span>
                 </button>
               </form>
 
               <div className="space-y-4">
-                <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
+                <div
+                  data-testid="rules-list"
+                  className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3"
+                >
                   <h3 className="text-sm font-bold">
                     {isAr ? `القواعد المخزنة (${rulesList.length})` : `Stored Rules (${rulesList.length})`}
                   </h3>
@@ -1856,6 +1922,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                       {rulesList.map((r) => (
                         <div
                           key={r.id}
+                          data-testid={`rule-item-${r.rule_code}`}
                           className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 text-xs space-y-1"
                         >
                           <div className="font-bold">
@@ -1878,6 +1945,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                     {isAr ? "تقييم القواعد عبر الخادم (POST /rules/evaluate)" : "Evaluate Rules Live"}
                   </h3>
                   <select
+                    data-testid="rule-eval-event"
                     value={evalEvent}
                     onChange={(e) => setEvalEvent(e.target.value as RuleTargetEvent)}
                     className={inputClass}
@@ -1889,17 +1957,21 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                     ))}
                   </select>
                   <textarea
+                    data-testid="rule-eval-context"
                     value={evalContextJson}
                     onChange={(e) => setEvalContextJson(e.target.value)}
                     rows={2}
                     className={inputClass}
                   />
-                  <button type="submit" className={secondaryBtnClass}>
+                  <button data-testid="rule-eval-btn" type="submit" className={secondaryBtnClass}>
                     <Play className="w-4 h-4" />
                     <span>{isAr ? "تقييم الآن" : "Evaluate"}</span>
                   </button>
                   {evalResults && (
-                    <pre className="p-3 rounded bg-slate-50 dark:bg-slate-800 text-xs font-mono-tabular overflow-x-auto">
+                    <pre
+                      data-testid="rule-eval-output"
+                      className="p-3 rounded bg-slate-50 dark:bg-slate-800 text-xs font-mono-tabular overflow-x-auto"
+                    >
                       {JSON.stringify(evalResults, null, 2)}
                     </pre>
                   )}
@@ -1940,6 +2012,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                 return (
                   <div
                     key={pack.id}
+                    data-testid={`compliance-pack-${pack.pack_code}`}
                     className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3"
                   >
                     <div className="text-xs font-mono-tabular text-[#881C2D] dark:text-[#F2C14E] font-bold">
@@ -1948,12 +2021,13 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                     <div className="text-sm font-bold text-slate-900 dark:text-white">
                       {isAr ? pack.name_ar : pack.name_en}
                     </div>
-                    <div className="text-xs text-slate-500">
+                    <div data-testid={`compliance-status-${pack.pack_code}`} className="text-xs text-slate-500">
                       Status: <strong>{sub?.status ?? "INACTIVE (Opt-In)"}</strong>
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {!active ? (
                         <button
+                          data-testid={`compliance-activate-${pack.pack_code}`}
                           type="button"
                           onClick={() => void handleSetComplianceStatus(pack.pack_code, "ACTIVE")}
                           className={primaryBtnClass}
@@ -1962,6 +2036,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                         </button>
                       ) : (
                         <button
+                          data-testid={`compliance-deactivate-${pack.pack_code}`}
                           type="button"
                           onClick={() => void handleSetComplianceStatus(pack.pack_code, "INACTIVE")}
                           className={secondaryBtnClass}
@@ -2005,6 +2080,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                     {isAr ? "تسجيل جهاز ذاتياً (POST /profile/devices/enroll)" : "Self-Enroll Device"}
                   </h3>
                   <input
+                    data-testid="device-enroll-name"
                     type="text"
                     value={enrollName}
                     onChange={(e) => setEnrollName(e.target.value)}
@@ -2013,6 +2089,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                     className={inputClass}
                   />
                   <select
+                    data-testid="device-enroll-platform"
                     value={enrollPlatform}
                     onChange={(e) => setEnrollPlatform(e.target.value as DevicePlatform)}
                     className={inputClass}
@@ -2022,6 +2099,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                     <option value="desktop">desktop</option>
                   </select>
                   <textarea
+                    data-testid="device-enroll-spki"
                     value={enrollSpkiBase64}
                     onChange={(e) => setEnrollSpkiBase64(e.target.value)}
                     placeholder="ECDSA P-256 SPKI Base64 Public Key"
@@ -2029,7 +2107,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                     rows={3}
                     className={inputClass}
                   />
-                  <button type="submit" className={primaryBtnClass}>
+                  <button data-testid="device-enroll-submit" type="submit" className={primaryBtnClass}>
                     <Plus className="w-4 h-4" />
                     <span>{isAr ? "تسجيل الجهاز" : "Enroll Device"}</span>
                   </button>
@@ -2042,6 +2120,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                   </h3>
                   <form onSubmit={(e) => void handleCreateChallenge(e)} className="flex flex-col sm:flex-row gap-2">
                     <input
+                      data-testid="device-challenge-id"
                       type="text"
                       value={challengeDeviceId}
                       onChange={(e) => setChallengeDeviceId(e.target.value)}
@@ -2049,16 +2128,20 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                       required
                       className={inputClass}
                     />
-                    <button type="submit" className={secondaryBtnClass}>
+                    <button data-testid="device-challenge-submit" type="submit" className={secondaryBtnClass}>
                       {isAr ? "طلب Nonce" : "Issue Challenge"}
                     </button>
                   </form>
                   {activeChallenge && (
                     <form onSubmit={(e) => void handleVerifySignature(e)} className="space-y-2">
-                      <div className="p-2 rounded bg-slate-50 dark:bg-slate-800 text-xs font-mono-tabular break-all">
+                      <div
+                        data-testid="device-challenge-nonce"
+                        className="p-2 rounded bg-slate-50 dark:bg-slate-800 text-xs font-mono-tabular break-all"
+                      >
                         Nonce: {activeChallenge.challenge_nonce}
                       </div>
                       <input
+                        data-testid="device-verify-hash"
                         type="text"
                         value={verifyPayloadHash}
                         onChange={(e) => setVerifyPayloadHash(e.target.value)}
@@ -2067,6 +2150,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                         className={inputClass}
                       />
                       <input
+                        data-testid="device-verify-sig"
                         type="text"
                         value={verifySigBase64}
                         onChange={(e) => setVerifySigBase64(e.target.value)}
@@ -2074,7 +2158,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                         required
                         className={inputClass}
                       />
-                      <button type="submit" className={primaryBtnClass}>
+                      <button data-testid="device-verify-submit" type="submit" className={primaryBtnClass}>
                         {isAr ? "تحقق من التوقيع" : "Verify Signature"}
                       </button>
                     </form>
@@ -2083,7 +2167,10 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
               </div>
 
               {/* My Enrolled Devices */}
-              <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
+              <div
+                data-testid="my-devices-list"
+                className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3"
+              >
                 <h3 className="text-sm font-bold">
                   {isAr ? `أجهزتي المسجلة (${myDevices.length})` : `My Devices (${myDevices.length})`}
                 </h3>
@@ -2094,6 +2181,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                     {myDevices.map((d) => (
                       <div
                         key={d.id}
+                        data-testid={`my-device-${d.id}`}
                         className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 text-xs flex flex-wrap justify-between gap-2"
                       >
                         <div>
@@ -2111,7 +2199,10 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
               </div>
 
               {/* Admin Entity Devices */}
-              <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
+              <div
+                data-testid="entity-devices-list"
+                className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3"
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-bold">
                     {isAr
@@ -2119,6 +2210,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                       : `Entity Device Inventory (${entityDevices.length})`}
                   </h3>
                   <input
+                    data-testid="device-revoke-reason"
                     type="text"
                     value={revokeReasonDraft}
                     onChange={(e) => setRevokeReasonDraft(e.target.value)}
@@ -2139,6 +2231,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                     {entityDevices.map((d) => (
                       <div
                         key={d.id}
+                        data-testid={`entity-device-${d.id}`}
                         className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 text-xs flex flex-wrap items-center justify-between gap-3"
                       >
                         <div>
@@ -2152,6 +2245,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                         <div className="flex flex-wrap gap-2">
                           {d.status !== "ACTIVE" && (
                             <button
+                              data-testid={`device-activate-${d.id}`}
                               type="button"
                               onClick={() => void handleUpdateEntityDeviceStatus(d.id, "ACTIVE")}
                               className={secondaryBtnClass}
@@ -2161,6 +2255,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                           )}
                           {d.status === "ACTIVE" && (
                             <button
+                              data-testid={`device-suspend-${d.id}`}
                               type="button"
                               onClick={() => void handleUpdateEntityDeviceStatus(d.id, "SUSPENDED")}
                               className={secondaryBtnClass}
@@ -2170,6 +2265,7 @@ export const ConfigurationStudioView: React.FC<ConfigurationStudioViewProps> = (
                           )}
                           {d.status !== "REVOKED" && (
                             <button
+                              data-testid={`device-revoke-${d.id}`}
                               type="button"
                               onClick={() => void handleUpdateEntityDeviceStatus(d.id, "REVOKED")}
                               className={primaryBtnClass}

@@ -30,6 +30,11 @@ interface GovernanceRbacViewProps {
   readonly hasContext?: boolean;
   readonly onRetryAudit?: () => void;
   readonly onAuditPageChange?: (nextOffset: number) => void;
+  readonly onExportAuditCsv?: (details: {
+    rowCount: number;
+    actionFilter: string;
+    searchQuery: string;
+  }) => void;
 }
 
 function formatAuditTimestamp(iso: string): string {
@@ -72,6 +77,7 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
   hasContext = true,
   onRetryAudit,
   onAuditPageChange,
+  onExportAuditCsv,
 }) => {
   const isAr = locale === "ar";
   const [permQuery, setPermQuery] = useState("");
@@ -135,6 +141,11 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
       ev.created_at,
     ]);
     triggerCsvDownload("mizan-audit-log.csv", buildSafeCsv(headers, rows));
+    onExportAuditCsv?.({
+      rowCount: rows.length,
+      actionFilter: auditActionFilter,
+      searchQuery: auditQuery.trim(),
+    });
   };
 
   return (
@@ -359,7 +370,7 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
             items={filteredAuditEvents}
             getKey={(ev) => ev.id}
             tableContent={
-              <table className="w-full text-xs border-collapse">
+              <table data-testid="audit-events-table" className="w-full text-xs border-collapse">
                 <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
                   <tr>
                     <th className="py-2 px-4 text-start">{dict.colAction}</th>

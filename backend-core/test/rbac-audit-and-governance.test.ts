@@ -110,7 +110,8 @@ describe("Phase 2-B: Canonical 187-Permission RBAC, Least-Privilege & AI Fail-Cl
   });
 
   it("enforces role privilege separation across core accounting, governance, and media keys", () => {
-    // Owner: full 187
+    // Owner: full 187, including item price-tier management.
+    assert.equal(hasPermission("owner", "item.price.manage"), true);
     assert.equal(hasPermission("owner", "fiscal_period.lock"), true);
     assert.equal(hasPermission("owner", "export.backup.restore"), true);
     assert.equal(hasPermission("owner", "journal_entry.post"), true);
@@ -120,6 +121,7 @@ describe("Phase 2-B: Canonical 187-Permission RBAC, Least-Privilege & AI Fail-Cl
     assert.equal(hasPermission("admin", "fiscal_period.lock"), false);
     assert.equal(hasPermission("admin", "export.backup.restore"), false);
     assert.equal(hasPermission("admin", "export.backup.export"), true);
+    assert.equal(hasPermission("admin", "item.price.manage"), true);
     assert.equal(hasPermission("admin", "entity.logo.write"), true);
 
     // Accountant: financial operations + AI advisor/scanner, denied admin/backup/device/logo/lock
@@ -133,6 +135,7 @@ describe("Phase 2-B: Canonical 187-Permission RBAC, Least-Privilege & AI Fail-Cl
 
     // Operator: operational draft/create + scanner only; denied GL posting/reversal/advisor/device/cost/margin
     assert.equal(hasPermission("operator", "sales_invoice.create"), true);
+    assert.equal(hasPermission("operator", "item.price.manage"), false);
     assert.equal(hasPermission("operator", "journal_entry.post"), false);
     assert.equal(hasPermission("operator", "sales_invoice.margin.read"), false);
     assert.equal(hasPermission("operator", "entity.logo.write"), false);
@@ -142,6 +145,7 @@ describe("Phase 2-B: Canonical 187-Permission RBAC, Least-Privilege & AI Fail-Cl
 
     // Viewer: strictly read-only, denied all mutations, cost/margin, audit, AI, and device
     assert.equal(hasPermission("viewer", "sales_invoice.read"), true);
+    assert.equal(hasPermission("viewer", "item.price.manage"), false);
     assert.equal(hasPermission("viewer", "attachment.read"), true);
     assert.equal(hasPermission("viewer", "attachment.upload"), false);
     assert.equal(hasPermission("viewer", "sales_invoice.create"), false);
@@ -187,12 +191,13 @@ describe("Phase 2-B: Canonical 187-Permission RBAC, Least-Privilege & AI Fail-Cl
     }
   });
 
-  it("HTTP /ai/* routes pass RBAC for authorized roles (returning fail-closed 503 per CON-06/CON-07), deny unauthorized roles (403), and isolate tenants (404)", async () => {
+  it("HTTP price-tier management and AI routes enforce least-privilege RBAC and tenant isolation", async () => {
     const aeAlpha = "00000000-0000-4000-8000-000000000100";
     const aeBeta = "00000000-0000-4000-8000-000000000200";
 
     const users: Record<string, { uid: string; pid: string; role: RoleCode; aeId: string }> = {
       "valid-token-owner-0001": { uid: "uid-owner", pid: "00000000-0000-4000-8000-000000000001", role: "owner", aeId: aeAlpha },
+      "valid-token-admin-0006": { uid: "uid-admin", pid: "00000000-0000-4000-8000-000000000006", role: "admin", aeId: aeAlpha },
       "valid-token-accountant-0002": { uid: "uid-acc", pid: "00000000-0000-4000-8000-000000000002", role: "accountant", aeId: aeAlpha },
       "valid-token-operator-0003": { uid: "uid-op", pid: "00000000-0000-4000-8000-000000000003", role: "operator", aeId: aeAlpha },
       "valid-token-viewer-0004": { uid: "uid-view", pid: "00000000-0000-4000-8000-000000000004", role: "viewer", aeId: aeAlpha },
@@ -240,6 +245,36 @@ describe("Phase 2-B: Canonical 187-Permission RBAC, Least-Privilege & AI Fail-Cl
     };
 
     const app = createMizanBackendApp({ tokenVerifier, membershipStore });
+
+    // POST /price-tiers is an item-price administration action, not a sales-invoice creation action.
+    // The in-memory fixture has no E3 adapter: owner/admin reaching 503 proves they passed item.price.manage;
+    // operator/viewer must be denied with 403 before dependency resolution.
+    for (const tok of ["valid-token-owner-0001", "valid-token-admin-0006"]) {
+      const authorizedPriceTier = await app.fetch(
+        new Request(`http://localhost/api/v1/entities/${aeAlpha}/price-tiers`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${tok}`, "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        })
+      );
+      assert.equal(
+        authorizedPriceTier.status,
+        503,
+        `Expected authorized role ${tok} to pass item.price.manage before the E3 adapter fail-closed response`
+      );
+      const body = await authorizedPriceTier.json() as { error?: { code?: string } };
+      assert.equal(body.error?.code, "DEPENDENCY_UNAVAILABLE");
+    }
+    for (const tok of ["valid-token-operator-0003", "valid-token-viewer-0004"]) {
+      const deniedPriceTier = await app.fetch(
+        new Request(`http://localhost/api/v1/entities/${aeAlpha}/price-tiers`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${tok}`, "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        })
+      );
+      assert.equal(deniedPriceTier.status, 403, `Expected ${tok} to be denied item.price.manage`);
+    }
 
     // Authorized owner & accountant pass RBAC on /ai/financial-advisor -> fail-closed 503 (CON-06/CON-07)
     for (const tok of ["valid-token-owner-0001", "valid-token-accountant-0002"]) {

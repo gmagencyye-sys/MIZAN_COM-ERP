@@ -373,7 +373,7 @@ export const AstNodeSchema: z.ZodType<AstNode> = z.lazy(() =>
       z.boolean(),
       z.array(z.union([z.string(), z.number()])),
     ]).optional(),
-    children: z.array(AstNodeSchema).optional(),
+    children: z.array(AstNodeSchema).max(20).optional(),
   })
 );
 

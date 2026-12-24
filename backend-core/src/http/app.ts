@@ -19,6 +19,7 @@ import { registerBatch3Routes } from "./batch3-routes.js";
 import { registerWave2bRoutes } from "./wave2b-routes.js";
 import { registerV1ClosureRoutes } from "./v1-closure-routes.js";
 import { registerE2Routes } from "./e2-routes.js";
+import { registerE3Routes } from "./e3-routes.js";
 import { registerUniversalFoundationRoutes } from "./universal-foundation-routes.js";
 import { createInMemoryRateLimitMiddleware, type RateLimiterConfig } from "./rate-limiter.js";
 import {
@@ -1051,6 +1052,45 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
     );
   });
 
+  app.post("/api/v1/entities/:aeId/audit-events/export-csv", async (c) => {
+    const aeId = c.req.param("aeId");
+    const meta = buildMeta(c);
+    const ctx = await authenticateAndResolveContext({
+      authorizationHeader: c.req.header("Authorization"),
+      accountingEntityId: aeId,
+      tokenVerifier: deps.tokenVerifier,
+      membershipStore: deps.membershipStore,
+    });
+    assertPermission(ctx.actor.role_code, "audit_event.read");
+    assertPermission(ctx.actor.role_code, "export.csv");
+
+    const rawBody = await c.req.json().catch(() => ({}));
+    const bodyObj = typeof rawBody === "object" && rawBody !== null ? (rawBody as Record<string, unknown>) : {};
+    const rawRowCount = bodyObj["row_count"];
+    const rowCount = typeof rawRowCount === "number" && Number.isFinite(rawRowCount)
+      ? Math.max(0, Math.floor(rawRowCount))
+      : 0;
+    const rawActionFilter = bodyObj["action_filter"];
+    const actionFilter = typeof rawActionFilter === "string" ? rawActionFilter.trim().slice(0, 80) : undefined;
+
+    if (!persistence.recordAuditCsvExport) {
+      throw new MizanApiError(
+        "DEPENDENCY_UNAVAILABLE",
+        "Durable audit export recording is not configured."
+      );
+    }
+    await persistence.recordAuditCsvExport({
+      accountingEntityId: aeId,
+      actorUserId: ctx.actor.user_id,
+      actorName: ctx.actor.display_name || ctx.actor.username || ctx.actor.user_id,
+      actorRole: ctx.actor.role_code,
+      rowCount,
+      actionFilter,
+      requestId: meta.request_id,
+    });
+    return c.json({ ok: true, data: { recorded: true }, meta }, 200);
+  });
+
   // --- Phase 2-B/D: Canonical 187-Permission RBAC Catalog & Actor Grants ---
   app.get("/api/v1/entities/:aeId/rbac/catalog", async (c) => {
     const aeId = c.req.param("aeId");
@@ -1236,6 +1276,17 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
 
   // --- Wave E2 Completion: M03 Named Journals & M06 Unified Parties ---
   registerE2Routes({
+    app,
+    tokenVerifier: deps.tokenVerifier,
+    membershipStore: deps.membershipStore,
+    persistence,
+    clock,
+    buildMeta,
+    requireIdempotencyKeyHeader,
+  });
+
+  // --- Wave E3: M07 Quotations/PriceTiers/CRM, M08 Sales Orders, M09 POS, M11 Delivery, M13 Recurring/Installments, M14 PO ---
+  registerE3Routes({
     app,
     tokenVerifier: deps.tokenVerifier,
     membershipStore: deps.membershipStore,

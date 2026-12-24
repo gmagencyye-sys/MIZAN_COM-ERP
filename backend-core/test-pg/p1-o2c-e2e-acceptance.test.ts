@@ -309,13 +309,13 @@ describe("P1 V1.0 O2C — Complete End-to-End Operational Delivery, Security & C
       assert.ok(preRes.every((r) => r.newlyApplied === true));
 
       const upRes = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(upRes.length, 23);
+      assert.equal(upRes.length, 24);
       assert.ok(upRes.slice(0, 12).every((r) => r.newlyApplied === false));
       assert.equal(upRes[12]!.filename, "0013_o2c_operational_cycle.sql");
       assert.equal(upRes[12]!.newlyApplied, true);
 
       const idempRes = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(idempRes.length, 23);
+      assert.equal(idempRes.length, 24);
       assert.ok(idempRes.every((r) => r.newlyApplied === false));
     } finally {
       rmSync(tempPre0013Dir, { recursive: true, force: true });
@@ -329,7 +329,7 @@ describe("P1 V1.0 O2C — Complete End-to-End Operational Delivery, Security & C
     const db = await createIsolatedDb("e2e");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 23);
+      assert.equal(migs.length, 24);
 
       const w = await seedO2cWorld(db.adminExec);
       const app = createMizanBackendApp({
@@ -1160,7 +1160,7 @@ describe("P1 V1.0 O2C — Complete End-to-End Operational Delivery, Security & C
     const db = await createIsolatedDb("race");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 23);
+      assert.equal(migs.length, 24);
 
       const w = await seedO2cWorld(db.adminExec);
       const app = createMizanBackendApp({

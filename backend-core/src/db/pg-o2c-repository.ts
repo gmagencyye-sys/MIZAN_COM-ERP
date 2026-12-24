@@ -2184,16 +2184,17 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
               await tx.query(
                 `INSERT INTO public.sales_invoice_lines (
                    accounting_entity_id, sales_invoice_id, line_no, item_id, warehouse_id,
-                   item_batch_id, lot_number, description, quantity_scaled, unit_scale,
+                   sales_delivery_line_id, item_batch_id, lot_number, description, quantity_scaled, unit_scale,
                    unit_price_minor, line_gross_minor,
                    tax_rate_bps, tax_amount_minor, unit_cost_minor, line_cost_minor
-                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
                 [
                   aeId,
                   invoiceId,
                   i + 1,
                   line.item_id ?? null,
                   line.warehouse_id ?? null,
+                  line.sales_delivery_line_id ?? null,
                   line.item_batch_id ?? null,
                   line.lot_number?.trim() || null,
                   line.description.trim(),
@@ -2545,6 +2546,7 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
           const inventoryByAccount = new Map<string, bigint>();
           const batchEffects: Record<string, unknown>[] = [];
           const expiryWarnings: ExpiryWarningEffect[] = [];
+          const seenDeliveryLineIds = new Set<string>();
 
           for (const line of linesRes.rows) {
             const lineId = String(line["id"]);
@@ -2577,7 +2579,63 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
                 revAccId = itemRev.id;
               }
 
-              if (item.item_type === "stock") {
+              if (item.item_type === "stock" && line["sales_delivery_line_id"]) {
+                const delLineId = String(line["sales_delivery_line_id"]);
+                if (seenDeliveryLineIds.has(delLineId)) {
+                  throw new MizanApiError(
+                    "VALIDATION_FAILED",
+                    `Duplicate sales_delivery_line_id '${delLineId}' within the same invoice.`
+                  );
+                }
+                seenDeliveryLineIds.add(delLineId);
+                const delCheck = await tx.query<{
+                  item_id: string;
+                  qty_delivered_scaled: string;
+                  status: string;
+                  party_link_id: string;
+                }>(
+                  `SELECT sdl.item_id, sdl.qty_delivered_scaled::text AS qty_delivered_scaled,
+                          sd.status, so.party_link_id
+                   FROM public.sales_delivery_lines sdl
+                   JOIN public.sales_deliveries sd
+                     ON sd.accounting_entity_id = sdl.accounting_entity_id AND sd.id = sdl.sales_delivery_id
+                   JOIN public.sales_orders so
+                     ON so.accounting_entity_id = sd.accounting_entity_id AND so.id = sd.sales_order_id
+                   WHERE sdl.accounting_entity_id = $1 AND sdl.id = $2
+                   FOR UPDATE OF so`,
+                  [aeId, delLineId]
+                );
+                const dl = delCheck.rows[0];
+                if (!dl || dl.status !== "posted") {
+                  throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Posted sales_delivery_line '${delLineId}' not found in this entity.`);
+                }
+                if (dl.party_link_id !== String(inv["party_link_id"])) {
+                  throw new MizanApiError(
+                    "VALIDATION_FAILED",
+                    `Sales delivery line '${delLineId}' belongs to a different customer than the invoice.`
+                  );
+                }
+                if (dl.item_id !== itemId || BigInt(dl.qty_delivered_scaled) < qtyScaled) {
+                  throw new MizanApiError("VALIDATION_FAILED", `Invoice line quantity or item does not match delivered line '${delLineId}'.`);
+                }
+                const invoicedRes = await tx.query<{ invoiced_qty_scaled: string }>(
+                  `SELECT COALESCE(SUM(sil.quantity_scaled), 0)::text AS invoiced_qty_scaled
+                   FROM public.sales_invoice_lines sil
+                   JOIN public.sales_invoices si
+                     ON si.accounting_entity_id = sil.accounting_entity_id AND si.id = sil.sales_invoice_id
+                   WHERE sil.accounting_entity_id = $1 AND sil.sales_delivery_line_id = $2
+                     AND si.status = 'posted' AND si.id <> $3`,
+                  [aeId, delLineId, invoiceId]
+                );
+                const alreadyInvoiced = BigInt(invoicedRes.rows[0]?.invoiced_qty_scaled ?? "0");
+                if (alreadyInvoiced + qtyScaled > BigInt(dl.qty_delivered_scaled)) {
+                  throw new MizanApiError(
+                    "CONFLICT",
+                    `Cumulative invoiced quantity for delivery line '${delLineId}' exceeds delivered quantity.`,
+                    { conflict_reason: "OVER_INVOICING_DELIVERY_FORBIDDEN" }
+                  );
+                }
+              } else if (item.item_type === "stock") {
                 const warehouseId = line["warehouse_id"] ? String(line["warehouse_id"]) : null;
                 if (!warehouseId) {
                   throw new MizanApiError("VALIDATION_FAILED", `Stock line #${String(line["line_no"])} requires warehouse_id.`);

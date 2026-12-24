@@ -51,6 +51,7 @@ import type { MizanBatch3PersistencePort } from "./batch3-port.js";
 import { createInMemoryWave2bPersistencePort, type MizanWave2bPersistencePort } from "./wave2b-port.js";
 import { createInMemoryV1ClosurePersistencePort, type MizanV1ClosurePersistencePort } from "./v1-closure-port.js";
 import { createInMemoryE2PersistencePort, type MizanE2PersistencePort } from "./e2-port.js";
+import type { MizanE3PersistencePort } from "./e3-port.js";
 import type { JournalOutput } from "../contracts/e2-schemas.js";
 import { InMemoryUniversalFoundationPort, type UniversalFoundationPort } from "./pg-universal-foundation-repo.js";
 
@@ -262,6 +263,16 @@ export interface MizanPersistencePort {
     readonly accountingEntityId: string;
   }): Promise<number>;
 
+  recordAuditCsvExport?(params: {
+    readonly accountingEntityId: string;
+    readonly actorUserId: string;
+    readonly actorName: string;
+    readonly actorRole: string;
+    readonly rowCount: number;
+    readonly actionFilter?: string | undefined;
+    readonly requestId: string;
+  }): Promise<void>;
+
   readonly o2c?: MizanO2cPersistencePort;
   readonly p2p?: MizanP2pPersistencePort;
   readonly batch3?: MizanBatch3PersistencePort;
@@ -269,6 +280,7 @@ export interface MizanPersistencePort {
   readonly wave2b?: MizanWave2bPersistencePort;
   readonly v1Closure?: MizanV1ClosurePersistencePort;
   readonly e2?: MizanE2PersistencePort;
+  readonly e3?: MizanE3PersistencePort;
   readonly universalFoundation?: UniversalFoundationPort;
 }
 

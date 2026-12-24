@@ -1,0 +1,247 @@
+import { z } from "zod";
+
+const MINOR_UNIT_STRING_REGEX = /^[0-9]+$/;
+const POSITIVE_MINOR_UNIT_STRING_REGEX = /^[1-9][0-9]*$/;
+const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+export const NonNegativeMinorStringSchema = z
+  .string()
+  .regex(MINOR_UNIT_STRING_REGEX, "Amount must be a non-negative integer minor-unit string.");
+
+export const PositiveMinorStringSchema = z
+  .string()
+  .regex(POSITIVE_MINOR_UNIT_STRING_REGEX, "Amount must be a positive integer minor-unit string.");
+
+export const IsoDateOnlySchema = z
+  .string()
+  .regex(ISO_DATE_REGEX, "Date must be YYYY-MM-DD.");
+
+export const CurrencyCodeSchema = z
+  .string()
+  .trim()
+  .min(3)
+  .max(6)
+  .regex(/^[A-Z]{3,6}$/, "Currency code must be uppercase 3..6 letters.");
+
+// =============================================================================
+// M07 — Quotations & Price Tiers (+ CRM Leads/Opportunities)
+// =============================================================================
+
+export const QuotationStatusSchema = z.enum(["draft", "sent", "accepted", "expired", "converted"]);
+export type QuotationStatus = z.infer<typeof QuotationStatusSchema>;
+
+export const CreateQuotationPayloadSchema = z.strictObject({
+  party_link_id: z.string().uuid(),
+  document_number: z.string().trim().min(2).max(64).optional(),
+  issue_date: IsoDateOnlySchema,
+  valid_until: IsoDateOnlySchema,
+  currency_code: CurrencyCodeSchema,
+  grand_total_minor: NonNegativeMinorStringSchema,
+});
+export type CreateQuotationPayload = z.infer<typeof CreateQuotationPayloadSchema>;
+
+export const TransitionQuotationPayloadSchema = z.strictObject({
+  target_status: z.enum(["sent", "accepted", "expired"]),
+});
+export type TransitionQuotationPayload = z.infer<typeof TransitionQuotationPayloadSchema>;
+
+export const CreatePriceTierPayloadSchema = z.strictObject({
+  item_id: z.string().uuid(),
+  tier_code: z.string().trim().min(2).max(40),
+  currency_code: CurrencyCodeSchema,
+  min_qty_scaled: PositiveMinorStringSchema,
+  unit_price_minor: NonNegativeMinorStringSchema,
+});
+export type CreatePriceTierPayload = z.infer<typeof CreatePriceTierPayloadSchema>;
+
+export const CreateCrmLeadPayloadSchema = z.strictObject({
+  lead_code: z.string().trim().min(2).max(40).optional(),
+  contact_name: z.string().trim().min(2).max(160),
+  organization_name: z.string().trim().max(160).optional(),
+});
+export type CreateCrmLeadPayload = z.infer<typeof CreateCrmLeadPayloadSchema>;
+
+export const CreateCrmOpportunityPayloadSchema = z.strictObject({
+  lead_id: z.string().uuid().optional(),
+  party_link_id: z.string().uuid().optional(),
+  title: z.string().trim().min(2).max(160),
+  currency_code: CurrencyCodeSchema,
+  expected_value_minor: NonNegativeMinorStringSchema,
+  probability_bps: z.number().int().min(0).max(10000).optional(),
+});
+export type CreateCrmOpportunityPayload = z.infer<typeof CreateCrmOpportunityPayloadSchema>;
+
+// =============================================================================
+// M08 — Sales Orders
+// =============================================================================
+
+export const SalesOrderStatusSchema = z.enum([
+  "draft",
+  "open",
+  "partially_delivered",
+  "fulfilled",
+  "cancelled",
+]);
+export type SalesOrderStatus = z.infer<typeof SalesOrderStatusSchema>;
+
+export const CreateSalesOrderLineSchema = z.strictObject({
+  item_id: z.string().uuid(),
+  warehouse_id: z.string().uuid(),
+  qty_ordered_scaled: PositiveMinorStringSchema,
+  unit_price_minor: NonNegativeMinorStringSchema,
+  tax_rate_id: z.string().uuid().optional(),
+  tax_category: z.enum(["exempt", "zero_rated", "out_of_scope"]).optional(),
+}).superRefine((val, ctx) => {
+  const hasRate = typeof val.tax_rate_id === "string";
+  const hasCat = typeof val.tax_category === "string";
+  if (hasRate === hasCat) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Exactly one of tax_rate_id or tax_category (exempt, zero_rated, out_of_scope) is required.",
+      path: [hasRate ? "tax_category" : "tax_rate_id"],
+    });
+  }
+});
+
+export const CreateSalesOrderPayloadSchema = z.strictObject({
+  quotation_id: z.string().uuid().optional(),
+  party_link_id: z.string().uuid(),
+  document_number: z.string().trim().min(2).max(64).optional(),
+  order_date: IsoDateOnlySchema,
+  currency_code: CurrencyCodeSchema,
+  grand_total_minor: NonNegativeMinorStringSchema.optional(),
+  lines: z.array(CreateSalesOrderLineSchema).min(1).max(200),
+});
+export type CreateSalesOrderPayload = z.infer<typeof CreateSalesOrderPayloadSchema>;
+
+export const TransitionSalesOrderPayloadSchema = z.strictObject({
+  target_status: z.enum(["open", "cancelled"]),
+});
+export type TransitionSalesOrderPayload = z.infer<typeof TransitionSalesOrderPayloadSchema>;
+
+// =============================================================================
+// M09 — POS Sessions & Retail Checkout
+// =============================================================================
+
+export const OpenPosSessionPayloadSchema = z.strictObject({
+  cash_account_id: z.string().uuid(),
+  site_id: z.string().uuid().optional(),
+  session_code: z.string().trim().min(2).max(48).optional(),
+  currency_code: CurrencyCodeSchema,
+  opening_float_minor: NonNegativeMinorStringSchema,
+});
+export type OpenPosSessionPayload = z.infer<typeof OpenPosSessionPayloadSchema>;
+
+export const ClosePosSessionPayloadSchema = z.strictObject({
+  closing_counted_minor: NonNegativeMinorStringSchema,
+});
+export type ClosePosSessionPayload = z.infer<typeof ClosePosSessionPayloadSchema>;
+
+export const PosCheckoutLineSchema = z.strictObject({
+  item_id: z.string().uuid(),
+  warehouse_id: z.string().uuid(),
+  qty_scaled: PositiveMinorStringSchema,
+  unit_price_minor: NonNegativeMinorStringSchema,
+  tax_rate_id: z.string().uuid().optional(),
+  tax_category: z.enum(["exempt", "zero_rated", "out_of_scope"]).optional(),
+}).superRefine((val, ctx) => {
+  const hasRate = typeof val.tax_rate_id === "string";
+  const hasCat = typeof val.tax_category === "string";
+  if (hasRate === hasCat) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Exactly one of tax_rate_id or tax_category (exempt, zero_rated, out_of_scope) is required.",
+      path: [hasRate ? "tax_category" : "tax_rate_id"],
+    });
+  }
+});
+
+export const PosCheckoutPayloadSchema = z.strictObject({
+  pos_session_id: z.string().uuid(),
+  party_link_id: z.string().uuid().optional(),
+  currency_code: CurrencyCodeSchema,
+  subtotal_minor: NonNegativeMinorStringSchema.optional(),
+  tax_total_minor: NonNegativeMinorStringSchema.optional(),
+  grand_total_minor: PositiveMinorStringSchema.optional(),
+  lines: z.array(PosCheckoutLineSchema).min(1).max(100),
+});
+export type PosCheckoutPayload = z.infer<typeof PosCheckoutPayloadSchema>;
+
+// =============================================================================
+// M11 — Sales Delivery (Linked to Sales Orders, Lines, Stock & GL)
+// =============================================================================
+
+export const CreateSalesDeliveryLineSchema = z.strictObject({
+  sales_order_line_id: z.string().uuid(),
+  warehouse_id: z.string().uuid().optional(),
+  qty_delivered_scaled: PositiveMinorStringSchema,
+});
+
+export const CreateSalesDeliveryPayloadSchema = z.strictObject({
+  sales_order_id: z.string().uuid(),
+  movement_date: IsoDateOnlySchema,
+  reference_note: z.string().trim().max(240).optional(),
+  lines: z.array(CreateSalesDeliveryLineSchema).min(1).max(200),
+});
+export type CreateSalesDeliveryPayload = z.infer<typeof CreateSalesDeliveryPayloadSchema>;
+
+// =============================================================================
+// M13 — Recurring Billing & Installment Schedules
+// =============================================================================
+
+export const CreateRecurringTemplatePayloadSchema = z.strictObject({
+  template_code: z.string().trim().min(2).max(48),
+  document_kind: z.enum(["sales_invoice", "supplier_invoice"]),
+  cadence: z.enum(["weekly", "monthly", "quarterly", "annual"]),
+  next_run_date: IsoDateOnlySchema,
+  currency_code: CurrencyCodeSchema,
+  amount_minor: PositiveMinorStringSchema,
+});
+export type CreateRecurringTemplatePayload = z.infer<typeof CreateRecurringTemplatePayloadSchema>;
+
+export const AllowedInstallmentSourceTableSchema = z.enum([
+  "sales_invoices",
+  "supplier_invoices",
+]);
+
+export const CreateInstallmentSchedulePayloadSchema = z.strictObject({
+  source_table: AllowedInstallmentSourceTableSchema,
+  source_id: z.string().uuid(),
+  installment_no: z.number().int().min(1).max(360),
+  due_date: IsoDateOnlySchema,
+  currency_code: CurrencyCodeSchema,
+  amount_due_minor: PositiveMinorStringSchema,
+});
+export type CreateInstallmentSchedulePayload = z.infer<typeof CreateInstallmentSchedulePayloadSchema>;
+
+export const RecordInstallmentPaymentPayloadSchema = z.strictObject({
+  amount_paid_minor: PositiveMinorStringSchema,
+});
+export type RecordInstallmentPaymentPayload = z.infer<typeof RecordInstallmentPaymentPayloadSchema>;
+
+// =============================================================================
+// M14 — Purchase Orders
+// =============================================================================
+
+export const PurchaseOrderStatusSchema = z.enum([
+  "draft",
+  "approved",
+  "open",
+  "received",
+  "cancelled",
+]);
+export type PurchaseOrderStatus = z.infer<typeof PurchaseOrderStatusSchema>;
+
+export const CreatePurchaseOrderPayloadSchema = z.strictObject({
+  party_link_id: z.string().uuid(),
+  document_number: z.string().trim().min(2).max(64).optional(),
+  order_date: IsoDateOnlySchema,
+  currency_code: CurrencyCodeSchema,
+  grand_total_minor: NonNegativeMinorStringSchema,
+});
+export type CreatePurchaseOrderPayload = z.infer<typeof CreatePurchaseOrderPayloadSchema>;
+
+export const TransitionPurchaseOrderPayloadSchema = z.strictObject({
+  target_status: z.enum(["approved", "open", "received", "cancelled"]),
+});
+export type TransitionPurchaseOrderPayload = z.infer<typeof TransitionPurchaseOrderPayloadSchema>;

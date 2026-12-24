@@ -90,7 +90,6 @@ describe("Phase 2-D P0-D — Automated 1:1 Route / OpenAPI 3.1 Parity Gate", () 
 
     const diskPaths = Object.keys((diskJson["paths"] as Record<string, unknown>) ?? {});
     const deferredPhantomPaths = [
-      "/entities/{ae_id}/purchase-orders",
       "/entities/{ae_id}/payroll-runs",
       "/entities/{ae_id}/manufacturing-orders",
     ];

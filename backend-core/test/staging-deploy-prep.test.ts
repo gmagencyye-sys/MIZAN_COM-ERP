@@ -67,13 +67,14 @@ describe("Zero-Billing Staging Deployment Prep", () => {
     assert.doesNotMatch(res.stderr, /secret_pass/);
   });
 
-  it("copies all 23 SQL migrations verbatim into dist/db/migrations/ during build", () => {
+  it("copies all 24 SQL migrations verbatim into dist/db/migrations/ during build", () => {
     const srcDir = resolve(process.cwd(), "src/db/migrations");
     const distDir = resolve(process.cwd(), "dist/db/migrations");
     assert.ok(existsSync(distDir), "dist/db/migrations must exist after npm run build");
     const srcFiles = readdirSync(srcDir).filter((f) => /^\d{4}_.+\.sql$/.test(f)).sort();
     const distFiles = readdirSync(distDir).filter((f) => /^\d{4}_.+\.sql$/.test(f)).sort();
-    assert.equal(srcFiles.length, 23);
+    assert.equal(srcFiles.length, 24);
+    assert.ok(srcFiles.includes("0024_e3_commercial_financial_integrity.sql"));
     assert.deepEqual(distFiles, srcFiles);
     for (const file of srcFiles) {
       assert.equal(

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { createSign, generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -258,10 +258,11 @@ async function main() {
     const runner = pgRepo.createNodePgRunner(pool);
 
     const appliedMigrations = await pgMigrator.runForwardOnlyMigrations(adminExec, MIGRATIONS_DIR);
-    assert.equal(appliedMigrations.length, 23, "Expected all 23 forward-only migrations (0001..0023)");
+    assert.equal(appliedMigrations.length, 24, "Expected all 24 forward-only migrations (0001..0024)");
     assert.equal(appliedMigrations[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
     assert.equal(appliedMigrations[21]?.filename, "0022_e1_universal_foundation.sql");
     assert.equal(appliedMigrations[22]?.filename, "0023_e1_registry_sync_and_e2_completion.sql");
+    assert.equal(appliedMigrations[23]?.filename, "0024_e3_commercial_financial_integrity.sql");
 
     // Provision THREE distinct Firebase Auth Emulator users:
     //   Maker        = accountant (creates/submits Batch 3 docs, lacks approval.approve -> 403 RBAC proof)
@@ -995,6 +996,183 @@ async function main() {
     assert.equal(itemRes.status, 201);
     const svcItemId = itemRes.json.resource_id;
 
+    // Real Chromium E2E — E3 CRM + Price Tiers (REST -> PostgreSQL -> reload persistence)
+    // This scenario deliberately reuses the isolated PostgreSQL/Auth Emulator/Node/Hono/Vite
+    // harness and seeded customer + item above; no mocked fetch or local financial cache.
+    const e3LeadCode = `CRM-E3-${suffix}`;
+    const e3LeadContact = `E3 Browser Contact ${suffix}`;
+    const e3OpportunityTitle = `E3 Browser Opportunity ${suffix}`;
+    const e3TierCode = `PT-E3-${suffix}`;
+
+    await syncPageToTab(checkerPage, "nav-commercial");
+    await checkerPage.waitForSelector('[data-testid="commercial-tab-crm"]');
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/crm/leads`) && r.status() === 200),
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/crm/opportunities`) && r.status() === 200),
+      checkerPage.click('[data-testid="commercial-tab-crm"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="crm-create-lead-form"]');
+    await checkerPage.fill('[data-testid="crm-lead-code"]', e3LeadCode);
+    await checkerPage.fill('[data-testid="crm-contact-name"]', e3LeadContact);
+    await checkerPage.fill('[data-testid="crm-organization-name"]', `E3 Browser Org ${suffix}`);
+    const [e3LeadResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/crm/leads`)),
+      checkerPage.click('[data-testid="crm-create-lead-submit"]'),
+    ]);
+    assert.equal(e3LeadResponse.status(), 201, "CRM lead creation must reach REST and return 201");
+    const e3LeadBody = await e3LeadResponse.json();
+    const e3LeadId = e3LeadBody?.resource_id ?? e3LeadBody?.data?.id ?? e3LeadBody?.data?.lead?.id;
+    assert.ok(e3LeadId, "CRM lead REST response must identify the created lead");
+    await checkerPage.waitForFunction(
+      (code) => [...document.querySelectorAll('[data-testid="crm-lead-row"]')].some((row) => row.textContent?.includes(code)),
+      e3LeadCode
+    );
+
+    await checkerPage.waitForFunction(
+      (customerId) => {
+        const select = document.querySelector('[data-testid="crm-opportunity-customer"]');
+        return select instanceof HTMLSelectElement && [...select.options].some((option) => option.value === customerId);
+      },
+      customerId
+    );
+    await checkerPage.selectOption('[data-testid="crm-opportunity-lead"]', e3LeadId);
+    await checkerPage.selectOption('[data-testid="crm-opportunity-customer"]', customerId);
+    await checkerPage.fill('[data-testid="crm-opportunity-title"]', e3OpportunityTitle);
+    await checkerPage.selectOption('[data-testid="crm-opportunity-currency"]', "SAR");
+    await checkerPage.fill('[data-testid="crm-opportunity-probability"]', "6500");
+    await checkerPage.fill('[data-testid="crm-opportunity-expected-value"]', "125000");
+    const [e3OpportunityResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/crm/opportunities`)),
+      checkerPage.click('[data-testid="crm-create-opportunity-submit"]'),
+    ]);
+    assert.equal(e3OpportunityResponse.status(), 201, "CRM opportunity creation must reach REST and return 201");
+    const e3OpportunityBody = await e3OpportunityResponse.json();
+    const e3OpportunityId = e3OpportunityBody?.resource_id ?? e3OpportunityBody?.data?.id ?? e3OpportunityBody?.data?.opportunity?.id;
+    assert.ok(e3OpportunityId, "CRM opportunity REST response must identify the created opportunity");
+    await checkerPage.waitForFunction(
+      (title) => [...document.querySelectorAll('[data-testid="crm-opportunity-row"]')].some((row) => row.textContent?.includes(title)),
+      e3OpportunityTitle
+    );
+
+    await checkerPage.click('[data-testid="commercial-tab-price-tiers"]');
+    await checkerPage.waitForSelector('[data-testid="price-tier-create-form"]');
+    await checkerPage.waitForFunction(
+      (itemId) => {
+        const select = document.querySelector('[data-testid="price-tier-item-select"]');
+        return select instanceof HTMLSelectElement && [...select.options].some((option) => option.value === itemId);
+      },
+      svcItemId
+    );
+    await checkerPage.selectOption('[data-testid="price-tier-item-select"]', svcItemId);
+    await checkerPage.fill('[data-testid="price-tier-code"]', e3TierCode);
+    await checkerPage.selectOption('[data-testid="price-tier-currency"]', "SAR");
+    await checkerPage.fill('[data-testid="price-tier-min-qty"]', "100");
+    await checkerPage.fill('[data-testid="price-tier-unit-price"]', "12345");
+    const [e3PriceTierResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/price-tiers`)),
+      checkerPage.click('[data-testid="price-tier-create-submit"]'),
+    ]);
+    assert.equal(e3PriceTierResponse.status(), 201, "Price Tier creation must reach REST and return 201");
+    await checkerPage.waitForFunction(
+      (code) => [...document.querySelectorAll('[data-testid="price-tier-row"]')].some((row) => row.textContent?.includes(code)),
+      e3TierCode
+    );
+
+    await checkerPage.fill('[data-testid="price-tier-resolve-qty"]', "200");
+    await checkerPage.fill('[data-testid="price-tier-resolve-form"] input:not([data-testid])', e3TierCode);
+    const [e3ResolveResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/price-tiers/resolve`) && r.status() === 200),
+      checkerPage.click('[data-testid="price-tier-resolve-submit"]'),
+    ]);
+    assert.equal(e3ResolveResponse.status(), 200, "Price Tier resolve must reach REST and return 200");
+    const e3ResolvedBody = await e3ResolveResponse.json();
+    assert.equal(e3ResolvedBody?.data?.tier?.tier_code, e3TierCode, "Server must resolve the newly-created tier");
+    assert.equal(e3ResolvedBody?.data?.tier?.unit_price_minor, "12345", "Server must return the persisted minor-unit price");
+    await checkerPage.waitForFunction(
+      (code) => document.querySelector('[data-testid="price-tier-resolved-value"]')?.textContent?.includes(code) ?? false,
+      e3TierCode
+    );
+
+    // Reload the real browser, re-authenticate, and prove both CRM records + pricing survive.
+    await checkerPage.reload({ waitUntil: "networkidle" });
+    await signInAndSync(checkerPage, checkerEmail);
+    await clickNavTestId(checkerPage, "nav-commercial");
+    await checkerPage.waitForSelector('[data-testid="commercial-tab-crm"]');
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/crm/leads`) && r.status() === 200),
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/crm/opportunities`) && r.status() === 200),
+      checkerPage.click('[data-testid="commercial-tab-crm"]'),
+    ]);
+    await checkerPage.waitForFunction(
+      ({ code, title }) => {
+        const leads = [...document.querySelectorAll('[data-testid="crm-lead-row"]')].some((row) => row.textContent?.includes(code));
+        const opportunities = [...document.querySelectorAll('[data-testid="crm-opportunity-row"]')].some((row) => row.textContent?.includes(title));
+        return leads && opportunities;
+      },
+      { code: e3LeadCode, title: e3OpportunityTitle }
+    );
+    await checkerPage.click('[data-testid="commercial-tab-price-tiers"]');
+    await checkerPage.waitForSelector('[data-testid="price-tier-row"]');
+    await checkerPage.waitForFunction(
+      (code) => [...document.querySelectorAll('[data-testid="price-tier-row"]')].some((row) => row.textContent?.includes(code)),
+      e3TierCode
+    );
+    await checkerPage.fill('[data-testid="price-tier-resolve-qty"]', "200");
+    await checkerPage.fill('[data-testid="price-tier-resolve-form"] input:not([data-testid])', e3TierCode);
+    const [e3ResolveAfterReload] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/price-tiers/resolve`) && r.status() === 200),
+      checkerPage.click('[data-testid="price-tier-resolve-submit"]'),
+    ]);
+    assert.equal((await e3ResolveAfterReload.json())?.data?.tier?.tier_code, e3TierCode, "Price Tier resolve must still work after reload");
+
+    const e3Persisted = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+      const lead = await tx.query(
+        `SELECT id, lead_code, contact_name FROM public.crm_leads WHERE accounting_entity_id = $1 AND id = $2::uuid`,
+        [aeId, e3LeadId]
+      );
+      const opportunity = await tx.query(
+        `SELECT id, lead_id, party_link_id, title, expected_value_minor::text, probability_bps FROM public.crm_opportunities WHERE accounting_entity_id = $1 AND id = $2::uuid`,
+        [aeId, e3OpportunityId]
+      );
+      const tier = await tx.query(
+        `SELECT id, item_id, tier_code, currency_code, min_qty_scaled::text, unit_price_minor::text FROM public.price_tiers WHERE accounting_entity_id = $1 AND item_id = $2::uuid AND tier_code = $3`,
+        [aeId, svcItemId, e3TierCode]
+      );
+      const leadAudit = await tx.query(
+        `SELECT COUNT(*)::int AS count FROM public.audit_logs WHERE accounting_entity_id = $1 AND entity_id = $2::uuid`,
+        [aeId, e3LeadId]
+      );
+      const opportunityAudit = await tx.query(
+        `SELECT COUNT(*)::int AS count FROM public.audit_logs WHERE accounting_entity_id = $1 AND entity_id = $2::uuid`,
+        [aeId, e3OpportunityId]
+      );
+      const tierAudit = await tx.query(
+        `SELECT COUNT(*)::int AS count FROM public.audit_logs WHERE accounting_entity_id = $1 AND entity_id = $2::uuid`,
+        [aeId, tier.rows[0]?.id ?? randomUUID()]
+      );
+      return {
+        lead: lead.rows[0] ?? null,
+        opportunity: opportunity.rows[0] ?? null,
+        tier: tier.rows[0] ?? null,
+        leadAuditCount: leadAudit.rows[0]?.count ?? 0,
+        opportunityAuditCount: opportunityAudit.rows[0]?.count ?? 0,
+        tierAuditCount: tierAudit.rows[0]?.count ?? 0,
+      };
+    });
+    assert.equal(e3Persisted.lead?.id, e3LeadId, "CRM lead must persist in PostgreSQL");
+    assert.equal(e3Persisted.opportunity?.id, e3OpportunityId, "CRM opportunity must persist in PostgreSQL");
+    assert.equal(e3Persisted.opportunity?.lead_id, e3LeadId, "CRM opportunity must retain its lead link");
+    assert.equal(e3Persisted.opportunity?.party_link_id, customerId, "CRM opportunity must persist the exact accounting-entity party-link id");
+    assert.equal(e3Persisted.opportunity?.expected_value_minor, "125000");
+    assert.equal(e3Persisted.opportunity?.probability_bps, 6500);
+    assert.equal(e3Persisted.tier?.tier_code, e3TierCode, "Price Tier must persist in PostgreSQL");
+    assert.equal(e3Persisted.tier?.item_id, svcItemId);
+    assert.equal(e3Persisted.tier?.unit_price_minor, "12345");
+    assert.equal(e3Persisted.leadAuditCount, 1, "CRM lead must have one audit record");
+    assert.equal(e3Persisted.opportunityAuditCount, 1, "CRM opportunity must have one audit record");
+    assert.equal(e3Persisted.tierAuditCount, 1, "Price Tier must have one audit record");
+    console.log("E3_CRM_PRICE_TIERS_BROWSER_E2E=PASS (Chromium UI CRUD, REST 201/200, PostgreSQL persistence, audit, reload)");
+
     const sinvRes = await signedApiRequest(makerAuth.idToken, "POST", "/sales-invoices", {
       party_id: customerId,
       fiscal_period_id: aprilPeriodId,
@@ -1024,6 +1202,88 @@ async function main() {
     );
     assert.equal(sinvPostRes.status, 200);
     const sinvId = sinvPostRes.json.resource_id;
+
+    // E3 M13 — real Chromium -> REST -> PostgreSQL recurring and installment workflow.
+    const m13TemplateCode = "E3-REC-" + randomUUID().slice(0, 8).toUpperCase();
+    await clickNavTestId(makerPage, "nav-commercial");
+    await makerPage.waitForSelector('[data-testid="commercial-tab-recurring"]');
+    await Promise.all([
+      makerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes("/api/v1/entities/" + aeId + "/recurring-templates") && r.status() === 200),
+      makerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes("/api/v1/entities/" + aeId + "/installment-schedules") && r.status() === 200),
+      makerPage.click('[data-testid="commercial-tab-recurring"]'),
+    ]);
+    await makerPage.waitForSelector('[data-testid="m13-recurring-workspace"]');
+    await makerPage.fill('[data-testid="m13-template-code"]', m13TemplateCode);
+    await makerPage.fill('[data-testid="m13-next-run-date"]', "2027-01-01");
+    await makerPage.fill('[data-testid="m13-template-amount"]', "250000");
+    const [m13TemplateResponse] = await Promise.all([
+      makerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/api/v1/entities/" + aeId + "/recurring-templates")),
+      makerPage.click('[data-testid="m13-template-submit"]'),
+    ]);
+    assert.equal(m13TemplateResponse.status(), 201, "M13 recurring template create must return 201");
+    await makerPage.waitForFunction((code) =>
+      [...document.querySelectorAll('[data-testid="m13-template-row"]')].some((row) => row.textContent?.includes(code)),
+      m13TemplateCode
+    );
+
+    await makerPage.fill('[data-testid="m13-source-id"]', sinvId);
+    await makerPage.fill('[data-testid="m13-installment-no"]', "1");
+    await makerPage.fill('[data-testid="m13-due-date"]', "2027-02-01");
+    await makerPage.fill('[data-testid="m13-installment-amount"]', "500000");
+    const [m13ScheduleResponse] = await Promise.all([
+      makerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/api/v1/entities/" + aeId + "/installment-schedules") && r.status() === 201),
+      makerPage.click('[data-testid="m13-installment-submit"]'),
+    ]);
+    const m13ScheduleBody = await m13ScheduleResponse.json();
+    const m13ScheduleId = m13ScheduleBody.resource_id;
+    assert.ok(m13ScheduleId, "M13 installment create must return a resource id");
+    await makerPage.waitForFunction((id) =>
+      Boolean(document.querySelector('[data-testid="m13-installment-row"][data-schedule-id="' + id + '"]')),
+      m13ScheduleId
+    );
+
+    await makerPage.waitForSelector('[data-testid="m13-payment-m28-required-' + m13ScheduleId + '"]');
+    assert.equal(
+      await makerPage.locator('[data-testid="m13-payment-input-' + m13ScheduleId + '"]').count(),
+      0,
+      "M13 UI must not expose schedule-only payment controls before M28 settlement is integrated."
+    );
+    const m13PaymentResponse = await signedApiRequest(
+      makerAuth.idToken,
+      "POST",
+      `/installment-schedules/${m13ScheduleId}/pay`,
+      { amount_paid_minor: "100000" }
+    );
+    assert.equal(m13PaymentResponse.status, 409, "M13 schedule-only payment must fail closed and require M28.");
+        const m13Persisted = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+      const template = await tx.query(
+        "SELECT id, template_code, amount_minor::text AS amount_minor, cadence FROM public.recurring_templates WHERE accounting_entity_id = $1 AND template_code = $2",
+        [aeId, m13TemplateCode]
+      );
+      const schedule = await tx.query(
+        "SELECT id, source_id, amount_due_minor::text AS amount_due_minor, amount_paid_minor::text AS amount_paid_minor, status FROM public.installment_schedules WHERE accounting_entity_id = $1 AND id = $2::uuid",
+        [aeId, m13ScheduleId]
+      );
+      const templateAudit = await tx.query(
+        "SELECT COUNT(*)::int AS count FROM public.audit_logs WHERE accounting_entity_id = $1 AND entity_id = $2::uuid",
+        [aeId, template.rows[0]?.id ?? randomUUID()]
+      );
+      const scheduleAudit = await tx.query(
+        "SELECT COUNT(*)::int AS count FROM public.audit_logs WHERE accounting_entity_id = $1 AND entity_id = $2::uuid",
+        [aeId, m13ScheduleId]
+      );
+      return { template: template.rows[0] ?? null, schedule: schedule.rows[0] ?? null,
+        templateAuditCount: templateAudit.rows[0]?.count ?? 0, scheduleAuditCount: scheduleAudit.rows[0]?.count ?? 0 };
+    });
+    assert.equal(m13Persisted.template?.template_code, m13TemplateCode);
+    assert.equal(m13Persisted.template?.amount_minor, "250000");
+    assert.equal(m13Persisted.schedule?.source_id, sinvId);
+    assert.equal(m13Persisted.schedule?.amount_due_minor, "500000");
+    assert.equal(m13Persisted.schedule?.amount_paid_minor, "0", "Rejected schedule-only settlement must not alter paid amount.");
+    assert.equal(m13Persisted.schedule?.status, "pending", "Rejected schedule-only settlement must leave schedule pending.");
+    assert.equal(m13Persisted.templateAuditCount, 1);
+    assert.equal(m13Persisted.scheduleAuditCount, 1, "Only schedule creation is audited; rejected settlement must not append a payment event.");
+    console.log("E3_M13_RECURRING_INSTALLMENTS_BROWSER_E2E=PASS (Chromium template/schedule create-list, M28-only settlement enforced with REST 409, PostgreSQL no-mutation proof, audit)");
 
     const crRes = await signedApiRequest(makerAuth.idToken, "POST", "/cash-receipts", {
       party_id: customerId,
@@ -1520,6 +1780,33 @@ async function main() {
       checkerPage.click(`[data-testid="post-fx-batch-${aprilFxBatchDoc}"]`)
     );
 
+    // 8b) Real Browser E2E — Wave E2 M01 General Ledger (Manual JE Post -> Linked Reversal)
+    await syncPageToTab(checkerPage, "nav-ledger");
+    await checkerPage.waitForSelector('[data-testid="journal-line-account-0"]');
+    await checkerPage.selectOption('[data-testid="journal-line-account-0"]', { index: 1 });
+    await checkerPage.selectOption('[data-testid="journal-line-account-1"]', { index: 2 });
+    await checkerPage.fill("#journal-entry-date", "2026-04-15");
+    await checkerPage.fill("#journal-entry-description", "E2 M01 Manual JE E2E");
+    await checkerPage.fill("#journal-line-debit-0", "1000");
+    await checkerPage.fill("#journal-line-credit-1", "1000");
+    const [m01PostRes] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/journal-entries`) && !r.url().includes("/reverse") && r.status() === 201),
+      checkerPage.click('[data-testid="journal-post-submit-btn"]'),
+    ]);
+    const m01Json = await m01PostRes.json();
+    const postedJeId = m01Json?.resource_id ?? m01Json?.data?.id;
+    assert.ok(postedJeId, "M01 manual JE post must return entry id");
+    await checkerPage.waitForSelector(`[data-testid="journal-reverse-btn-${postedJeId}"]`);
+    await checkerPage.click(`[data-testid="journal-reverse-btn-${postedJeId}"]`);
+    await checkerPage.waitForSelector('[data-testid="reversal-reason-input"]');
+    // Keep reversal date inside the seeded April 2026 period and after the original JE date.
+    await checkerPage.fill('[data-testid="reversal-date-input"]', "2026-04-16");
+    await checkerPage.fill('[data-testid="reversal-reason-input"]', "E2 M01 Reversal E2E");
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/journal-entries/${postedJeId}/reverse`) && r.status() === 201),
+      checkerPage.click('[data-testid="confirm-reversal-submit-btn"]'),
+    ]);
+
     // 9) April Period Checklist -> Close -> 409 JE Blocked -> Reopen Request -> Checker Reopen -> Re-close -> 403 Non-Owner Lock -> Owner Lock -> 409 Locked Reopen
     await syncPageToTab(makerPage, "nav-period_close");
     await Promise.all([
@@ -1875,6 +2162,39 @@ async function main() {
       () => document.querySelector('[data-testid="named-journals-manager"]')?.textContent?.includes("E2E General Journal")
     );
 
+    // Real Browser E2E — Wave E2 M02 Chart of Accounts (Create Account -> Posting Maps)
+    await checkerPage.click('[data-testid="ledger-tab-coa"]');
+    await checkerPage.waitForSelector('[data-testid="coa-view"]');
+    await checkerPage.waitForSelector('[data-testid="coa-code-input"]');
+    await checkerPage.fill('[data-testid="coa-code-input"]', "5990");
+    await checkerPage.fill('[data-testid="coa-name-input"]', "E2 CoA E2E Expense");
+    await checkerPage.selectOption('[data-testid="coa-class-select"]', "expense");
+    await checkerPage.selectOption('[data-testid="coa-normal-side-select"]', "debit");
+    const [m02AccountRes] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/accounts`) && r.status() === 201),
+      checkerPage.click('[data-testid="coa-create-btn"]'),
+    ]);
+    const m02AccountBody = await m02AccountRes.json();
+    const m02AccountId = m02AccountBody?.data?.id;
+    assert.ok(m02AccountId, "M02 account create must return a persisted account id");
+    await checkerPage.waitForFunction(
+      () => (document.querySelector('[data-testid="coa-view"]')?.textContent ?? "").includes("5990")
+    );
+    await checkerPage.click('[data-testid="coa-tab-posting-maps"]');
+    await checkerPage.waitForSelector('[data-testid="posting-maps-panel"]');
+    await checkerPage.selectOption('[data-testid="posting-map-select-purchase_expense"]', m02AccountId);
+    await Promise.all([
+      checkerPage.waitForResponse(
+        (r) => r.request().method() === "PUT" &&
+          r.url().includes(`/api/v1/entities/${aeId}/posting-maps/purchase_expense`) &&
+          r.status() === 200
+      ),
+      checkerPage.click('[data-testid="posting-map-save-purchase_expense"]'),
+    ]);
+    await checkerPage.waitForFunction(
+      () => (document.querySelector('[data-testid="posting-maps-panel"]')?.textContent ?? "").includes("5990")
+    );
+
     // Real Browser E2E — M06 Unified Parties (UI -> REST -> PostgreSQL -> Reload Persistence)
     await clickNavTestId(checkerPage, "nav-commercial");
     await checkerPage.waitForSelector('[data-testid="commercial-tab-parties"]');
@@ -1967,6 +2287,188 @@ async function main() {
     assert.equal(resolveAfterJson?.data?.effective_value, "EXTENDED_UNIVERSAL", "Resolved default_coa_mode must persist EXTENDED_UNIVERSAL");
     assert.equal(resolveAfterJson?.data?.resolved_scope, "ACCOUNTING_ENTITY", "Resolved scope must override to ACCOUNTING_ENTITY");
 
+    // Real Browser E2E — E1 Axis D: Quotas (Reserve -> Consume -> Reserve -> Release -> Reload Persistence)
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/quotas/status`) && r.status() === 200),
+      checkerPage.click('[data-testid="studio-tab-quotas"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="quota-card-API_CALL"]');
+    await checkerPage.selectOption('[data-testid="quota-reserve-resource"]', "API_CALL");
+    await checkerPage.fill('[data-testid="quota-reserve-amount"]', "5");
+    await checkerPage.fill('[data-testid="quota-reserve-ttl"]', "300");
+    const [reserveRes1] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/quotas/reserve`) && r.status() === 201),
+      checkerPage.click('[data-testid="quota-reserve-submit"]'),
+    ]);
+    const reserveJson1 = await reserveRes1.json();
+    const quotaResId1 = reserveJson1?.data?.id;
+    assert.ok(quotaResId1, "First quota reservation must return id");
+    await checkerPage.waitForSelector(`[data-testid="quota-reservation-${quotaResId1}"]`);
+    await checkerPage.selectOption('[data-testid="quota-consume-resource"]', "API_CALL");
+    await checkerPage.fill('[data-testid="quota-consume-amount"]', "2");
+    await checkerPage.fill('[data-testid="quota-consume-reservation-id"]', quotaResId1);
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/quotas/consume`) && r.status() === 200),
+      checkerPage.click('[data-testid="quota-consume-submit"]'),
+    ]);
+    await checkerPage.selectOption('[data-testid="quota-reserve-resource"]', "API_CALL");
+    await checkerPage.fill('[data-testid="quota-reserve-amount"]', "3");
+    const [reserveRes2] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/quotas/reserve`) && r.status() === 201),
+      checkerPage.click('[data-testid="quota-reserve-submit"]'),
+    ]);
+    const quotaResId2 = (await reserveRes2.json())?.data?.id;
+    assert.ok(quotaResId2, "Second quota reservation must return id");
+    await checkerPage.waitForSelector(`[data-testid="quota-release-${quotaResId2}"]`);
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/quotas/release/${quotaResId2}`) && r.status() === 200),
+      checkerPage.click(`[data-testid="quota-release-${quotaResId2}"]`),
+    ]);
+    await checkerPage.waitForFunction(
+      () => {
+        const text = document.querySelector('[data-testid="quota-card-API_CALL"]')?.textContent ?? "";
+        return text.includes("Used: 2") && text.includes("Reserved: 0");
+      }
+    );
+
+    // Real Browser E2E — E1 Axis E: Custom Fields (Define RESTRICTED_PII -> Set Value -> PII Redaction Check)
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/custom-fields/definitions`) && r.status() === 200),
+      checkerPage.click('[data-testid="studio-tab-custom_fields"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="cf-new-key"]');
+    await checkerPage.fill('[data-testid="cf-new-key"]', "e1_driver_nid");
+    await checkerPage.fill('[data-testid="cf-new-label-ar"]', "هوية السائق");
+    await checkerPage.fill('[data-testid="cf-new-label-en"]', "Driver National ID");
+    await checkerPage.selectOption('[data-testid="cf-new-type"]', "text");
+    await checkerPage.selectOption('[data-testid="cf-new-pii"]', "RESTRICTED_PII");
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/custom-fields/definitions`) && r.status() === 201),
+      checkerPage.click('[data-testid="cf-save-def-btn"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="cf-def-e1_driver_nid"]');
+    const cfTargetUuid = "00000000-0000-4000-8000-00000000e101";
+    await checkerPage.fill('[data-testid="cf-inspect-target-id"]', cfTargetUuid);
+    await checkerPage.fill('[data-testid="cf-write-key"]', "e1_driver_nid");
+    await checkerPage.fill('[data-testid="cf-write-val"]', "NID-99887766");
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/custom-fields/values`) && r.status() === 200),
+      checkerPage.click('[data-testid="cf-write-submit-btn"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="cf-values-output"]');
+    await checkerPage.waitForFunction(
+      () => (document.querySelector('[data-testid="cf-values-output"]')?.textContent ?? "").includes("NID-99887766")
+    );
+    const cfPiiCheckRes = await fetch(
+      `${apiBaseUrl}/api/v1/entities/${aeId}/custom-fields/values/${cfTargetUuid}`,
+      { headers: { Authorization: `Bearer ${makerAuth.idToken}` } }
+    );
+    assert.equal(cfPiiCheckRes.status, 200, "Accountant GET /custom-fields/values must return 200");
+    const cfPiiCheckJson = await cfPiiCheckRes.json();
+    assert.equal(
+      cfPiiCheckJson?.data?.e1_driver_nid,
+      "***REDACTED***",
+      "RESTRICTED_PII custom field must be redacted for non-admin accountant"
+    );
+
+    // Real Browser E2E — E1 Axis F: AST Rules Engine (Create -> Persist -> Evaluate)
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/rules`) && r.status() === 200),
+      checkerPage.click('[data-testid="studio-tab-rules"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="rule-new-code"]');
+    await checkerPage.fill('[data-testid="rule-new-code"]', "E1_HIGH_VAL");
+    await checkerPage.fill('[data-testid="rule-new-name-ar"]', "قاعدة مبلغ مرتفع");
+    await checkerPage.fill('[data-testid="rule-new-name-en"]', "High Value Approval Rule");
+    await checkerPage.selectOption('[data-testid="rule-new-event"]', "ON_INVOICE_SUBMIT");
+    await checkerPage.selectOption('[data-testid="rule-new-action"]', "ROUTE_APPROVAL");
+    await checkerPage.fill('[data-testid="rule-new-field"]', "amount_minor");
+    await checkerPage.selectOption('[data-testid="rule-new-op"]', "GTE");
+    await checkerPage.fill('[data-testid="rule-new-value"]', "50000");
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/rules`) && r.status() === 201),
+      checkerPage.click('[data-testid="rule-save-btn"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="rule-item-E1_HIGH_VAL"]');
+    await checkerPage.selectOption('[data-testid="rule-eval-event"]', "ON_INVOICE_SUBMIT");
+    await checkerPage.fill('[data-testid="rule-eval-context"]', '{"amount_minor": "75000"}');
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/rules/evaluate`) && r.status() === 200),
+      checkerPage.click('[data-testid="rule-eval-btn"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="rule-eval-output"]');
+    await checkerPage.waitForFunction(
+      () => {
+        const text = document.querySelector('[data-testid="rule-eval-output"]')?.textContent ?? "";
+        return text.includes("E1_HIGH_VAL") && text.includes('"matched": true');
+      }
+    );
+
+    // Real Browser E2E — E1 Axis G: Compliance Packs (ZATCA Disabled By Default -> Opt-In Activate -> Deactivate)
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/compliance/packs`) && r.status() === 200),
+      checkerPage.click('[data-testid="studio-tab-compliance"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="compliance-pack-ZATCA_PHASE_2"]');
+    const zatcaInitial = await checkerPage.locator('[data-testid="compliance-status-ZATCA_PHASE_2"]').textContent();
+    assert.ok(zatcaInitial?.includes("INACTIVE"), `ZATCA_PHASE_2 must start INACTIVE by default, got ${zatcaInitial}`);
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/compliance/subscriptions`) && r.status() === 201),
+      checkerPage.click('[data-testid="compliance-activate-ZATCA_PHASE_2"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="compliance-deactivate-ZATCA_PHASE_2"]');
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/compliance/subscriptions`) && r.status() === 201),
+      checkerPage.click('[data-testid="compliance-deactivate-ZATCA_PHASE_2"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="compliance-activate-ZATCA_PHASE_2"]');
+
+    // Real Browser E2E — E1 Axis H: Device Trust (ECDSA P-256 Enroll -> Challenge -> Verify -> Revoke)
+    const { publicKey: devPubKey, privateKey: devPrivKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+    const devSpkiBase64 = devPubKey.export({ format: "der", type: "spki" }).toString("base64");
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/profile/devices`) && r.status() === 200),
+      checkerPage.click('[data-testid="studio-tab-devices"]'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="device-enroll-name"]');
+    await checkerPage.fill('[data-testid="device-enroll-name"]', "E1 Chromium Terminal");
+    await checkerPage.selectOption('[data-testid="device-enroll-platform"]', "web");
+    await checkerPage.fill('[data-testid="device-enroll-spki"]', devSpkiBase64);
+    const [enrollDevRes] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/profile/devices/enroll`) && r.status() === 201),
+      checkerPage.click('[data-testid="device-enroll-submit"]'),
+    ]);
+    const enrolledDeviceId = (await enrollDevRes.json())?.data?.id;
+    assert.ok(enrolledDeviceId, "Enrolled device must return id");
+    await checkerPage.waitForSelector(`[data-testid="my-device-${enrolledDeviceId}"]`);
+    await checkerPage.fill('[data-testid="device-challenge-id"]', enrolledDeviceId);
+    const [challengeRes] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/devices/challenge`) && r.status() === 200),
+      checkerPage.click('[data-testid="device-challenge-submit"]'),
+    ]);
+    const challengeNonce = (await challengeRes.json())?.data?.challenge_nonce;
+    assert.ok(challengeNonce, "Device challenge must return nonce");
+    await checkerPage.waitForSelector('[data-testid="device-challenge-nonce"]');
+    const payloadCanonicalHash = "a".repeat(64);
+    const signer = createSign("SHA256");
+    signer.update(`${challengeNonce}:${payloadCanonicalHash}`);
+    const sigBase64 = signer.sign(devPrivKey).toString("base64");
+    await checkerPage.fill('[data-testid="device-verify-hash"]', payloadCanonicalHash);
+    await checkerPage.fill('[data-testid="device-verify-sig"]', sigBase64);
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/devices/verify-signature`) && r.status() === 200),
+      checkerPage.click('[data-testid="device-verify-submit"]'),
+    ]);
+    await checkerPage.waitForSelector(`[data-testid="device-revoke-${enrolledDeviceId}"]`);
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/devices/${enrolledDeviceId}/status`) && r.status() === 200),
+      checkerPage.click(`[data-testid="device-revoke-${enrolledDeviceId}"]`),
+    ]);
+    await checkerPage.waitForFunction(
+      (devId) => (document.querySelector(`[data-testid="entity-device-${devId}"]`)?.textContent ?? "").includes("REVOKED"),
+      enrolledDeviceId
+    );
+
     // Real Browser E2E — M55 Governance Audit Log UI (actor, target, timestamp, search & server pagination with 0 pageerror)
     await clickNavTestId(checkerPage, "nav-governance");
     await checkerPage.waitForSelector('[data-testid="governance-tab-rbac"]');
@@ -1986,6 +2488,36 @@ async function main() {
         const bodyText = document.body.textContent ?? "";
         return bodyText.includes("configuration.upsert") && bodyText.includes("configuration_entries");
       }
+    );
+    await checkerPage.click('[data-testid="toolbar-clear-filters-btn"]');
+    await checkerPage.waitForSelector("#audit-log-action-filter");
+    await checkerPage.selectOption("#audit-log-action-filter", "configuration.upsert");
+    await checkerPage.waitForFunction(
+      () => {
+        const tbodyText = document.querySelector('[data-testid="audit-events-table"] tbody')?.textContent ?? "";
+        return tbodyText.includes("configuration.upsert") && !tbodyText.includes("fiscal_period.lock");
+      }
+    );
+    const [auditDownload] = await Promise.all([
+      checkerPage.waitForEvent("download"),
+      checkerPage.waitForResponse(
+        (r) =>
+          r.request().method() === "POST" &&
+          r.url().includes(`/api/v1/entities/${aeId}/audit-events/export-csv`) &&
+          r.status() === 200
+      ),
+      checkerPage.click('[data-testid="audit-export-csv-btn"]'),
+    ]);
+    const csvDownloadPath = await auditDownload.path();
+    assert.ok(csvDownloadPath, "Audit CSV download must produce a file path");
+    const csvContent = readFileSync(csvDownloadPath, "utf8");
+    assert.ok(
+      csvContent.includes('"Audit ID","Action","Target Table","Target ID","Actor User ID","Created At (UTC)"'),
+      "Audit CSV must contain canonical header columns"
+    );
+    assert.ok(
+      csvContent.includes("configuration.upsert") && !csvContent.includes("fiscal_period.lock"),
+      "Audit CSV must contain only filtered configuration.upsert rows"
     );
     await checkerPage.click('[data-testid="toolbar-clear-filters-btn"]');
     await checkerPage.waitForSelector('[data-testid="audit-pagination-bar"]');
@@ -2056,6 +2588,75 @@ async function main() {
          LIMIT 1`,
         [aeId, m45ApprovalId]
       );
+      const m01Reversal = await tx.query(
+        `SELECT original.id, reversal.id AS reversed_by_id, reversal.reversal_of_id
+         FROM public.journal_entries original
+         LEFT JOIN public.journal_entries reversal
+           ON reversal.accounting_entity_id = original.accounting_entity_id
+          AND reversal.reversal_of_id = original.id
+         WHERE original.accounting_entity_id = $1 AND original.id = $2::uuid
+         LIMIT 1`,
+        [aeId, postedJeId]
+      );
+      const m01Net = await tx.query(
+        `WITH target_entries AS (
+           SELECT id
+           FROM public.journal_entries
+           WHERE accounting_entity_id = $1
+             AND (id = $2::uuid OR reversal_of_id = $2::uuid)
+         ),
+         per_account AS (
+           SELECT p.account_id, p.currency_code,
+                  COALESCE(SUM(p.amount_minor), 0) AS net_minor,
+                  COALESCE(SUM(p.base_amount_minor), 0) AS net_base_minor
+           FROM public.postings p
+           JOIN target_entries te ON te.id = p.journal_entry_id
+           WHERE p.accounting_entity_id = $1
+           GROUP BY p.account_id, p.currency_code
+         )
+         SELECT
+           (SELECT COUNT(*)::int FROM target_entries) AS entry_count,
+           COUNT(*)::int AS account_currency_count,
+           COUNT(*) FILTER (WHERE net_minor <> 0)::int AS nonzero_minor_accounts,
+           COUNT(*) FILTER (WHERE net_base_minor <> 0)::int AS nonzero_base_accounts
+         FROM per_account`,
+        [aeId, postedJeId]
+      );
+      const m02Account = await tx.query(
+        `SELECT id, code, name, account_class, normal_side, is_postable, is_active
+         FROM public.ledger_accounts
+         WHERE accounting_entity_id = $1 AND id = $2::uuid
+         LIMIT 1`,
+        [aeId, m02AccountId]
+      );
+      const m02PostingMap = await tx.query(
+        `SELECT id, mapping_key, account_id, is_active
+         FROM public.posting_maps
+         WHERE accounting_entity_id = $1 AND mapping_key = 'purchase_expense'
+         LIMIT 1`,
+        [aeId]
+      );
+      const m02AccountAudit = await tx.query(
+        `SELECT COUNT(*)::int AS cnt
+         FROM public.audit_logs
+         WHERE accounting_entity_id = $1
+           AND entity_table = 'ledger_accounts'
+           AND entity_id = $2::uuid
+           AND action = 'account.created'`,
+        [aeId, m02AccountId]
+      );
+      const m02PostingMapAudit = await tx.query(
+        `SELECT COUNT(*)::int AS cnt
+         FROM public.audit_logs
+         WHERE accounting_entity_id = $1
+           AND entity_table = 'posting_maps'
+           AND entity_id = (
+             SELECT id FROM public.posting_maps
+             WHERE accounting_entity_id = $1 AND mapping_key = 'purchase_expense'
+           )
+           AND action = 'posting_map.upserted'`,
+        [aeId]
+      );
       return {
         ap: ar.rows[0]?.variance_minor,
         ar: recAr.rows[0]?.variance_minor,
@@ -2068,6 +2669,12 @@ async function main() {
         party: partyRow.rows[0] ?? null,
         config: configRow.rows[0] ?? null,
         approval: approvalRow.rows[0] ?? null,
+        m01Reversal: m01Reversal.rows[0] ?? null,
+        m01Net: m01Net.rows[0] ?? null,
+        m02Account: m02Account.rows[0] ?? null,
+        m02PostingMap: m02PostingMap.rows[0] ?? null,
+        m02AccountAuditCount: m02AccountAudit.rows[0]?.cnt ?? 0,
+        m02PostingMapAuditCount: m02PostingMapAudit.rows[0]?.cnt ?? 0,
       };
     });
 
@@ -2091,11 +2698,42 @@ async function main() {
       "Direct PG approval_instances must enforce checker_user_id <> maker_user_id"
     );
     assert.equal(pgCheck.m45ApprovedAuditCount, 1, "Direct PG audit_logs must record exactly 1 approval.approved for m45ApprovalId");
+    assert.equal(pgCheck.m01Reversal?.id, postedJeId, "M01 original journal entry must persist in PostgreSQL");
+    assert.ok(pgCheck.m01Reversal?.reversed_by_id, "M01 original journal entry must link to its reversal");
+    assert.equal(pgCheck.m01Reversal?.reversal_of_id, postedJeId, "M01 reversal must point back to the original entry");
+    assert.equal(pgCheck.m01Net?.entry_count, 2, "M01 must persist exactly the original and its reversal");
+    assert.equal(pgCheck.m01Net?.account_currency_count, 2, "M01 reversal must preserve both original account/currency legs");
+    assert.equal(pgCheck.m01Net?.nonzero_minor_accounts, 0, "M01 original + reversal must net to zero per account/currency in transaction minor units");
+    assert.equal(pgCheck.m01Net?.nonzero_base_accounts, 0, "M01 original + reversal must net to zero per account/currency in base minor units");
+    assert.equal(pgCheck.m02Account?.id, m02AccountId, "M02 created account must persist under the active accounting entity");
+    assert.equal(pgCheck.m02Account?.code, "5990", "M02 persisted account code must match the UI input");
+    assert.equal(pgCheck.m02Account?.account_class, "expense", "M02 persisted account class must match the UI input");
+    assert.equal(pgCheck.m02Account?.normal_side, "debit", "M02 persisted account normal side must match the UI input");
+    assert.equal(pgCheck.m02Account?.is_postable, true, "M02 posting-map target must be postable");
+    assert.equal(pgCheck.m02PostingMap?.mapping_key, "purchase_expense", "M02 purchase_expense posting map must persist");
+    assert.equal(pgCheck.m02PostingMap?.account_id, m02AccountId, "M02 posting map must point to the account created through the UI");
+    assert.equal(pgCheck.m02PostingMap?.is_active, true, "M02 posting map must remain active");
+    assert.equal(pgCheck.m02AccountAuditCount, 1, "M02 account creation must append exactly one account.created audit event");
+    assert.equal(pgCheck.m02PostingMapAuditCount, 1, "M02 posting map update must append exactly one posting_map.upserted audit event");
     assert.ok(pgCheck.actions.includes("export.csv"), "Audit log must contain export.csv");
     assert.ok(pgCheck.actions.includes("fiscal_period.lock"), "Audit log must contain fiscal_period.lock");
     assert.ok(pgCheck.actions.includes("fiscal_period.annual_close"), "Audit log must contain fiscal_period.annual_close");
     assert.ok(pgCheck.actions.includes("configuration.upsert"), "Audit log must contain configuration.upsert");
     assert.ok(pgCheck.actions.includes("approval.approved"), "Audit log must contain approval.approved");
+    assert.ok(pgCheck.actions.includes("quota.reserve"), "Audit log must contain quota.reserve");
+    assert.ok(pgCheck.actions.includes("quota.consume"), "Audit log must contain quota.consume");
+    assert.ok(pgCheck.actions.includes("quota.release"), "Audit log must contain quota.release");
+    assert.ok(pgCheck.actions.includes("custom_field.create_def"), "Audit log must contain custom_field.create_def");
+    assert.ok(pgCheck.actions.includes("custom_field.set_pii_value"), "Audit log must contain custom_field.set_pii_value");
+    assert.ok(pgCheck.actions.includes("declarative_rule.upsert"), "Audit log must contain declarative_rule.upsert");
+    assert.ok(pgCheck.actions.includes("compliance_pack.subscribe"), "Audit log must contain compliance_pack.subscribe");
+    assert.ok(pgCheck.actions.includes("device.enroll"), "Audit log must contain device.enroll");
+    assert.ok(pgCheck.actions.includes("device.verify_signature"), "Audit log must contain device.verify_signature");
+    assert.ok(pgCheck.actions.includes("device.revoked"), "Audit log must contain device.revoked");
+    assert.ok(pgCheck.actions.includes("audit_log.export_csv"), "Audit log must contain audit_log.export_csv");
+    assert.ok(pgCheck.actions.includes("journal_entry.post"), "Audit log must contain journal_entry.post");
+    assert.ok(pgCheck.actions.includes("journal_entry.reverse"), "Audit log must contain journal_entry.reverse");
+    assert.ok(pgCheck.actions.includes("account.created"), "Audit log must contain account.created");
 
     assert.equal(pageErrors.length, 0, `Uncaught browser page errors: ${pageErrors.join("; ")}`);
     assert.equal(unexpectedServerErrors.length, 0, `Unexpected HTTP 5xx responses: ${unexpectedServerErrors.join("; ")}`);

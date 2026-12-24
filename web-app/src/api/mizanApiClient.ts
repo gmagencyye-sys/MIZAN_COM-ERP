@@ -282,6 +282,75 @@ export interface EntityContextData {
   };
 }
 
+export interface E3CrmLead {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly lead_code: string;
+  readonly contact_name: string;
+  readonly organization_name: string | null;
+  readonly stage: string;
+  readonly owner_user_id: string;
+  readonly created_at_utc: string;
+}
+
+export interface E3CrmOpportunity {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly lead_id: string | null;
+  readonly party_link_id: string | null;
+  readonly title: string;
+  readonly currency_code: string;
+  readonly expected_value_minor: string;
+  readonly probability_bps: number;
+  readonly stage: string;
+  readonly owner_user_id: string;
+  readonly created_at_utc: string;
+}
+
+export interface E3CrmLeadListResponse {
+  readonly items: readonly E3CrmLead[];
+}
+
+export interface E3CrmOpportunityListResponse {
+  readonly items: readonly E3CrmOpportunity[];
+}
+
+export interface E3PriceTier {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly item_id: string;
+  readonly tier_code: string;
+  readonly currency_code: string;
+  readonly min_qty_scaled: string;
+  readonly unit_price_minor: string;
+}
+
+export interface E3PriceTierListResponse {
+  readonly items: readonly E3PriceTier[];
+}
+
+export type E3PriceTierMutationResponse = E3PriceTier;
+
+export interface E3PriceTierResolveResponse {
+  readonly tier: E3PriceTier | null;
+}
+
+
+export interface E3RecurringTemplate {
+  readonly id: string; readonly accounting_entity_id: string; readonly template_code: string;
+  readonly document_kind: "sales_invoice" | "supplier_invoice";
+  readonly cadence: "weekly" | "monthly" | "quarterly" | "annual";
+  readonly next_run_date: string; readonly currency_code: string; readonly amount_minor: string;
+  readonly is_active: boolean; readonly created_by_user_id: string; readonly created_at_utc: string;
+}
+export interface E3InstallmentSchedule {
+  readonly id: string; readonly accounting_entity_id: string;
+  readonly source_table: "sales_invoices" | "supplier_invoices";
+  readonly source_id: string; readonly installment_no: number; readonly due_date: string;
+  readonly currency_code: string; readonly amount_due_minor: string; readonly amount_paid_minor: string;
+  readonly status: "pending" | "partial" | "paid";
+}
+
 export interface O2cCustomer {
   readonly id: string;
   readonly party_identity_id: string;
@@ -1525,6 +1594,20 @@ export class MizanWebApiClient {
         errorMessage: err instanceof Error ? err.message : "Invalid audit event payload",
       };
     }
+  }
+
+  recordAuditCsvExport(
+    aeId: string,
+    payload: { row_count: number; action_filter?: string }
+  ) {
+    return this.requestJson<{ recorded: boolean }>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/audit-events/export-csv`,
+      {
+        accountingEntityId: aeId,
+        payload,
+      }
+    );
   }
 
   postJournalEntry(aeId: string, payload: Record<string, unknown>, idempotencyKey?: string) {
@@ -3360,6 +3443,143 @@ export class MizanWebApiClient {
       "POST",
       "/api/v1/me/notifications/read-all",
       { wrapCommandEnvelope: false }
+    );
+  }
+
+  // --- E3 Commercial: Price Tiers (neutral domain label; module numbering remains owner-governed) ---
+  listPriceTiers(aeId: string, itemId?: string) {
+    const query = new URLSearchParams();
+    if (itemId) query.set("item_id", itemId);
+    const suffix = query.toString() ? "?" + query.toString() : "";
+    return this.requestJson<E3PriceTierListResponse>(
+      "GET",
+      "/api/v1/entities/" + encodeURIComponent(aeId) + "/price-tiers" + suffix
+    );
+  }
+
+  createPriceTier(
+    aeId: string,
+    payload: {
+      readonly item_id: string;
+      readonly tier_code: string;
+      readonly currency_code: string;
+      readonly min_qty_scaled: string;
+      readonly unit_price_minor: string;
+    },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<E3PriceTier>(
+      "POST",
+      "/api/v1/entities/" + encodeURIComponent(aeId) + "/price-tiers",
+      {
+        accountingEntityId: aeId,
+        payload,
+        idempotencyKey,
+        wrapCommandEnvelope: true,
+      }
+    );
+  }
+
+  resolvePriceTier(
+    aeId: string,
+    params: {
+      readonly itemId: string;
+      readonly currencyCode: string;
+      readonly qtyScaled: string;
+      readonly tierCode?: string;
+    }
+  ) {
+    const query = new URLSearchParams({
+      item_id: params.itemId,
+      currency_code: params.currencyCode,
+      qty_scaled: params.qtyScaled,
+    });
+    if (params.tierCode?.trim()) query.set("tier_code", params.tierCode.trim());
+    return this.requestJson<E3PriceTierResolveResponse>(
+      "GET",
+      "/api/v1/entities/" + encodeURIComponent(aeId) + "/price-tiers/resolve?" + query.toString()
+    );
+  }
+
+
+  // --- E3 M13: Recurring Billing & Installment Schedules ---
+  listRecurringTemplates(aeId: string) {
+    return this.requestJson<{ readonly items: readonly E3RecurringTemplate[] }>("GET", "/api/v1/entities/" + encodeURIComponent(aeId) + "/recurring-templates");
+  }
+  createRecurringTemplate(aeId: string, payload: { readonly template_code: string; readonly document_kind: E3RecurringTemplate["document_kind"]; readonly cadence: E3RecurringTemplate["cadence"]; readonly next_run_date: string; readonly currency_code: string; readonly amount_minor: string }, idempotencyKey?: string) {
+    return this.requestJson<E3RecurringTemplate>("POST", "/api/v1/entities/" + encodeURIComponent(aeId) + "/recurring-templates", { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  listInstallmentSchedules(aeId: string, filter?: { readonly sourceTable?: E3InstallmentSchedule["source_table"]; readonly sourceId?: string }) {
+    const query = new URLSearchParams();
+    if (filter?.sourceTable) query.set("source_table", filter.sourceTable);
+    if (filter?.sourceId) query.set("source_id", filter.sourceId);
+    const suffix = query.toString() ? "?" + query.toString() : "";
+    return this.requestJson<{ readonly items: readonly E3InstallmentSchedule[] }>("GET", "/api/v1/entities/" + encodeURIComponent(aeId) + "/installment-schedules" + suffix);
+  }
+  createInstallmentSchedule(aeId: string, payload: { readonly source_table: E3InstallmentSchedule["source_table"]; readonly source_id: string; readonly installment_no: number; readonly due_date: string; readonly currency_code: string; readonly amount_due_minor: string }, idempotencyKey?: string) {
+    return this.requestJson<E3InstallmentSchedule>("POST", "/api/v1/entities/" + encodeURIComponent(aeId) + "/installment-schedules", { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  recordInstallmentPayment(aeId: string, scheduleId: string, payload: { readonly amount_paid_minor: string }, idempotencyKey?: string) {
+    return this.requestJson<E3InstallmentSchedule>("POST", "/api/v1/entities/" + encodeURIComponent(aeId) + "/installment-schedules/" + encodeURIComponent(scheduleId) + "/pay", { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+
+  // --- E3 CRM: lead and opportunity intake (read/create contract only) ---
+  listCrmLeads(aeId: string) {
+    return this.requestJson<E3CrmLeadListResponse>(
+      "GET",
+      "/api/v1/entities/" + encodeURIComponent(aeId) + "/crm/leads"
+    );
+  }
+
+  createCrmLead(
+    aeId: string,
+    payload: {
+      readonly lead_code?: string;
+      readonly contact_name: string;
+      readonly organization_name?: string;
+    },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<E3CrmLead>(
+      "POST",
+      "/api/v1/entities/" + encodeURIComponent(aeId) + "/crm/leads",
+      {
+        accountingEntityId: aeId,
+        payload,
+        idempotencyKey,
+        wrapCommandEnvelope: true,
+      }
+    );
+  }
+
+  listCrmOpportunities(aeId: string) {
+    return this.requestJson<E3CrmOpportunityListResponse>(
+      "GET",
+      "/api/v1/entities/" + encodeURIComponent(aeId) + "/crm/opportunities"
+    );
+  }
+
+  createCrmOpportunity(
+    aeId: string,
+    payload: {
+      readonly lead_id?: string;
+      readonly party_link_id?: string;
+      readonly title: string;
+      readonly currency_code: string;
+      readonly expected_value_minor: string;
+      readonly probability_bps?: number;
+    },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<E3CrmOpportunity>(
+      "POST",
+      "/api/v1/entities/" + encodeURIComponent(aeId) + "/crm/opportunities",
+      {
+        accountingEntityId: aeId,
+        payload,
+        idempotencyKey,
+        wrapCommandEnvelope: true,
+      }
     );
   }
 
