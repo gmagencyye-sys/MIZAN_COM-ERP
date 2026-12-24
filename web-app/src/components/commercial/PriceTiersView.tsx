@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MizanWebApiClient, EntityContextData, O2cItem, E3PriceTier } from "../../api/mizanApiClient";
 import type { ActiveTenantContext } from "../../domain/onlineOnlyGuard";
 import type { LocaleCode } from "../../domain/i18n";
@@ -10,6 +10,17 @@ interface PriceTiersViewProps {
   readonly entityContext: EntityContextData | null;
   readonly apiClient: MizanWebApiClient;
   readonly items: readonly O2cItem[];
+}
+
+export function createPriceTierRequestGuard() {
+  let generation = 0;
+  return {
+    begin: () => ++generation,
+    invalidate: () => {
+      generation += 1;
+    },
+    isCurrent: (requestGeneration: number) => requestGeneration === generation,
+  };
 }
 
 function formatScaledQuantity(raw: string, scale: number | undefined): string {
@@ -75,11 +86,18 @@ export const PriceTiersView: React.FC<PriceTiersViewProps> = ({
   const [resolveQtyScaled, setResolveQtyScaled] = useState("100");
   const [resolveTierCode, setResolveTierCode] = useState("");
   const [tiers, setTiers] = useState<readonly E3PriceTier[]>([]);
+  const [tiersEntityId, setTiersEntityId] = useState(aeId);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [resolvedTier, setResolvedTier] = useState<E3PriceTier | null>(null);
+  const [resolvedEntityId, setResolvedEntityId] = useState(aeId);
+  const requestGuardRef = useRef(createPriceTierRequestGuard());
+  const activeAeIdRef = useRef(aeId);
+  activeAeIdRef.current = aeId;
+  const visibleTiers = tiersEntityId === aeId ? tiers : [];
+  const visibleResolvedTier = resolvedEntityId === aeId ? resolvedTier : null;
 
   const selectedItem = useMemo(
     () => items.find((item) => item.id === selectedItemId) ?? null,
@@ -111,30 +129,61 @@ export const PriceTiersView: React.FC<PriceTiersViewProps> = ({
   }, [baseCurrency, currencyOptions, currencyCode]);
 
   const refresh = useCallback(async () => {
-    if (!aeId || !isOnline) {
-      setTiers([]);
-      setLoading(false);
-      if (!isOnline) setError(isAr ? "يلزم الاتصال بالإنترنت لعرض شرائح الأسعار." : "An online connection is required to view price tiers.");
+    const requestAeId = aeId;
+    const requestGeneration = requestGuardRef.current.begin();
+    const isCurrentRequest = () =>
+      requestGuardRef.current.isCurrent(requestGeneration) &&
+      activeAeIdRef.current === requestAeId;
+
+    // Clear any prior-entity data before issuing a request. visibleTiers
+    // also hides rows synchronously as soon as the active AE prop changes.
+    setTiers([]);
+    setTiersEntityId(requestAeId);
+    setResolvedTier(null);
+    setResolvedEntityId(requestAeId);
+
+    if (!requestAeId || !isOnline) {
+      if (isCurrentRequest()) {
+        setLoading(false);
+        if (!isOnline) setError(isAr ? "يلزم الاتصال بالإنترنت لعرض شرائح الأسعار." : "An online connection is required to view price tiers.");
+      }
       return;
     }
+
     setLoading(true);
     setError(null);
     try {
-      const result = await apiClient.listPriceTiers(aeId);
+      const result = await apiClient.listPriceTiers(requestAeId);
+      if (!isCurrentRequest()) return;
       if (!result.ok || !result.data) {
         throw new Error(result.errorMessage ?? (isAr ? "تعذر تحميل شرائح الأسعار." : "Could not load price tiers."));
       }
       setTiers(Array.isArray(result.data.items) ? result.data.items : []);
+      setTiersEntityId(requestAeId);
     } catch (err) {
+      if (!isCurrentRequest()) return;
       setError(err instanceof Error ? err.message : (isAr ? "تعذر تحميل شرائح الأسعار." : "Could not load price tiers."));
     } finally {
-      setLoading(false);
+      if (isCurrentRequest()) setLoading(false);
     }
   }, [aeId, apiClient, isOnline, isAr]);
 
   useEffect(() => {
     void refresh();
+    return () => requestGuardRef.current.invalidate();
   }, [refresh]);
+
+  useEffect(() => {
+    // Clear entity-scoped interaction state on every tenant boundary change.
+    setBusy(false);
+    setError(null);
+    setNotice(null);
+    setUnitPriceMinor("");
+    setTiers([]);
+    setTiersEntityId(aeId);
+    setResolvedTier(null);
+    setResolvedEntityId(aeId);
+  }, [aeId]);
 
   const handleCreate = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -169,15 +218,17 @@ export const PriceTiersView: React.FC<PriceTiersViewProps> = ({
       return;
     }
 
+    const requestAeId = aeId;
     setBusy(true);
     try {
-      const result = await apiClient.createPriceTier(aeId, {
+      const result = await apiClient.createPriceTier(requestAeId, {
         item_id: selectedItemId,
         tier_code: tierCode.trim(),
         currency_code: currencyCode,
         min_qty_scaled: minQtyScaled.trim(),
         unit_price_minor: unitPriceMinor.trim(),
       });
+      if (activeAeIdRef.current !== requestAeId) return;
       if (!result.ok || !result.data) {
         throw new Error(result.errorMessage ?? (isAr ? "تعذر حفظ شريحة السعر." : "Could not save price tier."));
       }
@@ -185,9 +236,11 @@ export const PriceTiersView: React.FC<PriceTiersViewProps> = ({
       setUnitPriceMinor("");
       await refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : (isAr ? "تعذر حفظ شريحة السعر." : "Could not save price tier."));
+      if (activeAeIdRef.current === requestAeId) {
+        setError(err instanceof Error ? err.message : (isAr ? "تعذر حفظ شريحة السعر." : "Could not save price tier."));
+      }
     } finally {
-      setBusy(false);
+      if (activeAeIdRef.current === requestAeId) setBusy(false);
     }
   };
 
@@ -204,25 +257,30 @@ export const PriceTiersView: React.FC<PriceTiersViewProps> = ({
       setError(isAr ? "تحقق من الصنف والكمية والعملة." : "Check the item, quantity, and currency.");
       return;
     }
+    const requestAeId = aeId;
     setBusy(true);
     try {
-      const result = await apiClient.resolvePriceTier(aeId, {
+      const result = await apiClient.resolvePriceTier(requestAeId, {
         itemId: selectedItemId,
         currencyCode,
         qtyScaled: resolveQtyScaled.trim(),
         tierCode: resolveTierCode.trim() || undefined,
       });
+      if (activeAeIdRef.current !== requestAeId) return;
       if (!result.ok || !result.data) {
         throw new Error(result.errorMessage ?? (isAr ? "تعذر تحديد الشريحة." : "Could not resolve price tier."));
       }
       setResolvedTier(result.data.tier);
+      setResolvedEntityId(requestAeId);
       if (!result.data.tier) {
         setNotice(isAr ? "لا توجد شريحة مطابقة لهذه الكمية والعملة." : "No matching tier was found for this quantity and currency.");
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : (isAr ? "تعذر تحديد الشريحة." : "Could not resolve price tier."));
+      if (activeAeIdRef.current === requestAeId) {
+        setError(err instanceof Error ? err.message : (isAr ? "تعذر تحديد الشريحة." : "Could not resolve price tier."));
+      }
     } finally {
-      setBusy(false);
+      if (activeAeIdRef.current === requestAeId) setBusy(false);
     }
   };
 
@@ -343,12 +401,12 @@ export const PriceTiersView: React.FC<PriceTiersViewProps> = ({
             </button>
           </div>
         </div>
-        {resolvedTier && (
+        {visibleResolvedTier && (
           <div className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-800" data-testid="price-tier-resolved-value">
-            <div className="font-semibold">{resolvedTier.tier_code} · {formatPrice(resolvedTier)}</div>
+            <div className="font-semibold">{visibleResolvedTier.tier_code} · {formatPrice(visibleResolvedTier)}</div>
             <div className="mt-1 text-slate-600 dark:text-slate-400">
               {isAr ? "الحد الأدنى: " : "Minimum: "}
-              {formatScaledQuantity(resolvedTier.min_qty_scaled, selectedItem?.unit_scale)} {selectedItem?.name ?? ""}
+              {formatScaledQuantity(visibleResolvedTier.min_qty_scaled, selectedItem?.unit_scale)} {selectedItem?.name ?? ""}
             </div>
           </div>
         )}
@@ -357,11 +415,11 @@ export const PriceTiersView: React.FC<PriceTiersViewProps> = ({
       <section className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800" aria-labelledby="price-tier-list-title">
         <div className="flex items-center justify-between gap-3 border-b border-slate-200 p-3 dark:border-slate-800">
           <h2 id="price-tier-list-title" className="font-semibold">{isAr ? "الشرائح المسجلة" : "Recorded Price Tiers"}</h2>
-          <span className="text-xs text-slate-500">{tiers.length}</span>
+          <span className="text-xs text-slate-500">{visibleTiers.length}</span>
         </div>
         {loading ? (
           <p className="p-4 text-sm text-slate-500">{isAr ? "جارٍ تحميل الشرائح..." : "Loading price tiers..."}</p>
-        ) : tiers.length === 0 ? (
+        ) : visibleTiers.length === 0 ? (
           <p className="p-4 text-sm text-slate-500">{isAr ? "لا توجد شرائح مسجلة لهذه المنشأة." : "No price tiers are recorded for this entity."}</p>
         ) : (
           <div className="overflow-x-auto">
@@ -375,7 +433,7 @@ export const PriceTiersView: React.FC<PriceTiersViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {tiers.map((tier) => {
+                {visibleTiers.map((tier) => {
                   const item = items.find((candidate) => candidate.id === tier.item_id);
                   return (
                     <tr key={tier.id} data-testid="price-tier-row">
