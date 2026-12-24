@@ -500,8 +500,8 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             readonly tax: ResolvedTaxSnapshot;
           }> = [];
           let serverGrandTotal = 0n;
-          for (let idx = 0; idx < (payload.lines ?? []).length; idx++) {
-            const line = payload.lines![idx]!;
+          for (let idx = 0; idx < payload.lines.length; idx++) {
+            const line = payload.lines[idx]!;
             const item = await assertItemInAe(tx, aeId, line.item_id);
             await assertWarehouseInAe(tx, aeId, line.warehouse_id);
             const qtyScaled = parseBigIntMinorString(line.qty_scaled, `lines[${idx}].qty_scaled`);
@@ -520,11 +520,8 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
               tax: taxSnap,
             });
           }
-          const totalMinor = resolvedQuoteLines.length > 0
-            ? serverGrandTotal
-            : parseBigIntMinorString(payload.grand_total_minor, "grand_total_minor");
-          if (resolvedQuoteLines.length > 0
-              && parseBigIntMinorString(payload.grand_total_minor, "grand_total_minor") !== serverGrandTotal) {
+          const totalMinor = serverGrandTotal;
+          if (parseBigIntMinorString(payload.grand_total_minor, "grand_total_minor") !== serverGrandTotal) {
             throw new MizanApiError("VALIDATION_FAILED", "Quotation grand_total_minor does not match the server-computed line total.");
           }
           const id = randomUUID();
