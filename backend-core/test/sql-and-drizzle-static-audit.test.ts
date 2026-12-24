@@ -27,6 +27,7 @@ describe("PostgreSQL Forward-Only Migrations & Drizzle Schema Static Security Au
     assert.match(combinedSql, /ENABLE ROW LEVEL SECURITY/);
     assert.match(combinedSql, /FORCE ROW LEVEL SECURITY/);
     assert.match(combinedSql, /QUOTATION_REVISION_IMMUTABLE/);
+    assert.match(combinedSql, /QUOTATION_DOCUMENT_IMMUTABLE/);
     assert.match(combinedSql, /QUOTATION_LINES_FROZEN_AFTER_SENT/);
     assert.equal(/\b(FLOAT|FLOAT4|FLOAT8|REAL|DOUBLE\s+PRECISION|DOUBLE)\b/i.test(sqlWithoutComments), false);
     assert.equal(/\b(real|doublePrecision)\s*\(/.test(drizzleSchema), false);
