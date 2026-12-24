@@ -406,7 +406,6 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       // Concurrent identical Idempotency-Key race & hash mismatch 409 guard
       const concKey = `conc-qt-${randomUUID()}`;
       const concPayload = {
-        document_number: "QT-CONC-01",
         party_link_id: partyIdA,
         issue_date: "2026-04-01",
         valid_until: "2026-04-30",
@@ -421,14 +420,19 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       const c2Body = await c2.text();
       const sortedStatuses = [c1.status, c2.status].sort((a, b) => a - b);
       assert.deepEqual(sortedStatuses, [200, 201], `Expected [200, 201], got ${c1.status}=${c1Body}, ${c2.status}=${c2Body}`);
+      const c1Json = JSON.parse(c1Body) as { resource_id?: string };
+      const c2Json = JSON.parse(c2Body) as { resource_id?: string };
+      assert.ok(c1Json.resource_id, `First concurrent response must return resource_id: ${c1Body}`);
+      assert.equal(c2Json.resource_id, c1Json.resource_id, "Both requests must resolve to the same server-generated quotation id");
+      const quotationId = c1Json.resource_id;
       const concCnt = await db.adminExec.query<{ cnt: string }>(
-        `SELECT COUNT(*)::text AS cnt FROM public.quotations WHERE accounting_entity_id = $1 AND document_number = 'QT-CONC-01'`,
-        [aeA]
+        `SELECT COUNT(*)::text AS cnt FROM public.quotations WHERE accounting_entity_id = $1 AND id = $2`,
+        [aeA, quotationId]
       );
       assert.equal(concCnt.rows[0]?.cnt, "1");
       const concAuditCnt = await db.adminExec.query<{ cnt: string }>(
-        `SELECT COUNT(*)::text AS cnt FROM public.audit_logs WHERE accounting_entity_id = $1 AND action = 'quotation.create' AND document_number = 'QT-CONC-01'`,
-        [aeA]
+        `SELECT COUNT(*)::text AS cnt FROM public.audit_logs WHERE accounting_entity_id = $1 AND action = 'quotation.create' AND entity_id = $2`,
+        [aeA, quotationId]
       );
       assert.equal(concAuditCnt.rows[0]?.cnt, "1");
       const hashConflict = await signedPost(app, "tok-e3-owner-a", aeA, "/quotations", {
