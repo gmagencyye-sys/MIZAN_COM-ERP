@@ -426,14 +426,14 @@ jobs:
           echo "Image Config.Cmd=${IMAGE_CMD}"
           test "$IMAGE_CMD" = '["node","dist/server.js"]'
 
-      - name: Verify runtime files, 23 SQL migrations, non-root UID, and omitted devDependencies
+      - name: Verify runtime files, 25 SQL migrations, non-root UID, and omitted devDependencies
         shell: bash
         run: |
           set -euo pipefail
           EXPECTED_MIGRATIONS="$(cd backend-core/src/db/migrations && ls -1 [0-9][0-9][0-9][0-9]_*.sql | sort)"
           EXPECTED_SHA256="$(cd backend-core/src/db/migrations && sha256sum [0-9][0-9][0-9][0-9]_*.sql | sort)"
           EXPECTED_COUNT="$(printf '%s\n' "$EXPECTED_MIGRATIONS" | wc -l | tr -d ' ')"
-          test "$EXPECTED_COUNT" -eq 24
+          test "$EXPECTED_COUNT" -eq 25
           printf '%s\n' "$EXPECTED_MIGRATIONS" | grep -Fxq "0022_e1_universal_foundation.sql"
           printf '%s\n' "$EXPECTED_MIGRATIONS" | grep -Fxq "0023_e1_registry_sync_and_e2_completion.sql"
 
@@ -456,11 +456,11 @@ jobs:
               test -f /app/dist/server.js
               test -f /app/dist/migrate.js
 
-              # 3. Confirm all 23 SQL migrations exist verbatim inside dist/db/migrations
+              # 3. Confirm all 25 SQL migrations exist verbatim inside dist/db/migrations
               ACTUAL_MIGRATIONS="$(cd /app/dist/db/migrations && ls -1 [0-9][0-9][0-9][0-9]_*.sql | sort)"
               ACTUAL_COUNT="$(printf "%s\n" "$ACTUAL_MIGRATIONS" | wc -l | tr -d " ")"
               echo "dist/db/migrations count=${ACTUAL_COUNT}"
-              test "$ACTUAL_COUNT" -eq 24
+              test "$ACTUAL_COUNT" -eq 25
               printf "%s\n" "$ACTUAL_MIGRATIONS" | grep -Fxq "0022_e1_universal_foundation.sql"
               printf "%s\n" "$ACTUAL_MIGRATIONS" | grep -Fxq "0023_e1_registry_sync_and_e2_completion.sql"
               test "$ACTUAL_MIGRATIONS" = "$EXPECTED_MIGRATIONS"
