@@ -335,6 +335,22 @@ export interface E3PriceTierResolveResponse {
   readonly tier: E3PriceTier | null;
 }
 
+
+export interface E3RecurringTemplate {
+  readonly id: string; readonly accounting_entity_id: string; readonly template_code: string;
+  readonly document_kind: "sales_invoice" | "supplier_invoice" | "journal_entry";
+  readonly cadence: "weekly" | "monthly" | "quarterly" | "annual";
+  readonly next_run_date: string; readonly currency_code: string; readonly amount_minor: string;
+  readonly is_active: boolean; readonly created_by_user_id: string; readonly created_at_utc: string;
+}
+export interface E3InstallmentSchedule {
+  readonly id: string; readonly accounting_entity_id: string;
+  readonly source_table: "sales_invoices" | "supplier_invoices" | "sales_orders";
+  readonly source_id: string; readonly installment_no: number; readonly due_date: string;
+  readonly currency_code: string; readonly amount_due_minor: string; readonly amount_paid_minor: string;
+  readonly status: "pending" | "partial" | "paid";
+}
+
 export interface O2cCustomer {
   readonly id: string;
   readonly party_identity_id: string;
@@ -3483,6 +3499,28 @@ export class MizanWebApiClient {
       "GET",
       "/api/v1/entities/" + encodeURIComponent(aeId) + "/price-tiers/resolve?" + query.toString()
     );
+  }
+
+
+  // --- E3 M13: Recurring Billing & Installment Schedules ---
+  listRecurringTemplates(aeId: string) {
+    return this.requestJson<{ readonly items: readonly E3RecurringTemplate[] }>("GET", "/api/v1/entities/" + encodeURIComponent(aeId) + "/recurring-templates");
+  }
+  createRecurringTemplate(aeId: string, payload: { readonly template_code: string; readonly document_kind: E3RecurringTemplate["document_kind"]; readonly cadence: E3RecurringTemplate["cadence"]; readonly next_run_date: string; readonly currency_code: string; readonly amount_minor: string }, idempotencyKey?: string) {
+    return this.requestJson<E3RecurringTemplate>("POST", "/api/v1/entities/" + encodeURIComponent(aeId) + "/recurring-templates", { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  listInstallmentSchedules(aeId: string, filter?: { readonly sourceTable?: E3InstallmentSchedule["source_table"]; readonly sourceId?: string }) {
+    const query = new URLSearchParams();
+    if (filter?.sourceTable) query.set("source_table", filter.sourceTable);
+    if (filter?.sourceId) query.set("source_id", filter.sourceId);
+    const suffix = query.toString() ? "?" + query.toString() : "";
+    return this.requestJson<{ readonly items: readonly E3InstallmentSchedule[] }>("GET", "/api/v1/entities/" + encodeURIComponent(aeId) + "/installment-schedules" + suffix);
+  }
+  createInstallmentSchedule(aeId: string, payload: { readonly source_table: E3InstallmentSchedule["source_table"]; readonly source_id: string; readonly installment_no: number; readonly due_date: string; readonly currency_code: string; readonly amount_due_minor: string }, idempotencyKey?: string) {
+    return this.requestJson<E3InstallmentSchedule>("POST", "/api/v1/entities/" + encodeURIComponent(aeId) + "/installment-schedules", { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  recordInstallmentPayment(aeId: string, scheduleId: string, payload: { readonly amount_paid_minor: string }, idempotencyKey?: string) {
+    return this.requestJson<E3InstallmentSchedule>("POST", "/api/v1/entities/" + encodeURIComponent(aeId) + "/installment-schedules/" + encodeURIComponent(scheduleId) + "/pay", { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
   }
 
   // --- E3 CRM: lead and opportunity intake (read/create contract only) ---
