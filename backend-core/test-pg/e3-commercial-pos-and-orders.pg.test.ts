@@ -189,15 +189,15 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
 
       const app = createMizanBackendApp({
         tokenVerifier: createMapTokenVerifier({
-          "tok-a": { firebaseUid: "uid-e3-a", email: "ownera@mizan.test", signInProvider: "password" },
-          "tok-b": { firebaseUid: "uid-e3-b", email: "ownerb@mizan.test", signInProvider: "password" },
+          "tok-e3-owner-a": { firebaseUid: "uid-e3-a", email: "ownera@mizan.test", signInProvider: "password" },
+          "tok-e3-owner-b": { firebaseUid: "uid-e3-b", email: "ownerb@mizan.test", signInProvider: "password" },
         }),
         membershipStore: createPgMembershipStore(db.runner),
         persistence: createPgPersistencePort(db.runner),
       });
 
       // M07 Quotations + Convert to M08 Sales Order + M24 Price Tiers
-      const qRes = await signedPost(app, "tok-a", aeA, "/quotations", {
+      const qRes = await signedPost(app, "tok-e3-owner-a", aeA, "/quotations", {
         party_link_id: partyIdA,
         issue_date: "2026-04-01",
         valid_until: "2026-04-30",
@@ -207,44 +207,44 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.equal(qRes.status, 201);
       const qId = ((await qRes.json()) as any).resource_id as string;
 
-      assert.equal((await signedPost(app, "tok-a", aeA, `/quotations/${qId}/transition`, { target_status: "sent" })).status, 200);
-      assert.equal((await signedPost(app, "tok-a", aeA, `/quotations/${qId}/transition`, { target_status: "accepted" })).status, 200);
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/quotations/${qId}/transition`, { target_status: "sent" })).status, 200);
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/quotations/${qId}/transition`, { target_status: "accepted" })).status, 200);
 
-      const convRes = await signedPost(app, "tok-a", aeA, `/quotations/${qId}/convert-to-order`, { order_date: "2026-04-05" });
+      const convRes = await signedPost(app, "tok-e3-owner-a", aeA, `/quotations/${qId}/convert-to-order`, { order_date: "2026-04-05" });
       assert.equal(convRes.status, 201);
       const soId = ((await convRes.json()) as any).resource_id as string;
       // Duplicate conversion rejected
-      assert.equal((await signedPost(app, "tok-a", aeA, `/quotations/${qId}/convert-to-order`, { order_date: "2026-04-05" })).status, 409);
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/quotations/${qId}/convert-to-order`, { order_date: "2026-04-05" })).status, 409);
 
       // M24 Price Tiers
-      assert.equal((await signedPost(app, "tok-a", aeA, "/price-tiers", {
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, "/price-tiers", {
         item_id: itemIdA, tier_code: "WHOLESALE", currency_code: "SAR", min_qty_scaled: "100", unit_price_minor: "1000",
       })).status, 201);
-      assert.equal((await signedPost(app, "tok-a", aeA, "/price-tiers", {
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, "/price-tiers", {
         item_id: itemIdA, tier_code: "WHOLESALE", currency_code: "SAR", min_qty_scaled: "500", unit_price_minor: "850",
       })).status, 201);
       const resolveRes = await app.request(
         `/api/v1/entities/${aeA}/price-tiers/resolve?item_id=${itemIdA}&currency_code=SAR&qty_scaled=600&tier_code=WHOLESALE`,
-        { headers: { Authorization: "Bearer tok-a" } }
+        { headers: { Authorization: "Bearer tok-e3-owner-a" } }
       );
       assert.equal(resolveRes.status, 200);
       assert.equal(((await resolveRes.json()) as any).data.tier.unit_price_minor, "850");
 
       // M11 Sales Delivery (atomic stock issue + negative stock guard)
-      const delRes = await signedPost(app, "tok-a", aeA, "/sales-deliveries", {
+      const delRes = await signedPost(app, "tok-e3-owner-a", aeA, "/sales-deliveries", {
         sales_order_id: soId, warehouse_id: whIdA, item_id: itemIdA, qty_scaled: "200", movement_date: "2026-04-06", mark_fulfilled: true,
       });
       assert.equal(delRes.status, 201);
 
       // M09 POS Session -> Checkout (idempotent) -> Close Variance = 0
-      const posOpen = await signedPost(app, "tok-a", aeA, "/pos/sessions", {
+      const posOpen = await signedPost(app, "tok-e3-owner-a", aeA, "/pos/sessions", {
         cash_account_id: cashAcctA, currency_code: "SAR", opening_float_minor: "50000",
       });
       assert.equal(posOpen.status, 201);
       const posSessionId = ((await posOpen.json()) as any).resource_id as string;
 
       const checkoutIdem = `pos-chk-${randomUUID()}`;
-      const chk1 = await signedPost(app, "tok-a", aeA, "/pos/checkout", {
+      const chk1 = await signedPost(app, "tok-e3-owner-a", aeA, "/pos/checkout", {
         pos_session_id: posSessionId,
         party_link_id: partyIdA,
         currency_code: "SAR",
@@ -254,7 +254,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         lines: [{ item_id: itemIdA, warehouse_id: whIdA, qty_scaled: "100", unit_price_minor: "10000" }],
       }, checkoutIdem);
       assert.equal(chk1.status, 201);
-      const chkReplay = await signedPost(app, "tok-a", aeA, "/pos/checkout", {
+      const chkReplay = await signedPost(app, "tok-e3-owner-a", aeA, "/pos/checkout", {
         pos_session_id: posSessionId,
         party_link_id: partyIdA,
         currency_code: "SAR",
@@ -265,39 +265,39 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       }, checkoutIdem);
       assert.equal(chkReplay.status, 200);
 
-      const closeRes = await signedPost(app, "tok-a", aeA, `/pos/sessions/${posSessionId}/close`, {
+      const closeRes = await signedPost(app, "tok-e3-owner-a", aeA, `/pos/sessions/${posSessionId}/close`, {
         closing_counted_minor: "61500",
       });
       assert.equal(closeRes.status, 200);
       assert.equal(((await closeRes.json()) as any).data.variance_minor, "0");
 
       // M13 Recurring Template & Installment Schedule (with overpayment guard)
-      assert.equal((await signedPost(app, "tok-a", aeA, "/recurring-templates", {
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, "/recurring-templates", {
         template_code: "REC-01", document_kind: "sales_invoice", cadence: "monthly", next_run_date: "2026-05-01", currency_code: "SAR", amount_minor: "10000",
       })).status, 201);
-      const instRes = await signedPost(app, "tok-a", aeA, "/installment-schedules", {
+      const instRes = await signedPost(app, "tok-e3-owner-a", aeA, "/installment-schedules", {
         source_table: "sales_orders", source_id: soId, installment_no: 1, due_date: "2026-05-01", currency_code: "SAR", amount_due_minor: "10000",
       });
       assert.equal(instRes.status, 201);
       const schedId = ((await instRes.json()) as any).resource_id as string;
-      assert.equal((await signedPost(app, "tok-a", aeA, `/installment-schedules/${schedId}/pay`, { amount_paid_minor: "4000" })).status, 200);
-      assert.equal((await signedPost(app, "tok-a", aeA, `/installment-schedules/${schedId}/pay`, { amount_paid_minor: "7000" })).status, 409);
-      const paidFull = await signedPost(app, "tok-a", aeA, `/installment-schedules/${schedId}/pay`, { amount_paid_minor: "6000" });
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/installment-schedules/${schedId}/pay`, { amount_paid_minor: "4000" })).status, 200);
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/installment-schedules/${schedId}/pay`, { amount_paid_minor: "7000" })).status, 409);
+      const paidFull = await signedPost(app, "tok-e3-owner-a", aeA, `/installment-schedules/${schedId}/pay`, { amount_paid_minor: "6000" });
       assert.equal(paidFull.status, 200);
       assert.equal(((await paidFull.json()) as any).data.status, "paid");
 
       // M14 Purchase Order lifecycle
-      const poRes = await signedPost(app, "tok-a", aeA, "/purchase-orders", {
+      const poRes = await signedPost(app, "tok-e3-owner-a", aeA, "/purchase-orders", {
         party_link_id: partyIdA, order_date: "2026-04-02", currency_code: "SAR", grand_total_minor: "25000",
       });
       assert.equal(poRes.status, 201);
       const poId = ((await poRes.json()) as any).resource_id as string;
-      assert.equal((await signedPost(app, "tok-a", aeA, `/purchase-orders/${poId}/transition`, { target_status: "approved" })).status, 200);
-      assert.equal((await signedPost(app, "tok-a", aeA, `/purchase-orders/${poId}/transition`, { target_status: "received" })).status, 200);
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/purchase-orders/${poId}/transition`, { target_status: "approved" })).status, 200);
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/purchase-orders/${poId}/transition`, { target_status: "received" })).status, 200);
 
       // Tenant B RLS isolation check
       for (const path of ["/quotations", "/sales-orders", "/purchase-orders", "/pos/sessions", "/recurring-templates", "/price-tiers"]) {
-        const bRes = await app.request(`/api/v1/entities/${aeB}${path}`, { headers: { Authorization: "Bearer tok-b" } });
+        const bRes = await app.request(`/api/v1/entities/${aeB}${path}`, { headers: { Authorization: "Bearer tok-e3-owner-b" } });
         assert.equal(bRes.status, 200);
         assert.equal(((await bRes.json()) as any).data.items.length, 0, `Tenant B must see 0 items on ${path}`);
       }
