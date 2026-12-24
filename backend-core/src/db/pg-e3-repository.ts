@@ -88,16 +88,11 @@ async function lookupE3Idem(
   const existing = res.rows[0];
   if (!existing) return null;
   assertIdempotencyHashMatches({
-    expectedHash: existing.request_hash,
-    actualHash: requestHash,
-    idempotencyKey,
+    storedHash: existing.request_hash,
+    incomingHash: requestHash,
   });
   const storedActor = existing.actor_principal_id ?? extractActorPrincipalIdFromBody(existing.response_body);
-  assertIdempotencyActorMatches({
-    storedActorPrincipalId: storedActor,
-    currentActorPrincipalId: actorUserId,
-    idempotencyKey,
-  });
+  assertIdempotencyActorMatches(storedActor, actorUserId);
   return { statusCode: 200, body: existing.response_body };
 }
 
