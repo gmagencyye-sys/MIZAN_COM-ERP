@@ -422,7 +422,6 @@ export function registerE3Routes(deps: {
   app.get("/api/v1/entities/:aeId/recurring-templates", async (c) => {
     const meta = buildMeta(c);
     const { ctx } = await authContext(c);
-    // The list contains both sales and supplier templates, so require both canonical read grants.
     assertPermission(ctx.actor.role_code, "sales_invoice.read");
     assertPermission(ctx.actor.role_code, "supplier_invoice.read");
     const e3 = requireE3Port(persistence);
