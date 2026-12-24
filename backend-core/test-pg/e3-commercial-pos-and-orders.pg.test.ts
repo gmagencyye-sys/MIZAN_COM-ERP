@@ -320,6 +320,13 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.equal(qWithLine.data.lines[0].tax_minor, "1500");
       const quoteRevisionId = qWithLine.data.revision_id as string;
       const quoteLineId = qWithLine.data.lines[0].id as string;
+      const tenantBQuotes = await app.request(
+        `/api/v1/entities/${aeB}/quotations`,
+        { headers: { Authorization: "Bearer tok-e3-owner-b" } }
+      );
+      assert.equal(tenantBQuotes.status, 200);
+      assert.equal(((await tenantBQuotes.json()) as any).data.items.some((item: any) => item.id === qWithLineId), false,
+        "Tenant B must not observe Tenant A quotations under FORCE RLS.");
 
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/quotations/${qWithLineId}/transition`, { target_status: "sent" })).status, 200);
       await assert.rejects(
@@ -380,6 +387,10 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.equal(transferredQuoteLine.rows[0]?.tax_minor, "1800");
       assert.equal(transferredQuoteLine.rows[0]?.line_total_minor, "13800");
       assert.ok(quoteRevisionId2);
+      const repeatedConversion = await signedPost(app, "tok-e3-owner-a", aeA, `/quotations/${qWithLineId}/convert-to-order`, { order_date: "2026-04-05" });
+      assert.equal(repeatedConversion.status, 200);
+      assert.equal(((await repeatedConversion.json()) as any).resource_id, convertedQuoteJson.resource_id,
+        "A second conversion request must reuse the existing order without duplicating lines.");
       const quoteRls = await db.adminExec.query<{ relname: string; relrowsecurity: boolean; relforcerowsecurity: boolean }>(
         `SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
