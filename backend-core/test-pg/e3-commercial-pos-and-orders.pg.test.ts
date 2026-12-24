@@ -336,6 +336,13 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         ),
         /QUOTATION_LINES_FROZEN_AFTER_SENT/
       );
+      await assert.rejects(
+        () => db.adminExec.query(
+          "UPDATE public.quotations SET grand_total_minor = 1 WHERE accounting_entity_id = $1 AND id = $2",
+          [aeA, qWithLineId]
+        ),
+        /QUOTATION_DOCUMENT_IMMUTABLE/
+      );
       const qRevisionRes = await signedPost(app, "tok-e3-owner-a", aeA, `/quotations/${qWithLineId}/revisions`, {
         issue_date: "2026-04-02",
         valid_until: "2026-05-01",
