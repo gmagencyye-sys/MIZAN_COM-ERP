@@ -28,7 +28,7 @@ CREATE TABLE public.quotation_revisions (
   FOREIGN KEY (accounting_entity_id, supersedes_revision_id)
     REFERENCES public.quotation_revisions (accounting_entity_id, id),
   CHECK (valid_until >= issue_date),
-  CHECK ((status = 'draft' AND sent_at_utc IS NULL) OR (status <> 'draft' AND sent_at_utc IS NOT NULL))
+  CHECK ((status IN ('draft', 'expired') AND sent_at_utc IS NULL) OR sent_at_utc IS NOT NULL)
 );
 
 INSERT INTO public.quotation_revisions (
