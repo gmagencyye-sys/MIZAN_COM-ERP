@@ -168,7 +168,11 @@ async function assertPartyInAe(tx: SqlExecutor, aeId: string, partyLinkId: strin
 
 async function assertItemInAe(tx: SqlExecutor, aeId: string, itemId: string): Promise<{ unit_scale: number; code: string }> {
   const res = await tx.query<{ unit_scale: number; code: string }>(
-    `SELECT unit_scale, code FROM public.items WHERE accounting_entity_id = $1 AND id = $2 AND is_active = true`,
+    `SELECT u.unit_scale, i.sku AS code
+     FROM public.items i
+     JOIN public.units_of_measure u
+       ON u.accounting_entity_id = i.accounting_entity_id AND u.id = i.uom_id
+     WHERE i.accounting_entity_id = $1 AND i.id = $2 AND i.is_active = true`,
     [aeId, itemId]
   );
   const row = res.rows[0];
