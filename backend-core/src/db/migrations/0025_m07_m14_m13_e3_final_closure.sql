@@ -1,0 +1,190 @@
+-- Migration 0025: M07 quotation revisions and immutable commercial line snapshots.
+-- Forward-only. M14/M13 structures are intentionally added in later logical commits.
+-- All monetary values use integer minor units; quantities use scaled integers.
+
+ALTER TABLE public.quotations
+  ADD COLUMN IF NOT EXISTS current_revision_no INTEGER NOT NULL DEFAULT 1
+    CHECK (current_revision_no >= 1);
+
+CREATE TABLE public.quotation_revisions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  accounting_entity_id UUID NOT NULL REFERENCES public.accounting_entities(id),
+  quotation_id UUID NOT NULL,
+  revision_no INTEGER NOT NULL CHECK (revision_no >= 1),
+  status TEXT NOT NULL DEFAULT 'draft'
+    CHECK (status IN ('draft', 'sent', 'accepted', 'expired', 'converted', 'superseded')),
+  issue_date DATE NOT NULL,
+  valid_until DATE NOT NULL,
+  currency_code TEXT NOT NULL,
+  grand_total_minor BIGINT NOT NULL CHECK (grand_total_minor >= 0),
+  supersedes_revision_id UUID NULL,
+  created_by_user_id UUID NOT NULL REFERENCES public.principals(id),
+  created_at_utc TIMESTAMPTZ NOT NULL DEFAULT now(),
+  sent_at_utc TIMESTAMPTZ NULL,
+  UNIQUE (accounting_entity_id, id),
+  UNIQUE (accounting_entity_id, quotation_id, revision_no),
+  FOREIGN KEY (accounting_entity_id, quotation_id)
+    REFERENCES public.quotations (accounting_entity_id, id),
+  FOREIGN KEY (accounting_entity_id, supersedes_revision_id)
+    REFERENCES public.quotation_revisions (accounting_entity_id, id),
+  CHECK (valid_until >= issue_date),
+  CHECK ((status = 'draft' AND sent_at_utc IS NULL) OR status <> 'draft')
+);
+
+INSERT INTO public.quotation_revisions (
+  accounting_entity_id, quotation_id, revision_no, status, issue_date, valid_until,
+  currency_code, grand_total_minor, created_by_user_id, created_at_utc,
+  sent_at_utc
+)
+SELECT accounting_entity_id, id, 1, status, issue_date, valid_until,
+       currency_code, grand_total_minor, created_by_user_id, created_at_utc,
+       CASE WHEN status IN ('sent', 'accepted', 'converted', 'expired') THEN created_at_utc ELSE NULL END
+FROM public.quotations
+ON CONFLICT (accounting_entity_id, quotation_id, revision_no) DO NOTHING;
+
+CREATE TABLE public.quotation_lines (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  accounting_entity_id UUID NOT NULL REFERENCES public.accounting_entities(id),
+  quotation_revision_id UUID NOT NULL,
+  line_no INTEGER NOT NULL CHECK (line_no >= 1),
+  item_id UUID NOT NULL,
+  warehouse_id UUID NOT NULL,
+  uom_id UUID NOT NULL,
+  qty_scaled BIGINT NOT NULL CHECK (qty_scaled > 0),
+  unit_scale SMALLINT NOT NULL CHECK (unit_scale BETWEEN 0 AND 6),
+  currency_code TEXT NOT NULL,
+  unit_price_minor BIGINT NOT NULL CHECK (unit_price_minor >= 0),
+  line_subtotal_minor BIGINT NOT NULL CHECK (line_subtotal_minor >= 0),
+  tax_rate_id UUID NULL,
+  tax_code_snapshot TEXT NOT NULL,
+  tax_name_snapshot TEXT NOT NULL,
+  tax_category_snapshot TEXT NOT NULL
+    CHECK (tax_category_snapshot IN ('standard', 'zero_rated', 'exempt', 'out_of_scope')),
+  tax_rate_bps_snapshot INTEGER NOT NULL CHECK (tax_rate_bps_snapshot BETWEEN 0 AND 100000),
+  tax_calculation_mode_snapshot TEXT NOT NULL
+    CHECK (tax_calculation_mode_snapshot IN ('exclusive', 'inclusive')),
+  taxable_base_minor BIGINT NOT NULL CHECK (taxable_base_minor >= 0),
+  tax_minor BIGINT NOT NULL CHECK (tax_minor >= 0),
+  line_total_minor BIGINT NOT NULL CHECK (line_total_minor >= 0),
+  created_by_user_id UUID NOT NULL REFERENCES public.principals(id),
+  created_at_utc TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (taxable_base_minor + tax_minor = line_total_minor),
+  CHECK (tax_rate_id IS NOT NULL OR
+    (tax_category_snapshot IN ('exempt', 'zero_rated', 'out_of_scope') AND tax_rate_bps_snapshot = 0)),
+  UNIQUE (accounting_entity_id, id),
+  UNIQUE (accounting_entity_id, quotation_revision_id, line_no),
+  FOREIGN KEY (accounting_entity_id, quotation_revision_id)
+    REFERENCES public.quotation_revisions (accounting_entity_id, id),
+  FOREIGN KEY (accounting_entity_id, item_id)
+    REFERENCES public.items (accounting_entity_id, id),
+  FOREIGN KEY (accounting_entity_id, warehouse_id)
+    REFERENCES public.warehouses (accounting_entity_id, id),
+  FOREIGN KEY (accounting_entity_id, uom_id)
+    REFERENCES public.units_of_measure (accounting_entity_id, id),
+  FOREIGN KEY (accounting_entity_id, currency_code)
+    REFERENCES public.currencies (accounting_entity_id, code),
+  FOREIGN KEY (accounting_entity_id, tax_rate_id)
+    REFERENCES public.tax_rates (accounting_entity_id, id)
+);
+
+CREATE INDEX idx_quotation_revisions_ae_quote
+  ON public.quotation_revisions (accounting_entity_id, quotation_id, revision_no DESC);
+CREATE INDEX idx_quotation_lines_ae_revision
+  ON public.quotation_lines (accounting_entity_id, quotation_revision_id, line_no);
+
+ALTER TABLE public.sales_order_lines
+  ADD COLUMN IF NOT EXISTS source_quotation_line_id UUID NULL;
+
+ALTER TABLE public.sales_order_lines
+  ADD CONSTRAINT fk_sales_order_lines_ae_quotation_line
+  FOREIGN KEY (accounting_entity_id, source_quotation_line_id)
+  REFERENCES public.quotation_lines (accounting_entity_id, id) NOT VALID;
+
+ALTER TABLE public.sales_order_lines
+  VALIDATE CONSTRAINT fk_sales_order_lines_ae_quotation_line;
+
+CREATE UNIQUE INDEX uq_sales_order_lines_ae_source_quotation_line
+  ON public.sales_order_lines (accounting_entity_id, source_quotation_line_id)
+  WHERE source_quotation_line_id IS NOT NULL;
+
+CREATE OR REPLACE FUNCTION public.fn_guard_quotation_revision_immutable()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF OLD.status <> 'draft' THEN
+      RAISE EXCEPTION 'QUOTATION_REVISION_IMMUTABLE' USING ERRCODE = '23514';
+    END IF;
+    RETURN OLD;
+  END IF;
+  IF OLD.status <> 'draft' THEN
+    RAISE EXCEPTION 'QUOTATION_REVISION_IMMUTABLE' USING ERRCODE = '23514';
+  END IF;
+  IF NEW.accounting_entity_id <> OLD.accounting_entity_id
+     OR NEW.quotation_id <> OLD.quotation_id
+     OR NEW.revision_no <> OLD.revision_no THEN
+    RAISE EXCEPTION 'QUOTATION_REVISION_IDENTITY_IMMUTABLE' USING ERRCODE = '23514';
+  END IF;
+  IF NEW.status = 'sent' AND NEW.sent_at_utc IS NULL THEN
+    NEW.sent_at_utc := now();
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_quotation_revisions_immutable
+BEFORE UPDATE OR DELETE ON public.quotation_revisions
+FOR EACH ROW EXECUTE FUNCTION public.fn_guard_quotation_revision_immutable();
+
+CREATE OR REPLACE FUNCTION public.fn_guard_quotation_line_revision_state()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  v_status TEXT;
+BEGIN
+  SELECT status INTO v_status
+  FROM public.quotation_revisions
+  WHERE accounting_entity_id = COALESCE(NEW.accounting_entity_id, OLD.accounting_entity_id)
+    AND id = COALESCE(NEW.quotation_revision_id, OLD.quotation_revision_id)
+  FOR UPDATE;
+  IF v_status IS DISTINCT FROM 'draft' THEN
+    RAISE EXCEPTION 'QUOTATION_LINES_FROZEN_AFTER_SENT' USING ERRCODE = '23514';
+  END IF;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.accounting_entity_id <> OLD.accounting_entity_id
+       OR NEW.quotation_revision_id <> OLD.quotation_revision_id
+       OR NEW.id <> OLD.id THEN
+      RAISE EXCEPTION 'QUOTATION_LINE_IDENTITY_IMMUTABLE' USING ERRCODE = '23514';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_quotation_lines_revision_state
+BEFORE INSERT OR UPDATE OR DELETE ON public.quotation_lines
+FOR EACH ROW EXECUTE FUNCTION public.fn_guard_quotation_line_revision_state();
+
+DO $$
+DECLARE
+  v_tbl TEXT;
+BEGIN
+  FOREACH v_tbl IN ARRAY ARRAY['quotation_revisions', 'quotation_lines'] LOOP
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', v_tbl);
+    EXECUTE format('ALTER TABLE public.%I FORCE ROW LEVEL SECURITY', v_tbl);
+    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON public.%I', v_tbl);
+    EXECUTE format(
+      'CREATE POLICY tenant_isolation ON public.%I FOR ALL USING (accounting_entity_id = public.fn_current_ae_id()) WITH CHECK (accounting_entity_id = public.fn_current_ae_id())',
+      v_tbl
+    );
+    EXECUTE format('REVOKE ALL ON TABLE public.%I FROM PUBLIC', v_tbl);
+    EXECUTE format('REVOKE TRUNCATE ON TABLE public.%I FROM PUBLIC, mizan_app, mizan_internal', v_tbl);
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE ON TABLE public.%I TO mizan_app, mizan_internal', v_tbl);
+  END LOOP;
+END $$;
+
+GRANT EXECUTE ON FUNCTION public.fn_guard_quotation_revision_immutable() TO mizan_app, mizan_internal;
+GRANT EXECUTE ON FUNCTION public.fn_guard_quotation_line_revision_state() TO mizan_app, mizan_internal;
