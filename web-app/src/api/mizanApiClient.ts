@@ -1536,7 +1536,7 @@ export class MizanWebApiClient {
       `/api/v1/entities/${encodeURIComponent(aeId)}/audit-events/export-csv`,
       {
         accountingEntityId: aeId,
-        body: payload,
+        payload,
       }
     );
   }

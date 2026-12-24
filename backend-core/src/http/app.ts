@@ -1065,16 +1065,18 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
 
     const rawBody = await c.req.json().catch(() => ({}));
     const bodyObj = typeof rawBody === "object" && rawBody !== null ? (rawBody as Record<string, unknown>) : {};
-    const rowCount = typeof bodyObj.row_count === "number" && Number.isFinite(bodyObj.row_count)
-      ? Math.max(0, Math.floor(bodyObj.row_count))
+    const rawRowCount = bodyObj["row_count"];
+    const rowCount = typeof rawRowCount === "number" && Number.isFinite(rawRowCount)
+      ? Math.max(0, Math.floor(rawRowCount))
       : 0;
-    const actionFilter = typeof bodyObj.action_filter === "string" ? bodyObj.action_filter.trim().slice(0, 80) : undefined;
+    const rawActionFilter = bodyObj["action_filter"];
+    const actionFilter = typeof rawActionFilter === "string" ? rawActionFilter.trim().slice(0, 80) : undefined;
 
     if (persistence.recordAuditCsvExport) {
       await persistence.recordAuditCsvExport({
         accountingEntityId: aeId,
         actorUserId: ctx.actor.user_id,
-        actorName: ctx.actor.display_name || ctx.actor.email || ctx.actor.user_id,
+        actorName: ctx.actor.display_name || ctx.actor.username || ctx.actor.user_id,
         actorRole: ctx.actor.role_code,
         rowCount,
         actionFilter,
