@@ -148,6 +148,11 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
            ($6, $7, '2200', 'E3 VAT Output Payable', 'liability', 'credit', 'SAR', true, true)`,
         [glArA, glCashA, glSalesA, glCogsA, glInventoryA, glTaxOutA, aeA]
       );
+      await db.adminExec.query(
+        `INSERT INTO public.posting_maps (id, accounting_entity_id, mapping_key, account_id, is_active)
+         VALUES ($1, $2, 'tax_output', $3, true)`,
+        [randomUUID(), aeA, glTaxOutA]
+      );
 
       await db.adminExec.query(
         `INSERT INTO public.workspace_party_identities (id, workspace_id, display_name)
@@ -302,6 +307,18 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         lines: [{ item_id: itemIdA, warehouse_id: whIdA, qty_scaled: "100", unit_price_minor: "10000" }],
       });
       assert.equal(chkFxMismatch.status, 422);
+
+      // Oversell / negative-stock guard (available = 800 scaled; request 900 -> 409)
+      const chkOversell = await signedPost(app, "tok-e3-owner-a", aeA, "/pos/checkout", {
+        pos_session_id: posSessionId,
+        party_link_id: partyIdA,
+        currency_code: "SAR",
+        subtotal_minor: "90000",
+        tax_total_minor: "0",
+        grand_total_minor: "90000",
+        lines: [{ item_id: itemIdA, warehouse_id: whIdA, qty_scaled: "900", unit_price_minor: "10000" }],
+      });
+      assert.equal(chkOversell.status, 409);
 
       const checkoutIdem = `pos-chk-${randomUUID()}`;
       const chk1 = await signedPost(app, "tok-e3-owner-a", aeA, "/pos/checkout", {

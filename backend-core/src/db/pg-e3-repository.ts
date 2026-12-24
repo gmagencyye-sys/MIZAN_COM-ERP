@@ -45,7 +45,7 @@ function mapE3PgError(err: unknown): never {
   }
   if (code === "23514" || code === "22003" || code === "22P02") {
     const msg = pgErr?.message ?? "";
-    if (msg.includes("INSUFFICIENT_STOCK") || msg.includes("negative")) {
+    if (msg.includes("NEGATIVE_STOCK_FORBIDDEN") || msg.includes("INSUFFICIENT_STOCK") || msg.toLowerCase().includes("negative")) {
       throwMapped(new MizanApiError("CONFLICT", "Insufficient warehouse stock for this operation.", { conflict_reason: "STOCK_UNAVAILABLE" }));
     }
     throwMapped(new MizanApiError("VALIDATION_FAILED", "Submitted data violates structural validation rules."));
@@ -171,7 +171,8 @@ async function assertPartyInAe(tx: SqlExecutor, aeId: string, partyLinkId: strin
 async function assertItemInAe(
   tx: SqlExecutor,
   aeId: string,
-  itemId: string
+  itemId: string,
+  lockItem = false
 ): Promise<{
   unit_scale: number;
   code: string;
@@ -191,7 +192,7 @@ async function assertItemInAe(
      FROM public.items i
      JOIN public.units_of_measure u
        ON u.accounting_entity_id = i.accounting_entity_id AND u.id = i.uom_id
-     WHERE i.accounting_entity_id = $1 AND i.id = $2 AND i.is_active = true`,
+     WHERE i.accounting_entity_id = $1 AND i.id = $2 AND i.is_active = true${lockItem ? "\n     FOR UPDATE OF i" : ""}`,
     [aeId, itemId]
   );
   const row = res.rows[0];
@@ -977,7 +978,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           let serverSubtotal = 0n;
 
           for (const line of payload.lines) {
-            const item = await assertItemInAe(tx, aeId, line.item_id);
+            const item = await assertItemInAe(tx, aeId, line.item_id, true);
             await assertWarehouseInAe(tx, aeId, line.warehouse_id);
             const qty = parseBigIntMinorString(line.qty_scaled, "qty_scaled");
             const unitPrice = parseBigIntMinorString(line.unit_price_minor, "unit_price_minor");
@@ -1108,20 +1109,20 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             }
           }
           if (tax > 0n) {
-            const taxAccRes = await tx.query<{ id: string }>(
-              `SELECT id FROM public.ledger_accounts
-               WHERE accounting_entity_id = $1 AND is_active = true AND is_postable = true
-                 AND account_class = 'liability' AND code IN ('2200', '2100', '2000')
-               ORDER BY code DESC LIMIT 1`,
+            const taxAccRes = await tx.query<{ account_id: string }>(
+              `SELECT account_id
+               FROM public.posting_maps
+               WHERE accounting_entity_id = $1 AND mapping_key = 'tax_output' AND is_active = true
+               LIMIT 1`,
               [aeId]
             );
             const taxAcc = taxAccRes.rows[0];
             if (!taxAcc) {
-              throw new MizanApiError("CONFLICT", "Tax output liability account is required to post taxable POS checkout.", {
+              throw new MizanApiError("CONFLICT", "Tax total > 0 requires an active 'tax_output' posting map.", {
                 conflict_reason: "TAX_ACCOUNT_NOT_CONFIGURED",
               });
             }
-            postingLines.push({ accountId: taxAcc.id, amount: -tax, memo: `POS Tax Output ${docNum}` });
+            postingLines.push({ accountId: taxAcc.account_id, amount: -tax, memo: `POS Tax Output ${docNum}` });
           }
 
           let lineNo = 1;
@@ -1229,7 +1230,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             throw new MizanApiError("CONFLICT", `Sales order '${so.document_number}' status '${so.status}' cannot accept deliveries.`);
           }
 
-          const item = await assertItemInAe(tx, aeId, payload.item_id);
+          const item = await assertItemInAe(tx, aeId, payload.item_id, true);
           await assertWarehouseInAe(tx, aeId, payload.warehouse_id);
           const qty = parseBigIntMinorString(payload.qty_scaled, "qty_scaled");
           const scalePow = 10n ** BigInt(item.unit_scale);
