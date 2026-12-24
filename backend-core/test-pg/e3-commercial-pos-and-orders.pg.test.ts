@@ -231,6 +231,18 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
          ) VALUES ($1, $2, $3, 'WH-E3-NEG', 'E3 Negative Allowed No Cost', 'active', true, $4, 'Owner A', $4, 'Owner A')`,
         [whNegNoCostA, aeA, siteA, ownerA]
       );
+      const fifoMov1Id = randomUUID();
+      const fifoMov2Id = randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.stock_movements (
+           id, accounting_entity_id, document_number, item_id, warehouse_id, movement_type,
+           quantity_scaled, unit_scale, unit_cost_minor, total_cost_minor, journal_entry_id,
+           created_by_user_id, created_by_name
+         ) VALUES
+           ($1, $2, 'OPEN-E3-FIFO-01', $3, $4, 'receipt', 200, 2, 400, 800, NULL, $5, 'Owner A'),
+           ($6, $2, 'OPEN-E3-FIFO-02', $3, $4, 'receipt', 200, 2, 600, 1200, NULL, $5, 'Owner A')`,
+        [fifoMov1Id, aeA, itemFifoIdA, whIdA, ownerA, fifoMov2Id]
+      );
       await db.adminExec.query(
         `INSERT INTO public.inventory_fifo_layers (
            id, accounting_entity_id, warehouse_id, item_id, source_movement_id,
@@ -238,7 +250,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
          ) VALUES
            ($1, $2, $3, $4, $5, '2026-04-01T10:00:00Z', 200, 200, 2, 400),
            ($6, $2, $3, $4, $7, '2026-04-01T11:00:00Z', 200, 200, 2, 600)`,
-        [randomUUID(), aeA, whIdA, itemFifoIdA, randomUUID(), randomUUID(), randomUUID()]
+        [randomUUID(), aeA, whIdA, itemFifoIdA, fifoMov1Id, randomUUID(), fifoMov2Id]
       );
       await db.adminExec.query(
         `INSERT INTO public.tax_rates (
@@ -649,12 +661,21 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.equal(chkExemptJson.data.lines[0].tax_category_snapshot, "exempt");
       assert.equal(chkExemptJson.data.lines[0].tax_rate_bps_snapshot, 0);
 
+      const fifoNegMovId = randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.stock_movements (
+           id, accounting_entity_id, document_number, item_id, warehouse_id, movement_type,
+           quantity_scaled, unit_scale, unit_cost_minor, total_cost_minor, journal_entry_id,
+           created_by_user_id, created_by_name
+         ) VALUES ($1, $2, 'OPEN-E3-FIFO-NEG-01', $3, $4, 'receipt', 100, 2, 400, 400, NULL, $5, 'Owner A')`,
+        [fifoNegMovId, aeA, itemFifoIdA, whNegNoCostA, ownerA]
+      );
       await db.adminExec.query(
         `INSERT INTO public.inventory_fifo_layers (
            id, accounting_entity_id, warehouse_id, item_id, source_movement_id,
            received_at_utc, initial_qty_scaled, remaining_qty_scaled, unit_scale, unit_cost_minor
          ) VALUES ($1, $2, $3, $4, $5, '2026-04-02T10:00:00Z', 100, 100, 2, 400)`,
-        [randomUUID(), aeA, whNegNoCostA, itemFifoIdA, randomUUID()]
+        [randomUUID(), aeA, whNegNoCostA, itemFifoIdA, fifoNegMovId]
       );
       await db.adminExec.query(
         `INSERT INTO public.stock_movements (
