@@ -56,7 +56,7 @@ export const CreateQuotationPayloadSchema = z.strictObject({
   valid_until: IsoDateOnlySchema,
   currency_code: CurrencyCodeSchema,
   grand_total_minor: NonNegativeMinorStringSchema,
-  lines: z.array(CreateQuotationLineSchema).min(1).max(200).optional(),
+  lines: z.array(CreateQuotationLineSchema).min(1).max(200),
 });
 export type CreateQuotationPayload = z.infer<typeof CreateQuotationPayloadSchema>;
 
