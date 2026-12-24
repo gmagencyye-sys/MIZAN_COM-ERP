@@ -1202,6 +1202,86 @@ async function main() {
     assert.equal(sinvPostRes.status, 200);
     const sinvId = sinvPostRes.json.resource_id;
 
+    // E3 M13 — real Chromium -> REST -> PostgreSQL recurring and installment workflow.
+    const m13TemplateCode = "E3-REC-" + randomUUID().slice(0, 8).toUpperCase();
+    await clickNavTestId(makerPage, "nav-commercial");
+    await makerPage.waitForSelector('[data-testid="commercial-tab-recurring"]');
+    await Promise.all([
+      makerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes("/api/v1/entities/" + aeId + "/recurring-templates") && r.status() === 200),
+      makerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes("/api/v1/entities/" + aeId + "/installment-schedules") && r.status() === 200),
+      makerPage.click('[data-testid="commercial-tab-recurring"]'),
+    ]);
+    await makerPage.waitForSelector('[data-testid="m13-recurring-workspace"]');
+    await makerPage.fill('[data-testid="m13-template-code"]', m13TemplateCode);
+    await makerPage.fill('[data-testid="m13-next-run-date"]', "2027-01-01");
+    await makerPage.fill('[data-testid="m13-template-amount"]', "250000");
+    const [m13TemplateResponse] = await Promise.all([
+      makerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/api/v1/entities/" + aeId + "/recurring-templates")),
+      makerPage.click('[data-testid="m13-template-submit"]'),
+    ]);
+    assert.equal(m13TemplateResponse.status(), 201, "M13 recurring template create must return 201");
+    await makerPage.waitForFunction((code) =>
+      [...document.querySelectorAll('[data-testid="m13-template-row"]')].some((row) => row.textContent?.includes(code)),
+      m13TemplateCode
+    );
+
+    await makerPage.fill('[data-testid="m13-source-id"]', sinvId);
+    await makerPage.fill('[data-testid="m13-installment-no"]', "1");
+    await makerPage.fill('[data-testid="m13-due-date"]', "2027-02-01");
+    await makerPage.fill('[data-testid="m13-installment-amount"]', "500000");
+    const [m13ScheduleResponse] = await Promise.all([
+      makerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/api/v1/entities/" + aeId + "/installment-schedules") && r.status() === 201),
+      makerPage.click('[data-testid="m13-installment-submit"]'),
+    ]);
+    const m13ScheduleBody = await m13ScheduleResponse.json();
+    const m13ScheduleId = m13ScheduleBody.resource_id;
+    assert.ok(m13ScheduleId, "M13 installment create must return a resource id");
+    await makerPage.waitForFunction((id) =>
+      Boolean(document.querySelector('[data-testid="m13-installment-row"][data-schedule-id="' + id + '"]')),
+      m13ScheduleId
+    );
+
+    await makerPage.fill('[data-testid="m13-payment-input-' + m13ScheduleId + '"]', "100000");
+    const [m13PaymentResponse] = await Promise.all([
+      makerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/api/v1/entities/" + aeId + "/installment-schedules/" + m13ScheduleId + "/pay")),
+      makerPage.click('[data-testid="m13-payment-submit-' + m13ScheduleId + '"]'),
+    ]);
+    assert.equal(m13PaymentResponse.status(), 200, "M13 partial payment must return 200");
+    await makerPage.waitForFunction((id) => {
+      const row = document.querySelector('[data-testid="m13-installment-row"][data-schedule-id="' + id + '"]');
+      return row?.getAttribute("data-amount-paid-minor") === "100000" && row?.getAttribute("data-status") === "partial";
+    }, m13ScheduleId);
+
+    const m13Persisted = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+      const template = await tx.query(
+        "SELECT id, template_code, amount_minor::text AS amount_minor, cadence FROM public.recurring_templates WHERE accounting_entity_id = $1 AND template_code = $2",
+        [aeId, m13TemplateCode]
+      );
+      const schedule = await tx.query(
+        "SELECT id, source_id, amount_due_minor::text AS amount_due_minor, amount_paid_minor::text AS amount_paid_minor, status FROM public.installment_schedules WHERE accounting_entity_id = $1 AND id = $2::uuid",
+        [aeId, m13ScheduleId]
+      );
+      const templateAudit = await tx.query(
+        "SELECT COUNT(*)::int AS count FROM public.audit_logs WHERE accounting_entity_id = $1 AND entity_id = $2::uuid",
+        [aeId, template.rows[0]?.id ?? randomUUID()]
+      );
+      const scheduleAudit = await tx.query(
+        "SELECT COUNT(*)::int AS count FROM public.audit_logs WHERE accounting_entity_id = $1 AND entity_id = $2::uuid",
+        [aeId, m13ScheduleId]
+      );
+      return { template: template.rows[0] ?? null, schedule: schedule.rows[0] ?? null,
+        templateAuditCount: templateAudit.rows[0]?.count ?? 0, scheduleAuditCount: scheduleAudit.rows[0]?.count ?? 0 };
+    });
+    assert.equal(m13Persisted.template?.template_code, m13TemplateCode);
+    assert.equal(m13Persisted.template?.amount_minor, "250000");
+    assert.equal(m13Persisted.schedule?.source_id, sinvId);
+    assert.equal(m13Persisted.schedule?.amount_due_minor, "500000");
+    assert.equal(m13Persisted.schedule?.amount_paid_minor, "100000");
+    assert.equal(m13Persisted.schedule?.status, "partial");
+    assert.equal(m13Persisted.templateAuditCount, 1);
+    assert.equal(m13Persisted.scheduleAuditCount, 2, "Installment create and payment must both be audited");
+    console.log("E3_M13_RECURRING_INSTALLMENTS_BROWSER_E2E=PASS (Chromium UI create/list/partial-pay, REST 201/200, PostgreSQL persistence, audit)");
+
     const crRes = await signedApiRequest(makerAuth.idToken, "POST", "/cash-receipts", {
       party_id: customerId,
       fiscal_period_id: aprilPeriodId,
