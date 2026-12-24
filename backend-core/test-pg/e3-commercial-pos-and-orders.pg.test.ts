@@ -440,6 +440,29 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       );
       assert.equal(invCogsPostings.rows[0]?.cnt, "0", "Invoicing a delivered line must not repost COGS/Inventory");
 
+      // Duplicate sales_delivery_line_id within the same invoice fails closed (422) while remaining qty (80) >= 50
+      const invDupDraft = await signedPost(app, "tok-e3-owner-a", aeA, "/sales-invoices", {
+        party_id: partyIdA, fiscal_period_id: fiscalPeriodIdA, issue_date: "2026-04-08", due_date: "2026-05-08", currency_code: "SAR", exchange_rate: "1.000000",
+        lines: [{ item_id: itemIdA, warehouse_id: whIdA, description: "Initial Draft Line", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500 }],
+      });
+      assert.equal(invDupDraft.status, 201);
+      const invDupId = ((await invDupDraft.json()) as any).resource_id as string;
+      const invDupPatchPath = `/api/v1/entities/${aeA}/sales-invoices/${invDupId}`;
+      const invDupPatchBody = {
+        lines: [
+          { item_id: itemIdA, warehouse_id: whIdA, sales_delivery_line_id: del1LineId, description: "Dup 1", quantity_scaled: "50", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500 },
+          { item_id: itemIdA, warehouse_id: whIdA, sales_delivery_line_id: del1LineId, description: "Dup 2", quantity_scaled: "50", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500 },
+        ],
+      };
+      const invDupPatchHash = computeCanonicalRequestHash({ method: "PATCH", path: invDupPatchPath, accountingEntityId: aeA, payload: invDupPatchBody, expectedVersion: 1 }).requestHash;
+      assert.equal((await app.request(invDupPatchPath, {
+        method: "PATCH",
+        headers: { Authorization: "Bearer tok-e3-owner-a", "Content-Type": "application/json", "Idempotency-Key": `idem-${randomUUID()}`, "X-Request-Hash": invDupPatchHash },
+        body: JSON.stringify({ command_id: randomUUID(), execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL", schema_version: 1, expected_version: 1, payload: invDupPatchBody }),
+      })).status, 200);
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${invDupId}/validate`, { confirm: true })).status, 200);
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${invDupId}/post`, { confirm_post: true })).status, 422);
+
       // Second partial invoice (80 of 200 delivered -> cumulative 200 == 200 -> 200)
       const inv2Draft = await signedPost(app, "tok-e3-owner-a", aeA, "/sales-invoices", {
         party_id: partyIdA, fiscal_period_id: fiscalPeriodIdA, issue_date: "2026-04-08", due_date: "2026-05-08", currency_code: "SAR", exchange_rate: "1.000000",
@@ -485,29 +508,6 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       })).status, 200);
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${inv3Id}/validate`, { confirm: true })).status, 200);
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${inv3Id}/post`, { confirm_post: true })).status, 409);
-
-      // Duplicate sales_delivery_line_id within the same invoice fails closed (422)
-      const invDupDraft = await signedPost(app, "tok-e3-owner-a", aeA, "/sales-invoices", {
-        party_id: partyIdA, fiscal_period_id: fiscalPeriodIdA, issue_date: "2026-04-08", due_date: "2026-05-08", currency_code: "SAR", exchange_rate: "1.000000",
-        lines: [{ item_id: itemIdA, warehouse_id: whIdA, description: "Initial Draft Line", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500 }],
-      });
-      assert.equal(invDupDraft.status, 201);
-      const invDupId = ((await invDupDraft.json()) as any).resource_id as string;
-      const invDupPatchPath = `/api/v1/entities/${aeA}/sales-invoices/${invDupId}`;
-      const invDupPatchBody = {
-        lines: [
-          { item_id: itemIdA, warehouse_id: whIdA, sales_delivery_line_id: del1LineId, description: "Dup 1", quantity_scaled: "50", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500 },
-          { item_id: itemIdA, warehouse_id: whIdA, sales_delivery_line_id: del1LineId, description: "Dup 2", quantity_scaled: "50", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500 },
-        ],
-      };
-      const invDupPatchHash = computeCanonicalRequestHash({ method: "PATCH", path: invDupPatchPath, accountingEntityId: aeA, payload: invDupPatchBody, expectedVersion: 1 }).requestHash;
-      assert.equal((await app.request(invDupPatchPath, {
-        method: "PATCH",
-        headers: { Authorization: "Bearer tok-e3-owner-a", "Content-Type": "application/json", "Idempotency-Key": `idem-${randomUUID()}`, "X-Request-Hash": invDupPatchHash },
-        body: JSON.stringify({ command_id: randomUUID(), execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL", schema_version: 1, expected_version: 1, payload: invDupPatchBody }),
-      })).status, 200);
-      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${invDupId}/validate`, { confirm: true })).status, 200);
-      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${invDupId}/post`, { confirm_post: true })).status, 422);
 
       // M09 POS Session -> Server Tax + FIFO + WAVG + Immutable pos_order_lines -> Close Variance = 0
       const posOpen = await signedPost(app, "tok-e3-owner-a", aeA, "/pos/sessions", {
