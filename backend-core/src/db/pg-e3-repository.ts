@@ -1,0 +1,1402 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { parseBigIntMinorString } from "../accounting/money-engine.js";
+import { assertIdempotencyHashMatches, REQUEST_HASH_VERSION } from "../contracts/canonical-hash.js";
+import { attachInternalErrorDiagnostic, MizanApiError } from "../contracts/error-catalog.js";
+import type { E3CommandResult, MizanE3PersistencePort } from "./e3-port.js";
+import {
+  assertIdempotencyActorMatches,
+  extractActorPrincipalIdFromBody,
+} from "./persistence-port.js";
+import type { SqlExecutor } from "./pg-migrator.js";
+import { withTenantAppTransaction, type PgSessionRunner } from "./pg-repository.js";
+
+function normalizeIsoTs(val: unknown): string {
+  if (val instanceof Date) return val.toISOString();
+  const parsed = new Date(String(val));
+  return Number.isNaN(parsed.getTime()) ? new Date().toISOString() : parsed.toISOString();
+}
+
+function digestJson(obj: unknown): string {
+  return createHash("sha256").update(JSON.stringify(obj), "utf8").digest("hex");
+}
+
+function shortDocSuffix(): string {
+  return randomBytes(3).toString("hex").toUpperCase();
+}
+
+function mapE3PgError(err: unknown): never {
+  if (err instanceof MizanApiError) throw err;
+  const pgErr = err as { code?: string; message?: string };
+  const code = pgErr?.code ?? "";
+  const throwMapped = (apiErr: MizanApiError): never => {
+    throw attachInternalErrorDiagnostic(apiErr, err);
+  };
+  if (code === "23505") {
+    throwMapped(
+      new MizanApiError("CONFLICT", "A record with the same unique code or identifier already exists.", {
+        conflict_reason: "UNIQUE_VIOLATION",
+      })
+    );
+  }
+  if (code === "23503") {
+    throwMapped(
+      new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Referenced resource was not found within the authorized entity scope.")
+    );
+  }
+  if (code === "23514" || code === "22003" || code === "22P02") {
+    const msg = pgErr?.message ?? "";
+    if (msg.includes("INSUFFICIENT_STOCK") || msg.includes("negative")) {
+      throwMapped(new MizanApiError("CONFLICT", "Insufficient warehouse stock for this operation.", { conflict_reason: "STOCK_UNAVAILABLE" }));
+    }
+    throwMapped(new MizanApiError("VALIDATION_FAILED", "Submitted data violates structural validation rules."));
+  }
+  if (code === "42501") {
+    throwMapped(new MizanApiError("FORBIDDEN", "Operation is not permitted for the current security context."));
+  }
+  if (code === "40001" || code === "40P01") {
+    throwMapped(
+      new MizanApiError("CONFLICT", "Concurrent modification detected; please retry safely.", {
+        conflict_reason: "CONCURRENCY_CONFLICT",
+      })
+    );
+  }
+  return throwMapped(
+    new MizanApiError("INTERNAL", "An unexpected internal error occurred.", {
+      error_category: "INTERNAL",
+    })
+  );
+}
+
+async function lookupE3Idem(
+  tx: SqlExecutor,
+  aeId: string,
+  idempotencyKey: string,
+  requestHash: string,
+  actorUserId: string
+): Promise<E3CommandResult | null> {
+  const res = await tx.query<{
+    request_hash: string;
+    actor_principal_id: string | null;
+    response_body: Record<string, unknown>;
+  }>(
+    `SELECT request_hash, actor_principal_id, response_body
+     FROM public.idempotency_records
+     WHERE accounting_entity_id = $1 AND idempotency_key = $2
+     FOR UPDATE`,
+    [aeId, idempotencyKey]
+  );
+  const existing = res.rows[0];
+  if (!existing) return null;
+  assertIdempotencyHashMatches({
+    expectedHash: existing.request_hash,
+    actualHash: requestHash,
+    idempotencyKey,
+  });
+  const storedActor = existing.actor_principal_id ?? extractActorPrincipalIdFromBody(existing.response_body);
+  assertIdempotencyActorMatches({
+    storedActorPrincipalId: storedActor,
+    currentActorPrincipalId: actorUserId,
+    idempotencyKey,
+  });
+  return { statusCode: 200, body: existing.response_body };
+}
+
+async function saveE3Idem(
+  tx: SqlExecutor,
+  aeId: string,
+  idempotencyKey: string,
+  requestHash: string,
+  resourceId: string,
+  actorUserId: string,
+  responseBody: Record<string, unknown>
+): Promise<void> {
+  await tx.query(
+    `INSERT INTO public.idempotency_records (
+       accounting_entity_id, idempotency_key, request_hash, request_hash_version,
+       state, resource_id, actor_principal_id, response_digest, response_body
+     ) VALUES ($1,$2,$3,$4,'committed',$5,$6,$7,$8::jsonb)`,
+    [
+      aeId,
+      idempotencyKey,
+      requestHash,
+      REQUEST_HASH_VERSION,
+      resourceId,
+      actorUserId,
+      digestJson(responseBody),
+      JSON.stringify(responseBody),
+    ]
+  );
+}
+
+async function appendE3Audit(
+  tx: SqlExecutor,
+  params: {
+    readonly aeId: string;
+    readonly actorUserId: string;
+    readonly actorName: string;
+    readonly actorRole: string;
+    readonly action: string;
+    readonly entityTable: string;
+    readonly entityId: string;
+    readonly documentNumber: string | null;
+    readonly summary: string;
+    readonly requestId: string;
+  }
+): Promise<void> {
+  await tx.query(
+    `SELECT public.fn_append_audit_log($1::uuid,$2::uuid,$3::uuid,$4::text,$5::text,$6::text,$7::text,$8::uuid,$9::text,$10::text,$11::text)`,
+    [
+      params.aeId,
+      null,
+      params.actorUserId,
+      params.actorName,
+      params.actorRole,
+      params.action,
+      params.entityTable,
+      params.entityId,
+      params.documentNumber,
+      params.summary,
+      params.requestId,
+    ]
+  );
+}
+
+async function assertPartyInAe(tx: SqlExecutor, aeId: string, partyLinkId: string): Promise<void> {
+  const res = await tx.query<{ id: string }>(
+    `SELECT id FROM public.accounting_entity_party_links WHERE accounting_entity_id = $1 AND id = $2`,
+    [aeId, partyLinkId]
+  );
+  if (res.rows.length === 0) {
+    throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Party link '${partyLinkId}' not found in this accounting entity.`);
+  }
+}
+
+async function assertItemInAe(tx: SqlExecutor, aeId: string, itemId: string): Promise<{ unit_scale: number; code: string }> {
+  const res = await tx.query<{ unit_scale: number; code: string }>(
+    `SELECT unit_scale, code FROM public.items WHERE accounting_entity_id = $1 AND id = $2 AND is_active = true`,
+    [aeId, itemId]
+  );
+  const row = res.rows[0];
+  if (!row) {
+    throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Active item '${itemId}' not found in this accounting entity.`);
+  }
+  return row;
+}
+
+async function assertWarehouseInAe(tx: SqlExecutor, aeId: string, warehouseId: string): Promise<void> {
+  const res = await tx.query<{ status: string }>(
+    `SELECT status FROM public.warehouses WHERE accounting_entity_id = $1 AND id = $2`,
+    [aeId, warehouseId]
+  );
+  const row = res.rows[0];
+  if (!row) {
+    throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Warehouse '${warehouseId}' not found in this accounting entity.`);
+  }
+  if (row.status !== "active") {
+    throw new MizanApiError("CONFLICT", `Warehouse '${warehouseId}' is ${row.status}.`, { conflict_reason: "WAREHOUSE_NOT_ACTIVE" });
+  }
+}
+
+export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3PersistencePort {
+  return {
+    // -------------------------------------------------------------------------
+    // M07 — Quotations, Price Tiers & CRM
+    // -------------------------------------------------------------------------
+    async listQuotations({ ctx }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      return withTenantAppTransaction(runner, aeId, async (tx) => {
+        const res = await tx.query<Record<string, unknown>>(
+          `SELECT id, accounting_entity_id, document_number, party_link_id,
+                  issue_date::text AS issue_date, valid_until::text AS valid_until,
+                  currency_code, grand_total_minor::text AS grand_total_minor,
+                  status, created_by_user_id, created_at_utc
+           FROM public.quotations
+           WHERE accounting_entity_id = $1
+           ORDER BY created_at_utc DESC`,
+          [aeId]
+        );
+        return res.rows.map((r) => ({ ...r, created_at_utc: normalizeIsoTs(r["created_at_utc"]) }));
+      });
+    },
+
+    async createQuotation({ ctx, commandId, idempotencyKey, requestHash, payload, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+
+          await assertPartyInAe(tx, aeId, payload.party_link_id);
+          if (payload.valid_until < payload.issue_date) {
+            throw new MizanApiError("VALIDATION_FAILED", "Quotation valid_until must be on or after issue_date.");
+          }
+          const totalMinor = parseBigIntMinorString(payload.grand_total_minor, "grand_total_minor");
+          const id = randomUUID();
+          const docNum = payload.document_number ?? `QT-${shortDocSuffix()}`;
+          const res = await tx.query<Record<string, unknown>>(
+            `INSERT INTO public.quotations (
+               id, accounting_entity_id, document_number, party_link_id,
+               issue_date, valid_until, currency_code, grand_total_minor, status, created_by_user_id
+             ) VALUES ($1,$2,$3,$4,$5::date,$6::date,$7,$8::bigint,'draft',$9)
+             RETURNING id, accounting_entity_id, document_number, party_link_id,
+                       issue_date::text AS issue_date, valid_until::text AS valid_until,
+                       currency_code, grand_total_minor::text AS grand_total_minor,
+                       status, created_by_user_id, created_at_utc`,
+            [id, aeId, docNum, payload.party_link_id, payload.issue_date, payload.valid_until, payload.currency_code, totalMinor.toString(), ctx.actor.user_id]
+          );
+          const row = { ...res.rows[0]!, created_at_utc: normalizeIsoTs(res.rows[0]!["created_at_utc"]) };
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "quotation.create",
+            entityTable: "quotations",
+            entityId: id,
+            documentNumber: docNum,
+            summary: `Created quotation ${docNum} (${totalMinor.toString()} ${payload.currency_code})`,
+            requestId: meta.request_id,
+          });
+          const body = { ok: true as const, command_id: commandId, resource_id: id, data: row, meta };
+          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, id, ctx.actor.user_id, body);
+          return { statusCode: 201, body };
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    async transitionQuotation({ ctx, commandId, idempotencyKey, requestHash, quotationId, payload, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+
+          const cur = await tx.query<{ id: string; status: string; document_number: string }>(
+            `SELECT id, status, document_number FROM public.quotations WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
+            [aeId, quotationId]
+          );
+          const q = cur.rows[0];
+          if (!q) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Quotation not found.");
+
+          const validTransitions: Record<string, readonly string[]> = {
+            draft: ["sent", "expired"],
+            sent: ["accepted", "expired"],
+            accepted: ["expired"],
+          };
+          if (!(validTransitions[q.status] ?? []).includes(payload.target_status)) {
+            throw new MizanApiError("CONFLICT", `Cannot transition quotation from '${q.status}' to '${payload.target_status}'.`);
+          }
+
+          const upd = await tx.query<Record<string, unknown>>(
+            `UPDATE public.quotations SET status = $3 WHERE accounting_entity_id = $1 AND id = $2
+             RETURNING id, accounting_entity_id, document_number, party_link_id,
+                       issue_date::text AS issue_date, valid_until::text AS valid_until,
+                       currency_code, grand_total_minor::text AS grand_total_minor,
+                       status, created_by_user_id, created_at_utc`,
+            [aeId, quotationId, payload.target_status]
+          );
+          const row = { ...upd.rows[0]!, created_at_utc: normalizeIsoTs(upd.rows[0]!["created_at_utc"]) };
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: `quotation.${payload.target_status}`,
+            entityTable: "quotations",
+            entityId: quotationId,
+            documentNumber: q.document_number,
+            summary: `Transitioned quotation ${q.document_number} to ${payload.target_status}`,
+            requestId: meta.request_id,
+          });
+          const body = { ok: true as const, command_id: commandId, resource_id: quotationId, data: row, meta };
+          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, quotationId, ctx.actor.user_id, body);
+          return { statusCode: 200, body };
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    async convertQuotationToOrder({ ctx, commandId, idempotencyKey, requestHash, quotationId, orderDate, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+
+          const cur = await tx.query<{
+            id: string;
+            document_number: string;
+            party_link_id: string;
+            currency_code: string;
+            grand_total_minor: string;
+            status: string;
+          }>(
+            `SELECT id, document_number, party_link_id, currency_code, grand_total_minor::text AS grand_total_minor, status
+             FROM public.quotations WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
+            [aeId, quotationId]
+          );
+          const q = cur.rows[0];
+          if (!q) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Quotation not found.");
+          if (q.status !== "accepted") {
+            throw new MizanApiError("CONFLICT", `Only 'accepted' quotations can be converted (current: '${q.status}').`);
+          }
+
+          const existingSo = await tx.query<{ id: string }>(
+            `SELECT id FROM public.sales_orders WHERE accounting_entity_id = $1 AND quotation_id = $2 LIMIT 1`,
+            [aeId, quotationId]
+          );
+          if (existingSo.rows.length > 0) {
+            throw new MizanApiError("CONFLICT", "Quotation is already converted to a Sales Order.");
+          }
+
+          const soId = randomUUID();
+          const soDoc = `SO-${shortDocSuffix()}`;
+          const soRes = await tx.query<Record<string, unknown>>(
+            `INSERT INTO public.sales_orders (
+               id, accounting_entity_id, quotation_id, document_number, party_link_id,
+               order_date, currency_code, grand_total_minor, status, created_by_user_id
+             ) VALUES ($1,$2,$3,$4,$5,$6::date,$7,$8::bigint,'open',$9)
+             RETURNING id, accounting_entity_id, quotation_id, document_number, party_link_id,
+                       order_date::text AS order_date, currency_code, grand_total_minor::text AS grand_total_minor,
+                       status, created_by_user_id, created_at_utc`,
+            [soId, aeId, quotationId, soDoc, q.party_link_id, orderDate, q.currency_code, q.grand_total_minor, ctx.actor.user_id]
+          );
+          await tx.query(`UPDATE public.quotations SET status = 'converted' WHERE accounting_entity_id = $1 AND id = $2`, [aeId, quotationId]);
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "quotation.convert_to_order",
+            entityTable: "sales_orders",
+            entityId: soId,
+            documentNumber: soDoc,
+            summary: `Converted quotation ${q.document_number} into sales order ${soDoc}`,
+            requestId: meta.request_id,
+          });
+          const row = { ...soRes.rows[0]!, created_at_utc: normalizeIsoTs(soRes.rows[0]!["created_at_utc"]) };
+          const body = { ok: true as const, command_id: commandId, resource_id: soId, data: row, meta };
+          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, soId, ctx.actor.user_id, body);
+          return { statusCode: 201, body };
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    async listPriceTiers({ ctx, itemId }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      return withTenantAppTransaction(runner, aeId, async (tx) => {
+        const res = await tx.query<Record<string, unknown>>(
+          itemId
+            ? `SELECT id, accounting_entity_id, item_id, tier_code, currency_code,
+                      min_qty_scaled::text AS min_qty_scaled, unit_price_minor::text AS unit_price_minor
+               FROM public.price_tiers WHERE accounting_entity_id = $1 AND item_id = $2
+               ORDER BY tier_code ASC, min_qty_scaled ASC`
+            : `SELECT id, accounting_entity_id, item_id, tier_code, currency_code,
+                      min_qty_scaled::text AS min_qty_scaled, unit_price_minor::text AS unit_price_minor
+               FROM public.price_tiers WHERE accounting_entity_id = $1
+               ORDER BY tier_code ASC, min_qty_scaled ASC`,
+          itemId ? [aeId, itemId] : [aeId]
+        );
+        return res.rows;
+      });
+    },
+
+    async createPriceTier({ ctx, commandId, idempotencyKey, requestHash, payload, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+
+          await assertItemInAe(tx, aeId, payload.item_id);
+          const minQty = parseBigIntMinorString(payload.min_qty_scaled, "min_qty_scaled");
+          const unitPrice = parseBigIntMinorString(payload.unit_price_minor, "unit_price_minor");
+          const id = randomUUID();
+          const res = await tx.query<Record<string, unknown>>(
+            `INSERT INTO public.price_tiers (
+               id, accounting_entity_id, item_id, tier_code, currency_code, min_qty_scaled, unit_price_minor
+             ) VALUES ($1,$2,$3,$4,$5,$6::bigint,$7::bigint)
+             RETURNING id, accounting_entity_id, item_id, tier_code, currency_code,
+                       min_qty_scaled::text AS min_qty_scaled, unit_price_minor::text AS unit_price_minor`,
+            [id, aeId, payload.item_id, payload.tier_code, payload.currency_code, minQty.toString(), unitPrice.toString()]
+          );
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "price_tier.create",
+            entityTable: "price_tiers",
+            entityId: id,
+            documentNumber: payload.tier_code,
+            summary: `Created price tier ${payload.tier_code} (min_qty=${minQty.toString()}, price=${unitPrice.toString()} ${payload.currency_code})`,
+            requestId: meta.request_id,
+          });
+          const body = { ok: true as const, command_id: commandId, resource_id: id, data: res.rows[0]!, meta };
+          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, id, ctx.actor.user_id, body);
+          return { statusCode: 201, body };
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    async resolvePriceTier({ ctx, itemId, currencyCode, qtyScaled, tierCode }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      const qty = parseBigIntMinorString(qtyScaled, "qty_scaled");
+      return withTenantAppTransaction(runner, aeId, async (tx) => {
+        const res = await tx.query<Record<string, unknown>>(
+          tierCode
+            ? `SELECT id, accounting_entity_id, item_id, tier_code, currency_code,
+                      min_qty_scaled::text AS min_qty_scaled, unit_price_minor::text AS unit_price_minor
+               FROM public.price_tiers
+               WHERE accounting_entity_id = $1 AND item_id = $2 AND currency_code = $3
+                 AND tier_code = $4 AND min_qty_scaled <= $5::bigint
+               ORDER BY min_qty_scaled DESC
+               LIMIT 1`
+            : `SELECT id, accounting_entity_id, item_id, tier_code, currency_code,
+                      min_qty_scaled::text AS min_qty_scaled, unit_price_minor::text AS unit_price_minor
+               FROM public.price_tiers
+               WHERE accounting_entity_id = $1 AND item_id = $2 AND currency_code = $3
+                 AND min_qty_scaled <= $4::bigint
+               ORDER BY min_qty_scaled DESC
+               LIMIT 1`,
+          tierCode ? [aeId, itemId, currencyCode, tierCode, qty.toString()] : [aeId, itemId, currencyCode, qty.toString()]
+        );
+        return res.rows[0] ?? null;
+      });
+    },
+
+    async listCrmLeads({ ctx }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      return withTenantAppTransaction(runner, aeId, async (tx) => {
+        const res = await tx.query<Record<string, unknown>>(
+          `SELECT id, accounting_entity_id, lead_code, contact_name, organization_name, stage, owner_user_id, created_at_utc
+           FROM public.crm_leads WHERE accounting_entity_id = $1 ORDER BY created_at_utc DESC`,
+          [aeId]
+        );
+        return res.rows.map((r) => ({ ...r, created_at_utc: normalizeIsoTs(r["created_at_utc"]) }));
+      });
+    },
+
+    async createCrmLead({ ctx, commandId, idempotencyKey, requestHash, payload, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+
+          const id = randomUUID();
+          const code = payload.lead_code ?? `LEAD-${shortDocSuffix()}`;
+          const res = await tx.query<Record<string, unknown>>(
+            `INSERT INTO public.crm_leads (
+               id, accounting_entity_id, lead_code, contact_name, organization_name, stage, owner_user_id
+             ) VALUES ($1,$2,$3,$4,$5,'new',$6)
+             RETURNING id, accounting_entity_id, lead_code, contact_name, organization_name, stage, owner_user_id, created_at_utc`,
+            [id, aeId, code, payload.contact_name, payload.organization_name ?? null, ctx.actor.user_id]
+          );
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "crm_lead.create",
+            entityTable: "crm_leads",
+            entityId: id,
+            documentNumber: code,
+            summary: `Created CRM lead ${code} (${payload.contact_name})`,
+            requestId: meta.request_id,
+          });
+          const row = { ...res.rows[0]!, created_at_utc: normalizeIsoTs(res.rows[0]!["created_at_utc"]) };
+          const body = { ok: true as const, command_id: commandId, resource_id: id, data: row, meta };
+          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, id, ctx.actor.user_id, body);
+          return { statusCode: 201, body };
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    async listCrmOpportunities({ ctx }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      return withTenantAppTransaction(runner, aeId, async (tx) => {
+        const res = await tx.query<Record<string, unknown>>(
+          `SELECT id, accounting_entity_id, lead_id, party_link_id, title, currency_code,
+                  expected_value_minor::text AS expected_value_minor, probability_bps, stage, owner_user_id, created_at_utc
+           FROM public.crm_opportunities WHERE accounting_entity_id = $1 ORDER BY created_at_utc DESC`,
+          [aeId]
+        );
+        return res.rows.map((r) => ({ ...r, created_at_utc: normalizeIsoTs(r["created_at_utc"]) }));
+      });
+    },
+
+    async createCrmOpportunity({ ctx, commandId, idempotencyKey, requestHash, payload, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+
+          if (payload.lead_id) {
+            const leadRes = await tx.query<{ id: string }>(
+              `SELECT id FROM public.crm_leads WHERE accounting_entity_id = $1 AND id = $2`,
+              [aeId, payload.lead_id]
+            );
+            if (leadRes.rows.length === 0) {
+              throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `CRM lead '${payload.lead_id}' not found in this entity.`);
+            }
+          }
+          if (payload.party_link_id) {
+            await assertPartyInAe(tx, aeId, payload.party_link_id);
+          }
+
+          const expectedVal = parseBigIntMinorString(payload.expected_value_minor, "expected_value_minor");
+          const id = randomUUID();
+          const res = await tx.query<Record<string, unknown>>(
+            `INSERT INTO public.crm_opportunities (
+               id, accounting_entity_id, lead_id, party_link_id, title, currency_code,
+               expected_value_minor, probability_bps, stage, owner_user_id
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7::bigint,$8,'proposal',$9)
+             RETURNING id, accounting_entity_id, lead_id, party_link_id, title, currency_code,
+                       expected_value_minor::text AS expected_value_minor, probability_bps, stage, owner_user_id, created_at_utc`,
+            [
+              id,
+              aeId,
+              payload.lead_id ?? null,
+              payload.party_link_id ?? null,
+              payload.title,
+              payload.currency_code,
+              expectedVal.toString(),
+              payload.probability_bps ?? 5000,
+              ctx.actor.user_id,
+            ]
+          );
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "crm_opportunity.create",
+            entityTable: "crm_opportunities",
+            entityId: id,
+            documentNumber: null,
+            summary: `Created CRM opportunity '${payload.title}' (${expectedVal.toString()} ${payload.currency_code})`,
+            requestId: meta.request_id,
+          });
+          const row = { ...res.rows[0]!, created_at_utc: normalizeIsoTs(res.rows[0]!["created_at_utc"]) };
+          const body = { ok: true as const, command_id: commandId, resource_id: id, data: row, meta };
+          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, id, ctx.actor.user_id, body);
+          return { statusCode: 201, body };
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    // -------------------------------------------------------------------------
+    // M08 — Sales Orders
+    // -------------------------------------------------------------------------
+    async listSalesOrders({ ctx }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      return withTenantAppTransaction(runner, aeId, async (tx) => {
+        const res = await tx.query<Record<string, unknown>>(
+          `SELECT id, accounting_entity_id, quotation_id, document_number, party_link_id,
+                  order_date::text AS order_date, currency_code,
+                  grand_total_minor::text AS grand_total_minor, status, created_by_user_id, created_at_utc
+           FROM public.sales_orders WHERE accounting_entity_id = $1 ORDER BY created_at_utc DESC`,
+          [aeId]
+        );
+        return res.rows.map((r) => ({ ...r, created_at_utc: normalizeIsoTs(r["created_at_utc"]) }));
+      });
+    },
+
+    async createSalesOrder({ ctx, commandId, idempotencyKey, requestHash, payload, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+
+          await assertPartyInAe(tx, aeId, payload.party_link_id);
+          if (payload.quotation_id) {
+            const qRes = await tx.query<{ id: string }>(
+              `SELECT id FROM public.quotations WHERE accounting_entity_id = $1 AND id = $2`,
+              [aeId, payload.quotation_id]
+            );
+            if (qRes.rows.length === 0) {
+              throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Quotation '${payload.quotation_id}' not found in this entity.`);
+            }
+          }
+          const totalMinor = parseBigIntMinorString(payload.grand_total_minor, "grand_total_minor");
+          const id = randomUUID();
+          const docNum = payload.document_number ?? `SO-${shortDocSuffix()}`;
+          const res = await tx.query<Record<string, unknown>>(
+            `INSERT INTO public.sales_orders (
+               id, accounting_entity_id, quotation_id, document_number, party_link_id,
+               order_date, currency_code, grand_total_minor, status, created_by_user_id
+             ) VALUES ($1,$2,$3,$4,$5,$6::date,$7,$8::bigint,'open',$9)
+             RETURNING id, accounting_entity_id, quotation_id, document_number, party_link_id,
+                       order_date::text AS order_date, currency_code,
+                       grand_total_minor::text AS grand_total_minor, status, created_by_user_id, created_at_utc`,
+            [id, aeId, payload.quotation_id ?? null, docNum, payload.party_link_id, payload.order_date, payload.currency_code, totalMinor.toString(), ctx.actor.user_id]
+          );
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "sales_order.create",
+            entityTable: "sales_orders",
+            entityId: id,
+            documentNumber: docNum,
+            summary: `Created sales order ${docNum} (${totalMinor.toString()} ${payload.currency_code})`,
+            requestId: meta.request_id,
+          });
+          const row = { ...res.rows[0]!, created_at_utc: normalizeIsoTs(res.rows[0]!["created_at_utc"]) };
+          const body = { ok: true as const, command_id: commandId, resource_id: id, data: row, meta };
+          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, id, ctx.actor.user_id, body);
+          return { statusCode: 201, body };
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    async transitionSalesOrder({ ctx, commandId, idempotencyKey, requestHash, salesOrderId, payload, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+
+          const cur = await tx.query<{ status: string; document_number: string }>(
+            `SELECT status, document_number FROM public.sales_orders WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
+            [aeId, salesOrderId]
+          );
+          const so = cur.rows[0];
+          if (!so) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Sales order not found.");
+
+          const validTransitions: Record<string, readonly string[]> = {
+            draft: ["open", "cancelled"],
+            open: ["partially_delivered", "fulfilled", "cancelled"],
+            partially_delivered: ["fulfilled", "cancelled"],
+          };
+          if (!(validTransitions[so.status] ?? []).includes(payload.target_status)) {
+            throw new MizanApiError("CONFLICT", `Cannot transition sales order from '${so.status}' to '${payload.target_status}'.`);
+          }
+
+          const upd = await tx.query<Record<string, unknown>>(
+            `UPDATE public.sales_orders SET status = $3 WHERE accounting_entity_id = $1 AND id = $2
+             RETURNING id, accounting_entity_id, quotation_id, document_number, party_link_id,
+                       order_date::text AS order_date, currency_code,
+                       grand_total_minor::text AS grand_total_minor, status, created_by_user_id, created_at_utc`,
+            [aeId, salesOrderId, payload.target_status]
+          );
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: `sales_order.${payload.target_status}`,
+            entityTable: "sales_orders",
+            entityId: salesOrderId,
+            documentNumber: so.document_number,
+            summary: `Transitioned sales order ${so.document_number} to ${payload.target_status}`,
+            requestId: meta.request_id,
+          });
+          const row = { ...upd.rows[0]!, created_at_utc: normalizeIsoTs(upd.rows[0]!["created_at_utc"]) };
+          const body = { ok: true as const, command_id: commandId, resource_id: salesOrderId, data: row, meta };
+          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, salesOrderId, ctx.actor.user_id, body);
+          return { statusCode: 200, body };
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    // -------------------------------------------------------------------------
+    // M09 — POS Sessions & Retail Checkout
+    // -------------------------------------------------------------------------
+    async listPosSessions({ ctx }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      return withTenantAppTransaction(runner, aeId, async (tx) => {
+        const res = await tx.query<Record<string, unknown>>(
+          `SELECT id, accounting_entity_id, site_id, cash_account_id, session_code, currency_code,
+                  opening_float_minor::text AS opening_float_minor,
+                  closing_counted_minor::text AS closing_counted_minor,
+                  variance_minor::text AS variance_minor,
+                  status, opened_by_user_id, opened_at_utc, closed_by_user_id, closed_at_utc
+           FROM public.pos_sessions WHERE accounting_entity_id = $1 ORDER BY opened_at_utc DESC`,
+          [aeId]
+        );
+        return res.rows.map((r) => ({
+          ...r,
+          opened_at_utc: normalizeIsoTs(r["opened_at_utc"]),
+          closed_at_utc: r["closed_at_utc"] ? normalizeIsoTs(r["closed_at_utc"]) : null,
+        }));
+      });
+    },
+
+    async openPosSession({ ctx, commandId, idempotencyKey, requestHash, payload, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+
+          const cashRes = await tx.query<{ currency_code: string }>(
+            `SELECT currency_code FROM public.cash_accounts WHERE accounting_entity_id = $1 AND id = $2`,
+            [aeId, payload.cash_account_id]
+          );
+          const cashAcct = cashRes.rows[0];
+          if (!cashAcct) {
+            throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Cash account '${payload.cash_account_id}' not found in this entity.`);
+          }
+          if (cashAcct.currency_code !== payload.currency_code) {
+            throw new MizanApiError("VALIDATION_FAILED", `POS session currency '${payload.currency_code}' must match cash account currency '${cashAcct.currency_code}'.`);
+          }
+          if (payload.site_id) {
+            const siteRes = await tx.query<{ id: string }>(
+              `SELECT id FROM public.sites WHERE accounting_entity_id = $1 AND id = $2`,
+              [aeId, payload.site_id]
+            );
+            if (siteRes.rows.length === 0) {
+              throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Site '${payload.site_id}' not found in this entity.`);
+            }
+          }
+
+          const openingFloat = parseBigIntMinorString(payload.opening_float_minor, "opening_float_minor");
+          const id = randomUUID();
+          const sessionCode = payload.session_code ?? `POS-${shortDocSuffix()}`;
+          const res = await tx.query<Record<string, unknown>>(
+            `INSERT INTO public.pos_sessions (
+               id, accounting_entity_id, site_id, cash_account_id, session_code,
+               currency_code, opening_float_minor, status, opened_by_user_id
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7::bigint,'open',$8)
+             RETURNING id, accounting_entity_id, site_id, cash_account_id, session_code, currency_code,
+                       opening_float_minor::text AS opening_float_minor, status, opened_by_user_id, opened_at_utc`,
+            [id, aeId, payload.site_id ?? null, payload.cash_account_id, sessionCode, payload.currency_code, openingFloat.toString(), ctx.actor.user_id]
+          );
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "pos_session.open",
+            entityTable: "pos_sessions",
+            entityId: id,
+            documentNumber: sessionCode,
+            summary: `Opened POS session ${sessionCode} with float ${openingFloat.toString()} ${payload.currency_code}`,
+            requestId: meta.request_id,
+          });
+          const row = { ...res.rows[0]!, opened_at_utc: normalizeIsoTs(res.rows[0]!["opened_at_utc"]) };
+          const body = { ok: true as const, command_id: commandId, resource_id: id, data: row, meta };
+          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, id, ctx.actor.user_id, body);
+          return { statusCode: 201, body };
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    async closePosSession({ ctx, commandId, idempotencyKey, requestHash, posSessionId, payload, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+
+          const sRes = await tx.query<{ session_code: string; opening_float_minor: string; status: string; currency_code: string }>(
+            `SELECT session_code, opening_float_minor::text AS opening_float_minor, status, currency_code
+             FROM public.pos_sessions WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
+            [aeId, posSessionId]
+          );
+          const sess = sRes.rows[0];
+          if (!sess) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "POS session not found.");
+          if (sess.status !== "open") {
+            throw new MizanApiError("CONFLICT", `POS session '${sess.session_code}' is already ${sess.status}.`);
+          }
+
+          const ordersSumRes = await tx.query<{ total: string }>(
+            `SELECT COALESCE(SUM(grand_total_minor), 0)::text AS total
+             FROM public.pos_orders
+             WHERE accounting_entity_id = $1 AND pos_session_id = $2 AND status = 'completed'`,
+            [aeId, posSessionId]
+          );
+          const ordersTotal = BigInt(ordersSumRes.rows[0]?.total ?? "0");
+          const expectedCash = BigInt(sess.opening_float_minor) + ordersTotal;
+          const counted = parseBigIntMinorString(payload.closing_counted_minor, "closing_counted_minor");
+          const variance = counted - expectedCash;
+
+          const upd = await tx.query<Record<string, unknown>>(
+            `UPDATE public.pos_sessions
+             SET status = 'closed',
+                 closing_counted_minor = $3::bigint,
+                 variance_minor = $4::bigint,
+                 closed_by_user_id = $5,
+                 closed_at_utc = now()
+             WHERE accounting_entity_id = $1 AND id = $2
+             RETURNING id, accounting_entity_id, session_code, currency_code,
+                       opening_float_minor::text AS opening_float_minor,
+                       closing_counted_minor::text AS closing_counted_minor,
+                       variance_minor::text AS variance_minor,
+                       status, opened_at_utc, closed_at_utc`,
+            [aeId, posSessionId, counted.toString(), variance.toString(), ctx.actor.user_id]
+          );
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "pos_session.close",
+            entityTable: "pos_sessions",
+            entityId: posSessionId,
+            documentNumber: sess.session_code,
+            summary: `Closed POS session ${sess.session_code} (counted=${counted.toString()}, expected=${expectedCash.toString()}, variance=${variance.toString()} ${sess.currency_code})`,
+            requestId: meta.request_id,
+          });
+          const row = {
+            ...upd.rows[0]!,
+            opened_at_utc: normalizeIsoTs(upd.rows[0]!["opened_at_utc"]),
+            closed_at_utc: normalizeIsoTs(upd.rows[0]!["closed_at_utc"]),
+          };
+          const body = { ok: true as const, command_id: commandId, resource_id: posSessionId, data: row, meta };
+          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, posSessionId, ctx.actor.user_id, body);
+          return { statusCode: 200, body };
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    async listPosOrders({ ctx, posSessionId }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      return withTenantAppTransaction(runner, aeId, async (tx) => {
+        const res = await tx.query<Record<string, unknown>>(
+          posSessionId
+            ? `SELECT id, accounting_entity_id, pos_session_id, document_number, party_link_id, currency_code,
+                      subtotal_minor::text AS subtotal_minor, tax_total_minor::text AS tax_total_minor,
+                      grand_total_minor::text AS grand_total_minor, status, created_by_user_id, created_at_utc
+               FROM public.pos_orders WHERE accounting_entity_id = $1 AND pos_session_id = $2 ORDER BY created_at_utc DESC`
+            : `SELECT id, accounting_entity_id, pos_session_id, document_number, party_link_id, currency_code,
+                      subtotal_minor::text AS subtotal_minor, tax_total_minor::text AS tax_total_minor,
+                      grand_total_minor::text AS grand_total_minor, status, created_by_user_id, created_at_utc
+               FROM public.pos_orders WHERE accounting_entity_id = $1 ORDER BY created_at_utc DESC`,
+          posSessionId ? [aeId, posSessionId] : [aeId]
+        );
+        return res.rows.map((r) => ({ ...r, created_at_utc: normalizeIsoTs(r["created_at_utc"]) }));
+      });
+    },
+
+    async checkoutPosOrder({ ctx, commandId, idempotencyKey, requestHash, payload, nowUtcIso, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+
+          const sRes = await tx.query<{ status: string; currency_code: string; session_code: string }>(
+            `SELECT status, currency_code, session_code FROM public.pos_sessions WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
+            [aeId, payload.pos_session_id]
+          );
+          const sess = sRes.rows[0];
+          if (!sess) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "POS session not found.");
+          if (sess.status !== "open") {
+            throw new MizanApiError("CONFLICT", `POS session '${sess.session_code}' is not open.`);
+          }
+          if (sess.currency_code !== payload.currency_code) {
+            throw new MizanApiError("VALIDATION_FAILED", `POS order currency '${payload.currency_code}' must match session currency '${sess.currency_code}'.`);
+          }
+          if (payload.party_link_id) {
+            await assertPartyInAe(tx, aeId, payload.party_link_id);
+          }
+
+          const subtotal = parseBigIntMinorString(payload.subtotal_minor, "subtotal_minor");
+          const tax = parseBigIntMinorString(payload.tax_total_minor, "tax_total_minor");
+          const grand = parseBigIntMinorString(payload.grand_total_minor, "grand_total_minor");
+          if (subtotal + tax !== grand) {
+            throw new MizanApiError("VALIDATION_FAILED", "subtotal_minor + tax_total_minor must equal grand_total_minor.");
+          }
+
+          const docNum = `POSO-${shortDocSuffix()}`;
+          if (payload.lines && payload.lines.length > 0) {
+            for (const line of payload.lines) {
+              const item = await assertItemInAe(tx, aeId, line.item_id);
+              await assertWarehouseInAe(tx, aeId, line.warehouse_id);
+              const qty = parseBigIntMinorString(line.qty_scaled, "qty_scaled");
+              const movId = randomUUID();
+              await tx.query(
+                `INSERT INTO public.stock_movements (
+                   id, accounting_entity_id, document_number, item_id, warehouse_id, movement_type,
+                   quantity_scaled, unit_scale, unit_cost_minor, total_cost_minor, journal_entry_id,
+                   created_by_user_id, created_by_name, created_at_utc
+                 ) VALUES ($1,$2,$3,$4,$5,'issue',$6,$7,$8,$9,NULL,$10,$11,$12)`,
+                [
+                  movId,
+                  aeId,
+                  docNum,
+                  line.item_id,
+                  line.warehouse_id,
+                  (-qty).toString(),
+                  item.unit_scale,
+                  "0",
+                  "0",
+                  ctx.actor.user_id,
+                  ctx.actor.display_name,
+                  nowUtcIso,
+                ]
+              );
+            }
+          }
+
+          const orderId = randomUUID();
+          const res = await tx.query<Record<string, unknown>>(
+            `INSERT INTO public.pos_orders (
+               id, accounting_entity_id, pos_session_id, document_number, party_link_id,
+               currency_code, subtotal_minor, tax_total_minor, grand_total_minor, status,
+               journal_entry_id, idempotency_key, request_hash, created_by_user_id
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7::bigint,$8::bigint,$9::bigint,'completed',NULL,$10,$11,$12)
+             RETURNING id, accounting_entity_id, pos_session_id, document_number, party_link_id, currency_code,
+                       subtotal_minor::text AS subtotal_minor, tax_total_minor::text AS tax_total_minor,
+                       grand_total_minor::text AS grand_total_minor, status, created_by_user_id, created_at_utc`,
+            [
+              orderId,
+              aeId,
+              payload.pos_session_id,
+              docNum,
+              payload.party_link_id ?? null,
+              payload.currency_code,
+              subtotal.toString(),
+              tax.toString(),
+              grand.toString(),
+              idempotencyKey,
+              requestHash,
+              ctx.actor.user_id,
+            ]
+          );
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "pos_order.checkout",
+            entityTable: "pos_orders",
+            entityId: orderId,
+            documentNumber: docNum,
+            summary: `Completed POS checkout ${docNum} (${grand.toString()} ${payload.currency_code})`,
+            requestId: meta.request_id,
+          });
+          const row = { ...res.rows[0]!, created_at_utc: normalizeIsoTs(res.rows[0]!["created_at_utc"]) };
+          const body = { ok: true as const, command_id: commandId, resource_id: orderId, data: row, meta };
+          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, orderId, ctx.actor.user_id, body);
+          return { statusCode: 201, body };
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    // -------------------------------------------------------------------------
+    // M11 — Sales Delivery
+    // -------------------------------------------------------------------------
+    async createSalesDelivery({ ctx, commandId, idempotencyKey, requestHash, payload, nowUtcIso, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+
+          const soRes = await tx.query<{ status: string; document_number: string }>(
+            `SELECT status, document_number FROM public.sales_orders WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
+            [aeId, payload.sales_order_id]
+          );
+          const so = soRes.rows[0];
+          if (!so) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Sales order not found.");
+          if (so.status !== "open" && so.status !== "partially_delivered") {
+            throw new MizanApiError("CONFLICT", `Sales order '${so.document_number}' status '${so.status}' cannot accept deliveries.`);
+          }
+
+          const item = await assertItemInAe(tx, aeId, payload.item_id);
+          await assertWarehouseInAe(tx, aeId, payload.warehouse_id);
+          const qty = parseBigIntMinorString(payload.qty_scaled, "qty_scaled");
+          const movId = randomUUID();
+          const docNum = `DEL-${shortDocSuffix()}`;
+
+          await tx.query(
+            `INSERT INTO public.stock_movements (
+               id, accounting_entity_id, document_number, item_id, warehouse_id, movement_type,
+               quantity_scaled, unit_scale, unit_cost_minor, total_cost_minor, journal_entry_id,
+               created_by_user_id, created_by_name, created_at_utc
+             ) VALUES ($1,$2,$3,$4,$5,'issue',$6,$7,$8,$9,NULL,$10,$11,$12)`,
+            [
+              movId,
+              aeId,
+              docNum,
+              payload.item_id,
+              payload.warehouse_id,
+              (-qty).toString(),
+              item.unit_scale,
+              "0",
+              "0",
+              ctx.actor.user_id,
+              ctx.actor.display_name,
+              nowUtcIso,
+            ]
+          );
+
+          const nextSoStatus = payload.mark_fulfilled ? "fulfilled" : "partially_delivered";
+          await tx.query(
+            `UPDATE public.sales_orders SET status = $3 WHERE accounting_entity_id = $1 AND id = $2`,
+            [aeId, payload.sales_order_id, nextSoStatus]
+          );
+
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "sales_delivery.post",
+            entityTable: "stock_movements",
+            entityId: movId,
+            documentNumber: docNum,
+            summary: `Dispatched delivery ${docNum} for ${so.document_number} (qty_scaled=${qty.toString()})`,
+            requestId: meta.request_id,
+          });
+
+          const body = {
+            ok: true as const,
+            command_id: commandId,
+            resource_id: movId,
+            data: {
+              movement_id: movId,
+              document_number: docNum,
+              sales_order_id: payload.sales_order_id,
+              sales_order_status: nextSoStatus,
+              item_id: payload.item_id,
+              warehouse_id: payload.warehouse_id,
+              qty_scaled: qty.toString(),
+            },
+            meta,
+          };
+          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, movId, ctx.actor.user_id, body);
+          return { statusCode: 201, body };
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    // -------------------------------------------------------------------------
+    // M13 — Recurring Templates & Installment Schedules
+    // -------------------------------------------------------------------------
+    async listRecurringTemplates({ ctx }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      return withTenantAppTransaction(runner, aeId, async (tx) => {
+        const res = await tx.query<Record<string, unknown>>(
+          `SELECT id, accounting_entity_id, template_code, document_kind, cadence,
+                  next_run_date::text AS next_run_date, currency_code,
+                  amount_minor::text AS amount_minor, is_active, created_by_user_id, created_at_utc
+           FROM public.recurring_templates WHERE accounting_entity_id = $1 ORDER BY created_at_utc DESC`,
+          [aeId]
+        );
+        return res.rows.map((r) => ({ ...r, created_at_utc: normalizeIsoTs(r["created_at_utc"]) }));
+      });
+    },
+
+    async createRecurringTemplate({ ctx, commandId, idempotencyKey, requestHash, payload, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+
+          const amount = parseBigIntMinorString(payload.amount_minor, "amount_minor");
+          const id = randomUUID();
+          const res = await tx.query<Record<string, unknown>>(
+            `INSERT INTO public.recurring_templates (
+               id, accounting_entity_id, template_code, document_kind, cadence,
+               next_run_date, currency_code, amount_minor, is_active, created_by_user_id
+             ) VALUES ($1,$2,$3,$4,$5,$6::date,$7,$8::bigint,true,$9)
+             RETURNING id, accounting_entity_id, template_code, document_kind, cadence,
+                       next_run_date::text AS next_run_date, currency_code,
+                       amount_minor::text AS amount_minor, is_active, created_by_user_id, created_at_utc`,
+            [id, aeId, payload.template_code, payload.document_kind, payload.cadence, payload.next_run_date, payload.currency_code, amount.toString(), ctx.actor.user_id]
+          );
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "recurring_template.create",
+            entityTable: "recurring_templates",
+            entityId: id,
+            documentNumber: payload.template_code,
+            summary: `Created recurring template ${payload.template_code} (${payload.cadence}, ${amount.toString()} ${payload.currency_code})`,
+            requestId: meta.request_id,
+          });
+          const row = { ...res.rows[0]!, created_at_utc: normalizeIsoTs(res.rows[0]!["created_at_utc"]) };
+          const body = { ok: true as const, command_id: commandId, resource_id: id, data: row, meta };
+          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, id, ctx.actor.user_id, body);
+          return { statusCode: 201, body };
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    async listInstallmentSchedules({ ctx, sourceTable, sourceId }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      return withTenantAppTransaction(runner, aeId, async (tx) => {
+        const res = await tx.query<Record<string, unknown>>(
+          sourceTable && sourceId
+            ? `SELECT id, accounting_entity_id, source_table, source_id, installment_no,
+                      due_date::text AS due_date, currency_code,
+                      amount_due_minor::text AS amount_due_minor,
+                      amount_paid_minor::text AS amount_paid_minor, status
+               FROM public.installment_schedules
+               WHERE accounting_entity_id = $1 AND source_table = $2 AND source_id = $3
+               ORDER BY installment_no ASC`
+            : `SELECT id, accounting_entity_id, source_table, source_id, installment_no,
+                      due_date::text AS due_date, currency_code,
+                      amount_due_minor::text AS amount_due_minor,
+                      amount_paid_minor::text AS amount_paid_minor, status
+               FROM public.installment_schedules
+               WHERE accounting_entity_id = $1
+               ORDER BY due_date ASC, installment_no ASC`,
+          sourceTable && sourceId ? [aeId, sourceTable, sourceId] : [aeId]
+        );
+        return res.rows;
+      });
+    },
+
+    async createInstallmentSchedule({ ctx, commandId, idempotencyKey, requestHash, payload, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+
+          // Explicit static-SQL source verification (no dynamic table interpolation)
+          let sourceExists = false;
+          if (payload.source_table === "sales_invoices") {
+            const r = await tx.query(`SELECT 1 FROM public.sales_invoices WHERE accounting_entity_id = $1 AND id = $2`, [aeId, payload.source_id]);
+            sourceExists = r.rows.length > 0;
+          } else if (payload.source_table === "supplier_invoices") {
+            const r = await tx.query(`SELECT 1 FROM public.supplier_invoices WHERE accounting_entity_id = $1 AND id = $2`, [aeId, payload.source_id]);
+            sourceExists = r.rows.length > 0;
+          } else if (payload.source_table === "sales_orders") {
+            const r = await tx.query(`SELECT 1 FROM public.sales_orders WHERE accounting_entity_id = $1 AND id = $2`, [aeId, payload.source_id]);
+            sourceExists = r.rows.length > 0;
+          }
+          if (!sourceExists) {
+            throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Source document '${payload.source_id}' not found in '${payload.source_table}' for this entity.`);
+          }
+
+          const amountDue = parseBigIntMinorString(payload.amount_due_minor, "amount_due_minor");
+          const id = randomUUID();
+          const res = await tx.query<Record<string, unknown>>(
+            `INSERT INTO public.installment_schedules (
+               id, accounting_entity_id, source_table, source_id, installment_no,
+               due_date, currency_code, amount_due_minor, amount_paid_minor, status
+             ) VALUES ($1,$2,$3,$4,$5,$6::date,$7,$8::bigint,0,'pending')
+             RETURNING id, accounting_entity_id, source_table, source_id, installment_no,
+                       due_date::text AS due_date, currency_code,
+                       amount_due_minor::text AS amount_due_minor,
+                       amount_paid_minor::text AS amount_paid_minor, status`,
+            [id, aeId, payload.source_table, payload.source_id, payload.installment_no, payload.due_date, payload.currency_code, amountDue.toString()]
+          );
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "installment_schedule.create",
+            entityTable: "installment_schedules",
+            entityId: id,
+            documentNumber: `#${payload.installment_no}`,
+            summary: `Created installment #${payload.installment_no} on ${payload.source_table} (${amountDue.toString()} ${payload.currency_code})`,
+            requestId: meta.request_id,
+          });
+          const body = { ok: true as const, command_id: commandId, resource_id: id, data: res.rows[0]!, meta };
+          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, id, ctx.actor.user_id, body);
+          return { statusCode: 201, body };
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    async recordInstallmentPayment({ ctx, commandId, idempotencyKey, requestHash, scheduleId, payload, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+
+          const cur = await tx.query<{ amount_due_minor: string; amount_paid_minor: string; status: string; currency_code: string }>(
+            `SELECT amount_due_minor::text AS amount_due_minor, amount_paid_minor::text AS amount_paid_minor, status, currency_code
+             FROM public.installment_schedules WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
+            [aeId, scheduleId]
+          );
+          const sched = cur.rows[0];
+          if (!sched) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Installment schedule not found.");
+
+          const due = BigInt(sched.amount_due_minor);
+          const alreadyPaid = BigInt(sched.amount_paid_minor);
+          const payAmt = parseBigIntMinorString(payload.amount_paid_minor, "amount_paid_minor");
+          const nextPaid = alreadyPaid + payAmt;
+          if (nextPaid > due) {
+            throw new MizanApiError("CONFLICT", `Installment overpayment rejected: paid (${nextPaid.toString()}) exceeds due (${due.toString()}).`, {
+              conflict_reason: "OVERPAYMENT_FORBIDDEN",
+            });
+          }
+          const nextStatus = nextPaid === due ? "paid" : "partial";
+          const upd = await tx.query<Record<string, unknown>>(
+            `UPDATE public.installment_schedules
+             SET amount_paid_minor = $3::bigint, status = $4
+             WHERE accounting_entity_id = $1 AND id = $2
+             RETURNING id, accounting_entity_id, source_table, source_id, installment_no,
+                       due_date::text AS due_date, currency_code,
+                       amount_due_minor::text AS amount_due_minor,
+                       amount_paid_minor::text AS amount_paid_minor, status`,
+            [aeId, scheduleId, nextPaid.toString(), nextStatus]
+          );
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "installment_schedule.payment",
+            entityTable: "installment_schedules",
+            entityId: scheduleId,
+            documentNumber: null,
+            summary: `Recorded installment payment ${payAmt.toString()} ${sched.currency_code} (status=${nextStatus})`,
+            requestId: meta.request_id,
+          });
+          const body = { ok: true as const, command_id: commandId, resource_id: scheduleId, data: upd.rows[0]!, meta };
+          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, scheduleId, ctx.actor.user_id, body);
+          return { statusCode: 200, body };
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    // -------------------------------------------------------------------------
+    // M14 — Purchase Orders
+    // -------------------------------------------------------------------------
+    async listPurchaseOrders({ ctx }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      return withTenantAppTransaction(runner, aeId, async (tx) => {
+        const res = await tx.query<Record<string, unknown>>(
+          `SELECT id, accounting_entity_id, document_number, party_link_id,
+                  order_date::text AS order_date, currency_code,
+                  grand_total_minor::text AS grand_total_minor, status, created_by_user_id, created_at_utc
+           FROM public.purchase_orders WHERE accounting_entity_id = $1 ORDER BY created_at_utc DESC`,
+          [aeId]
+        );
+        return res.rows.map((r) => ({ ...r, created_at_utc: normalizeIsoTs(r["created_at_utc"]) }));
+      });
+    },
+
+    async createPurchaseOrder({ ctx, commandId, idempotencyKey, requestHash, payload, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+
+          await assertPartyInAe(tx, aeId, payload.party_link_id);
+          const totalMinor = parseBigIntMinorString(payload.grand_total_minor, "grand_total_minor");
+          const id = randomUUID();
+          const docNum = payload.document_number ?? `PO-${shortDocSuffix()}`;
+          const res = await tx.query<Record<string, unknown>>(
+            `INSERT INTO public.purchase_orders (
+               id, accounting_entity_id, document_number, party_link_id,
+               order_date, currency_code, grand_total_minor, status, created_by_user_id
+             ) VALUES ($1,$2,$3,$4,$5::date,$6,$7::bigint,'draft',$8)
+             RETURNING id, accounting_entity_id, document_number, party_link_id,
+                       order_date::text AS order_date, currency_code,
+                       grand_total_minor::text AS grand_total_minor, status, created_by_user_id, created_at_utc`,
+            [id, aeId, docNum, payload.party_link_id, payload.order_date, payload.currency_code, totalMinor.toString(), ctx.actor.user_id]
+          );
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "purchase_order.create",
+            entityTable: "purchase_orders",
+            entityId: id,
+            documentNumber: docNum,
+            summary: `Created purchase order ${docNum} (${totalMinor.toString()} ${payload.currency_code})`,
+            requestId: meta.request_id,
+          });
+          const row = { ...res.rows[0]!, created_at_utc: normalizeIsoTs(res.rows[0]!["created_at_utc"]) };
+          const body = { ok: true as const, command_id: commandId, resource_id: id, data: row, meta };
+          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, id, ctx.actor.user_id, body);
+          return { statusCode: 201, body };
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    async transitionPurchaseOrder({ ctx, commandId, idempotencyKey, requestHash, purchaseOrderId, payload, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+
+          const cur = await tx.query<{ status: string; document_number: string }>(
+            `SELECT status, document_number FROM public.purchase_orders WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
+            [aeId, purchaseOrderId]
+          );
+          const po = cur.rows[0];
+          if (!po) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Purchase order not found.");
+
+          const validTransitions: Record<string, readonly string[]> = {
+            draft: ["approved", "cancelled"],
+            approved: ["open", "received", "cancelled"],
+            open: ["received", "cancelled"],
+          };
+          if (!(validTransitions[po.status] ?? []).includes(payload.target_status)) {
+            throw new MizanApiError("CONFLICT", `Cannot transition purchase order from '${po.status}' to '${payload.target_status}'.`);
+          }
+
+          const upd = await tx.query<Record<string, unknown>>(
+            `UPDATE public.purchase_orders SET status = $3 WHERE accounting_entity_id = $1 AND id = $2
+             RETURNING id, accounting_entity_id, document_number, party_link_id,
+                       order_date::text AS order_date, currency_code,
+                       grand_total_minor::text AS grand_total_minor, status, created_by_user_id, created_at_utc`,
+            [aeId, purchaseOrderId, payload.target_status]
+          );
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: `purchase_order.${payload.target_status}`,
+            entityTable: "purchase_orders",
+            entityId: purchaseOrderId,
+            documentNumber: po.document_number,
+            summary: `Transitioned purchase order ${po.document_number} to ${payload.target_status}`,
+            requestId: meta.request_id,
+          });
+          const row = { ...upd.rows[0]!, created_at_utc: normalizeIsoTs(upd.rows[0]!["created_at_utc"]) };
+          const body = { ok: true as const, command_id: commandId, resource_id: purchaseOrderId, data: row, meta };
+          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, purchaseOrderId, ctx.actor.user_id, body);
+          return { statusCode: 200, body };
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+  };
+}

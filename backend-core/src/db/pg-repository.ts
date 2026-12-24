@@ -47,6 +47,7 @@ import { createPgBatch3PersistencePort } from "./pg-batch3-repository.js";
 import { createPgWave2bPersistencePort } from "./pg-wave2b-repository.js";
 import { createPgV1ClosurePersistencePort } from "./pg-v1-closure-repository.js";
 import { createPgE2PersistencePort } from "./pg-e2-repository.js";
+import { createPgE3PersistencePort } from "./pg-e3-repository.js";
 import { createPgUniversalFoundationRepository } from "./pg-universal-foundation-repo.js";
 
 /**
@@ -2108,6 +2109,7 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
       batch3: createPgBatch3PersistencePort(runner),
     }),
     e2: createPgE2PersistencePort(runner),
+    e3: createPgE3PersistencePort(runner),
     universalFoundation: createPgUniversalFoundationRepository(runner),
   };
 }

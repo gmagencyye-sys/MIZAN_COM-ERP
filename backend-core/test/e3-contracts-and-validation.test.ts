@@ -1,0 +1,121 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  CreateInstallmentSchedulePayloadSchema,
+  CreatePriceTierPayloadSchema,
+  CreatePurchaseOrderPayloadSchema,
+  CreateQuotationPayloadSchema,
+  CreateSalesDeliveryPayloadSchema,
+  CreateSalesOrderPayloadSchema,
+  OpenPosSessionPayloadSchema,
+  PosCheckoutPayloadSchema,
+  RecordInstallmentPaymentPayloadSchema,
+} from "../src/contracts/e3-schemas.js";
+
+const SAMPLE_UUID = "00000000-0000-4000-8000-000000000001";
+
+test("E3 Contracts: reject float/JS Number money & quantities (ADR-023 zero-float invariant)", () => {
+  const qFloat = CreateQuotationPayloadSchema.safeParse({
+    party_link_id: SAMPLE_UUID,
+    issue_date: "2026-04-01",
+    valid_until: "2026-04-30",
+    currency_code: "SAR",
+    grand_total_minor: 1500,
+  });
+  assert.equal(qFloat.success, false);
+
+  const qDecimal = CreateQuotationPayloadSchema.safeParse({
+    party_link_id: SAMPLE_UUID,
+    issue_date: "2026-04-01",
+    valid_until: "2026-04-30",
+    currency_code: "SAR",
+    grand_total_minor: "15.50",
+  });
+  assert.equal(qDecimal.success, false);
+
+  const posNeg = PosCheckoutPayloadSchema.safeParse({
+    pos_session_id: SAMPLE_UUID,
+    currency_code: "SAR",
+    subtotal_minor: "1000",
+    tax_total_minor: "150",
+    grand_total_minor: "-1150",
+  });
+  assert.equal(posNeg.success, false);
+});
+
+test("E3 Contracts: reject arbitrary source_table in installment_schedules (no dynamic SQL)", () => {
+  const badTable = CreateInstallmentSchedulePayloadSchema.safeParse({
+    source_table: "users; DROP TABLE audit_logs;--",
+    source_id: SAMPLE_UUID,
+    installment_no: 1,
+    due_date: "2026-05-01",
+    currency_code: "SAR",
+    amount_due_minor: "5000",
+  });
+  assert.equal(badTable.success, false);
+
+  const validTable = CreateInstallmentSchedulePayloadSchema.safeParse({
+    source_table: "sales_invoices",
+    source_id: SAMPLE_UUID,
+    installment_no: 1,
+    due_date: "2026-05-01",
+    currency_code: "SAR",
+    amount_due_minor: "5000",
+  });
+  assert.equal(validTable.success, true);
+});
+
+test("E3 Contracts: accept canonical minor-unit strings for Quotations, SO, PO, POS, Delivery, Price Tiers, Installments", () => {
+  assert.equal(
+    CreatePriceTierPayloadSchema.safeParse({
+      item_id: SAMPLE_UUID,
+      tier_code: "WHOLESALE",
+      currency_code: "SAR",
+      min_qty_scaled: "1000",
+      unit_price_minor: "2500",
+    }).success,
+    true
+  );
+  assert.equal(
+    CreateSalesOrderPayloadSchema.safeParse({
+      party_link_id: SAMPLE_UUID,
+      order_date: "2026-04-10",
+      currency_code: "SAR",
+      grand_total_minor: "11500",
+    }).success,
+    true
+  );
+  assert.equal(
+    OpenPosSessionPayloadSchema.safeParse({
+      cash_account_id: SAMPLE_UUID,
+      currency_code: "SAR",
+      opening_float_minor: "50000",
+    }).success,
+    true
+  );
+  assert.equal(
+    CreateSalesDeliveryPayloadSchema.safeParse({
+      sales_order_id: SAMPLE_UUID,
+      warehouse_id: SAMPLE_UUID,
+      item_id: SAMPLE_UUID,
+      qty_scaled: "200",
+      movement_date: "2026-04-11",
+    }).success,
+    true
+  );
+  assert.equal(
+    RecordInstallmentPaymentPayloadSchema.safeParse({
+      amount_paid_minor: "2500",
+    }).success,
+    true
+  );
+  assert.equal(
+    CreatePurchaseOrderPayloadSchema.safeParse({
+      party_link_id: SAMPLE_UUID,
+      order_date: "2026-04-10",
+      currency_code: "SAR",
+      grand_total_minor: "20000",
+    }).success,
+    true
+  );
+});

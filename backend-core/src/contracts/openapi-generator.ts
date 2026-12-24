@@ -2718,6 +2718,239 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           responses: { "200": { description: "Unified party updated" }, ...standardErrorResponses },
         },
       },
+      "/entities/{ae_id}/quotations": {
+        get: {
+          operationId: "listQuotations",
+          summary: "List sales quotations (M07)",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Quotations list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createQuotation",
+          summary: "Create a sales quotation (M07)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Quotation created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/quotations/{quotation_id}/transition": {
+        post: {
+          operationId: "transitionQuotation",
+          summary: "Transition quotation lifecycle status (M07)",
+          parameters: [aeIdParam, uuidPathParam("quotation_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Quotation transitioned" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/quotations/{quotation_id}/convert-to-order": {
+        post: {
+          operationId: "convertQuotationToOrder",
+          summary: "Atomically convert accepted quotation to a Sales Order (M07 -> M08)",
+          parameters: [aeIdParam, uuidPathParam("quotation_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Sales Order created from quotation" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/price-tiers": {
+        get: {
+          operationId: "listPriceTiers",
+          summary: "List multi-tier pricing rules (M07/M24)",
+          parameters: [aeIdParam, { name: "item_id", in: "query", required: false, schema: { type: "string", format: "uuid" } }],
+          responses: { "200": { description: "Price tiers list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createPriceTier",
+          summary: "Create a multi-tier pricing rule (M07/M24)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Price tier created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/price-tiers/resolve": {
+        get: {
+          operationId: "resolvePriceTier",
+          summary: "Resolve effective unit price for item, currency, and scaled quantity (M07/M24)",
+          parameters: [
+            aeIdParam,
+            { name: "item_id", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+            { name: "currency_code", in: "query", required: true, schema: { type: "string" } },
+            { name: "qty_scaled", in: "query", required: true, schema: { type: "string" } },
+            { name: "tier_code", in: "query", required: false, schema: { type: "string" } },
+          ],
+          responses: { "200": { description: "Resolved price tier" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/crm/leads": {
+        get: {
+          operationId: "listCrmLeads",
+          summary: "List CRM leads (M07/M46)",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "CRM leads list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createCrmLead",
+          summary: "Create a CRM lead (M07/M46)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "CRM lead created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/crm/opportunities": {
+        get: {
+          operationId: "listCrmOpportunities",
+          summary: "List CRM opportunities (M07/M46)",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "CRM opportunities list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createCrmOpportunity",
+          summary: "Create a CRM opportunity with same-entity lead/party validation (M07/M46)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "CRM opportunity created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/sales-orders": {
+        get: {
+          operationId: "listSalesOrders",
+          summary: "List sales orders (M08)",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Sales orders list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createSalesOrder",
+          summary: "Create a sales order (M08)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Sales order created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/sales-orders/{sales_order_id}/transition": {
+        post: {
+          operationId: "transitionSalesOrder",
+          summary: "Transition sales order status (M08)",
+          parameters: [aeIdParam, uuidPathParam("sales_order_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Sales order transitioned" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/pos/sessions": {
+        get: {
+          operationId: "listPosSessions",
+          summary: "List POS cash drawer sessions (M09)",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "POS sessions list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "openPosSession",
+          summary: "Open a POS cash drawer session (M09)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "POS session opened" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/pos/sessions/{pos_session_id}/close": {
+        post: {
+          operationId: "closePosSession",
+          summary: "Close POS session and compute exact BigInt cash variance (M09)",
+          parameters: [aeIdParam, uuidPathParam("pos_session_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "POS session closed" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/pos/orders": {
+        get: {
+          operationId: "listPosOrders",
+          summary: "List POS retail orders (M09)",
+          parameters: [aeIdParam, { name: "pos_session_id", in: "query", required: false, schema: { type: "string", format: "uuid" } }],
+          responses: { "200": { description: "POS orders list" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/pos/checkout": {
+        post: {
+          operationId: "checkoutPosOrder",
+          summary: "Complete idempotent POS retail checkout with atomic stock decrement (M09)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "POS order completed" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/sales-deliveries": {
+        post: {
+          operationId: "createSalesDelivery",
+          summary: "Dispatch sales delivery against a sales order with atomic stock movement (M11)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Sales delivery recorded" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/recurring-templates": {
+        get: {
+          operationId: "listRecurringTemplates",
+          summary: "List recurring billing templates (M13)",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Recurring templates list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createRecurringTemplate",
+          summary: "Create a recurring billing template (M13)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Recurring template created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/installment-schedules": {
+        get: {
+          operationId: "listInstallmentSchedules",
+          summary: "List installment schedules (M13)",
+          parameters: [
+            aeIdParam,
+            { name: "source_table", in: "query", required: false, schema: { type: "string" } },
+            { name: "source_id", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+          ],
+          responses: { "200": { description: "Installment schedules list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createInstallmentSchedule",
+          summary: "Create an installment schedule with allowlisted source validation (M13)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Installment schedule created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/installment-schedules/{schedule_id}/pay": {
+        post: {
+          operationId: "recordInstallmentPayment",
+          summary: "Record installment payment with overpayment protection (M13)",
+          parameters: [aeIdParam, uuidPathParam("schedule_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Installment payment recorded" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/purchase-orders": {
+        get: {
+          operationId: "listPurchaseOrders",
+          summary: "List purchase orders (M14)",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Purchase orders list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createPurchaseOrder",
+          summary: "Create a purchase order (M14)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Purchase order created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/purchase-orders/{purchase_order_id}/transition": {
+        post: {
+          operationId: "transitionPurchaseOrder",
+          summary: "Transition purchase order lifecycle status (M14)",
+          parameters: [aeIdParam, uuidPathParam("purchase_order_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Purchase order transitioned" }, ...standardErrorResponses },
+        },
+      },
     },
     components: {
       securitySchemes: {

@@ -1,0 +1,524 @@
+import type { Context, Hono } from "hono";
+import { z } from "zod";
+import { assertNoSpoofedAttributionFields, type ServerClock } from "../contracts/attribution.js";
+import { computeCanonicalRequestHash, verifyOptionalClientRequestHash } from "../contracts/canonical-hash.js";
+import { createCommandEnvelopeSchema } from "../contracts/command-envelope.js";
+import {
+  ClosePosSessionPayloadSchema,
+  CreateCrmLeadPayloadSchema,
+  CreateCrmOpportunityPayloadSchema,
+  CreateInstallmentSchedulePayloadSchema,
+  CreatePriceTierPayloadSchema,
+  CreatePurchaseOrderPayloadSchema,
+  CreateQuotationPayloadSchema,
+  CreateRecurringTemplatePayloadSchema,
+  CreateSalesDeliveryPayloadSchema,
+  CreateSalesOrderPayloadSchema,
+  IsoDateOnlySchema,
+  OpenPosSessionPayloadSchema,
+  PosCheckoutPayloadSchema,
+  RecordInstallmentPaymentPayloadSchema,
+  TransitionPurchaseOrderPayloadSchema,
+  TransitionQuotationPayloadSchema,
+  TransitionSalesOrderPayloadSchema,
+} from "../contracts/e3-schemas.js";
+import { MizanApiError, type ResponseMeta } from "../contracts/error-catalog.js";
+import type { MizanE3PersistencePort } from "../db/e3-port.js";
+import type { MizanPersistencePort } from "../db/persistence-port.js";
+import { assertPermission, type PermissionCode } from "../security/permissions.js";
+import {
+  authenticateAndResolveContext,
+  type MembershipStore,
+  type TokenVerifier,
+} from "../security/trusted-context.js";
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function assertUuidParam(value: string, paramName: string): string {
+  if (!UUID_REGEX.test(value)) {
+    throw new MizanApiError("VALIDATION_FAILED", `Invalid UUID path parameter '${paramName}'.`, {
+      field_errors: [{ path: `param.${paramName}`, code: "INVALID_UUID", message: "Must be a valid UUID." }],
+    });
+  }
+  return value;
+}
+
+function requireE3Port(persistence: MizanPersistencePort): MizanE3PersistencePort {
+  const port = (persistence as MizanPersistencePort & { readonly e3?: MizanE3PersistencePort }).e3;
+  if (!port) {
+    throw new MizanApiError("DEPENDENCY_UNAVAILABLE", "E3 persistence port is not enabled on this runtime.");
+  }
+  return port;
+}
+
+async function parseE3Command<TSchema extends z.ZodTypeAny>(params: {
+  readonly c: Context;
+  readonly schema: TSchema;
+  readonly method: string;
+  readonly path: string;
+  readonly aeId: string;
+  readonly label: string;
+  readonly requireIdempotencyKeyHeader: (c: Context) => string;
+}): Promise<{
+  readonly idempotencyKey: string;
+  readonly commandId: string;
+  readonly payload: z.infer<TSchema>;
+  readonly requestHash: string;
+}> {
+  const idempotencyKey = params.requireIdempotencyKeyHeader(params.c);
+  const rawBody = await params.c.req.json().catch(() => null);
+  assertNoSpoofedAttributionFields(rawBody);
+
+  const envelopeSchema = createCommandEnvelopeSchema(params.schema);
+  const parsed = envelopeSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    throw new MizanApiError("VALIDATION_FAILED", `Invalid ${params.label} request payload.`, {
+      field_errors: parsed.error.issues.map((i) => ({
+        path: i.path.map(String).join("."),
+        code: i.code,
+        message: i.message,
+      })),
+    });
+  }
+  const env = parsed.data as {
+    readonly command_id: string;
+    readonly expected_version?: number;
+    readonly payload: z.infer<TSchema>;
+  };
+  const rawWirePayload = (rawBody as Record<string, unknown>)["payload"];
+  const { requestHash } = computeCanonicalRequestHash({
+    method: params.method,
+    path: params.path,
+    accountingEntityId: params.aeId,
+    payload: rawWirePayload,
+    ...(env.expected_version !== undefined ? { expectedVersion: env.expected_version } : {}),
+  });
+  verifyOptionalClientRequestHash(params.c.req.header("X-Request-Hash"), requestHash);
+
+  return {
+    idempotencyKey,
+    commandId: env.command_id,
+    payload: env.payload,
+    requestHash,
+  };
+}
+
+export function registerE3Routes(deps: {
+  readonly app: Hono;
+  readonly tokenVerifier: TokenVerifier;
+  readonly membershipStore: MembershipStore;
+  readonly persistence: MizanPersistencePort;
+  readonly clock: ServerClock;
+  readonly buildMeta: (c: Context) => ResponseMeta;
+  readonly requireIdempotencyKeyHeader: (c: Context) => string;
+}): void {
+  const { app, tokenVerifier, membershipStore, persistence, clock, buildMeta, requireIdempotencyKeyHeader } = deps;
+
+  async function authAndPerm(c: Context, perm: PermissionCode) {
+    const aeId = assertUuidParam(c.req.param("aeId"), "aeId");
+    const ctx = await authenticateAndResolveContext({
+      authorizationHeader: c.req.header("Authorization"),
+      accountingEntityId: aeId,
+      tokenVerifier,
+      membershipStore,
+    });
+    assertPermission(ctx.actor.role_code, perm);
+    return { aeId, ctx, e3: requireE3Port(persistence) };
+  }
+
+  // ===========================================================================
+  // M07 — Quotations, Price Tiers & CRM
+  // ===========================================================================
+  app.get("/api/v1/entities/:aeId/quotations", async (c) => {
+    const meta = buildMeta(c);
+    const { ctx, e3 } = await authAndPerm(c, "sales_invoice.read");
+    const items = await e3.listQuotations({ ctx });
+    return c.json({ ok: true, data: { items }, meta }, 200);
+  });
+
+  app.post("/api/v1/entities/:aeId/quotations", async (c) => {
+    const meta = buildMeta(c);
+    const { aeId, ctx, e3 } = await authAndPerm(c, "sales_invoice.create");
+    const cmd = await parseE3Command({
+      c,
+      schema: CreateQuotationPayloadSchema,
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/quotations`,
+      aeId,
+      label: "quotation",
+      requireIdempotencyKeyHeader,
+    });
+    const res = await e3.createQuotation({ ctx, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
+    return c.json(res.body, res.statusCode);
+  });
+
+  app.post("/api/v1/entities/:aeId/quotations/:quotationId/transition", async (c) => {
+    const meta = buildMeta(c);
+    const quotationId = assertUuidParam(c.req.param("quotationId"), "quotationId");
+    const { aeId, ctx, e3 } = await authAndPerm(c, "sales_invoice.create");
+    const cmd = await parseE3Command({
+      c,
+      schema: TransitionQuotationPayloadSchema,
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/quotations/${quotationId}/transition`,
+      aeId,
+      label: "quotation transition",
+      requireIdempotencyKeyHeader,
+    });
+    const res = await e3.transitionQuotation({ ctx, quotationId, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
+    return c.json(res.body, res.statusCode);
+  });
+
+  app.post("/api/v1/entities/:aeId/quotations/:quotationId/convert-to-order", async (c) => {
+    const meta = buildMeta(c);
+    const quotationId = assertUuidParam(c.req.param("quotationId"), "quotationId");
+    const { aeId, ctx, e3 } = await authAndPerm(c, "sales_invoice.create");
+    const cmd = await parseE3Command({
+      c,
+      schema: z.strictObject({ order_date: IsoDateOnlySchema }),
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/quotations/${quotationId}/convert-to-order`,
+      aeId,
+      label: "quotation conversion",
+      requireIdempotencyKeyHeader,
+    });
+    const res = await e3.convertQuotationToOrder({
+      ctx,
+      quotationId,
+      orderDate: cmd.payload.order_date,
+      commandId: cmd.commandId,
+      idempotencyKey: cmd.idempotencyKey,
+      requestHash: cmd.requestHash,
+      nowUtcIso: clock.nowUtcIso(),
+      meta,
+    });
+    return c.json(res.body, res.statusCode);
+  });
+
+  app.get("/api/v1/entities/:aeId/price-tiers", async (c) => {
+    const meta = buildMeta(c);
+    const { ctx, e3 } = await authAndPerm(c, "item.read");
+    const rawItemId = c.req.query("item_id");
+    const itemId = rawItemId ? assertUuidParam(rawItemId, "item_id") : undefined;
+    const items = await e3.listPriceTiers({ ctx, itemId });
+    return c.json({ ok: true, data: { items }, meta }, 200);
+  });
+
+  app.post("/api/v1/entities/:aeId/price-tiers", async (c) => {
+    const meta = buildMeta(c);
+    const { aeId, ctx, e3 } = await authAndPerm(c, "sales_invoice.create");
+    const cmd = await parseE3Command({
+      c,
+      schema: CreatePriceTierPayloadSchema,
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/price-tiers`,
+      aeId,
+      label: "price tier",
+      requireIdempotencyKeyHeader,
+    });
+    const res = await e3.createPriceTier({ ctx, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
+    return c.json(res.body, res.statusCode);
+  });
+
+  app.get("/api/v1/entities/:aeId/price-tiers/resolve", async (c) => {
+    const meta = buildMeta(c);
+    const { ctx, e3 } = await authAndPerm(c, "item.read");
+    const itemId = assertUuidParam(c.req.query("item_id") ?? "", "item_id");
+    const currencyCode = (c.req.query("currency_code") ?? "").trim().toUpperCase();
+    const qtyScaled = (c.req.query("qty_scaled") ?? "").trim();
+    const tierCode = c.req.query("tier_code")?.trim();
+    if (!currencyCode || !/^[1-9][0-9]*$/.test(qtyScaled)) {
+      throw new MizanApiError("VALIDATION_FAILED", "currency_code and positive qty_scaled are required.");
+    }
+    const resolved = await e3.resolvePriceTier({ ctx, itemId, currencyCode, qtyScaled, tierCode });
+    return c.json({ ok: true, data: { tier: resolved }, meta }, 200);
+  });
+
+  app.get("/api/v1/entities/:aeId/crm/leads", async (c) => {
+    const meta = buildMeta(c);
+    const { ctx, e3 } = await authAndPerm(c, "party_identity.read");
+    const items = await e3.listCrmLeads({ ctx });
+    return c.json({ ok: true, data: { items }, meta }, 200);
+  });
+
+  app.post("/api/v1/entities/:aeId/crm/leads", async (c) => {
+    const meta = buildMeta(c);
+    const { aeId, ctx, e3 } = await authAndPerm(c, "party_link.create");
+    const cmd = await parseE3Command({
+      c,
+      schema: CreateCrmLeadPayloadSchema,
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/crm/leads`,
+      aeId,
+      label: "CRM lead",
+      requireIdempotencyKeyHeader,
+    });
+    const res = await e3.createCrmLead({ ctx, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
+    return c.json(res.body, res.statusCode);
+  });
+
+  app.get("/api/v1/entities/:aeId/crm/opportunities", async (c) => {
+    const meta = buildMeta(c);
+    const { ctx, e3 } = await authAndPerm(c, "party_identity.read");
+    const items = await e3.listCrmOpportunities({ ctx });
+    return c.json({ ok: true, data: { items }, meta }, 200);
+  });
+
+  app.post("/api/v1/entities/:aeId/crm/opportunities", async (c) => {
+    const meta = buildMeta(c);
+    const { aeId, ctx, e3 } = await authAndPerm(c, "party_link.create");
+    const cmd = await parseE3Command({
+      c,
+      schema: CreateCrmOpportunityPayloadSchema,
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/crm/opportunities`,
+      aeId,
+      label: "CRM opportunity",
+      requireIdempotencyKeyHeader,
+    });
+    const res = await e3.createCrmOpportunity({ ctx, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
+    return c.json(res.body, res.statusCode);
+  });
+
+  // ===========================================================================
+  // M08 — Sales Orders
+  // ===========================================================================
+  app.get("/api/v1/entities/:aeId/sales-orders", async (c) => {
+    const meta = buildMeta(c);
+    const { ctx, e3 } = await authAndPerm(c, "sales_invoice.read");
+    const items = await e3.listSalesOrders({ ctx });
+    return c.json({ ok: true, data: { items }, meta }, 200);
+  });
+
+  app.post("/api/v1/entities/:aeId/sales-orders", async (c) => {
+    const meta = buildMeta(c);
+    const { aeId, ctx, e3 } = await authAndPerm(c, "sales_invoice.create");
+    const cmd = await parseE3Command({
+      c,
+      schema: CreateSalesOrderPayloadSchema,
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/sales-orders`,
+      aeId,
+      label: "sales order",
+      requireIdempotencyKeyHeader,
+    });
+    const res = await e3.createSalesOrder({ ctx, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
+    return c.json(res.body, res.statusCode);
+  });
+
+  app.post("/api/v1/entities/:aeId/sales-orders/:salesOrderId/transition", async (c) => {
+    const meta = buildMeta(c);
+    const salesOrderId = assertUuidParam(c.req.param("salesOrderId"), "salesOrderId");
+    const { aeId, ctx, e3 } = await authAndPerm(c, "sales_invoice.create");
+    const cmd = await parseE3Command({
+      c,
+      schema: TransitionSalesOrderPayloadSchema,
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/sales-orders/${salesOrderId}/transition`,
+      aeId,
+      label: "sales order transition",
+      requireIdempotencyKeyHeader,
+    });
+    const res = await e3.transitionSalesOrder({ ctx, salesOrderId, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
+    return c.json(res.body, res.statusCode);
+  });
+
+  // ===========================================================================
+  // M09 — POS Sessions & Retail Checkout
+  // ===========================================================================
+  app.get("/api/v1/entities/:aeId/pos/sessions", async (c) => {
+    const meta = buildMeta(c);
+    const { ctx, e3 } = await authAndPerm(c, "cash_account.read");
+    const items = await e3.listPosSessions({ ctx });
+    return c.json({ ok: true, data: { items }, meta }, 200);
+  });
+
+  app.post("/api/v1/entities/:aeId/pos/sessions", async (c) => {
+    const meta = buildMeta(c);
+    const { aeId, ctx, e3 } = await authAndPerm(c, "cash_receipt.create");
+    const cmd = await parseE3Command({
+      c,
+      schema: OpenPosSessionPayloadSchema,
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/pos/sessions`,
+      aeId,
+      label: "POS session",
+      requireIdempotencyKeyHeader,
+    });
+    const res = await e3.openPosSession({ ctx, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
+    return c.json(res.body, res.statusCode);
+  });
+
+  app.post("/api/v1/entities/:aeId/pos/sessions/:posSessionId/close", async (c) => {
+    const meta = buildMeta(c);
+    const posSessionId = assertUuidParam(c.req.param("posSessionId"), "posSessionId");
+    const { aeId, ctx, e3 } = await authAndPerm(c, "cash_receipt.create");
+    const cmd = await parseE3Command({
+      c,
+      schema: ClosePosSessionPayloadSchema,
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/pos/sessions/${posSessionId}/close`,
+      aeId,
+      label: "POS session close",
+      requireIdempotencyKeyHeader,
+    });
+    const res = await e3.closePosSession({ ctx, posSessionId, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
+    return c.json(res.body, res.statusCode);
+  });
+
+  app.get("/api/v1/entities/:aeId/pos/orders", async (c) => {
+    const meta = buildMeta(c);
+    const { ctx, e3 } = await authAndPerm(c, "sales_invoice.read");
+    const rawSessionId = c.req.query("pos_session_id");
+    const posSessionId = rawSessionId ? assertUuidParam(rawSessionId, "pos_session_id") : undefined;
+    const items = await e3.listPosOrders({ ctx, posSessionId });
+    return c.json({ ok: true, data: { items }, meta }, 200);
+  });
+
+  app.post("/api/v1/entities/:aeId/pos/checkout", async (c) => {
+    const meta = buildMeta(c);
+    const { aeId, ctx, e3 } = await authAndPerm(c, "sales_invoice.create");
+    const cmd = await parseE3Command({
+      c,
+      schema: PosCheckoutPayloadSchema,
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/pos/checkout`,
+      aeId,
+      label: "POS checkout",
+      requireIdempotencyKeyHeader,
+    });
+    const res = await e3.checkoutPosOrder({ ctx, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
+    return c.json(res.body, res.statusCode);
+  });
+
+  // ===========================================================================
+  // M11 — Sales Delivery
+  // ===========================================================================
+  app.post("/api/v1/entities/:aeId/sales-deliveries", async (c) => {
+    const meta = buildMeta(c);
+    const { aeId, ctx, e3 } = await authAndPerm(c, "sales_invoice.create");
+    const cmd = await parseE3Command({
+      c,
+      schema: CreateSalesDeliveryPayloadSchema,
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/sales-deliveries`,
+      aeId,
+      label: "sales delivery",
+      requireIdempotencyKeyHeader,
+    });
+    const res = await e3.createSalesDelivery({ ctx, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
+    return c.json(res.body, res.statusCode);
+  });
+
+  // ===========================================================================
+  // M13 — Recurring Templates & Installment Schedules
+  // ===========================================================================
+  app.get("/api/v1/entities/:aeId/recurring-templates", async (c) => {
+    const meta = buildMeta(c);
+    const { ctx, e3 } = await authAndPerm(c, "sales_invoice.read");
+    const items = await e3.listRecurringTemplates({ ctx });
+    return c.json({ ok: true, data: { items }, meta }, 200);
+  });
+
+  app.post("/api/v1/entities/:aeId/recurring-templates", async (c) => {
+    const meta = buildMeta(c);
+    const { aeId, ctx, e3 } = await authAndPerm(c, "sales_invoice.create");
+    const cmd = await parseE3Command({
+      c,
+      schema: CreateRecurringTemplatePayloadSchema,
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/recurring-templates`,
+      aeId,
+      label: "recurring template",
+      requireIdempotencyKeyHeader,
+    });
+    const res = await e3.createRecurringTemplate({ ctx, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
+    return c.json(res.body, res.statusCode);
+  });
+
+  app.get("/api/v1/entities/:aeId/installment-schedules", async (c) => {
+    const meta = buildMeta(c);
+    const { ctx, e3 } = await authAndPerm(c, "sales_invoice.read");
+    const sourceTable = c.req.query("source_table")?.trim();
+    const rawSourceId = c.req.query("source_id");
+    const sourceId = rawSourceId ? assertUuidParam(rawSourceId, "source_id") : undefined;
+    const items = await e3.listInstallmentSchedules({ ctx, sourceTable, sourceId });
+    return c.json({ ok: true, data: { items }, meta }, 200);
+  });
+
+  app.post("/api/v1/entities/:aeId/installment-schedules", async (c) => {
+    const meta = buildMeta(c);
+    const { aeId, ctx, e3 } = await authAndPerm(c, "sales_invoice.create");
+    const cmd = await parseE3Command({
+      c,
+      schema: CreateInstallmentSchedulePayloadSchema,
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/installment-schedules`,
+      aeId,
+      label: "installment schedule",
+      requireIdempotencyKeyHeader,
+    });
+    const res = await e3.createInstallmentSchedule({ ctx, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
+    return c.json(res.body, res.statusCode);
+  });
+
+  app.post("/api/v1/entities/:aeId/installment-schedules/:scheduleId/pay", async (c) => {
+    const meta = buildMeta(c);
+    const scheduleId = assertUuidParam(c.req.param("scheduleId"), "scheduleId");
+    const { aeId, ctx, e3 } = await authAndPerm(c, "sales_invoice.create");
+    const cmd = await parseE3Command({
+      c,
+      schema: RecordInstallmentPaymentPayloadSchema,
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/installment-schedules/${scheduleId}/pay`,
+      aeId,
+      label: "installment payment",
+      requireIdempotencyKeyHeader,
+    });
+    const res = await e3.recordInstallmentPayment({ ctx, scheduleId, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
+    return c.json(res.body, res.statusCode);
+  });
+
+  // ===========================================================================
+  // M14 — Purchase Orders
+  // ===========================================================================
+  app.get("/api/v1/entities/:aeId/purchase-orders", async (c) => {
+    const meta = buildMeta(c);
+    const { ctx, e3 } = await authAndPerm(c, "supplier_invoice.read");
+    const items = await e3.listPurchaseOrders({ ctx });
+    return c.json({ ok: true, data: { items }, meta }, 200);
+  });
+
+  app.post("/api/v1/entities/:aeId/purchase-orders", async (c) => {
+    const meta = buildMeta(c);
+    const { aeId, ctx, e3 } = await authAndPerm(c, "supplier_invoice.create");
+    const cmd = await parseE3Command({
+      c,
+      schema: CreatePurchaseOrderPayloadSchema,
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/purchase-orders`,
+      aeId,
+      label: "purchase order",
+      requireIdempotencyKeyHeader,
+    });
+    const res = await e3.createPurchaseOrder({ ctx, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
+    return c.json(res.body, res.statusCode);
+  });
+
+  app.post("/api/v1/entities/:aeId/purchase-orders/:purchaseOrderId/transition", async (c) => {
+    const meta = buildMeta(c);
+    const purchaseOrderId = assertUuidParam(c.req.param("purchaseOrderId"), "purchaseOrderId");
+    const { aeId, ctx, e3 } = await authAndPerm(c, "supplier_invoice.create");
+    const cmd = await parseE3Command({
+      c,
+      schema: TransitionPurchaseOrderPayloadSchema,
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/purchase-orders/${purchaseOrderId}/transition`,
+      aeId,
+      label: "purchase order transition",
+      requireIdempotencyKeyHeader,
+    });
+    const res = await e3.transitionPurchaseOrder({ ctx, purchaseOrderId, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
+    return c.json(res.body, res.statusCode);
+  });
+}

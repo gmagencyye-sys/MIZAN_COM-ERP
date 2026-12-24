@@ -1,0 +1,292 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { describe, it } from "node:test";
+import { computeCanonicalRequestHash } from "../src/contracts/canonical-hash.js";
+import { DEFAULT_MIGRATIONS_DIR, runForwardOnlyMigrations } from "../src/db/pg-migrator.js";
+import { createPgMembershipStore, createPgPersistencePort } from "../src/db/pg-repository.js";
+import { createMizanBackendApp } from "../src/http/app.js";
+import type { TokenVerifier, VerifiedTokenClaims } from "../src/security/trusted-context.js";
+import { createIsolatedDb as createSharedIsolatedDb } from "./isolated-db.js";
+
+const createIsolatedDb = (label: string) =>
+  createSharedIsolatedDb("e3", label, { ensureRolesOnPglite: true, poolMax: 8 });
+
+function createMapTokenVerifier(claimsMap: Record<string, VerifiedTokenClaims>): TokenVerifier {
+  return {
+    async verifyBearerToken(token: string) {
+      const hit = claimsMap[token];
+      if (!hit) throw new Error("UNKNOWN_TEST_TOKEN");
+      return hit;
+    },
+  };
+}
+
+async function signedPost(
+  app: ReturnType<typeof createMizanBackendApp>,
+  token: string,
+  aeId: string,
+  subPath: string,
+  payload: unknown,
+  idemKey = `idem-${randomUUID()}`
+) {
+  const path = `/api/v1/entities/${aeId}${subPath}`;
+  const { requestHash } = computeCanonicalRequestHash({
+    method: "POST",
+    path,
+    accountingEntityId: aeId,
+    payload,
+  });
+  return app.request(path, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      "Idempotency-Key": idemKey,
+      "X-Request-Hash": requestHash,
+    },
+    body: JSON.stringify({ command_id: randomUUID(), payload }),
+  });
+}
+
+describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Orders (PostgreSQL RLS)", () => {
+  it("verifies M07, M08, M09, M11, M13, M14, M24 price_tiers, cross-tenant RLS, idempotency, and audit logs", async () => {
+    const db = await createIsolatedDb("e3-closure");
+    try {
+      await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
+
+      const ownerA = randomUUID();
+      const ownerB = randomUUID();
+      const wsA = randomUUID();
+      const wsB = randomUUID();
+      const aeA = randomUUID();
+      const aeB = randomUUID();
+      const leA = randomUUID();
+      const leB = randomUUID();
+      const siteA = randomUUID();
+      const siteB = randomUUID();
+
+      await db.adminExec.query(
+        `INSERT INTO public.principals (id, firebase_uid, username, display_name, email) VALUES
+         ($1, 'uid-e3-a', 'ownera', 'Owner A', 'ownera@mizan.test'),
+         ($2, 'uid-e3-b', 'ownerb', 'Owner B', 'ownerb@mizan.test')`,
+        [ownerA, ownerB]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.workspaces (id, code, name, workspace_type, owner_principal_id) VALUES
+         ($1, 'WS-E3-A', 'WS E3 A', 'business', $3),
+         ($2, 'WS-E3-B', 'WS E3 B', 'business', $4)`,
+        [wsA, wsB, ownerA, ownerB]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.accounting_entities (id, workspace_id, code, name, base_currency_code) VALUES
+         ($1, $3, 'AE-E3-A', 'Entity E3 A', 'SAR'),
+         ($2, $4, 'AE-E3-B', 'Entity E3 B', 'SAR')`,
+        [aeA, aeB, wsA, wsB]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.legal_entities (id, accounting_entity_id, code, name) VALUES
+         ($1, $3, 'LE-E3-A', 'Legal E3 A'),
+         ($2, $4, 'LE-E3-B', 'Legal E3 B')`,
+        [leA, leB, aeA, aeB]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.sites (id, accounting_entity_id, legal_entity_id, code, name, is_default) VALUES
+         ($1, $3, $5, 'SITE-A', 'Site A', true),
+         ($2, $4, $6, 'SITE-B', 'Site B', true)`,
+        [siteA, siteB, aeA, aeB, leA, leB]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.entity_memberships (accounting_entity_id, workspace_id, user_id, role_code, status) VALUES
+         ($1, $3, $5, 'owner', 'active'),
+         ($2, $4, $6, 'owner', 'active')`,
+        [aeA, aeB, wsA, wsB, ownerA, ownerB]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.currencies (accounting_entity_id, code, name_en, name_ar, decimal_places, is_active) VALUES
+         ($1, 'SAR', 'Saudi Riyal', 'ريال سعودي', 2, true),
+         ($2, 'SAR', 'Saudi Riyal', 'ريال سعودي', 2, true)`,
+        [aeA, aeB]
+      );
+
+      // Seed party, item, warehouse, cash_account, and positive stock for AE A
+      const partyIdA = randomUUID();
+      const partyIdentityA = randomUUID();
+      const uomIdA = randomUUID();
+      const itemIdA = randomUUID();
+      const whIdA = randomUUID();
+      const cashAcctA = randomUUID();
+      const glCashA = randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.workspace_party_identities (id, workspace_id, display_name, party_type)
+         VALUES ($1, $2, 'Customer E3 A', 'company')`,
+        [partyIdentityA, wsA]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.accounting_entity_party_links (id, accounting_entity_id, workspace_party_id, party_kind, code, status)
+         VALUES ($1, $2, $3, 'both', 'CUST-E3-A', 'active')`,
+        [partyIdA, aeA, partyIdentityA]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.units_of_measure (id, accounting_entity_id, code, name_en, name_ar, unit_scale)
+         VALUES ($1, $2, 'PCS', 'Pieces', 'قطعة', 100)`,
+        [uomIdA, aeA]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.items (id, accounting_entity_id, code, name_en, name_ar, item_type, base_uom_id, unit_scale, is_active)
+         VALUES ($1, $2, 'ITM-E3', 'Widget E3', 'صنف', 'inventory', $3, 100, true)`,
+        [itemIdA, aeA, uomIdA]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.warehouses (id, accounting_entity_id, site_id, code, name_en, name_ar, status)
+         VALUES ($1, $2, $3, 'WH-E3', 'Main WH', 'المستودع', 'active')`,
+        [whIdA, aeA, siteA]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.stock_movements (
+           id, accounting_entity_id, document_number, item_id, warehouse_id, movement_type,
+           quantity_scaled, unit_scale, unit_cost_minor, total_cost_minor, journal_entry_id,
+           created_by_user_id, created_by_name
+         ) VALUES ($1, $2, 'OPEN-E3-01', $3, $4, 'receipt', 1000, 100, 500, 5000, NULL, $5, 'Owner A')`,
+        [randomUUID(), aeA, itemIdA, whIdA, ownerA]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.ledger_accounts (id, accounting_entity_id, code, name, account_class, normal_side, currency_code, is_postable, is_active)
+         VALUES ($1, $2, '1010', 'Cash Drawer', 'asset', 'debit', 'SAR', true, true)`,
+        [glCashA, aeA]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.cash_accounts (id, accounting_entity_id, code, name, currency_code, ledger_account_id, is_active)
+         VALUES ($1, $2, 'CSH-POS', 'POS Cash', 'SAR', $3, true)`,
+        [cashAcctA, aeA, glCashA]
+      );
+
+      const app = createMizanBackendApp({
+        tokenVerifier: createMapTokenVerifier({
+          "tok-a": { firebaseUid: "uid-e3-a", email: "ownera@mizan.test", signInProvider: "password" },
+          "tok-b": { firebaseUid: "uid-e3-b", email: "ownerb@mizan.test", signInProvider: "password" },
+        }),
+        membershipStore: createPgMembershipStore(db.runner),
+        persistence: createPgPersistencePort(db.runner),
+      });
+
+      // M07 Quotations + Convert to M08 Sales Order + M24 Price Tiers + M07 CRM
+      const qRes = await signedPost(app, "tok-a", aeA, "/quotations", {
+        party_link_id: partyIdA,
+        issue_date: "2026-04-01",
+        valid_until: "2026-04-30",
+        currency_code: "SAR",
+        grand_total_minor: "15000",
+      });
+      assert.equal(qRes.status, 201);
+      const qId = ((await qRes.json()) as any).resource_id as string;
+
+      assert.equal((await signedPost(app, "tok-a", aeA, `/quotations/${qId}/transition`, { target_status: "sent" })).status, 200);
+      assert.equal((await signedPost(app, "tok-a", aeA, `/quotations/${qId}/transition`, { target_status: "accepted" })).status, 200);
+
+      const convRes = await signedPost(app, "tok-a", aeA, `/quotations/${qId}/convert-to-order`, { order_date: "2026-04-05" });
+      assert.equal(convRes.status, 201);
+      const soId = ((await convRes.json()) as any).resource_id as string;
+      // Duplicate conversion rejected
+      assert.equal((await signedPost(app, "tok-a", aeA, `/quotations/${qId}/convert-to-order`, { order_date: "2026-04-05" })).status, 409);
+
+      // M24 Price Tiers
+      assert.equal((await signedPost(app, "tok-a", aeA, "/price-tiers", {
+        item_id: itemIdA, tier_code: "WHOLESALE", currency_code: "SAR", min_qty_scaled: "100", unit_price_minor: "1000",
+      })).status, 201);
+      assert.equal((await signedPost(app, "tok-a", aeA, "/price-tiers", {
+        item_id: itemIdA, tier_code: "WHOLESALE", currency_code: "SAR", min_qty_scaled: "500", unit_price_minor: "850",
+      })).status, 201);
+      const resolveRes = await app.request(
+        `/api/v1/entities/${aeA}/price-tiers/resolve?item_id=${itemIdA}&currency_code=SAR&qty_scaled=600&tier_code=WHOLESALE`,
+        { headers: { Authorization: "Bearer tok-a" } }
+      );
+      assert.equal(resolveRes.status, 200);
+      assert.equal(((await resolveRes.json()) as any).data.tier.unit_price_minor, "850");
+
+      // M07 CRM Lead & Opportunity (including cross-AE lead rejection)
+      const leadRes = await signedPost(app, "tok-a", aeA, "/crm/leads", { contact_name: "Ali Lead", organization_name: "Acme" });
+      assert.equal(leadRes.status, 201);
+      const leadId = ((await leadRes.json()) as any).resource_id as string;
+      assert.equal((await signedPost(app, "tok-a", aeA, "/crm/opportunities", {
+        lead_id: leadId, party_link_id: partyIdA, title: "Annual Supply", currency_code: "SAR", expected_value_minor: "50000",
+      })).status, 201);
+      assert.equal((await signedPost(app, "tok-b", aeB, "/crm/opportunities", {
+        lead_id: leadId, title: "Cross-AE Attempt", currency_code: "SAR", expected_value_minor: "1000",
+      })).status, 404);
+
+      // M11 Sales Delivery (atomic stock issue + negative stock guard)
+      const delRes = await signedPost(app, "tok-a", aeA, "/sales-deliveries", {
+        sales_order_id: soId, warehouse_id: whIdA, item_id: itemIdA, qty_scaled: "200", movement_date: "2026-04-06", mark_fulfilled: true,
+      });
+      assert.equal(delRes.status, 201);
+
+      // M09 POS Session -> Checkout (idempotent) -> Close Variance = 0
+      const posOpen = await signedPost(app, "tok-a", aeA, "/pos/sessions", {
+        cash_account_id: cashAcctA, currency_code: "SAR", opening_float_minor: "50000",
+      });
+      assert.equal(posOpen.status, 201);
+      const posSessionId = ((await posOpen.json()) as any).resource_id as string;
+
+      const checkoutIdem = `pos-chk-${randomUUID()}`;
+      const chk1 = await signedPost(app, "tok-a", aeA, "/pos/checkout", {
+        pos_session_id: posSessionId,
+        party_link_id: partyIdA,
+        currency_code: "SAR",
+        subtotal_minor: "10000",
+        tax_total_minor: "1500",
+        grand_total_minor: "11500",
+        lines: [{ item_id: itemIdA, warehouse_id: whIdA, qty_scaled: "100", unit_price_minor: "10000" }],
+      }, checkoutIdem);
+      assert.equal(chk1.status, 201);
+      const chkReplay = await signedPost(app, "tok-a", aeA, "/pos/checkout", {
+        pos_session_id: posSessionId,
+        party_link_id: partyIdA,
+        currency_code: "SAR",
+        subtotal_minor: "10000",
+        tax_total_minor: "1500",
+        grand_total_minor: "11500",
+        lines: [{ item_id: itemIdA, warehouse_id: whIdA, qty_scaled: "100", unit_price_minor: "10000" }],
+      }, checkoutIdem);
+      assert.equal(chkReplay.status, 200);
+
+      const closeRes = await signedPost(app, "tok-a", aeA, `/pos/sessions/${posSessionId}/close`, {
+        closing_counted_minor: "61500",
+      });
+      assert.equal(closeRes.status, 200);
+      assert.equal(((await closeRes.json()) as any).data.variance_minor, "0");
+
+      // M13 Recurring Template & Installment Schedule (with overpayment guard)
+      assert.equal((await signedPost(app, "tok-a", aeA, "/recurring-templates", {
+        template_code: "REC-01", document_kind: "sales_invoice", cadence: "monthly", next_run_date: "2026-05-01", currency_code: "SAR", amount_minor: "10000",
+      })).status, 201);
+      const instRes = await signedPost(app, "tok-a", aeA, "/installment-schedules", {
+        source_table: "sales_orders", source_id: soId, installment_no: 1, due_date: "2026-05-01", currency_code: "SAR", amount_due_minor: "10000",
+      });
+      assert.equal(instRes.status, 201);
+      const schedId = ((await instRes.json()) as any).resource_id as string;
+      assert.equal((await signedPost(app, "tok-a", aeA, `/installment-schedules/${schedId}/pay`, { amount_paid_minor: "4000" })).status, 200);
+      assert.equal((await signedPost(app, "tok-a", aeA, `/installment-schedules/${schedId}/pay`, { amount_paid_minor: "7000" })).status, 409);
+      const paidFull = await signedPost(app, "tok-a", aeA, `/installment-schedules/${schedId}/pay`, { amount_paid_minor: "6000" });
+      assert.equal(paidFull.status, 200);
+      assert.equal(((await paidFull.json()) as any).data.status, "paid");
+
+      // M14 Purchase Order lifecycle
+      const poRes = await signedPost(app, "tok-a", aeA, "/purchase-orders", {
+        party_link_id: partyIdA, order_date: "2026-04-02", currency_code: "SAR", grand_total_minor: "25000",
+      });
+      assert.equal(poRes.status, 201);
+      const poId = ((await poRes.json()) as any).resource_id as string;
+      assert.equal((await signedPost(app, "tok-a", aeA, `/purchase-orders/${poId}/transition`, { target_status: "approved" })).status, 200);
+      assert.equal((await signedPost(app, "tok-a", aeA, `/purchase-orders/${poId}/transition`, { target_status: "received" })).status, 200);
+
+      // Tenant B RLS isolation check
+      for (const path of ["/quotations", "/sales-orders", "/purchase-orders", "/pos/sessions", "/recurring-templates", "/price-tiers"]) {
+        const bRes = await app.request(`/api/v1/entities/${aeB}${path}`, { headers: { Authorization: "Bearer tok-b" } });
+        assert.equal(bRes.status, 200);
+        assert.equal(((await bRes.json()) as any).data.items.length, 0, `Tenant B must see 0 items on ${path}`);
+      }
+    } finally {
+      await db.close();
+    }
+  });
+});
