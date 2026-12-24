@@ -690,6 +690,35 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           );
           const q = cur.rows[0];
           if (!q) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Quotation not found.");
+          if (q.status === "converted") {
+            const converted = await tx.query<{ id: string; document_number: string }>(
+              `SELECT id, document_number FROM public.sales_orders
+               WHERE accounting_entity_id = $1 AND quotation_id = $2 LIMIT 1`,
+              [aeId, quotationId]
+            );
+            const existing = converted.rows[0];
+            if (!existing) {
+              throw new MizanApiError("CONFLICT", "Quotation is marked converted but its sales order is missing.");
+            }
+            const count = await tx.query<{ count: string }>(
+              `SELECT COUNT(*)::text AS count FROM public.sales_order_lines
+               WHERE accounting_entity_id = $1 AND sales_order_id = $2
+                 AND source_quotation_line_id IS NOT NULL`,
+              [aeId, existing.id]
+            );
+            if (Number(count.rows[0]?.count ?? "0") === 0) {
+              throw new MizanApiError("CONFLICT", "Converted sales order has no transferred quotation lines.");
+            }
+            const body = {
+              ok: true as const,
+              command_id: commandId,
+              resource_id: existing.id,
+              data: { id: existing.id, document_number: existing.document_number, quotation_id: quotationId, reused_existing_conversion: true },
+              meta,
+            };
+            await saveE3Idem(tx, aeId, idempotencyKey, requestHash, existing.id, ctx.actor.user_id, body);
+            return { statusCode: 200, body };
+          }
           if (q.status !== "accepted") {
             throw new MizanApiError("CONFLICT", `Only 'accepted' quotations can be converted (current: '${q.status}').`);
           }
