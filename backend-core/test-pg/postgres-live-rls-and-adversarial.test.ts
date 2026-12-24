@@ -95,7 +95,7 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
     harness = await createDirectTestDbHarness();
     console.log(`[Batch4 PG Suite] mode=${harness.mode} | ${harness.pgVersion}`);
 
-    // Apply all 23 forward-only migrations and verify idempotent re-run
+    // Apply all 24 forward-only migrations and verify idempotent re-run
     const firstRun = await runForwardOnlyMigrations(harness.adminExec);
     assert.equal(firstRun.length, 24);
     assert.ok(firstRun.every((m) => m.newlyApplied === true));
@@ -265,7 +265,7 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
          AND c.relrowsecurity = true
          AND c.relforcerowsecurity = true`
     );
-    assert.equal(rlsRes.rows[0]?.forced_count, 135);
+    assert.equal(rlsRes.rows[0]?.forced_count, 139);
 
     const waveE1Tables = [
       "universal_modules_registry",

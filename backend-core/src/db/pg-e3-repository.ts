@@ -1639,8 +1639,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             `SELECT id, item_id, warehouse_id, qty_ordered_scaled::text AS qty_ordered_scaled
              FROM public.sales_order_lines
              WHERE accounting_entity_id = $1 AND sales_order_id = $2
-             ORDER BY id ASC
-             FOR UPDATE`,
+             ORDER BY id ASC`,
             [aeId, payload.sales_order_id]
           );
           if (soLinesRes.rows.length === 0) {

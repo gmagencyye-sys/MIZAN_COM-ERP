@@ -2593,8 +2593,10 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
                    FROM public.sales_delivery_lines sdl
                    JOIN public.sales_deliveries sd
                      ON sd.accounting_entity_id = sdl.accounting_entity_id AND sd.id = sdl.sales_delivery_id
+                   JOIN public.sales_orders so
+                     ON so.accounting_entity_id = sd.accounting_entity_id AND so.id = sd.sales_order_id
                    WHERE sdl.accounting_entity_id = $1 AND sdl.id = $2
-                   FOR UPDATE OF sdl`,
+                   FOR UPDATE OF so`,
                   [aeId, delLineId]
                 );
                 const dl = delCheck.rows[0];

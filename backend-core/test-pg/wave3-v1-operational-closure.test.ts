@@ -674,7 +674,7 @@ describe("Wave 3 — V1.0 Operational Closure (PostgreSQL / PGlite Suite)", () =
     const db = await createIsolatedDb("hardening");
     try {
       const files = listMigrationFiles(DEFAULT_MIGRATIONS_DIR);
-      assert.equal(files.length, 23);
+      assert.equal(files.length, 24);
       await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
 
       const ownerA = randomUUID();
