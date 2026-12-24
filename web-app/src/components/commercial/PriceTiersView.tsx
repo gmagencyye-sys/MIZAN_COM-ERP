@@ -66,7 +66,7 @@ export const PriceTiersView: React.FC<PriceTiersViewProps> = ({
   const aeId = tenantContext.accountingEntityId.trim();
   const baseCurrency = entityContext?.base_currency?.code ?? tenantContext.currencyCode ?? "";
   const currencies = entityContext?.currencies ?? [];
-  const currencyOptions = useMemo<Array<{
+  const currencyOptions = useMemo<ReadonlyArray<{
     readonly code: string;
     readonly name: string;
     readonly minor_unit_scale: number | null;
