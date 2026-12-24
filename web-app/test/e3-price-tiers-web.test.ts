@@ -57,7 +57,7 @@ test("E3 Price Tiers API client uses the existing E3 REST routes and command env
   assert.equal(list.ok, true);
   assert.equal(list.data?.items[0]?.id, tier.id);
   assert.equal(created.status, 201);
-  assert.equal(created.data?.data.id, tier.id);
+  assert.equal(created.data?.id, tier.id);
   assert.equal(resolved.data?.tier?.unit_price_minor, "850");
   assert.equal(calls.length, 3);
   assert.equal(calls[0]?.method, "GET");
