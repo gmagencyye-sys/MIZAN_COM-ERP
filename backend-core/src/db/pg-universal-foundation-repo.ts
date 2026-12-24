@@ -305,12 +305,11 @@ function compareScalars(a: unknown, b: unknown): number | null {
   return na < nb ? -1 : na > nb ? 1 : 0;
 }
 
-export function evalAstNode(
+function validateAstStructure(
   node: AstNode,
-  context: Record<string, unknown>,
   depth = 0,
   budget: { count: number } = { count: 0 }
-): boolean {
+): void {
   if (depth > 10) {
     throw new UniversalFoundationError(422, "VALIDATION_FAILED", "Declarative rule AST exceeds max depth (10).");
   }
@@ -318,24 +317,39 @@ export function evalAstNode(
   if (budget.count > 64) {
     throw new UniversalFoundationError(422, "VALIDATION_FAILED", "Declarative rule AST exceeds max node count (64).");
   }
+  if (node.op === "AND" || node.op === "OR") {
+    if (!node.children || node.children.length === 0) {
+      throw new UniversalFoundationError(422, "VALIDATION_FAILED", `${node.op} operator requires at least one child node.`);
+    }
+    for (const child of node.children) {
+      validateAstStructure(child, depth + 1, budget);
+    }
+  } else if (node.op === "NOT") {
+    if (!node.children || node.children.length !== 1 || !node.children[0]) {
+      throw new UniversalFoundationError(422, "VALIDATION_FAILED", "NOT operator requires exactly one child node.");
+    }
+    validateAstStructure(node.children[0], depth + 1, budget);
+  }
+}
+
+export function evalAstNode(
+  node: AstNode,
+  context: Record<string, unknown>,
+  depth = 0
+): boolean {
+  if (depth === 0) {
+    validateAstStructure(node);
+  }
   switch (node.op) {
     case "AND": {
-      if (!node.children || node.children.length === 0) {
-        throw new UniversalFoundationError(422, "VALIDATION_FAILED", "AND operator requires at least one child node.");
-      }
-      return node.children.every((child) => evalAstNode(child, context, depth + 1, budget));
+      return (node.children ?? []).every((child) => evalAstNode(child, context, depth + 1));
     }
     case "OR": {
-      if (!node.children || node.children.length === 0) {
-        throw new UniversalFoundationError(422, "VALIDATION_FAILED", "OR operator requires at least one child node.");
-      }
-      return node.children.some((child) => evalAstNode(child, context, depth + 1, budget));
+      return (node.children ?? []).some((child) => evalAstNode(child, context, depth + 1));
     }
     case "NOT": {
-      if (!node.children || node.children.length !== 1 || !node.children[0]) {
-        throw new UniversalFoundationError(422, "VALIDATION_FAILED", "NOT operator requires exactly one child node.");
-      }
-      return !evalAstNode(node.children[0], context, depth + 1, budget);
+      const child = node.children?.[0];
+      return child ? !evalAstNode(child, context, depth + 1) : false;
     }
     case "EQ": {
       if (!node.field || !Object.hasOwn(context, node.field)) return false;
