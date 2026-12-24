@@ -160,7 +160,8 @@ export const RecurringBillingView: React.FC<Props> = ({ locale, isOnline, tenant
     <header className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
       <p className="text-xs font-semibold uppercase tracking-wide text-[#881C2D]">M13 · RECURRING BILLING &amp; INSTALLMENTS</p>
       <h2 className="mt-1 text-xl font-bold text-slate-900 dark:text-white">{ar ? "الفوترة المتكررة والأقساط" : "Recurring Billing & Installments"}</h2>
-      <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{ar ? "إدارة قوالب الفوترة وجداول الاستحقاق والسداد عبر واجهات REST المعتمدة." : "Manage recurring templates, installment schedules and payments through the approved REST API."}</p>
+      <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{ar ? "إدارة قوالب الفوترة وجداول الاستحقاق وتسجيل مبالغ السداد عبر واجهات REST الحالية." : "Manage recurring templates, installment schedules and recorded payment amounts through the current REST API."}</p>
+      <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{ar ? "حدود الوظائف الحالية: إنشاء القوالب لا يشغّل إصدار الفواتير دورياً تلقائياً، وتسجيل مبلغ القسط يحدّث سجل القسط والتدقيق فقط ولا ينشئ سند قبض أو قيداً محاسبياً." : "Current API boundary: creating a template does not automatically issue recurring invoices; recording an installment payment updates the schedule and audit trail only, and does not create a cash receipt or journal entry."}</p>
     </header>
     {error && <div role="alert" className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800 dark:bg-rose-950/30 dark:text-rose-200">{error}</div>}
     {notice && <div role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200">{notice}</div>}
