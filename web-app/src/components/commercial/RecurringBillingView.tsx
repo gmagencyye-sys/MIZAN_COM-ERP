@@ -152,7 +152,11 @@ export const RecurringBillingView: React.FC<Props> = ({ locale, isOnline, tenant
   const input = "w-full min-h-[44px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm";
   const button = "min-h-[44px] rounded-lg bg-[#881C2D] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50";
   const label = "mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300";
-  const amount = (value: string, codeValue: string) => formatMinor(value, scale ?? null, codeValue);
+  const amount = (value: string, codeValue: string) => {
+    const currencyScale = currencies.find((item) => item.code === codeValue)?.minor_unit_scale ??
+      (codeValue === baseCurrency ? entityContext?.base_currency?.minor_unit_scale ?? tenantContext.currencyScale : null);
+    return formatMinor(value, currencyScale ?? null, codeValue);
+  };
 
   return <section className="space-y-5" data-testid="m13-recurring-workspace">
     <header className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
