@@ -409,7 +409,7 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
     const db = await createIsolatedDb("fefo");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length , 25);
+      assert.equal(migs.length, 25);
       assert.equal(migs[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
 
       const w = await seedWorld(db.adminExec);
@@ -1336,7 +1336,7 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
       assert.ok((db.pool.options.max ?? 10) >= 2, "pg.Pool must allow at least 2 concurrent connections");
 
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length , 25);
+      assert.equal(migs.length, 25);
       assert.equal(migs[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
 
       const w = await seedWorld(db.adminExec);
