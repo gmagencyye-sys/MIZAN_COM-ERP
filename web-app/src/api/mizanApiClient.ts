@@ -282,6 +282,39 @@ export interface EntityContextData {
   };
 }
 
+export interface E3CrmLead {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly lead_code: string;
+  readonly contact_name: string;
+  readonly organization_name: string | null;
+  readonly stage: string;
+  readonly owner_user_id: string;
+  readonly created_at_utc: string;
+}
+
+export interface E3CrmOpportunity {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly lead_id: string | null;
+  readonly party_link_id: string | null;
+  readonly title: string;
+  readonly currency_code: string;
+  readonly expected_value_minor: string;
+  readonly probability_bps: number;
+  readonly stage: string;
+  readonly owner_user_id: string;
+  readonly created_at_utc: string;
+}
+
+export interface E3CrmLeadListResponse {
+  readonly items: readonly E3CrmLead[];
+}
+
+export interface E3CrmOpportunityListResponse {
+  readonly items: readonly E3CrmOpportunity[];
+}
+
 export interface E3PriceTier {
   readonly id: string;
   readonly accounting_entity_id: string;
@@ -3449,6 +3482,66 @@ export class MizanWebApiClient {
     return this.requestJson<E3PriceTierResolveResponse>(
       "GET",
       "/api/v1/entities/" + encodeURIComponent(aeId) + "/price-tiers/resolve?" + query.toString()
+    );
+  }
+
+  // --- E3 CRM: lead and opportunity intake (read/create contract only) ---
+  listCrmLeads(aeId: string) {
+    return this.requestJson<E3CrmLeadListResponse>(
+      "GET",
+      "/api/v1/entities/" + encodeURIComponent(aeId) + "/crm/leads"
+    );
+  }
+
+  createCrmLead(
+    aeId: string,
+    payload: {
+      readonly lead_code?: string;
+      readonly contact_name: string;
+      readonly organization_name?: string;
+    },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<E3CrmLead>(
+      "POST",
+      "/api/v1/entities/" + encodeURIComponent(aeId) + "/crm/leads",
+      {
+        accountingEntityId: aeId,
+        payload,
+        idempotencyKey,
+        wrapCommandEnvelope: true,
+      }
+    );
+  }
+
+  listCrmOpportunities(aeId: string) {
+    return this.requestJson<E3CrmOpportunityListResponse>(
+      "GET",
+      "/api/v1/entities/" + encodeURIComponent(aeId) + "/crm/opportunities"
+    );
+  }
+
+  createCrmOpportunity(
+    aeId: string,
+    payload: {
+      readonly lead_id?: string;
+      readonly party_link_id?: string;
+      readonly title: string;
+      readonly currency_code: string;
+      readonly expected_value_minor: string;
+      readonly probability_bps?: number;
+    },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<E3CrmOpportunity>(
+      "POST",
+      "/api/v1/entities/" + encodeURIComponent(aeId) + "/crm/opportunities",
+      {
+        accountingEntityId: aeId,
+        payload,
+        idempotencyKey,
+        wrapCommandEnvelope: true,
+      }
     );
   }
 
