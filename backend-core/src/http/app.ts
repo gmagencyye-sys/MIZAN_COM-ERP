@@ -1072,17 +1072,21 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
     const rawActionFilter = bodyObj["action_filter"];
     const actionFilter = typeof rawActionFilter === "string" ? rawActionFilter.trim().slice(0, 80) : undefined;
 
-    if (persistence.recordAuditCsvExport) {
-      await persistence.recordAuditCsvExport({
-        accountingEntityId: aeId,
-        actorUserId: ctx.actor.user_id,
-        actorName: ctx.actor.display_name || ctx.actor.username || ctx.actor.user_id,
-        actorRole: ctx.actor.role_code,
-        rowCount,
-        actionFilter,
-        requestId: meta.request_id,
-      });
+    if (!persistence.recordAuditCsvExport) {
+      throw new MizanApiError(
+        "DEPENDENCY_UNAVAILABLE",
+        "Durable audit export recording is not configured."
+      );
     }
+    await persistence.recordAuditCsvExport({
+      accountingEntityId: aeId,
+      actorUserId: ctx.actor.user_id,
+      actorName: ctx.actor.display_name || ctx.actor.username || ctx.actor.user_id,
+      actorRole: ctx.actor.role_code,
+      rowCount,
+      actionFilter,
+      requestId: meta.request_id,
+    });
     return c.json({ ok: true, data: { recorded: true }, meta }, 200);
   });
 
