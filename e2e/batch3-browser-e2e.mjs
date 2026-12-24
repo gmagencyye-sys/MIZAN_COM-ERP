@@ -2071,7 +2071,7 @@ async function main() {
     ]);
     await checkerPage.waitForSelector('[data-testid="rule-item-E1_HIGH_VAL"]');
     await checkerPage.selectOption('[data-testid="rule-eval-event"]', "ON_INVOICE_SUBMIT");
-    await checkerPage.fill('[data-testid="rule-eval-context"]', '{"amount_minor": 75000}');
+    await checkerPage.fill('[data-testid="rule-eval-context"]', '{"amount_minor": "75000"}');
     await Promise.all([
       checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/rules/evaluate`) && r.status() === 200),
       checkerPage.click('[data-testid="rule-eval-btn"]'),
