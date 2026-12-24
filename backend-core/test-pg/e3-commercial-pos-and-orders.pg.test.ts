@@ -72,6 +72,8 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
 
       const partyIdA = randomUUID();
       const partyIdentityA = randomUUID();
+      const partyIdB = randomUUID();
+      const partyIdentityB = randomUUID();
       const uomIdA = randomUUID();
       const itemIdA = randomUUID();
       const itemFifoIdA = randomUUID();
@@ -171,6 +173,18 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
            credit_limit_minor, currency_code, control_account_id, is_active
          ) VALUES ($1, $2, $3, 'both', 'CUST-E3-A', 100000, 'SAR', $4, true)`,
         [partyIdA, aeA, partyIdentityA, glArA]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.workspace_party_identities (id, workspace_id, display_name)
+         VALUES ($1, $2, 'Customer E3 B')`,
+        [partyIdentityB, wsA]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.accounting_entity_party_links (
+           id, accounting_entity_id, workspace_party_id, party_kind, code,
+           credit_limit_minor, currency_code, control_account_id, is_active
+         ) VALUES ($1, $2, $3, 'both', 'CUST-E3-B', 100000, 'SAR', $4, true)`,
+        [partyIdB, aeA, partyIdentityB, glArA]
       );
       await db.adminExec.query(
         `INSERT INTO public.units_of_measure (id, accounting_entity_id, code, name, unit_scale)
@@ -461,6 +475,62 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         [aeA, invJeId, glCogsA, glInventoryA]
       );
       assert.equal(invCogsPostings.rows[0]?.cnt, "0", "Invoicing a delivered line must not repost COGS/Inventory");
+
+      // An invoice for a different customer in the same AE cannot claim this customer's delivery line.
+      const crossCustomerDraft = await signedPost(app, "tok-e3-owner-a", aeA, "/sales-invoices", {
+        party_id: partyIdB,
+        fiscal_period_id: fiscalPeriodIdA,
+        issue_date: "2026-04-08",
+        due_date: "2026-05-08",
+        currency_code: "SAR",
+        exchange_rate: "1.000000",
+        lines: [{
+          item_id: itemIdA, warehouse_id: whIdA, description: "Draft for other customer",
+          quantity_scaled: "10", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500,
+        }],
+      });
+      assert.equal(crossCustomerDraft.status, 201);
+      const crossCustomerInvoiceId = ((await crossCustomerDraft.json()) as any).resource_id as string;
+      const crossCustomerPatchPath = `/api/v1/entities/${aeA}/sales-invoices/${crossCustomerInvoiceId}`;
+      const crossCustomerPatchBody = {
+        lines: [{
+          item_id: itemIdA, warehouse_id: whIdA, sales_delivery_line_id: del1LineId,
+          description: "Attempt to invoice another customer's delivery",
+          quantity_scaled: "10", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500,
+        }],
+      };
+      const crossCustomerHash = computeCanonicalRequestHash({
+        method: "PATCH", path: crossCustomerPatchPath, accountingEntityId: aeA,
+        payload: crossCustomerPatchBody, expectedVersion: 1,
+      }).requestHash;
+      assert.equal((await app.request(crossCustomerPatchPath, {
+        method: "PATCH",
+        headers: {
+          Authorization: "Bearer tok-e3-owner-a",
+          "Content-Type": "application/json",
+          "Idempotency-Key": `idem-${randomUUID()}`,
+          "X-Request-Hash": crossCustomerHash,
+        },
+        body: JSON.stringify({
+          command_id: randomUUID(), execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL",
+          schema_version: 1, expected_version: 1, payload: crossCustomerPatchBody,
+        }),
+      })).status, 200);
+      assert.equal(
+        (await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${crossCustomerInvoiceId}/validate`, { confirm: true })).status,
+        200
+      );
+      assert.equal(
+        (await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${crossCustomerInvoiceId}/post`, { confirm_post: true })).status,
+        422,
+        "Invoice must not consume another customer's delivery line."
+      );
+      const crossCustomerState = await db.adminExec.query<{ status: string; journal_entry_id: string | null }>(
+        "SELECT status, journal_entry_id FROM public.sales_invoices WHERE accounting_entity_id = $1 AND id = $2",
+        [aeA, crossCustomerInvoiceId]
+      );
+      assert.equal(crossCustomerState.rows[0]?.status, "validated", "Rejected cross-customer invoice must not post.");
+      assert.equal(crossCustomerState.rows[0]?.journal_entry_id, null, "Rejected cross-customer invoice must not create a journal entry.");
 
       // Duplicate sales_delivery_line_id within the same invoice fails closed (422) while remaining qty (80) >= 50
       const invDupDraft = await signedPost(app, "tok-e3-owner-a", aeA, "/sales-invoices", {

@@ -2588,8 +2588,14 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
                   );
                 }
                 seenDeliveryLineIds.add(delLineId);
-                const delCheck = await tx.query<{ item_id: string; qty_delivered_scaled: string; status: string }>(
-                  `SELECT sdl.item_id, sdl.qty_delivered_scaled::text AS qty_delivered_scaled, sd.status
+                const delCheck = await tx.query<{
+                  item_id: string;
+                  qty_delivered_scaled: string;
+                  status: string;
+                  party_link_id: string;
+                }>(
+                  `SELECT sdl.item_id, sdl.qty_delivered_scaled::text AS qty_delivered_scaled,
+                          sd.status, so.party_link_id
                    FROM public.sales_delivery_lines sdl
                    JOIN public.sales_deliveries sd
                      ON sd.accounting_entity_id = sdl.accounting_entity_id AND sd.id = sdl.sales_delivery_id
@@ -2602,6 +2608,12 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
                 const dl = delCheck.rows[0];
                 if (!dl || dl.status !== "posted") {
                   throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Posted sales_delivery_line '${delLineId}' not found in this entity.`);
+                }
+                if (dl.party_link_id !== String(inv["party_link_id"])) {
+                  throw new MizanApiError(
+                    "VALIDATION_FAILED",
+                    `Sales delivery line '${delLineId}' belongs to a different customer than the invoice.`
+                  );
                 }
                 if (dl.item_id !== itemId || BigInt(dl.qty_delivered_scaled) < qtyScaled) {
                   throw new MizanApiError("VALIDATION_FAILED", `Invoice line quantity or item does not match delivered line '${delLineId}'.`);
