@@ -1285,7 +1285,7 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
          JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true AND c.relforcerowsecurity = true`
       );
-      assert.equal(rlsCountRes.rows[0]?.cnt, 135);
+      assert.equal(rlsCountRes.rows[0]?.cnt, 139);
 
       // Cross-tenant RLS on item_batch_movements under mizan_app
       await withTenantAppTransaction(db.runner, w.aeB, async (tx) => {

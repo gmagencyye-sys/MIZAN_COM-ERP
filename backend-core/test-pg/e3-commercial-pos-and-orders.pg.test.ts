@@ -376,12 +376,12 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         [aeA]
       );
       await db.adminExec.query(
-        `INSERT INTO public.posting_maps (id, accounting_entity_id, mapping_key, account_id, is_active, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name)
+        `INSERT INTO public.posting_maps (id, accounting_entity_id, mapping_key, account_id, is_active, updated_by_user_id)
          VALUES
-           ($1, $5, 'ar_control', $2, true, $6, 'Owner A', $6, 'Owner A'),
-           ($7, $5, 'sales_revenue', $3, true, $6, 'Owner A', $6, 'Owner A'),
-           ($8, $5, 'cogs', $4, true, $6, 'Owner A', $6, 'Owner A'),
-           ($9, $5, 'inventory_control', $10, true, $6, 'Owner A', $6, 'Owner A')
+           ($1, $5, 'ar_control', $2, true, $6),
+           ($7, $5, 'sales_revenue', $3, true, $6),
+           ($8, $5, 'cogs', $4, true, $6),
+           ($9, $5, 'inventory_control', $10, true, $6)
          ON CONFLICT DO NOTHING`,
         [randomUUID(), glArA, glSalesA, glCogsA, aeA, ownerA, randomUUID(), randomUUID(), randomUUID(), glInventoryA]
       );

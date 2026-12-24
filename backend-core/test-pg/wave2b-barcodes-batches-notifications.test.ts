@@ -248,7 +248,7 @@ describe("Wave 2B — Multi-Barcodes, Batches/FEFO & M51 Notifications (PostgreS
          JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true AND c.relforcerowsecurity = true`
       );
-      assert.equal(rlsCount.rows[0]?.cnt, 135);
+      assert.equal(rlsCount.rows[0]?.cnt, 139);
 
       const floats = await db.adminExec.query(
         `SELECT table_name, column_name FROM information_schema.columns

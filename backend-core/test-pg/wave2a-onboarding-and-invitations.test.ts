@@ -226,7 +226,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
          JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true AND c.relforcerowsecurity = true`
       );
-      assert.equal(rlsCount.rows[0]?.cnt, 135, "FORCE RLS table count must remain 135");
+      assert.equal(rlsCount.rows[0]?.cnt, 139, "FORCE RLS table count must remain 139");
 
       const floats = await db.adminExec.query(
         `SELECT table_name, column_name FROM information_schema.columns
