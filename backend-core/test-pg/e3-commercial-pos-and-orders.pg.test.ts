@@ -752,7 +752,13 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.equal(poRes.status, 201);
       const poId = ((await poRes.json()) as any).resource_id as string;
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/purchase-orders/${poId}/transition`, { target_status: "approved" })).status, 200);
-      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/purchase-orders/${poId}/transition`, { target_status: "received" })).status, 200);
+      const directReceived = await signedPost(app, "tok-e3-owner-a", aeA, `/purchase-orders/${poId}/transition`, { target_status: "received" });
+      assert.equal(directReceived.status, 409, "A PO must not be marked received outside the Goods Receipt workflow.");
+      const poListAfterRejectedReceipt = await app.request(`/api/v1/entities/${aeA}/purchase-orders`, {
+        headers: { Authorization: "Bearer tok-e3-owner-a" },
+      });
+      const poListBody = (await poListAfterRejectedReceipt.json()) as any;
+      assert.equal(poListBody.data.items.find((row: any) => row.id === poId)?.status, "approved", "Rejected direct receipt must not mutate PO status.");
 
       // Tenant B RLS isolation check
       for (const path of ["/quotations", "/sales-orders", "/purchase-orders", "/pos/sessions", "/recurring-templates", "/price-tiers"]) {

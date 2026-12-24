@@ -2229,10 +2229,18 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           const po = cur.rows[0];
           if (!po) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Purchase order not found.");
 
+          if (payload.target_status === "received") {
+            throw new MizanApiError(
+              "CONFLICT",
+              "A purchase order cannot be marked received without a linked and accepted goods receipt.",
+              { conflict_reason: "GOODS_RECEIPT_REQUIRED" }
+            );
+          }
+
           const validTransitions: Record<string, readonly string[]> = {
             draft: ["approved", "cancelled"],
-            approved: ["open", "received", "cancelled"],
-            open: ["received", "cancelled"],
+            approved: ["open", "cancelled"],
+            open: ["cancelled"],
           };
           if (!(validTransitions[po.status] ?? []).includes(payload.target_status)) {
             throw new MizanApiError("CONFLICT", `Cannot transition purchase order from '${po.status}' to '${payload.target_status}'.`);
