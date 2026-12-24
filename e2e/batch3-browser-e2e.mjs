@@ -2174,8 +2174,8 @@ async function main() {
     await checkerPage.selectOption("#audit-log-action-filter", "configuration.upsert");
     await checkerPage.waitForFunction(
       () => {
-        const bodyText = document.body.textContent ?? "";
-        return bodyText.includes("configuration.upsert") && !bodyText.includes("fiscal_period.lock");
+        const tbodyText = document.querySelector("table tbody")?.textContent ?? "";
+        return tbodyText.includes("configuration.upsert") && !tbodyText.includes("fiscal_period.lock");
       }
     );
     const [auditDownload] = await Promise.all([

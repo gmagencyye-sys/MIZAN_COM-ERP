@@ -3654,6 +3654,65 @@
         }
       }
     },
+    "/entities/{ae_id}/audit-events/export-csv": {
+      "post": {
+        "operationId": "recordAuditCsvExport",
+        "summary": "Record M55 Governance audit log CSV export event in append-only audit_logs",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Audit CSV export event recorded"
+          },
+          "400": {
+            "description": "MALFORMED_REQUEST / INVALID_JSON / MISSING_REQUIRED_HEADER."
+          },
+          "401": {
+            "description": "UNAUTHENTICATED / TOKEN_EXPIRED / TOKEN_REVOKED."
+          },
+          "403": {
+            "description": "FORBIDDEN / TENANT_ISOLATION_VIOLATION / ANONYMOUS_USER_FORBIDDEN."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
     "/entities/{ae_id}/ai/financial-advisor": {
       "post": {
         "operationId": "aiFinancialAdvisor",

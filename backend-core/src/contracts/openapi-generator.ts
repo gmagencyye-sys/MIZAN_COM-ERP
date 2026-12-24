@@ -580,6 +580,14 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           responses: { "200": { description: "Audit events page with total_count, limit, offset" }, ...standardErrorResponses },
         },
       },
+      "/entities/{ae_id}/audit-events/export-csv": {
+        post: {
+          operationId: "recordAuditCsvExport",
+          summary: "Record M55 Governance audit log CSV export event in append-only audit_logs",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Audit CSV export event recorded" }, ...standardErrorResponses },
+        },
+      },
       "/entities/{ae_id}/ai/financial-advisor": {
         post: {
           operationId: "aiFinancialAdvisor",
