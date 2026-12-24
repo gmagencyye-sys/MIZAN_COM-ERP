@@ -417,20 +417,52 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         signedPost(app, "tok-e3-owner-a", aeA, "/quotations", concPayload, concKey),
         signedPost(app, "tok-e3-owner-a", aeA, "/quotations", concPayload, concKey),
       ]);
-      for (const s of [c1.status, c2.status]) {
-        assert.ok([201, 200, 409].includes(s), `Unexpected concurrent status ${s}`);
-      }
-      assert.ok(c1.status === 201 || c2.status === 201, "At least one concurrent request must succeed with 201");
+      const c1Body = await c1.text();
+      const c2Body = await c2.text();
+      const sortedStatuses = [c1.status, c2.status].sort((a, b) => a - b);
+      assert.deepEqual(sortedStatuses, [200, 201], `Expected [200, 201], got ${c1.status}=${c1Body}, ${c2.status}=${c2Body}`);
       const concCnt = await db.adminExec.query<{ cnt: string }>(
         `SELECT COUNT(*)::text AS cnt FROM public.quotations WHERE accounting_entity_id = $1 AND document_number = 'QT-CONC-01'`,
         [aeA]
       );
       assert.equal(concCnt.rows[0]?.cnt, "1");
+      const concAuditCnt = await db.adminExec.query<{ cnt: string }>(
+        `SELECT COUNT(*)::text AS cnt FROM public.audit_logs WHERE accounting_entity_id = $1 AND action = 'quotation.create' AND document_number = 'QT-CONC-01'`,
+        [aeA]
+      );
+      assert.equal(concAuditCnt.rows[0]?.cnt, "1");
       const hashConflict = await signedPost(app, "tok-e3-owner-a", aeA, "/quotations", {
         ...concPayload,
         grand_total_minor: "13000",
       }, concKey);
       assert.equal(hashConflict.status, 409);
+
+      // Concurrent same-item POS stock issue race (700 available; two 400 requests -> exactly one 201 and one 409)
+      const posOpen2 = await signedPost(app, "tok-e3-owner-a", aeA, "/pos/sessions", {
+        cash_account_id: cashAcctA, currency_code: "SAR", opening_float_minor: "0",
+      });
+      assert.equal(posOpen2.status, 201);
+      const posSessionId2 = ((await posOpen2.json()) as any).resource_id as string;
+      const racePayload = {
+        pos_session_id: posSessionId2,
+        party_link_id: partyIdA,
+        currency_code: "SAR",
+        subtotal_minor: "40000",
+        tax_total_minor: "0",
+        grand_total_minor: "40000",
+        lines: [{ item_id: itemIdA, warehouse_id: whIdA, qty_scaled: "400", unit_price_minor: "10000" }],
+      };
+      const [s1, s2] = await Promise.all([
+        signedPost(app, "tok-e3-owner-a", aeA, "/pos/checkout", racePayload),
+        signedPost(app, "tok-e3-owner-a", aeA, "/pos/checkout", racePayload),
+      ]);
+      const raceStatuses = [s1.status, s2.status].sort((a, b) => a - b);
+      assert.deepEqual(raceStatuses, [201, 409], `Expected [201, 409] for concurrent oversell race, got ${s1.status}, ${s2.status}`);
+      const remStock = await db.adminExec.query<{ qty: string }>(
+        `SELECT COALESCE(SUM(quantity_scaled), 0)::text AS qty FROM public.stock_movements WHERE accounting_entity_id = $1 AND item_id = $2 AND warehouse_id = $3`,
+        [aeA, itemIdA, whIdA]
+      );
+      assert.equal(remStock.rows[0]?.qty, "300");
     } finally {
       await db.close();
     }

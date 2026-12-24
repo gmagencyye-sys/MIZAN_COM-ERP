@@ -74,6 +74,7 @@ async function lookupE3Idem(
   requestHash: string,
   actorUserId: string
 ): Promise<E3CommandResult | null> {
+  await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, [aeId, idempotencyKey]);
   const res = await tx.query<{
     request_hash: string;
     request_hash_version: number;
@@ -202,9 +203,14 @@ async function assertItemInAe(
   return row;
 }
 
-async function assertWarehouseInAe(tx: SqlExecutor, aeId: string, warehouseId: string): Promise<void> {
-  const res = await tx.query<{ status: string }>(
-    `SELECT status FROM public.warehouses WHERE accounting_entity_id = $1 AND id = $2`,
+async function assertWarehouseInAe(
+  tx: SqlExecutor,
+  aeId: string,
+  warehouseId: string,
+  lockWarehouse = false
+): Promise<{ allow_negative_stock: boolean }> {
+  const res = await tx.query<{ status: string; allow_negative_stock: boolean }>(
+    `SELECT status, allow_negative_stock FROM public.warehouses WHERE accounting_entity_id = $1 AND id = $2${lockWarehouse ? " FOR UPDATE" : ""}`,
     [aeId, warehouseId]
   );
   const row = res.rows[0];
@@ -214,6 +220,7 @@ async function assertWarehouseInAe(tx: SqlExecutor, aeId: string, warehouseId: s
   if (row.status !== "active") {
     throw new MizanApiError("CONFLICT", `Warehouse '${warehouseId}' is ${row.status}.`, { conflict_reason: "WAREHOUSE_NOT_ACTIVE" });
   }
+  return { allow_negative_stock: row.allow_negative_stock };
 }
 
 export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3PersistencePort {
@@ -979,7 +986,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
 
           for (const line of payload.lines) {
             const item = await assertItemInAe(tx, aeId, line.item_id, true);
-            await assertWarehouseInAe(tx, aeId, line.warehouse_id);
+            const wh = await assertWarehouseInAe(tx, aeId, line.warehouse_id, true);
             const qty = parseBigIntMinorString(line.qty_scaled, "qty_scaled");
             const unitPrice = parseBigIntMinorString(line.unit_price_minor, "unit_price_minor");
             const scalePow = 10n ** BigInt(item.unit_scale);
@@ -995,6 +1002,13 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             );
             const qtySum = BigInt(costRes.rows[0]?.qty_sum ?? "0");
             const costSum = BigInt(costRes.rows[0]?.cost_sum ?? "0");
+            if (!wh.allow_negative_stock && qtySum < qty) {
+              throw new MizanApiError(
+                "CONFLICT",
+                `Insufficient warehouse stock for item '${item.code}': available=${qtySum.toString()}, requested=${qty.toString()}.`,
+                { conflict_reason: "STOCK_UNAVAILABLE" }
+              );
+            }
             const lineCost = qtySum > 0n && costSum > 0n ? (qty * costSum) / qtySum : 0n;
             const unitCost = qty > 0n && lineCost > 0n ? (lineCost * scalePow) / qty : 0n;
 
@@ -1231,7 +1245,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           }
 
           const item = await assertItemInAe(tx, aeId, payload.item_id, true);
-          await assertWarehouseInAe(tx, aeId, payload.warehouse_id);
+          const wh = await assertWarehouseInAe(tx, aeId, payload.warehouse_id, true);
           const qty = parseBigIntMinorString(payload.qty_scaled, "qty_scaled");
           const scalePow = 10n ** BigInt(item.unit_scale);
           const costRes = await tx.query<{ qty_sum: string; cost_sum: string }>(
@@ -1243,6 +1257,13 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           );
           const qtySum = BigInt(costRes.rows[0]?.qty_sum ?? "0");
           const costSum = BigInt(costRes.rows[0]?.cost_sum ?? "0");
+          if (!wh.allow_negative_stock && qtySum < qty) {
+            throw new MizanApiError(
+              "CONFLICT",
+              `Insufficient warehouse stock for item '${item.code}': available=${qtySum.toString()}, requested=${qty.toString()}.`,
+              { conflict_reason: "STOCK_UNAVAILABLE" }
+            );
+          }
           const lineCost = qtySum > 0n && costSum > 0n ? (qty * costSum) / qtySum : 0n;
           const unitCost = qty > 0n && lineCost > 0n ? (lineCost * scalePow) / qty : 0n;
           const movId = randomUUID();
