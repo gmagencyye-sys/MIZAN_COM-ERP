@@ -285,11 +285,11 @@ async function verifyViewport(browser, baseUrl, viewport, targetLocale) {
         const commercialTabs = page.locator('[data-testid="commercial-subtabs"] > button');
         assert.equal(
           await commercialTabs.count(),
-          5,
-          `${screenLabel}: expected exactly five commercial sub-tabs`
+          6,
+          `${screenLabel}: expected exactly six commercial sub-tabs`
         );
 
-        for (let index = 0; index < 5; index += 1) {
+        for (let index = 0; index < 6; index += 1) {
           const tab = commercialTabs.nth(index);
           await tab.scrollIntoViewIfNeeded();
           const box = await tab.boundingBox();
@@ -313,12 +313,16 @@ async function verifyViewport(browser, baseUrl, viewport, targetLocale) {
           );
         }
 
-        await assertNoHorizontalOverflow(page, `${screenLabel} after selecting all five commercial tabs`);
-        await assertNoDuplicateTestIdsInDom(page, `${screenLabel} after selecting all five commercial tabs`);
+        assert.ok(
+          await page.locator('[data-testid="m13-recurring-workspace"]').isVisible(),
+          `${screenLabel}: M13 workspace must render when the sixth tab is selected`
+        );
+        await assertNoHorizontalOverflow(page, `${screenLabel} after selecting all six commercial tabs`);
+        await assertNoDuplicateTestIdsInDom(page, `${screenLabel} after selecting all six commercial tabs`);
         await assertVisibleControlsWithinBounds(
           page,
           viewport.width,
-          `${screenLabel} after selecting all five commercial tabs`
+          `${screenLabel} after selecting all six commercial tabs`
         );
       }
     }
