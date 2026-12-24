@@ -978,11 +978,11 @@ export const App: React.FC = () => {
 
       {activeSection === "commercial" && (
         <div className="space-y-5">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 max-w-full" data-testid="commercial-subtabs">
             <button
               type="button"
               onClick={() => setCommercialSubTab("o2c")}
-              className={`px-3.5 py-2 rounded-md text-xs font-semibold ${
+              className={`min-h-[44px] px-3.5 py-2 rounded-md text-xs font-semibold ${
                 commercialSubTab === "o2c"
                   ? "bg-[#881C2D] text-white"
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
@@ -993,7 +993,7 @@ export const App: React.FC = () => {
             <button
               type="button"
               onClick={() => setCommercialSubTab("debit_note")}
-              className={`px-3.5 py-2 rounded-md text-xs font-semibold ${
+              className={`min-h-[44px] px-3.5 py-2 rounded-md text-xs font-semibold ${
                 commercialSubTab === "debit_note"
                   ? "bg-[#881C2D] text-white"
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
@@ -1005,7 +1005,7 @@ export const App: React.FC = () => {
               type="button"
               data-testid="commercial-tab-parties"
               onClick={() => setCommercialSubTab("parties")}
-              className={`px-3.5 py-2 rounded-md text-xs font-semibold ${
+              className={`min-h-[44px] px-3.5 py-2 rounded-md text-xs font-semibold ${
                 commercialSubTab === "parties"
                   ? "bg-[#881C2D] text-white"
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
@@ -1017,7 +1017,7 @@ export const App: React.FC = () => {
               type="button"
               data-testid="commercial-tab-price-tiers"
               onClick={() => setCommercialSubTab("price_tiers")}
-              className={`px-3.5 py-2 rounded-md text-xs font-semibold ${
+              className={`min-h-[44px] px-3.5 py-2 rounded-md text-xs font-semibold ${
                 commercialSubTab === "price_tiers"
                   ? "bg-[#881C2D] text-white"
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
@@ -1029,7 +1029,7 @@ export const App: React.FC = () => {
               type="button"
               data-testid="commercial-tab-crm"
               onClick={() => setCommercialSubTab("crm")}
-              className={`px-3.5 py-2 rounded-md text-xs font-semibold ${
+              className={`min-h-[44px] px-3.5 py-2 rounded-md text-xs font-semibold ${
                 commercialSubTab === "crm"
                   ? "bg-[#881C2D] text-white"
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
