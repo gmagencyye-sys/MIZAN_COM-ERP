@@ -1171,7 +1171,7 @@ async function main() {
     assert.equal(e3Persisted.opportunityAuditCount, 1, "CRM opportunity must have one audit record");
     assert.equal(e3Persisted.tierAuditCount, 1, "Price Tier must have one audit record");
     console.log("E3_CRM_PRICE_TIERS_BROWSER_E2E=PASS (Chromium UI CRUD, REST 201/200, PostgreSQL persistence, audit, reload)");
-    
+
     const sinvRes = await signedApiRequest(makerAuth.idToken, "POST", "/sales-invoices", {
       party_id: customerId,
       fiscal_period_id: aprilPeriodId,
