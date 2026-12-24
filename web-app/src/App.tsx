@@ -79,6 +79,7 @@ import { PeriodCloseView } from "./components/batch3/PeriodCloseView";
 import { FinancialReportsView } from "./components/batch3/FinancialReportsView";
 import { UnifiedPartiesView } from "./components/o2c/UnifiedPartiesView";
 import { PriceTiersView } from "./components/commercial/PriceTiersView";
+import { CrmWorkspaceView } from "./components/commercial/CrmWorkspaceView";
 
 export const App: React.FC = () => {
   const [locale, setLocale] = useState<LocaleCode>("ar");
@@ -86,7 +87,7 @@ export const App: React.FC = () => {
   const [activeSection, setActiveSection] = useState<WorkspaceSectionId>("overview");
   const [ledgerSubTab, setLedgerSubTab] = useState<"journal" | "coa">("journal");
   const [governanceSubTab, setGovernanceSubTab] = useState<"rbac" | "approvals">("rbac");
-  const [commercialSubTab, setCommercialSubTab] = useState<"o2c" | "debit_note" | "parties" | "price_tiers">("o2c");
+  const [commercialSubTab, setCommercialSubTab] = useState<"o2c" | "debit_note" | "parties" | "price_tiers" | "crm">("o2c");
   const [settingsSubTab, setSettingsSubTab] = useState<"general" | "studio" | "diagnostics">("general");
   const [o2cTabReq, setO2cTabReq] = useState<{ readonly tab: O2cTabId; readonly nonce: number } | null>(null);
   const [p2pTabReq, setP2pTabReq] = useState<{ readonly tab: P2pTabId; readonly nonce: number } | null>(null);
@@ -1024,6 +1025,18 @@ export const App: React.FC = () => {
             >
               {locale === "ar" ? "التسعير حسب الشرائح" : "Price Tiers"}
             </button>
+            <button
+              type="button"
+              data-testid="commercial-tab-crm"
+              onClick={() => setCommercialSubTab("crm")}
+              className={`px-3.5 py-2 rounded-md text-xs font-semibold ${
+                commercialSubTab === "crm"
+                  ? "bg-[#881C2D] text-white"
+                  : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
+              }`}
+            >
+              {locale === "ar" ? "إدارة علاقات العملاء (CRM)" : "Customer Relationships (CRM)"}
+            </button>
           </div>
 
           {commercialSubTab === "o2c" ? (
@@ -1069,7 +1082,7 @@ export const App: React.FC = () => {
               entityContext={entityContext}
               apiClient={apiClient}
             />
-          ) : (
+          ) : commercialSubTab === "price_tiers" ? (
             <PriceTiersView
               locale={locale}
               isOnline={isOnline}
@@ -1077,6 +1090,15 @@ export const App: React.FC = () => {
               entityContext={entityContext}
               apiClient={apiClient}
               items={o2cData.items}
+            />
+          ) : (
+            <CrmWorkspaceView
+              locale={locale}
+              isOnline={isOnline}
+              tenantContext={tenantContext}
+              entityContext={entityContext}
+              apiClient={apiClient}
+              customers={o2cData.customers}
             />
           )}
         </div>
