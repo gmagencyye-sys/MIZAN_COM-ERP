@@ -2337,12 +2337,14 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           const res = await tx.query<Record<string, unknown>>(
             `INSERT INTO public.recurring_templates (
                id, accounting_entity_id, template_code, document_kind, cadence,
-               next_run_date, currency_code, amount_minor, is_active, created_by_user_id
-             ) VALUES ($1,$2,$3,$4,$5,$6::date,$7,$8::bigint,true,$9)
+               next_run_date, currency_code, amount_minor, document_payload,
+               is_active, created_by_user_id
+             ) VALUES ($1,$2,$3,$4,$5,$6::date,$7,$8::bigint,$9::jsonb,true,$10)
              RETURNING id, accounting_entity_id, template_code, document_kind, cadence,
                        next_run_date::text AS next_run_date, currency_code,
-                       amount_minor::text AS amount_minor, is_active, created_by_user_id, created_at_utc`,
-            [id, aeId, payload.template_code, payload.document_kind, payload.cadence, payload.next_run_date, payload.currency_code, amount.toString(), ctx.actor.user_id]
+                       amount_minor::text AS amount_minor, document_payload,
+                       is_active, created_by_user_id, created_at_utc`,
+            [id, aeId, payload.template_code, payload.document_kind, payload.cadence, payload.next_run_date, payload.currency_code, amount.toString(), JSON.stringify(payload.document_payload), ctx.actor.user_id]
           );
           await appendE3Audit(tx, {
             aeId,
