@@ -577,6 +577,8 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
         unit_scale: Number(l["unit_scale"]),
         unit_price_minor: String(l["unit_price_minor"]),
         line_gross_minor: String(l["line_gross_minor"]),
+        tax_rate_id: l["tax_rate_id"] ? String(l["tax_rate_id"]) : null,
+        tax_category_snapshot: l["tax_category_snapshot"] ? String(l["tax_category_snapshot"]) : null,
         tax_rate_bps: Number(l["tax_rate_bps"]),
         tax_amount_minor: String(l["tax_amount_minor"]),
         unit_cost_minor: String(l["unit_cost_minor"] ?? "0"),
@@ -2174,7 +2176,38 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
               const qtyScaled = parseBigIntMinorString(line.quantity_scaled, "quantity_scaled");
               const unitPrice = parseBigIntMinorString(line.unit_price_minor, "unit_price_minor");
               const lineGross = computeLineGrossMinor(qtyScaled, unitPrice, line.unit_scale);
-              const lineTax = computeTaxMinor(lineGross, line.tax_rate_bps);
+
+              let resolvedTaxRateId: string | null = null;
+              let resolvedTaxCategory: string;
+              let resolvedTaxBps = 0;
+              if (line.tax_rate_id) {
+                const trRes = await tx.query<{
+                  id: string;
+                  rate_bps: number;
+                  is_active: boolean;
+                  tax_category: string | null;
+                }>(
+                  `SELECT id, rate_bps, is_active, tax_category
+                   FROM public.tax_rates
+                   WHERE accounting_entity_id = $1 AND id = $2
+                   LIMIT 1`,
+                  [aeId, line.tax_rate_id]
+                );
+                const tr = trRes.rows[0];
+                if (!tr || !tr.is_active) {
+                  throw new MizanApiError("VALIDATION_FAILED", `Configured tax rate ${line.tax_rate_id} not found or inactive.`);
+                }
+                resolvedTaxRateId = tr.id;
+                resolvedTaxBps = Number(tr.rate_bps);
+                resolvedTaxCategory = tr.tax_category ?? (resolvedTaxBps === 0 ? "zero_rated" : "standard");
+              } else if (line.tax_category) {
+                resolvedTaxCategory = line.tax_category;
+                resolvedTaxBps = 0;
+              } else {
+                throw new MizanApiError("VALIDATION_FAILED", `Line ${i + 1} requires either tax_rate_id or tax_category.`);
+              }
+
+              const lineTax = computeTaxMinor(lineGross, resolvedTaxBps);
               const unitCost = line.unit_cost_minor !== undefined ? parseBigIntMinorString(line.unit_cost_minor, "unit_cost_minor") : 0n;
               const lineCost = computeLineGrossMinor(qtyScaled, unitCost, line.unit_scale);
               subtotal = safeAdd(subtotal, lineGross);
@@ -2186,8 +2219,8 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
                    accounting_entity_id, sales_invoice_id, line_no, item_id, warehouse_id,
                    sales_delivery_line_id, item_batch_id, lot_number, description, quantity_scaled, unit_scale,
                    unit_price_minor, line_gross_minor,
-                   tax_rate_bps, tax_amount_minor, unit_cost_minor, line_cost_minor
-                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+                   tax_rate_id, tax_category_snapshot, tax_rate_bps, tax_amount_minor, unit_cost_minor, line_cost_minor
+                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
                 [
                   aeId,
                   invoiceId,
@@ -2202,7 +2235,9 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
                   line.unit_scale,
                   unitPrice.toString(),
                   lineGross.toString(),
-                  line.tax_rate_bps,
+                  resolvedTaxRateId,
+                  resolvedTaxCategory,
+                  resolvedTaxBps,
                   lineTax.toString(),
                   unitCost.toString(),
                   lineCost.toString(),
@@ -2662,7 +2697,7 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
                 await resolveAccountChecked(tx, aeId, cogsAccId, baseCurr.code, "cogs");
                 await resolveAccountChecked(tx, aeId, invAccId, baseCurr.code, "inventory_control");
 
-                // Lock FIFO layers in deterministic chronological order
+                // Lock cost layers in deterministic chronological order
                 const layersRes = await tx.query<{
                   id: string;
                   remaining_qty_scaled: string;
@@ -2678,7 +2713,17 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
                 );
 
                 let available = 0n;
-                for (const lay of layersRes.rows) available = safeAdd(available, BigInt(lay.remaining_qty_scaled));
+                let totalValBefore = 0n;
+                for (const lay of layersRes.rows) {
+                  const layQty = BigInt(lay.remaining_qty_scaled);
+                  const layCost = BigInt(lay.unit_cost_minor);
+                  const layScale = Number(lay.unit_scale);
+                  available = safeAdd(available, layQty);
+                  totalValBefore = safeAdd(
+                    totalValBefore,
+                    divideRoundHalfAway(safeMultiply(layQty, layCost), pow10BigInt(layScale))
+                  );
+                }
                 if (available < qtyScaled && !wh.allow_negative_stock) {
                   throw new MizanApiError(
                     "CONFLICT",
@@ -2687,27 +2732,82 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
                   );
                 }
 
-                let remainingToConsume = qtyScaled;
                 let lineConsumedCost = 0n;
-                for (const lay of layersRes.rows) {
-                  if (remainingToConsume <= 0n) break;
-                  const layQty = BigInt(lay.remaining_qty_scaled);
-                  const layCost = BigInt(lay.unit_cost_minor);
-                  const layScale = Number(lay.unit_scale);
-                  const take = layQty >= remainingToConsume ? remainingToConsume : layQty;
-                  const newRem = layQty - take;
-                  const valBefore = divideRoundHalfAway(safeMultiply(layQty, layCost), pow10BigInt(layScale));
-                  const valAfter = divideRoundHalfAway(safeMultiply(newRem, layCost), pow10BigInt(layScale));
-                  const deltaCost = safeSubtract(valBefore, valAfter);
+                if (item.valuation_method.toLowerCase() === "wavg") {
+                  const scalePow = pow10BigInt(unitScale);
+                  if (available <= 0n || totalValBefore <= 0n) {
+                    throw new MizanApiError(
+                      "CONFLICT",
+                      `Cannot compute Moving WAVG cost for item ${itemId} in warehouse ${warehouseId} without positive cost layers.`,
+                      { conflict_reason: "NEGATIVE_STOCK_COST_UNAVAILABLE" }
+                    );
+                  }
+                  const wavgUnitCost = divideRoundHalfAway(safeMultiply(totalValBefore, scalePow), available);
+                  if (wavgUnitCost <= 0n) {
+                    throw new MizanApiError(
+                      "CONFLICT",
+                      `Cannot compute positive Moving WAVG unit cost for item ${itemId}.`,
+                      { conflict_reason: "NEGATIVE_STOCK_COST_UNAVAILABLE" }
+                    );
+                  }
+                  for (const lay of layersRes.rows) {
+                    await tx.query(
+                      `UPDATE public.inventory_fifo_layers
+                       SET remaining_qty_scaled = 0
+                       WHERE accounting_entity_id = $1 AND id = $2`,
+                      [aeId, lay.id]
+                    );
+                  }
+                  if (available >= qtyScaled) {
+                    const remainingAfter = safeSubtract(available, qtyScaled);
+                    let newPoolVal = 0n;
+                    if (remainingAfter > 0n) {
+                      newPoolVal = divideRoundHalfAway(safeMultiply(remainingAfter, wavgUnitCost), scalePow);
+                      await tx.query(
+                        `INSERT INTO public.inventory_fifo_layers (
+                           id, accounting_entity_id, warehouse_id, item_id, received_at_utc,
+                           initial_qty_scaled, remaining_qty_scaled, unit_scale, unit_cost_minor, source_movement_id
+                         ) VALUES ($1,$2,$3,$4,$5,$6,$6,$7,$8,NULL)`,
+                        [
+                          randomUUID(),
+                          aeId,
+                          warehouseId,
+                          itemId,
+                          nowUtcIso,
+                          remainingAfter.toString(),
+                          unitScale,
+                          wavgUnitCost.toString(),
+                        ]
+                      );
+                    }
+                    lineConsumedCost = safeSubtract(totalValBefore, newPoolVal);
+                  } else {
+                    const shortageQty = safeSubtract(qtyScaled, available);
+                    const shortageCost = divideRoundHalfAway(safeMultiply(shortageQty, wavgUnitCost), scalePow);
+                    lineConsumedCost = safeAdd(totalValBefore, shortageCost);
+                  }
+                } else {
+                  let remainingToConsume = qtyScaled;
+                  for (const lay of layersRes.rows) {
+                    if (remainingToConsume <= 0n) break;
+                    const layQty = BigInt(lay.remaining_qty_scaled);
+                    const layCost = BigInt(lay.unit_cost_minor);
+                    const layScale = Number(lay.unit_scale);
+                    const take = layQty >= remainingToConsume ? remainingToConsume : layQty;
+                    const newRem = layQty - take;
+                    const valBefore = divideRoundHalfAway(safeMultiply(layQty, layCost), pow10BigInt(layScale));
+                    const valAfter = divideRoundHalfAway(safeMultiply(newRem, layCost), pow10BigInt(layScale));
+                    const deltaCost = safeSubtract(valBefore, valAfter);
 
-                  await tx.query(
-                    `UPDATE public.inventory_fifo_layers
-                     SET remaining_qty_scaled = $3
-                     WHERE accounting_entity_id = $1 AND id = $2`,
-                    [aeId, lay.id, newRem.toString()]
-                  );
-                  lineConsumedCost = safeAdd(lineConsumedCost, deltaCost);
-                  remainingToConsume -= take;
+                    await tx.query(
+                      `UPDATE public.inventory_fifo_layers
+                       SET remaining_qty_scaled = $3
+                       WHERE accounting_entity_id = $1 AND id = $2`,
+                      [aeId, lay.id, newRem.toString()]
+                    );
+                    lineConsumedCost = safeAdd(lineConsumedCost, deltaCost);
+                    remainingToConsume -= take;
+                  }
                 }
 
                 const effUnitCost =

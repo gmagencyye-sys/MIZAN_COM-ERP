@@ -221,24 +221,36 @@ export const ReverseGoodsReceiptPayloadSchema = z.strictObject({
 // D. Supplier Invoices (Match, Exception Approval, Post, Dispute, Void)
 // =============================================================================
 
-export const SupplierInvoiceLineInputSchema = z.strictObject({
-  purchase_order_line_id: z.string().uuid().nullable().optional(),
-  line_kind: z.enum(["stock", "service", "expense", "asset"]).default("stock"),
-  goods_receipt_line_id: z.string().uuid().nullable().optional(),
-  item_id: z.string().uuid().nullable().optional(),
-  warehouse_id: z.string().uuid().nullable().optional(),
-  uom_id: z.string().uuid().nullable().optional(),
-  expense_account_id: z.string().uuid().nullable().optional(),
-  description: z.string().trim().min(1).max(400),
-  quantity_scaled: PositiveScaledQtyStringSchema,
-  unit_scale: z.number().int().min(0).max(6),
-  unit_cost_minor: BigIntMinorStringSchema,
-  discount_minor: BigIntMinorStringSchema.default("0"),
-  charges_minor: BigIntMinorStringSchema.default("0"),
-  tax_rate_id: z.string().uuid().nullable().optional(),
-  tax_rate_bps: z.number().int().min(0).max(100_000).optional(),
-  is_tax_recoverable: z.boolean().optional(),
-});
+export const SupplierInvoiceLineInputSchema = z
+  .strictObject({
+    purchase_order_line_id: z.string().uuid().nullable().optional(),
+    line_kind: z.enum(["stock", "service", "expense", "asset"]).default("stock"),
+    goods_receipt_line_id: z.string().uuid().nullable().optional(),
+    item_id: z.string().uuid().nullable().optional(),
+    warehouse_id: z.string().uuid().nullable().optional(),
+    uom_id: z.string().uuid().nullable().optional(),
+    expense_account_id: z.string().uuid().nullable().optional(),
+    description: z.string().trim().min(1).max(400),
+    quantity_scaled: PositiveScaledQtyStringSchema,
+    unit_scale: z.number().int().min(0).max(6),
+    unit_cost_minor: BigIntMinorStringSchema,
+    discount_minor: BigIntMinorStringSchema.default("0"),
+    charges_minor: BigIntMinorStringSchema.default("0"),
+    tax_rate_id: z.string().uuid().nullable().optional(),
+    tax_category: z.enum(["exempt", "zero_rated", "out_of_scope"]).optional(),
+    is_tax_recoverable: z.boolean().optional(),
+  })
+  .superRefine((line, ctx) => {
+    const hasRate = Boolean(line.tax_rate_id);
+    const hasCat = Boolean(line.tax_category);
+    if (hasRate === hasCat) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Specify exactly one of tax_rate_id or tax_category ('exempt', 'zero_rated', 'out_of_scope').",
+        path: ["tax_rate_id"],
+      });
+    }
+  });
 
 export const CreateSupplierInvoicePayloadSchema = z.strictObject({
   party_link_id: z.string().uuid(),

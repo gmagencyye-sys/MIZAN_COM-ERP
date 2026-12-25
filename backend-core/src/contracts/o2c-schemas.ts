@@ -275,19 +275,32 @@ export const UpdateSalesInvoiceDraftPayloadSchema = z.strictObject({
   notes: z.string().max(1000).nullable().optional(),
   lines: z
     .array(
-      z.strictObject({
-        item_id: z.string().uuid().optional(),
-        warehouse_id: z.string().uuid().optional(),
-        sales_delivery_line_id: z.string().uuid().optional(),
-        item_batch_id: z.string().uuid().nullable().optional(),
-        lot_number: z.string().trim().min(1).max(128).nullable().optional(),
-        description: z.string().min(1).max(300),
-        quantity_scaled: PositiveBigIntMinorStringSchema,
-        unit_scale: z.number().int().min(0).max(6),
-        unit_price_minor: PositiveBigIntMinorStringSchema,
-        unit_cost_minor: BigIntMinorStringSchema.optional(),
-        tax_rate_bps: z.number().int().min(0).max(100_000),
-      })
+      z
+        .strictObject({
+          item_id: z.string().uuid().optional(),
+          warehouse_id: z.string().uuid().optional(),
+          sales_delivery_line_id: z.string().uuid().optional(),
+          item_batch_id: z.string().uuid().nullable().optional(),
+          lot_number: z.string().trim().min(1).max(128).nullable().optional(),
+          description: z.string().min(1).max(300),
+          quantity_scaled: PositiveBigIntMinorStringSchema,
+          unit_scale: z.number().int().min(0).max(6),
+          unit_price_minor: PositiveBigIntMinorStringSchema,
+          unit_cost_minor: BigIntMinorStringSchema.optional(),
+          tax_rate_id: z.string().uuid().optional(),
+          tax_category: z.enum(["exempt", "zero_rated", "out_of_scope"]).optional(),
+        })
+        .superRefine((line, ctx) => {
+          const hasRate = Boolean(line.tax_rate_id);
+          const hasCat = Boolean(line.tax_category);
+          if (hasRate === hasCat) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              message: "Specify exactly one of tax_rate_id or tax_category ('exempt', 'zero_rated', 'out_of_scope').",
+              path: ["tax_rate_id"],
+            });
+          }
+        })
     )
     .min(1)
     .optional(),
@@ -318,6 +331,8 @@ export const SalesInvoiceLineDetailSchema = z.strictObject({
   unit_scale: z.number().int().min(0).max(6),
   unit_price_minor: BigIntMinorStringSchema,
   line_gross_minor: BigIntMinorStringSchema,
+  tax_rate_id: z.string().uuid().nullable().optional(),
+  tax_category_snapshot: z.string().nullable().optional(),
   tax_rate_bps: z.number().int().min(0).max(100_000),
   tax_amount_minor: BigIntMinorStringSchema,
   unit_cost_minor: BigIntMinorStringSchema.optional(),

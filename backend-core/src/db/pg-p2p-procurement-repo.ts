@@ -2404,6 +2404,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
                 charges_minor: String(l["charges_minor"] ?? "0"),
                 line_gross_minor: String(l["line_gross_minor"]),
                 tax_rate_id: (l["tax_rate_id"] as string | null) ?? null,
+                tax_category_snapshot: (l["tax_category_snapshot"] as string | null) ?? null,
                 tax_rate_bps: Number(l["tax_rate_bps"] ?? 0),
                 tax_amount_minor: String(l["tax_amount_minor"] ?? "0"),
                 is_tax_recoverable: Boolean(l["is_tax_recoverable"] ?? false),
@@ -2473,6 +2474,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             chargesMinor: bigint;
             lineGrossMinor: bigint;
             taxRateId: string | null;
+            taxCategorySnapshot: string;
             taxRateBps: number;
             taxAmountMinor: bigint;
             isTaxRecoverable: boolean;
@@ -2609,11 +2611,17 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
               poLineRequestedQty.set(poLineId, safeAdd(poLineRequestedQty.get(poLineId) ?? 0n, qtyScaled));
             }
 
-            let taxBps = l.tax_rate_bps ?? 0;
-            let isRecoverable = l.is_tax_recoverable ?? false;
+            let taxBps = 0;
+            let isRecoverable = false;
+            let taxCategorySnapshot: string;
             if (l.tax_rate_id) {
-              const trRes = await tx.query<{ rate_bps: number; is_input_recoverable: boolean; is_active: boolean }>(
-                `SELECT rate_bps, is_input_recoverable, is_active
+              const trRes = await tx.query<{
+                rate_bps: number;
+                is_input_recoverable: boolean;
+                is_active: boolean;
+                tax_category: string | null;
+              }>(
+                `SELECT rate_bps, is_input_recoverable, is_active, tax_category
                  FROM public.tax_rates
                  WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
                 [aeId, l.tax_rate_id]
@@ -2624,6 +2632,13 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
               }
               taxBps = Number(tr.rate_bps);
               isRecoverable = Boolean(tr.is_input_recoverable);
+              taxCategorySnapshot = tr.tax_category ?? (taxBps === 0 ? "zero_rated" : "standard");
+            } else if (l.tax_category) {
+              taxCategorySnapshot = l.tax_category;
+              taxBps = 0;
+              isRecoverable = false;
+            } else {
+              throw new MizanApiError("VALIDATION_FAILED", `Supplier invoice line ${i + 1} requires tax_rate_id or tax_category.`);
             }
 
             const taxAmt = computeTaxMinor(lineGross, taxBps);
@@ -2649,6 +2664,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
               chargesMinor: chg,
               lineGrossMinor: lineGross,
               taxRateId: l.tax_rate_id ?? null,
+              taxCategorySnapshot,
               taxRateBps: taxBps,
               taxAmountMinor: taxAmt,
               isTaxRecoverable: isRecoverable,
@@ -2741,8 +2757,8 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
                  accounting_entity_id, supplier_invoice_id, line_no, line_kind, goods_receipt_line_id,
                  purchase_order_line_id, item_id, warehouse_id, uom_id, expense_account_id, description,
                  quantity_scaled, unit_scale, unit_cost_minor, discount_minor, charges_minor,
-                 line_gross_minor, tax_rate_id, tax_rate_bps, tax_amount_minor, is_tax_recoverable
-               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+                 line_gross_minor, tax_rate_id, tax_category_snapshot, tax_rate_bps, tax_amount_minor, is_tax_recoverable
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
               [
                 aeId,
                 invId,
@@ -2762,6 +2778,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
                 cl.chargesMinor.toString(),
                 cl.lineGrossMinor.toString(),
                 cl.taxRateId,
+                cl.taxCategorySnapshot,
                 cl.taxRateBps,
                 cl.taxAmountMinor.toString(),
                 cl.isTaxRecoverable,
@@ -2978,16 +2995,33 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
                 poLineRequestedQty.set(poLineId, safeAdd(poLineRequestedQty.get(poLineId) ?? 0n, qtyScaled));
               }
 
-              let taxBps = l.tax_rate_bps ?? 0;
-              let isRec = l.is_tax_recoverable ?? false;
+              let taxBps = 0;
+              let isRec = false;
+              let taxCategorySnapshot: string;
               if (l.tax_rate_id) {
-                const trRes = await tx.query<{ rate_bps: number; is_input_recoverable: boolean }>(
-                  `SELECT rate_bps, is_input_recoverable FROM public.tax_rates WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
+                const trRes = await tx.query<{
+                  rate_bps: number;
+                  is_input_recoverable: boolean;
+                  is_active: boolean;
+                  tax_category: string | null;
+                }>(
+                  `SELECT rate_bps, is_input_recoverable, is_active, tax_category
+                   FROM public.tax_rates WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
                   [aeId, l.tax_rate_id]
                 );
-                if (!trRes.rows[0]) throw new MizanApiError("VALIDATION_FAILED", "Tax rate not found.");
-                taxBps = Number(trRes.rows[0].rate_bps);
-                isRec = Boolean(trRes.rows[0].is_input_recoverable);
+                const tr = trRes.rows[0];
+                if (!tr || !tr.is_active) {
+                  throw new MizanApiError("VALIDATION_FAILED", `Configured tax rate ${l.tax_rate_id} not found or inactive.`);
+                }
+                taxBps = Number(tr.rate_bps);
+                isRec = Boolean(tr.is_input_recoverable);
+                taxCategorySnapshot = tr.tax_category ?? (taxBps === 0 ? "zero_rated" : "standard");
+              } else if (l.tax_category) {
+                taxCategorySnapshot = l.tax_category;
+                taxBps = 0;
+                isRec = false;
+              } else {
+                throw new MizanApiError("VALIDATION_FAILED", `Supplier invoice line ${i + 1} requires tax_rate_id or tax_category.`);
               }
               const taxAmt = computeTaxMinor(lineGross, taxBps);
               subtotal = safeAdd(subtotal, lineGross);
@@ -3000,8 +3034,8 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
                    accounting_entity_id, supplier_invoice_id, line_no, line_kind, goods_receipt_line_id,
                    purchase_order_line_id, item_id, warehouse_id, uom_id, expense_account_id, description,
                    quantity_scaled, unit_scale, unit_cost_minor, discount_minor, charges_minor,
-                   line_gross_minor, tax_rate_id, tax_rate_bps, tax_amount_minor, is_tax_recoverable
-                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+                   line_gross_minor, tax_rate_id, tax_category_snapshot, tax_rate_bps, tax_amount_minor, is_tax_recoverable
+                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
                 [
                   aeId,
                   invoiceId,
@@ -3021,6 +3055,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
                   chg.toString(),
                   lineGross.toString(),
                   l.tax_rate_id ?? null,
+                  taxCategorySnapshot,
                   taxBps,
                   taxAmt.toString(),
                   isRec,

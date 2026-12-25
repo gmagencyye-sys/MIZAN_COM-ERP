@@ -543,7 +543,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
           quantity_scaled: "120",
           unit_scale: 2,
           unit_price_minor: "10000",
-          tax_rate_bps: 1500,
+          tax_rate_id: taxVatId,
         }],
       };
       const invPatchHash = computeCanonicalRequestHash({ method: "PATCH", path: invPatchPath, accountingEntityId: aeA, payload: invPatchBody, expectedVersion: 1 }).requestHash;
@@ -588,7 +588,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         lines: [{
           item_id: itemIdA, warehouse_id: whIdA, sales_delivery_line_id: del1LineId,
           description: "Attempt to invoice another customer's delivery",
-          quantity_scaled: "10", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500,
+          quantity_scaled: "10", unit_scale: 2, unit_price_minor: "10000", tax_rate_id: taxVatId,
         }],
       };
       const crossCustomerHash = computeCanonicalRequestHash({
@@ -639,8 +639,8 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       const invDupPatchPath = `/api/v1/entities/${aeA}/sales-invoices/${invDupId}`;
       const invDupPatchBody = {
         lines: [
-          { item_id: itemIdA, warehouse_id: whIdA, sales_delivery_line_id: del1LineId, description: "Dup 1", quantity_scaled: "50", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500 },
-          { item_id: itemIdA, warehouse_id: whIdA, sales_delivery_line_id: del1LineId, description: "Dup 2", quantity_scaled: "50", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500 },
+          { item_id: itemIdA, warehouse_id: whIdA, sales_delivery_line_id: del1LineId, description: "Dup 1", quantity_scaled: "50", unit_scale: 2, unit_price_minor: "10000", tax_rate_id: taxVatId },
+          { item_id: itemIdA, warehouse_id: whIdA, sales_delivery_line_id: del1LineId, description: "Dup 2", quantity_scaled: "50", unit_scale: 2, unit_price_minor: "10000", tax_rate_id: taxVatId },
         ],
       };
       const invDupPatchHash = computeCanonicalRequestHash({ method: "PATCH", path: invDupPatchPath, accountingEntityId: aeA, payload: invDupPatchBody, expectedVersion: 1 }).requestHash;
@@ -663,7 +663,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       const inv2PatchBody = {
         lines: [{
           item_id: itemIdA, warehouse_id: whIdA, sales_delivery_line_id: del1LineId,
-          description: "Delivered Widget (Part 2)", quantity_scaled: "80", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500,
+          description: "Delivered Widget (Part 2)", quantity_scaled: "80", unit_scale: 2, unit_price_minor: "10000", tax_rate_id: taxVatId,
         }],
       };
       const inv2PatchHash = computeCanonicalRequestHash({ method: "PATCH", path: inv2PatchPath, accountingEntityId: aeA, payload: inv2PatchBody, expectedVersion: 1 }).requestHash;
@@ -686,7 +686,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       const inv3PatchBody = {
         lines: [{
           item_id: itemIdA, warehouse_id: whIdA, sales_delivery_line_id: del1LineId,
-          description: "Delivered Widget (Over)", quantity_scaled: "10", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500,
+          description: "Delivered Widget (Over)", quantity_scaled: "10", unit_scale: 2, unit_price_minor: "10000", tax_rate_id: taxVatId,
         }],
       };
       const inv3PatchHash = computeCanonicalRequestHash({ method: "PATCH", path: inv3PatchPath, accountingEntityId: aeA, payload: inv3PatchBody, expectedVersion: 1 }).requestHash;
@@ -1229,6 +1229,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
             unit_scale: 2,
             quantity_scaled: "300",
             unit_cost_minor: "1000",
+            tax_category: "exempt",
           },
           {
             line_kind: "service",
@@ -1238,6 +1239,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
             unit_scale: 2,
             quantity_scaled: "200",
             unit_cost_minor: "1500",
+            tax_category: "exempt",
           },
           {
             line_kind: "asset",
@@ -1247,6 +1249,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
             unit_scale: 2,
             quantity_scaled: "100",
             unit_cost_minor: "5000",
+            tax_category: "exempt",
           },
         ],
       });
@@ -1281,9 +1284,221 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
           unit_scale: 2,
           quantity_scaled: "100",
           unit_cost_minor: "5000",
+          tax_category: "exempt",
         }],
       });
       assert.equal(overInvRes.status, 409);
+
+      // A-X11 & A-X12 Server-Side Tax Integrity + A-X13 O2C Moving WAVG Valuation & Sales Return
+      const wavgItemO2cId = randomUUID();
+      const whWavgO2cId = randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.items (
+           id, accounting_entity_id, sku, name, uom_id, valuation_method,
+           inventory_account_id, cogs_account_id, revenue_account_id, is_active
+         ) VALUES ($1, $2, 'ITM-O2C-WAVG', 'O2C WAVG Item', $3, 'wavg', $4, $5, $6, true)`,
+        [wavgItemO2cId, aeA, uomIdA, glInventoryA, glCogsA, glSalesA]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.warehouses (
+           id, accounting_entity_id, site_id, code, name, status, allow_negative_stock,
+           created_by_user_id, created_by_name, updated_by_user_id, updated_by_name
+         ) VALUES ($1, $2, $3, 'WH-WAVG-O2C', 'WAVG O2C WH', 'active', false, $4, 'Owner A', $4, 'Owner A')`,
+        [whWavgO2cId, aeA, siteA, ownerA]
+      );
+      const wMov1 = randomUUID();
+      const wMov2 = randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.stock_movements (
+           id, accounting_entity_id, document_number, item_id, warehouse_id, movement_type,
+           quantity_scaled, unit_scale, unit_cost_minor, total_cost_minor, journal_entry_id,
+           created_by_user_id, created_by_name
+         ) VALUES
+           ($1, $2, 'WAVG-O2C-1', $3, $4, 'receipt', 100, 2, 400, 400, NULL, $5, 'Owner A'),
+           ($6, $2, 'WAVG-O2C-2', $3, $4, 'receipt', 100, 2, 600, 600, NULL, $5, 'Owner A')`,
+        [wMov1, aeA, wavgItemO2cId, whWavgO2cId, ownerA, wMov2]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.inventory_fifo_layers (
+           id, accounting_entity_id, warehouse_id, item_id, source_movement_id,
+           received_at_utc, initial_qty_scaled, remaining_qty_scaled, unit_scale, unit_cost_minor
+         ) VALUES
+           ($1, $2, $3, $4, $5, '2026-04-01T09:00:00Z', 100, 100, 2, 400),
+           ($6, $2, $3, $4, $7, '2026-04-01T10:00:00Z', 100, 100, 2, 600)`,
+        [randomUUID(), aeA, whWavgO2cId, wavgItemO2cId, wMov1, randomUUID(), wMov2]
+      );
+
+      // A-X11: Draft sales invoice rejects client-spoofed tax_rate_bps (422) and computes tax from tax_rate_id server-side
+      const wavgDraftRes = await signedPost(app, "tok-e3-owner-a", aeA, "/sales-invoices", {
+        party_id: partyIdA,
+        fiscal_period_id: fiscalPeriodIdA,
+        issue_date: "2026-04-04",
+        due_date: "2026-05-04",
+        currency_code: "SAR",
+        exchange_rate: "1.000000",
+        lines: [{
+          item_id: wavgItemO2cId, warehouse_id: whWavgO2cId, description: "WAVG Unit",
+          quantity_scaled: "100", unit_scale: 2, unit_price_minor: "2000", tax_rate_bps: 0,
+        }],
+      });
+      assert.equal(wavgDraftRes.status, 201);
+      const wavgInvId = ((await wavgDraftRes.json()) as any).resource_id as string;
+
+      const spoofSalesPatchPath = `/api/v1/entities/${aeA}/sales-invoices/${wavgInvId}`;
+      const spoofSalesPatchBody = {
+        lines: [{
+          item_id: wavgItemO2cId, warehouse_id: whWavgO2cId, description: "Spoofed tax",
+          quantity_scaled: "100", unit_scale: 2, unit_price_minor: "2000", tax_rate_bps: 100,
+        }],
+      };
+      const spoofSalesPatchHash = computeCanonicalRequestHash({
+        method: "PATCH", path: spoofSalesPatchPath, accountingEntityId: aeA,
+        payload: spoofSalesPatchBody, expectedVersion: 1,
+      }).requestHash;
+      const spoofSalesRes = await app.request(spoofSalesPatchPath, {
+        method: "PATCH",
+        headers: {
+          Authorization: "Bearer tok-e3-owner-a", "Content-Type": "application/json",
+          "Idempotency-Key": `idem-${randomUUID()}`, "X-Request-Hash": spoofSalesPatchHash,
+        },
+        body: JSON.stringify({
+          command_id: randomUUID(), execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL",
+          schema_version: 1, expected_version: 1, payload: spoofSalesPatchBody,
+        }),
+      });
+      assert.equal(spoofSalesRes.status, 422, "PATCH /sales-invoices/:id must reject client tax_rate_bps with 422.");
+
+      const validTaxPatchBody = {
+        lines: [{
+          item_id: wavgItemO2cId, warehouse_id: whWavgO2cId, description: "WAVG Server-Taxed Unit",
+          quantity_scaled: "100", unit_scale: 2, unit_price_minor: "2000", tax_rate_id: taxVatId,
+        }],
+      };
+      const validTaxPatchHash = computeCanonicalRequestHash({
+        method: "PATCH", path: spoofSalesPatchPath, accountingEntityId: aeA,
+        payload: validTaxPatchBody, expectedVersion: 1,
+      }).requestHash;
+      const validTaxPatchRes = await app.request(spoofSalesPatchPath, {
+        method: "PATCH",
+        headers: {
+          Authorization: "Bearer tok-e3-owner-a", "Content-Type": "application/json",
+          "Idempotency-Key": `idem-${randomUUID()}`, "X-Request-Hash": validTaxPatchHash,
+        },
+        body: JSON.stringify({
+          command_id: randomUUID(), execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL",
+          schema_version: 1, expected_version: 1, payload: validTaxPatchBody,
+        }),
+      });
+      assert.equal(validTaxPatchRes.status, 200);
+      const validTaxPatchJson = (await validTaxPatchRes.json()) as any;
+      assert.equal(validTaxPatchJson.data.tax_total_minor, "300", "Server must compute 15% of 2000 = 300.");
+
+      // A-X13: Post WAVG invoice -> consumes 100 of 200 pooled @ (400+600)/2 = 500 COGS, consolidates pool to 100 @ 500
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${wavgInvId}/validate`, { confirm: true })).status, 200);
+      const postWavgSi = await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${wavgInvId}/post`, { confirm_post: true });
+      assert.equal(postWavgSi.status, 200, `WAVG sales invoice post failed: ${await postWavgSi.clone().text()}`);
+      const postWavgJson = (await postWavgSi.json()) as any;
+      const wavgJeId = postWavgJson.data.journal_entry_id as string;
+      assert.equal(postWavgJson.data.total_cost_minor, "500", "WAVG COGS for 100 of (100@400 + 100@600) must equal 500.");
+
+      const wavgPostings = await db.adminExec.query<{ account_id: string; base_amount_minor: string }>(
+        `SELECT account_id, base_amount_minor::text FROM public.postings WHERE accounting_entity_id = $1 AND journal_entry_id = $2`,
+        [aeA, wavgJeId]
+      );
+      assert.equal(wavgPostings.rows.reduce((s, r) => s + BigInt(r.base_amount_minor), 0n), 0n, "WAVG JE must balance to 0.");
+      assert.equal(wavgPostings.rows.some((r) => r.account_id === glCogsA && r.base_amount_minor === "500"), true);
+      assert.equal(wavgPostings.rows.some((r) => r.account_id === glInventoryA && r.base_amount_minor === "-500"), true);
+
+      const remWavgLayers = await db.adminExec.query<{ remaining_qty_scaled: string; unit_cost_minor: string }>(
+        `SELECT remaining_qty_scaled::text, unit_cost_minor::text
+         FROM public.inventory_fifo_layers
+         WHERE accounting_entity_id = $1 AND warehouse_id = $2 AND item_id = $3 AND remaining_qty_scaled > 0`,
+        [aeA, whWavgO2cId, wavgItemO2cId]
+      );
+      assert.equal(remWavgLayers.rows.length, 1);
+      assert.equal(remWavgLayers.rows[0]?.remaining_qty_scaled, "100");
+      assert.equal(remWavgLayers.rows[0]?.unit_cost_minor, "500");
+
+      // Sales Return of 50 units on WAVG invoice -> restores 250 inventory cost & balanced GL
+      const wavgSiDetailRes = await app.request(`/api/v1/entities/${aeA}/sales-invoices/${wavgInvId}`, {
+        headers: { Authorization: "Bearer tok-e3-owner-a" },
+      });
+      const wavgSiLineId = ((await wavgSiDetailRes.json()) as any).data.lines[0].id as string;
+      const wavgRetCreate = await signedPost(app, "tok-e3-owner-a", aeA, "/sales-returns", {
+        sales_invoice_id: wavgInvId,
+        fiscal_period_id: fiscalPeriodIdA,
+        return_date: "2026-04-05",
+        reason: "Customer WAVG return 50 units",
+        lines: [{ sales_invoice_line_id: wavgSiLineId, quantity_scaled: "50", restock_warehouse_id: whWavgO2cId }],
+      });
+      assert.equal(wavgRetCreate.status, 201, `WAVG return create failed: ${await wavgRetCreate.clone().text()}`);
+      const wavgRetId = ((await wavgRetCreate.json()) as any).resource_id as string;
+      const wavgRetPost = await signedPost(app, "tok-e3-owner-a", aeA, `/sales-returns/${wavgRetId}/post`, { confirm_post: true });
+      assert.equal(wavgRetPost.status, 200, `WAVG return post failed: ${await wavgRetPost.clone().text()}`);
+      const wavgRetJeId = ((await wavgRetPost.json()) as any).data.journal_entry_id as string;
+      const wavgRetPostings = await db.adminExec.query<{ base_amount_minor: string }>(
+        `SELECT base_amount_minor::text FROM public.postings WHERE accounting_entity_id = $1 AND journal_entry_id = $2`,
+        [aeA, wavgRetJeId]
+      );
+      assert.equal(wavgRetPostings.rows.reduce((s, r) => s + BigInt(r.base_amount_minor), 0n), 0n);
+
+      // WAVG fail-closed 409 when allow_negative_stock=true has zero positive cost layers
+      const wavgNoCostDraft = await signedPost(app, "tok-e3-owner-a", aeA, "/sales-invoices", {
+        party_id: partyIdA,
+        fiscal_period_id: fiscalPeriodIdA,
+        issue_date: "2026-04-05",
+        due_date: "2026-05-05",
+        currency_code: "SAR",
+        exchange_rate: "1.000000",
+        lines: [{
+          item_id: itemWavgZeroCostId, warehouse_id: whNegNoCostA, description: "Uncosted WAVG sale",
+          quantity_scaled: "100", unit_scale: 2, unit_price_minor: "1000", tax_rate_bps: 0,
+        }],
+      });
+      assert.equal(wavgNoCostDraft.status, 201);
+      const wavgNoCostId = ((await wavgNoCostDraft.json()) as any).resource_id as string;
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${wavgNoCostId}/validate`, { confirm: true })).status, 200);
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${wavgNoCostId}/post`, { confirm_post: true })).status, 409);
+
+      // A-X12: Supplier invoice rejects client tax_rate_bps (422) and computes tax from tax_rate_id server-side
+      const spoofSiRes = await signedPost(app, "tok-e3-owner-a", aeA, "/supplier-invoices", {
+        party_link_id: partyIdA,
+        fiscal_period_id: fiscalPeriodIdA,
+        supplier_reference: "PINV-SPOOF-01",
+        supplier_invoice_date: "2026-04-04",
+        issue_date: "2026-04-04",
+        due_date: "2026-05-04",
+        currency_code: "SAR",
+        lines: [{
+          line_kind: "service",
+          description: "Spoofed P2P tax",
+          unit_scale: 0,
+          quantity_scaled: "1",
+          unit_cost_minor: "1000",
+          tax_rate_bps: 100,
+        }],
+      });
+      assert.equal(spoofSiRes.status, 422, "POST /supplier-invoices must reject client tax_rate_bps with 422.");
+
+      const serverTaxSiRes = await signedPost(app, "tok-e3-owner-a", aeA, "/supplier-invoices", {
+        party_link_id: partyIdA,
+        fiscal_period_id: fiscalPeriodIdA,
+        supplier_reference: "PINV-TAX-OK-01",
+        supplier_invoice_date: "2026-04-04",
+        issue_date: "2026-04-04",
+        due_date: "2026-05-04",
+        currency_code: "SAR",
+        lines: [{
+          line_kind: "service",
+          description: "Server-computed P2P tax",
+          unit_scale: 0,
+          quantity_scaled: "1",
+          unit_cost_minor: "2000",
+          tax_rate_id: taxVatId,
+        }],
+      });
+      assert.equal(serverTaxSiRes.status, 201);
+      assert.equal(((await serverTaxSiRes.json()) as any).data.grand_total_minor, "2300");
 
       // M13 Supplier Invoice Installment Settlement -> Real M28 Supplier Payment + Posting + Payable Allocation + Source RBAC (403)
       const apSchedCreate = await signedPost(app, "tok-e3-owner-a", aeA, "/installment-schedules", {

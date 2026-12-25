@@ -48,11 +48,23 @@ describe("CON-13 Closure — Zero Silent unit_scale & tax_rate_bps Defaults", ()
     });
     assert.equal(explicitZeroSales.success, true);
 
-    // 3. UpdateSalesInvoiceDraftPayloadSchema
+    // 3. UpdateSalesInvoiceDraftPayloadSchema (A-X11: forbids client tax_rate_bps, requires tax_rate_id or tax_category)
     const missingDraftDefaults = UpdateSalesInvoiceDraftPayloadSchema.safeParse({
       lines: [{ description: "Edit", quantity_scaled: "10", unit_price_minor: "200" }],
     });
     assert.equal(missingDraftDefaults.success, false);
+    assert.equal(
+      UpdateSalesInvoiceDraftPayloadSchema.safeParse({
+        lines: [{ description: "Edit", quantity_scaled: "10", unit_scale: 0, unit_price_minor: "200", tax_rate_bps: 0 }],
+      }).success,
+      false
+    );
+    assert.equal(
+      UpdateSalesInvoiceDraftPayloadSchema.safeParse({
+        lines: [{ description: "Edit", quantity_scaled: "10", unit_scale: 0, unit_price_minor: "200", tax_category: "exempt" }],
+      }).success,
+      true
+    );
 
     // 4. V1 SupplierInvoiceLineInputSchema
     assert.equal(
@@ -84,11 +96,21 @@ describe("CON-13 Closure — Zero Silent unit_scale & tax_rate_bps Defaults", ()
       true
     );
 
-    // 5. P2P SupplierInvoiceLineInputSchema & PurchaseReturnLineInputSchema
+    // 5. P2P SupplierInvoiceLineInputSchema (A-X12) & PurchaseReturnLineInputSchema
     assert.equal(
       P2pSupplierInvoiceLineInputSchema.safeParse({
         description: "P2P",
         quantity_scaled: "100",
+        unit_cost_minor: "250",
+        tax_category: "exempt",
+      }).success,
+      false
+    );
+    assert.equal(
+      P2pSupplierInvoiceLineInputSchema.safeParse({
+        description: "P2P",
+        quantity_scaled: "100",
+        unit_scale: 0,
         unit_cost_minor: "250",
       }).success,
       false
@@ -99,6 +121,17 @@ describe("CON-13 Closure — Zero Silent unit_scale & tax_rate_bps Defaults", ()
         quantity_scaled: "100",
         unit_scale: 0,
         unit_cost_minor: "250",
+        tax_rate_bps: 0,
+      }).success,
+      false
+    );
+    assert.equal(
+      P2pSupplierInvoiceLineInputSchema.safeParse({
+        description: "P2P",
+        quantity_scaled: "100",
+        unit_scale: 0,
+        unit_cost_minor: "250",
+        tax_category: "exempt",
       }).success,
       true
     );

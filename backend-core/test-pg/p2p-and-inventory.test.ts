@@ -756,6 +756,7 @@ describe("Batch 2 V1.0 — P2P & Inventory End-to-End PostgreSQL + Concurrency S
               quantity_scaled: "1",
               unit_scale: 0,
               unit_cost_minor: "500",
+              tax_category: "exempt",
             },
           ],
         },
@@ -1459,7 +1460,7 @@ describe("Batch 2 V1.0 — P2P & Inventory End-to-End PostgreSQL + Concurrency S
         payload: {
           party_link_id: supplierId, fiscal_period_id: fx.openPeriodId, supplier_reference: "RACE-INV-1",
           supplier_invoice_date: "2026-12-12", issue_date: "2026-12-12", due_date: "2027-01-12", currency_code: "USD",
-          lines: [{ line_kind: "service", description: "Race service", quantity_scaled: "1", unit_scale: 0, unit_cost_minor: "2000" }],
+          lines: [{ line_kind: "service", description: "Race service", quantity_scaled: "1", unit_scale: 0, unit_cost_minor: "2000", tax_category: "exempt" }],
         },
       });
       assert.equal(invRes.status, 201, `Race inv failed: ${JSON.stringify(invRes.json)}`);
