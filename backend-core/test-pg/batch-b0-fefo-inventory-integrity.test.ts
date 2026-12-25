@@ -405,7 +405,7 @@ async function receiveAndPostGrn(params: {
 }
 
 describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", () => {
-  it("T1..T7: Full GRN->FEFO O2C->Expiry BLOCK/WARN/ALLOW->Non-Batch Compat->Transfer/Returns/Reversal/Adjustment->STOCK_LOW->122 RLS", async () => {
+  it("T1..T7: Full GRN->FEFO O2C->Expiry BLOCK/WARN/ALLOW->Non-Batch Compat->Transfer/Returns/Reversal/Adjustment->STOCK_LOW->149 FORCE RLS", async () => {
     const db = await createIsolatedDb("fefo");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
@@ -1277,7 +1277,7 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
       assert.equal(plainLowAlert.metadata?.["total_stock_scaled"], "200");
 
       // =====================================================================
-      // T7: 122 FORCE RLS, NOBYPASSRLS, Cross-Tenant Isolation & Append-Only Triggers
+      // T7: 149 FORCE RLS, NOBYPASSRLS, Cross-Tenant Isolation & Append-Only Triggers
       // =====================================================================
       const rlsCountRes = await db.adminExec.query<{ cnt: number }>(
         `SELECT count(*)::int AS cnt
@@ -1285,7 +1285,7 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
          JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true AND c.relforcerowsecurity = true`
       );
-      assert.equal(rlsCountRes.rows[0]?.cnt, 146);
+      assert.equal(rlsCountRes.rows[0]?.cnt, 149);
 
       for (const tbl of ["analytical_dimensions", "budgets"]) {
         const tblRls = await db.adminExec.query<{ ok: boolean }>(

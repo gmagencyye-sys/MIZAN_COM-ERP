@@ -88,7 +88,7 @@ async function sendSignedCmd(
 }
 
 describe("Wave 2B — Multi-Barcodes, Batches/FEFO & M51 Notifications (PostgreSQL Suite)", () => {
-  it("supports clean 0001..0020, legacy 0019 -> 0020 data normalization, idempotent re-run, 121 FORCE RLS, 0 floats, and strict privileges", async () => {
+  it("supports clean 0001..0020, legacy 0019 -> 0020 data normalization, idempotent re-run, 149 FORCE RLS, 0 floats, and strict privileges", async () => {
     const db = await createIsolatedDb("mig");
     const preDir20 = mkdtempSync(join(tmpdir(), "mizan-pre-0020-"));
     try {
@@ -241,14 +241,14 @@ describe("Wave 2B — Multi-Barcodes, Batches/FEFO & M51 Notifications (PostgreS
         { dedupe_key: "k-low-stock", category: "STOCK_LOW" },
       ]);
 
-      // Verify 146 FORCE RLS tables, 0 floats, and privilege restrictions on Wave 2B tables
+      // Verify 149 FORCE RLS tables, 0 floats, and privilege restrictions on Wave 2B tables
       const rlsCount = await db.adminExec.query<{ cnt: number }>(
         `SELECT count(*)::int AS cnt
          FROM pg_class c
          JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true AND c.relforcerowsecurity = true`
       );
-      assert.equal(rlsCount.rows[0]?.cnt, 146);
+      assert.equal(rlsCount.rows[0]?.cnt, 149);
 
       const floats = await db.adminExec.query(
         `SELECT table_name, column_name FROM information_schema.columns
