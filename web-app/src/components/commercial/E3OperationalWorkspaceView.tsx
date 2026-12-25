@@ -245,6 +245,8 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
 
   const transitionSelected = () => {
     if (!selectedId) { setError(ar ? "اختر مستنداً من الجدول أولاً." : "Select a document from the table first."); return; }
+    if ((moduleCode === "M07" || moduleCode === "M08") && !perms.includes("sales_invoice.create")) return;
+    if (moduleCode === "M14" && !perms.includes("supplier_invoice.create")) return;
     if (moduleCode === "M07") {
       const allowed = ["sent", "accepted", "expired"];
       if (!allowed.includes(targetStatus)) return;
@@ -487,17 +489,17 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
         <p className="text-xs text-slate-500">{ar ? "لا تُستخدم قيم افتراضية مالية. أكمل المعرّفات والتواريخ والمبالغ من سياق المنشأة الفعلي. جميع المبالغ أعداد صحيحة بوحدة العملة الصغرى." : "No financial defaults are inferred. Supply IDs, dates and amounts from the live entity context. All money values are integer minor units."}</p>
         <div className="flex flex-wrap gap-2">
           {moduleCode === "M07" && <>
-            <button type="button" className={buttonClass} disabled={!isOnline || busy || !perms.includes("sales_invoice.create")} onClick={() => submitPayload("create")}>{ar ? "إنشاء عرض سعر" : "Create quotation"}</button>
-            <button type="button" className={secondaryButton} disabled={!isOnline || busy || !selectedId || !perms.includes("sales_invoice.create")} onClick={() => submitPayload("revision")}>{ar ? "إنشاء إصدار جديد" : "Create revision"}</button>
+            <button type="button" data-testid="e3-create-quotation" className={buttonClass} disabled={!isOnline || busy || !perms.includes("sales_invoice.create")} onClick={() => submitPayload("create")}>{ar ? "إنشاء عرض سعر" : "Create quotation"}</button>
+            <button type="button" data-testid="e3-create-quotation-revision" className={secondaryButton} disabled={!isOnline || busy || !selectedId || !perms.includes("sales_invoice.create")} onClick={() => submitPayload("revision")}>{ar ? "إنشاء إصدار جديد" : "Create revision"}</button>
           </>}
-          {moduleCode === "M08" && <button type="button" className={buttonClass} disabled={!isOnline || busy || !perms.includes("sales_invoice.create")} onClick={() => submitPayload("create")}>{ar ? "إنشاء أمر بيع" : "Create sales order"}</button>}
+          {moduleCode === "M08" && <button type="button" data-testid="e3-create-sales-order" className={buttonClass} disabled={!isOnline || busy || !perms.includes("sales_invoice.create")} onClick={() => submitPayload("create")}>{ar ? "إنشاء أمر بيع" : "Create sales order"}</button>}
           {moduleCode === "M09" && <>
-            <button type="button" className={buttonClass} disabled={!isOnline || busy || !perms.includes("cash_receipt.create")} onClick={() => submitPayload("create")}>{ar ? "فتح جلسة POS" : "Open POS session"}</button>
-            <button type="button" className={secondaryButton} disabled={!isOnline || busy || !selectedId || !perms.includes("sales_invoice.create")} onClick={() => submitPayload("checkout")}>{ar ? "تنفيذ Checkout" : "Checkout order"}</button>
+            <button type="button" data-testid="e3-open-pos-session" className={buttonClass} disabled={!isOnline || busy || !perms.includes("cash_receipt.create")} onClick={() => submitPayload("create")}>{ar ? "فتح جلسة POS" : "Open POS session"}</button>
+            <button type="button" data-testid="e3-pos-checkout" className={secondaryButton} disabled={!isOnline || busy || !selectedId || !perms.includes("sales_invoice.create")} onClick={() => submitPayload("checkout")}>{ar ? "تنفيذ Checkout" : "Checkout order"}</button>
           </>}
           {moduleCode === "M11" && <>
             <p className="text-xs text-slate-500">{ar ? "اختر أمر البيع من السجل ثم أدخل معرفات سطور الأمر والكميات المتبقية في حمولة التسليم." : "Select a sales order from the register, then enter its line IDs and undelivered quantities in the delivery payload."}</p>
-            <button type="button" className={buttonClass} disabled={!isOnline || busy || !selectedId || !perms.includes("sales_invoice.create")} onClick={() => {
+            <button type="button" data-testid="e3-prepare-delivery" className={buttonClass} disabled={!isOnline || busy || !selectedId || !perms.includes("sales_invoice.create")} onClick={() => {
               const order = rows.map(recordOf).find((row) => row.id === selectedId);
               setPayloads((prev) => ({ ...prev, M11: JSON.stringify({
                 sales_order_id: selectedId,
@@ -506,31 +508,31 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
                 lines: Array.isArray(order?.lines) ? order.lines.map((raw) => { const line = recordOf(raw); return { sales_order_line_id: textOf(line.id), warehouse_id: textOf(line.warehouse_id), qty_delivered_scaled: textOf(line.qty_open_scaled ?? line.qty_remaining_scaled ?? line.qty_ordered_scaled) }; }) : [],
               }, null, 2) }));
             }}>{ar ? "تهيئة حمولة التسليم من الأمر المحدد" : "Prepare delivery payload from selected order"}</button>
-            <button type="button" className={secondaryButton} disabled={!isOnline || busy || !perms.includes("sales_invoice.create")} onClick={() => submitPayload("delivery")}>{ar ? "إنشاء مستند تسليم" : "Create delivery"}</button>
+            <button type="button" data-testid="e3-create-delivery" className={secondaryButton} disabled={!isOnline || busy || !selectedId || !perms.includes("sales_invoice.create")} onClick={() => submitPayload("delivery")}>{ar ? "إنشاء مستند تسليم" : "Create delivery"}</button>
           </>}
-          {moduleCode === "M14" && <button type="button" className={buttonClass} disabled={!isOnline || busy || !perms.includes("supplier_invoice.create")} onClick={() => submitPayload("create")}>{ar ? "إنشاء أمر شراء" : "Create purchase order"}</button>}
+          {moduleCode === "M14" && <button type="button" data-testid="e3-create-purchase-order" className={buttonClass} disabled={!isOnline || busy || !perms.includes("supplier_invoice.create")} onClick={() => submitPayload("create")}>{ar ? "إنشاء أمر شراء" : "Create purchase order"}</button>
         </div>
       </section>
       <section className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
         <h3 className="font-bold">{ar ? "الإجراءات على المستند المحدد" : "Actions on selected document"}</h3>
         <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">{ar ? "معرّف المستند" : "Selected document ID"}
-          <input className={inputClass + " mt-1 font-mono"} value={selectedId} onChange={(e) => setSelectedId(e.target.value)} placeholder="UUID" disabled={busy}/>
+          <input className={inputClass + " mt-1 font-mono"} value={selectedId} onChange={(e) => setSelectedId(e.target.value)} placeholder="UUID" disabled={busy} data-testid="e3-selected-id-input"/>
         </label>
         {(moduleCode === "M07" || moduleCode === "M08" || moduleCode === "M14") && <>
           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">{ar ? "الحالة المستهدفة" : "Target status"}
-            <select className={inputClass + " mt-1"} value={targetStatus} onChange={(e) => setTargetStatus(e.target.value)}>
+            <select className={inputClass + " mt-1"} value={targetStatus} onChange={(e) => setTargetStatus(e.target.value)} data-testid="e3-target-status">
               {(moduleCode === "M07" ? ["sent", "accepted", "expired"] : moduleCode === "M08" ? ["open", "cancelled"] : ["approved", "open", "cancelled"]).map((status) => <option key={status} value={status}>{status}</option>)}
             </select>
           </label>
-          <button type="button" className={secondaryButton} onClick={transitionSelected} disabled={!isOnline || busy || !selectedId || !canCreate}>{ar ? "تحديث الحالة" : "Transition status"}</button>
+          <button type="button" data-testid="e3-transition-selected" className={secondaryButton} onClick={transitionSelected} disabled={!isOnline || busy || !selectedId || (moduleCode === "M14" ? !perms.includes("supplier_invoice.create") : !perms.includes("sales_invoice.create"))}>{ar ? "تحديث الحالة" : "Transition status"}</button>
         </>}
         {moduleCode === "M07" && <>
           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">{ar ? "تاريخ أمر البيع الناتج" : "Converted sales-order date"}<input className={inputClass + " mt-1"} type="date" value={actionDate} onChange={(e) => setActionDate(e.target.value)}/></label>
-          <button type="button" className={secondaryButton} onClick={convertQuotation} disabled={!isOnline || busy || !selectedId || !perms.includes("sales_invoice.create")}>{ar ? "تحويل العرض إلى أمر بيع" : "Convert to sales order"}</button>
+          <button type="button" data-testid="e3-convert-quotation" className={secondaryButton} onClick={convertQuotation} disabled={!isOnline || busy || !selectedId || !perms.includes("sales_invoice.create")}>{ar ? "تحويل العرض إلى أمر بيع" : "Convert to sales order"}</button>
         </>}
         {moduleCode === "M09" && <>
           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">{ar ? "الرصيد المعدود عند الإقفال (صغرى)" : "Counted closing amount (minor)"}<input className={inputClass + " mt-1"} inputMode="numeric" value={closingCounted} onChange={(e) => setClosingCounted(e.target.value)}/></label>
-          <button type="button" className={secondaryButton} onClick={closePosSession} disabled={!isOnline || busy || !selectedId || !perms.includes("cash_receipt.create")}>{ar ? "إقفال جلسة POS" : "Close POS session"}</button>
+          <button type="button" data-testid="e3-close-pos-session" className={secondaryButton} onClick={closePosSession} disabled={!isOnline || busy || !selectedId || !perms.includes("cash_receipt.create")}>{ar ? "إقفال جلسة POS" : "Close POS session"}</button>
         </>}
         {moduleCode === "M14" && <>
           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">{ar ? "تاريخ الاستلام/فاتورة المورد" : "Receipt / supplier invoice date"}<input className={inputClass + " mt-1"} type="date" value={actionDate} onChange={(e) => setActionDate(e.target.value)} disabled={busy}/></label>
@@ -573,7 +575,7 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
     {canRead && moduleCode !== "M56" && <section className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
       <div className="flex items-center justify-between gap-2"><h3 className="font-bold">{ar ? "سجل المستندات" : "Document register"}</h3><span className="text-xs text-slate-500">{rows.length}</span></div>
       {loading ? <p className="text-sm text-slate-500">{ar ? "جارٍ التحميل..." : "Loading..."}</p> : moduleCode === "M11" ? <p className="text-sm text-slate-500">{ar ? "إنشاء التسليم متاح من خلال الحمولة المعيارية؛ تُعاد نتيجة حركة المخزون من الخادم." : "Delivery creation is available through the canonical payload; the server response returns the resulting stock movement."}</p> : rows.length === 0 ? <p className="text-sm text-slate-500">{ar ? "لا توجد سجلات." : "No records found."}</p> :
-        <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-sm"><thead className="bg-slate-50 dark:bg-slate-950"><tr><th className="p-3 text-start">ID</th><th className="p-3 text-start">{ar ? "رقم المستند" : "Document"}</th><th className="p-3 text-start">{ar ? "الحالة" : "Status"}</th><th className="p-3 text-end">{ar ? "الإجمالي (صغرى)" : "Total (minor)"}</th><th className="p-3 text-start">{ar ? "تحديد" : "Select"}</th></tr></thead><tbody>{rows.map((raw) => { const row = recordOf(raw); return <tr key={textOf(row.id)} className="border-t border-slate-100 dark:border-slate-800"><td className="p-3 font-mono text-xs">{textOf(row.id)}</td><td className="p-3">{textOf(row.document_number ?? row.template_code ?? row.session_code)}</td><td className="p-3">{textOf(row.status)}</td><td className="p-3 text-end tabular-nums">{textOf(row.grand_total_minor ?? row.opening_float_minor ?? row.currency_code)}</td><td className="p-3"><button type="button" className="text-[#881C2D] underline text-xs" onClick={() => moduleCode === "M09" ? void selectPosSession(textOf(row.id)) : setSelectedId(textOf(row.id))}>{ar ? "اختيار" : "Select"}</button></td></tr>; })}</tbody></table></div>}
+        <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-sm"><thead className="bg-slate-50 dark:bg-slate-950"><tr><th className="p-3 text-start">ID</th><th className="p-3 text-start">{ar ? "رقم المستند" : "Document"}</th><th className="p-3 text-start">{ar ? "الحالة" : "Status"}</th><th className="p-3 text-end">{ar ? "الإجمالي (صغرى)" : "Total (minor)"}</th><th className="p-3 text-start">{ar ? "تحديد" : "Select"}</th></tr></thead><tbody>{rows.map((raw) => { const row = recordOf(raw); return <tr key={textOf(row.id)} className="border-t border-slate-100 dark:border-slate-800"><td className="p-3 font-mono text-xs">{textOf(row.id)}</td><td className="p-3">{textOf(row.document_number ?? row.template_code ?? row.session_code)}</td><td className="p-3">{textOf(row.status)}</td><td className="p-3 text-end tabular-nums">{textOf(row.grand_total_minor ?? row.opening_float_minor ?? row.currency_code)}</td><td className="p-3"><button type="button" data-testid={"e3-select-row-" + textOf(row.id)} className="text-[#881C2D] underline text-xs" onClick={() => moduleCode === "M09" ? void selectPosSession(textOf(row.id)) : setSelectedId(textOf(row.id))}>{ar ? "اختيار" : "Select"}</button></td></tr>; })}</tbody></table></div>}
       {selected && <p className="text-xs text-slate-500">{ar ? "المحدد" : "Selected"}: <span className="font-mono">{textOf(selected.id)}</span></p>}
       {moduleCode === "M09" && selectedId && <div data-testid="m09-pos-orders" className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 space-y-2">
         <h4 className="font-semibold">{ar ? "طلبات جلسة POS المحددة" : "Orders in selected POS session"}</h4>
