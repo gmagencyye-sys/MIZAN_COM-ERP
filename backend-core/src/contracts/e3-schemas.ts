@@ -275,6 +275,21 @@ export type CreateInstallmentSchedulePayload = z.infer<typeof CreateInstallmentS
 
 export const RecordInstallmentPaymentPayloadSchema = z.strictObject({
   amount_paid_minor: PositiveMinorStringSchema,
+  fiscal_period_id: z.string().uuid(),
+  payment_date: IsoDateOnlySchema,
+  exchange_rate: z.string().regex(/^\\d+(?:\\.\\d{1,6})?$/).default("1.000000"),
+  cash_account_id: z.string().uuid().nullable().optional(),
+  bank_account_id: z.string().uuid().nullable().optional(),
+  payment_method: z.enum(["cash", "bank_transfer", "cheque", "card", "other"]).optional(),
+  reference: z.string().trim().max(120).nullable().optional(),
+  provider_confirmation_status: z.enum(["not_applicable", "pending_confirmation", "confirmed", "failed"]).default("not_applicable"),
+  notes: z.string().max(1000).nullable().optional(),
+}).superRefine((payload, ctx) => {
+  const hasCash = Boolean(payload.cash_account_id);
+  const hasBank = Boolean(payload.bank_account_id);
+  if (hasCash === hasBank) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Specify exactly one of cash_account_id or bank_account_id.", path: ["cash_account_id"] });
+  }
 });
 export type RecordInstallmentPaymentPayload = z.infer<typeof RecordInstallmentPaymentPayloadSchema>;
 
