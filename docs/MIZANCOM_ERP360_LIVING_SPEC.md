@@ -1,6 +1,6 @@
 # MIZANCOM ERP360 — Living Spec & Module Parity Reference
 
-> **آخر تحديث مرجعي — PR #11 (2026-12-25):** Code HEAD `6827fb4ebbc5aeb296b2891ffe89819c8cfaa76b` اجتاز Run #388 (`51843424882`) بنتيجة 10/10 SUCCESS. PR #11 يغلق M37/M38 عمودياً مع M28 disbursement؛ جميع الوحدات الستين تظل V1.0 Universal. المرجع الحالي: 27 migrations، OpenAPI 3.1.0 (237 paths / 309 operations)، 149 FORCE RLS، 187 صلاحية، flags 46/14 وvertical closure 45/60 باستبعاد M57 الجزئي. C01–C09 لا تزال NOT_VERIFIED.
+> **آخر تحديث مرجعي — PR #12 (2026-12-26):** Code HEAD `732e4cf959f4990effcf1fffcffb6edbf3afd2a9` اجتاز Run #393 (`51860151339`) بنتيجة **10/10 SUCCESS**. M39 Asset & Property Rental Leases مغلق رأسياً في Web/REST/PostgreSQL مع M28 deposits/installments/collections. PR #11 main merge `5d909e632426a18a5abc366d69b76a49b978cf4e` تأكد بـ Run #390 (10/10). المرجع الحالي: 28 migrations، OpenAPI 3.1.0 (251 paths / 327 operations)، 151 FORCE RLS، 187 صلاحية، catalogue 47/13، vertical closure 46/60 مع M57 PARTIAL. `ADR-024/025 = DRAFT`; `TD-06 = OPEN`; C01–C09 NOT_VERIFIED.
 
 ---
 
@@ -221,7 +221,7 @@
 ## Owner Universal Re-Ratification — 2026-12-25 (controlling; supersedes prior scope notes)
 
 - **V1.0 Universal = all 60 modules `M01–M60` across `E1–E5`, without exception.** Earlier `42`-module / `18`-exclusion wording is withdrawn and has no current release authority.
-- `ADR-024 = ACCEPTED — OWNER APPROVED FOR V1.0 UNIVERSAL`; `ADR-025 = ACCEPTED — OWNER APPROVED FOR V1.0 UNIVERSAL`; `AUD-09 = BACKEND_CANONICAL_LOCKED (0..6 BigInt + Golden Vectors) / ANDROID_ALIGNMENT_PENDING_E5_UNLOCK`; `AUD-10 = CLOSED`; `AUD-08 = CI_VERIFIED / LIVE_NOT_VERIFIED`; `TD-06 = OPEN (Android/M57 only)`; `TD-07 / CON-14 = OPEN (Room v9 + SQLCipher, E5)`; M57 remains partial and mandatory. Preserve `app/**` and Room v8 until explicit E5 Android unlock.
+- `ADR-024 = DRAFT`; `ADR-025 = DRAFT`; `AUD-09 = BACKEND_CANONICAL_LOCKED (0..6 BigInt + Golden Vectors) / ANDROID_ALIGNMENT_PENDING_E5_UNLOCK`; `AUD-10 = CLOSED`; `AUD-08 = CI_VERIFIED / LIVE_NOT_VERIFIED`; `TD-06 = OPEN (Android/M57 only)`; `TD-07 / CON-14 = OPEN (Room v9 + SQLCipher, E5)`; M57 remains partial and mandatory. Preserve `app/**` and Room v8 until explicit E5 Android unlock.
 - ADR-023 Online-Only remains frozen: no Web financial ledger, IndexedDB ledger or financial outbox. `TD-06 = OPEN` means the debt remains tracked and must be resolved, not that offline Web financial writes are authorized.
 - **M59 discrepancy preserved verbatim:** `فروقات_الوحدات!B63 = A4 Printing`; `فروقات_الوحدات!C63 = Post-V1.0 / V1.x`; Owner roadmap `A4 Printing & Stationery Layouts`. M59 remains mandatory V1.0.
 - **PR #8 evidence:** code HEAD `9d687961178f36953fa981247de1f5e30584f554`; Run #358 `51749867039` = `10/10 SUCCESS`. PR #8 covers `E3 + M56` only. PR #7 is CLOSED; PR #8 base is `main` SHA `7a5a19540a5c813debe695da0389cbcd48ce40f7`.
@@ -296,3 +296,15 @@ Run #364 (`51758273286`) completed 10/10 SUCCESS on exact code HEAD `949ba405911
 - `M59` discrepancy remains verbatim: `فروقات_الوحدات!B63 = A4 Printing`; `فروقات_الوحدات!C63 = Post-V1.0 / V1.x`; Owner roadmap label = `A4 Printing & Stationery Layouts`.
 - `company-accounting` remains NOT_INSPECTED / NOT_TOUCHED. The historical `E1_E2_CLOSURE_EVIDENCE_MATRIX.md` is unchanged.
 - Next planned slice after PR #11 governance completion: **PR #12 — E4 Slice 3, M39 Asset & Property Rental Leases**.
+
+
+## PR #12 — M39 Rental Leases: current vertical closure and Android parity (2026-12-26)
+
+- Exact code HEAD `732e4cf959f4990effcf1fffcffb6edbf3afd2a9`; PR Run #393 (`51860151339`) **10/10 SUCCESS**. PR #11 `main` merge `5d909e632426a18a5abc366d69b76a49b978cf4e` was confirmed by push Run #390 (`51846869424`) 10/10.
+- Web Native remains Online-Only: `RentalLeasesView.tsx` calls typed `MizanWebApiClient` endpoints; route guards are in `rental-leases-routes.ts:125-550`; Migration 0028 provides tenant-scoped lease, collection and deposit storage.
+- M39 Chromium proof `e2e/batch3-browser-e2e.mjs:3870-4109`: asset with cost center; create/activate lease; M28 deposit receipt; installment accrual; partial/full collection; deposit refund; termination; asset `available`; PostgreSQL persistence after reload; five balanced journals and zero AR/AP/Inventory/Cash/Fixed Assets variance.
+- Android native surfaces: `RentalsScreen.kt:102,146` main screen; contracts/installments `:288,577`; profitability `:358,776`; maintenance `:366,864`. ViewModel operations `RentalLeaseViewModel.kt:115,144,162,195,230`; repository operations `RentalLeaseRepository.kt:197,346,559,781,917`.
+- **P2 parity disclosure:** Android has Room maintenance-log UI/entity/write paths; Web M39 has no matching Online-Only maintenance CRUD/API path. Android Cloud Mode disables local Room writes; this is not claimed cloud-equivalent or closed and remains mandatory V1.0.
+- RBAC: `fixed_asset.read` / `account.read` Owner/Admin/Accountant/Viewer; create/update, journal draft/post, cash receipt and payment post Owner/Admin/Accountant; `approval.approve` Owner/Admin; Operator has no M39 permissions. Canonical count remains 187.
+- Current totals: 28 migrations, 151 FORCE RLS, OpenAPI 251/327, catalogue 47/60 and vertical closure 46/60 with M57 PARTIAL. All 60 modules and C01–C09 remain V1.0 obligations.
+- Governance defaults remain `ADR-024/025 = DRAFT`, `TD-06 = OPEN`; Room v8 and `app/**` remain frozen pending explicit E5 unlock.
