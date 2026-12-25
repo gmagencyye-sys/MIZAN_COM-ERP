@@ -1422,6 +1422,16 @@ async function main() {
     await checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes("/sales-orders") && r.status() === 200);
     await checkerPage.waitForSelector('[data-testid="e3-select-row-' + e3SalesOrderId + '"]');
 
+    // POS checkout requires an active journal and an open fiscal period; seed a real tenant journal before the UI flow.
+    const e3PosJournalCode = "E3POS-" + e3Suffix;
+    const e3PosJournalRes = await signedApiRequest(checkerAuth.idToken, "POST", "/journals", {
+      code: e3PosJournalCode,
+      name: "E3 Browser POS General Journal " + e3Suffix,
+      journal_type: "general",
+      is_active: true,
+    });
+    assert.equal(e3PosJournalRes.status, 201, "M09 must have a real active journal before checkout");
+
     // M09: open a cash-backed POS session, checkout one FIFO item, then close at the exact counted amount.
     await checkerPage.click('[data-testid="e3-tab-M09"]');
     const e3SessionCode = "E3-POS-" + e3Suffix;
@@ -1483,6 +1493,11 @@ async function main() {
          FROM public.pos_sessions WHERE accounting_entity_id = $1 AND id = $2::uuid`,
         [aeId, e3PosSessionId]
       );
+      const journal = await tx.query(
+        `SELECT code, is_active FROM public.journals
+         WHERE accounting_entity_id = $1 AND code = $2`,
+        [aeId, e3PosJournalCode]
+      );
       const order = await tx.query(
         `SELECT status, grand_total_minor::text AS grand_total_minor, journal_entry_id
          FROM public.pos_orders WHERE accounting_entity_id = $1 AND id = $2::uuid`,
@@ -1503,8 +1518,10 @@ async function main() {
          WHERE accounting_entity_id = $1 AND entity_id IN ($2::uuid, $3::uuid)`,
         [aeId, e3PosSessionId, e3PosOrderId]
       );
-      return { session: session.rows[0], order: order.rows[0], stock: stock.rows[0], gl: gl.rows[0], auditCount: audits.rows[0]?.count ?? 0 };
+      return { session: session.rows[0], journal: journal.rows[0], order: order.rows[0], stock: stock.rows[0], gl: gl.rows[0], auditCount: audits.rows[0]?.count ?? 0 };
     });
+    assert.equal(e3PosProof.journal?.code, e3PosJournalCode);
+    assert.equal(e3PosProof.journal?.is_active, true);
     assert.equal(e3PosProof.session?.status, "closed");
     assert.equal(e3PosProof.session?.closing_counted_minor, "5000");
     assert.equal(e3PosProof.session?.variance_minor, "0");
