@@ -935,7 +935,11 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         }],
       });
       assert.equal(poRes.status, 201);
-      const poId = ((await poRes.json()) as any).resource_id as string;\n      const createdPo = (await poRes.clone().json()) as any;\n      assert.equal(createdPo.data.lines.length, 1);\n      assert.equal(createdPo.data.lines[0].line_kind, "stock");\n      assert.equal(createdPo.data.lines[0].qty_ordered_scaled, "500");
+      const poBody = (await poRes.json()) as any;
+      const poId = poBody.resource_id as string;
+      assert.equal(poBody.data.lines.length, 1);
+      assert.equal(poBody.data.lines[0].line_kind, "stock");
+      assert.equal(poBody.data.lines[0].qty_ordered_scaled, "500");
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/purchase-orders/${poId}/transition`, { target_status: "approved" })).status, 200);
       const directReceived = await signedPost(app, "tok-e3-owner-a", aeA, `/purchase-orders/${poId}/transition`, { target_status: "received" });
       assert.equal(directReceived.status, 409, "A PO must not be marked received outside the Goods Receipt workflow.");
