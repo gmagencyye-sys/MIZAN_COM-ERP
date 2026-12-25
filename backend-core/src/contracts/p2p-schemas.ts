@@ -169,6 +169,17 @@ export const CreateGoodsReceiptPayloadSchema = z.strictObject({
   warehouse_location_code: z.string().trim().max(64).nullable().optional(),
   notes: z.string().max(1000).nullable().optional(),
   lines: z.array(GoodsReceiptLineInputSchema).min(1).max(200),
+}).superRefine((payload, ctx) => {
+  const poLineIds = payload.lines.map((line) => line.purchase_order_line_id).filter((id): id is string => Boolean(id));
+  if (payload.purchase_order_id && poLineIds.length !== payload.lines.length) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Every PO-linked goods receipt line must reference its purchase_order_line_id.", path: ["lines"] });
+  }
+  if (!payload.purchase_order_id && poLineIds.length > 0) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "purchase_order_line_id requires purchase_order_id on the goods receipt header.", path: ["purchase_order_id"] });
+  }
+  if (new Set(poLineIds).size !== poLineIds.length) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "A PO line may appear only once per goods receipt.", path: ["lines"] });
+  }
 });
 
 export const InspectGoodsReceiptLineSchema = z.strictObject({
