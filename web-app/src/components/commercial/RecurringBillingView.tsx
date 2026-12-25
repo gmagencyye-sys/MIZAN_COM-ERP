@@ -189,7 +189,7 @@ export const RecurringBillingView: React.FC<Props> = ({ locale, isOnline, tenant
       setError(ar ? "اختر حساب قبض/دفع نشطاً." : "Select an active cash or bank account.");
       return;
     }
-    if (!/^\\d+$/.test(settlementAmount) || BigInt(settlementAmount) <= 0n) {
+    if (!/^[0-9]+$/.test(settlementAmount) || BigInt(settlementAmount) <= 0n) {
       setError(ar ? "أدخل مبلغ تسوية موجباً بوحدة العملة الصغرى." : "Enter a positive settlement amount in minor units.");
       return;
     }
