@@ -843,6 +843,20 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.equal(closeRes.status, 200);
       assert.equal(((await closeRes.json()) as any).data.variance_minor, "0");
 
+      // Migration 0025: completed POS cash orders must be included in CASH subledger-to-GL reconciliation.
+      const posCashReconRes = await app.request(
+        `/api/v1/entities/${aeA}/reconciliation/subledger-to-gl`,
+        { headers: { Authorization: "Bearer tok-e3-owner-a" } }
+      );
+      assert.equal(posCashReconRes.status, 200, await posCashReconRes.clone().text());
+      const posCashReconJson = (await posCashReconRes.json()) as any;
+      const posCashReconRow = posCashReconJson.data.rows.find((row: any) => row.subledger_code === "CASH");
+      assert.ok(posCashReconRow, "CASH reconciliation row must be present after POS checkout");
+      assert.equal(posCashReconRow.subledger_minor, "41500");
+      assert.equal(posCashReconRow.gl_minor, "41500");
+      assert.equal(posCashReconRow.variance_minor, "0");
+      assert.equal(posCashReconRow.reconciled, true);
+
       // Explicit tax_category: 'exempt' on POS checkout saves non-null snapshot & zero tax;
       // FIFO & WAVG partial shortage on allow_negative_stock=true warehouse fail closed (409 NEGATIVE_STOCK_COST_UNAVAILABLE)
       const posOpenNeg = await signedPost(app, "tok-e3-owner-a", aeA, "/pos/sessions", {
