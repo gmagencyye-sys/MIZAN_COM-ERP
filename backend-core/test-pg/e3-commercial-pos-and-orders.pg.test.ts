@@ -1215,9 +1215,11 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       const grStockDetail = await app.request(`/api/v1/entities/${aeA}/goods-receipts`, { headers: { Authorization: "Bearer tok-e3-owner-a" } });
       const grStockObj = ((await grStockDetail.json()) as any).data.goods_receipts.find((g: any) => g.id === grStockId);
       const grStockLineId = grStockObj.lines[0].id as string;
-      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/goods-receipts/${grStockId}/inspect`, { qc_required: false })).status, 200);
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/goods-receipts/${grStockId}/inspect`, {
+        lines: [{ line_id: grStockLineId, accepted_qty_scaled: "300", rejected_qty_scaled: "0" }],
+      })).status, 200);
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/goods-receipts/${grStockId}/decide`, {
-        decision: "accept_all", lines: [{ goods_receipt_line_id: grStockLineId, accepted_qty_scaled: "300", rejected_qty_scaled: "0" }],
+        decision: "accept",
       })).status, 200);
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/goods-receipts/${grStockId}/post`, {})).status, 200);
 
@@ -1250,9 +1252,11 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       const grSvcObj = ((await grSvcList.json()) as any).data.goods_receipts.find((g: any) => g.id === grSvcId);
       const grSvcLineId = grSvcObj.lines[0].id as string;
       assert.equal(grSvcObj.lines[0].line_kind, "service");
-      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/goods-receipts/${grSvcId}/inspect`, { qc_required: false })).status, 200);
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/goods-receipts/${grSvcId}/inspect`, {
+        lines: [{ line_id: grSvcLineId, accepted_qty_scaled: "200", rejected_qty_scaled: "0" }],
+      })).status, 200);
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/goods-receipts/${grSvcId}/decide`, {
-        decision: "accept_all", lines: [{ goods_receipt_line_id: grSvcLineId, accepted_qty_scaled: "200", rejected_qty_scaled: "0" }],
+        decision: "accept",
       })).status, 200);
       const postSvcGr = await signedPost(app, "tok-e3-owner-a", aeA, `/goods-receipts/${grSvcId}/post`, {});
       assert.equal(postSvcGr.status, 200);
