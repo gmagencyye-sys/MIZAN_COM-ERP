@@ -2368,6 +2368,165 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
       }
     },
 
+    async claimDueRecurringTemplateRuns({ ctx, payload, allowedDocumentKinds }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      if (allowedDocumentKinds.length === 0) return [];
+      return withTenantAppTransaction(runner, aeId, async (tx) => {
+        const due = await tx.query<Record<string, unknown>>(
+          `SELECT t.id AS template_id, t.template_code, t.document_kind, t.cadence,
+                  t.next_run_date::text AS scheduled_date, t.currency_code,
+                  t.amount_minor::text AS amount_minor, t.document_payload
+           FROM public.recurring_templates t
+           WHERE t.accounting_entity_id = $1
+             AND t.is_active = true
+             AND t.next_run_date <= $2::date
+             AND t.document_kind = ANY($3::text[])
+             AND t.document_payload IS NOT NULL
+             AND NOT EXISTS (
+               SELECT 1 FROM public.recurring_template_runs r
+               WHERE r.accounting_entity_id = t.accounting_entity_id
+                 AND r.template_id = t.id
+                 AND r.scheduled_date = t.next_run_date
+                 AND (
+                   r.status = 'created'
+                   OR (r.status = 'processing' AND r.lease_until_utc > now())
+                 )
+             )
+           ORDER BY t.next_run_date ASC, t.id ASC
+           LIMIT $4
+           FOR UPDATE OF t SKIP LOCKED`,
+          [aeId, payload.as_of_date ?? new Date().toISOString().slice(0, 10), allowedDocumentKinds, payload.limit],
+        );
+
+        const claimed: Record<string, unknown>[] = [];
+        for (const template of due.rows) {
+          const templateId = String(template["template_id"]);
+          const scheduledDate = String(template["scheduled_date"]);
+          const idempotencyKey = `m13-recurring-${templateId}-${scheduledDate}`;
+          const run = await tx.query<{ id: string }>(
+            `INSERT INTO public.recurring_template_runs (
+               id, accounting_entity_id, template_id, scheduled_date, idempotency_key,
+               status, attempt_count, last_attempt_at_utc, lease_until_utc
+             ) VALUES ($1,$2,$3,$4::date,$5,'processing',1,now(),now() + interval '5 minutes')
+             ON CONFLICT (accounting_entity_id, template_id, scheduled_date)
+             DO UPDATE SET
+               status = 'processing',
+               attempt_count = public.recurring_template_runs.attempt_count + 1,
+               last_error_code = NULL,
+               last_attempt_at_utc = now(),
+               lease_until_utc = now() + interval '5 minutes',
+               updated_at_utc = now()
+             WHERE public.recurring_template_runs.status = 'failed'
+                OR (public.recurring_template_runs.status = 'processing'
+                    AND public.recurring_template_runs.lease_until_utc <= now())
+             RETURNING id`,
+            [randomUUID(), aeId, templateId, scheduledDate, idempotencyKey],
+          );
+          if (run.rows[0]) {
+            claimed.push({ ...template, run_id: run.rows[0].id, idempotency_key: idempotencyKey });
+          }
+        }
+        return claimed;
+      });
+    },
+
+    async completeRecurringTemplateRun({ ctx, runId, documentTable, documentId, generatedAmountMinor, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const run = await tx.query<{
+            template_id: string;
+            scheduled_date: string;
+            cadence: string;
+            amount_minor: string;
+            template_code: string;
+          }>(
+            `SELECT r.template_id, r.scheduled_date::text AS scheduled_date,
+                    t.cadence, t.amount_minor::text AS amount_minor, t.template_code
+             FROM public.recurring_template_runs r
+             JOIN public.recurring_templates t
+               ON t.accounting_entity_id = r.accounting_entity_id AND t.id = r.template_id
+             WHERE r.accounting_entity_id = $1 AND r.id = $2 AND r.status = 'processing'
+             FOR UPDATE OF r, t`,
+            [aeId, runId],
+          );
+          const row = run.rows[0];
+          if (!row) throw new MizanApiError("CONFLICT", "Recurring run is not in a claimable processing state.");
+          const expectedAmount = parseBigIntMinorString(row.amount_minor, "template.amount_minor");
+          const actualAmount = parseBigIntMinorString(generatedAmountMinor, "generated_amount_minor");
+          if (actualAmount !== expectedAmount) {
+            throw new MizanApiError("VALIDATION_FAILED", "Generated invoice total does not match the recurring template's immutable amount snapshot.", {
+              conflict_reason: "RECURRING_AMOUNT_MISMATCH",
+            });
+          }
+
+          await tx.query(
+            `UPDATE public.recurring_template_runs
+             SET status = 'created', generated_document_table = $3, generated_document_id = $4,
+                 last_error_code = NULL, lease_until_utc = NULL,
+                 completed_at_utc = now(), updated_at_utc = now()
+             WHERE accounting_entity_id = $1 AND id = $2`,
+            [aeId, runId, documentTable, documentId],
+          );
+          await tx.query(
+            `UPDATE public.recurring_templates
+             SET next_run_date = CASE cadence
+                   WHEN 'weekly' THEN ($3::date + 7)
+                   WHEN 'monthly' THEN ($3::date + INTERVAL '1 month')::date
+                   WHEN 'quarterly' THEN ($3::date + INTERVAL '3 months')::date
+                   WHEN 'annual' THEN ($3::date + INTERVAL '1 year')::date
+                 END
+             WHERE accounting_entity_id = $1 AND id = $2`,
+            [aeId, row.template_id, row.scheduled_date],
+          );
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "recurring_template.run",
+            entityTable: "recurring_template_runs",
+            entityId: runId,
+            documentNumber: row.template_code,
+            summary: `Generated ${documentTable} ${documentId} from recurring template ${row.template_code} for ${row.scheduled_date}`,
+            requestId: meta.request_id,
+          });
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    async failRecurringTemplateRun({ ctx, runId, errorCode, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      await withTenantAppTransaction(runner, aeId, async (tx) => {
+        const safeCode = errorCode.replace(/[^A-Z0-9_]/g, "_").slice(0, 64) || "RECURRING_RUN_FAILED";
+        const res = await tx.query<{ template_id: string; template_code: string }>(
+          `UPDATE public.recurring_template_runs r
+           SET status = 'failed', last_error_code = $3, lease_until_utc = NULL, updated_at_utc = now()
+           FROM public.recurring_templates t
+           WHERE r.accounting_entity_id = $1 AND r.id = $2 AND r.status = 'processing'
+             AND t.accounting_entity_id = r.accounting_entity_id AND t.id = r.template_id
+           RETURNING r.template_id, t.template_code`,
+          [aeId, runId, safeCode],
+        );
+        if (res.rows[0]) {
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "recurring_template.run_failed",
+            entityTable: "recurring_template_runs",
+            entityId: runId,
+            documentNumber: res.rows[0].template_code,
+            summary: `Recurring template ${res.rows[0].template_code} run failed with ${safeCode}`,
+            requestId: meta.request_id,
+          });
+        }
+      });
+    },
+
     async listInstallmentSchedules({ ctx, sourceTable, sourceId }) {
       const aeId = ctx.entity.accounting_entity_id;
       return withTenantAppTransaction(runner, aeId, async (tx) => {
