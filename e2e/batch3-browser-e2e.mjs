@@ -1868,7 +1868,7 @@ async function main() {
         [aeId, m13Generated.document_id]
       );
       const run = await tx.query(
-        "SELECT status, document_table, document_id FROM public.recurring_template_runs WHERE accounting_entity_id = $1 AND template_id = $2::uuid AND scheduled_date = '2026-04-15'::date",
+        "SELECT status, generated_document_table, generated_document_id FROM public.recurring_template_runs WHERE accounting_entity_id = $1 AND template_id = $2::uuid AND scheduled_date = '2026-04-15'::date",
         [aeId, template.rows[0]?.id ?? randomUUID()]
       );
       return { template: template.rows[0] ?? null, invoice: invoice.rows[0] ?? null, run: run.rows[0] ?? null };
@@ -1879,7 +1879,7 @@ async function main() {
     assert.equal(m13GeneratedDraft.invoice?.issue_date, "2026-04-15");
     assert.equal(m13GeneratedDraft.invoice?.grand_total_minor, "250000");
     assert.equal(m13GeneratedDraft.run?.status, "created");
-    assert.equal(m13GeneratedDraft.run?.document_id, m13Generated.document_id);
+    assert.equal(m13GeneratedDraft.run?.generated_document_id, m13Generated.document_id);
 
     await makerPage.fill('[data-testid="m13-source-id"]', sinvId);
     await makerPage.fill('[data-testid="m13-installment-no"]', "1");

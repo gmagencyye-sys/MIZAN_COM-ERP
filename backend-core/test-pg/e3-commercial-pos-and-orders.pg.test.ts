@@ -1116,9 +1116,8 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         `INSERT INTO public.posting_maps (id, accounting_entity_id, mapping_key, account_id, is_active, updated_by_user_id)
          VALUES
            ($1, $5, 'ap_control', $2, true, $6),
-           ($3, $5, 'grni_control', $4, true, $6),
-           ($7, $5, 'inventory_control', $8, true, $6)`,
-        [randomUUID(), glApA, randomUUID(), glGrniA, aeA, ownerA, randomUUID(), glInventoryA]
+           ($3, $5, 'grni_control', $4, true, $6)`,
+        [randomUUID(), glApA, randomUUID(), glGrniA, aeA, ownerA]
       );
       await db.adminExec.query(
         `INSERT INTO public.p2p_matching_tolerances (
