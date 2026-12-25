@@ -1578,7 +1578,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                 });
                 return;
               }
-              if (invLines.some((l) => l.tax_rate_bps === null)) {
+              if (invLines.some((l) => !l.tax_rate_id && !l.tax_category)) {
                 setFeedback({
                   kind: "error",
                   text:

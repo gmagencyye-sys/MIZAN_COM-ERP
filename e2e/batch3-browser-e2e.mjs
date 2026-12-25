@@ -1193,7 +1193,7 @@ async function main() {
         },
       ],
     });
-    assert.equal(sinvRes.status, 201);
+    assert.equal(sinvRes.status, 201, `M13 source sales invoice rejected: HTTP ${sinvRes.status} ${JSON.stringify(sinvRes.json)}`);
     const sinvDraftId = sinvRes.json.resource_id;
     const sinvPostRes = await signedApiRequest(
       makerAuth.idToken,
