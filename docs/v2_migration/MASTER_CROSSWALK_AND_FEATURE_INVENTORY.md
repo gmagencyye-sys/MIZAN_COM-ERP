@@ -24,7 +24,7 @@
 | مشغلات SQLite في Android | **`15`** مشغلاً فريداً (`CREATE TRIGGER`) *(تصحيح لرقم `13` في تقارير سابقة)* | `app/src/main/java/com/example/data/local/MizanDatabase.kt` | `CODE PRESENT / STATIC SOURCE INSPECTION` |
 | تقارير واختبارات Android (`JUnit XML` + `Robolectric`) | **`16`** ملف XML بإجمالي **`107/107`** (`32/32` Robolectric، `0` إخفاق/خطأ/تخطي) | `app/src/test/` + Artifact `16701558760` (`Run 49174797018` على `gmagencyye-sys/MIZAN_COM-ERP`) | `INDEPENDENT GITHUB CI VERIFIED EVIDENCE` (`BUILD/TEST VERIFIED` في CI؛ **`DEVICE = NOT VERIFIED`**) |
 | ترحيلات SQL النشطة في `backend-core` | **25** ترحيلاً أمامياً (`0001..0025`)، وصفر `FLOAT/REAL/DOUBLE`؛ Run #364 تحقّق من **144** جدولاً بـ `ENABLE + FORCE RLS` في حاويات PostgreSQL 16/17 المؤقتة | `backend-core/src/db/migrations/0001..0025*.sql` | `CI_VERIFIED` على Run #364؛ `LIVE CLOUD SQL = NOT VERIFIED` وفق `CON-06` |
-| مسارات عقد `OpenAPI 3.1.0` في `backend-core` | **`15`** مساراً / **`15`** عملية *(قبل `Phase 2-D`)* | `backend-core/openapi/mizan-v2.openapi.json` | `STATIC FILE INSPECTED` / `INDEPENDENT GITHUB CI VERIFIED EVIDENCE` |
+| مسارات عقد `OpenAPI 3.1.0` في `backend-core` | **216 paths / 280 operations** (HEAD PR #9) | `backend-core/openapi/mizan-v2.openapi.json` | `STATIC FILE INSPECTED` / `INDEPENDENT GITHUB CI VERIFIED EVIDENCE` |
 | مصفوفة الصلاحيات في `backend-core` | **قبل `Phase 2-B`:** **`184`** معرّفة ← **`173`** بعد `.slice(0, 173)` (**`11` مسقطة**) + **`3`** وسائط = **`176`** معترف بها. **المعتمد (`OD-2026-12-13-05`):** **`187`** (`184 + 3`) تُنفّذ في **`Phase 2-B`** *(التسمية التاريخية `Batch 6`)* | `backend-core/src/security/permissions.ts` | **`CONF-06 = OWNER DECISION RATIFIED`** (`OD-2026-12-13-05`؛ `CONF-05` `hono/node:http` = `RESOLVED BY OWNER DECISION` بموجب `OD-2026-12-13-06`) |
 | اختبارات `backend-core` على القرص | **`39/39`** Backend + **`7/7`** PG (PG16/PG17) + **`5/5`** Firestore Emulator | `backend-core/test/*.test.ts` + `backend-core/test-pg/*.test.ts` + `firestore.test.js` | `INDEPENDENT GITHUB CI VERIFIED EVIDENCE` (`Run 49174797018` على `MIZAN_COM-ERP`؛ **`LIVE CLOUD SQL = NOT VERIFIED`**) |
 | المتجهات المحاسبية الذهبية | **`22`** متجهاً محاسبياً (`targetArchitecture = ADR-023`) | `docs/v2_migration/GOLDEN_ACCOUNTING_VECTORS_22.json` | `STATIC FILE INSPECTED` (`UNCHANGED` — ضمن `39/39` في Run `49174797018`) |
@@ -36,7 +36,7 @@
 
 > **ملاحظة هيكلية:** كافة الـ `63` جدولاً التالية موجودة فعلياً في `app/src/main/java/com/example/data/local/entity/` (`Room v8`, `identityHash = a1d6dc6388c58bf16c170de1c4e3c6c3`, `15` مشغل SQLite في `MizanDatabase.kt`، `0` Physical `@ForeignKey`).
 
-| # | ملف المصدر في Android | جدول `Room v8` | المقابل المعياري في PostgreSQL (`CON-08`) | حالته في `backend-core` (`0001..0007.sql`) | المرحلة المجدولة (`CON-03`) |
+| # | ملف المصدر في Android | جدول `Room v8` | المقابل المعياري في PostgreSQL (`CON-08`) | حالته في `backend-core` (`0001..0025.sql`) | المرحلة المجدولة (`CON-03`) |
 |---:|---|---|---|---|---|
 | 1 | `CoreLedgerEntities.kt` | `companies` | `workspaces` + `accounting_entities` + `legal_entities` (`CON-01`) | موجود (`0001`) | `V1.0` |
 | 2 | `CoreLedgerEntities.kt` | `currencies` | `currencies` | موجود (`0002`) | `V1.0` |
@@ -112,13 +112,13 @@
 - **`0004_commercial_treasury_and_attribution.sql` (`6` جداول — جميعها `FORCE RLS`):** `sales_invoices`, `sales_invoice_lines`, `cash_receipts`, `invoice_payment_allocations`, `document_state_events`, `approval_instances`.
 - **`0005` و`0006`:** تطبيق `ENABLE + FORCE RLS` على `23` جدولاً معزولاً + `v_trial_balance (security_invoker = true)` وتحصينات وقت التشغيل.
 - **`0007_media_assets_and_profiles.sql` (`1` جدول — `FORCE RLS`):** `media_assets` (صورة الملف الشخصي وشعار المنشأة مع فحص الصلاحيات وعزل المستأجرين).
-- **المجموع المقاس:** **`32`** جدولاً (`24` بـ `ENABLE + FORCE RLS` + `8` جداول عالمية/عضويات/أدوار، `0` أعمدة `FLOAT/REAL/DOUBLE`). **حالة التطبيق على Cloud SQL حي:** `NOT VERIFIED` (`CON-06`).
+- **الحالة الحالية في CI:** 144 جدولاً بـ `ENABLE + FORCE RLS` عبر PostgreSQL 16/17 المؤقتتين في Run #364؛ 25 migration (`0001..0025`)؛ صفر `FLOAT/REAL/DOUBLE`. هذا لا يثبت اتصال Cloud SQL حي أو نشر إنتاجي (`CON-06`).
 
 ---
 
 ## 4. مصفوفة التقاطع الكاملة للوحدات الستين (`M01..M60`) + الامتدادات (`EXT-*`)
 
-| # | الوحدة | المسار المعياري | Android `Room v8` | `backend-core` (`0001..0007`) | المرحلة المستهدفة |
+| # | الوحدة | المسار المعياري | Android `Room v8` | `backend-core` (`0001..0025`) | المرحلة المستهدفة |
 |---|---|---|---|---|---|
 | `M01` | General Ledger | `/ledger`, `/journal-entries` | `CODE PRESENT` | `CODE PRESENT` (`0002`, OpenAPI) | `V1.0` |
 | `M02` | Chart of Accounts | `/accounts` | `CODE PRESENT` | `CODE PRESENT` (`0002`) | `V1.0` |
@@ -152,7 +152,7 @@
 ## 5. سجل الديون التقنية المرقّمة (`TD-01..TD-07`)
 
 تبقى حالة الديون التقنية المرجعية متسقة مع [`MIZAN_REFERENCE_CONFLICT_REGISTER.md`](../governance/MIZAN_REFERENCE_CONFLICT_REGISTER.md):
-- **`TD-01` (`CON-10`):** **`CLOSED` في `Wave 1`** — عميل Android `Fail-Closed` + قفل `firestore.rules` ونجاح `5/5` اختبارات المحاكي (`AUD-08 CLOSED` في `Run 49174797018` على `MIZAN_COM-ERP`؛ لا نشر حي وفق `CON-06`).
+- **`TD-01` (`CON-10`):** **`CLOSED` في `Wave 1`** — عميل Android `Fail-Closed` + قفل `firestore.rules` ونجاح `5/5` اختبارات المحاكي (`AUD-08 = CI_VERIFIED / LIVE_NOT_VERIFIED`؛ لا نشر حي وفق `CON-06`).
 - **`TD-02` (`CON-11`):** مغلق محلياً (`requestHash` إلزامي وعزل `Standalone`)؛ تكامل REST لعميل Android مجدول في **`Phase 2-E`** دون مساس بـ `TD-06`.
 - **`TD-03` (`CON-07`):** **`CLOSED` في `Wave 1`** — أُزيل استدعاء Gemini المباشر وأُزيلت تبعية `libs.firebase.ai` من `app/build.gradle.kts` (`AUD-10 CLOSED` في `Run 49174797018` على `MIZAN_COM-ERP`).
 - **`TD-04` (`CON-04`):** حُصّنت مستودعات Android في `Batch 2`؛ وفجوة `CONF-06 (PERM-SLICE)` أصبحت **`OWNER DECISION RATIFIED`** (`OD-2026-12-13-05`: من `176` قبل `Phase 2-B` إلى **`187`** معيارياً في **`Phase 2-B`** المقابلة تاريخياً لـ `Batch 6`).
@@ -251,7 +251,7 @@ The following is the single module-code/path mapping for release reconciliation.
 
 Owner release disposition: **60/60 modules are mandatory in V1.0 Universal; zero modules are excluded.** Immediate closure of M07/M08/M09/M11/M13/M14/M56 is an execution priority only; all remaining E1/E2/E3/E4/E5 modules also remain V1.0 obligations. Preserve canonical registry waves and paths.
 
-TD-06 remains **OPEN and mandatory V1.0 debt**; ADR-023 Online-Only continues to prohibit Web financial drafts/ledger/outbox. TD-07/CON-14 Room v9 + SQLCipher is **OPEN and mandatory V1.0 debt**; preserve Room v8 and `app/**` until separate explicit Owner unlock. `AUD-09` and `M57` are mandatory V1.0 obligations. `ADR-024 = DRAFT`; `ADR-025 = DRAFT`. `C01–C09 = NOT_VERIFIED` live gates, distinct from CI.
+TD-06 remains **OPEN and mandatory V1.0 debt**; ADR-023 Online-Only continues to prohibit Web financial drafts/ledger/outbox. TD-07/CON-14 Room v9 + SQLCipher is **OPEN and mandatory V1.0 debt**; preserve Room v8 and `app/**` until separate explicit Owner unlock. `AUD-09` and `M57` are mandatory V1.0 obligations. `ADR-024 = ACCEPTED — OWNER APPROVED FOR V1.0 UNIVERSAL`; `ADR-025 = ACCEPTED — OWNER APPROVED FOR V1.0 UNIVERSAL`. `C01–C09 = NOT_VERIFIED` live gates, distinct from CI.
 
 M59 source discrepancy remains unchanged: `فروقات_الوحدات!B63 = A4 Printing`; `فروقات_الوحدات!C63 = Post-V1.0 / V1.x`; Owner roadmap display label `A4 Printing & Stationery Layouts`. M59 remains mandatory in V1.0 Universal.
 

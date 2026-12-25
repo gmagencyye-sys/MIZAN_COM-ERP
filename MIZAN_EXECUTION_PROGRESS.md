@@ -1,7 +1,7 @@
 # MIZAN ERP — Master Execution Progress (`ADR-023`)
 
 **آخر تحديث:** 2026-12-13 (اعتماد بوابة `Wave 1 = ACCEPTED` + إتمام القسم (1) توحيد الحوكمة والأدلة قبل بدء القسم (2) `B → D → E → H → I → J`)  
-**المعمارية النشطة:** `ADR-023` (Dual-Native Unified Architecture — مع احترام `CON-01..CON-15` و`OD-2026-12-13-01..06`، تجميد Room v8، وإبقاء `TD-06 = OPEN / UNDECIDED`)  
+**المعمارية النشطة:** `ADR-023` + `ADR-024/025 = ACCEPTED — OWNER APPROVED FOR V1.0 UNIVERSAL` (Dual-Native Unified Architecture — مع احترام `CON-01..CON-15` و`OD-2026-12-13-01..06`، تجميد Room v8، وإبقاء `TD-06 = OPEN / UNDECIDED`)  
 **حالة بوابة الموجة الأولى (Gate Status):** **`WAVE 1 = ACCEPTED`** *(اعتماد رسمي من المالك استناداً إلى `INDEPENDENT GITHUB CI VERIFIED EVIDENCE` — Run `49174797018` على `gmagencyye-sys/MIZAN_COM-ERP` فقط)*  
 **حالة القسم (1) — توحيد الحوكمة والأدلة:** مكتمل قبل لمس أي سطر كود (مُدقّق بـ `Unified Diff` و`SHA-256` وثبات `0` تغييرات في الكود/الاختبارات/`8.json`).  
 **المرحلة التنفيذية الثانية (`B → D → E → H → I → J`):** مفتوحة للتنفيذ المتواصل بدءاً من **`Phase 2-B`** *(توضيح التسمية: تُميَّز تسمية `Phase 2-B` في أمر التنفيذ الموحّد عن تسمية `Batch 6` التاريخية في `MIZAN_UNIFIED_EXECUTION_PLAN.md` دون افتراض تطابقهما الحرفي)*.

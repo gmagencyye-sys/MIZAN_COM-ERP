@@ -15,7 +15,7 @@
 ## 2. هرمية السلطة (`Normative Authority` vs `Empirical Evidence`)
 1. **قرار المالك الصريح** في المهمة الحالية (عند فتح قفل افتراضي ضمن نطاق محدد).
 2. **الدستور المعماري المجمّد (`Normative`):** `docs/v2_migration/ADR_023_DUAL_NATIVE_UNIFIED_ARCHITECTURE.md` وملاحق الأقفال (`CON-01..15`).
-3. **العقود البرمجية الحية (`Contract`):** `backend-core/src/security/permissions.ts` (`187`)، `backend-core/openapi/mizan-v2.openapi.json` (`3.1.0`, `216 paths / 280 operations`)، `backend-core/src/db/migrations/0001..0023*.sql`، `web-app/src/domain/modulesCatalog.ts` (`33`)، `app/schemas/.../8.json`.
+3. **العقود البرمجية الحية (`Contract`):** `backend-core/src/security/permissions.ts` (`187`)، `backend-core/openapi/mizan-v2.openapi.json` (`3.1.0`, `216 paths / 280 operations`)، `backend-core/src/db/migrations/0001..0025*.sql`، `web-app/src/domain/modulesCatalog.ts` (`WEB_UNIVERSAL_60_MODULES`, 60; legacy manifest 33 entries)، `app/schemas/.../8.json`.
 4. **الحقيقة الإمبيريقية الخارجية (`Empirical`):** `docs/EXTERNAL_TRUTH_SNAPSHOT.json` — المرجع المعتمد لنتائج CI (`Run 120..125`) ومصفوفة إغلاق E1/E2 (`docs/v2_migration/E1_E2_CLOSURE_EVIDENCE_MATRIX.md`) و`Neon Staging` و`Railway Staging` (`Run 82`).
 5. **سجل التنفيذ (`Append-Only`):** `MIZAN_EXECUTION_PROGRESS.md` (أثر تاريخي لا يتقدم على اللقطة الخارجية أو الشيفرة الحية).
 6. **مستندات قديمة تحتاج توحيداً لاحقاً (لا يُعتمد عليها كأرقام حية):** `README.md`، `metadata.json`، `v1.0.1/v1.0.2` (لا تُنسخ شاراتها التاريخية كدليل حالي).
@@ -211,7 +211,7 @@
 - **آخر خط أساس أخضر كامل (`CI_VERIFIED`):** **`Run 125`** (`51462516021` | `03e434c86fc066d3da895075bccc6a85fce252c7`): **`10/10 SUCCESS`, `0 P0`**.
 - **آخر تشغيل CI مكتمل (`Run 126` — `51467025765` | `2000b1d1ba0a25148ee09ae7c5048561c14cd2d3`):** **`9/10 FAILURE`** — نجحت 9 وظائف شاملة PG16/PG17/Docker/Android/O2C/P2P/Web/Mobile/Firestore، وفشلت `Real Browser Batch 3 Final V1.0 E2E` عند `e2e/batch3-browser-e2e.mjs:1634` بسبب عدم تطابق عقد `/audit-events` (`undefined.trim()` في `GovernanceRbacView.tsx:57`).
 - **مصفوفة الأدلة الرسمية المعتمدة:** `docs/v2_migration/E1_E2_CLOSURE_EVIDENCE_MATRIX.md` (مع فصل صريح بين `Audit Write Persistence` و`Audit Read REST / Governance UI`).
-- **حزمة تحضير `Run 127` (معلّقة لمراجعة المالك — صفر ترحيلات جديدة، صفر تعديل `app/`, `8.json`, `0001..0023`, أو نطاق `E3`):**
+- **[سجل تاريخي مرجعي غير حاكم — Run 127] حزمة تحضير (معلّقة لمراجعة المالك — صفر ترحيلات جديدة، صفر تعديل `app/`, `8.json`, `0001..0023`, أو نطاق `E3`):**
   1. **`M55` (`mizanApiClient.ts` + `GovernanceRbacView.tsx` + `audit-events-wire-normalization.test.ts`):** تطبيع Fail-Closed لعقد `/audit-events` (`action/entity_table/entity_id/created_at_utc`) دون كسر Android أو OpenAPI أو PG، مع تحقق Browser E2E لـ search وpagination.
   2. **`M45` (`e2e/batch3-browser-e2e.mjs`):** إبقاء إثبات `403` لـ Accountant + إضافة Maker يملك `approval.approve` لإثبات **`409 SELF_APPROVAL_FORBIDDEN`** وبقاء الطلب `pending` في PG + اعتماد Checker عبر UI.
   3. **`M48` (`ConfigurationStudioView.tsx` + `e2e/batch3-browser-e2e.mjs`):** تبديل فعلي من `STANDARD` إلى `EXTENDED_UNIVERSAL` والتحقق من بقائه بعد `reload()` عبر UI وREST و`configuration_entries` و`audit_logs`.
@@ -221,7 +221,7 @@
 ## Owner Universal Re-Ratification — 2026-12-25 (controlling; supersedes prior scope notes)
 
 - **V1.0 Universal = all 60 modules `M01–M60` across `E1–E5`, without exception.** Earlier `42`-module / `18`-exclusion wording is withdrawn and has no current release authority.
-- `ADR-024 = DRAFT`; `ADR-025 = DRAFT`; `TD-06 = OPEN (Android/M57 only)`; `TD-07 / Room v9 + SQLCipher`; `AUD-09`; `M57`; and `C01–C09` remain mandatory V1.0 obligations. Preserve `app/**` and Room v8 until separate explicit Owner unlock; this protection is not a waiver of any V1.0 debt.
+- `ADR-024 = ACCEPTED — OWNER APPROVED FOR V1.0 UNIVERSAL`; `ADR-025 = ACCEPTED — OWNER APPROVED FOR V1.0 UNIVERSAL`; `AUD-09 = BACKEND_CANONICAL_LOCKED (0..6 BigInt + Golden Vectors) / ANDROID_ALIGNMENT_PENDING_E5_UNLOCK`; `AUD-10 = CLOSED`; `AUD-08 = CI_VERIFIED / LIVE_NOT_VERIFIED`; `TD-06 = OPEN (Android/M57 only)`; `TD-07 / CON-14 = OPEN (Room v9 + SQLCipher, E5)`; M57 remains partial and mandatory. Preserve `app/**` and Room v8 until explicit E5 Android unlock.
 - ADR-023 Online-Only remains frozen: no Web financial ledger, IndexedDB ledger or financial outbox. `TD-06 = OPEN` means the debt remains tracked and must be resolved, not that offline Web financial writes are authorized.
 - **M59 discrepancy preserved verbatim:** `فروقات_الوحدات!B63 = A4 Printing`; `فروقات_الوحدات!C63 = Post-V1.0 / V1.x`; Owner roadmap `A4 Printing & Stationery Layouts`. M59 remains mandatory V1.0.
 - **PR #8 evidence:** code HEAD `9d687961178f36953fa981247de1f5e30584f554`; Run #358 `51749867039` = `10/10 SUCCESS`. PR #8 covers `E3 + M56` only. PR #7 is CLOSED; PR #8 base is `main` SHA `7a5a19540a5c813debe695da0389cbcd48ce40f7`.

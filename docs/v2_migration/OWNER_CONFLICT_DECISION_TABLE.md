@@ -120,7 +120,7 @@
 - **البنود المفتوحة بانتظار اعتماد صريح من المالك (لا تُنفّذ ضمنياً):**
   - `TD-06` (إدارة/ترحيل مسودات السحابة الأوفلاين في الأرشيف القديم ومساراته).
   - `AUD-08` (`firestore.rules` والتحقق الحي خارج المحاكي)، `AUD-09` (`minor_unit_scale / QTY_SCALE`)، `AUD-10` (تبعية `libs.firebase.ai`).
-  - مسودتا المعمارية **`ADR-024`** (المرونة العالمية والتهيئة الهرمية) و**`ADR-025`** (الأوفلاين وثقة الأجهزة) — بالحالة **`DRAFT — READY FOR OWNER APPROVAL`**.
+  - [تاريخياً قبل اعتماد PR #9] مسودتا المعمارية **`ADR-024`** (المرونة العالمية والتهيئة الهرمية) و**`ADR-025`** (الأوفلاين وثقة الأجهزة) — بالحالة **`DRAFT — READY FOR OWNER APPROVAL`**.
   - مقترح **`Room v9 + SQLCipher`** في `E5` — بالحالة **`PROPOSED — OWNER APPROVAL REQUIRED`** مع إبقاء `Room v8` (`8.json`) مجمّداً بالكامل حالياً.
 - **ملاحظة تدقيق `Run 123 → Run 124` ومصدر `M59` (دون تغيير أي قرار سابق):**
   - **`Run 123` (`51451215825` | `a8b8d4f0fb51722b24cd72b95e2d940ee4c566c9`):** `5/10 FAILURE`, `0 P0` (نجحت Docker 23 ترحيلاً وAndroid/`Room v8` وWeb وMobile Viewport وFirestore؛ وفشلت 3 وظائف Browser E2E بسبب عدّاد ترحيلات `22` القديم + وظيفتا `PG16/PG17` بسبب نقص `currencies/posting_maps` في fixture الاختبار `wave-e1-universal-foundation.pg.test.ts` مع بقاء `resolveControlAccountAndCurrencyForLink` Fail-Closed سليماً).
@@ -134,7 +134,7 @@
 This is the current binding Owner release decision. It supersedes every earlier 42-module / 18-exclusion / TD-06-dropped / TD-07-outside wording in historical records. **V1.0 Universal = all 60 canonical modules M01–M60 across E1, E2, E3, E4 and E5.** No module or wave is removed, deferred outside V1.0, or optional.
 
 - **All 60 modules are mandatory V1.0 deliverables:** preserve canonical module codes, names, execution waves and REST paths. Execution remains sequential in small PRs; V1.0 completion requires end-to-end proof for every module.
-- **Mandatory open technical/architectural debt:** `ADR-024 = DRAFT`; `ADR-025 = DRAFT`; `TD-06 = OPEN`; `TD-07 / Room v9 + SQLCipher`; `AUD-09`; `M57`; and all physical/live gates `C01–C09`. None is dropped from V1.0.
+- **[سجل تاريخي مرجعي غير حاكم — قبل PR #9] Mandatory open technical/architectural debt:** `ADR-024 = DRAFT`; `ADR-025 = DRAFT`; `TD-06 = OPEN`; `TD-07 / Room v9 + SQLCipher`; `AUD-09`; `M57`; and all physical/live gates `C01–C09`. None is dropped from V1.0.
 - **Android protection:** `app/**` and Room v8 remain frozen until a separate explicit Owner unlock. This freeze does not waive the V1.0 obligations tracked under `M57/TD-06/TD-07/AUD-09`.
 - **Web architecture:** ADR-023 Online-Only remains frozen. TD-06 being OPEN does not authorize a Web financial ledger, IndexedDB ledger, offline financial outbox or local financial writes.
 - **M59 discrepancy preserved verbatim:** `فروقات_الوحدات!B63 = A4 Printing`; `فروقات_الوحدات!C63 = Post-V1.0 / V1.x`; Owner roadmap label remains `A4 Printing & Stationery Layouts`. The discrepancy is not a scope exclusion: M59 is mandatory in V1.0 Universal.
