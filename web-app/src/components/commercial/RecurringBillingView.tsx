@@ -54,6 +54,7 @@ export const RecurringBillingView: React.FC<Props> = ({ locale, isOnline, tenant
   const [documentPayloadJson, setDocumentPayloadJson] = useState("");
   const [runDueBusy, setRunDueBusy] = useState(false);
   const [runDueLimit, setRunDueLimit] = useState("20");
+  const [runDueDate, setRunDueDate] = useState(today());
   const [sourceTable, setSourceTable] = useState<E3InstallmentSchedule["source_table"]>("sales_invoices");
   const canCreateTemplate = kind === "supplier_invoice" ? canCreateSupplier : canCreateSales;
   const canCreateSchedule = sourceTable === "supplier_invoices" ? canCreateSupplier : canCreateSales;
@@ -114,7 +115,7 @@ export const RecurringBillingView: React.FC<Props> = ({ locale, isOnline, tenant
   useEffect(() => {
     setCode(""); setSourceId(""); setTemplateAmount(""); setInstallmentAmount("");
     setDocumentPayloadJson(""); setSettlementAmount(""); setSettlementAccountId("");
-    setSettlementPeriodId(tenantContext.fiscalPeriodId);
+    setRunDueDate(today()); setSettlementPeriodId(tenantContext.fiscalPeriodId);
     setError(null); setNotice(null);
   }, [aeId, tenantContext.fiscalPeriodId]);
 
@@ -164,7 +165,7 @@ export const RecurringBillingView: React.FC<Props> = ({ locale, isOnline, tenant
     }
     setRunDueBusy(true); setError(null); setNotice(null);
     try {
-      const result = await apiClient.runDueRecurringTemplates(aeId, { as_of_date: today(), limit });
+      const result = await apiClient.runDueRecurringTemplates(aeId, { as_of_date: runDueDate, limit });
       if (!result.ok || !result.data) throw new Error(result.errorMessage ?? (ar ? "تعذر تشغيل القوالب المستحقة." : "Could not run due templates."));
       const created = result.data.results.filter((item) => item["status"] === "created").length;
       const failed = result.data.results.filter((item) => item["status"] === "failed").length;
@@ -271,6 +272,7 @@ export const RecurringBillingView: React.FC<Props> = ({ locale, isOnline, tenant
         </label>
         <button data-testid="m13-template-submit" className={button} type="submit" disabled={!canCreateTemplate || busy || !isOnline || !aeId || !currency}>{ar ? "إنشاء القالب" : "Create template"}</button>
         <div className="border-t border-slate-200 dark:border-slate-800 pt-3 space-y-2">
+          <label className={label}>{ar ? "تاريخ الاستحقاق حتى" : "Run due through"}<input className={input} type="date" value={runDueDate} onChange={(e) => setRunDueDate(e.target.value)} data-testid="m13-run-due-date" /></label>
           <label className={label}>{ar ? "عدد القوالب في كل دفعة" : "Templates per run"}<input className={input} type="number" min={1} max={50} step={1} value={runDueLimit} onChange={(e) => setRunDueLimit(e.target.value)} /></label>
           <button type="button" data-testid="m13-run-due" className={button} onClick={() => void runDueTemplates()} disabled={!canCreate || runDueBusy || busy || !isOnline || !aeId}>{runDueBusy ? (ar ? "جارٍ التشغيل..." : "Running...") : (ar ? "تشغيل القوالب المستحقة" : "Run due templates")}</button>
         </div>
@@ -299,26 +301,26 @@ export const RecurringBillingView: React.FC<Props> = ({ locale, isOnline, tenant
       <h3 className="font-bold">{ar ? "إعداد سند التسوية عبر M28" : "M28 settlement details"}</h3>
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
         <label className={label}>{ar ? "الفترة المفتوحة" : "Open fiscal period"}
-          <select className={input} value={settlementPeriodId} onChange={(e) => setSettlementPeriodId(e.target.value)} disabled={busy}>
+          <select className={input} value={settlementPeriodId} onChange={(e) => setSettlementPeriodId(e.target.value)} disabled={busy} data-testid="m13-settlement-period">
             <option value="">{ar ? "اختر فترة" : "Select period"}</option>
             {openPeriods.map((period) => <option key={period.id} value={period.id}>{period.period_code}</option>)}
           </select>
         </label>
-        <label className={label}>{ar ? "تاريخ الدفع" : "Payment date"}<input className={input} type="date" value={settlementDate} onChange={(e) => setSettlementDate(e.target.value)} disabled={busy}/></label>
+        <label className={label}>{ar ? "تاريخ الدفع" : "Payment date"}<input className={input} type="date" value={settlementDate} onChange={(e) => setSettlementDate(e.target.value)} disabled={busy} data-testid="m13-settlement-date"/></label>
         <label className={label}>{ar ? "وسيلة الحساب" : "Account type"}
-          <select className={input} value={settlementAccountType} onChange={(e) => { setSettlementAccountType(e.target.value as "cash" | "bank"); setSettlementAccountId(""); }}>
+          <select className={input} value={settlementAccountType} onChange={(e) => { setSettlementAccountType(e.target.value as "cash" | "bank"); setSettlementAccountId(""); }} data-testid="m13-settlement-account-type">
             <option value="cash">{ar ? "نقدي" : "Cash"}</option><option value="bank">{ar ? "بنكي" : "Bank"}</option>
           </select>
         </label>
         <label className={label}>{ar ? "الحساب النشط" : "Active account"}
-          <select className={input} value={settlementAccountId} onChange={(e) => setSettlementAccountId(e.target.value)} disabled={busy}>
+          <select className={input} value={settlementAccountId} onChange={(e) => setSettlementAccountId(e.target.value)} disabled={busy} data-testid="m13-settlement-account">
             <option value="">{ar ? "اختر حساباً" : "Select account"}</option>
             {settlementAccounts.map((account) => <option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}
           </select>
         </label>
-        <label className={label}>{ar ? "مبلغ التسوية (صغرى)" : "Settlement amount (minor)"}<input className={input} inputMode="numeric" pattern="[0-9]+" value={settlementAmount} onChange={(e) => setSettlementAmount(e.target.value)} disabled={busy}/></label>
+        <label className={label}>{ar ? "مبلغ التسوية (صغرى)" : "Settlement amount (minor)"}<input className={input} inputMode="numeric" pattern="[0-9]+" value={settlementAmount} onChange={(e) => setSettlementAmount(e.target.value)} disabled={busy} data-testid="m13-settlement-amount"/></label>
         <label className={label}>{ar ? "وسيلة الدفع" : "Payment method"}
-          <select className={input} value={settlementMethod} onChange={(e) => setSettlementMethod(e.target.value as typeof settlementMethod)}>
+          <select className={input} value={settlementMethod} onChange={(e) => setSettlementMethod(e.target.value as typeof settlementMethod)} data-testid="m13-payment-method">
             <option value="cash">cash</option><option value="bank_transfer">bank_transfer</option><option value="cheque">cheque</option><option value="card">card</option><option value="other">other</option>
           </select>
         </label>
