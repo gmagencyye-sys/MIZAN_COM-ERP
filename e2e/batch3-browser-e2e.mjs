@@ -1600,8 +1600,18 @@ async function main() {
         [aeId, e3DeliveryId]
       );
       const orderLine = await tx.query(
-        `SELECT qty_delivered_scaled::text AS delivered, qty_ordered_scaled::text AS ordered
-         FROM public.sales_order_lines WHERE accounting_entity_id = $1 AND id = $2::uuid`,
+        `SELECT sol.qty_ordered_scaled::text AS ordered,
+                COALESCE(SUM(sdl.qty_delivered_scaled),0)::text AS delivered
+         FROM public.sales_order_lines sol
+         LEFT JOIN public.sales_delivery_lines sdl
+           ON sdl.accounting_entity_id = sol.accounting_entity_id
+          AND sdl.sales_order_line_id = sol.id
+         LEFT JOIN public.sales_deliveries sd
+           ON sd.accounting_entity_id = sdl.accounting_entity_id
+          AND sd.id = sdl.sales_delivery_id
+          AND sd.status = 'posted'
+         WHERE sol.accounting_entity_id = $1 AND sol.id = $2::uuid
+         GROUP BY sol.id`,
         [aeId, e3SourceLine.id]
       );
       const stock = await tx.query(
