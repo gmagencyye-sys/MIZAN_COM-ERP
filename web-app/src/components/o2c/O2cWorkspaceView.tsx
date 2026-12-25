@@ -2203,7 +2203,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                                         unit_price_minor: l.unit_price_minor,
                                         tax_rate_bps: l.tax_rate_bps,
                                         tax_rate_id: l.tax_rate_id ?? null,
-                                        tax_category: l.tax_category ?? null,
+                                        tax_category: l.tax_category_snapshot && l.tax_category_snapshot !== "standard" ? l.tax_category_snapshot : null,
                                       }))
                                     );
                                   }

@@ -108,8 +108,6 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
   const canRestoreBackup = perms.includes("export.backup.restore");
   const canReceiveGoods = ["goods_receipt.create", "goods_receipt.inspect", "goods_receipt.decide", "goods_receipt.post"].every((permission) => perms.includes(permission));
   const canCreatePostSupplierInvoice = ["supplier_invoice.create", "supplier_invoice.match", "supplier_invoice.approve", "supplier_invoice.post"].every((permission) => perms.includes(permission));
-  const cashAccounts = (entityContext?.cash_accounts ?? []).filter((item) => item.is_active);
-  const currencies = entityContext?.currencies ?? [];
 
   const refresh = useCallback(async () => {
     if (!aeId || !isOnline || !canRead) {
@@ -132,7 +130,7 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
       const items = responseItems(result);
       setRows(items);
       if (moduleCode === "M56") {
-        const first = items[0] ? recordOf(items[0]) as E3BackupJob : null;
+        const first = items[0] ? recordOf(items[0]) as unknown as E3BackupJob : null;
         setSelectedBackup(first);
         setSelectedId(first?.id ?? "");
       } else {
@@ -389,13 +387,13 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
   const selectBackup = async (id: string) => {
     setSelectedId(id);
     setError(null);
-    setSelectedBackup((rows.map(recordOf).find((r) => r.id === id) ?? null) as E3BackupJob | null);
+    setSelectedBackup((rows.map(recordOf).find((r) => r.id === id) ?? null) as unknown as E3BackupJob | null);
     setBusy(true);
     try {
       const result = await apiClient.getBackupJob(aeId, id);
       if (!result.ok) throw new Error(errorText(result, ar ? "تعذر تحميل تفاصيل النسخة." : "Could not load backup details."));
       setBackupDetail(recordOf(result.data));
-      setSelectedBackup(recordOf(result.data) as E3BackupJob);
+      setSelectedBackup(recordOf(result.data) as unknown as E3BackupJob);
     } catch (err) { setError(err instanceof Error ? err.message : "Backup detail read failed."); }
     finally { setBusy(false); }
   };
@@ -504,7 +502,7 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
       </div>
       {selectedBackup && <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-4 space-y-3" data-testid="m56-backup-detail">
         <h4 className="font-semibold">{ar ? "تفاصيل النسخة المحددة" : "Selected backup details"}</h4>
-        <dl className="grid grid-cols-1 md:grid-cols-2 gap-3">{displayFields(recordOf(backupDetail ?? selectedBackup)).map(([label, value]) => <div key={String(label)}><dt className="text-xs text-slate-500">{label}</dt><dd className="break-all font-mono text-xs">{textOf(value)}</dd></div>)}</dl>
+        <dl className="grid grid-cols-1 md:grid-cols-2 gap-3">{displayFields(recordOf(backupDetail ?? selectedBackup)).map(([label, value]) => <div key={String(label)}><dt className="text-xs text-slate-500">{String(label)}</dt><dd className="break-all font-mono text-xs">{textOf(value)}</dd></div>)}</dl>
         <button type="button" data-testid="m56-verify-restore" className={buttonClass} onClick={verifyBackup} disabled={!isOnline || busy || !selectedId || !canRestoreBackup}>{ar ? "التحقق من SHA-256 واستعادة غير هدّامة" : "Verify checksum & non-destructive restore"}</button>
         {!canRestoreBackup && <p className="text-xs text-slate-500">{ar ? "يلزم export.backup.restore لإجراء التحقق." : "The export.backup.restore permission is required to run verification."}</p>}
       </div>}

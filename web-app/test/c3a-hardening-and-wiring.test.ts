@@ -584,8 +584,8 @@ test("Run 114 Surgical Closure: O2C UOM scale, fail-closed tax_rate_bps (null/0%
   const taxSelectIdx = invoicesHtml.indexOf('data-testid="inv-line-tax-select-0"');
   const taxSelectSlice = invoicesHtml.slice(taxSelectIdx, taxSelectIdx + 900);
   const blankOptPos = taxSelectSlice.indexOf('<option value="" selected="">');
-  const vatOptPos = taxSelectSlice.indexOf('value="1500"');
-  const zeroOptPos = taxSelectSlice.indexOf('value="0"');
+  const vatOptPos = taxSelectSlice.indexOf('value="rate:');
+  const zeroOptPos = taxSelectSlice.indexOf('value="category:exempt"');
   assert.ok(blankOptPos > 0 && vatOptPos > blankOptPos && zeroOptPos > vatOptPos);
   assert.ok(invoicesHtml.includes("— (Select Tax)"));
   assert.ok(invoicesHtml.includes("— (Incomplete)"));
