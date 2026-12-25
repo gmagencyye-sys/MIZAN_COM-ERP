@@ -2062,7 +2062,8 @@ async function main() {
       receipt_date: "2026-04-01",
       currency_code: "SAR",
       exchange_rate: "1.000000",
-      amount_minor: "2000000",
+      // M13 already settled 100000 of this invoice into CSH-SAR, so the remaining 1900000 is received here.
+      amount_minor: "1900000",
       cash_account_id: accountsDb.cshSarId,
       reference: "OPEN-DEP-01",
     });
@@ -2078,7 +2079,7 @@ async function main() {
       (
         await signedApiRequest(makerAuth.idToken, "POST", "/allocations", {
           cash_receipt_id: crPostRes.json.resource_id,
-          allocations: [{ sales_invoice_id: sinvId, allocated_minor: "2000000" }],
+          allocations: [{ sales_invoice_id: sinvId, allocated_minor: "1900000" }],
         })
       ).status,
       201
