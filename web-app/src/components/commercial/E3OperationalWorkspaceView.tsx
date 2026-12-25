@@ -111,8 +111,8 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
     }
   }, [moduleCode, perms]);
   const canRestoreBackup = perms.includes("export.backup.restore");
-  const canReceiveGoods = ["goods_receipt.create", "goods_receipt.inspect", "goods_receipt.decide", "goods_receipt.post"].every((permission) => perms.includes(permission));
-  const canCreatePostSupplierInvoice = ["supplier_invoice.create", "supplier_invoice.match", "supplier_invoice.approve", "supplier_invoice.post"].every((permission) => perms.includes(permission));
+  const canReceiveGoods = ["stock_movement.read", "stock_adjustment.create", "approval.approve", "stock_adjustment.post"].every((permission) => perms.includes(permission));
+  const canCreatePostSupplierInvoice = ["supplier_invoice.create", "supplier_invoice.match", "approval.approve", "supplier_invoice.post"].every((permission) => perms.includes(permission));
 
   const refresh = useCallback(async () => {
     if (!aeId || !isOnline || !canRead) {
@@ -134,14 +134,9 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
       if (!result.ok) throw new Error(errorText(result, ar ? "تعذر تحميل البيانات." : "Could not load module data."));
       const items = responseItems(result);
       setRows(items);
-      if (moduleCode === "M09" && selectedId) {
-        const orders = await apiClient.listPosOrders(aeId, selectedId);
-        if (orders.ok) setPosOrders(responseItems(orders));
-      } else if (moduleCode !== "M09") {
-        setPosOrders([]);
-      }
+      if (moduleCode !== "M09") setPosOrders([]);
       if (moduleCode === "M56") {
-        const first = items[0] ? recordOf(items[0]) as unknown as unknown as E3BackupJob : null;
+        const first = items[0] ? recordOf(items[0]) as unknown as E3BackupJob : null;
         setSelectedBackup(first);
         setSelectedId(first?.id ?? "");
       } else {
@@ -151,9 +146,9 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
       setRows([]);
       setError(err instanceof Error ? err.message : (ar ? "تعذر تحميل بيانات الوحدة." : "Could not load module data."));
     } finally { setLoading(false); }
-  }, [aeId, isOnline, canRead, moduleCode, apiClient, ar, selectedId]);
+  }, [aeId, isOnline, canRead, moduleCode, apiClient, ar]);
 
-  useEffect(() => { setSelectedId(""); setError(null); setNotice(null); setResultText(""); setPoReceipt(null); setPoSupplierInvoice(null); void refresh(); }, [refresh]);
+  useEffect(() => { setSelectedId(""); setPosOrders([]); setError(null); setNotice(null); setResultText(""); setPoReceipt(null); setPoSupplierInvoice(null); void refresh(); }, [refresh]);
   useEffect(() => {
     const period = entityContext?.fiscal_periods.find((item) => item.id === tenantContext.fiscalPeriodId);
     if (period?.start_date) setActionDate(period.start_date);
@@ -179,6 +174,10 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
       };
       setResultText(moduleCode === "M56" ? JSON.stringify(safeBackupResult, null, 2) : JSON.stringify(result.data ?? {}, null, 2));
       await refresh();
+      if (moduleCode === "M09" && selectedId) {
+        const posResult = await apiClient.listPosOrders(aeId, selectedId);
+        if (posResult.ok) setPosOrders(responseItems(posResult));
+      }
       if (moduleCode === "M56" && result.data) {
         const data = recordOf(result.data);
         const item = recordOf(data.data);
@@ -433,13 +432,13 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
   const selectBackup = async (id: string) => {
     setSelectedId(id);
     setError(null);
-    setSelectedBackup((rows.map(recordOf).find((r) => r.id === id) ?? null) as unknown as unknown as E3BackupJob | null);
+    setSelectedBackup((rows.map(recordOf).find((r) => r.id === id) ?? null) as unknown as E3BackupJob | null);
     setBusy(true);
     try {
       const result = await apiClient.getBackupJob(aeId, id);
       if (!result.ok) throw new Error(errorText(result, ar ? "تعذر تحميل تفاصيل النسخة." : "Could not load backup details."));
       setBackupDetail(recordOf(result.data));
-      setSelectedBackup(recordOf(result.data) as unknown as unknown as E3BackupJob);
+      setSelectedBackup(recordOf(result.data) as unknown as E3BackupJob);
     } catch (err) { setError(err instanceof Error ? err.message : "Backup detail read failed."); }
     finally { setBusy(false); }
   };
@@ -541,8 +540,8 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
           <button type="button" data-testid="m14-create-post-supplier-invoice" className={secondaryButton} onClick={() => void createAndPostSupplierInvoiceFromReceipt()} disabled={!isOnline || busy || !selectedId || !poReceipt || !canCreatePostSupplierInvoice}>{ar ? "مطابقة وإنشاء واعتماد وترحيل فاتورة المورد" : "Match, create, approve & post supplier invoice"}</button>
           {poReceipt && <p data-testid="m14-gr-result" className="text-xs text-slate-600 dark:text-slate-300">{ar ? "سند الاستلام" : "Goods receipt"}: <span className="font-mono">{poReceipt.document_number}</span> · {poReceipt.status}</p>}
           {poSupplierInvoice && <p data-testid="m14-si-result" className="text-xs text-slate-600 dark:text-slate-300">{ar ? "فاتورة المورد" : "Supplier invoice"}: <span className="font-mono">{poSupplierInvoice.document_number}</span> · {poSupplierInvoice.status} · {poSupplierInvoice.match_status}</p>}
-          {!canReceiveGoods && <p className="text-xs text-slate-500">{ar ? "يلزم goods_receipt.create/inspect/decide/post." : "Requires explicit goods_receipt.create/inspect/decide/post."}</p>}
-          {!canCreatePostSupplierInvoice && <p className="text-xs text-slate-500">{ar ? "يلزم supplier_invoice.create/match/approve/post." : "Requires explicit supplier_invoice.create/match/approve/post."}</p>}
+          {!canReceiveGoods && <p className="text-xs text-slate-500">{ar ? "يلزم stock_movement.read وstock_adjustment.create وapproval.approve وstock_adjustment.post." : "Requires stock_movement.read, stock_adjustment.create, approval.approve and stock_adjustment.post."}</p>}
+          {!canCreatePostSupplierInvoice && <p className="text-xs text-slate-500">{ar ? "يلزم supplier_invoice.create/match وapproval.approve وsupplier_invoice.post." : "Requires supplier_invoice.create/match, approval.approve and supplier_invoice.post."}</p>}
         </>}
         <button type="button" className={secondaryButton} onClick={() => void refresh()} disabled={!isOnline || loading || busy}>{loading ? (ar ? "جارٍ التحميل..." : "Loading...") : (ar ? "تحديث السجل" : "Refresh records")}</button>
       </section>

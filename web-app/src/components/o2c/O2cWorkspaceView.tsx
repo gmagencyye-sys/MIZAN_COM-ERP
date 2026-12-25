@@ -98,8 +98,8 @@ export interface DraftInvoiceLineForm {
   unit_scale: number | null;
   unit_price_minor: string;
   tax_rate_bps: number | null;
-  tax_rate_id: string | null;
-  tax_category: "exempt" | "zero_rated" | "out_of_scope" | null;
+  tax_rate_id?: string | null;
+  tax_category?: "exempt" | "zero_rated" | "out_of_scope" | null;
 }
 
 function formatMoneySafe(
