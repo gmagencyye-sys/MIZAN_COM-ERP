@@ -1167,7 +1167,7 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
     assertPermission(ctx.actor.role_code, "entity.read");
 
     const filtered = waveFilter
-      ? FULL_60_MODULE_CATALOG.filter((m) => m.releaseWave === waveFilter)
+      ? FULL_60_MODULE_CATALOG.filter((m) => m.releaseWave === waveFilter || m.executionWave === waveFilter)
       : FULL_60_MODULE_CATALOG;
 
     const modules = filtered.map((m) => ({
@@ -1188,6 +1188,13 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
             "V1.1": FULL_60_MODULE_CATALOG.filter((m) => m.releaseWave === "V1.1").length,
             "V1.2": FULL_60_MODULE_CATALOG.filter((m) => m.releaseWave === "V1.2").length,
             "V2.0": FULL_60_MODULE_CATALOG.filter((m) => m.releaseWave === "V2.0").length,
+          },
+          execution_wave_breakdown: {
+            E1: FULL_60_MODULE_CATALOG.filter((m) => m.executionWave === "E1").length,
+            E2: FULL_60_MODULE_CATALOG.filter((m) => m.executionWave === "E2").length,
+            E3: FULL_60_MODULE_CATALOG.filter((m) => m.executionWave === "E3").length,
+            E4: FULL_60_MODULE_CATALOG.filter((m) => m.executionWave === "E4").length,
+            E5: FULL_60_MODULE_CATALOG.filter((m) => m.executionWave === "E5").length,
           },
           modules,
         },
