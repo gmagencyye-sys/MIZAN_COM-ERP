@@ -93,6 +93,8 @@ const ITEM_ICONS: Record<string, React.ComponentType<{ className?: string }>> = 
   batches: QrCode,
   "ledger-coa": BookOpen,
   ledger: BookOpen,
+  "ledger-cost-centers": Boxes,
+  "ledger-budgets": BarChart3,
   reconciliation: Scale,
   assets: Boxes,
   fx: Globe2,

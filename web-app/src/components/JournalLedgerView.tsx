@@ -9,6 +9,7 @@ import {
 } from "../domain/monetary";
 import { buildSafeCsv, triggerCsvDownload } from "../domain/csvSanitizer";
 import type {
+  CostCenterItem,
   EntityContextData,
   JournalItem,
   JournalType,
@@ -96,6 +97,7 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
 
   // M03 Named Journals state
   const [journals, setJournals] = useState<JournalItem[]>([]);
+  const [costCenters, setCostCenters] = useState<CostCenterItem[]>([]);
   const [journalsLoading, setJournalsLoading] = useState(false);
   const [showJournalsManager, setShowJournalsManager] = useState(false);
   const [newJournalCode, setNewJournalCode] = useState("");
@@ -148,6 +150,18 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
     }
   }, [apiClient, aeId, isOnline]);
 
+  const loadCostCenters = useCallback(async () => {
+    if (!apiClient || !aeId || !isOnline) return;
+    try {
+      const res = await apiClient.listCostCenters(aeId, false);
+      if (res.ok && res.data) {
+        setCostCenters([...res.data.items]);
+      }
+    } catch {
+      // Ignore transient errors or 403 if role lacks account.read
+    }
+  }, [apiClient, aeId, isOnline]);
+
   const loadRegister = useCallback(async () => {
     if (!apiClient || !aeId || !isOnline) return;
     setRegLoading(true);
@@ -173,7 +187,8 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
   useEffect(() => {
     void loadRegister();
     void loadJournals();
-  }, [loadRegister, loadJournals]);
+    void loadCostCenters();
+  }, [loadRegister, loadJournals, loadCostCenters]);
 
   const openDetail = async (entryId: string) => {
     if (!apiClient || !aeId || !isOnline) return;
@@ -370,6 +385,7 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
           currency_code: lineCurrency,
           amount_minor: signedAmountMinor,
           exchange_rate: "1",
+          ...(l.cost_center_id?.trim() ? { cost_center_id: l.cost_center_id.trim() } : {}),
           memo: l.description?.trim() || undefined,
         };
       });
@@ -834,6 +850,29 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
 
                 <div>
                   <label
+                    htmlFor={`mobile-journal-line-cc-${idx}`}
+                    className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                  >
+                    {isAr ? "مركز التكلفة (اختياري)" : "Cost Center (Optional)"}
+                  </label>
+                  <select
+                    id={`mobile-journal-line-cc-${idx}`}
+                    data-testid={`mobile-journal-line-cost-center-${idx}`}
+                    value={line.cost_center_id ?? ""}
+                    onChange={(e) => updateLine(idx, { cost_center_id: e.target.value })}
+                    className="w-full min-h-[44px] px-3 py-2 text-base rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                  >
+                    <option value="">{isAr ? "— بدون مركز —" : "— None —"}</option>
+                    {costCenters.map((cc) => (
+                      <option key={cc.id} value={cc.id}>
+                        {cc.code} - {cc.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label
                     htmlFor={`mobile-journal-line-memo-${idx}`}
                     className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
                   >
@@ -895,6 +934,7 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
               <thead>
                 <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 text-xs">
                   <th className="py-2.5 px-3 text-start">{isAr ? "الحساب" : "Account"}</th>
+                  <th className="py-2.5 px-3 text-start">{isAr ? "مركز التكلفة" : "Cost Center"}</th>
                   <th className="py-2.5 px-3 text-start">{isAr ? "البيان" : "Memo"}</th>
                   <th className="py-2.5 px-3 text-end w-44">{isAr ? "مدين (وحدة صغرى)" : "Debit (Minor)"}</th>
                   <th className="py-2.5 px-3 text-end w-44">{isAr ? "دائن (وحدة صغرى)" : "Credit (Minor)"}</th>
@@ -937,6 +977,25 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
                           className="w-full px-2.5 py-2 text-sm font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
                         />
                       )}
+                    </td>
+                    <td className="p-2.5 min-w-[150px]">
+                      <label htmlFor={`journal-line-cc-field-${idx}`} className="sr-only">
+                        {isAr ? `مركز تكلفة السطر ${idx + 1}` : `Line ${idx + 1} cost center`}
+                      </label>
+                      <select
+                        id={`journal-line-cc-field-${idx}`}
+                        data-testid={`journal-line-cost-center-${idx}`}
+                        value={line.cost_center_id ?? ""}
+                        onChange={(e) => updateLine(idx, { cost_center_id: e.target.value })}
+                        className="w-full px-2.5 py-2 text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#155E59]"
+                      >
+                        <option value="">{isAr ? "— بدون مركز —" : "— None —"}</option>
+                        {costCenters.map((cc) => (
+                          <option key={cc.id} value={cc.id}>
+                            {cc.code} - {cc.name}
+                          </option>
+                        ))}
+                      </select>
                     </td>
                     <td className="p-2.5 min-w-[160px]">
                       <label htmlFor={`journal-line-memo-${idx}`} className="sr-only">

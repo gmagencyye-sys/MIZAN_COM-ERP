@@ -60,8 +60,12 @@ describe("V1.0 Universal 60-Module Catalog Parity (E1..E5)", () => {
     assert.equal(m60?.nameEn, "Thermal Printing 80mm & Hardware");
     assert.equal(FOUNDATIONAL_PLATFORM_CAPABILITIES.length, 2);
 
-    // Honest is_implemented: unbuilt E4/E5 modules remain false
-    for (const code of ["M35", "M36", "M37", "M38", "M39", "M40", "M41", "M42", "M43", "M44", "M46", "M47", "M49", "M50", "M53", "M54", "M59", "M60"]) {
+    // Honest is_implemented: M35 & M36 closed in PR #10 (E4 Slice 1), remaining unbuilt E4/E5 modules stay false
+    for (const code of ["M35", "M36"]) {
+      const mod = FULL_60_MODULE_CATALOG.find((m) => m.code === code);
+      assert.equal(mod?.isImplemented, true, `PR #10 closed module ${code} must be isImplemented=true`);
+    }
+    for (const code of ["M37", "M38", "M39", "M40", "M41", "M42", "M43", "M44", "M46", "M47", "M49", "M50", "M53", "M54", "M59", "M60"]) {
       const mod = FULL_60_MODULE_CATALOG.find((m) => m.code === code);
       assert.equal(mod?.isImplemented, false, `Unbuilt module ${code} must remain isImplemented=false`);
     }

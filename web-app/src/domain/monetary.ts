@@ -78,6 +78,7 @@ export interface DraftJournalLine {
   readonly debit_minor: string;
   readonly credit_minor: string;
   readonly description?: string;
+  readonly cost_center_id?: string;
 }
 
 export interface JournalBalanceSummary {

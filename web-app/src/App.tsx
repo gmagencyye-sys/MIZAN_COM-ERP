@@ -82,12 +82,14 @@ import { PriceTiersView } from "./components/commercial/PriceTiersView";
 import { CrmWorkspaceView } from "./components/commercial/CrmWorkspaceView";
 import { RecurringBillingView } from "./components/commercial/RecurringBillingView";
 import { E3OperationalWorkspaceView } from "./components/commercial/E3OperationalWorkspaceView";
+import { CostCentersView } from "./components/e4/CostCentersView";
+import { BudgetsView } from "./components/e4/BudgetsView";
 
 export const App: React.FC = () => {
   const [locale, setLocale] = useState<LocaleCode>("ar");
   const [darkMode, setDarkMode] = useState(false);
   const [activeSection, setActiveSection] = useState<WorkspaceSectionId>("overview");
-  const [ledgerSubTab, setLedgerSubTab] = useState<"journal" | "coa">("journal");
+  const [ledgerSubTab, setLedgerSubTab] = useState<"journal" | "coa" | "cost_centers" | "budgets">("journal");
   const [governanceSubTab, setGovernanceSubTab] = useState<"rbac" | "approvals">("rbac");
   const [commercialSubTab, setCommercialSubTab] = useState<"o2c" | "debit_note" | "parties" | "price_tiers" | "crm" | "recurring" | "e3_operations">("o2c");
   const [settingsSubTab, setSettingsSubTab] = useState<"general" | "studio" | "diagnostics">("general");
@@ -433,8 +435,17 @@ export const App: React.FC = () => {
       setP2pTabReq({ tab: targetTab, nonce: tabNonceRef.current });
       return;
     }
-    if (subTab === "ledger:journal" || subTab === "ledger:coa") {
-      setLedgerSubTab(subTab === "ledger:coa" ? "coa" : "journal");
+    if (subTab.startsWith("ledger:")) {
+      const target = subTab.slice(7);
+      setLedgerSubTab(
+        target === "coa"
+          ? "coa"
+          : target === "cost_centers"
+            ? "cost_centers"
+            : target === "budgets"
+              ? "budgets"
+              : "journal"
+      );
       return;
     }
     if (subTab === "governance:rbac" || subTab === "governance:approvals") {
@@ -938,6 +949,30 @@ export const App: React.FC = () => {
             >
               {locale === "ar" ? "دليل الحسابات والربط" : "Chart of Accounts & Maps"}
             </button>
+            <button
+              type="button"
+              data-testid="ledger-tab-cost-centers"
+              onClick={() => setLedgerSubTab("cost_centers")}
+              className={`min-h-[44px] inline-flex items-center px-3.5 py-2 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 ${
+                ledgerSubTab === "cost_centers"
+                  ? "bg-[#881C2D] text-white"
+                  : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
+              }`}
+            >
+              {locale === "ar" ? "مراكز التكلفة والأبعاد (M35)" : "Cost Centers & Dimensions (M35)"}
+            </button>
+            <button
+              type="button"
+              data-testid="ledger-tab-budgets"
+              onClick={() => setLedgerSubTab("budgets")}
+              className={`min-h-[44px] inline-flex items-center px-3.5 py-2 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 ${
+                ledgerSubTab === "budgets"
+                  ? "bg-[#881C2D] text-white"
+                  : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
+              }`}
+            >
+              {locale === "ar" ? "الموازنات والانحرافات (M36)" : "Budgets & Variance (M36)"}
+            </button>
           </div>
 
           {ledgerSubTab === "journal" ? (
@@ -959,13 +994,13 @@ export const App: React.FC = () => {
                   );
                   return res.ok
                     ? `HTTP ${res.status} POSTED: ${JSON.stringify(res.data)}`
-                    : `HTTP ${res.status} ${res.errorCode}: ${res.errorMessage}`;
+                    : `HTTP ${res.status} ${res.errorCode}${res.conflictReason ? ` (${res.conflictReason})` : ""}: ${res.errorMessage}`;
                 } catch (err) {
                   return err instanceof Error ? err.message : "Failed to post journal entry";
                 }
               }}
             />
-          ) : (
+          ) : ledgerSubTab === "coa" ? (
             <ChartOfAccountsView
               locale={locale}
               isOnline={isOnline}
@@ -973,6 +1008,22 @@ export const App: React.FC = () => {
               entityContext={entityContext}
               apiClient={apiClient}
               onRefreshEntityContext={handleSyncFromBackend}
+            />
+          ) : ledgerSubTab === "cost_centers" ? (
+            <CostCentersView
+              locale={locale}
+              isOnline={isOnline}
+              tenantContext={tenantContext}
+              entityContext={entityContext}
+              apiClient={apiClient}
+            />
+          ) : (
+            <BudgetsView
+              locale={locale}
+              isOnline={isOnline}
+              tenantContext={tenantContext}
+              entityContext={entityContext}
+              apiClient={apiClient}
             />
           )}
         </div>
