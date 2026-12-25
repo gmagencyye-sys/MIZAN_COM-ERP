@@ -476,3 +476,50 @@ CREATE POLICY tenant_isolation ON public.recurring_template_runs
 REVOKE ALL ON TABLE public.recurring_template_runs FROM PUBLIC;
 REVOKE TRUNCATE ON TABLE public.recurring_template_runs FROM PUBLIC, mizan_app, mizan_internal;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.recurring_template_runs TO mizan_app, mizan_internal;
+
+
+-- M13: Link installment schedules to real M28 receipts/payments and allocations.
+ALTER TABLE public.installment_schedules
+  ADD CONSTRAINT uq_installment_schedules_ae_id UNIQUE (accounting_entity_id, id);
+
+CREATE TABLE public.installment_m28_links (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  accounting_entity_id UUID NOT NULL REFERENCES public.accounting_entities(id),
+  schedule_id UUID NOT NULL,
+  idempotency_key TEXT NOT NULL CHECK (length(idempotency_key) BETWEEN 1 AND 128),
+  amount_minor BIGINT NOT NULL CHECK (amount_minor > 0),
+  m28_document_table TEXT NULL CHECK (m28_document_table IN ('cash_receipts', 'supplier_payments')),
+  m28_document_id UUID NULL,
+  status TEXT NOT NULL DEFAULT 'processing' CHECK (status IN ('processing', 'awaiting_approval', 'allocated', 'failed')),
+  last_error_code TEXT NULL CHECK (last_error_code IS NULL OR length(last_error_code) <= 64),
+  created_at_utc TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at_utc TIMESTAMPTZ NOT NULL DEFAULT now(),
+  allocated_at_utc TIMESTAMPTZ NULL,
+  UNIQUE (accounting_entity_id, id),
+  UNIQUE (accounting_entity_id, schedule_id, idempotency_key),
+  UNIQUE (accounting_entity_id, m28_document_table, m28_document_id),
+  FOREIGN KEY (accounting_entity_id, schedule_id)
+    REFERENCES public.installment_schedules (accounting_entity_id, id),
+  CHECK (
+    (status = 'processing' AND m28_document_table IS NULL AND m28_document_id IS NULL)
+    OR
+    (status IN ('awaiting_approval', 'allocated') AND m28_document_table IS NOT NULL AND m28_document_id IS NOT NULL)
+    OR status = 'failed'
+  )
+);
+
+CREATE INDEX idx_installment_m28_links_ae_schedule_status
+  ON public.installment_m28_links (accounting_entity_id, schedule_id, status, created_at_utc);
+
+CREATE INDEX idx_installment_m28_links_ae_document
+  ON public.installment_m28_links (accounting_entity_id, m28_document_table, m28_document_id);
+
+ALTER TABLE public.installment_m28_links ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.installment_m28_links FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON public.installment_m28_links
+  FOR ALL
+  USING (accounting_entity_id = public.fn_current_ae_id())
+  WITH CHECK (accounting_entity_id = public.fn_current_ae_id());
+REVOKE ALL ON TABLE public.installment_m28_links FROM PUBLIC;
+REVOKE TRUNCATE ON TABLE public.installment_m28_links FROM PUBLIC, mizan_app, mizan_internal;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.installment_m28_links TO mizan_app, mizan_internal;
