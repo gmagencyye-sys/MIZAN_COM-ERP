@@ -1398,6 +1398,7 @@ export const App: React.FC = () => {
               isOnline={isOnline}
               apiClient={apiClient}
               accountingEntityId={tenantContext.accountingEntityId}
+              actorPermissions={tenantContext.actorPermissions}
             />
           )}
         </div>

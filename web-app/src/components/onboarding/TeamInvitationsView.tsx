@@ -12,6 +12,7 @@ export interface TeamInvitationsViewProps {
   readonly isOnline: boolean;
   readonly apiClient: MizanWebApiClient;
   readonly accountingEntityId: string;
+  readonly actorPermissions: readonly string[];
 }
 
 export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
@@ -20,8 +21,12 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
   isOnline,
   apiClient,
   accountingEntityId,
+  actorPermissions,
 }) => {
   const isAr = locale === "ar";
+  const canReadMembers = actorPermissions.includes("entity.members.read");
+  const canManageMembers = actorPermissions.includes("entity.members.manage");
+  const canAssignRoles = actorPermissions.includes("role.assign");
   const [invitations, setInvitations] = useState<readonly EntityInvitationItem[]>([]);
   const [members, setMembers] = useState<readonly EntityMemberItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -39,7 +44,12 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
   const [accepting, setAccepting] = useState(false);
 
   const loadData = useCallback(async () => {
-    if (!accountingEntityId || !isOnline) return;
+    if (!accountingEntityId || !isOnline || !canReadMembers) {
+      setInvitations([]);
+      setMembers([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -54,7 +64,7 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [accountingEntityId, apiClient, isOnline]);
+  }, [accountingEntityId, apiClient, isOnline, canReadMembers]);
 
   useEffect(() => {
     void loadData();
@@ -62,7 +72,7 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
 
   const handleSendInvite = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inviteEmail.trim()) return;
+    if (!canManageMembers || !canAssignRoles || !inviteEmail.trim()) return;
     setInviting(true);
     setError(null);
     setMessage(null);
@@ -92,6 +102,7 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
   };
 
   const handleRevoke = async (invitationId: string) => {
+    if (!canManageMembers) return;
     setError(null);
     setMessage(null);
     try {
@@ -114,6 +125,7 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
       status?: "active" | "suspended" | "revoked";
     }
   ) => {
+    if (!canManageMembers || (payload.role_code !== undefined && !canAssignRoles)) return;
     setError(null);
     setMessage(null);
     try {
@@ -187,8 +199,9 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
           </div>
         )}
 
-        {/* Invite Member Form */}
-        <form onSubmit={handleSendInvite} className="mb-8 p-4 bg-slate-50 dark:bg-slate-800/40 rounded-lg border border-slate-200 dark:border-slate-800 space-y-3">
+        {/* Invite Member Form — hidden unless both server permissions are explicitly present */}
+        {canManageMembers && canAssignRoles ? (
+        <form data-testid="team-invite-form" onSubmit={handleSendInvite} className="mb-8 p-4 bg-slate-50 dark:bg-slate-800/40 rounded-lg border border-slate-200 dark:border-slate-800 space-y-3">
           <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100">
             {isAr ? "دعوة عضو جديد إلى المنشأة" : "Invite New Team Member"}
           </h3>
@@ -246,9 +259,14 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
             {inviting ? (isAr ? "جارٍ الإرسال..." : "Sending...") : (isAr ? "إرسال الدعوة" : "Send Invitation")}
           </button>
         </form>
+        ) : (
+          <p data-testid="team-admin-actions-hidden" className="mb-8 rounded-md bg-slate-50 dark:bg-slate-800/40 p-3 text-xs text-slate-500">
+            {isAr ? "أدوات إدارة الفريق مخفية؛ يلزم تفويض صريح لإدارة الأعضاء وتعيين الأدوار." : "Team administration controls are hidden until explicit member-management and role-assignment permissions are granted."}
+          </p>
+        )}
 
         {/* Accept Invitation by Token / ID Form */}
-        <form onSubmit={handleAcceptInvite} className="mb-8 p-4 bg-slate-50 dark:bg-slate-800/40 rounded-lg border border-slate-200 dark:border-slate-800 flex flex-wrap items-end gap-3">
+        <form data-testid="team-accept-invite-form" onSubmit={handleAcceptInvite} className="mb-8 p-4 bg-slate-50 dark:bg-slate-800/40 rounded-lg border border-slate-200 dark:border-slate-800 flex flex-wrap items-end gap-3">
           <div className="flex-1 min-w-[200px]">
             <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
               {isAr ? "قبول دعوة عبر الرمز أو المعرّف (Token / ID)" : "Accept Invitation by Token or ID"}
@@ -311,9 +329,10 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
                       </td>
                       <td className="py-2 px-3 text-slate-500">{new Date(inv.expires_at_utc).toLocaleDateString()}</td>
                       <td className="py-2 px-3 text-end">
-                        {inv.status === "pending" && (
+                        {inv.status === "pending" && canManageMembers && (
                           <button
                             type="button"
+                            data-testid="team-invitation-revoke"
                             onClick={() => handleRevoke(inv.id)}
                             className="text-xs text-rose-600 hover:text-rose-800 font-semibold"
                           >
@@ -373,23 +392,26 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
                       </td>
                       <td className="py-2 px-3 text-end">
                         <div className="flex items-center justify-end gap-2">
-                          <select
-                            value={m.role_code}
-                            onChange={(e) =>
-                              handleUpdateMember(m.membership_id, {
-                                role_code: e.target.value as "owner" | "admin" | "accountant" | "operator" | "viewer",
-                              })
-                            }
-                            className="px-2 py-1 text-[11px] border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800"
-                          >
-                            <option value="owner">owner</option>
-                            <option value="admin">admin</option>
-                            <option value="accountant">accountant</option>
-                            <option value="operator">operator</option>
-                            <option value="viewer">viewer</option>
-                          </select>
+                          {canManageMembers && canAssignRoles ? (
+                            <select
+                              data-testid="team-member-role-select"
+                              value={m.role_code}
+                              onChange={(e) =>
+                                handleUpdateMember(m.membership_id, {
+                                  role_code: e.target.value as "owner" | "admin" | "accountant" | "operator" | "viewer",
+                                })
+                              }
+                              className="px-2 py-1 text-[11px] border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800"
+                            >
+                              <option value="owner">owner</option>
+                              <option value="admin">admin</option>
+                              <option value="accountant">accountant</option>
+                              <option value="operator">operator</option>
+                              <option value="viewer">viewer</option>
+                            </select>
+                          ) : <span className="text-slate-500">{m.role_code}</span>}
 
-                          {m.status === "active" ? (
+                          {canManageMembers && (m.status === "active" ? (
                             <button
                               type="button"
                               onClick={() => handleUpdateMember(m.membership_id, { status: "suspended" })}
@@ -405,7 +427,7 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
                             >
                               {isAr ? "تفعيل" : "Activate"}
                             </button>
-                          )}
+                          ) : null}
                         </div>
                       </td>
                     </tr>

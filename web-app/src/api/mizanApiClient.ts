@@ -3124,8 +3124,8 @@ export class MizanWebApiClient {
           display_name: wsName,
           workspace_name: wsName,
           workspace_type: ws.workspace_type ?? "personal",
-          workspace_role: ws.role_code ?? ws.workspace_role ?? "owner",
-          role_code: ws.role_code ?? ws.workspace_role ?? "owner",
+          workspace_role: ws.role_code ?? ws.workspace_role ?? "viewer",
+          role_code: ws.role_code ?? ws.workspace_role ?? "viewer",
           accounting_entities: entities,
           entities,
         };
