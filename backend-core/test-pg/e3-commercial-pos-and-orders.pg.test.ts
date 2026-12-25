@@ -919,9 +919,52 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, "/recurring-templates", {
         template_code: "REC-JE-01", document_kind: "journal_entry", cadence: "monthly", next_run_date: "2026-05-01", currency_code: "SAR", amount_minor: "10000",
       })).status, 422, "Recurring journal_entry is disabled until balanced multi-line templates exist.");
-      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, "/recurring-templates", {
-        template_code: "REC-01", document_kind: "sales_invoice", cadence: "monthly", next_run_date: "2026-05-01", currency_code: "SAR", amount_minor: "10000",
-      })).status, 201);
+      const recurringTemplateRes = await signedPost(app, "tok-e3-owner-a", aeA, "/recurring-templates", {
+        template_code: "REC-01", document_kind: "sales_invoice", cadence: "monthly",
+        next_run_date: "2026-05-01", currency_code: "SAR", amount_minor: "10000",
+        document_payload: {
+          party_id: partyIdA, fiscal_period_id: fiscalPeriodIdA,
+          issue_date: "2026-05-01", due_date: "2026-05-31",
+          currency_code: "SAR", exchange_rate: "1.000000",
+          lines: [{
+            item_id: itemIdA, warehouse_id: whIdA, description: "Recurring invoice line",
+            quantity_scaled: "100", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 0,
+          }],
+        },
+      });
+      assert.equal(recurringTemplateRes.status, 201);
+      const recurringTemplateBody = (await recurringTemplateRes.json()) as any;
+      const recurringTemplateId = recurringTemplateBody.resource_id as string;
+      const [runDueA, runDueB] = await Promise.all([
+        signedPost(app, "tok-e3-owner-a", aeA, "/recurring-templates/run-due", { as_of_date: "2026-05-01", limit: 20 }, `recurring-run-a-${randomUUID()}`),
+        signedPost(app, "tok-e3-owner-a", aeA, "/recurring-templates/run-due", { as_of_date: "2026-05-01", limit: 20 }, `recurring-run-b-${randomUUID()}`),
+      ]);
+      assert.equal(runDueA.status, 200);
+      assert.equal(runDueB.status, 200);
+      const runDueBodies = [(await runDueA.json()) as any, (await runDueB.json()) as any];
+      const generatedRuns = runDueBodies.flatMap((body) => body.data.results).filter((result: any) => result.status === "created");
+      assert.equal(generatedRuns.length, 1, "Concurrent recurring workers must create exactly one invoice draft per template/date.");
+      const recurringRun = await db.adminExec.query<{ status: string; generated_document_id: string; generated_document_table: string }>(
+        `SELECT status, generated_document_id, generated_document_table
+         FROM public.recurring_template_runs
+         WHERE accounting_entity_id = $1 AND template_id = $2 AND scheduled_date = '2026-05-01'`,
+        [aeA, recurringTemplateId]
+      );
+      assert.equal(recurringRun.rows[0]?.status, "created");
+      assert.equal(recurringRun.rows[0]?.generated_document_table, "sales_invoices");
+      const generatedInvoice = await db.adminExec.query<{ status: string; journal_entry_id: string | null; grand_total_minor: string }>(
+        `SELECT status, journal_entry_id, grand_total_minor::text
+         FROM public.sales_invoices WHERE accounting_entity_id = $1 AND id = $2`,
+        [aeA, recurringRun.rows[0]?.generated_document_id]
+      );
+      assert.equal(generatedInvoice.rows[0]?.status, "draft", "Recurring generation must create an approval-gated invoice draft.");
+      assert.equal(generatedInvoice.rows[0]?.journal_entry_id, null, "Recurring generation must not post a journal entry.");
+      assert.equal(generatedInvoice.rows[0]?.grand_total_minor, "10000");
+      const advancedRecurringTemplate = await db.adminExec.query<{ next_run_date: string }>(
+        `SELECT next_run_date::text FROM public.recurring_templates WHERE accounting_entity_id = $1 AND id = $2`,
+        [aeA, recurringTemplateId]
+      );
+      assert.equal(advancedRecurringTemplate.rows[0]?.next_run_date, "2026-06-01", "Successful monthly generation advances the next run date once.");
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, "/installment-schedules", {
         source_table: "sales_orders", source_id: randomUUID(), installment_no: 1, due_date: "2026-05-01", currency_code: "SAR", amount_due_minor: "10000",
       })).status, 422, "Sales-order installment source is blocked pending the approved customer-advance policy.");
