@@ -130,7 +130,7 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
       const items = responseItems(result);
       setRows(items);
       if (moduleCode === "M56") {
-        const first = items[0] ? recordOf(items[0]) as unknown as E3BackupJob : null;
+        const first = items[0] ? recordOf(items[0]) as unknown as unknown as E3BackupJob : null;
         setSelectedBackup(first);
         setSelectedId(first?.id ?? "");
       } else {
@@ -387,13 +387,13 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
   const selectBackup = async (id: string) => {
     setSelectedId(id);
     setError(null);
-    setSelectedBackup((rows.map(recordOf).find((r) => r.id === id) ?? null) as unknown as E3BackupJob | null);
+    setSelectedBackup((rows.map(recordOf).find((r) => r.id === id) ?? null) as unknown as unknown as E3BackupJob | null);
     setBusy(true);
     try {
       const result = await apiClient.getBackupJob(aeId, id);
       if (!result.ok) throw new Error(errorText(result, ar ? "تعذر تحميل تفاصيل النسخة." : "Could not load backup details."));
       setBackupDetail(recordOf(result.data));
-      setSelectedBackup(recordOf(result.data) as unknown as E3BackupJob);
+      setSelectedBackup(recordOf(result.data) as unknown as unknown as E3BackupJob);
     } catch (err) { setError(err instanceof Error ? err.message : "Backup detail read failed."); }
     finally { setBusy(false); }
   };

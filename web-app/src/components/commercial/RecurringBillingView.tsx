@@ -57,6 +57,7 @@ export const RecurringBillingView: React.FC<Props> = ({ locale, isOnline, tenant
   const [runDueDate, setRunDueDate] = useState(today());
   const [sourceTable, setSourceTable] = useState<E3InstallmentSchedule["source_table"]>("sales_invoices");
   const [settlementAccountType, setSettlementAccountType] = useState<"cash" | "bank">("cash");
+  const [settlementAccountType, setSettlementAccountType] = useState<"cash" | "bank">("cash");
   const canCreateTemplate = kind === "supplier_invoice" ? canCreateSupplier : canCreateSales;
   const canCreateSchedule = sourceTable === "supplier_invoices" ? canCreateSupplier : canCreateSales;
   const canCreateCashReceipt = tenantContext.actorPermissions.includes("cash_receipt.create");
