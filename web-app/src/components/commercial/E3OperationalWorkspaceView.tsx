@@ -492,11 +492,35 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
             <p className="text-xs text-slate-500">{ar ? "اختر أمر البيع من السجل ثم أدخل معرفات سطور الأمر والكميات المتبقية في حمولة التسليم." : "Select a sales order from the register, then enter its line IDs and undelivered quantities in the delivery payload."}</p>
             <button type="button" data-testid="e3-prepare-delivery" className={buttonClass} disabled={!isOnline || busy || !selectedId || !perms.includes("sales_invoice.create")} onClick={() => {
               const order = rows.map(recordOf).find((row) => row.id === selectedId);
+              const orderLines = Array.isArray(order?.lines) ? order.lines.map(recordOf) : [];
+              if (!order || orderLines.length === 0) {
+                setError(ar
+                  ? "واجهة القراءة الخلفية لا تعيد سطور أمر البيع. لن تُنشأ حمولة تسليم بمعرّفات أو كميات مخمّنة؛ يلزم تحديث عقد GET /sales-orders لإرجاع سطور الأمر."
+                  : "The sales-order read API omitted its lines. No delivery payload will be fabricated; GET /sales-orders must return real line IDs and quantities.");
+                return;
+              }
+              const partial = textOf(order.status) === "partially_delivered";
+              const lines = orderLines.map((line) => {
+                const remaining = textOf(line.qty_remaining_scaled ?? line.qty_open_scaled);
+                const ordered = textOf(line.qty_ordered_scaled);
+                return {
+                  sales_order_line_id: textOf(line.id),
+                  warehouse_id: textOf(line.warehouse_id),
+                  qty_delivered_scaled: partial ? remaining : ordered,
+                };
+              });
+              if (lines.some((line) => !line.sales_order_line_id || !line.warehouse_id || !/^\\d+$/.test(line.qty_delivered_scaled) || BigInt(line.qty_delivered_scaled) <= 0n)) {
+                setError(ar
+                  ? "بيانات سطور الأمر لا تتضمن معرّفات وكمية متبقية صحيحة من الخادم؛ أُوقفت التهيئة لمنع التسليم الزائد."
+                  : "The server did not return valid line IDs and remaining quantities; preparation stopped to prevent over-delivery.");
+                return;
+              }
+              setError(null);
               setPayloads((prev) => ({ ...prev, M11: JSON.stringify({
                 sales_order_id: selectedId,
                 movement_date: actionDate,
                 reference_note: "Delivery against selected sales order",
-                lines: Array.isArray(order?.lines) ? order.lines.map((raw) => { const line = recordOf(raw); return { sales_order_line_id: textOf(line.id), warehouse_id: textOf(line.warehouse_id), qty_delivered_scaled: textOf(line.qty_open_scaled ?? line.qty_remaining_scaled ?? line.qty_ordered_scaled) }; }) : [],
+                lines,
               }, null, 2) }));
             }}>{ar ? "تهيئة حمولة التسليم من الأمر المحدد" : "Prepare delivery payload from selected order"}</button>
             <button type="button" data-testid="e3-create-delivery" className={secondaryButton} disabled={!isOnline || busy || !selectedId || !perms.includes("sales_invoice.create")} onClick={() => submitPayload("delivery")}>{ar ? "إنشاء مستند تسليم" : "Create delivery"}</button>
