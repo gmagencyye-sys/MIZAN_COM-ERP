@@ -568,8 +568,8 @@ describe("Execution 0012 — Final P0 Accounting Lockdown & 5-Point Forensic Cat
           [prId, t.aeId, t.periodId, t.principalId]
         );
         await tx.query(
-          `INSERT INTO public.payroll_lines (id, accounting_entity_id, payroll_run_id, employee_id, gross_minor, deductions_minor, net_minor)
-           VALUES ($1, $2, $3, $4, 250000, 25000, 225000)`,
+          `INSERT INTO public.payroll_lines (id, accounting_entity_id, payroll_run_id, employee_id, base_salary_minor, allowances_minor, gross_minor, deductions_minor, net_minor)
+           VALUES ($1, $2, $3, $4, 250000, 0, 250000, 25000, 225000)`,
           [prLineId, t.aeId, prId, t.employeeId]
         );
         await tx.query(`UPDATE public.payroll_runs SET status = 'posted' WHERE id = $1`, [prId]);
@@ -617,8 +617,8 @@ describe("Execution 0012 — Final P0 Accounting Lockdown & 5-Point Forensic Cat
           [prRevId, t.aeId, t.periodId, prId, t.principalId]
         );
         await tx.query(
-          `INSERT INTO public.payroll_lines (accounting_entity_id, payroll_run_id, employee_id, gross_minor, deductions_minor, net_minor)
-           VALUES ($1, $2, $3, 250000, 25000, 225000)`,
+          `INSERT INTO public.payroll_lines (accounting_entity_id, payroll_run_id, employee_id, base_salary_minor, allowances_minor, gross_minor, deductions_minor, net_minor)
+           VALUES ($1, $2, $3, 250000, 0, 250000, 25000, 225000)`,
           [t.aeId, prRevId, t.employeeId]
         );
       });
