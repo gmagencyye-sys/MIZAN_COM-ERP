@@ -48,3 +48,36 @@ Other Run #370 jobs: Android APK and Unit/Robolectric PASS; Room v8 checksum `c8
 - ADR-024/025 ACCEPTED; TD-06 OPEN; TD-07/CON-14 OPEN; AUD-09 Android alignment pending E5; M57 partial/open.
 - Remaining E4/E5 modules and C01–C09 remain mandatory; C01–C09 NOT_VERIFIED.
 - Next: PR #11 — E4 Slice 2, M37 Employees + M38 Payroll via M28.
+
+
+---
+
+## PR #11 — E4 Slice 2 vertical closure evidence (M37 + M38 + M28)
+
+- PR #11 exact code HEAD: `6827fb4ebbc5aeb296b2891ffe89819c8cfaa76b`; base `main`: `00d7d74365658f8a97a88e4b5d4e719c83fc83d6`.
+- [Run #388 — 51843424882](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51843424882): **10/10 SUCCESS** on exact code HEAD. Keep PR open + Draft until the documentation-head run is also 10/10.
+- Migration 0027 is additive and forward-only; total migrations **27**.
+- PG16 and PG17 each pass 143/143 backend unit tests, 58/58 live PostgreSQL tests, and prove **149 FORCE RLS** tables. SQL audit: zero FLOAT/REAL/DOUBLE.
+- Canonical RBAC remains **187**; no #188. Room v8 Git blob `6439c93eb940c02546814e89c3c41d78bbec1648` equals base and PR HEAD; Android Freeze SHA-256 `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` matches.
+
+### E4 vertical closure
+
+| Module | UI | Logic / REST / OpenAPI | PostgreSQL / Security | Financial effect / Audit | Chromium / CI |
+|---|---|---|---|---|---|
+| M37 Employees & HR Directory | `web-app/src/components/e4/EmployeesView.tsx:39-45,85-104,134-186` | `backend-core/src/http/hr-payroll-routes.ts:116-181`; `entity.members.read/manage` | Migration 0027; tenant-scoped employee constraints, cost-center/currency links; PG regression `e4-m37-m38-hr-payroll.pg.test.ts:65` | Integer minor units; compensation projection fail-closed; creation/reload persistence audited | Batch3 Run #388: browser employee creation, PostgreSQL verify, reload persistence |
+| M38 Payroll Runs & Disbursement | `web-app/src/components/e4/PayrollRunsView.tsx:303-355` | `hr-payroll-routes.ts:184-305`; read `journal_entry.read + report.cost_margin.read`; create/update `journal_draft.create/update`; approve `approval.approve`; post `journal_entry.post`; cancel `journal_draft.delete / approval.reject`; disburse `payment.post` | Migration 0027; employee-period claims; append-only disbursements/allocations; posted payroll immutability; PG regression `e4-m37-m38-hr-payroll.pg.test.ts:9,65,209` | gross 210000; deductions 10000; net 200000; partial 80000 + final 120000; 2 posted payments; 2 disbursements; 3 balanced journals; audit | Run #388 Chromium: distinct Maker/Checker, partial/full M28 cash settlement, no over-allocation, reload posted + paid |
+| M28 cash disbursement bridge | `PayrollRunsView.tsx:343-355` | `hr-payroll-routes.ts:291-305`; `payment.post` | Tenant-scoped payment/disbursement/allocation links; FORCE RLS total 149 | Two posted cash payments total 200000; cash/GL variance exactly zero | Batch3 exit code 0; Direct PG AR/AP/INVENTORY/CASH/FIXED_ASSETS require `"0"` |
+
+### RBAC alignment item retained OPEN
+
+- Registry M38 `required_read_permission = expense_claim.read` at `universal-registry-schemas.ts:113`.
+- REST GET list/detail requires `journal_entry.read` and `report.cost_margin.read` at `hr-payroll-routes.ts:185-200`.
+- Sensitive compensation fields require `sales_invoice.margin.read` + `item.cost.read` + `report.cost_margin.read` at `permissions.ts:304-307`.
+- This catalog-to-REST mismatch remains OPEN; REST enforcement remains authoritative. No permission #188.
+
+### Catalogue truth versus vertical completion
+
+- `is_implemented=true`: **46/60**; `false`: **14/60** — `M39,M40,M41,M42,M43,M44,M46,M47,M49,M50,M53,M54,M59,M60`.
+- Vertically closed: **45/60**, excluding inherited partial **M57**. All 60 remain mandatory V1.0 Universal; no E4/E5 module is dropped/deferred outside V1.0.
+- ADR-024/025 ACCEPTED; TD-06 OPEN; TD-07/CON-14 OPEN; AUD-09 Android alignment OPEN; M57 PARTIAL; C01–C09 NOT_VERIFIED.
+- Historical E1/E2 evidence matrix remains unchanged.

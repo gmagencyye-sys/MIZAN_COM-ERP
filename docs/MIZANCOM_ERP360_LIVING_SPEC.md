@@ -1,6 +1,6 @@
 # MIZANCOM ERP360 — Living Spec & Module Parity Reference
 
-> **آخر تحديث مرجعي — PR #10 (2026-12-25):** HEAD `b1ac2ba4a851e160ce90ef118273bdc731303f4b` اجتاز Run #370 (`51814716933`) بنتيجة 10/10 SUCCESS. PR #10 يغلق M35/M36 فقط ضمن E4؛ جميع الوحدات الستين تظل V1.0 Universal. المرجع الحالي: 26 migrations، OpenAPI 3.1.0 (228 paths / 296 operations)، 146 FORCE RLS، 187 صلاحية، flags 44/16 وvertical closure 43/60 باستبعاد M57 الجزئي. C01–C09 لا تزال NOT_VERIFIED.
+> **آخر تحديث مرجعي — PR #11 (2026-12-25):** Code HEAD `6827fb4ebbc5aeb296b2891ffe89819c8cfaa76b` اجتاز Run #388 (`51843424882`) بنتيجة 10/10 SUCCESS. PR #11 يغلق M37/M38 عمودياً مع M28 disbursement؛ جميع الوحدات الستين تظل V1.0 Universal. المرجع الحالي: 27 migrations، OpenAPI 3.1.0 (237 paths / 309 operations)، 149 FORCE RLS، 187 صلاحية، flags 46/14 وvertical closure 45/60 باستبعاد M57 الجزئي. C01–C09 لا تزال NOT_VERIFIED.
 
 ---
 
@@ -239,3 +239,60 @@ PR #9: unify the V1.0 Universal constitution and full 60-module catalogue; resol
 ## PR #9 historical code-and-CI record (superseded by PR #10)
 
 Run #364 (`51758273286`) completed 10/10 SUCCESS on exact code HEAD `949ba405911449c9873aaf7485a67692e71f3318`. Web: 107/107, including numeric functional_module_id parity and tampered-ID rejection. Android APK and Unit/Robolectric succeeded; Room v8 checksum remained unchanged. M57's inherited true flag only records partial structure; live Cloud-Linked sync remains open. AUD-10=CLOSED; AUD-08=CI_VERIFIED / LIVE_NOT_VERIFIED; TD-07/CON-14=OPEN in E5. M59 discrepancy remains verbatim as stated in the controlling header. C01–C09 are NOT_VERIFIED.
+
+
+## PR #11 — E4 Slice 2 implementation and evidence update (2026-12-25)
+
+
+
+---
+
+## PR #11 — E4 Slice 2: M37 Employees + M38 Payroll / M28 Disbursement (2026-12-25)
+
+### Exact code and CI evidence
+- PR #11: `feat/pr11-e4-m37-m38-hr-employees-payroll` → `main`; base `00d7d74365658f8a97a88e4b5d4e719c83fc83d6`; exact tested code HEAD `6827fb4ebbc5aeb296b2891ffe89819c8cfaa76b`.
+- Run #388 ([388 — 51843424882](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51843424882)) completed **10/10 SUCCESS** on that exact HEAD; all 10 jobs passed, zero failures.
+- PR #11 remains **OPEN + DRAFT** until the post-documentation HEAD receives its own 10/10 run.
+- This section records the code-head run only. The documentation commit's CI starts after that commit and is not evidence for this snapshot.
+
+### M37 — Employees & HR Directory
+- UI: `web-app/src/components/e4/EmployeesView.tsx:39-45,85-104,134-186`.
+- REST: `backend-core/src/http/hr-payroll-routes.ts:116-181`; read uses `entity.members.read`, mutations use `entity.members.manage`.
+- PostgreSQL: additive employee validation, currency and cost-center constraints in Migration 0027.
+- Chromium proved create → REST 201 → PostgreSQL values/cost-center link → browser reload persistence (`e2e/batch3-browser-e2e.mjs:3085-3154`).
+
+### M38 — Payroll Runs & Disbursement via M28
+- UI: `web-app/src/components/e4/PayrollRunsView.tsx:303-355`.
+- REST: `backend-core/src/http/hr-payroll-routes.ts:184-305`; read: `journal_entry.read` + `report.cost_margin.read`; draft create/update: `journal_draft.create/update`; approval: `approval.approve`; posting: `journal_entry.post`; cancellation: `journal_draft.delete` or `approval.reject`; disbursement: `payment.post`.
+- Migration: `backend-core/src/db/migrations/0027_e4_m37_m38_hr_employees_and_payroll.sql` (forward-only, additive).
+- Chromium/PG proof: gross 210000, deductions 10000, net 200000; active employee-period claim; distinct Maker/Checker; approved and posted accrual with balanced journal; partial cash payment 80000 followed by final 120000; two posted payments/disbursement records; allocation total 200000; no over-allocation; final reload rehydrates posted + paid; audit actions recorded.
+- Direct PG assertions require AR/AP/INVENTORY/CASH/FIXED_ASSETS variance = `"0"`; Batch 3 completed successfully and log reports `0.00` variance across all five.
+
+### RBAC disclosure — M38 catalogue/REST alignment remains OPEN
+- Universal catalogue: `required_read_permission = expense_claim.read` at `backend-core/src/contracts/universal-registry-schemas.ts:113`.
+- Actual REST GET list/detail: `journal_entry.read` **and** `report.cost_margin.read` at `hr-payroll-routes.ts:185-200`.
+- Compensation-field projection additionally requires `sales_invoice.margin.read`, `item.cost.read`, and `report.cost_margin.read` (`backend-core/src/security/permissions.ts:304-307`).
+- This is an explicit open catalogue-to-REST RBAC alignment item; REST enforcement remains authoritative. No permission #188 was introduced.
+
+### Run #388 technical totals
+- Forward migrations: **27** (`0001..0027`); SQL/Drizzle audit: **0 FLOAT/REAL/DOUBLE**.
+- PostgreSQL 16 and 17 each: **143/143** backend unit tests, **58/58** live PostgreSQL tests, **149 FORCE RLS** tables.
+- Web PWA: **116/116** tests; TypeScript and production build PASS.
+- OpenAPI 3.1.0: **237 paths / 309 operations**.
+- Canonical RBAC: **187 permissions**; no #188.
+- Android APK + Unit/Robolectric PASS on first attempt. Room v8 Freeze Check passed with SHA-256 `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
+- Room v8 Git blob SHA is `6439c93eb940c02546814e89c3c41d78bbec1648` on both PR HEAD and base `main`; the blob is identical across both refs.
+
+### 60-module scope versus vertical closure
+- Catalogue flags: **46/60** `is_implemented=true`; **14/60 false**: `M39,M40,M41,M42,M43,M44,M46,M47,M49,M50,M53,M54,M59,M60`.
+- Vertically proven: **45/60**, excluding inherited partial **M57**. Catalogue flags are not vertical closure.
+- All 60 modules M01–M60 across E1–E5 remain mandatory V1.0 Universal obligations. PR #11 does not declare V1.0 complete.
+- All 14 false modules above remain mandatory V1.0 delivery; M57 stays PARTIAL/open.
+
+### Governance and remaining gates
+- `ADR-024 = ACCEPTED`; `ADR-025 = ACCEPTED`.
+- `TD-06 = OPEN`; `TD-07 / CON-14 = OPEN`; `AUD-09 Android alignment = OPEN`; `M57 = PARTIAL`.
+- `C01–C09 = NOT_VERIFIED`; CI evidence does not substitute for physical/live verification.
+- `M59` discrepancy remains verbatim: `فروقات_الوحدات!B63 = A4 Printing`; `فروقات_الوحدات!C63 = Post-V1.0 / V1.x`; Owner roadmap label = `A4 Printing & Stationery Layouts`.
+- `company-accounting` remains NOT_INSPECTED / NOT_TOUCHED. The historical `E1_E2_CLOSURE_EVIDENCE_MATRIX.md` is unchanged.
+- Next planned slice after PR #11 governance completion: **PR #12 — E4 Slice 3, M39 Asset & Property Rental Leases**.
