@@ -3302,7 +3302,7 @@ async function main() {
     await checkerPage.selectOption('[data-testid="payroll-payment-source-type"]', "cash");
     await checkerPage.selectOption('[data-testid="payroll-cash-account"]', accountsDb.cshSarId);
     await checkerPage.selectOption('[data-testid="payroll-payment-method"]', "cash");
-    await checkerPage.fill('[data-testid="payroll-allocation-' + hrPayrollLine.id + ']', "80000");
+    await checkerPage.fill('[data-testid="payroll-allocation-' + hrPayrollLine.id + '"]', "80000");
     const [hrPartialDisburseResponse] = await Promise.all([
       checkerPage.waitForResponse((response) =>
         response.request().method() === "POST" &&
@@ -3351,7 +3351,7 @@ async function main() {
     await checkerPage.selectOption('[data-testid="payroll-payment-source-type"]', "cash");
     await checkerPage.selectOption('[data-testid="payroll-cash-account"]', accountsDb.cshSarId);
     await checkerPage.selectOption('[data-testid="payroll-payment-method"]', "cash");
-    await checkerPage.fill('[data-testid="payroll-allocation-' + hrPayrollLine.id + ']', "120000");
+    await checkerPage.fill('[data-testid="payroll-allocation-' + hrPayrollLine.id + '"]', "120000");
     const [hrFinalDisburseResponse] = await Promise.all([
       checkerPage.waitForResponse((response) =>
         response.request().method() === "POST" &&
