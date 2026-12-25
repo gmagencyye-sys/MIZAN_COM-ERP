@@ -925,11 +925,17 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.match(JSON.stringify(await scheduleOnlyPayment.json()), /M28_SETTLEMENT_REQUIRED/);
 
       // M14 Purchase Order lifecycle
+      const poLineId = randomUUID();
       const poRes = await signedPost(app, "tok-e3-owner-a", aeA, "/purchase-orders", {
         party_link_id: partyIdA, order_date: "2026-04-02", currency_code: "SAR", grand_total_minor: "25000",
+        lines: [{
+          line_kind: "stock", description: "Widget E3 stock receipt", item_id: itemIdA,
+          warehouse_id: whIdA, uom_id: uomIdA, qty_ordered_scaled: "500",
+          unit_cost_minor: "5000",
+        }],
       });
       assert.equal(poRes.status, 201);
-      const poId = ((await poRes.json()) as any).resource_id as string;
+      const poId = ((await poRes.json()) as any).resource_id as string;\n      const createdPo = (await poRes.clone().json()) as any;\n      assert.equal(createdPo.data.lines.length, 1);\n      assert.equal(createdPo.data.lines[0].line_kind, "stock");\n      assert.equal(createdPo.data.lines[0].qty_ordered_scaled, "500");
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/purchase-orders/${poId}/transition`, { target_status: "approved" })).status, 200);
       const directReceived = await signedPost(app, "tok-e3-owner-a", aeA, `/purchase-orders/${poId}/transition`, { target_status: "received" });
       assert.equal(directReceived.status, 409, "A PO must not be marked received outside the Goods Receipt workflow.");
