@@ -1676,11 +1676,27 @@ async function main() {
     await checkerPage.click('[data-testid="e3-select-row-' + e3PurchaseOrderId + '"]');
     await checkerPage.fill('[data-testid="e3-action-date"]', "2026-04-25");
     await checkerPage.fill('[data-testid="m14-supplier-invoice-reference"]', "E3-SI-" + e3Suffix);
-    const [e3GrCreateResponse] = await Promise.all([
+    const e3GrPostResponsePromise = checkerPage.waitForResponse((r) =>
+      r.request().method() === "POST" && /\/goods-receipts\/[^/]+\/post$/.test(new URL(r.url()).pathname)
+    );
+    const [e3GrCreateResponse, e3GrPostResponse] = await Promise.all([
       checkerPage.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/goods-receipts")),
+      e3GrPostResponsePromise,
       checkerPage.click('[data-testid="m14-create-post-gr"]'),
-    ]);
+    ]).then(([created, posted]) => [created, posted]);
     assert.equal(e3GrCreateResponse.status(), 201, "M14 linked GR create must return 201");
+    const e3GrPostBody = await e3GrPostResponse.json();
+    const e3GrPostError = e3GrPostBody?.error ?? {};
+    assert.equal(
+      e3GrPostResponse.status(),
+      200,
+      "M14 goods receipt post must return 200; safe server error: " + JSON.stringify({
+        code: e3GrPostError.code ?? null,
+        message: e3GrPostError.message ? sanitizeDiagnosticText(e3GrPostError.message) : null,
+        conflict_reason: e3GrPostError.conflict_reason ?? e3GrPostError.details?.conflict_reason ?? null,
+        request_id: e3GrPostBody?.meta?.request_id ?? null,
+      })
+    );
     await checkerPage.waitForSelector('[data-testid="m14-gr-result"]');
     const e3M14Responses = [];
     const e3M14ResponseListener = (response) => {
