@@ -426,7 +426,7 @@ jobs:
           echo "Image Config.Cmd=${IMAGE_CMD}"
           test "$IMAGE_CMD" = '["node","dist/server.js"]'
 
-      - name: Verify runtime files, 23 SQL migrations, non-root UID, and omitted devDependencies
+      - name: Verify runtime files, 25 SQL migrations, non-root UID, and omitted devDependencies
         shell: bash
         run: |
           set -euo pipefail
@@ -456,7 +456,7 @@ jobs:
               test -f /app/dist/server.js
               test -f /app/dist/migrate.js
 
-              # 3. Confirm all 23 SQL migrations exist verbatim inside dist/db/migrations
+              # 3. Confirm all 25 SQL migrations exist verbatim inside dist/db/migrations
               ACTUAL_MIGRATIONS="$(cd /app/dist/db/migrations && ls -1 [0-9][0-9][0-9][0-9]_*.sql | sort)"
               ACTUAL_COUNT="$(printf "%s\n" "$ACTUAL_MIGRATIONS" | wc -l | tr -d " ")"
               echo "dist/db/migrations count=${ACTUAL_COUNT}"
