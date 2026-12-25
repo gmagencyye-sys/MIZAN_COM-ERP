@@ -201,8 +201,8 @@ const AR: Dictionary = {
   unconfiguredTitle: "الخدمة غير مهيأة بعد",
   unconfiguredBody:
     "تواصل مع مسؤول النظام لاستكمال ربط الخادم، أو راجع إعدادات الاتصال ضمن الإعدادات ← التشخيص التقني.",
-  v1ModulesHeading: "دليل وحدات الإصدار V1.0 المعتمدة (33 وحدة)",
-  searchModulesPlaceholder: "ابحث برمز الوحدة (M01..M58) أو الاسم أو المسار...",
+  v1ModulesHeading: "دليل وحدات الإصدار V1.0 Universal المعتمدة (60 وحدة)",
+  searchModulesPlaceholder: "ابحث برمز الوحدة (M01..M60) أو الاسم أو المسار...",
   allPriorities: "كل الأولويات",
   journalHeading: "تسجيل وترحيل القيود اليومية",
   journalSubtitle: "تحقق فوري من توازن طرفي القيد قبل الاعتماد والترحيل إلى الأستاذ العام.",
@@ -353,8 +353,8 @@ const EN: Dictionary = {
   unconfiguredTitle: "Service Not Connected Yet",
   unconfiguredBody:
     "Contact your administrator to finish server setup, or review connection settings in Settings → Developer Diagnostics.",
-  v1ModulesHeading: "Authoritative V1.0 Module Directory (33 Modules)",
-  searchModulesPlaceholder: "Search by module code (M01..M58), name, or canonical path...",
+  v1ModulesHeading: "Authoritative V1.0 Universal Module Directory (60 Modules)",
+  searchModulesPlaceholder: "Search by module code (M01..M60), name, or canonical path...",
   allPriorities: "All Priorities",
   journalHeading: "Journal Entries & General Ledger",
   journalSubtitle: "Verify balanced debits and credits before posting to your general ledger.",
