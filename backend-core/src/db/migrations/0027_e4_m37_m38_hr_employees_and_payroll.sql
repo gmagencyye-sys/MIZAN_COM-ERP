@@ -72,8 +72,8 @@ ALTER TABLE public.payroll_runs
   ADD COLUMN IF NOT EXISTS cancelled_by_user_id UUID NULL REFERENCES public.principals(id),
   ADD COLUMN IF NOT EXISTS cancelled_at_utc TIMESTAMPTZ NULL;
 
+-- Composite (accounting_entity_id, id) uniqueness was already established in Migration 0012.
 ALTER TABLE public.payroll_runs
-  ADD CONSTRAINT uq_payroll_runs_ae_id UNIQUE (accounting_entity_id, id),
   ADD CONSTRAINT chk_payroll_runs_exchange_rate_positive
     CHECK (exchange_rate IS NULL OR exchange_rate > 0),
   ADD CONSTRAINT chk_payroll_runs_approved_maker_checker
