@@ -48,12 +48,8 @@ ALTER TABLE public.cost_centers
   ADD COLUMN IF NOT EXISTS updated_by_name TEXT NULL,
   ADD COLUMN IF NOT EXISTS updated_at_utc TIMESTAMPTZ NOT NULL DEFAULT now();
 
-ALTER TABLE public.cost_centers
-  ADD CONSTRAINT chk_cost_centers_version_positive CHECK (version > 0),
-  ADD CONSTRAINT chk_cost_centers_no_self_parent CHECK (parent_id IS NULL OR parent_id <> id),
-  ADD CONSTRAINT uq_cost_centers_ae_id UNIQUE (accounting_entity_id, id);
-
--- Sanitize any legacy invalid cross-entity or self-referencing parent links before adding composite FK
+-- Sanitize legacy self-parent and cross-entity parent links BEFORE adding CHECK/FK constraints.
+-- Migration 0009 allowed self-referencing parent_id values.
 UPDATE public.cost_centers c
 SET parent_id = NULL
 WHERE c.parent_id IS NOT NULL
@@ -66,6 +62,11 @@ WHERE c.parent_id IS NOT NULL
         AND p.accounting_entity_id = c.accounting_entity_id
     )
   );
+
+ALTER TABLE public.cost_centers
+  ADD CONSTRAINT chk_cost_centers_version_positive CHECK (version > 0),
+  ADD CONSTRAINT chk_cost_centers_no_self_parent CHECK (parent_id IS NULL OR parent_id <> id),
+  ADD CONSTRAINT uq_cost_centers_ae_id UNIQUE (accounting_entity_id, id);
 
 ALTER TABLE public.cost_centers
   ADD CONSTRAINT fk_cost_centers_ae_parent

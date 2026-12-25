@@ -1516,6 +1516,15 @@ export function createPgE4PersistencePort(runner: PgSessionRunner): MizanE4Persi
             });
           }
 
+          await tx.query<{ id: string }>(
+            `SELECT id
+             FROM public.budget_lines
+             WHERE accounting_entity_id = $1 AND budget_id = $2
+             ORDER BY id ASC
+             FOR UPDATE`,
+            [aeId, budgetId]
+          );
+
           const cntRes = await tx.query<{ cnt: number }>(
             `SELECT COUNT(*)::int AS cnt FROM public.budget_lines WHERE accounting_entity_id = $1 AND budget_id = $2`,
             [aeId, budgetId]

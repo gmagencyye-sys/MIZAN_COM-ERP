@@ -65,7 +65,28 @@ export async function enforceBudgetGuardInTx(
     return [];
   }
 
-  // Deterministic row lock across all active (approved/locked) budget lines matching entity + period + accounts
+  // Lock matching budget headers first (including draft) so a concurrent approve cannot
+  // race a posting past the guard. READ COMMITTED rechecks the updated row after lock wait.
+  await tx.query<{ id: string }>(
+    `SELECT b.id
+     FROM public.budgets b
+     WHERE b.accounting_entity_id = $1
+       AND b.status IN ('draft', 'approved', 'locked')
+       AND EXISTS (
+         SELECT 1
+         FROM public.budget_lines candidate
+         WHERE candidate.accounting_entity_id = b.accounting_entity_id
+           AND candidate.budget_id = b.id
+           AND candidate.fiscal_period_id = $2
+           AND candidate.account_id = ANY($3::uuid[])
+       )
+     ORDER BY b.id ASC
+     FOR UPDATE OF b`,
+    [params.aeId, params.fiscalPeriodId, accountIds]
+  );
+
+  // Re-read only budgets now approved/locked, then lock their matching lines in a
+  // stable global order. All callers and budget transitions use header -> lines.
   const lockedLinesRes = await tx.query<{
     id: string;
     budget_id: string;

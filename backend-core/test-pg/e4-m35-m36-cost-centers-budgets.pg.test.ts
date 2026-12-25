@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createDecipheriv, createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { computeCanonicalRequestHash } from "../src/contracts/canonical-hash.js";
 import { DEFAULT_MIGRATIONS_DIR, runForwardOnlyMigrations, type SqlExecutor } from "../src/db/pg-migrator.js";
@@ -260,6 +261,20 @@ async function seedE4World(adminExec: SqlExecutor) {
 }
 
 describe("Wave E4 Slice 1 — PostgreSQL Full Vertical Closure: M35 (Cost Centers & Dimensions) + M36 (Budgets & Variance Control)", () => {
+  it("Migration 0026 clears legacy self-parent links before validating the self-parent CHECK", () => {
+    const sql = readFileSync(
+      `${DEFAULT_MIGRATIONS_DIR}/0026_e4_m35_m36_cost_centers_and_budgets.sql`,
+      "utf8"
+    );
+    const cleanupIndex = sql.indexOf("UPDATE public.cost_centers c");
+    const selfParentCheckIndex = sql.indexOf("ADD CONSTRAINT chk_cost_centers_no_self_parent");
+    const compositeParentFkIndex = sql.indexOf("ADD CONSTRAINT fk_cost_centers_ae_parent");
+    assert.ok(cleanupIndex >= 0, "Migration 0026 must include legacy parent cleanup");
+    assert.ok(selfParentCheckIndex >= 0, "Migration 0026 must add the self-parent CHECK");
+    assert.ok(compositeParentFkIndex >= 0, "Migration 0026 must add the composite parent FK");
+    assert.ok(cleanupIndex < selfParentCheckIndex, "Legacy self-parent cleanup must precede CHECK validation");
+    assert.ok(cleanupIndex < compositeParentFkIndex, "Legacy parent cleanup must precede composite FK validation");
+  });
   it("verifies M35 hierarchy, cycle prevention, composite FKs, postings attribution & reversal, M36 BigInt variance, block_over_budget (Manual + P2P Supplier Invoice), advisory, RBAC, RLS, Audit & M56 backup snapshot", async () => {
     const db = await createIsolatedDb("e4_full");
     try {
@@ -888,6 +903,131 @@ describe("Wave E4 Slice 1 — PostgreSQL Full Vertical Closure: M35 (Cost Center
         assert.ok(auditActions.has(expectedAction), `Missing audit event '${expectedAction}'`);
       }
     } finally {
+      await db.close();
+    }
+  });
+
+  it("PostgreSQL 2-Connection Race: posting waits for draft budget approval and is rejected against the newly approved cap", async (t) => {
+    if (!canRunTwoConnectionPgTests()) {
+      t.skip("Requires allowlisted PostgreSQL Pool via DATABASE_URL; PGlite has one connection.");
+      return;
+    }
+
+    const db = await createIsolatedDb("e4_approve_race");
+    let releaseApproval: (() => void) | undefined;
+    try {
+      assert.equal(db.mode, "tcp-pg-pool");
+      const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
+      assert.equal(migs.length, 26);
+      const w = await seedE4World(db.adminExec);
+
+      const baseApp = createMizanBackendApp({
+        tokenVerifier: w.verifier,
+        membershipStore: createPgMembershipStore(db.runner),
+        persistence: createPgPersistencePort(db.runner),
+        clock: { nowUtcIso: () => "2026-02-20T10:00:00.000Z" },
+      });
+      const draftBudget = await sendSignedCommand({
+        app: baseApp,
+        method: "POST",
+        aeId: w.aeA,
+        subPath: "/budgets",
+        token: "tok-owner-a",
+        payload: {
+          code: "BUD-APPROVE-POST-RACE",
+          name: "Approval versus posting race",
+          currency_code: "SAR",
+          enforcement_mode: "block_over_budget",
+          lines: [{ fiscal_period_id: w.periodA, account_id: w.expAccA, budgeted_minor: "1000" }],
+        },
+      });
+      assert.equal(draftBudget.status, 201);
+      const budgetId = String((draftBudget.json["data"] as Record<string, unknown>)["id"]);
+
+      let resolveApprovalUpdate!: () => void;
+      const approvalUpdateSeen = new Promise<void>((resolve) => { resolveApprovalUpdate = resolve; });
+      let resolveGuardHeaderLock!: () => void;
+      const guardHeaderLockSeen = new Promise<void>((resolve) => { resolveGuardHeaderLock = resolve; });
+      let approvalPaused = false;
+      let guardHeaderSeen = false;
+      const approvalHold = new Promise<void>((resolve) => { releaseApproval = resolve; });
+
+      const interleavedRunner: PgSessionRunner = {
+        query<Row = Record<string, unknown>>(text: string, params?: readonly unknown[]) {
+          return db.runner.query<Row>(text, params);
+        },
+        withTransaction<T>(fn: (client: SqlExecutor) => Promise<T>): Promise<T> {
+          return db.runner.withTransaction(async (client) => {
+            const interceptedClient: SqlExecutor = {
+              async query<Row = Record<string, unknown>>(text: string, params?: readonly unknown[]) {
+                if (!guardHeaderSeen && /FROM public\.budgets b/i.test(text) && /FOR UPDATE OF b/i.test(text)) {
+                  guardHeaderSeen = true;
+                  resolveGuardHeaderLock();
+                }
+                const result = await client.query<Row>(text, params);
+                if (!approvalPaused && /UPDATE public\.budgets/i.test(text) && /SET status = 'approved'/i.test(text)) {
+                  approvalPaused = true;
+                  resolveApprovalUpdate();
+                  await approvalHold;
+                }
+                return result;
+              },
+            };
+            return fn(interceptedClient);
+          });
+        },
+      };
+
+      const raceApp = createMizanBackendApp({
+        tokenVerifier: w.verifier,
+        membershipStore: createPgMembershipStore(interleavedRunner),
+        persistence: createPgPersistencePort(interleavedRunner),
+        clock: { nowUtcIso: () => "2026-02-20T10:00:00.000Z" },
+      });
+
+      const approvePromise = sendSignedCommand({
+        app: raceApp, method: "POST", aeId: w.aeA,
+        subPath: "/budgets/" + budgetId + "/approve", token: "tok-owner-a", payload: {},
+      });
+      await approvalUpdateSeen;
+
+      let postingSettled = false;
+      const postingPromise = sendSignedCommand({
+        app: raceApp, method: "POST", aeId: w.aeA, subPath: "/journal-entries", token: "tok-acct-a",
+        payload: {
+          fiscal_period_id: w.periodA, entry_date: "2026-02-20",
+          description: "Posting racing budget approval",
+          lines: [
+            { account_id: w.expAccA, currency_code: "SAR", amount_minor: "1500", exchange_rate: "1.000000" },
+            { account_id: w.cashAccA, currency_code: "SAR", amount_minor: "-1500", exchange_rate: "1.000000" },
+          ],
+        },
+      }).then((result) => { postingSettled = true; return result; });
+
+      await guardHeaderLockSeen;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.equal(postingSettled, false, "Posting must wait while approval holds the budget-header row lock");
+
+      releaseApproval();
+      const [approved, posting] = await Promise.all([approvePromise, postingPromise]);
+      assert.equal(approved.status, 200, "Draft budget approval must complete");
+      assert.equal(posting.status, 409, "Posting exceeding the newly approved cap must be rejected");
+      const postingError = posting.json["error"] as Record<string, unknown>;
+      const postingDetails = postingError["details"] as Record<string, unknown>;
+      assert.equal(postingDetails["conflict_reason"], "BUDGET_EXCEEDED");
+
+      const leakedJournal = await db.adminExec.query<{ cnt: number }>(
+        "SELECT COUNT(*)::int AS cnt FROM public.journal_entries WHERE accounting_entity_id = $1 AND description = 'Posting racing budget approval'",
+        [w.aeA]
+      );
+      const leakedPostings = await db.adminExec.query<{ cnt: number }>(
+        "SELECT COUNT(*)::int AS cnt FROM public.postings p JOIN public.journal_entries je ON je.accounting_entity_id = p.accounting_entity_id AND je.id = p.journal_entry_id WHERE p.accounting_entity_id = $1 AND je.description = 'Posting racing budget approval'",
+        [w.aeA]
+      );
+      assert.equal(leakedJournal.rows[0]?.cnt, 0, "Rejected concurrent posting must leave no journal entry");
+      assert.equal(leakedPostings.rows[0]?.cnt, 0, "Rejected concurrent posting must leave no posting rows");
+    } finally {
+      releaseApproval?.();
       await db.close();
     }
   });

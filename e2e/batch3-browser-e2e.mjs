@@ -3039,7 +3039,7 @@ async function main() {
     );
     await checkerPage.selectOption('[data-testid="journal-line-account-0"]', m02AccountId);
     await checkerPage.selectOption('[data-testid="journal-line-cost-center-0"]', e4CostCenterId);
-    await checkerPage.selectOption('[data-testid="journal-line-account-1"]', bankSarGlId);
+    await checkerPage.selectOption('[data-testid="journal-line-account-1"]', expPayableId);
     await checkerPage.fill("#journal-entry-date", "2027-07-15");
     await checkerPage.fill("#journal-entry-description", "E4 Cost Center Spend Within Budget");
     await checkerPage.fill("#journal-line-debit-0", "600");
