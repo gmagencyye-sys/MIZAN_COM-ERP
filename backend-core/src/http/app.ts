@@ -22,6 +22,7 @@ import { registerE2Routes } from "./e2-routes.js";
 import { registerE3Routes } from "./e3-routes.js";
 import { registerE4Routes } from "./e4-routes.js";
 import { registerHrPayrollRoutes } from "./hr-payroll-routes.js";
+import { registerRentalLeasesRoutes } from "./rental-leases-routes.js";
 import { registerUniversalFoundationRoutes } from "./universal-foundation-routes.js";
 import { createInMemoryRateLimitMiddleware, type RateLimiterConfig } from "./rate-limiter.js";
 import {
@@ -1318,6 +1319,17 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
 
   // --- Wave E4 Slice 2: M37 Employees + M38 Payroll Runs / M28 Disbursement ---
   registerHrPayrollRoutes({
+    app,
+    tokenVerifier: deps.tokenVerifier,
+    membershipStore: deps.membershipStore,
+    persistence,
+    clock,
+    buildMeta,
+    requireIdempotencyKeyHeader,
+  });
+
+  // --- Wave E4 Slice 3: M39 Asset & Property Rental Leases, Deposits & M28 Collections ---
+  registerRentalLeasesRoutes({
     app,
     tokenVerifier: deps.tokenVerifier,
     membershipStore: deps.membershipStore,

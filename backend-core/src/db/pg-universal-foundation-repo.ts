@@ -233,6 +233,7 @@ const FINANCIAL_POSTING_MODULES = new Set<string>([
   "M33",
   "M34",
   "M38",
+  "M39",
 ]);
 
 function computeModuleQuotaAvailable(
