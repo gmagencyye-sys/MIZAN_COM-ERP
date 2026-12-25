@@ -1461,8 +1461,12 @@ async function main() {
       checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/pos/checkout")),
       checkerPage.click('[data-testid="e3-pos-checkout"]'),
     ]);
-    assert.equal(e3PosCheckoutResponse.status(), 201, "M09 checkout must return 201");
     const e3PosCheckoutBody = await e3PosCheckoutResponse.json();
+    assert.equal(
+      e3PosCheckoutResponse.status(),
+      201,
+      "M09 checkout must return 201; server response: " + JSON.stringify(e3PosCheckoutBody)
+    );
     const e3PosOrderId = e3PosCheckoutBody.resource_id ?? e3PosCheckoutBody.data?.id;
     assert.ok(e3PosOrderId, "M09 checkout must return a POS order ID");
     await checkerPage.fill('[data-testid="e3-pos-closing-counted"]', "5000");
