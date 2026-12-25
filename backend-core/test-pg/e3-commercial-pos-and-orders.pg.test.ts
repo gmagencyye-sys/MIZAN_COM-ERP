@@ -940,7 +940,37 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.equal(poBody.data.lines.length, 1);
       assert.equal(poBody.data.lines[0].line_kind, "stock");
       assert.equal(poBody.data.lines[0].qty_ordered_scaled, "500");
+      const poLineId = poBody.data.lines[0].id as string;
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/purchase-orders/${poId}/transition`, { target_status: "approved" })).status, 200);
+
+      const stockBeforeReceipt = await db.adminExec.query<{ count: string }>(
+        `SELECT count(*)::text AS count FROM public.stock_movements WHERE accounting_entity_id = $1`, [aeA]
+      );
+      const overReceipt = await signedPost(app, "tok-e3-owner-a", aeA, "/goods-receipts", {
+        purchase_order_id: poId, party_link_id: partyIdA, warehouse_id: whIdA,
+        fiscal_period_id: fiscalPeriodIdA, receipt_date: "2026-04-02", currency_code: "SAR",
+        lines: [{ purchase_order_line_id: poLineId, item_id: itemIdA, uom_id: uomIdA, received_qty_scaled: "501", unit_cost_minor: "5000" }],
+      });
+      assert.equal(overReceipt.status, 409, "PO-linked goods receipts must reject quantities above the remaining ordered quantity.");
+
+      const partialReceipt = await signedPost(app, "tok-e3-owner-a", aeA, "/goods-receipts", {
+        purchase_order_id: poId, party_link_id: partyIdA, warehouse_id: whIdA,
+        fiscal_period_id: fiscalPeriodIdA, receipt_date: "2026-04-02", currency_code: "SAR",
+        lines: [{ purchase_order_line_id: poLineId, item_id: itemIdA, uom_id: uomIdA, received_qty_scaled: "250", unit_cost_minor: "5000" }],
+      });
+      assert.equal(partialReceipt.status, 201, "A partial receipt below the ordered quantity must be accepted as a draft.");
+      const partialReceiptBody = (await partialReceipt.json()) as any;
+      const receiptLineId = partialReceiptBody.data.lines[0].id as string;
+      const poLineAfterDraft = await db.adminExec.query<{ qty_received_scaled: string }>(
+        `SELECT qty_received_scaled::text FROM public.purchase_order_lines WHERE accounting_entity_id = $1 AND id = $2`,
+        [aeA, poLineId]
+      );
+      assert.equal(poLineAfterDraft.rows[0]?.qty_received_scaled, "0", "Creating a receipt draft must not update received quantities.");
+      const stockAfterDraft = await db.adminExec.query<{ count: string }>(
+        `SELECT count(*)::text AS count FROM public.stock_movements WHERE accounting_entity_id = $1`, [aeA]
+      );
+      assert.equal(stockAfterDraft.rows[0]?.count, stockBeforeReceipt.rows[0]?.count, "Creating a receipt draft must not affect stock.");
+
       const directReceived = await signedPost(app, "tok-e3-owner-a", aeA, `/purchase-orders/${poId}/transition`, { target_status: "received" });
       assert.equal(directReceived.status, 409, "A PO must not be marked received outside the Goods Receipt workflow.");
       const poListAfterRejectedReceipt = await app.request(`/api/v1/entities/${aeA}/purchase-orders`, {
