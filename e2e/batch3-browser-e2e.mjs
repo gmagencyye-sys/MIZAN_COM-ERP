@@ -1410,7 +1410,7 @@ async function main() {
     assert.equal(e3QuotationProof.quote?.total, "5500");
     assert.equal(e3QuotationProof.revisions.length, 2);
     assert.equal(e3QuotationProof.revisions[0]?.status, "superseded");
-    assert.equal(e3QuotationProof.revisions[1]?.status, "accepted");
+    assert.equal(e3QuotationProof.revisions[1]?.status, "converted", "Accepted revision is marked converted once its sales order is created");
     assert.equal(e3QuotationProof.order?.status, "open");
     assert.equal(e3QuotationProof.lines?.count, 1);
     assert.equal(e3QuotationProof.lines?.transferred, 1, "Accepted quotation line must be atomically sourced into M08");
