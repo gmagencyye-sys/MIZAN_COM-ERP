@@ -40,7 +40,7 @@
 - Observed migration count 25, static SQL audit zero FLOAT/REAL/DOUBLE, FORCE RLS count 144; Room v8 SHA matched frozen value.
 
 ### Run #333 — in progress at cutoff
-- Run ID `51726109140`; tested SHA `2a8d191e81d12d5d5e5b0d4aa7c645caa48903d6`; 9 jobs completed, Android still running at last poll.
+- Run ID `51726109140`; tested SHA `2a8d191e81d12d5d5e5b0d4aa7c645caa48903d6`; All 10 jobs completed; final result 6 passed and 4 failed.
 - PASS: Web PWA, P2P Chromium, Docker, Firestore CON-10, Mobile/Tablet.
 - FAIL: Batch3, O2C, PG16, PG17.
 - Batch3: GR POST 500 SQLSTATE 42703; request `req_094ff91d-a6b0-49f6-9696-9ffad6fee2b0`; `e2e/batch3-browser-e2e.mjs:1690`.
@@ -84,10 +84,15 @@ ADR-023 stack preserved (Kotlin/Compose/Room v8; React/TS/Vite Online-Only; Node
 ## 9. Mandatory audit verdict
 1. **New E2E-working features:** M07/M09/M11 progress evidenced in earlier Run #327 PR comments; no new exact-head vertical closure proven in #332/#333.
 2. **Closed accounting/inventory operations with reconciled effect:** existing P2P E2E passes; M14 PO→GR post fails; O2C complete cycle fails; M13/M28 reconciliation unproven.
-3. **GitHub Actions (10 jobs) & live evidence:** #332 = 6/10 failure; #333 = 5 passed, 4 failed, Android pending at cutoff; no live Staging/Cloud SQL restore verified.
+3. **GitHub Actions (10 jobs) & live evidence:** #332 = 6/10 failure; #333 = 6 passed, 4 failed; Android passed; no live Staging/Cloud SQL restore verified.
 4. **Single blocking P0:** 0 P0 proven from inspected evidence. P1: M14 42703, O2C 422, E3 undefined variable; additional proof gaps M13/M28, M11, M56.
 
 **Verdict:** `بشروط` (not merge-ready).  
 **Done:** raw PR/CI audit, M14 cause isolated/escalated, O2C/E3 revalidated, docs updated, Room v8 protected.  
 **Remaining:** backend corrections, exact-head 10/10, full M13/M28/M11/M56 evidence, physical restore.  
 **Single next action:** Antigravity pushes the three backend corrections and reports exact commit SHA plus PG16/PG17 evidence.
+
+
+## 10. Run #333 final completion update
+
+A final poll after the initial report commit confirmed Run #333 completed at `2026-12-25T04:45:57Z` with **6/10 SUCCESS, 4/10 FAILURE**. Android Build/Robolectric/Room v8 completed successfully, changing the provisional in-progress count to the final six passes. The four failures remain Batch3 (M14 42703), O2C Chromium (invoice POST 422), PG16 and PG17 (E3 undeclared `salesOrderId` and O2C PATCH 422). PR #8 remains open/unmerged. This update records the completed run on its tested SHA `2a8d191e81d12d5d5e5b0d4aa7c645caa48903d6`; the documentation commit carrying this update has no CI result implied.
