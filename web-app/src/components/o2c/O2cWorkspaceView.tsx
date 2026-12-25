@@ -1635,7 +1635,9 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                         unit_scale: null,
                         unit_price_minor: "",
                         tax_rate_bps: null,
-                      },
+                        tax_rate_id: null,
+                        tax_category: null,
+,
                     ]);
                   }
                 );
@@ -2044,7 +2046,9 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                       unit_scale: null,
                       unit_price_minor: "",
                       tax_rate_bps: null,
-                    },
+                      tax_rate_id: null,
+                      tax_category: null,
+,
                   ])
                 }
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
@@ -2305,6 +2309,8 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                                   unit_scale: l.unit_scale,
                                   unit_price_minor: l.unit_price_minor,
                                   tax_rate_bps: l.tax_rate_bps,
+                                  tax_rate_id: l.tax_rate_id ?? null,
+                                  tax_category: l.tax_category_snapshot && l.tax_category_snapshot !== "standard" ? l.tax_category_snapshot : null,
                                 }))
                               );
                             }
