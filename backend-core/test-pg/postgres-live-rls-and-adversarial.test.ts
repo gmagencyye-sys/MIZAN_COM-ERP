@@ -265,7 +265,7 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
          AND c.relrowsecurity = true
          AND c.relforcerowsecurity = true`
     );
-    assert.equal(rlsRes.rows[0]?.forced_count, 142);
+    assert.equal(rlsRes.rows[0]?.forced_count, 143);
 
     const waveE1Tables = [
       "universal_modules_registry",
@@ -293,7 +293,7 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
       assert.equal(check.rows[0]?.ok, true, `Wave E1 Table ${t} must have ENABLE+FORCE RLS`);
     }
 
-    for (const table of ["quotation_revisions", "quotation_lines", "purchase_order_lines"]) {
+    for (const table of ["quotation_revisions", "quotation_lines", "purchase_order_lines", "recurring_template_runs"]) {
       const rls = await harness.adminExec.query<{ enabled: boolean; forced: boolean }>(
         `SELECT c.relrowsecurity AS enabled, c.relforcerowsecurity AS forced
          FROM pg_class c
