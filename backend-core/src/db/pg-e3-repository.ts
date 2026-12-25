@@ -2743,9 +2743,9 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             [aeId, scheduleId, idempotencyKey]
           );
           const existingLink = existingLinkRes.rows[0];
-          if (existingLink?.status === "processing") {
-            throw new MizanApiError("CONFLICT", "Installment M28 settlement for this idempotency key is currently processing.", {
-              conflict_reason: "INSTALLMENT_SETTLEMENT_IN_PROGRESS",
+          if (existingLink && existingLink.status !== "failed") {
+            throw new MizanApiError("CONFLICT", `Installment M28 settlement link is already in '${existingLink.status}' state.`, {
+              conflict_reason: existingLink.status === "allocated" ? "INSTALLMENT_ALREADY_ALLOCATED" : "INSTALLMENT_SETTLEMENT_IN_PROGRESS",
             });
           }
 
@@ -2820,18 +2820,19 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
       }
     },
 
-    async attachInstallmentM28Document({ ctx, linkId, documentTable, documentId, awaitingApproval }) {
+    async attachInstallmentM28Document({ ctx, linkId, documentTable, documentId }) {
       const aeId = ctx.entity.accounting_entity_id;
       await withTenantAppTransaction(runner, aeId, async (tx) => {
+        // 0025 CHECK constraint requires status IN ('awaiting_approval', 'allocated') whenever m28_document_table/id are non-null.
         const res = await tx.query<{ id: string }>(
           `UPDATE public.installment_m28_links
            SET m28_document_table = $3, m28_document_id = $4,
-               status = $5, updated_at_utc = now()
+               status = 'awaiting_approval', updated_at_utc = now()
            WHERE accounting_entity_id = $1 AND id = $2
              AND status IN ('processing', 'awaiting_approval')
              AND (m28_document_id IS NULL OR m28_document_id = $4)
            RETURNING id`,
-          [aeId, linkId, documentTable, documentId, awaitingApproval ? "awaiting_approval" : "processing"]
+          [aeId, linkId, documentTable, documentId]
         );
         if (!res.rows[0]) throw new MizanApiError("CONFLICT", "Installment M28 link could not be attached to the generated document.");
       });

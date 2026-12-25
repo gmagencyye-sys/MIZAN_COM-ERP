@@ -989,6 +989,8 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       });
       assert.equal(m13SiRes.status, 201, `M13 sales invoice create failed: ${await m13SiRes.clone().text()}`);
       const m13SiId = ((await m13SiRes.json()) as any).resource_id as string;
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${m13SiId}/validate`, { confirm: true })).status, 200);
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/sales-invoices/${m13SiId}/post`, { confirm_post: true })).status, 200);
 
       const arSchedCreate = await signedPost(app, "tok-e3-owner-a", aeA, "/installment-schedules", {
         source_table: "sales_invoices",
@@ -1010,17 +1012,34 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       });
       assert.equal(viewerPayAr.status, 403);
 
-      // Operator HAS cash_receipt.create -> partial M28 settlement succeeds & updates schedule to 'partial'
+      // Operator HAS cash_receipt.create -> partial M28 settlement succeeds & persists link + schedule in PostgreSQL
+      const arPartialKey = `ar-partial-${randomUUID()}`;
       const opPayAr = await signedPost(app, "tok-e3-operator-a", aeA, `/installment-schedules/${arSchedId}/pay`, {
         amount_paid_minor: "1500",
         fiscal_period_id: fiscalPeriodIdA,
         payment_date: "2026-04-03",
         cash_account_id: cashAcctA,
-      });
+      }, arPartialKey);
       assert.equal(opPayAr.status, 201, `Operator AR installment pay failed: ${await opPayAr.clone().text()}`);
       const opPayArJson = (await opPayAr.json()) as any;
       assert.equal(opPayArJson.data.status, "allocated");
       assert.equal(opPayArJson.data.m28_document_table, "cash_receipts");
+
+      const arLinkPartial = await db.adminExec.query<{
+        status: string;
+        m28_document_table: string | null;
+        m28_document_id: string | null;
+        allocated_at_utc: Date | string | null;
+      }>(
+        `SELECT status, m28_document_table, m28_document_id, allocated_at_utc
+         FROM public.installment_m28_links
+         WHERE accounting_entity_id = $1 AND id = $2`,
+        [aeA, opPayArJson.data.link_id]
+      );
+      assert.equal(arLinkPartial.rows[0]?.status, "allocated");
+      assert.equal(arLinkPartial.rows[0]?.m28_document_table, "cash_receipts");
+      assert.equal(arLinkPartial.rows[0]?.m28_document_id, opPayArJson.data.m28_document_id);
+      assert.ok(arLinkPartial.rows[0]?.allocated_at_utc, "allocated_at_utc must be persisted in PostgreSQL.");
 
       const schedAfterPartial = await db.adminExec.query<{ amount_paid_minor: string; status: string }>(
         `SELECT amount_paid_minor::text, status FROM public.installment_schedules WHERE accounting_entity_id = $1 AND id = $2`,
@@ -1029,14 +1048,48 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.equal(schedAfterPartial.rows[0]?.amount_paid_minor, "1500");
       assert.equal(schedAfterPartial.rows[0]?.status, "partial");
 
-      // Owner settles remaining 2500 -> schedule transitions to 'paid'
-      const ownerPayAr = await signedPost(app, "tok-e3-owner-a", aeA, `/installment-schedules/${arSchedId}/pay`, {
-        amount_paid_minor: "2500",
+      // Idempotent replay with same key returns 200 and does NOT double-apply amount_paid_minor
+      const opPayArReplay = await signedPost(app, "tok-e3-operator-a", aeA, `/installment-schedules/${arSchedId}/pay`, {
+        amount_paid_minor: "1500",
         fiscal_period_id: fiscalPeriodIdA,
-        payment_date: "2026-04-04",
+        payment_date: "2026-04-03",
         cash_account_id: cashAcctA,
-      });
-      assert.equal(ownerPayAr.status, 201);
+      }, arPartialKey);
+      assert.equal(opPayArReplay.status, 200);
+      assert.equal(((await opPayArReplay.json()) as any).data.m28_document_id, opPayArJson.data.m28_document_id);
+      const schedAfterReplay = await db.adminExec.query<{ amount_paid_minor: string; status: string }>(
+        `SELECT amount_paid_minor::text, status FROM public.installment_schedules WHERE accounting_entity_id = $1 AND id = $2`,
+        [aeA, arSchedId]
+      );
+      assert.equal(schedAfterReplay.rows[0]?.amount_paid_minor, "1500");
+      assert.equal(schedAfterReplay.rows[0]?.status, "partial");
+
+      // Concurrent full settlement race on remaining 2500 -> exactly one 201 and one 409, no overpayment
+      const [arRace1, arRace2] = await Promise.all([
+        signedPost(app, "tok-e3-owner-a", aeA, `/installment-schedules/${arSchedId}/pay`, {
+          amount_paid_minor: "2500",
+          fiscal_period_id: fiscalPeriodIdA,
+          payment_date: "2026-04-04",
+          cash_account_id: cashAcctA,
+        }),
+        signedPost(app, "tok-e3-owner-a", aeA, `/installment-schedules/${arSchedId}/pay`, {
+          amount_paid_minor: "2500",
+          fiscal_period_id: fiscalPeriodIdA,
+          payment_date: "2026-04-04",
+          cash_account_id: cashAcctA,
+        }),
+      ]);
+      const arRaceStatuses = [arRace1.status, arRace2.status].sort((a, b) => a - b);
+      assert.deepEqual(arRaceStatuses, [201, 409], `Expected [201, 409] for concurrent installment settlement, got ${arRace1.status}, ${arRace2.status}`);
+      const wonArPay = arRace1.status === 201 ? arRace1 : arRace2;
+      const wonArPayJson = (await wonArPay.json()) as any;
+      const arLinkFinal = await db.adminExec.query<{ status: string; allocated_at_utc: Date | string | null }>(
+        `SELECT status, allocated_at_utc FROM public.installment_m28_links WHERE accounting_entity_id = $1 AND id = $2`,
+        [aeA, wonArPayJson.data.link_id]
+      );
+      assert.equal(arLinkFinal.rows[0]?.status, "allocated");
+      assert.ok(arLinkFinal.rows[0]?.allocated_at_utc);
+
       const schedAfterPaid = await db.adminExec.query<{ amount_paid_minor: string; status: string }>(
         `SELECT amount_paid_minor::text, status FROM public.installment_schedules WHERE accounting_entity_id = $1 AND id = $2`,
         [aeA, arSchedId]
@@ -1586,6 +1639,22 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       }, apPayKey);
       assert.equal(ownerPayApReplay.status, 200);
       assert.equal(((await ownerPayApReplay.json()) as any).data.m28_document_id, ownerPayApJson.data.m28_document_id);
+
+      const apLinkFinal = await db.adminExec.query<{
+        status: string;
+        m28_document_table: string | null;
+        m28_document_id: string | null;
+        allocated_at_utc: Date | string | null;
+      }>(
+        `SELECT status, m28_document_table, m28_document_id, allocated_at_utc
+         FROM public.installment_m28_links
+         WHERE accounting_entity_id = $1 AND id = $2`,
+        [aeA, ownerPayApJson.data.link_id]
+      );
+      assert.equal(apLinkFinal.rows[0]?.status, "allocated");
+      assert.equal(apLinkFinal.rows[0]?.m28_document_table, "supplier_payments");
+      assert.equal(apLinkFinal.rows[0]?.m28_document_id, ownerPayApJson.data.m28_document_id);
+      assert.ok(apLinkFinal.rows[0]?.allocated_at_utc, "AP link allocated_at_utc must be persisted in PostgreSQL.");
 
       const apSchedFinal = await db.adminExec.query<{ amount_paid_minor: string; status: string }>(
         `SELECT amount_paid_minor::text, status FROM public.installment_schedules WHERE accounting_entity_id = $1 AND id = $2`,

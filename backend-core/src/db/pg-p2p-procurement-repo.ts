@@ -5982,8 +5982,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             await tx.query(
               `UPDATE public.installment_schedules
                SET amount_paid_minor = $3::bigint,
-                   status = $4,
-                   paid_at_utc = CASE WHEN $4 = 'paid' THEN now() ELSE paid_at_utc END
+                   status = $4
                WHERE accounting_entity_id = $1 AND id = $2`,
               [aeId, lk.schedule_id, nextPaid.toString(), nextSchedStatus]
             );
