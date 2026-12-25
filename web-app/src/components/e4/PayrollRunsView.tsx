@@ -106,7 +106,7 @@ export const PayrollRunsView: React.FC<PayrollRunsViewProps> = ({
   const matchingCash = (entityContext?.cash_accounts ?? []).filter((a) => a.is_active && a.currency_code === selectedRun?.currency_code);
   const matchingBanks = (entityContext?.bank_accounts ?? []).filter((a) => a.is_active && a.currency_code === selectedRun?.currency_code);
   const scaleFor = (code: string) => currencies.find((c) => c.code === code)?.minor_unit_scale ?? null;
-  const showMoney = (value: string, code: string) => formatMoney(value, scaleFor(code), code);
+  const showMoney = (value: string | bigint, code: string) => formatMoney(value, scaleFor(code), code);
 
   const loadData = useCallback(async (preferredId?: string) => {
     if (!aeId || !isOnline || !canRead) return;
