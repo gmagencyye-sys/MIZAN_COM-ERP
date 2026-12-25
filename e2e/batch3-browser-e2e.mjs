@@ -1361,6 +1361,85 @@ async function main() {
     console.log("E3_M13_RECURRING_INSTALLMENTS_BROWSER_E2E=PASS (Chromium canonical payload, run-due draft invoice, M28 receipt/post/allocation, PostgreSQL persistence, audit, reload)");
 
 
+    // E3 M56 — Chromium backup creation, AES-256-GCM checksum verification, non-destructive restore check, audit and reload.
+    await syncPageToTab(checkerPage, "nav-commercial");
+    await checkerPage.waitForSelector('[data-testid="commercial-tab-e3-operations"]');
+    await checkerPage.click('[data-testid="commercial-tab-e3-operations"]');
+    await checkerPage.waitForSelector('[data-testid="e3-operational-workspace"]');
+    await checkerPage.click('[data-testid="e3-tab-M56"]');
+    await checkerPage.waitForSelector('[data-testid="m56-create-backup"]');
+    const [m56CreateResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/api/v1/entities/" + aeId + "/backup-jobs")),
+      checkerPage.click('[data-testid="m56-create-backup"]'),
+    ]);
+    assert.equal(m56CreateResponse.status(), 201, "M56 encrypted backup create must return 201");
+    const m56CreateBody = await m56CreateResponse.json();
+    const m56JobId = m56CreateBody.resource_id ?? m56CreateBody.data?.id;
+    assert.ok(m56JobId, "M56 backup create must return a job ID");
+    await checkerPage.waitForSelector('[data-testid="m56-backup-detail"]');
+    await checkerPage.waitForSelector('[data-testid="m56-verify-restore"]');
+    const m56Created = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+      const job = await tx.query(
+        "SELECT id, status, encryption_alg, checksum_sha256, sha256_hex, iv_b64, auth_tag_b64, ciphertext_b64, verification_status FROM public.backup_jobs WHERE accounting_entity_id = $1 AND id = $2::uuid",
+        [aeId, m56JobId]
+      );
+      const audits = await tx.query(
+        "SELECT COUNT(*)::int AS count FROM public.audit_logs WHERE accounting_entity_id = $1 AND entity_id = $2::uuid",
+        [aeId, m56JobId]
+      );
+      return { job: job.rows[0] ?? null, auditCount: audits.rows[0]?.count ?? 0 };
+    });
+    assert.equal(m56Created.job?.status, "completed");
+    assert.equal(m56Created.job?.encryption_alg, "aes-256-gcm");
+    assert.match(m56Created.job?.checksum_sha256 ?? m56Created.job?.sha256_hex ?? "", /^[0-9a-f]{64}$/i);
+    assert.ok(m56Created.job?.iv_b64 && m56Created.job?.auth_tag_b64 && m56Created.job?.ciphertext_b64, "M56 must persist AES-GCM IV, auth tag and ciphertext");
+    assert.equal(m56Created.job?.verification_status, "unverified");
+    assert.equal(m56Created.auditCount, 1, "Backup creation must append export.audit evidence");
+    const [m56VerifyResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/api/v1/entities/" + aeId + "/backup-jobs/" + m56JobId + "/verify-restore")),
+      checkerPage.click('[data-testid="m56-verify-restore"]'),
+    ]);
+    assert.equal(m56VerifyResponse.status(), 200, "M56 non-destructive verify-restore must return 200");
+    const m56VerifyBody = await m56VerifyResponse.json();
+    assert.equal(m56VerifyBody?.data?.verification_status, "verified");
+    assert.equal(m56VerifyBody?.data?.verification_error_code, null);
+    await checkerPage.waitForFunction((sha) =>
+      document.querySelector('[data-testid="m56-backup-detail"]')?.textContent?.includes(sha) === true,
+      m56Created.job.checksum_sha256 ?? m56Created.job.sha256_hex
+    );
+    const visibleM56 = await checkerPage.locator('[data-testid="m56-backup-detail"]').innerText();
+    assert.ok(!visibleM56.includes("ciphertext_b64") && !visibleM56.includes("auth_tag_b64"), "M56 UI must not expose ciphertext or encryption secrets");
+    await checkerPage.reload({ waitUntil: "networkidle" });
+    if ((await checkerPage.locator('[data-testid="auth-email-input"]').count()) > 0) {
+      await signInAndSync(checkerPage, checkerEmail);
+    } else {
+      await checkerPage.waitForSelector('[data-testid="auth-signed-in"]');
+    }
+    await syncPageToTab(checkerPage, "nav-commercial");
+    await checkerPage.click('[data-testid="commercial-tab-e3-operations"]');
+    await checkerPage.waitForSelector('[data-testid="e3-operational-workspace"]');
+    await checkerPage.click('[data-testid="e3-tab-M56"]');
+    await checkerPage.waitForSelector('[data-testid="m56-backup-detail"]');
+    const m56Verified = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+      const job = await tx.query(
+        "SELECT status, verification_status, verified_at_utc, checksum_sha256, encryption_alg FROM public.backup_jobs WHERE accounting_entity_id = $1 AND id = $2::uuid",
+        [aeId, m56JobId]
+      );
+      const audits = await tx.query(
+        "SELECT COUNT(*)::int AS count FROM public.audit_logs WHERE accounting_entity_id = $1 AND entity_id = $2::uuid",
+        [aeId, m56JobId]
+      );
+      return { job: job.rows[0] ?? null, auditCount: audits.rows[0]?.count ?? 0 };
+    });
+    assert.equal(m56Verified.job?.status, "completed");
+    assert.equal(m56Verified.job?.verification_status, "verified");
+    assert.ok(m56Verified.job?.verified_at_utc, "M56 verification timestamp must persist");
+    assert.equal(m56Verified.job?.encryption_alg, "aes-256-gcm");
+    assert.equal(m56Verified.job?.checksum_sha256 ?? m56Created.job?.checksum_sha256, m56Created.job?.checksum_sha256 ?? m56Created.job?.sha256_hex);
+    assert.ok(m56Verified.auditCount >= 2, "Backup creation and verify-restore must both be audited");
+    assert.ok((await checkerPage.locator('[data-testid="m56-backup-detail"]').innerText()).includes(m56Created.job.checksum_sha256 ?? m56Created.job.sha256_hex));
+    console.log("E3_M56_BACKUP_BROWSER_E2E=PASS (Chromium create, AES-256-GCM persisted ciphertext, SHA-256, verify-restore, audit, sanitized UI, reload)");
+
     const crRes = await signedApiRequest(makerAuth.idToken, "POST", "/cash-receipts", {
       party_id: customerId,
       fiscal_period_id: aprilPeriodId,
