@@ -121,9 +121,9 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
            id, workspace_id, entity_type, display_name, setup_state, base_currency_code, entity_timezone,
            created_by_user_id, created_by_name, updated_by_user_id, updated_by_name
          ) VALUES
-           ($1, $3, 'business', 'Entity E3 A', 'configured', 'SAR', 'UTC', $5, 'Owner A', $5, 'Owner A'),
-           ($2, $3, 'business', 'Entity E3 B', 'configured', 'SAR', 'UTC', $6, 'Owner B', $6, 'Owner B')`,
-        [aeA, aeB, wsA, wsB, ownerA, ownerB]
+           ($1, $3, 'business', 'Entity E3 A', 'configured', 'SAR', 'UTC', $4, 'Owner A', $4, 'Owner A'),
+           ($2, $3, 'business', 'Entity E3 B', 'configured', 'SAR', 'UTC', $5, 'Owner B', $5, 'Owner B')`,
+        [aeA, aeB, wsA, ownerA, ownerB]
       );
       await db.adminExec.query(
         `INSERT INTO public.legal_entities (id, workspace_id, legal_name, country_code)
