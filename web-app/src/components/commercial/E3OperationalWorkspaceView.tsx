@@ -1,0 +1,354 @@
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import type { E3BackupJob, EntityContextData, MizanWebApiClient } from "../../api/mizanApiClient";
+import type { ActiveTenantContext } from "../../domain/onlineOnlyGuard";
+import type { LocaleCode } from "../../domain/i18n";
+
+type E3Module = "M07" | "M08" | "M09" | "M11" | "M14" | "M56";
+type ApiResult = { readonly ok: boolean; readonly status?: number; readonly data?: unknown; readonly errorMessage?: string };
+type JsonRecord = Record<string, unknown>;
+
+interface Props {
+  readonly locale: LocaleCode;
+  readonly isOnline: boolean;
+  readonly tenantContext: ActiveTenantContext;
+  readonly entityContext: EntityContextData | null;
+  readonly apiClient: MizanWebApiClient;
+}
+
+const MODULES: readonly { code: E3Module; ar: string; en: string }[] = [
+  { code: "M07", ar: "عروض الأسعار", en: "Quotations" },
+  { code: "M08", ar: "أوامر البيع", en: "Sales orders" },
+  { code: "M09", ar: "نقطة البيع", en: "POS" },
+  { code: "M11", ar: "التسليم", en: "Sales delivery" },
+  { code: "M14", ar: "أوامر الشراء", en: "Purchase orders" },
+  { code: "M56", ar: "النسخ الاحتياطي المشفر", en: "Encrypted backups" },
+];
+
+const DEFAULT_PAYLOADS: Record<Exclude<E3Module, "M56">, string> = {
+  M07: JSON.stringify({
+    party_link_id: "", issue_date: "YYYY-MM-DD", valid_until: "YYYY-MM-DD",
+    currency_code: "SAR", grand_total_minor: "0",
+    lines: [{ item_id: "", warehouse_id: "", qty_scaled: "100", unit_price_minor: "100", tax_category: "exempt" }],
+  }, null, 2),
+  M08: JSON.stringify({
+    party_link_id: "", order_date: "YYYY-MM-DD", currency_code: "SAR",
+    lines: [{ item_id: "", warehouse_id: "", qty_ordered_scaled: "100", unit_price_minor: "100", tax_category: "exempt" }],
+  }, null, 2),
+  M09: JSON.stringify({
+    cash_account_id: "", currency_code: "SAR", opening_float_minor: "0",
+  }, null, 2),
+  M11: JSON.stringify({
+    sales_order_id: "", movement_date: "YYYY-MM-DD",
+    lines: [{ sales_order_line_id: "", qty_delivered_scaled: "100" }],
+  }, null, 2),
+  M14: JSON.stringify({
+    party_link_id: "", order_date: "YYYY-MM-DD", currency_code: "SAR", grand_total_minor: "0",
+    lines: [{ line_kind: "stock", description: "Item", item_id: "", warehouse_id: "", uom_id: "", qty_ordered_scaled: "100", unit_cost_minor: "100" }],
+  }, null, 2),
+};
+
+function recordOf(value: unknown): JsonRecord {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as JsonRecord : {};
+}
+function textOf(value: unknown): string {
+  return typeof value === "string" || typeof value === "number" ? String(value) : "";
+}
+function errorText(result: ApiResult, fallback: string): string {
+  return result.errorMessage || fallback;
+}
+function responseItems(result: ApiResult): readonly unknown[] {
+  const data = recordOf(result.data);
+  return Array.isArray(data.items) ? data.items : [];
+}
+
+export const E3OperationalWorkspaceView: React.FC<Props> = ({
+  locale, isOnline, tenantContext, entityContext, apiClient,
+}) => {
+  const ar = locale === "ar";
+  const aeId = tenantContext.accountingEntityId.trim();
+  const perms = tenantContext.actorPermissions;
+  const [moduleCode, setModuleCode] = useState<E3Module>("M07");
+  const [payloads, setPayloads] = useState(DEFAULT_PAYLOADS);
+  const [rows, setRows] = useState<readonly unknown[]>([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [targetStatus, setTargetStatus] = useState("sent");
+  const [actionDate, setActionDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [closingCounted, setClosingCounted] = useState("");
+  const [backupNotes, setBackupNotes] = useState("");
+  const [selectedBackup, setSelectedBackup] = useState<E3BackupJob | null>(null);
+  const [backupDetail, setBackupDetail] = useState<JsonRecord | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [resultText, setResultText] = useState("");
+
+  const canRead = useMemo(() => {
+    switch (moduleCode) {
+      case "M07": case "M08": return perms.includes("sales_invoice.read");
+      case "M09": return perms.includes("cash_account.read");
+      case "M11": return perms.includes("sales_invoice.read");
+      case "M14": return perms.includes("supplier_invoice.read");
+      case "M56": return perms.includes("export.backup.export");
+    }
+  }, [moduleCode, perms]);
+  const canCreate = useMemo(() => {
+    switch (moduleCode) {
+      case "M07": case "M08": return perms.includes("sales_invoice.create");
+      case "M09": return perms.includes("cash_receipt.create") || perms.includes("sales_invoice.create");
+      case "M11": return perms.includes("sales_invoice.create");
+      case "M14": return perms.includes("supplier_invoice.create");
+      case "M56": return perms.includes("export.backup.export");
+    }
+  }, [moduleCode, perms]);
+  const canRestoreBackup = perms.includes("export.backup.restore");
+  const cashAccounts = (entityContext?.cash_accounts ?? []).filter((item) => item.is_active);
+  const currencies = entityContext?.currencies ?? [];
+
+  const refresh = useCallback(async () => {
+    if (!aeId || !isOnline || !canRead) {
+      setRows([]);
+      setLoading(false);
+      return;
+    }
+    setLoading(true); setError(null);
+    try {
+      let result: ApiResult;
+      switch (moduleCode) {
+        case "M07": result = await apiClient.listQuotations(aeId); break;
+        case "M08": result = await apiClient.listSalesOrders(aeId); break;
+        case "M09": result = await apiClient.listPosSessions(aeId); break;
+        case "M14": result = await apiClient.listPurchaseOrders(aeId); break;
+        case "M56": result = await apiClient.listBackupJobs(aeId); break;
+        case "M11": result = { ok: true, data: { items: [] } }; break;
+      }
+      if (!result.ok) throw new Error(errorText(result, ar ? "تعذر تحميل البيانات." : "Could not load module data."));
+      const items = responseItems(result);
+      setRows(items);
+      if (moduleCode === "M56") {
+        const first = items[0] ? recordOf(items[0]) as E3BackupJob : null;
+        setSelectedBackup(first);
+        setSelectedId(first?.id ?? "");
+      } else {
+        setSelectedBackup(null); setBackupDetail(null);
+      }
+    } catch (err) {
+      setRows([]);
+      setError(err instanceof Error ? err.message : (ar ? "تعذر تحميل بيانات الوحدة." : "Could not load module data."));
+    } finally { setLoading(false); }
+  }, [aeId, isOnline, canRead, moduleCode, apiClient, ar]);
+
+  useEffect(() => { setSelectedId(""); setError(null); setNotice(null); setResultText(""); void refresh(); }, [refresh]);
+
+  const perform = async (label: string, call: () => Promise<ApiResult>) => {
+    if (!isOnline || !aeId) return;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const result = await call();
+      if (!result.ok) throw new Error(errorText(result, ar ? "رفض الخادم العملية." : "The server rejected the operation."));
+      setNotice(ar ? `نجحت عملية ${label} (HTTP ${result.status ?? "OK"}).` : `${label} succeeded (HTTP ${result.status ?? "OK"}).`);
+      setResultText(JSON.stringify(result.data ?? {}, null, 2));
+      await refresh();
+      if (moduleCode === "M56" && result.data) {
+        const data = recordOf(result.data);
+        const item = recordOf(data.data);
+        const id = textOf(data.resource_id) || textOf(item.id);
+        if (id) setSelectedId(id);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : (ar ? "فشلت العملية." : "Operation failed."));
+    } finally { setBusy(false); }
+  };
+
+  const parsePayload = (): JsonRecord | null => {
+    try {
+      const parsed: unknown = JSON.parse(payloads[moduleCode as Exclude<E3Module, "M56">]);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Payload must be a JSON object.");
+      return parsed as JsonRecord;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Invalid JSON payload.");
+      return null;
+    }
+  };
+
+  const submitPayload = (action: "create" | "revision" | "checkout" | "delivery") => {
+    const payload = parsePayload();
+    if (!payload) return;
+    if (moduleCode === "M07" && action === "create") {
+      if (!perms.includes("sales_invoice.create")) return;
+      void perform("M07 quotation.create", () => apiClient.createQuotation(aeId, payload));
+    } else if (moduleCode === "M07" && action === "revision" && selectedId) {
+      if (!perms.includes("sales_invoice.create")) return;
+      void perform("M07 quotation.revision", () => apiClient.createQuotationRevision(aeId, selectedId, payload));
+    } else if (moduleCode === "M08" && action === "create") {
+      if (!perms.includes("sales_invoice.create")) return;
+      void perform("M08 sales-order.create", () => apiClient.createSalesOrder(aeId, payload));
+    } else if (moduleCode === "M09" && action === "create") {
+      if (!perms.includes("cash_receipt.create")) return;
+      void perform("M09 POS session.open", () => apiClient.openPosSession(aeId, payload));
+    } else if (moduleCode === "M09" && action === "checkout") {
+      if (!perms.includes("sales_invoice.create")) return;
+      void perform("M09 POS checkout", () => apiClient.checkoutPosOrder(aeId, payload));
+    } else if (moduleCode === "M11" && action === "delivery") {
+      if (!perms.includes("sales_invoice.create")) return;
+      void perform("M11 sales-delivery.create", () => apiClient.createSalesDelivery(aeId, payload));
+    } else if (moduleCode === "M14" && action === "create") {
+      if (!perms.includes("supplier_invoice.create")) return;
+      void perform("M14 purchase-order.create", () => apiClient.createPurchaseOrder(aeId, payload));
+    }
+  };
+
+  const transitionSelected = () => {
+    if (!selectedId) { setError(ar ? "اختر مستنداً من الجدول أولاً." : "Select a document from the table first."); return; }
+    if (moduleCode === "M07") {
+      const allowed = ["sent", "accepted", "expired"];
+      if (!allowed.includes(targetStatus)) return;
+      void perform("M07 quotation.transition", () => apiClient.transitionQuotation(aeId, selectedId, { target_status: targetStatus as "sent" | "accepted" | "expired" }));
+    } else if (moduleCode === "M08") {
+      if (targetStatus !== "open" && targetStatus !== "cancelled") return;
+      void perform("M08 sales-order.transition", () => apiClient.transitionSalesOrder(aeId, selectedId, { target_status: targetStatus as "open" | "cancelled" }));
+    } else if (moduleCode === "M14") {
+      const allowed = ["approved", "open", "received", "cancelled"];
+      if (!allowed.includes(targetStatus)) return;
+      void perform("M14 purchase-order.transition", () => apiClient.transitionPurchaseOrder(aeId, selectedId, { target_status: targetStatus as "approved" | "open" | "received" | "cancelled" }));
+    }
+  };
+
+  const convertQuotation = () => {
+    if (!selectedId || !perms.includes("sales_invoice.create")) return;
+    void perform("M07 quotation.convert-to-order", () => apiClient.convertQuotationToOrder(aeId, selectedId, { order_date: actionDate }));
+  };
+
+  const closePosSession = () => {
+    if (!selectedId || !perms.includes("cash_receipt.create")) return;
+    if (!/^\d+$/.test(closingCounted)) { setError(ar ? "أدخل رصيد الإقفال بوحدة صغرى صحيحة." : "Enter an integer minor-unit closing count."); return; }
+    void perform("M09 POS session.close", () => apiClient.closePosSession(aeId, selectedId, { closing_counted_minor: closingCounted }));
+  };
+
+  const createBackup = () => {
+    if (!perms.includes("export.backup.export")) return;
+    void perform("M56 backup.create", () => apiClient.createBackupJob(aeId, { notes: backupNotes.trim() || null }));
+  };
+  const selectBackup = async (id: string) => {
+    setSelectedId(id);
+    setError(null);
+    setSelectedBackup((rows.map(recordOf).find((r) => r.id === id) ?? null) as E3BackupJob | null);
+    setBusy(true);
+    try {
+      const result = await apiClient.getBackupJob(aeId, id);
+      if (!result.ok) throw new Error(errorText(result, ar ? "تعذر تحميل تفاصيل النسخة." : "Could not load backup details."));
+      setBackupDetail(recordOf(result.data));
+      setSelectedBackup(recordOf(result.data) as E3BackupJob);
+    } catch (err) { setError(err instanceof Error ? err.message : "Backup detail read failed."); }
+    finally { setBusy(false); }
+  };
+  const verifyBackup = () => {
+    if (!selectedId || !canRestoreBackup) return;
+    void perform("M56 verify-restore (non-destructive)", () => apiClient.verifyBackupRestore(aeId, selectedId, { notes: ar ? "تحقق استعادة غير هدّام" : "Non-destructive restore verification" }));
+  };
+
+  const inputClass = "w-full min-h-[44px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm";
+  const buttonClass = "min-h-[44px] rounded-lg bg-[#881C2D] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50";
+  const secondaryButton = "min-h-[44px] rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-sm font-semibold disabled:opacity-50";
+  const selected = rows.map(recordOf).find((row) => row.id === selectedId);
+  const displayFields = (row: JsonRecord) => [
+    ["ID", row.id], ["Document", row.document_number], ["Status", row.status],
+    ["Amount (minor)", row.grand_total_minor], ["Currency", row.currency_code],
+    ["SHA-256", row.checksum_sha256 ?? row.sha256_hex], ["Encryption", row.encryption_alg],
+    ["Verification", row.verification_status], ["Created", row.created_at_utc],
+  ].filter((entry) => entry[1] !== undefined && entry[1] !== null && entry[1] !== "");
+
+  return <section className="space-y-5" data-testid="e3-operational-workspace">
+    <header className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+      <p className="text-xs font-semibold uppercase tracking-wide text-[#881C2D]">E3 · V1.0 CORE OPERATIONS</p>
+      <h2 className="mt-1 text-xl font-bold text-slate-900 dark:text-white">{ar ? "مساحة عمليات E3" : "E3 operations workspace"}</h2>
+      <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{ar ? "عمليات متصلة بالخادم فقط، مع صلاحيات منفصلة وسجل خادمي. أدخل حمولة JSON مطابقة للعقد عند إنشاء المستندات." : "Online-only server-backed workflows with per-action permissions and server audit. Enter canonical contract JSON for document creation."}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {MODULES.map((item) => <button key={item.code} type="button" data-testid={"e3-tab-" + item.code} onClick={() => { setModuleCode(item.code); setSelectedId(""); setResultText(""); }} className={moduleCode === item.code ? buttonClass : secondaryButton}>{item.code} · {ar ? item.ar : item.en}</button>)}
+      </div>
+    </header>
+    {error && <div role="alert" className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800 dark:bg-rose-950/30 dark:text-rose-200">{error}</div>}
+    {notice && <div role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200">{notice}</div>}
+    {!isOnline && <p className="text-sm text-amber-700 dark:text-amber-300">{ar ? "الاتصال المباشر مطلوب؛ لا توجد قاعدة مالية أو قائمة انتظار محلية." : "A live connection is required; there is no local financial ledger or offline outbox."}</p>}
+    {!canRead && <p className="rounded-lg bg-slate-50 dark:bg-slate-900 p-3 text-sm text-slate-500">{ar ? "لا تملك إذن القراءة لهذا المسار. ستظل عمليات الإنشاء متاحة فقط عند امتلاك إذنها الصريح." : "Read access is not granted for this route. Create actions remain available only when their exact permission is present."}</p>}
+
+    {moduleCode !== "M56" ? <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+      <section className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-bold">{ar ? "حمولة المستند المعيارية" : "Canonical document payload"}</h3>
+          <span className="text-xs text-slate-500">{moduleCode} · REST</span>
+        </div>
+        <textarea className={inputClass + " min-h-[300px] font-mono text-xs"} spellCheck={false} value={payloads[moduleCode]} onChange={(e) => setPayloads((prev) => ({ ...prev, [moduleCode]: e.target.value }))} disabled={!isOnline || busy} data-testid={"e3-payload-" + moduleCode}/>
+        <p className="text-xs text-slate-500">{ar ? "لا تُستخدم قيم افتراضية مالية. أكمل المعرّفات والتواريخ والمبالغ من سياق المنشأة الفعلي. جميع المبالغ أعداد صحيحة بوحدة العملة الصغرى." : "No financial defaults are inferred. Supply IDs, dates and amounts from the live entity context. All money values are integer minor units."}</p>
+        <div className="flex flex-wrap gap-2">
+          {moduleCode === "M07" && <>
+            <button type="button" className={buttonClass} disabled={!isOnline || busy || !perms.includes("sales_invoice.create")} onClick={() => submitPayload("create")}>{ar ? "إنشاء عرض سعر" : "Create quotation"}</button>
+            <button type="button" className={secondaryButton} disabled={!isOnline || busy || !selectedId || !perms.includes("sales_invoice.create")} onClick={() => submitPayload("revision")}>{ar ? "إنشاء إصدار جديد" : "Create revision"}</button>
+          </>}
+          {moduleCode === "M08" && <button type="button" className={buttonClass} disabled={!isOnline || busy || !perms.includes("sales_invoice.create")} onClick={() => submitPayload("create")}>{ar ? "إنشاء أمر بيع" : "Create sales order"}</button>}
+          {moduleCode === "M09" && <>
+            <button type="button" className={buttonClass} disabled={!isOnline || busy || !perms.includes("cash_receipt.create")} onClick={() => submitPayload("create")}>{ar ? "فتح جلسة POS" : "Open POS session"}</button>
+            <button type="button" className={secondaryButton} disabled={!isOnline || busy || !perms.includes("sales_invoice.create")} onClick={() => submitPayload("checkout")}>{ar ? "تنفيذ Checkout" : "Checkout order"}</button>
+          </>}
+          {moduleCode === "M11" && <button type="button" className={buttonClass} disabled={!isOnline || busy || !perms.includes("sales_invoice.create")} onClick={() => submitPayload("delivery")}>{ar ? "إنشاء مستند تسليم" : "Create delivery"}</button>}
+          {moduleCode === "M14" && <button type="button" className={buttonClass} disabled={!isOnline || busy || !perms.includes("supplier_invoice.create")} onClick={() => submitPayload("create")}>{ar ? "إنشاء أمر شراء" : "Create purchase order"}</button>}
+        </div>
+      </section>
+      <section className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
+        <h3 className="font-bold">{ar ? "الإجراءات على المستند المحدد" : "Actions on selected document"}</h3>
+        <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">{ar ? "معرّف المستند" : "Selected document ID"}
+          <input className={inputClass + " mt-1 font-mono"} value={selectedId} onChange={(e) => setSelectedId(e.target.value)} placeholder="UUID" disabled={busy}/>
+        </label>
+        {(moduleCode === "M07" || moduleCode === "M08" || moduleCode === "M14") && <>
+          <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">{ar ? "الحالة المستهدفة" : "Target status"}
+            <select className={inputClass + " mt-1"} value={targetStatus} onChange={(e) => setTargetStatus(e.target.value)}>
+              {(moduleCode === "M07" ? ["sent", "accepted", "expired"] : moduleCode === "M08" ? ["open", "cancelled"] : ["approved", "open", "received", "cancelled"]).map((status) => <option key={status} value={status}>{status}</option>)}
+            </select>
+          </label>
+          <button type="button" className={secondaryButton} onClick={transitionSelected} disabled={!isOnline || busy || !selectedId || !canCreate}>{ar ? "تحديث الحالة" : "Transition status"}</button>
+        </>}
+        {moduleCode === "M07" && <>
+          <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">{ar ? "تاريخ أمر البيع الناتج" : "Converted sales-order date"}<input className={inputClass + " mt-1"} type="date" value={actionDate} onChange={(e) => setActionDate(e.target.value)}/></label>
+          <button type="button" className={secondaryButton} onClick={convertQuotation} disabled={!isOnline || busy || !selectedId || !perms.includes("sales_invoice.create")}>{ar ? "تحويل العرض إلى أمر بيع" : "Convert to sales order"}</button>
+        </>}
+        {moduleCode === "M09" && <>
+          <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">{ar ? "الرصيد المعدود عند الإقفال (صغرى)" : "Counted closing amount (minor)"}<input className={inputClass + " mt-1"} inputMode="numeric" value={closingCounted} onChange={(e) => setClosingCounted(e.target.value)}/></label>
+          <button type="button" className={secondaryButton} onClick={closePosSession} disabled={!isOnline || busy || !selectedId || !perms.includes("cash_receipt.create")}>{ar ? "إقفال جلسة POS" : "Close POS session"}</button>
+        </>}
+        <button type="button" className={secondaryButton} onClick={() => void refresh()} disabled={!isOnline || loading || busy}>{loading ? (ar ? "جارٍ التحميل..." : "Loading...") : (ar ? "تحديث السجل" : "Refresh records")}</button>
+      </section>
+    </div> : <section className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
+      <h3 className="font-bold">{ar ? "إدارة النسخ الاحتياطي المشفر" : "Encrypted backup management"}</h3>
+      <p className="text-sm text-slate-500">{ar ? "يُنشئ الخادم نسخة AES-256-GCM ويعرض SHA-256 وبصمة الدفتر. التحقق غير هدّام ولا ينفذ استعادة إنتاجية." : "The server creates an AES-256-GCM snapshot and exposes SHA-256 and ledger fingerprint. Verification is non-destructive; it does not perform a production restore."}</p>
+      <label className="block text-xs font-semibold">{ar ? "ملاحظات المهمة" : "Backup notes"}
+        <input className={inputClass + " mt-1"} value={backupNotes} onChange={(e) => setBackupNotes(e.target.value)} maxLength={500} disabled={busy}/>
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" data-testid="m56-create-backup" className={buttonClass} onClick={createBackup} disabled={!isOnline || busy || !perms.includes("export.backup.export")}>{ar ? "إنشاء نسخة احتياطية مشفرة" : "Create encrypted backup"}</button>
+        <button type="button" className={secondaryButton} onClick={() => void refresh()} disabled={!isOnline || loading || busy}>{ar ? "تحديث السجل" : "Refresh history"}</button>
+      </div>
+      <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
+        <table className="w-full min-w-[720px] text-sm">
+          <thead className="bg-slate-50 dark:bg-slate-950"><tr><th className="p-3 text-start">ID</th><th className="p-3 text-start">{ar ? "التشفير" : "Encryption"}</th><th className="p-3 text-start">SHA-256</th><th className="p-3 text-start">{ar ? "التحقق" : "Verification"}</th><th className="p-3 text-start">{ar ? "التاريخ" : "Created"}</th></tr></thead>
+          <tbody>{rows.map((raw) => { const row = recordOf(raw); return <tr key={textOf(row.id)} className="border-t border-slate-100 dark:border-slate-800"><td className="p-3"><button type="button" className="font-mono text-xs text-[#881C2D] underline" onClick={() => void selectBackup(textOf(row.id))}>{textOf(row.id)}</button></td><td className="p-3">{textOf(row.encryption_alg)}</td><td className="p-3 font-mono text-xs break-all">{textOf(row.checksum_sha256 ?? row.sha256_hex)}</td><td className="p-3">{textOf(row.verification_status)}</td><td className="p-3">{textOf(row.created_at_utc)}</td></tr>; })}</tbody>
+        </table>
+        {rows.length === 0 && <p className="p-4 text-sm text-slate-500">{ar ? "لا توجد مهام نسخ." : "No backup jobs found."}</p>}
+      </div>
+      {selectedBackup && <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-4 space-y-3" data-testid="m56-backup-detail">
+        <h4 className="font-semibold">{ar ? "تفاصيل النسخة المحددة" : "Selected backup details"}</h4>
+        <dl className="grid grid-cols-1 md:grid-cols-2 gap-3">{displayFields(recordOf(backupDetail ?? selectedBackup)).map(([label, value]) => <div key={String(label)}><dt className="text-xs text-slate-500">{label}</dt><dd className="break-all font-mono text-xs">{textOf(value)}</dd></div>)}</dl>
+        <button type="button" data-testid="m56-verify-restore" className={buttonClass} onClick={verifyBackup} disabled={!isOnline || busy || !selectedId || !canRestoreBackup}>{ar ? "التحقق من SHA-256 واستعادة غير هدّامة" : "Verify checksum & non-destructive restore"}</button>
+        {!canRestoreBackup && <p className="text-xs text-slate-500">{ar ? "يلزم export.backup.restore لإجراء التحقق." : "The export.backup.restore permission is required to run verification."}</p>}
+      </div>}
+    </section>}
+
+    {canRead && moduleCode !== "M56" && <section className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
+      <div className="flex items-center justify-between gap-2"><h3 className="font-bold">{ar ? "سجل المستندات" : "Document register"}</h3><span className="text-xs text-slate-500">{rows.length}</span></div>
+      {loading ? <p className="text-sm text-slate-500">{ar ? "جارٍ التحميل..." : "Loading..."}</p> : moduleCode === "M11" ? <p className="text-sm text-slate-500">{ar ? "إنشاء التسليم متاح من خلال الحمولة المعيارية؛ تُعاد نتيجة حركة المخزون من الخادم." : "Delivery creation is available through the canonical payload; the server response returns the resulting stock movement."}</p> : rows.length === 0 ? <p className="text-sm text-slate-500">{ar ? "لا توجد سجلات." : "No records found."}</p> :
+        <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-sm"><thead className="bg-slate-50 dark:bg-slate-950"><tr><th className="p-3 text-start">ID</th><th className="p-3 text-start">{ar ? "رقم المستند" : "Document"}</th><th className="p-3 text-start">{ar ? "الحالة" : "Status"}</th><th className="p-3 text-end">{ar ? "الإجمالي (صغرى)" : "Total (minor)"}</th><th className="p-3 text-start">{ar ? "تحديد" : "Select"}</th></tr></thead><tbody>{rows.map((raw) => { const row = recordOf(raw); return <tr key={textOf(row.id)} className="border-t border-slate-100 dark:border-slate-800"><td className="p-3 font-mono text-xs">{textOf(row.id)}</td><td className="p-3">{textOf(row.document_number ?? row.template_code)}</td><td className="p-3">{textOf(row.status)}</td><td className="p-3 text-end tabular-nums">{textOf(row.grand_total_minor)}</td><td className="p-3"><button type="button" className="text-[#881C2D] underline text-xs" onClick={() => setSelectedId(textOf(row.id))}>{ar ? "اختيار" : "Select"}</button></td></tr>; })}</tbody></table></div>}
+      {selected && <p className="text-xs text-slate-500">{ar ? "المحدد" : "Selected"}: <span className="font-mono">{textOf(selected.id)}</span></p>}
+    </section>}
+    {resultText && <details className="rounded-lg border border-slate-200 dark:border-slate-800 p-3"><summary className="cursor-pointer text-sm font-semibold">{ar ? "نتيجة آخر عملية" : "Last operation response"}</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs">{resultText}</pre></details>}
+    <p className="text-xs text-slate-500">{ar ? "يظل ربط أمر الشراء بسند الاستلام وفاتورة المورد عبر P2P، ولا تُنشأ قيود أو دفاتر مالية محلية في الويب." : "Purchase-order receipt and supplier-invoice linkage remains in the P2P workflow; the web client does not create local financial ledgers."}</p>
+  </section>;
+};
