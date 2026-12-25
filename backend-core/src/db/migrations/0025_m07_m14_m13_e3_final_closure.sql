@@ -418,3 +418,55 @@ REVOKE ALL ON TABLE public.purchase_order_lines FROM PUBLIC;
 REVOKE TRUNCATE ON TABLE public.purchase_order_lines FROM PUBLIC, mizan_app, mizan_internal;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.purchase_order_lines TO mizan_app, mizan_internal;
 GRANT EXECUTE ON FUNCTION public.fn_guard_purchase_order_line_mutation() TO mizan_app, mizan_internal;
+
+
+-- =============================================================================
+-- M13: Recurring document payload snapshots and idempotent run ledger
+-- =============================================================================
+
+ALTER TABLE public.recurring_templates
+  ADD COLUMN document_payload JSONB NULL,
+  ADD CONSTRAINT uq_recurring_templates_ae_id UNIQUE (accounting_entity_id, id),
+  ADD CONSTRAINT chk_recurring_templates_invoice_only
+    CHECK (document_kind IN ('sales_invoice', 'supplier_invoice')),
+  ADD CONSTRAINT chk_recurring_templates_payload_object
+    CHECK (document_payload IS NULL OR jsonb_typeof(document_payload) = 'object');
+
+CREATE TABLE public.recurring_template_runs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  accounting_entity_id UUID NOT NULL REFERENCES public.accounting_entities(id),
+  template_id UUID NOT NULL,
+  scheduled_date DATE NOT NULL,
+  idempotency_key TEXT NOT NULL CHECK (length(idempotency_key) BETWEEN 1 AND 128),
+  status TEXT NOT NULL DEFAULT 'processing' CHECK (status IN ('processing', 'created', 'failed')),
+  attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
+  generated_document_table TEXT NULL CHECK (generated_document_table IN ('sales_invoices', 'supplier_invoices')),
+  generated_document_id UUID NULL,
+  last_error_code TEXT NULL CHECK (last_error_code IS NULL OR length(last_error_code) <= 64),
+  last_attempt_at_utc TIMESTAMPTZ NOT NULL DEFAULT now(),
+  completed_at_utc TIMESTAMPTZ NULL,
+  created_at_utc TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at_utc TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (accounting_entity_id, id),
+  UNIQUE (accounting_entity_id, template_id, scheduled_date),
+  UNIQUE (accounting_entity_id, idempotency_key),
+  FOREIGN KEY (accounting_entity_id, template_id)
+    REFERENCES public.recurring_templates (accounting_entity_id, id),
+  CHECK (
+    (status = 'created' AND generated_document_table IS NOT NULL AND generated_document_id IS NOT NULL AND completed_at_utc IS NOT NULL)
+    OR status IN ('processing', 'failed')
+  )
+);
+
+CREATE INDEX idx_recurring_template_runs_ae_status
+  ON public.recurring_template_runs (accounting_entity_id, status, scheduled_date, created_at_utc);
+
+ALTER TABLE public.recurring_template_runs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.recurring_template_runs FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON public.recurring_template_runs
+  FOR ALL
+  USING (accounting_entity_id = public.fn_current_ae_id())
+  WITH CHECK (accounting_entity_id = public.fn_current_ae_id());
+REVOKE ALL ON TABLE public.recurring_template_runs FROM PUBLIC;
+REVOKE TRUNCATE ON TABLE public.recurring_template_runs FROM PUBLIC, mizan_app, mizan_internal;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.recurring_template_runs TO mizan_app, mizan_internal;
