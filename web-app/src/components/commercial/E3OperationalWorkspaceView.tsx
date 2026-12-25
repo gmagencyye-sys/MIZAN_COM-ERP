@@ -510,7 +510,7 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
             }}>{ar ? "تهيئة حمولة التسليم من الأمر المحدد" : "Prepare delivery payload from selected order"}</button>
             <button type="button" data-testid="e3-create-delivery" className={secondaryButton} disabled={!isOnline || busy || !selectedId || !perms.includes("sales_invoice.create")} onClick={() => submitPayload("delivery")}>{ar ? "إنشاء مستند تسليم" : "Create delivery"}</button>
           </>}
-          {moduleCode === "M14" && <button type="button" data-testid="e3-create-purchase-order" className={buttonClass} disabled={!isOnline || busy || !perms.includes("supplier_invoice.create")} onClick={() => submitPayload("create")}>{ar ? "إنشاء أمر شراء" : "Create purchase order"}</button>
+          {moduleCode === "M14" && <button type="button" data-testid="e3-create-purchase-order" className={buttonClass} disabled={!isOnline || busy || !perms.includes("supplier_invoice.create")} onClick={() => submitPayload("create")}>{ar ? "إنشاء أمر شراء" : "Create purchase order"}</button>}
         </div>
       </section>
       <section className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
