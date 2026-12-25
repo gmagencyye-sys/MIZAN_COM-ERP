@@ -1253,43 +1253,43 @@ async function main() {
       const docNo = "E3-OPEN-" + e3Suffix;
       const idem = "e3-opening-" + e3Suffix;
       await tx.query(
-        \`INSERT INTO public.journal_entries (
+        `INSERT INTO public.journal_entries (
            id, accounting_entity_id, site_id, document_number, entry_number, fiscal_period_id,
            entry_date, description, idempotency_key, request_hash, entity_name_snapshot,
            created_by_user_id, created_by_name, created_by_role, updated_by_user_id, updated_by_name
          ) VALUES ($1,$2,$3,$4,$5,$6,'2026-04-01',$7,$8,repeat('e',64),
-                   'Al-Mizan Batch 3 Holding SA',$9,'Salma Batch3 Checker','owner',$9,'Salma Batch3 Checker')\`,
+                   'Al-Mizan Batch 3 Holding SA',$9,'Salma Batch3 Checker','owner',$9,'Salma Batch3 Checker')`,
         [openingJeId, aeId, siteId, docNo, seq.rows[0].seq, aprilPeriodId, "E3 opening stock", idem, checkerId]
       );
       await tx.query(
-        \`INSERT INTO public.postings (
+        `INSERT INTO public.postings (
            accounting_entity_id, journal_entry_id, line_no, account_id, currency_code,
            amount_minor, exchange_rate, base_amount_minor, memo
          ) VALUES
            ($1,$2,1,$3,'SAR',10000,1.000000,10000,'E3 opening inventory'),
-           ($1,$2,2,$4,'SAR',-10000,1.000000,-10000,'E3 opening equity')\`,
+           ($1,$2,2,$4,'SAR',-10000,1.000000,-10000,'E3 opening equity')`,
         [aeId, openingJeId, invAccId, openingEquityId]
       );
       const movementId = randomUUID();
       await tx.query(
-        \`INSERT INTO public.stock_movements (
+        `INSERT INTO public.stock_movements (
            id, accounting_entity_id, document_number, item_id, warehouse_id, movement_type,
            quantity_scaled, unit_scale, unit_cost_minor, total_cost_minor, journal_entry_id,
            created_by_user_id, created_by_name, created_at_utc
-         ) VALUES ($1,$2,$3,$4,$5,'receipt',1000,2,1000,10000,$6,$7,'Salma Batch3 Checker','2026-04-01T00:00:00Z')\`,
+         ) VALUES ($1,$2,$3,$4,$5,'receipt',1000,2,1000,10000,$6,$7,'Salma Batch3 Checker','2026-04-01T00:00:00Z')`,
         [movementId, aeId, docNo, e3StockItemId, e3WarehouseId, openingJeId, checkerId]
       );
       await tx.query(
-        \`INSERT INTO public.inventory_fifo_layers (
+        `INSERT INTO public.inventory_fifo_layers (
            accounting_entity_id, item_id, warehouse_id, source_movement_id,
            received_at_utc, initial_qty_scaled, remaining_qty_scaled, unit_scale, unit_cost_minor
-         ) VALUES ($1,$2,$3,$4,'2026-04-01T00:00:00Z',1000,1000,2,1000)\`,
+         ) VALUES ($1,$2,$3,$4,'2026-04-01T00:00:00Z',1000,1000,2,1000)`,
         [aeId, e3StockItemId, e3WarehouseId, movementId]
       );
       await tx.query(
-        \`INSERT INTO public.warehouse_stock (
+        `INSERT INTO public.warehouse_stock (
            accounting_entity_id, warehouse_id, item_id, on_hand_qty_scaled, reserved_qty_scaled
-         ) VALUES ($1,$2,$3,1000,0)\`,
+         ) VALUES ($1,$2,$3,1000,0)`,
         [aeId, e3WarehouseId, e3StockItemId]
       );
       return { openingJeId, movementId };
@@ -1377,30 +1377,30 @@ async function main() {
     assert.ok(e3SalesOrderId, "M07 conversion must return the M08 sales-order ID");
     const e3QuotationProof = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
       const quote = await tx.query(
-        \`SELECT status, current_revision_no, grand_total_minor::text AS total
-         FROM public.quotations WHERE accounting_entity_id = $1 AND id = $2::uuid\`,
+        `SELECT status, current_revision_no, grand_total_minor::text AS total
+         FROM public.quotations WHERE accounting_entity_id = $1 AND id = $2::uuid`,
         [aeId, e3QuotationId]
       );
       const revisions = await tx.query(
-        \`SELECT revision_no, status, grand_total_minor::text AS total
+        `SELECT revision_no, status, grand_total_minor::text AS total
          FROM public.quotation_revisions WHERE accounting_entity_id = $1 AND quotation_id = $2::uuid
-         ORDER BY revision_no\`,
+         ORDER BY revision_no`,
         [aeId, e3QuotationId]
       );
       const order = await tx.query(
-        \`SELECT id, status, grand_total_minor::text AS total
-         FROM public.sales_orders WHERE accounting_entity_id = $1 AND quotation_id = $2::uuid\`,
+        `SELECT id, status, grand_total_minor::text AS total
+         FROM public.sales_orders WHERE accounting_entity_id = $1 AND quotation_id = $2::uuid`,
         [aeId, e3QuotationId]
       );
       const lines = await tx.query(
-        \`SELECT COUNT(*)::int AS count, COALESCE(SUM(line_total_minor),0)::text AS total,
+        `SELECT COUNT(*)::int AS count, COALESCE(SUM(line_total_minor),0)::text AS total,
                 COUNT(source_quotation_line_id)::int AS transferred
-         FROM public.sales_order_lines WHERE accounting_entity_id = $1 AND sales_order_id = $2::uuid\`,
+         FROM public.sales_order_lines WHERE accounting_entity_id = $1 AND sales_order_id = $2::uuid`,
         [aeId, e3SalesOrderId]
       );
       const audits = await tx.query(
-        \`SELECT COUNT(*)::int AS count FROM public.audit_logs
-         WHERE accounting_entity_id = $1 AND entity_id IN ($2::uuid, $3::uuid)\`,
+        `SELECT COUNT(*)::int AS count FROM public.audit_logs
+         WHERE accounting_entity_id = $1 AND entity_id IN ($2::uuid, $3::uuid)`,
         [aeId, e3QuotationId, e3SalesOrderId]
       );
       return { quote: quote.rows[0], revisions: revisions.rows, order: order.rows[0], lines: lines.rows[0], auditCount: audits.rows[0]?.count ?? 0 };
@@ -1474,29 +1474,29 @@ async function main() {
 
     const e3PosProof = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
       const session = await tx.query(
-        \`SELECT status, opening_float_minor::text AS opening_float_minor,
+        `SELECT status, opening_float_minor::text AS opening_float_minor,
                 closing_counted_minor::text AS closing_counted_minor, variance_minor::text AS variance_minor
-         FROM public.pos_sessions WHERE accounting_entity_id = $1 AND id = $2::uuid\`,
+         FROM public.pos_sessions WHERE accounting_entity_id = $1 AND id = $2::uuid`,
         [aeId, e3PosSessionId]
       );
       const order = await tx.query(
-        \`SELECT status, grand_total_minor::text AS grand_total_minor, journal_entry_id
-         FROM public.pos_orders WHERE accounting_entity_id = $1 AND id = $2::uuid\`,
+        `SELECT status, grand_total_minor::text AS grand_total_minor, journal_entry_id
+         FROM public.pos_orders WHERE accounting_entity_id = $1 AND id = $2::uuid`,
         [aeId, e3PosOrderId]
       );
       const stock = await tx.query(
-        \`SELECT on_hand_qty_scaled::text AS on_hand FROM public.warehouse_stock
-         WHERE accounting_entity_id = $1 AND warehouse_id = $2::uuid AND item_id = $3::uuid\`,
+        `SELECT on_hand_qty_scaled::text AS on_hand FROM public.warehouse_stock
+         WHERE accounting_entity_id = $1 AND warehouse_id = $2::uuid AND item_id = $3::uuid`,
         [aeId, e3WarehouseId, e3StockItemId]
       );
       const gl = await tx.query(
-        \`SELECT COALESCE(SUM(amount_minor),0)::text AS balance
-         FROM public.postings WHERE accounting_entity_id = $1 AND journal_entry_id = $2::uuid\`,
+        `SELECT COALESCE(SUM(amount_minor),0)::text AS balance
+         FROM public.postings WHERE accounting_entity_id = $1 AND journal_entry_id = $2::uuid`,
         [aeId, order.rows[0]?.journal_entry_id]
       );
       const audits = await tx.query(
-        \`SELECT COUNT(*)::int AS count FROM public.audit_logs
-         WHERE accounting_entity_id = $1 AND entity_id IN ($2::uuid, $3::uuid)\`,
+        `SELECT COUNT(*)::int AS count FROM public.audit_logs
+         WHERE accounting_entity_id = $1 AND entity_id IN ($2::uuid, $3::uuid)`,
         [aeId, e3PosSessionId, e3PosOrderId]
       );
       return { session: session.rows[0], order: order.rows[0], stock: stock.rows[0], gl: gl.rows[0], auditCount: audits.rows[0]?.count ?? 0 };
@@ -1517,9 +1517,9 @@ async function main() {
     await checkerPage.click('[data-testid="e3-select-row-' + e3SalesOrderId + ']');
     const e3SourceLine = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
       const line = await tx.query(
-        \`SELECT id, warehouse_id, qty_ordered_scaled::text AS qty_ordered_scaled
+        `SELECT id, warehouse_id, qty_ordered_scaled::text AS qty_ordered_scaled
          FROM public.sales_order_lines WHERE accounting_entity_id = $1 AND sales_order_id = $2::uuid
-         ORDER BY line_no LIMIT 1\`,
+         ORDER BY line_no LIMIT 1`,
         [aeId, e3SalesOrderId]
       );
       return line.rows[0] ?? null;
@@ -1545,32 +1545,32 @@ async function main() {
     assert.ok(e3DeliveryId, "M11 delivery must return a delivery ID");
     const e3DeliveryProof = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
       const delivery = await tx.query(
-        \`SELECT id, status, journal_entry_id FROM public.sales_deliveries
-         WHERE accounting_entity_id = $1 AND id = $2::uuid\`,
+        `SELECT id, status, journal_entry_id FROM public.sales_deliveries
+         WHERE accounting_entity_id = $1 AND id = $2::uuid`,
         [aeId, e3DeliveryId]
       );
       const line = await tx.query(
-        \`SELECT qty_delivered_scaled::text AS quantity, total_cost_minor::text AS cost
-         FROM public.sales_delivery_lines WHERE accounting_entity_id = $1 AND sales_delivery_id = $2::uuid\`,
+        `SELECT qty_delivered_scaled::text AS quantity, total_cost_minor::text AS cost
+         FROM public.sales_delivery_lines WHERE accounting_entity_id = $1 AND sales_delivery_id = $2::uuid`,
         [aeId, e3DeliveryId]
       );
       const orderLine = await tx.query(
-        \`SELECT qty_delivered_scaled::text AS delivered, qty_ordered_scaled::text AS ordered
-         FROM public.sales_order_lines WHERE accounting_entity_id = $1 AND id = $2::uuid\`,
+        `SELECT qty_delivered_scaled::text AS delivered, qty_ordered_scaled::text AS ordered
+         FROM public.sales_order_lines WHERE accounting_entity_id = $1 AND id = $2::uuid`,
         [aeId, e3SourceLine.id]
       );
       const stock = await tx.query(
-        \`SELECT on_hand_qty_scaled::text AS on_hand FROM public.warehouse_stock
-         WHERE accounting_entity_id = $1 AND warehouse_id = $2::uuid AND item_id = $3::uuid\`,
+        `SELECT on_hand_qty_scaled::text AS on_hand FROM public.warehouse_stock
+         WHERE accounting_entity_id = $1 AND warehouse_id = $2::uuid AND item_id = $3::uuid`,
         [aeId, e3WarehouseId, e3StockItemId]
       );
       const gl = await tx.query(
-        \`SELECT COALESCE(SUM(amount_minor),0)::text AS balance
-         FROM public.postings WHERE accounting_entity_id = $1 AND journal_entry_id = $2::uuid\`,
+        `SELECT COALESCE(SUM(amount_minor),0)::text AS balance
+         FROM public.postings WHERE accounting_entity_id = $1 AND journal_entry_id = $2::uuid`,
         [aeId, delivery.rows[0]?.journal_entry_id]
       );
       const audit = await tx.query(
-        \`SELECT COUNT(*)::int AS count FROM public.audit_logs WHERE accounting_entity_id = $1 AND entity_id = $2::uuid\`,
+        `SELECT COUNT(*)::int AS count FROM public.audit_logs WHERE accounting_entity_id = $1 AND entity_id = $2::uuid`,
         [aeId, e3DeliveryId]
       );
       return { delivery: delivery.rows[0], line: line.rows[0], orderLine: orderLine.rows[0], stock: stock.rows[0], gl: gl.rows[0], auditCount: audit.rows[0]?.count ?? 0 };
@@ -1637,34 +1637,34 @@ async function main() {
 
     const e3M14Proof = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
       const po = await tx.query(
-        \`SELECT status FROM public.purchase_orders WHERE accounting_entity_id = $1 AND id = $2::uuid\`,
+        `SELECT status FROM public.purchase_orders WHERE accounting_entity_id = $1 AND id = $2::uuid`,
         [aeId, e3PurchaseOrderId]
       );
       const gr = await tx.query(
-        \`SELECT id, status, journal_entry_id FROM public.goods_receipts
-         WHERE accounting_entity_id = $1 AND purchase_order_id = $2::uuid\`,
+        `SELECT id, status, journal_entry_id FROM public.goods_receipts
+         WHERE accounting_entity_id = $1 AND purchase_order_id = $2::uuid`,
         [aeId, e3PurchaseOrderId]
       );
       const si = await tx.query(
-        \`SELECT id, status, match_status, grand_total_minor::text AS total, journal_entry_id
-         FROM public.supplier_invoices WHERE accounting_entity_id = $1 AND supplier_reference = $2\`,
+        `SELECT id, status, match_status, grand_total_minor::text AS total, journal_entry_id
+         FROM public.supplier_invoices WHERE accounting_entity_id = $1 AND supplier_reference = $2`,
         [aeId, "E3-SI-" + e3Suffix]
       );
       const grni = await tx.query(
-        \`SELECT COALESCE(SUM(amount_minor),0)::text AS balance
+        `SELECT COALESCE(SUM(amount_minor),0)::text AS balance
          FROM public.postings
          WHERE accounting_entity_id = $1 AND account_id = $2::uuid
-           AND journal_entry_id = ANY($3::uuid[])\`,
+           AND journal_entry_id = ANY($3::uuid[])`,
         [aeId, grniAccId, [gr.rows[0]?.journal_entry_id, si.rows[0]?.journal_entry_id].filter(Boolean)]
       );
       const stock = await tx.query(
-        \`SELECT on_hand_qty_scaled::text AS on_hand FROM public.warehouse_stock
-         WHERE accounting_entity_id = $1 AND warehouse_id = $2::uuid AND item_id = $3::uuid\`,
+        `SELECT on_hand_qty_scaled::text AS on_hand FROM public.warehouse_stock
+         WHERE accounting_entity_id = $1 AND warehouse_id = $2::uuid AND item_id = $3::uuid`,
         [aeId, e3WarehouseId, e3StockItemId]
       );
       const audits = await tx.query(
-        \`SELECT COUNT(*)::int AS count FROM public.audit_logs
-         WHERE accounting_entity_id = $1 AND entity_id IN ($2::uuid, $3::uuid, $4::uuid)\`,
+        `SELECT COUNT(*)::int AS count FROM public.audit_logs
+         WHERE accounting_entity_id = $1 AND entity_id IN ($2::uuid, $3::uuid, $4::uuid)`,
         [aeId, e3PurchaseOrderId, gr.rows[0]?.id, si.rows[0]?.id]
       );
       return { po: po.rows[0], gr: gr.rows[0] ?? null, si: si.rows[0] ?? null, grni: grni.rows[0], stock: stock.rows[0], auditCount: audits.rows[0]?.count ?? 0 };
