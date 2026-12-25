@@ -87,8 +87,7 @@ export interface MizanE3PersistencePort {
   createRecurringTemplate(params: E3CommandParams<CreateRecurringTemplatePayload>): Promise<E3CommandResult>;
   claimDueRecurringTemplateRuns(params: {
     readonly ctx: TrustedRequestContext;
-    readonly asOfDate: string;
-    readonly limit: number;
+    readonly payload: RunRecurringTemplatesPayload;
     readonly allowedDocumentKinds: readonly ("sales_invoice" | "supplier_invoice")[];
   }): Promise<readonly Record<string, unknown>[]>;
   completeRecurringTemplateRun(params: {
