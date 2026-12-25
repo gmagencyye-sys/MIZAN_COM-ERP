@@ -101,15 +101,6 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
       case "M56": return perms.includes("export.backup.export");
     }
   }, [moduleCode, perms]);
-  const canCreate = useMemo(() => {
-    switch (moduleCode) {
-      case "M07": case "M08": return perms.includes("sales_invoice.create");
-      case "M09": return perms.includes("cash_receipt.create") || perms.includes("sales_invoice.create");
-      case "M11": return perms.includes("sales_invoice.create");
-      case "M14": return perms.includes("supplier_invoice.create");
-      case "M56": return perms.includes("export.backup.export");
-    }
-  }, [moduleCode, perms]);
   const canRestoreBackup = perms.includes("export.backup.restore");
   const canReceiveGoods = ["stock_movement.read", "stock_adjustment.create", "approval.approve", "stock_adjustment.post"].every((permission) => perms.includes(permission));
   const canCreatePostSupplierInvoice = ["supplier_invoice.create", "supplier_invoice.match", "approval.approve", "supplier_invoice.post"].every((permission) => perms.includes(permission));
