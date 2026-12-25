@@ -409,7 +409,7 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
     const db = await createIsolatedDb("fefo");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 25);
+      assert.equal(migs.length, 26);
       assert.equal(migs[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
 
       const w = await seedWorld(db.adminExec);
@@ -1285,7 +1285,18 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
          JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true AND c.relforcerowsecurity = true`
       );
-      assert.equal(rlsCountRes.rows[0]?.cnt, 144);
+      assert.equal(rlsCountRes.rows[0]?.cnt, 146);
+
+      for (const tbl of ["analytical_dimensions", "budgets"]) {
+        const tblRls = await db.adminExec.query<{ ok: boolean }>(
+          `SELECT (c.relrowsecurity AND c.relforcerowsecurity) AS ok
+           FROM pg_class c
+           JOIN pg_namespace n ON n.oid = c.relnamespace
+           WHERE n.nspname = 'public' AND c.relname = $1`,
+          [tbl]
+        );
+        assert.equal(tblRls.rows[0]?.ok, true, `${tbl} must have ENABLE+FORCE RLS`);
+      }
 
       // Cross-tenant RLS on item_batch_movements under mizan_app
       await withTenantAppTransaction(db.runner, w.aeB, async (tx) => {
@@ -1336,7 +1347,7 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
       assert.ok((db.pool.options.max ?? 10) >= 2, "pg.Pool must allow at least 2 concurrent connections");
 
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 25);
+      assert.equal(migs.length, 26);
       assert.equal(migs[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
 
       const w = await seedWorld(db.adminExec);

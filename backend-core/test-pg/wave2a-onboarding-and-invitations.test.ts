@@ -78,7 +78,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
     const preDir18 = mkdtempSync(join(tmpdir(), "mizan-pre-0018-"));
     try {
       const allFiles = listMigrationFiles(DEFAULT_MIGRATIONS_DIR);
-      assert.equal(allFiles.length, 25);
+      assert.equal(allFiles.length, 26);
       const pre0017Files = allFiles.filter((f) => f < "0017_");
       const pre0018Files = allFiles.filter((f) => f < "0018_");
       assert.equal(pre0017Files.length, 16);
@@ -127,9 +127,9 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
       assert.equal(up17Res[16]?.filename, "0017_wave2a_onboarding_and_invitations.sql");
       assert.equal(up17Res[16]?.newlyApplied, true);
 
-      // Upgrade 0017 -> 0023 (expires legacy 0008 placeholder invite, applies 0018..0023)
+      // Upgrade 0017 -> 0026 (expires legacy 0008 placeholder invite, applies 0018..0026)
       const up18Res = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(up18Res.length, 25);
+      assert.equal(up18Res.length, 26);
       assert.ok(up18Res.slice(0, 17).every((r) => r.newlyApplied === false));
       assert.equal(up18Res[17]?.filename, "0018_wave2a_invitation_legacy_cleanup.sql");
       assert.equal(up18Res[17]?.newlyApplied, true);
@@ -146,7 +146,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
 
       // Idempotent re-run
       const idempRes = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(idempRes.length, 25);
+      assert.equal(idempRes.length, 26);
       assert.ok(idempRes.every((r) => r.newlyApplied === false));
 
       // Verify legacy invitation is preserved historically but cleanly EXPIRED so it never leaks as actionable
@@ -226,7 +226,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
          JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true AND c.relforcerowsecurity = true`
       );
-      assert.equal(rlsCount.rows[0]?.cnt, 144, "FORCE RLS table count must equal 144 after Migration 0025");
+      assert.equal(rlsCount.rows[0]?.cnt, 146, "FORCE RLS table count must equal 146 after Migration 0026");
 
       const floats = await db.adminExec.query(
         `SELECT table_name, column_name FROM information_schema.columns
@@ -245,7 +245,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
     const db = await createIsolatedDb("e2e");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 25);
+      assert.equal(migs.length, 26);
 
       const tokOwnerA = "tok_owner_a_verified_12345";
       const tokInviteeUnverified = "tok_invitee_unverified_123";
@@ -856,7 +856,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
     const db = await createIsolatedDb("first_invoice");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 25);
+      assert.equal(migs.length, 26);
 
       const tokFounder = "tok_founder_first_invoice_123";
       const app = createMizanBackendApp({

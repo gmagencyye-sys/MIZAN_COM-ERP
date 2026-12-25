@@ -95,13 +95,13 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
     harness = await createDirectTestDbHarness();
     console.log(`[Batch4 PG Suite] mode=${harness.mode} | ${harness.pgVersion}`);
 
-    // Apply all 25 forward-only migrations and verify idempotent re-run
+    // Apply all 26 forward-only migrations and verify idempotent re-run
     const firstRun = await runForwardOnlyMigrations(harness.adminExec);
-    assert.equal(firstRun.length, 25);
+    assert.equal(firstRun.length, 26);
     assert.ok(firstRun.every((m) => m.newlyApplied === true));
 
     const secondRun = await runForwardOnlyMigrations(harness.adminExec);
-    assert.equal(secondRun.length, 25);
+    assert.equal(secondRun.length, 26);
     assert.ok(secondRun.every((m) => m.newlyApplied === false));
 
     // Seed Principals, Workspaces, Accounting Entities A & B, Legal Entity, Site, Periods, CoA, Party, Warehouse, Item
@@ -265,7 +265,7 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
          AND c.relrowsecurity = true
          AND c.relforcerowsecurity = true`
     );
-    assert.equal(rlsRes.rows[0]?.forced_count, 144);
+    assert.equal(rlsRes.rows[0]?.forced_count, 146);
 
     const waveE1Tables = [
       "universal_modules_registry",
@@ -300,6 +300,10 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
       "recurring_template_runs",
       "installment_m28_links",
       "backup_jobs",
+      "analytical_dimensions",
+      "cost_centers",
+      "budgets",
+      "budget_lines",
     ]) {
       const rls = await harness.adminExec.query<{ enabled: boolean; forced: boolean }>(
         `SELECT c.relrowsecurity AS enabled, c.relforcerowsecurity AS forced
