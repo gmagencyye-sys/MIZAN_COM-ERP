@@ -930,7 +930,6 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.match(JSON.stringify(await scheduleOnlyPayment.json()), /M28_SETTLEMENT_REQUIRED/);
 
       // M14 Purchase Order lifecycle
-      const poLineId = randomUUID();
       const poRes = await signedPost(app, "tok-e3-owner-a", aeA, "/purchase-orders", {
         party_link_id: partyIdA, order_date: "2026-04-02", currency_code: "SAR", grand_total_minor: "25000",
         lines: [{
