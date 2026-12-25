@@ -129,28 +129,30 @@
   - **`Run 124` (`51457514692` | `3a48e5a33df89e8fc9522dc9b4144549486a482a`):** `7/10 FAILURE`, `0 P0` — نجحت `O2C` و`P2P` و`Docker 23` و`Android/Room v8` و`Web` و`Mobile Viewport` و`Firestore`؛ وفشلت فقط `PG16/PG17` (عمود SQL `party_identity_id → workspace_party_id` في `wave-e1-universal-foundation.pg.test.ts:809`) و`Batch 3 Browser E2E` (عدم تطابق عقد `v_trial_balance` المسبب لخطأ `.trim()` في `monetary.ts:65` + عمود SQL `pl.party_identity_id → pl.workspace_party_id` في `batch3-browser-e2e.mjs:1797`). أُصلحت جميعها محلياً بانتظار المزامنة اليدوية الواحدة لـ **`Run 125`**.
 
 
-## Owner Ratification Supplement — 2026-12-25 (PR #8)
+## Owner Universal Re-Ratification — 2026-12-25 (PR #8, controlling)
 
-This addendum is the controlling Owner decision for V1.0 release scope; it preserves the registry's canonical module codes, names, waves and REST paths. The Owner release disposition is an overlay and does **not** silently rewrite `execution_wave`.
+This is the current binding Owner release decision. It supersedes every earlier 42-module / 18-exclusion / TD-06-dropped / TD-07-outside wording in historical records. **V1.0 Universal = all 60 canonical modules M01–M60 across E1, E2, E3, E4 and E5.** No module or wave is removed, deferred outside V1.0, or optional.
 
-- **V1.0 Core = 42 modules**, established by the Owner's explicit exclusion list below. Immediate vertical closure applies to `M07, M08, M09, M11, M13, M14, M56`, all `A-X01..A-X13`, `A-X16`, and governance/document normalization `B06..B09`, `B12..B21`.
-- **Explicitly excluded from V1.0 Core (18 modules; E4/E5):** `M35–M44, M46, M47, M49, M50, M53, M54, M59, M60`. This is an explicit scope removal, not V1.0 deferred debt.
-- **Arithmetic reconciliation:** the live registry has 60 entries. Excluding the 18 named modules leaves exactly 42. Registry waves E1+E2+E3 contain 35 entries; adding M56 alone gives 36. The six retained E4/E5-labelled modules `M32,M33,M34,M51,M57,M58` account for the difference and remain inside the Owner's 42-unit Core without changing their registry wave labels.
-- **TD-06** is explicitly dropped from V1.0 Core: no Web offline financial drafts/outbox; ADR-023 Online-Only remains controlling. **TD-07/CON-14** Room v9 + SQLCipher remains outside this release to protect frozen Room v8. **ADR-024/ADR-025** remain `DRAFT` pending a future Owner decision to open E4/E5.
-- **A-X14/A-X15:** no `app/` or Room v8 change in this package. Document and enforce scale server-side; Android changes require a separate Owner exception.
-- **C01–C09** remain physical/live release gates, distinct from `CI_VERIFIED`. CI M56 verification is not a real Staging/Cloud SQL restore exercise.
-- The live repo did not expose definitive, one-to-one definitions for the Owner's B identifiers `B06–B09`, `B12–B21` at this base SHA. They remain requested governance/doc scope; do not invent meanings or close individual B items without repository-backed definition and proof.
+- **All 60 modules are mandatory V1.0 deliverables:** preserve canonical module codes, names, execution waves and REST paths. Execution remains sequential in small PRs; V1.0 completion requires end-to-end proof for every module.
+- **Mandatory open technical/architectural debt:** `ADR-024 = DRAFT`; `ADR-025 = DRAFT`; `TD-06 = OPEN`; `TD-07 / Room v9 + SQLCipher`; `AUD-09`; `M57`; and all physical/live gates `C01–C09`. None is dropped from V1.0.
+- **Android protection:** `app/**` and Room v8 remain frozen until a separate explicit Owner unlock. This freeze does not waive the V1.0 obligations tracked under `M57/TD-06/TD-07/AUD-09`.
+- **Web architecture:** ADR-023 Online-Only remains frozen. TD-06 being OPEN does not authorize a Web financial ledger, IndexedDB ledger, offline financial outbox or local financial writes.
+- **M59 discrepancy preserved verbatim:** `فروقات_الوحدات!B63 = A4 Printing`; `فروقات_الوحدات!C63 = Post-V1.0 / V1.x`; Owner roadmap label remains `A4 Printing & Stationery Layouts`. The discrepancy is not a scope exclusion: M59 is mandatory in V1.0 Universal.
+- **Physical/live gates:** `C01–C09 = NOT_VERIFIED` until actual real-world evidence is collected. CI does not substitute for live staging/restore, Firestore deployment, physical device, printer or production proof.
+- The priority to close `M07, M08, M09, M11, M13, M14, M56` first is a sequencing priority, not a redefinition of V1.0 scope.
 
-**M59 discrepancy preserved verbatim:** `فروقات_الوحدات!B63 = A4 Printing`; `فروقات_الوحدات!C63 = Post-V1.0 / V1.x`; Owner roadmap label remains `A4 Printing & Stationery Layouts`. M59 is OUT of V1.0 Core by the 2026-12-25 Owner decision.
+### PR #8 — exact code-head acceptance evidence
 
-### Evidence status for immediate PR #8 closure — 2026-12-25
+- PR #8 targets `main` at base SHA `7a5a19540a5c813debe695da0389cbcd48ce40f7`; source branch `feat/e3-m56-zero-deferral-0025`; code HEAD `9d687961178f36953fa981247de1f5e30584f554`.
+- Run #358 (`51749867039`) completed **10/10 SUCCESS** on that exact code SHA. Web, O2C Chromium, P2P/Inventory Chromium, Android/Robolectric/Room v8, mobile/tablet Chromium, Batch 3 Chromium, PostgreSQL 16, Firestore rules emulator, PostgreSQL 17 and Docker/migrator all passed.
+- Verified on this code HEAD: Migration 0025; 25 forward-only migrations; zero `FLOAT/REAL/DOUBLE`; 144 ENABLE+FORCE RLS tables; Room v8 checksum unchanged; M56 AES-256-GCM/SHA-256/verify-restore and AE-to-party-link backup isolation; POS cash subledger-to-GL variance `0`; M13 AR/AP partial/full/retry allocation and idempotency; M14 PO→GR→supplier-invoice three-way matching; WAVG costing and balanced journal effects.
+- The same-workspace M56 regression creates AE A and AE B under one workspace, with a third party identity linked only to AE B, then proves AE A's snapshot includes only identities linked to AE A. Migration 0003 also enforces `UNIQUE (accounting_entity_id, workspace_party_id)`.
+- This is CI evidence for the code SHA above. It does **not** certify all 60 modules, any of `C01–C09`, or the docs-only commit that follows.
 
-- Web role fallback now resolves missing role data to `viewer`; team administration actions are hidden unless member-management and role-assignment permissions are explicit. Automated fail-closed API/UI tests were added.
-- Web client/UX work for M13 canonical `document_payload`, run-due and M28-linked payment, E3 operations screens, M56 encrypted backup/verify, and M14 PO→GR→supplier invoice exists in the PR branch. These are **code present, not closed** until full Chromium/PG16/17 proof passes.
-- Backend SURGICAL_FIX blockers remain Antigravity-owned: strict O2C Zod tax contract and PG fixtures; undefined `salesOrderId`; M13 persisted M28-link and schedule balance/status reconciliation; M11 sales-order line read contract.
-- The canonical 60-row mapping plus Owner scope overlay is maintained in `MASTER_CROSSWALK_AND_FEATURE_INVENTORY.md` under the 2026-12-25 section; no registry waves or protected assets were rewritten.
+### Historical CI observations (superseded, not current blockers)
 
+Runs #332–#357 record earlier failures while the PR was being repaired. Run #332 (`51725198514`) completed 6/10 on `31edab80b0371ef453d5469867afa22012caab73`; the earlier defects were M14 GR SQLSTATE 42703, strict O2C tax-schema 422 and an undeclared E3 test variable. Subsequent corrections and added regression tests were validated by Run #358. Older failures remain historical diagnostics, not the current code-head disposition.
 
-### 2026-12-25 — PR #8 Run #332 evidence delta
+### Remaining universal V1.0 obligations
 
-Run #332 on exact SHA `31edab80b0371ef453d5469867afa22012caab73` completed 6/10; all six passes (Web, Firestore, P2P, Mobile, Docker, Android/Room v8) are recorded in the E1/E2 closure matrix. The four failures are Batch3 M14 GR post SQLSTATE 42703, O2C Chromium 422, PG16 and PG17 E3 undefined `salesOrderId` plus O2C PATCH 422. Antigravity SURGICAL_FIX identifies the PO header audit columns missing from Migration 0009. No change to Owner scope or registry `is_implemented` flags.
+The complete `M01–M60` vertical proof matrix, `ADR-024/025` decisions, `TD-06`, `TD-07/Room v9 + SQLCipher`, `AUD-09`, `M57`, and `C01–C09` remain mandatory/open as applicable. Do not mark V1.0 complete until all 60 modules and all live gates are proven. PR #8 closes only its verified `E3 + M56` slice within V1.0 Universal.

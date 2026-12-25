@@ -92,53 +92,48 @@
 
 
 
-## 6. PR #8 — E1/E2/E3 + M56 zero-deferral audit observation (2026-12-25)
+## 6. PR #8 — E3 + M56 exact-head evidence and closure disposition
 
-**Release disposition:** PR #8 is OPEN, base `main` = `7a5a19540a5c813debe695da0389cbcd48ce40f7`. PR #7 is CLOSED / superseded. No merge is authorized by evidence presently available.
+### Current verified code candidate
+- PR [#8](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/8), source `feat/e3-m56-zero-deferral-0025`, base `main` (`7a5a19540a5c813debe695da0389cbcd48ce40f7`).
+- Exact tested code SHA: `9d687961178f36953fa981247de1f5e30584f554`.
+- Run #358 [`51749867039`](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51749867039) — **10/10 SUCCESS**.
+- Disposition: `0 P0 proven`; `0 open P1 proven in PR #8 scope`. This is specific to this PR slice, not a declaration that all 60 modules or live gates are complete.
 
-**CI evidence (do not conflate runs):**
+### GitHub Actions — 10 jobs on exact code SHA
+| # | Job | Job ID | Result | Evidence |
+|---:|---|---:|---|---|
+| 1 | Web ERP PWA Typecheck, Invariants & Build | `159980037884` | PASS | Online-Only PWA typecheck, invariant suite and build. |
+| 2 | Real Browser O2C E2E | `159980038097` | PASS | Chromium → Vite → node:http → PostgreSQL 16; O2C cycle and reconciliation. |
+| 3 | Real Browser P2P & Inventory E2E | `159980038246` | PASS | P2P/inventory browser cycle and AP/Inventory/Cash reconciliation. |
+| 4 | Android Build, Robolectric & Room v8 Freeze | `159980038254` | PASS | APK and Robolectric succeeded; Room v8 checksum guard passed. |
+| 5 | Mobile & Tablet Viewport E2E | `159980038258` | PASS | Chromium 390×844 / 768×1024, AR/EN, light/dark. |
+| 6 | Real Browser Batch 3 Final E2E | `159980038317` | PASS | M07/M08/M09/M11/M14 browser cycle; M13 recurring/M28; M56 backup; zero variance. |
+| 7 | Backend Core + PostgreSQL 16 RLS & Concurrency | `159980038327` | PASS | M56, shared-workspace party isolation, E3 PG, O2C, P2P and inventory tests. |
+| 8 | Firestore CON-10 Rules Emulator | `159980038368` | PASS | Emulator security suite; not live deployment. |
+| 9 | Backend Core + PostgreSQL 17 RLS & Concurrency | `159980038386` | PASS | Same migrations, E3, M56 and accounting regressions on PG17. |
+| 10 | Backend Docker Runtime & Fail-Closed Migrator | `159980038397` | PASS | 25 migrations in built image; fail-closed migrator verification. |
 
-| Run | Code SHA | Observation | Evidence disposition |
-|---|---|---|---|
-| #312 / `51719209749` | `3a997aa1ecf84a21c402d2359c68799c2596100c` | 6 jobs passed; Batch3, O2C, PG16 and PG17 failed | Strict tax-schema mismatch; PG fixture references undefined `salesOrderId` |
-| #319 / `51721538976` | `4fdc157edc0f516589282ca06f5cd9f0573726d2` | Web, Firestore, Docker, Mobile passed; Batch3/O2C/PG16/PG17 failed; Android and P2P were still running when observed | Batch3 stopped at malformed dynamic CSS selector; O2C 422; PG16/17 reproduced undefined `salesOrderId` and O2C 422 |
-| #320 / `ab182bbe63ea8caf53124f8ea0f4975fe4114eb5` | latest code head at this record | Web, Firestore, Docker and Mobile reported success; remaining jobs were running | Contains the corrected dynamic E3 row selector; not yet a completed 10/10 run |
+### Accounting, inventory and backup evidence
+- **M07/M08/M09/M11/M14:** Chromium verifies quotation/revision/conversion, POS checkout/close, sales delivery and PO→GR→supplier-invoice; journal balance, stock and audit persistence; zero variance.
+- **M13 AR:** partial `1500` and final `2500` against `4000` persist `allocated` link and timestamp, update schedule paid amount/status, replay Idempotency-Key without double allocation; concurrent duplicate claims yield one success and one `409`.
+- **M13 AP:** `3000` supplier payment creates one M28 payment; link/schedule persist `allocated/paid`; replay returns same document without duplication.
+- **M14 Three-Way Match:** PO stock/service/asset lines, goods receipts and supplier-invoice match; service GR journals expense debit `3000` / GRNI credit `-3000`, with no inventory debit. PO cannot be marked received outside GR process.
+- **M09 POS cash:** CASH reconciliation row asserts subledger `41500`, GL `41500`, variance `0`, reconciled `true`.
+- **WAVG:** moving-average cost basis `500`, balanced postings, return valuation and fail-closed `409` without valued layers.
+- **M56:** AES-256-GCM with AE ID AAD, SHA-256, persisted ciphertext, tamper detection `409 BACKUP_TAMPER_DETECTED`, verify-restore, audit and reload. Party snapshot filters through active AE links and excludes other-AE-only identities in a shared workspace.
+- **Migration/RLS:** 25 forward-only migrations, no `FLOAT/REAL/DOUBLE`, 144 ENABLE+FORCE RLS tables; 0025 adds five forced-RLS tables. Migrations 0001–0024 untouched.
+- **Protected Room v8:** checksum `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` unchanged.
 
-**New web/E2E implementation in PR branch:** fail-closed workspace-role default to `viewer` with hidden member-admin controls and tests; E3 REST client and bilingual workspace for M07/M08/M09/M11/M14/M56; M13 canonical recurring payload/run-due/M28 settlement controls; M14 PO→GR→supplier invoice workflow; M56 AES-256-GCM/ SHA-256 verify-restore UI and Chromium assertions; E3 Batch3 Chromium cycle was expanded for quotation revisions/conversion, POS checkout/close, sales delivery and PO→GR→supplier invoice. These are implementation claims only until the corresponding test passes on the current HEAD.
+### Historical failure sequence
+Runs #332–#357 remain historical troubleshooting evidence. They include earlier M14 SQLSTATE 42703, O2C 422 and fixture bind-parameter failures, all superseded for the current code head by exact-head Run #358. Never reuse CI evidence from a different SHA.
 
-**Open P1 blockers (backend-owned, escalated via SURGICAL_FIX comments):**
+### Scope boundary and remaining V1.0 obligations
+- PR #8 closes only its verified `E3 + M56` slice within **V1.0 Universal**.
+- All `M01–M60` across `E1–E5` remain mandatory. No module is removed or deferred outside V1.0.
+- `ADR-024 = DRAFT`; `ADR-025 = DRAFT`; `TD-06 = OPEN`; `TD-07 / Room v9 + SQLCipher`; `AUD-09`; `M57` remain mandatory/open until separately proven closed.
+- `C01–C09 = NOT_VERIFIED`; Run #358 does not prove live Staging/Cloud SQL restore, live Firestore, physical Android, physical printer or production readiness.
+- Workflow change is limited to the authorized migration-count check `24 → 25`; no protected asset changed.
 
-1. `SalesInvoiceLineInputSchema` still requires client `tax_rate_bps` and rejects `tax_rate_id`/`tax_category`; O2C create/PATCH and recurring document flow return 422. Update shared strict Zod contract and PG16/17 fixtures to require exactly one server-resolvable tax rate ID or explicit category.
-2. `backend-core/test-pg/e3-commercial-pos-and-orders.pg.test.ts:964` uses undeclared `salesOrderId`; PG16/17 fail with ReferenceError.
-3. M13 successful M28 payment path must persist both `installment_m28_links.status='allocated'` and increment `installment_schedules.amount_paid_minor/status` under overpayment and idempotency guards; the prior source audit observed response/database divergence.
-4. M11 `listSalesOrders` read contract was observed to omit `sales_order_lines`, while web payload preparation requires real line IDs; a backend read-contract fix is required before automatic UI preparation can be verified.
-
-**No closure/merge assertion:** `is_implemented` remains false for all seven immediate modules. No current exact-head 10/10 evidence, no proof of absence of all P1s, no push-to-main confirmation. Staging/Cloud SQL restore, Firestore live, physical Android, printer and production remain separate live gates.
-
-
-## 7. PR #8 completed CI observation — Run #332 (2026-12-25)
-
-Run `51725198514` completed against exact code SHA `31edab80b0371ef453d5469867afa22012caab73` with **6/10 jobs successful and 4/10 failed**. It is not a merge candidate.
-
-| Job | Result | Evidence |
-|---|---:|---|
-| Web ERP PWA Typecheck / Invariants / Build | PASS | Online-only production build and tests |
-| Firestore CON-10 Rules Emulator | PASS | Rules emulator suite |
-| P2P & Inventory Chromium | PASS | Browser flow |
-| Mobile & Tablet Chromium | PASS | 390×844 / 768×1024, AR/EN, light/dark |
-| Docker Runtime / Fail-Closed Migrator | PASS | 25 migrations; 0 float types |
-| Android / Robolectric / Room v8 | PASS | Room v8 SHA unchanged: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` |
-| Batch 3 Chromium | FAIL | M14 GR post HTTP 500 / SQLSTATE 42703 |
-| O2C Chromium | FAIL | `POST /sales-invoices` HTTP 422 |
-| PostgreSQL 16 | FAIL | undefined `salesOrderId` in E3 PG test; O2C PATCH 422 |
-| PostgreSQL 17 | FAIL | same E3 undefined identifier and O2C PATCH 422 |
-
-### Root-cause evidence and ownership
-
-- **M14 GR 500 / 42703:** `pg-p2p-procurement-repo.ts:1980-1982` updates `purchase_orders.updated_by_user_id` and `updated_at_utc`, but Migration 0009's `purchase_orders` header DDL contains neither column. A specific `SURGICAL_FIX` was posted to Antigravity; it must add a forward-only schema fix or use only schema-guaranteed audited fields. No backend file was changed by ChatGPT.
-- **O2C tax contract:** `SalesInvoiceLineInputSchema` still requires `tax_rate_bps`, rejects `tax_rate_id`/`tax_category`, while the repository resolver requires exactly one of the new server-resolvable tax inputs. Antigravity-owned.
-- **E3 PG test:** `e3-commercial-pos-and-orders.pg.test.ts:964:33` uses undeclared `salesOrderId`; the preceding sales-order installment 422 is an intentional negative test, not the failure. Antigravity-owned.
-- **M13 M28 persisted reconciliation:** still unproven; the DB link and schedule balance/status require PG16/17 partial/full/retry assertions.
-- **M11 line read contract:** remains open; `listSalesOrders` omits line records. The UI now fails closed and never fabricates IDs or quantities.
-
-**Verdict for this observation:** `0 P0 proven`; P1 blockers remain. PR #8 OPEN; no merge and no `is_implemented=true` changes.
+### Next release sequence
+PR #9: unify the V1.0 Universal constitution and full 60-module evidence matrix; resolve `ADR-024`, `ADR-025` and `AUD-09`; proceed through remaining E4/E5 obligations without deferring them outside V1.0.

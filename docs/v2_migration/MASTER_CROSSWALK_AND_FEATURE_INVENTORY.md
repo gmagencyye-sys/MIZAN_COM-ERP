@@ -1,5 +1,8 @@
 # MIZAN ERP — مصفوفة الجرد الموحّد والتقاطع وحفظ الميزات (`Master Crosswalk & Feature Preservation Matrix`)
 
+> **Controlling Owner release rule (2026-12-25):** every canonical module `M01–M60` across `E1–E5` is mandatory in `V1.0 Universal`. No module is outside V1.0. Historical `V1.1/V1.2/V2.0` phase labels describe technical sequencing only and do not waive the universal V1.0 obligation. Preserve canonical registry `execution_wave` values.
+
+
 - **تاريخ التحديث:** `2026-12-13` (موحّدة ضمن دفعة `Master Documentation Unification`)
 - **المرجعية العليا:** [`ADR_023_DUAL_NATIVE_UNIFIED_ARCHITECTURE.md`](./ADR_023_DUAL_NATIVE_UNIFIED_ARCHITECTURE.md) + [`OWNER_CONFLICT_DECISION_TABLE.md`](./OWNER_CONFLICT_DECISION_TABLE.md) (`CON-01..CON-15`) + [`MIZAN_MASTER_SPEC_V2_0_UNIFIED.md`](../unified_spec/MIZAN_MASTER_SPEC_V2_0_UNIFIED.md)
 - **سجلات الحوكمة والأدلة المرتبطة:** [`MIZAN_REFERENCE_AUTHORITY_REGISTER.md`](../governance/MIZAN_REFERENCE_AUTHORITY_REGISTER.md) | [`MIZAN_REFERENCE_CONFLICT_REGISTER.md`](../governance/MIZAN_REFERENCE_CONFLICT_REGISTER.md) | [`PROJECT_MASTER_STATUS.md`](../PROJECT_MASTER_STATUS.md)
@@ -151,7 +154,7 @@
 - **`TD-04` (`CON-04`):** حُصّنت مستودعات Android في `Batch 2`؛ وفجوة `CONF-06 (PERM-SLICE)` أصبحت **`OWNER DECISION RATIFIED`** (`OD-2026-12-13-05`: من `176` قبل `Phase 2-B` إلى **`187`** معيارياً في **`Phase 2-B`** المقابلة تاريخياً لـ `Batch 6`).
 - **`TD-05` (`CON-13`):** القوالب والضرائب الاختيارية منفّذة في `CompanyProvisioningRepository`؛ **`AUD-09` مفتوح (`OPEN`)** لتوحيد `minor_unit_scale` و`QTY_SCALE`.
 - **`TD-06` (`CON-02`):** **`OPEN / UNDECIDED`** مع حفظ حد `OD-2026-12-13-02` المثبت (المسودات الأوفلاين غير مرحّلة).
-- **`TD-07` (`CON-14`):** **`OPEN` (مجدول لـ `V2.0`)** — تشفير `SQLCipher` لقاعدة Room الحية دون كسر `Room v8`.
+- **`TD-07` (`CON-14`):** **`OPEN` ومطلوب ضمن V1.0 Universal** — تشفير `SQLCipher` لقاعدة Room الحية دون كسر `Room v8`; remains protected until Owner unlock.
 
 ---
 
@@ -179,9 +182,9 @@
 
 The following is the single module-code/path mapping for release reconciliation. Source of truth for symbol, name and path is `backend-core/src/contracts/universal-registry-schemas.ts`; Owner V1.0 scope is separately overlaid and never changes `execution_wave`.
 
-| Module | Canonical name | Registry wave | Canonical path | Owner V1.0 Core | Owner disposition |
+| Module | Canonical name | Registry wave | Canonical path | Owner V1.0 Universal | Owner disposition |
 |---|---|---|---|---|---|
-| M48 | Roles & 187 Permissions | E1 | `/rbac/catalog` | IN | Included in 42-unit Core |
+| M48 | Roles & 187 Permissions | E1 | `/rbac/catalog` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
 | M55 | Audit & Compliance Log | E1 | `/audit-events` | IN | Included in 42-unit Core |
 | M01 | General Ledger | E2 | `/journal-entries` | IN | Included in 42-unit Core |
 | M02 | Chart of Accounts & Posting Maps | E2 | `/accounts` | IN | Included in 42-unit Core |
@@ -219,7 +222,7 @@ The following is the single module-code/path mapping for release reconciliation.
 | M32 | Fixed Assets | E4 | `/fixed-assets` | IN | Included in 42-unit Core |
 | M33 | Depreciation Runs | E4 | `/depreciation-runs` | IN | Included in 42-unit Core |
 | M34 | Operational Expenses | E4 | `/expenses` | IN | Included in 42-unit Core |
-| M35 | Cost Centers & Dimensions | E4 | `/cost-centers` | OUT | Explicitly excluded (E4/E5) |
+| M35 | Cost Centers & Dimensions | E4 | `/cost-centers` | IN | Mandatory V1.0 Universal — implementation and vertical proof required |
 | M36 | Budgets & Variance Control | E4 | `/budgets` | OUT | Explicitly excluded (E4/E5) |
 | M37 | Employees & HR Directory | E4 | `/employees` | OUT | Explicitly excluded (E4/E5) |
 | M38 | Payroll Runs & Disbursement | E4 | `/payroll-runs` | OUT | Explicitly excluded (E4/E5) |
@@ -242,8 +245,8 @@ The following is the single module-code/path mapping for release reconciliation.
 | M59 | A4 Printing & Stationery Layouts | E5 | `/printing/a4` | OUT | Explicitly excluded (E4/E5) |
 | M60 | Thermal Printing 80mm & Hardware | E5 | `/hardware/printers` | OUT | Explicitly excluded (E4/E5) |
 
-Owner exclusions: `M35, M36, M37, M38, M39, M40, M41, M42, M43, M44, M46, M47, M49, M50, M53, M54, M59, M60` (18). Owner Core: all other 42 registry entries. Immediate vertical closure set: `M07, M08, M09, M11, M13, M14, M56`. The six E4/E5 wave-labelled modules retained inside Owner Core are `M32,M33,M34,M51,M57,M58`; retain their canonical registry waves.
+Owner release disposition: **60/60 modules are mandatory in V1.0 Universal; zero modules are excluded.** Immediate closure of M07/M08/M09/M11/M13/M14/M56 is an execution priority only; all remaining E1/E2/E3/E4/E5 modules also remain V1.0 obligations. Preserve canonical registry waves and paths.
 
-TD-06 is dropped from V1.0 Core (Web Offline Drafts prohibited by ADR-023 Online-Only). TD-07/CON-14 Room v9 + SQLCipher remains outside V1.0 Core; Room v8 freeze is preserved. ADR-024/ADR-025 remain DRAFT. A-X14/A-X15 Android assets remain untouched pending an independent Owner exception. C01–C09 remain physical/live release gates, not CI closure.
+TD-06 remains **OPEN and mandatory V1.0 debt**; ADR-023 Online-Only continues to prohibit Web financial drafts/ledger/outbox. TD-07/CON-14 Room v9 + SQLCipher is **OPEN and mandatory V1.0 debt**; preserve Room v8 and `app/**` until separate explicit Owner unlock. `AUD-09` and `M57` are mandatory V1.0 obligations. `ADR-024 = DRAFT`; `ADR-025 = DRAFT`. `C01–C09 = NOT_VERIFIED` live gates, distinct from CI.
 
-M59 source discrepancy remains unchanged: `فروقات_الوحدات!B63 = A4 Printing`, `C63 = Post-V1.0 / V1.x`; Owner roadmap display label `A4 Printing & Stationery Layouts`.
+M59 source discrepancy remains unchanged: `فروقات_الوحدات!B63 = A4 Printing`; `فروقات_الوحدات!C63 = Post-V1.0 / V1.x`; Owner roadmap display label `A4 Printing & Stationery Layouts`. M59 remains mandatory in V1.0 Universal.

@@ -5,8 +5,8 @@
 > Scope: this report records actions, repository observations, CI evidence and GitHub comments actually performed in this assistant session. Earlier turns were partially omitted by the chat runtime; no missing activity is invented. Owner decisions in the current conversation are included as authoritative inputs.
 
 ## 1. Owner decisions recorded
-- V1.0 Core = 42 units (E1+E2+E3+M56); immediately close M07/M08/M09/M11/M13/M14/M56, A-X01..A-X13 and A-X16, governance B06..B09 and B12..B21.
-- Explicitly outside V1.0 Core: 18 E4/E5 units M35–M44, M46, M47, M49, M50, M53, M54, M59, M60; TD-06 dropped (offline Web drafts conflict with ADR-023); TD-07/CON-14 Room v9 + SQLCipher outside; ADR-024/025 remain DRAFT.
+- Current controlling Owner decision: V1.0 Universal includes all 60 modules M01–M60 across E1–E5 without exception. M07/M08/M09/M11/M13/M14/M56 are an immediate sequencing priority, not the full release scope.
+- No module is outside V1.0 Universal. TD-06 remains OPEN; TD-07/CON-14 Room v9 + SQLCipher, AUD-09 and M57 remain mandatory V1.0 debt; ADR-024/025 remain DRAFT. ADR-023 Online-Only remains frozen.
 - Registry source: `universal-registry-schemas.ts`; align Living Spec/Master Crosswalk/Owner Conflict Table; preserve M59 note `فروقات_الوحدات!B63 = A4 Printing`.
 - Never edit `app/` or Room v8 in this wave; frozen SHA `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
 - Physical gates C01–C09 stay distinct from CI_VERIFIED, including real Staging/Cloud SQL restore.
@@ -79,7 +79,7 @@ ADR-023 stack preserved (Kotlin/Compose/Room v8; React/TS/Vite Online-Only; Node
 4. Prove M13/M28 persisted reconciliation and M11 line-read contract.
 5. Prove M56 browser lifecycle; record real Staging/Cloud SQL restore separately.
 6. Update docs only with causally valid completed runs.
-7. Merge only after 10/10 on exact PR HEAD and 10/10 main push, 0 P0 proven and no P1 open in V1.0 Core.
+7. Merge only after 10/10 on exact PR HEAD and 10/10 main push, 0 P0 proven and no P1 open in the PR #8 slice.
 
 ## 9. Mandatory audit verdict
 1. **New E2E-working features:** M07/M09/M11 progress evidenced in earlier Run #327 PR comments; no new exact-head vertical closure proven in #332/#333.
@@ -96,3 +96,10 @@ ADR-023 stack preserved (Kotlin/Compose/Room v8; React/TS/Vite Online-Only; Node
 ## 10. Run #333 final completion update
 
 A final poll after the initial report commit confirmed Run #333 completed at `2026-12-25T04:45:57Z` with **6/10 SUCCESS, 4/10 FAILURE**. Android Build/Robolectric/Room v8 completed successfully, changing the provisional in-progress count to the final six passes. The four failures remain Batch3 (M14 42703), O2C Chromium (invoice POST 422), PG16 and PG17 (E3 undeclared `salesOrderId` and O2C PATCH 422). PR #8 remains open/unmerged. This update records the completed run on its tested SHA `2a8d191e81d12d5d5e5b0d4aa7c645caa48903d6`; the documentation commit carrying this update has no CI result implied.
+
+
+## 11. Owner Universal Re-Ratification and final exact-head observation — 2026-12-25
+
+This addendum supersedes any earlier release-scope statement in this activity report. **All 60 modules M01–M60 across E1–E5 are mandatory V1.0 Universal deliverables; zero modules are excluded.** The earlier 42-module/18-exclusion framing and any statement that TD-06 is dropped or TD-07 is outside V1.0 are withdrawn. ADR-024/025 remain DRAFT; TD-06 remains OPEN; TD-07/Room v9 + SQLCipher, AUD-09, M57 and C01–C09 remain mandatory V1.0 obligations. M59 discrepancy remains `فروقات_الوحدات!B63 = A4 Printing`, `فروقات_الوحدات!C63 = Post-V1.0 / V1.x`, Owner roadmap `A4 Printing & Stationery Layouts`.
+
+PR #8 code HEAD `9d687961178f36953fa981247de1f5e30584f554` passed Run #358 (`51749867039`) with **10/10 SUCCESS** before this docs-only commit. PR #8 closes the verified `E3 + M56` slice only. The earlier failure register in this report is historical and is superseded where Run #358 proves the repaired behavior; this does not certify all 60 modules or physical/live C01–C09. PR #7 is closed; PR #8 targets main base `7a5a19540a5c813debe695da0389cbcd48ce40f7`.
