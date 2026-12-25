@@ -1326,7 +1326,7 @@ async function main() {
     const e3QuotationId = e3QuotationCreateBody.resource_id ?? e3QuotationCreateBody.data?.id;
     assert.ok(e3QuotationId, "M07 create must return a quotation ID");
     await checkerPage.waitForSelector('[data-testid="e3-select-row-' + e3QuotationId + '"]');
-    await checkerPage.click('[data-testid="e3-select-row-' + e3QuotationId + ']');
+    await checkerPage.click('[data-testid="e3-select-row-' + e3QuotationId + '"]');
 
     const transitionE3Quotation = async (target) => {
       await checkerPage.selectOption('[data-testid="e3-target-status"]', target);
@@ -1443,7 +1443,7 @@ async function main() {
     await checkerPage.waitForSelector('[data-testid="e3-select-row-' + e3PosSessionId + '"]');
     await Promise.all([
       checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes("/pos/orders") && r.status() === 200),
-      checkerPage.click('[data-testid="e3-select-row-' + e3PosSessionId + ']'),
+      checkerPage.click('[data-testid="e3-select-row-' + e3PosSessionId + '"]'),
     ]);
     await checkerPage.fill('[data-testid="e3-payload-M09-checkout"]', JSON.stringify({
       pos_session_id: e3PosSessionId,
@@ -1514,7 +1514,7 @@ async function main() {
     await checkerPage.click('[data-testid="e3-tab-M11"]');
     await checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes("/sales-orders") && r.status() === 200);
     await checkerPage.waitForSelector('[data-testid="e3-select-row-' + e3SalesOrderId + '"]');
-    await checkerPage.click('[data-testid="e3-select-row-' + e3SalesOrderId + ']');
+    await checkerPage.click('[data-testid="e3-select-row-' + e3SalesOrderId + '"]');
     const e3SourceLine = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
       const line = await tx.query(
         `SELECT id, warehouse_id, qty_ordered_scaled::text AS qty_ordered_scaled
@@ -1610,7 +1610,7 @@ async function main() {
     const e3PurchaseOrderId = e3PoCreateBody.resource_id ?? e3PoCreateBody.data?.id;
     assert.ok(e3PurchaseOrderId, "M14 PO create must return a purchase-order ID");
     await checkerPage.waitForSelector('[data-testid="e3-select-row-' + e3PurchaseOrderId + '"]');
-    await checkerPage.click('[data-testid="e3-select-row-' + e3PurchaseOrderId + ']');
+    await checkerPage.click('[data-testid="e3-select-row-' + e3PurchaseOrderId + '"]');
     await checkerPage.fill('[data-testid="e3-action-date"]', "2026-04-25");
     await checkerPage.fill('[data-testid="m14-supplier-invoice-reference"]', "E3-SI-" + e3Suffix);
     const [e3GrCreateResponse] = await Promise.all([
