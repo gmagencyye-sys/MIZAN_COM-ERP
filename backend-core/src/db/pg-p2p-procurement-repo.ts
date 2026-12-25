@@ -1503,6 +1503,17 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
           // Rejected/quarantined quantities do not satisfy the ordered quantity.
           const purchaseOrderId = cur["purchase_order_id"] ? String(cur["purchase_order_id"]) : null;
           if (purchaseOrderId) {
+            const lockedPo = await tx.query<{ status: string }>(
+              `SELECT status FROM public.purchase_orders
+               WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
+              [aeId, purchaseOrderId],
+            );
+            const poStatus = lockedPo.rows[0]?.status;
+            if (!poStatus || !["approved", "open"].includes(poStatus)) {
+              throw new MizanApiError("CONFLICT", "The linked purchase order is no longer receivable.", {
+                conflict_reason: "PURCHASE_ORDER_NOT_RECEIVABLE",
+              });
+            }
             const acceptedByPoLine = new Map<string, bigint>();
             for (const line of linesRes.rows) {
               if (!line.purchase_order_line_id) continue;
