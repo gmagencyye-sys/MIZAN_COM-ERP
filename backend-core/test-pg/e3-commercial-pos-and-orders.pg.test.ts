@@ -1759,6 +1759,11 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       );
       assert.ok(Number(invoiceLineCount.rows[0]?.cnt) > 0, "Expected seeded sales invoice lines");
       assert.equal(snapshotCounts["sales_invoice_lines"], Number(invoiceLineCount.rows[0]?.cnt));
+      const partyLinkCount = await db.adminExec.query<{ cnt: string }>(
+        `SELECT COUNT(*)::text AS cnt FROM public.accounting_entity_party_links WHERE accounting_entity_id = $1`,
+        [aeA]
+      );
+      assert.equal(snapshotCounts["workspace_party_identities"], Number(partyLinkCount.rows[0]?.cnt));
 
       const listBakRes = await app.request(`/api/v1/entities/${aeA}/backup-jobs`, {
         headers: { Authorization: "Bearer tok-e3-owner-a" },

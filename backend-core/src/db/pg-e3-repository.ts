@@ -3229,6 +3229,13 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
               WHERE l.accounting_entity_id = $1 ORDER BY le.id ASC`,
             [aeId]
           )).rows;
+          // Customer/supplier names are workspace-level; export only those linked to this entity.
+          tables["workspace_party_identities"] = (await tx.query<Record<string, unknown>>(
+            `SELECT wp.* FROM public.workspace_party_identities wp
+               JOIN public.accounting_entity_party_links pl ON pl.workspace_party_id = wp.id
+              WHERE pl.accounting_entity_id = $1 ORDER BY wp.id ASC`,
+            [aeId]
+          )).rows;
           const journal_entries = tables["journal_entries"] ?? [];
           const postings = tables["postings"] ?? [];
 
