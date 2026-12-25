@@ -148,15 +148,20 @@ export function estimateInvoiceTotalsMinor(lines: readonly DraftInvoiceLineForm[
     const scaleFactor = 10n ** BigInt(Math.max(0, Math.min(6, line.unit_scale)));
     const lineSub = (qty * price) / scaleFactor;
     subtotalMinor += lineSub;
-    if (
-      line.tax_rate_bps === null ||
-      !Number.isFinite(line.tax_rate_bps) ||
-      line.tax_rate_bps < 0
-    ) {
+    const explicitlyZeroRated = line.tax_category === "exempt" ||
+      line.tax_category === "zero_rated" ||
+      line.tax_category === "out_of_scope";
+    if (line.tax_rate_bps === null && !explicitlyZeroRated) {
       hasMissingTax = true;
       continue;
     }
-    const rateBps = BigInt(Math.round(line.tax_rate_bps));
+    if (line.tax_rate_bps !== null && (
+      !Number.isFinite(line.tax_rate_bps) || line.tax_rate_bps < 0
+    )) {
+      hasMissingTax = true;
+      continue;
+    }
+    const rateBps = explicitlyZeroRated ? 0n : BigInt(Math.round(line.tax_rate_bps ?? 0));
     const lineTax = (lineSub * rateBps) / 10000n;
     taxMinor += lineTax;
   }
@@ -1936,7 +1941,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                           i !== idx ? l : raw.startsWith("rate:") && selectedRate
                             ? { ...l, tax_rate_id: selectedRate.id, tax_category: null, tax_rate_bps: selectedRate.rate_bps }
                             : raw === "category:exempt"
-                              ? { ...l, tax_rate_id: null, tax_category: "exempt", tax_rate_bps: 0 }
+                              ? { ...l, tax_rate_id: null, tax_category: "exempt", tax_rate_bps: null }
                               : { ...l, tax_rate_id: null, tax_category: null, tax_rate_bps: null }
                         )
                       );

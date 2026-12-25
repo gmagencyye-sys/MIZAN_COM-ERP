@@ -605,16 +605,17 @@ test("Run 114 Surgical Closure: O2C UOM scale, fail-closed tax_rate_bps (null/0%
   assert.equal(missingTaxEst.taxMinor, null);
   assert.equal(missingTaxEst.grandTotalMinor, null);
 
-  // 3) Explicit 0% selection
+  // 3) Explicit zero-tax category (no client-supplied basis-point rate)
   const explicitZeroTaxEst = estimateInvoiceTotalsMinor([
     {
       item_id: "",
       warehouse_id: "",
-      description: "Zero Rated Supply",
+      description: "Exempt Supply",
       quantity_scaled: "200",
       unit_scale: 2,
       unit_price_minor: "5000",
-      tax_rate_bps: 0,
+      tax_rate_bps: null,
+      tax_category: "exempt",
     },
   ]);
   assert.equal(explicitZeroTaxEst.hasMissingTax, false);

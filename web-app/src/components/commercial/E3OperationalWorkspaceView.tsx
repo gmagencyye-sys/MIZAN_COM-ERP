@@ -27,22 +27,22 @@ const MODULES: readonly { code: E3Module; ar: string; en: string }[] = [
 const DEFAULT_PAYLOADS: Record<Exclude<E3Module, "M56">, string> = {
   M07: JSON.stringify({
     party_link_id: "", issue_date: "YYYY-MM-DD", valid_until: "YYYY-MM-DD",
-    currency_code: "SAR", grand_total_minor: "0",
+    currency_code: "", grand_total_minor: "0",
     lines: [{ item_id: "", warehouse_id: "", qty_scaled: "100", unit_price_minor: "100", tax_category: "exempt" }],
   }, null, 2),
   M08: JSON.stringify({
-    party_link_id: "", order_date: "YYYY-MM-DD", currency_code: "SAR",
+    party_link_id: "", order_date: "YYYY-MM-DD", currency_code: "",
     lines: [{ item_id: "", warehouse_id: "", qty_ordered_scaled: "100", unit_price_minor: "100", tax_category: "exempt" }],
   }, null, 2),
   M09: JSON.stringify({
-    cash_account_id: "", currency_code: "SAR", opening_float_minor: "0",
+    cash_account_id: "", currency_code: "", opening_float_minor: "0",
   }, null, 2),
   M11: JSON.stringify({
     sales_order_id: "", movement_date: "YYYY-MM-DD",
     lines: [{ sales_order_line_id: "", qty_delivered_scaled: "100" }],
   }, null, 2),
   M14: JSON.stringify({
-    party_link_id: "", order_date: "YYYY-MM-DD", currency_code: "SAR", grand_total_minor: "0",
+    party_link_id: "", order_date: "YYYY-MM-DD", currency_code: "", grand_total_minor: "0",
     lines: [{ line_kind: "stock", description: "Item", item_id: "", warehouse_id: "", uom_id: "", qty_ordered_scaled: "100", unit_cost_minor: "100" }],
   }, null, 2),
 };
@@ -73,7 +73,7 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
   const [selectedId, setSelectedId] = useState("");
   const [posOrders, setPosOrders] = useState<readonly unknown[]>([]);
   const [posCheckoutPayload, setPosCheckoutPayload] = useState(JSON.stringify({
-    pos_session_id: "", currency_code: "SAR",
+    pos_session_id: "", currency_code: "",
     lines: [{ item_id: "", warehouse_id: "", qty_scaled: "100", unit_price_minor: "0", tax_category: "exempt" }],
   }, null, 2));
   const [targetStatus, setTargetStatus] = useState("sent");
@@ -406,7 +406,7 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
     const session = rows.map(recordOf).find((row) => row.id === sessionId);
     setPosCheckoutPayload(JSON.stringify({
       pos_session_id: sessionId,
-      currency_code: textOf(session?.currency_code) || "SAR",
+      currency_code: textOf(session?.currency_code),
       lines: [{ item_id: "", warehouse_id: "", qty_scaled: "100", unit_price_minor: "0", tax_category: "exempt" }],
     }, null, 2));
     setLoading(true);
