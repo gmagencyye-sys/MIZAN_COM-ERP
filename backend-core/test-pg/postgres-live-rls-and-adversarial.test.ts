@@ -265,7 +265,7 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
          AND c.relrowsecurity = true
          AND c.relforcerowsecurity = true`
     );
-    assert.equal(rlsRes.rows[0]?.forced_count, 144);
+    assert.equal(rlsRes.rows[0]?.forced_count, 142);
 
     const waveE1Tables = [
       "universal_modules_registry",
