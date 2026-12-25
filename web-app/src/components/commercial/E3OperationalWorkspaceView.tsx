@@ -71,6 +71,11 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
   const [payloads, setPayloads] = useState(DEFAULT_PAYLOADS);
   const [rows, setRows] = useState<readonly unknown[]>([]);
   const [selectedId, setSelectedId] = useState("");
+  const [posOrders, setPosOrders] = useState<readonly unknown[]>([]);
+  const [posCheckoutPayload, setPosCheckoutPayload] = useState(JSON.stringify({
+    pos_session_id: "", currency_code: "SAR",
+    lines: [{ item_id: "", warehouse_id: "", qty_scaled: "100", unit_price_minor: "0", tax_category: "exempt" }],
+  }, null, 2));
   const [targetStatus, setTargetStatus] = useState("sent");
   const [actionDate, setActionDate] = useState(() => entityContext?.fiscal_periods.find((period) => period.id === tenantContext.fiscalPeriodId)?.start_date ?? new Date().toISOString().slice(0, 10));
   const [closingCounted, setClosingCounted] = useState("");
@@ -124,11 +129,17 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
         case "M09": result = await apiClient.listPosSessions(aeId); break;
         case "M14": result = await apiClient.listPurchaseOrders(aeId); break;
         case "M56": result = await apiClient.listBackupJobs(aeId); break;
-        case "M11": result = { ok: true, data: { items: [] } }; break;
+        case "M11": result = await apiClient.listSalesOrders(aeId); break;
       }
       if (!result.ok) throw new Error(errorText(result, ar ? "تعذر تحميل البيانات." : "Could not load module data."));
       const items = responseItems(result);
       setRows(items);
+      if (moduleCode === "M09" && selectedId) {
+        const orders = await apiClient.listPosOrders(aeId, selectedId);
+        if (orders.ok) setPosOrders(responseItems(orders));
+      } else if (moduleCode !== "M09") {
+        setPosOrders([]);
+      }
       if (moduleCode === "M56") {
         const first = items[0] ? recordOf(items[0]) as unknown as unknown as E3BackupJob : null;
         setSelectedBackup(first);
@@ -140,7 +151,7 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
       setRows([]);
       setError(err instanceof Error ? err.message : (ar ? "تعذر تحميل بيانات الوحدة." : "Could not load module data."));
     } finally { setLoading(false); }
-  }, [aeId, isOnline, canRead, moduleCode, apiClient, ar]);
+  }, [aeId, isOnline, canRead, moduleCode, apiClient, ar, selectedId]);
 
   useEffect(() => { setSelectedId(""); setError(null); setNotice(null); setResultText(""); setPoReceipt(null); setPoSupplierInvoice(null); void refresh(); }, [refresh]);
   useEffect(() => {
@@ -191,9 +202,24 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
     }
   };
 
+  const parseJsonObject = (source: string): JsonRecord | null => {
+    try {
+      const parsed: unknown = JSON.parse(source);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Payload must be a JSON object.");
+      return parsed as JsonRecord;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Invalid JSON payload.");
+      return null;
+    }
+  };
+
   const submitPayload = (action: "create" | "revision" | "checkout" | "delivery") => {
-    const payload = parsePayload();
+    const payload = moduleCode === "M09" && action === "checkout" ? parseJsonObject(posCheckoutPayload) : parsePayload();
     if (!payload) return;
+    if (moduleCode === "M09" && action === "checkout") {
+      if (!selectedId) { setError(ar ? "اختر جلسة POS مفتوحة قبل Checkout." : "Select an open POS session before checkout."); return; }
+      payload["pos_session_id"] = selectedId;
+    }
     if (moduleCode === "M07" && action === "create") {
       if (!perms.includes("sales_invoice.create")) return;
       void perform("M07 quotation.create", () => apiClient.createQuotation(aeId, payload));
@@ -374,6 +400,26 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
     void perform("M07 quotation.convert-to-order", () => apiClient.convertQuotationToOrder(aeId, selectedId, { order_date: actionDate }));
   };
 
+  const selectPosSession = async (sessionId: string) => {
+    setSelectedId(sessionId);
+    setError(null); setNotice(null);
+    setPosOrders([]);
+    const session = rows.map(recordOf).find((row) => row.id === sessionId);
+    setPosCheckoutPayload(JSON.stringify({
+      pos_session_id: sessionId,
+      currency_code: textOf(session?.currency_code) || "SAR",
+      lines: [{ item_id: "", warehouse_id: "", qty_scaled: "100", unit_price_minor: "0", tax_category: "exempt" }],
+    }, null, 2));
+    setLoading(true);
+    try {
+      const result = await apiClient.listPosOrders(aeId, sessionId);
+      if (!result.ok) throw new Error(errorText(result, ar ? "تعذر تحميل طلبات الجلسة." : "Could not load POS orders."));
+      setPosOrders(responseItems(result));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : (ar ? "تعذر تحميل طلبات الجلسة." : "Could not load POS orders."));
+    } finally { setLoading(false); }
+  };
+
   const closePosSession = () => {
     if (!selectedId || !perms.includes("cash_receipt.create")) return;
     if (!/^\d+$/.test(closingCounted)) { setError(ar ? "أدخل رصيد الإقفال بوحدة صغرى صحيحة." : "Enter an integer minor-unit closing count."); return; }
@@ -433,7 +479,12 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
           <h3 className="font-bold">{ar ? "حمولة المستند المعيارية" : "Canonical document payload"}</h3>
           <span className="text-xs text-slate-500">{moduleCode} · REST</span>
         </div>
-        <textarea className={inputClass + " min-h-[300px] font-mono text-xs"} spellCheck={false} value={payloads[editableModule]} onChange={(e) => setPayloads((prev) => ({ ...prev, [editableModule]: e.target.value }))} disabled={!isOnline || busy} data-testid={"e3-payload-" + moduleCode}/>
+        {moduleCode !== "M09" && <textarea className={inputClass + " min-h-[300px] font-mono text-xs"} spellCheck={false} value={payloads[editableModule]} onChange={(e) => setPayloads((prev) => ({ ...prev, [editableModule]: e.target.value }))} disabled={!isOnline || busy} data-testid={"e3-payload-" + moduleCode}/>}
+        {moduleCode === "M09" && <>
+          <p className="text-xs text-slate-500">{ar ? "افتح الجلسة أولاً، ثم اخترها من السجل لتحميل طلباتها. يجب أن يحتوي Checkout على pos_session_id وبنود البيع وعقد ضريبة صريح." : "Open a session first, then select it from the register to load its orders. Checkout requires pos_session_id, sale lines and an explicit tax contract."}</p>
+          <textarea className={inputClass + " min-h-[260px] font-mono text-xs"} spellCheck={false} value={payloads.M09} onChange={(e) => setPayloads((prev) => ({ ...prev, M09: e.target.value }))} disabled={!isOnline || busy} data-testid="e3-payload-M09-open"/>
+          <textarea className={inputClass + " min-h-[260px] font-mono text-xs"} spellCheck={false} value={posCheckoutPayload} onChange={(e) => setPosCheckoutPayload(e.target.value)} disabled={!isOnline || busy || !selectedId} data-testid="e3-payload-M09-checkout"/>
+        </>}
         <p className="text-xs text-slate-500">{ar ? "لا تُستخدم قيم افتراضية مالية. أكمل المعرّفات والتواريخ والمبالغ من سياق المنشأة الفعلي. جميع المبالغ أعداد صحيحة بوحدة العملة الصغرى." : "No financial defaults are inferred. Supply IDs, dates and amounts from the live entity context. All money values are integer minor units."}</p>
         <div className="flex flex-wrap gap-2">
           {moduleCode === "M07" && <>
@@ -443,9 +494,21 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
           {moduleCode === "M08" && <button type="button" className={buttonClass} disabled={!isOnline || busy || !perms.includes("sales_invoice.create")} onClick={() => submitPayload("create")}>{ar ? "إنشاء أمر بيع" : "Create sales order"}</button>}
           {moduleCode === "M09" && <>
             <button type="button" className={buttonClass} disabled={!isOnline || busy || !perms.includes("cash_receipt.create")} onClick={() => submitPayload("create")}>{ar ? "فتح جلسة POS" : "Open POS session"}</button>
-            <button type="button" className={secondaryButton} disabled={!isOnline || busy || !perms.includes("sales_invoice.create")} onClick={() => submitPayload("checkout")}>{ar ? "تنفيذ Checkout" : "Checkout order"}</button>
+            <button type="button" className={secondaryButton} disabled={!isOnline || busy || !selectedId || !perms.includes("sales_invoice.create")} onClick={() => submitPayload("checkout")}>{ar ? "تنفيذ Checkout" : "Checkout order"}</button>
           </>}
-          {moduleCode === "M11" && <button type="button" className={buttonClass} disabled={!isOnline || busy || !perms.includes("sales_invoice.create")} onClick={() => submitPayload("delivery")}>{ar ? "إنشاء مستند تسليم" : "Create delivery"}</button>}
+          {moduleCode === "M11" && <>
+            <p className="text-xs text-slate-500">{ar ? "اختر أمر البيع من السجل ثم أدخل معرفات سطور الأمر والكميات المتبقية في حمولة التسليم." : "Select a sales order from the register, then enter its line IDs and undelivered quantities in the delivery payload."}</p>
+            <button type="button" className={buttonClass} disabled={!isOnline || busy || !selectedId || !perms.includes("sales_invoice.create")} onClick={() => {
+              const order = rows.map(recordOf).find((row) => row.id === selectedId);
+              setPayloads((prev) => ({ ...prev, M11: JSON.stringify({
+                sales_order_id: selectedId,
+                movement_date: actionDate,
+                reference_note: "Delivery against selected sales order",
+                lines: Array.isArray(order?.lines) ? order.lines.map((raw) => { const line = recordOf(raw); return { sales_order_line_id: textOf(line.id), warehouse_id: textOf(line.warehouse_id), qty_delivered_scaled: textOf(line.qty_open_scaled ?? line.qty_remaining_scaled ?? line.qty_ordered_scaled) }; }) : [],
+              }, null, 2) }));
+            }}>{ar ? "تهيئة حمولة التسليم من الأمر المحدد" : "Prepare delivery payload from selected order"}</button>
+            <button type="button" className={secondaryButton} disabled={!isOnline || busy || !perms.includes("sales_invoice.create")} onClick={() => submitPayload("delivery")}>{ar ? "إنشاء مستند تسليم" : "Create delivery"}</button>
+          </>}
           {moduleCode === "M14" && <button type="button" className={buttonClass} disabled={!isOnline || busy || !perms.includes("supplier_invoice.create")} onClick={() => submitPayload("create")}>{ar ? "إنشاء أمر شراء" : "Create purchase order"}</button>}
         </div>
       </section>
@@ -511,8 +574,12 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
     {canRead && moduleCode !== "M56" && <section className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
       <div className="flex items-center justify-between gap-2"><h3 className="font-bold">{ar ? "سجل المستندات" : "Document register"}</h3><span className="text-xs text-slate-500">{rows.length}</span></div>
       {loading ? <p className="text-sm text-slate-500">{ar ? "جارٍ التحميل..." : "Loading..."}</p> : moduleCode === "M11" ? <p className="text-sm text-slate-500">{ar ? "إنشاء التسليم متاح من خلال الحمولة المعيارية؛ تُعاد نتيجة حركة المخزون من الخادم." : "Delivery creation is available through the canonical payload; the server response returns the resulting stock movement."}</p> : rows.length === 0 ? <p className="text-sm text-slate-500">{ar ? "لا توجد سجلات." : "No records found."}</p> :
-        <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-sm"><thead className="bg-slate-50 dark:bg-slate-950"><tr><th className="p-3 text-start">ID</th><th className="p-3 text-start">{ar ? "رقم المستند" : "Document"}</th><th className="p-3 text-start">{ar ? "الحالة" : "Status"}</th><th className="p-3 text-end">{ar ? "الإجمالي (صغرى)" : "Total (minor)"}</th><th className="p-3 text-start">{ar ? "تحديد" : "Select"}</th></tr></thead><tbody>{rows.map((raw) => { const row = recordOf(raw); return <tr key={textOf(row.id)} className="border-t border-slate-100 dark:border-slate-800"><td className="p-3 font-mono text-xs">{textOf(row.id)}</td><td className="p-3">{textOf(row.document_number ?? row.template_code)}</td><td className="p-3">{textOf(row.status)}</td><td className="p-3 text-end tabular-nums">{textOf(row.grand_total_minor)}</td><td className="p-3"><button type="button" className="text-[#881C2D] underline text-xs" onClick={() => setSelectedId(textOf(row.id))}>{ar ? "اختيار" : "Select"}</button></td></tr>; })}</tbody></table></div>}
+        <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-sm"><thead className="bg-slate-50 dark:bg-slate-950"><tr><th className="p-3 text-start">ID</th><th className="p-3 text-start">{ar ? "رقم المستند" : "Document"}</th><th className="p-3 text-start">{ar ? "الحالة" : "Status"}</th><th className="p-3 text-end">{ar ? "الإجمالي (صغرى)" : "Total (minor)"}</th><th className="p-3 text-start">{ar ? "تحديد" : "Select"}</th></tr></thead><tbody>{rows.map((raw) => { const row = recordOf(raw); return <tr key={textOf(row.id)} className="border-t border-slate-100 dark:border-slate-800"><td className="p-3 font-mono text-xs">{textOf(row.id)}</td><td className="p-3">{textOf(row.document_number ?? row.template_code ?? row.session_code)}</td><td className="p-3">{textOf(row.status)}</td><td className="p-3 text-end tabular-nums">{textOf(row.grand_total_minor ?? row.opening_float_minor ?? row.currency_code)}</td><td className="p-3"><button type="button" className="text-[#881C2D] underline text-xs" onClick={() => moduleCode === "M09" ? void selectPosSession(textOf(row.id)) : setSelectedId(textOf(row.id))}>{ar ? "اختيار" : "Select"}</button></td></tr>; })}</tbody></table></div>}
       {selected && <p className="text-xs text-slate-500">{ar ? "المحدد" : "Selected"}: <span className="font-mono">{textOf(selected.id)}</span></p>}
+      {moduleCode === "M09" && selectedId && <div data-testid="m09-pos-orders" className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 space-y-2">
+        <h4 className="font-semibold">{ar ? "طلبات جلسة POS المحددة" : "Orders in selected POS session"}</h4>
+        {posOrders.length === 0 ? <p className="text-xs text-slate-500">{ar ? "لا توجد طلبات في الجلسة." : "No orders in this session."}</p> : posOrders.map((raw, index) => { const order = recordOf(raw); return <p key={textOf(order.id) || index} className="text-xs text-slate-500">{textOf(order.document_number ?? order.id)} · {textOf(order.status)} · {textOf(order.grand_total_minor)} {textOf(order.currency_code)}</p>; })}
+      </div>}
       {moduleCode === "M14" && selected && Array.isArray(selected.lines) && <div data-testid="m14-selected-po-lines" className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 space-y-1">
         <p className="text-xs font-semibold">{ar ? "بنود أمر الشراء" : "Purchase order lines"}</p>
         {(selected.lines as unknown[]).map((raw, index) => { const line = recordOf(raw); return <p key={textOf(line.id) || index} className="text-xs text-slate-500">{textOf(line.description)} · {textOf(line.qty_ordered_scaled)} · {textOf(line.unit_cost_minor)} · {textOf(line.line_kind)}</p>; })}
