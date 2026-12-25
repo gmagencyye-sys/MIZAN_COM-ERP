@@ -1344,3 +1344,144 @@ export const budgetLines = pgTable(
   (t) => [unique("uq_budget_lines_ae_id").on(t.accountingEntityId, t.id)]
 );
 
+
+
+// --- Wave E4 Slice 2: M37 Employees + M38 Payroll / M28 Disbursement (Migration 0027) ---
+
+export const employees = pgTable(
+  "employees",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id").notNull(),
+    employeeCode: text("employee_code").notNull(),
+    fullName: text("full_name").notNull(),
+    costCenterId: uuid("cost_center_id"),
+    currencyCode: text("currency_code").notNull(),
+    baseSalaryMinor: bigint("base_salary_minor", { mode: "bigint" }).notNull(),
+    allowancesMinor: bigint("allowances_minor", { mode: "bigint" }).notNull().default(0n),
+    deductionsMinor: bigint("deductions_minor", { mode: "bigint" }).notNull().default(0n),
+    hireDate: date("hire_date").notNull(),
+    status: text("status").notNull().default("active"),
+    jobTitle: text("job_title"),
+    department: text("department"),
+  },
+  (t) => [
+    unique("uq_employees_ae_id").on(t.accountingEntityId, t.id),
+    unique("uq_employees_ae_code").on(t.accountingEntityId, t.employeeCode),
+  ]
+);
+
+export const payrollRuns = pgTable(
+  "payroll_runs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id").notNull(),
+    fiscalPeriodId: uuid("fiscal_period_id").notNull(),
+    runCode: text("run_code").notNull(),
+    currencyCode: text("currency_code").notNull(),
+    exchangeRate: numeric("exchange_rate", { precision: 18, scale: 6 }),
+    grossTotalMinor: bigint("gross_total_minor", { mode: "bigint" }).notNull(),
+    deductionsTotalMinor: bigint("deductions_total_minor", { mode: "bigint" }).notNull().default(0n),
+    netTotalMinor: bigint("net_total_minor", { mode: "bigint" }).notNull(),
+    status: text("status").notNull().default("draft"),
+    journalEntryId: uuid("journal_entry_id"),
+    salaryExpenseAccountId: uuid("salary_expense_account_id"),
+    payrollPayableAccountId: uuid("payroll_payable_account_id"),
+    deductionsPayableAccountId: uuid("deductions_payable_account_id"),
+    idempotencyKey: text("idempotency_key"),
+    createdByUserId: uuid("created_by_user_id").notNull(),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    approvedByUserId: uuid("approved_by_user_id"),
+    approvedAtUtc: timestamp("approved_at_utc", { withTimezone: true }),
+    postedByUserId: uuid("posted_by_user_id"),
+    postedAtUtc: timestamp("posted_at_utc", { withTimezone: true }),
+    cancelledByUserId: uuid("cancelled_by_user_id"),
+    cancelledAtUtc: timestamp("cancelled_at_utc", { withTimezone: true }),
+  },
+  (t) => [
+    unique("uq_payroll_runs_ae_id").on(t.accountingEntityId, t.id),
+    unique("uq_payroll_runs_ae_code").on(t.accountingEntityId, t.runCode),
+  ]
+);
+
+export const payrollLines = pgTable(
+  "payroll_lines",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id").notNull(),
+    payrollRunId: uuid("payroll_run_id").notNull(),
+    employeeId: uuid("employee_id").notNull(),
+    baseSalaryMinor: bigint("base_salary_minor", { mode: "bigint" }).notNull().default(0n),
+    allowancesMinor: bigint("allowances_minor", { mode: "bigint" }).notNull().default(0n),
+    grossMinor: bigint("gross_minor", { mode: "bigint" }).notNull(),
+    deductionsMinor: bigint("deductions_minor", { mode: "bigint" }).notNull().default(0n),
+    netMinor: bigint("net_minor", { mode: "bigint" }).notNull(),
+    costCenterId: uuid("cost_center_id"),
+    isActive: boolean("is_active").notNull().default(true),
+  },
+  (t) => [
+    unique("uq_payroll_lines_ae_id").on(t.accountingEntityId, t.id),
+    unique("uq_payroll_lines_ae_run_employee").on(t.accountingEntityId, t.payrollRunId, t.employeeId),
+  ]
+);
+
+export const payrollPeriodEmployeeClaims = pgTable(
+  "payroll_period_employee_claims",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id").notNull(),
+    fiscalPeriodId: uuid("fiscal_period_id").notNull(),
+    employeeId: uuid("employee_id").notNull(),
+    payrollRunId: uuid("payroll_run_id").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    releasedAtUtc: timestamp("released_at_utc", { withTimezone: true }),
+  },
+  (t) => [unique("uq_payroll_period_employee_claims_ae_id").on(t.accountingEntityId, t.id)]
+);
+
+export const payrollDisbursements = pgTable(
+  "payroll_disbursements",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id").notNull(),
+    payrollRunId: uuid("payroll_run_id").notNull(),
+    paymentId: uuid("payment_id").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    currencyCode: text("currency_code").notNull(),
+    exchangeRate: numeric("exchange_rate", { precision: 18, scale: 6 }).notNull(),
+    amountMinor: bigint("amount_minor", { mode: "bigint" }).notNull(),
+    baseAmountMinor: bigint("base_amount_minor", { mode: "bigint" }).notNull(),
+    journalEntryId: uuid("journal_entry_id").notNull(),
+    createdByUserId: uuid("created_by_user_id").notNull(),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("uq_payroll_disbursements_ae_id").on(t.accountingEntityId, t.id),
+    unique("uq_payroll_disbursements_ae_idem").on(t.accountingEntityId, t.idempotencyKey),
+    unique("uq_payroll_disbursements_ae_payment").on(t.accountingEntityId, t.paymentId),
+  ]
+);
+
+export const payrollDisbursementAllocations = pgTable(
+  "payroll_disbursement_allocations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id").notNull(),
+    disbursementId: uuid("disbursement_id").notNull(),
+    payrollRunId: uuid("payroll_run_id").notNull(),
+    payrollLineId: uuid("payroll_line_id").notNull(),
+    employeeId: uuid("employee_id").notNull(),
+    allocatedMinor: bigint("allocated_minor", { mode: "bigint" }).notNull(),
+    createdByUserId: uuid("created_by_user_id").notNull(),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("uq_payroll_disbursement_allocations_ae_id").on(t.accountingEntityId, t.id),
+    unique("uq_payroll_disbursement_allocations_ae_disbursement_line").on(
+      t.accountingEntityId,
+      t.disbursementId,
+      t.payrollLineId
+    ),
+  ]
+);
