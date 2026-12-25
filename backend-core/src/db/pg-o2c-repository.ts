@@ -4623,6 +4623,59 @@ export function createPgO2cPersistencePort(runner: PgQueryRunner): MizanO2cPersi
             );
           }
 
+          const installmentLinks = await tx.query<{
+            id: string; schedule_id: string; amount_minor: string; source_id: string; source_table: string;
+          }>(
+            `SELECT l.id, l.schedule_id, l.amount_minor::text,
+                    s.source_id, s.source_table
+             FROM public.installment_m28_links l
+             JOIN public.installment_schedules s
+               ON s.accounting_entity_id = l.accounting_entity_id AND s.id = l.schedule_id
+             WHERE l.accounting_entity_id = $1 AND l.m28_document_table = 'cash_receipts'
+               AND l.m28_document_id = $2 AND l.status IN ('processing', 'awaiting_approval')
+             FOR UPDATE OF l, s`,
+            [aeId, payload.cash_receipt_id],
+          );
+          for (const link of installmentLinks.rows) {
+            if (link.source_table !== "sales_invoices") {
+              throw new MizanApiError("CONFLICT", "Cash receipt installment link must target a sales invoice.");
+            }
+            const allocatedForSchedule = sortedItems
+              .filter((item) => item.sales_invoice_id === link.source_id)
+              .reduce((sum, item) => safeAdd(sum, parseBigIntMinorString(item.allocated_minor, "allocated_minor")), 0n);
+            if (allocatedForSchedule !== BigInt(link.amount_minor)) {
+              throw new MizanApiError("CONFLICT", "M28 cash receipt allocation does not match the reserved installment amount.", {
+                conflict_reason: "INSTALLMENT_ALLOCATION_MISMATCH",
+              });
+            }
+            const schedule = await tx.query<{ amount_due_minor: string; amount_paid_minor: string }>(
+              `SELECT amount_due_minor::text, amount_paid_minor::text
+               FROM public.installment_schedules
+               WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
+              [aeId, link.schedule_id],
+            );
+            const scheduleRow = schedule.rows[0];
+            if (!scheduleRow) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Linked installment schedule not found.");
+            const nextPaid = BigInt(scheduleRow.amount_paid_minor) + BigInt(link.amount_minor);
+            if (nextPaid > BigInt(scheduleRow.amount_due_minor)) {
+              throw new MizanApiError("CONFLICT", "M28 allocation would overpay the linked installment schedule.");
+            }
+            await tx.query(
+              `UPDATE public.installment_schedules
+               SET amount_paid_minor = $3::bigint,
+                   status = CASE WHEN $3::bigint >= amount_due_minor THEN 'paid' ELSE 'partial' END,
+                   updated_at_utc = now()
+               WHERE accounting_entity_id = $1 AND id = $2`,
+              [aeId, link.schedule_id, nextPaid.toString()],
+            );
+            await tx.query(
+              `UPDATE public.installment_m28_links
+               SET status = 'allocated', allocated_at_utc = now(), updated_at_utc = now()
+               WHERE accounting_entity_id = $1 AND id = $2`,
+              [aeId, link.id],
+            );
+          }
+
           await appendAudit(tx, {
             aeId,
             siteId: ctx.entity.site_id,
