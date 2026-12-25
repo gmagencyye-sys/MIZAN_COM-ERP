@@ -275,7 +275,7 @@ export const RentalLeasesView: React.FC<RentalLeasesViewProps> = ({
             ...(expiringDaysNum !== undefined ? { expiringWithinDays: expiringDaysNum } : {}),
             overdueOnly: filterOverdueOnly,
           }),
-          hasPerm("cost_center.read") ? apiClient.listCostCenters(aeId) : Promise.resolve(null),
+          hasPerm("account.read") ? apiClient.listCostCenters(aeId) : Promise.resolve(null),
           propCustomers?.length ? Promise.resolve(null) : apiClient.listCustomers(aeId),
           propCashAccounts?.length ? Promise.resolve(null) : apiClient.listCashAccounts(aeId),
           propBankAccounts?.length ? Promise.resolve(null) : apiClient.listBankAccounts(aeId),
