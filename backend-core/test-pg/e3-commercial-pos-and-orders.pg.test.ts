@@ -975,6 +975,31 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       );
       assert.equal(stockAfterDraft.rows[0]?.count, stockBeforeReceipt.rows[0]?.count, "Creating a receipt draft must not affect stock.");
 
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/goods-receipts/${partialReceiptBody.resource_id}/inspect`, {
+        lines: [{ line_id: partialReceiptBody.data.lines[0].id, accepted_qty_scaled: "250", rejected_qty_scaled: "0" }],
+      })).status, 200);
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/goods-receipts/${partialReceiptBody.resource_id}/decide`, {
+        decision: "accept",
+      })).status, 200);
+      const postedPartialReceipt = await signedPost(app, "tok-e3-owner-a", aeA, `/goods-receipts/${partialReceiptBody.resource_id}/post`, {});
+      assert.equal(postedPartialReceipt.status, 200, "Accepted partial PO receipt must post to inventory and GRNI.");
+      const postedReceiptBody = (await postedPartialReceipt.json()) as any;
+      assert.ok(postedReceiptBody.data.journal_entry_id, "Posted PO receipt must carry its balanced GRNI journal entry.");
+      const poLineAfterPost = await db.adminExec.query<{ qty_received_scaled: string }>(
+        `SELECT qty_received_scaled::text FROM public.purchase_order_lines WHERE accounting_entity_id = $1 AND id = $2`,
+        [aeA, poLineId]
+      );
+      assert.equal(poLineAfterPost.rows[0]?.qty_received_scaled, "250", "Only accepted receipt quantities update the PO.");
+      const poAfterPartialPost = await db.adminExec.query<{ status: string }>(
+        `SELECT status FROM public.purchase_orders WHERE accounting_entity_id = $1 AND id = $2`,
+        [aeA, poId]
+      );
+      assert.equal(poAfterPartialPost.rows[0]?.status, "open", "A partially received PO remains open.");
+      const stockAfterPost = await db.adminExec.query<{ count: string }>(
+        `SELECT count(*)::text AS count FROM public.stock_movements WHERE accounting_entity_id = $1`, [aeA]
+      );
+      assert.equal(Number(stockAfterPost.rows[0]?.count), Number(stockBeforeReceipt.rows[0]?.count) + 1, "Posting the accepted receipt must create exactly one stock movement.");
+
       const directReceived = await signedPost(app, "tok-e3-owner-a", aeA, `/purchase-orders/${poId}/transition`, { target_status: "received" });
       assert.equal(directReceived.status, 409, "A PO must not be marked received outside the Goods Receipt workflow.");
       const poListAfterRejectedReceipt = await app.request(`/api/v1/entities/${aeA}/purchase-orders`, {
