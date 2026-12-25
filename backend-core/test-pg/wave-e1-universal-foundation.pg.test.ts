@@ -21,7 +21,7 @@ function createMapTokenVerifier(claimsMap: Record<string, VerifiedTokenClaims>):
   };
 }
 
-describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (139 tables), Restart-Persistence & Audit Trail", () => {
+describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (149 tables), Restart-Persistence & Audit Trail", () => {
   let db: IsolatedDb;
 
   const principalOwnerA = randomUUID();

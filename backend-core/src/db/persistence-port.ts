@@ -287,6 +287,7 @@ export interface MizanPersistencePort {
   readonly e2?: MizanE2PersistencePort;
   readonly e3?: MizanE3PersistencePort;
   readonly e4?: MizanE4PersistencePort;
+  readonly hrPayroll?: MizanHrPayrollPersistencePort;
   readonly universalFoundation?: UniversalFoundationPort;
 }
 

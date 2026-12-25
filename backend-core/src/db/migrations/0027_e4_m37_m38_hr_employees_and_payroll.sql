@@ -148,6 +148,45 @@ WHERE pr.accounting_entity_id = pl.accounting_entity_id
       AND cc.id = pl.cost_center_id
   );
 
+-- Fail closed on legacy tenant-crossing references instead of rewriting posted financial rows.
+DO $
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM public.employees e
+    WHERE NOT EXISTS (
+      SELECT 1 FROM public.currencies c
+      WHERE c.accounting_entity_id = e.accounting_entity_id AND c.code = e.currency_code
+    )
+  ) THEN
+    RAISE EXCEPTION 'M37_LEGACY_EMPLOYEE_CURRENCY_SCOPE_INVALID: reconcile employee currencies before Migration 0027';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM public.payroll_runs pr
+    LEFT JOIN public.fiscal_periods fp ON fp.id = pr.fiscal_period_id
+    LEFT JOIN public.currencies c ON c.code = pr.currency_code AND c.accounting_entity_id = pr.accounting_entity_id
+    WHERE fp.id IS NULL OR fp.accounting_entity_id <> pr.accounting_entity_id OR c.code IS NULL
+  ) THEN
+    RAISE EXCEPTION 'M38_LEGACY_PAYROLL_RUN_SCOPE_INVALID: reconcile fiscal period/currency scope before Migration 0027';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM public.payroll_lines pl
+    LEFT JOIN public.payroll_runs pr ON pr.id = pl.payroll_run_id
+    LEFT JOIN public.employees e ON e.id = pl.employee_id
+    LEFT JOIN public.cost_centers cc ON cc.id = pl.cost_center_id
+    WHERE pr.id IS NULL OR e.id IS NULL
+       OR pr.accounting_entity_id <> pl.accounting_entity_id
+       OR e.accounting_entity_id <> pl.accounting_entity_id
+       OR (pl.cost_center_id IS NOT NULL AND cc.accounting_entity_id <> pl.accounting_entity_id)
+  ) THEN
+    RAISE EXCEPTION 'M38_LEGACY_PAYROLL_LINE_SCOPE_INVALID: cross-entity payroll line references cannot be changed if posted; reconcile before Migration 0027';
+  END IF;
+END $;
+
 ALTER TABLE public.payroll_lines
   ADD CONSTRAINT uq_payroll_lines_ae_id UNIQUE (accounting_entity_id, id),
   ADD CONSTRAINT chk_payroll_lines_base_salary_nonnegative
@@ -371,10 +410,10 @@ BEGIN
   ] LOOP
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', v_tbl);
     EXECUTE format('ALTER TABLE public.%I FORCE ROW LEVEL SECURITY', v_tbl);
-    EXECUTE format('DROP POLICY IF EXISTS p_rls_%I ON public.%I', v_tbl, v_tbl);
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', 'p_rls_' || v_tbl, v_tbl);
     EXECUTE format(
-      'CREATE POLICY p_rls_%I ON public.%I FOR ALL USING (accounting_entity_id = public.fn_current_ae_id()) WITH CHECK (accounting_entity_id = public.fn_current_ae_id())',
-      v_tbl, v_tbl
+      'CREATE POLICY %I ON public.%I FOR ALL USING (accounting_entity_id = public.fn_current_ae_id()) WITH CHECK (accounting_entity_id = public.fn_current_ae_id())',
+      'p_rls_' || v_tbl, v_tbl
     );
     EXECUTE format('REVOKE ALL ON TABLE public.%I FROM PUBLIC', v_tbl);
     EXECUTE format('REVOKE TRUNCATE ON TABLE public.%I FROM PUBLIC, mizan_app, mizan_internal', v_tbl);
