@@ -1826,8 +1826,14 @@ async function main() {
         tax_category: "exempt",
       }],
     };
-    await clickNavTestId(makerPage, "nav-commercial");
+    // Checker created CSH-SAR in a separate session; refresh Maker's authoritative entity context before M13 settlement.
+    await syncPageToTab(makerPage, "nav-commercial");
     await makerPage.waitForSelector('[data-testid="commercial-tab-recurring"]');
+    await makerPage.waitForFunction((cashAccountId) =>
+      Array.from(document.querySelectorAll('[data-testid="m13-settlement-account"] option'))
+        .some((option) => option.value === cashAccountId),
+      accountsDb.cshSarId
+    );
     await Promise.all([
       makerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes("/api/v1/entities/" + aeId + "/recurring-templates") && r.status() === 200),
       makerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes("/api/v1/entities/" + aeId + "/installment-schedules") && r.status() === 200),
