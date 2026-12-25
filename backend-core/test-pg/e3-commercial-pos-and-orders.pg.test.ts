@@ -996,6 +996,18 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.equal(postedPartialReceipt.status, 200, "Accepted partial PO receipt must post to inventory and GRNI.");
       const postedReceiptBody = (await postedPartialReceipt.json()) as any;
       assert.ok(postedReceiptBody.data.journal_entry_id, "Posted PO receipt must carry its balanced GRNI journal entry.");
+      const grniPostings = await db.adminExec.query<{ account_id: string; amount_minor: string }>(
+        `SELECT account_id, amount_minor::text
+         FROM public.postings
+         WHERE accounting_entity_id = $1 AND journal_entry_id = $2
+         ORDER BY account_id`,
+        [aeA, postedReceiptBody.data.journal_entry_id]
+      );
+      assert.equal(grniPostings.rows.length, 2, "Receipt posting must create exactly two balanced GL lines.");
+      const postingByAccount = new Map(grniPostings.rows.map((line) => [line.account_id, BigInt(line.amount_minor)]));
+      assert.equal(postingByAccount.get(glInventoryA), 12500n, "Inventory must be debited for accepted stock value.");
+      assert.equal(postingByAccount.get(glGrniA), -12500n, "GRNI must be credited for accepted stock value.");
+      assert.equal(grniPostings.rows.reduce((sum, line) => sum + BigInt(line.amount_minor), 0n), 0n, "Inventory/GRNI journal must balance exactly.");
       const poLineAfterPost = await db.adminExec.query<{ qty_received_scaled: string }>(
         `SELECT qty_received_scaled::text FROM public.purchase_order_lines WHERE accounting_entity_id = $1 AND id = $2`,
         [aeA, poLineId]
