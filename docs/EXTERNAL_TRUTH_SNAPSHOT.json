@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "project": "MIZANCOM ERP360",
   "snapshot_type": "EXTERNAL_TRUTH",
-  "generated_at_utc": "2026-12-25T04:40:12.532Z",
+  "generated_at_utc": "2026-12-25T04:45:29.706Z",
   "repository": {
     "name": "gmagencyye-sys/MIZAN_COM-ERP",
     "branch": "feat/e3-m56-zero-deferral-0025",
@@ -364,7 +364,7 @@
       ]
     }
   },
-  "snapshot_causality": "Generated 2026-12-25T04:40:12.532Z in a docs-only commit whose parent code HEAD was 31edab80b0371ef453d5469867afa22012caab73. It records completed Run #332, started before this snapshot commit and run against exactly 31edab80b0371ef453d5469867afa22012caab73. No CI result for the snapshot commit itself is implied.",
+  "snapshot_causality": "Generated 2026-12-25T04:45:29.706Z in a docs-only commit whose parent is 2a8d191e81d12d5d5e5b0d4aa7c645caa48903d6. Run #333 started before this commit and tests exactly 2a8d191e81d12d5d5e5b0d4aa7c645caa48903d6; no CI result for this documentation commit is implied.",
   "owner_v1_scope": {
     "owner_decision_date": "2026-12-25",
     "core_module_count": 42,
@@ -469,6 +469,41 @@
       "m11_sales_order_lines_rest_contract": "OPEN — GET /sales-orders currently omits sales_order_lines; UI fails closed instead of fabricating IDs/quantities.",
       "live_staging_restore": "NOT_VERIFIED — CI verify-restore is non-destructive and does not prove a real Staging/Cloud SQL restore.",
       "p0_count": "0 P0 proven from inspected evidence; P1 blockers remain open."
+    },
+    "latest_run_in_progress": {
+      "run_number": 333,
+      "run_id": 51726109140,
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51726109140",
+      "head_sha": "2a8d191e81d12d5d5e5b0d4aa7c645caa48903d6",
+      "status": "in_progress",
+      "observed_at_utc": "2026-12-25T04:45:29.706Z",
+      "jobs_total": 10,
+      "completed_jobs": 9,
+      "passed_jobs": 5,
+      "failed_jobs": 4,
+      "running_jobs": 1,
+      "passed": [
+        "Web ERP PWA Typecheck/Invariant/Build",
+        "P2P & Inventory Chromium",
+        "Docker Runtime/Fail-Closed Migrator",
+        "Firestore CON-10 Rules",
+        "Mobile & Tablet Chromium"
+      ],
+      "failed": [
+        "Batch3 Chromium",
+        "O2C Chromium",
+        "PostgreSQL 16",
+        "PostgreSQL 17"
+      ],
+      "running": [
+        "Android Build/Robolectric/Room v8"
+      ],
+      "failure_details": {
+        "batch3": "M14 GR post HTTP 500 SQLSTATE 42703; request req_094ff91d-a6b0-49f6-9696-9ffad6fee2b0; e2e/batch3-browser-e2e.mjs:1690.",
+        "o2c": "POST /sales-invoices HTTP 422; e2e/o2c-browser-e2e.mjs:526.",
+        "pg16_pg17": "E3 ReferenceError salesOrderId is not defined at e3-commercial-pos-and-orders.pg.test.ts:964:33; O2C invoice PATCH returns 422 != 200 at p1-o2c-e2e-acceptance.test.ts:595."
+      },
+      "backend_fix_reply_received": false
     }
   }
 }
