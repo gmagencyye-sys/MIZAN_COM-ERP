@@ -149,7 +149,7 @@ WHERE pr.accounting_entity_id = pl.accounting_entity_id
   );
 
 -- Fail closed on legacy tenant-crossing references instead of rewriting posted financial rows.
-DO $
+DO $$
 BEGIN
   IF EXISTS (
     SELECT 1
