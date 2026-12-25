@@ -333,6 +333,9 @@ ALTER TABLE public.supplier_invoice_lines
 ALTER TABLE public.goods_receipts
   ADD CONSTRAINT uq_goods_receipts_ae_id_po UNIQUE (accounting_entity_id, id, purchase_order_id);
 ALTER TABLE public.goods_receipt_lines
+  ADD CONSTRAINT chk_gr_line_po_link_pair
+    CHECK ((purchase_order_id IS NULL AND purchase_order_line_id IS NULL)
+        OR (purchase_order_id IS NOT NULL AND purchase_order_line_id IS NOT NULL)),
   ADD CONSTRAINT fk_gr_lines_ae_po_header
     FOREIGN KEY (accounting_entity_id, goods_receipt_id, purchase_order_id)
     REFERENCES public.goods_receipts (accounting_entity_id, id, purchase_order_id),
