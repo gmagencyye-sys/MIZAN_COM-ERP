@@ -31,6 +31,14 @@ function shortDocSuffix(): string {
   return randomBytes(3).toString("hex").toUpperCase();
 }
 
+// backup_jobs would nest earlier backups; notification rows are RLS-scoped to one principal
+// and would be exported only partially.
+const M56_BACKUP_EXCLUDED_TABLES: ReadonlySet<string> = new Set([
+  "backup_jobs",
+  "notifications",
+  "notification_preferences",
+]);
+
 function resolveM56BackupEncryptionKey(): Buffer {
   const configured = process.env["MIZAN_BACKUP_ENC_KEY"]?.trim();
   if (configured && configured.length > 0) {
@@ -3189,109 +3197,40 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
 
-          const currencies = (await tx.query<Record<string, unknown>>(
-            `SELECT * FROM public.currencies WHERE accounting_entity_id = $1 ORDER BY code ASC`,
-            [aeId]
-          )).rows;
-          const ledger_accounts = (await tx.query<Record<string, unknown>>(
-            `SELECT * FROM public.ledger_accounts WHERE accounting_entity_id = $1 ORDER BY id ASC`,
-            [aeId]
-          )).rows;
-          const fiscal_periods = (await tx.query<Record<string, unknown>>(
-            `SELECT * FROM public.fiscal_periods WHERE accounting_entity_id = $1 ORDER BY id ASC`,
-            [aeId]
-          )).rows;
-          const party_links = (await tx.query<Record<string, unknown>>(
-            `SELECT * FROM public.accounting_entity_party_links WHERE accounting_entity_id = $1 ORDER BY id ASC`,
-            [aeId]
-          )).rows;
-          const tax_rates = (await tx.query<Record<string, unknown>>(
-            `SELECT * FROM public.tax_rates WHERE accounting_entity_id = $1 ORDER BY id ASC`,
-            [aeId]
-          )).rows;
-          const items = (await tx.query<Record<string, unknown>>(
-            `SELECT * FROM public.items WHERE accounting_entity_id = $1 ORDER BY id ASC`,
-            [aeId]
-          )).rows;
-          const warehouses = (await tx.query<Record<string, unknown>>(
-            `SELECT * FROM public.warehouses WHERE accounting_entity_id = $1 ORDER BY id ASC`,
-            [aeId]
-          )).rows;
-          const journal_entries = (await tx.query<Record<string, unknown>>(
-            `SELECT * FROM public.journal_entries WHERE accounting_entity_id = $1 ORDER BY id ASC`,
-            [aeId]
-          )).rows;
-          const postings = (await tx.query<Record<string, unknown>>(
-            `SELECT * FROM public.postings WHERE accounting_entity_id = $1 ORDER BY id ASC`,
-            [aeId]
-          )).rows;
-          const quotations = (await tx.query<Record<string, unknown>>(
-            `SELECT * FROM public.quotations WHERE accounting_entity_id = $1 ORDER BY id ASC`,
-            [aeId]
-          )).rows;
-          const sales_orders = (await tx.query<Record<string, unknown>>(
-            `SELECT * FROM public.sales_orders WHERE accounting_entity_id = $1 ORDER BY id ASC`,
-            [aeId]
-          )).rows;
-          const sales_invoices = (await tx.query<Record<string, unknown>>(
-            `SELECT * FROM public.sales_invoices WHERE accounting_entity_id = $1 ORDER BY id ASC`,
-            [aeId]
-          )).rows;
-          const purchase_orders = (await tx.query<Record<string, unknown>>(
-            `SELECT * FROM public.purchase_orders WHERE accounting_entity_id = $1 ORDER BY id ASC`,
-            [aeId]
-          )).rows;
-          const goods_receipts = (await tx.query<Record<string, unknown>>(
-            `SELECT * FROM public.goods_receipts WHERE accounting_entity_id = $1 ORDER BY id ASC`,
-            [aeId]
-          )).rows;
-          const supplier_invoices = (await tx.query<Record<string, unknown>>(
-            `SELECT * FROM public.supplier_invoices WHERE accounting_entity_id = $1 ORDER BY id ASC`,
-            [aeId]
-          )).rows;
-          const cash_receipts = (await tx.query<Record<string, unknown>>(
-            `SELECT * FROM public.cash_receipts WHERE accounting_entity_id = $1 ORDER BY id ASC`,
-            [aeId]
-          )).rows;
-          const payments = (await tx.query<Record<string, unknown>>(
-            `SELECT * FROM public.payments WHERE accounting_entity_id = $1 ORDER BY id ASC`,
-            [aeId]
-          )).rows;
-          const stock_movements = (await tx.query<Record<string, unknown>>(
-            `SELECT * FROM public.stock_movements WHERE accounting_entity_id = $1 ORDER BY id ASC`,
-            [aeId]
-          )).rows;
-          const installment_schedules = (await tx.query<Record<string, unknown>>(
-            `SELECT * FROM public.installment_schedules WHERE accounting_entity_id = $1 ORDER BY id ASC`,
-            [aeId]
-          )).rows;
-          const recurring_templates = (await tx.query<Record<string, unknown>>(
-            `SELECT * FROM public.recurring_templates WHERE accounting_entity_id = $1 ORDER BY id ASC`,
-            [aeId]
-          )).rows;
+          // Entity tables come from the catalog so later tables cannot be silently omitted.
+          const entityTables = (await tx.query<{ table_name: string }>(
+            `SELECT c.relname AS table_name
+               FROM pg_catalog.pg_class c
+               JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+               JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid
+              WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relispartition
+                AND a.attname = 'accounting_entity_id' AND NOT a.attisdropped
+              ORDER BY c.relname ASC`
+          )).rows.map((r) => r.table_name).filter((name) => !M56_BACKUP_EXCLUDED_TABLES.has(name));
 
-          const tables: Record<string, readonly Record<string, unknown>[]> = {
-            currencies,
-            ledger_accounts,
-            fiscal_periods,
-            accounting_entity_party_links: party_links,
-            tax_rates,
-            items,
-            warehouses,
-            journal_entries,
-            postings,
-            quotations,
-            sales_orders,
-            sales_invoices,
-            purchase_orders,
-            goods_receipts,
-            supplier_invoices,
-            cash_receipts,
-            payments,
-            stock_movements,
-            installment_schedules,
-            recurring_templates,
-          };
+          const tables: Record<string, readonly Record<string, unknown>[]> = {};
+          for (const name of entityTables) {
+            if (!/^[a-z_][a-z0-9_]*$/.test(name)) {
+              throw new MizanApiError("CONFLICT", `Unsupported table name in backup catalog: ${name}`);
+            }
+            tables[name] = (await tx.query<Record<string, unknown>>(
+              `SELECT * FROM public.${name} WHERE accounting_entity_id = $1 ORDER BY ctid`,
+              [aeId]
+            )).rows;
+          }
+          // Entity header and its legal entities carry no accounting_entity_id of their own.
+          tables["accounting_entities"] = (await tx.query<Record<string, unknown>>(
+            `SELECT * FROM public.accounting_entities WHERE id = $1`,
+            [aeId]
+          )).rows;
+          tables["legal_entities"] = (await tx.query<Record<string, unknown>>(
+            `SELECT le.* FROM public.legal_entities le
+               JOIN public.accounting_entity_legal_entity_links l ON l.legal_entity_id = le.id
+              WHERE l.accounting_entity_id = $1 ORDER BY le.id ASC`,
+            [aeId]
+          )).rows;
+          const journal_entries = tables["journal_entries"] ?? [];
+          const postings = tables["postings"] ?? [];
 
           const rowCounts: Record<string, number> = {};
           for (const [tbl, rows] of Object.entries(tables)) {

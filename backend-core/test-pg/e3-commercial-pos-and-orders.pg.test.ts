@@ -1742,6 +1742,24 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.equal(ownerBakRes.status, 201);
       const ownerBakJobId = ((await ownerBakRes.json()) as any).resource_id as string;
 
+      // Completeness: every entity-scoped table (minus documented exclusions) is in the snapshot.
+      const scopedTables = await db.adminExec.query<{ table_name: string }>(
+        `SELECT table_name FROM information_schema.columns
+          WHERE table_schema = 'public' AND column_name = 'accounting_entity_id'
+            AND table_name IN (SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE')
+            AND table_name NOT IN ('backup_jobs', 'notifications', 'notification_preferences')`
+      );
+      const snapshotCounts = adminBakJson.data.row_counts as Record<string, number>;
+      for (const { table_name } of scopedTables.rows) {
+        assert.ok(table_name in snapshotCounts, `Backup snapshot is missing table ${table_name}`);
+      }
+      const invoiceLineCount = await db.adminExec.query<{ cnt: string }>(
+        `SELECT COUNT(*)::text AS cnt FROM public.sales_invoice_lines WHERE accounting_entity_id = $1`,
+        [aeA]
+      );
+      assert.ok(Number(invoiceLineCount.rows[0]?.cnt) > 0, "Expected seeded sales invoice lines");
+      assert.equal(snapshotCounts["sales_invoice_lines"], Number(invoiceLineCount.rows[0]?.cnt));
+
       const listBakRes = await app.request(`/api/v1/entities/${aeA}/backup-jobs`, {
         headers: { Authorization: "Bearer tok-e3-owner-a" },
       });
