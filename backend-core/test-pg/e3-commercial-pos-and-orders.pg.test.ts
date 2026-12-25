@@ -1262,7 +1262,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.equal(postSvcGr.status, 200);
       const svcGrJeId = ((await postSvcGr.json()) as any).data.journal_entry_id as string;
       const svcGrJeLines = await db.adminExec.query<{ account_id: string; base_amount_minor: string }>(
-        `SELECT account_id, base_amount_minor::text FROM public.journal_lines WHERE accounting_entity_id = $1 AND journal_entry_id = $2`,
+        `SELECT account_id, base_amount_minor::text FROM public.postings WHERE accounting_entity_id = $1 AND journal_entry_id = $2`,
         [aeA, svcGrJeId]
       );
       assert.equal(svcGrJeLines.rows.some((r) => r.account_id === glExpenseA && r.base_amount_minor === "3000"), true);
