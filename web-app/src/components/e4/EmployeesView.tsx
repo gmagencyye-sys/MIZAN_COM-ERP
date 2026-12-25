@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { UserRound, RefreshCw, CheckCircle2, XCircle, Pencil, Save } from "lucide-react";
 import type { Dictionary, LocaleCode } from "../../domain/i18n";
-import { humanizeDomainCode } from "../../domain/i18n";
+import { formatDomainCodeLabel } from "../../domain/i18n";
 import { formatMinorBigInt } from "../../domain/monetary";
 import type { ActiveTenantContext } from "../../domain/onlineOnlyGuard";
 import type {
@@ -270,8 +270,8 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                   <tr key={item.id} data-testid={"employee-row-" + item.employee_code} className="border-b border-slate-100 dark:border-slate-800">
                     <td className="p-2 font-mono">{item.employee_code}</td><td className="p-2">{item.full_name}</td><td className="p-2">{item.department ?? "—"}</td><td className="p-2">{item.currency_code}</td>
                     {canReadCompensation && <td className="p-2 tabular-nums">{moneyLabel(item.base_salary_minor, entityContext?.currencies.find((c) => c.code === item.currency_code)?.minor_unit_scale ?? null, item.currency_code)}</td>}
-                    <td className="p-2">{humanizeDomainCode(item.status, locale)}</td>
-                    <td className="p-2"><div className="flex flex-wrap gap-2">{canManage && <button type="button" data-testid={"employee-edit-" + item.id} onClick={() => beginEdit(item)} className="rounded border px-2 py-1 text-xs"><Pencil className="inline h-3 w-3 mr-1" />{dict.actionEdit}</button>}{canManage && <select aria-label={dict.m37Status} data-testid={"employee-status-" + item.id} value={item.status} onChange={(e) => void changeStatus(item, e.target.value as EmployeeStatus)} className="rounded border bg-transparent p-1 text-xs">{EMPLOYEE_STATUSES.map((value) => <option key={value} value={value}>{humanizeDomainCode(value, locale)}</option>)}</select>}</div></td>
+                    <td className="p-2">{formatDomainCodeLabel(item.status, locale)}</td>
+                    <td className="p-2"><div className="flex flex-wrap gap-2">{canManage && <button type="button" data-testid={"employee-edit-" + item.id} onClick={() => beginEdit(item)} className="rounded border px-2 py-1 text-xs"><Pencil className="inline h-3 w-3 mr-1" />{dict.actionEdit}</button>}{canManage && <select aria-label={dict.m37Status} data-testid={"employee-status-" + item.id} value={item.status} onChange={(e) => void changeStatus(item, e.target.value as EmployeeStatus)} className="rounded border bg-transparent p-1 text-xs">{EMPLOYEE_STATUSES.map((value) => <option key={value} value={value}>{formatDomainCodeLabel(value, locale)}</option>)}</select>}</div></td>
                   </tr>
                 ))}
                 {!visibleEmployees.length && <tr><td colSpan={canReadCompensation ? 7 : 6} className="p-5 text-center text-slate-500">{dict.noDataEmptyTitle}</td></tr>}
