@@ -1206,7 +1206,6 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
           purchase_order_line_id: stockPoLineId,
           item_id: itemFifoIdA,
           uom_id: uomIdA,
-          unit_scale: 2,
           received_qty_scaled: "300",
           unit_cost_minor: "1000",
         }],
@@ -1240,7 +1239,6 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         lines: [{
           purchase_order_line_id: servicePoLineId,
           uom_id: uomIdA,
-          unit_scale: 2,
           received_qty_scaled: "200",
           unit_cost_minor: "1500",
         }],
@@ -1695,7 +1693,6 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
           purchase_order_line_id: poRaceLineId,
           item_id: itemFifoIdA,
           uom_id: uomIdA,
-          unit_scale: 2,
           received_qty_scaled: "60",
           unit_cost_minor: "1000",
         }],
