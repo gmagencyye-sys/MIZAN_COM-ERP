@@ -578,6 +578,31 @@ export const posSessions = pgTable(
   (t) => [unique("uq_pos_session_code").on(t.accountingEntityId, t.sessionCode)]
 );
 
+export const rentalAssets = pgTable(
+  "rental_assets",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    assetCode: text("asset_code").notNull(),
+    name: text("name").notNull(),
+    assetCategory: text("asset_category").notNull(),
+    currencyCode: text("currency_code").notNull(),
+    standardRateMinor: bigint("standard_rate_minor", { mode: "bigint" }).notNull(),
+    status: text("status").notNull().default("available"),
+    description: text("description"),
+    location: text("location"),
+    costCenterId: uuid("cost_center_id"),
+    fixedAssetId: uuid("fixed_asset_id"),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("uq_rental_assets_ae_id").on(t.accountingEntityId, t.id),
+    unique("uq_rental_assets_ae_code").on(t.accountingEntityId, t.assetCode),
+  ]
+);
+
 export const rentalContracts = pgTable(
   "rental_contracts",
   {
@@ -593,13 +618,125 @@ export const rentalContracts = pgTable(
     currencyCode: text("currency_code").notNull(),
     periodicRentMinor: bigint("periodic_rent_minor", { mode: "bigint" }).notNull(),
     securityDepositMinor: bigint("security_deposit_minor", { mode: "bigint" }).notNull().default(0n),
-    status: text("status").notNull().default("active"),
+    status: text("status").notNull().default("draft"),
+    leaseType: text("lease_type").notNull().default("operating"),
+    billingFrequency: text("billing_frequency").notNull().default("monthly"),
+    firstDueDate: date("first_due_date"),
+    installmentCount: integer("installment_count"),
+    downPaymentMinor: bigint("down_payment_minor", { mode: "bigint" }).notNull().default(0n),
+    balloonPaymentMinor: bigint("balloon_payment_minor", { mode: "bigint" }).notNull().default(0n),
+    guarantorName: text("guarantor_name"),
+    guarantorPhone: text("guarantor_phone"),
+    exchangeRate: numeric("exchange_rate", { precision: 18, scale: 6 }),
+    costCenterId: uuid("cost_center_id"),
+    rentalReceivableAccountId: uuid("rental_receivable_account_id"),
+    rentalRevenueAccountId: uuid("rental_revenue_account_id"),
+    securityDepositLiabilityAccountId: uuid("security_deposit_liability_account_id"),
+    depositForfeitureIncomeAccountId: uuid("deposit_forfeiture_income_account_id"),
+    idempotencyKey: text("idempotency_key"),
+    customScheduleJson: jsonb("custom_schedule_json"),
+    notes: text("notes"),
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => principals.id),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    activatedByUserId: uuid("activated_by_user_id").references(() => principals.id),
+    activatedAtUtc: timestamp("activated_at_utc", { withTimezone: true }),
+    closedByUserId: uuid("closed_by_user_id").references(() => principals.id),
+    closedAtUtc: timestamp("closed_at_utc", { withTimezone: true }),
+    terminatedByUserId: uuid("terminated_by_user_id").references(() => principals.id),
+    terminatedAtUtc: timestamp("terminated_at_utc", { withTimezone: true }),
+    terminationReason: text("termination_reason"),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("uq_rental_contracts_ae_id").on(t.accountingEntityId, t.id),
+    unique("uq_rental_contract_num").on(t.accountingEntityId, t.contractNumber),
+  ]
+);
+
+export const rentalInstallments = pgTable(
+  "rental_installments",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    rentalContractId: uuid("rental_contract_id").notNull(),
+    installmentNo: integer("installment_no").notNull(),
+    dueDate: date("due_date").notNull(),
+    amountDueMinor: bigint("amount_due_minor", { mode: "bigint" }).notNull(),
+    amountCollectedMinor: bigint("amount_collected_minor", { mode: "bigint" }).notNull().default(0n),
+    status: text("status").notNull().default("due"),
+    journalEntryId: uuid("journal_entry_id"),
+    currencyCode: text("currency_code"),
+    accrualExchangeRate: numeric("accrual_exchange_rate", { precision: 18, scale: 6 }),
+    accruedAtUtc: timestamp("accrued_at_utc", { withTimezone: true }),
+    waivedAtUtc: timestamp("waived_at_utc", { withTimezone: true }),
+    waivedReason: text("waived_reason"),
+  },
+  (t) => [
+    unique("uq_rental_installments_ae_id").on(t.accountingEntityId, t.id),
+    unique("uq_rental_installments_contract_no").on(t.accountingEntityId, t.rentalContractId, t.installmentNo),
+  ]
+);
+
+export const rentalInstallmentCollections = pgTable(
+  "rental_installment_collections",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    rentalContractId: uuid("rental_contract_id").notNull(),
+    rentalInstallmentId: uuid("rental_installment_id").notNull(),
+    cashReceiptId: uuid("cash_receipt_id").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    currencyCode: text("currency_code").notNull(),
+    exchangeRate: numeric("exchange_rate", { precision: 18, scale: 6 }).notNull(),
+    amountMinor: bigint("amount_minor", { mode: "bigint" }).notNull(),
+    baseAmountMinor: bigint("base_amount_minor", { mode: "bigint" }).notNull(),
+    journalEntryId: uuid("journal_entry_id").notNull(),
     createdByUserId: uuid("created_by_user_id")
       .notNull()
       .references(() => principals.id),
     createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [unique("uq_rental_contract_num").on(t.accountingEntityId, t.contractNumber)]
+  (t) => [
+    unique("uq_rental_installment_collections_ae_id").on(t.accountingEntityId, t.id),
+    unique("uq_rental_installment_collections_ae_idem").on(t.accountingEntityId, t.idempotencyKey),
+    unique("uq_rental_installment_collections_ae_receipt").on(t.accountingEntityId, t.cashReceiptId),
+  ]
+);
+
+export const rentalDepositTransactions = pgTable(
+  "rental_deposit_transactions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    rentalContractId: uuid("rental_contract_id").notNull(),
+    kind: text("kind").notNull(),
+    amountMinor: bigint("amount_minor", { mode: "bigint" }).notNull(),
+    baseAmountMinor: bigint("base_amount_minor", { mode: "bigint" }).notNull(),
+    liabilityBaseAmountMinor: bigint("liability_base_amount_minor", { mode: "bigint" }).notNull(),
+    currencyCode: text("currency_code").notNull(),
+    exchangeRate: numeric("exchange_rate", { precision: 18, scale: 6 }).notNull(),
+    cashReceiptId: uuid("cash_receipt_id"),
+    paymentId: uuid("payment_id"),
+    journalEntryId: uuid("journal_entry_id").notNull(),
+    notes: text("notes"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => principals.id),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("uq_rental_deposit_transactions_ae_id").on(t.accountingEntityId, t.id),
+    unique("uq_rental_deposit_transactions_ae_idem").on(t.accountingEntityId, t.idempotencyKey),
+  ]
 );
 
 export const entityQuotas = pgTable(
