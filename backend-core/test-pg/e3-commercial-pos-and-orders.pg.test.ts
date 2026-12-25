@@ -1527,7 +1527,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         fiscal_period_id: fiscalPeriodIdA,
         return_date: "2026-04-05",
         reason: "Customer WAVG return 50 units",
-        lines: [{ sales_invoice_line_id: wavgSiLineId, quantity_scaled: "50", restock_warehouse_id: whWavgO2cId }],
+        lines: [{ sales_invoice_line_id: wavgSiLineId, quantity_scaled: "50", warehouse_id: whWavgO2cId }],
       });
       assert.equal(wavgRetCreate.status, 201, `WAVG return create failed: ${await wavgRetCreate.clone().text()}`);
       const wavgRetId = ((await wavgRetCreate.json()) as any).resource_id as string;
