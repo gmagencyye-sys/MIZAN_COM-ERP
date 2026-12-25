@@ -3198,3 +3198,34 @@
 ## 2026-12-25 — PR #9 V1.0 Universal unification and independent acceptance evidence
 
 PR #9 branch feat/pr9-v1-universal-constitution-alignment → main; base fd1edbe2941fcb919f6e48b21e335a2dbcfa63e2; exact code HEAD 949ba405911449c9873aaf7485a67692e71f3318. Antigravity closed SURGICAL_FIX #8061343157 and published RELEASE_READY #8061498594. Independent review confirms numeric functional_module_id capture, exact 1..60 coverage, uniqueness, suffix parity with Mxx, Backend/Web parity and mutation rejection. Run #364 (51758273286) = 10/10 SUCCESS on exact code HEAD. Web = 107/107, zero failures. Android APK and Unit/Robolectric success; Room v8 checksum unchanged: c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d. Artifacts: APK 17837704189, test reports 17838485974. All 60 V1.0 Universal modules mandatory; wave distribution E1:2/E2:17/E3:16/E4:17/E5:8; flags 42 true and 18 false are not vertical closure. M57 inherited true means partial structure only; live Cloud-Linked sync not vertically closed, mandatory/open E5 with TD-06/TD-07. Current counts: 25 migrations; OpenAPI 3.1.0 / 216 paths / 280 operations; 187 permissions; 144 ENABLE+FORCE RLS tables verified in temporary PG16/17 CI; zero float types. ADR-024/025 accepted. AUD-09 backend lock 0..6 BigInt + Golden Vectors / Android alignment pending E5. AUD-10 closed; AUD-08 CI_VERIFIED/live NOT_VERIFIED; TD-06 Android/M57 only; TD-07/CON-14 open E5. CONF-07 external instructions only/no root AGENTS/GEMINI; CONF-08 accept intermediate OD-03/04 and preserve OD-05 with truncation disclosed. M59 note unchanged verbatim. C01–C09 NOT_VERIFIED. Snapshot causal rule: records only Run #364 completed before this docs commit; do not record this docs commit's later CI in this same snapshot. Next: PR #10 E4 Slice 1 M35 Cost Centers & Dimensions + M36 Budgets & Variance Control.
+
+
+---
+
+## PR #10 — E4 Slice 1 M35 + M36 closure (2026-12-25)
+
+**Exact code HEAD:** `b1ac2ba4a851e160ce90ef118273bdc731303f4b` · **main base:** `99159e27318b7dd974207d8a99cf23cee4e88bce` · **Run #370:** [51814716933](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51814716933) — **10/10 SUCCESS**.
+
+### 1. New E2E-working features
+- **M35:** UI `web-app/src/components/e4/CostCentersView.tsx:73,301`; REST `backend-core/src/http/e4-routes.ts:119,216`; Chromium `e2e/batch3-browser-e2e.mjs:2970–3055`.
+- **M36:** UI `web-app/src/components/e4/BudgetsView.tsx:72,712`; REST `backend-core/src/http/e4-routes.ts:356,367`; BigInt math `backend-core/src/contracts/e4-m35-m36-schemas.ts`; guard `backend-core/src/db/budget-guard.ts:51+`.
+- Batch 3 Chromium reports 0.00 AR/AP/INVENTORY/CASH/FIXED_ASSETS; zero-CASH assertion remains at `e2e/batch3-browser-e2e.mjs:3618`.
+
+### 2. Closed accounting operations
+- **E4 / M35:** dimensions, hierarchical cost centers, concurrent cycle protection, tenant composite FKs, posting attribution, base_amount_minor summaries, reversals, audit and M56 dynamic snapshot.
+- **E4 / M36:** draft/edit/approve/lock, immutable approved lines, BigInt variance/utilization, zero-budget cases, guard across eight posting paths, 409 rollback with no partial journals/postings, advisory and reversals.
+- PG regression lines: DDL order `backend-core/test-pg/e4-m35-m36-cost-centers-budgets.pg.test.ts:264`; full E4 test `:278`; approval/posting race `:910`; previous cycle/overspend race `:1035`. Four E4 tests pass on PG16/17.
+
+### 3. CI evidence
+- Run #370 51814716933: 10/10 success on exact code HEAD `b1ac2ba4a851e160ce90ef118273bdc731303f4b`.
+- PG16/17 each: live tests 55/55, Backend unit 138/138, SQL audit 26 migrations / zero FLOAT/REAL/DOUBLE; E4 PG tests 4/4.
+- Web 110/110; Android APK and Unit/Robolectric pass; Room v8 hash `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
+- Batch3, O2C, P2P/Inventory, Mobile/Tablet, Firestore, Docker all pass.
+- OpenAPI 3.1.0: 228 paths / 296 operations; FORCE RLS 146; permissions 187, no #188.
+
+### 4. Findings and governance
+- 0 P0 proven; 0 open P1 in PR #10 scope. SURGICAL_FIX #8070795027 closed.
+- Catalogue flags 44/60 true and 16 false; owner vertical closure 43/60 excluding inherited partial M57.
+- ADR-024/025 ACCEPTED; TD-06 OPEN; TD-07/CON-14 OPEN; AUD-09 Android alignment pending E5; M57 partial/open; all remaining E4/E5 mandatory V1.0.
+- C01–C09 NOT_VERIFIED. CI is not live or physical evidence. Protected assets frozen; company-accounting not inspected/touched. Historic E1/E2 matrix unchanged.
+- Next: PR #11 — E4 Slice 2 M37 Employees + M38 Payroll via M28; no V1.0 deferral.

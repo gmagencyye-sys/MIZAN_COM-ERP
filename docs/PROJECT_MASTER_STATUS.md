@@ -139,6 +139,38 @@
 
 ---
 
-## PR #9 — Current Owner-approved state (2026-12-25)
+## PR #9 — Historical Owner-approved state (superseded by PR #10)
 
 Code HEAD 949ba405911449c9873aaf7485a67692e71f3318; Run #364 (51758273286) completed 10/10 SUCCESS, 0 failed, 0 P0 proven. Web test suite 107/107 including numeric functional_module_id parity and tampered-ID rejection; Android APK and Unit/Robolectric succeeded; Room v8 checksum matched. V1.0 Universal = all 60 modules, E1:2 / E2:17 / E3:16 / E4:17 / E5:8; registry flags 42 true / 18 false do not imply vertical closure. Backend: 25 migrations; OpenAPI 3.1.0 (216 paths / 280 operations); 187 permissions; 144 ENABLE+FORCE RLS tables verified in temporary PG16/17 CI; zero FLOAT/REAL/DOUBLE. ADR-024/025 accepted. AUD-09 backend canonical lock / Android alignment pending E5; AUD-10=CLOSED; AUD-08=CI_VERIFIED / LIVE_NOT_VERIFIED; TD-06=OPEN Android/M57 only; TD-07/CON-14=OPEN E5. M57 true inherited flag means partial structure only; live Cloud-Linked sync remains not vertically closed. CONF-07 external instructions only; CONF-08 preserve accepted intermediate record/OD-05 with truncation disclosed. M59 exact note preserved. app/** and Room v8 frozen to E5 unlock. C01–C09 remain NOT_VERIFIED.
+
+
+---
+
+## PR #10 — E4 Slice 1 M35 + M36 closure (2026-12-25)
+
+**Exact code HEAD:** `b1ac2ba4a851e160ce90ef118273bdc731303f4b` · **main base:** `99159e27318b7dd974207d8a99cf23cee4e88bce` · **Run #370:** [51814716933](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51814716933) — **10/10 SUCCESS**.
+
+### 1. New E2E-working features
+- **M35:** UI `web-app/src/components/e4/CostCentersView.tsx:73,301`; REST `backend-core/src/http/e4-routes.ts:119,216`; Chromium flow `e2e/batch3-browser-e2e.mjs:2970–3055`.
+- **M36:** UI `web-app/src/components/e4/BudgetsView.tsx:72,712`; REST `backend-core/src/http/e4-routes.ts:356,367`; BigInt math in `backend-core/src/contracts/e4-m35-m36-schemas.ts`; shared guard in `backend-core/src/db/budget-guard.ts:51+`.
+- Batch 3 Chromium reports 0.00 AR/AP/INVENTORY/CASH/FIXED_ASSETS; CASH-zero assertion remains `e2e/batch3-browser-e2e.mjs:3618`.
+
+### 2. Closed accounting operations
+- **E4 / M35:** dimensions, hierarchical cost centers, concurrent cycle prevention, composite tenant FKs, posting attribution, base_amount_minor summaries, reversals, audit and M56 dynamic snapshot.
+- **E4 / M36:** draft/edit/approve/lock, approved-line immutability, BigInt variance/utilization, zero-budget cases, universal guard on eight posting paths, 409 rollback without partial journals/postings, advisory and reversal behavior.
+- PG regression lines: DDL order `backend-core/test-pg/e4-m35-m36-cost-centers-budgets.pg.test.ts:264`; full E4 proof `:278`; approval/posting race `:910`; existing cycle/overspend race `:1035`. Four E4-specific tests pass on both PG16 and PG17.
+
+### 3. GitHub Actions and CI evidence
+- Run #370 `51814716933`: 10/10 on exact code HEAD `b1ac2ba4a851e160ce90ef118273bdc731303f4b`.
+- PG16/17 each: 55/55 live tests; Backend unit 138/138; SQL audit 26 migrations / 0 FLOAT/REAL/DOUBLE; E4 tests 4/4.
+- Web PWA 110/110; Android APK and Unit/Robolectric pass; Room v8 hash `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
+- Batch 3, O2C, P2P/Inventory, Mobile/Tablet, Firestore emulator and Docker pass.
+- OpenAPI 3.1.0: 228 paths / 296 operations; FORCE RLS 146; permissions 187, no #188.
+
+### 4. Findings and governance
+- 0 P0 proven; 0 open P1 in PR #10 scope. SURGICAL_FIX #8070795027 is closed.
+- Catalogue flags 44/60 true and 16 false; owner vertical count 43/60 excluding inherited partial M57.
+- ADR-024/025 ACCEPTED; TD-06 OPEN; TD-07/CON-14 OPEN; AUD-09 Android alignment pending E5; M57 partial/open; remaining E4/E5 obligations remain mandatory V1.0.
+- C01–C09 = NOT_VERIFIED. CI is not live or physical evidence.
+- Protected assets frozen; company-accounting was not inspected or touched. Historic E1/E2 matrix unchanged.
+- Next planned slice: PR #11 — E4 Slice 2, M37 Employees + M38 Payroll via M28; no V1.0 deferral.
