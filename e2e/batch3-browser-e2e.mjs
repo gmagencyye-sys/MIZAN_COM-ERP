@@ -1942,7 +1942,7 @@ async function main() {
         [aeId, m13ScheduleId]
       );
       const receipt = await tx.query(
-        "SELECT id, status, amount_minor::text AS amount_minor FROM public.cash_receipts WHERE accounting_entity_id = $1 AND id = $2::uuid",
+        "SELECT r.id, r.journal_entry_id, r.amount_minor::text AS amount_minor, EXISTS (SELECT 1 FROM public.document_state_events e WHERE e.accounting_entity_id = r.accounting_entity_id AND e.entity_table = 'cash_receipts' AND e.entity_id = r.id AND e.to_state = 'posted') AS posted FROM public.cash_receipts r WHERE r.accounting_entity_id = $1 AND r.id = $2::uuid",
         [aeId, m13PaymentBody.data.m28_document_id]
       );
       const audits = await tx.query(
@@ -1962,7 +1962,8 @@ async function main() {
     assert.equal(m13Persisted.link?.m28_document_id, m13PaymentBody.data.m28_document_id);
     assert.equal(m13Persisted.link?.amount_minor, "100000");
     assert.equal(m13Persisted.link?.status, "allocated");
-    assert.equal(m13Persisted.receipt?.status, "posted");
+    assert.ok(m13Persisted.receipt?.journal_entry_id, "Posted M28 cash receipt must link to its immutable journal entry");
+    assert.equal(m13Persisted.receipt?.posted, true, "M28 posted state must be present in append-only document_state_events");
     assert.equal(m13Persisted.receipt?.amount_minor, "100000");
     assert.ok(m13Persisted.auditCount >= 2, "Recurring/schedule/M28 actions must be audited");
     await makerPage.waitForSelector('[data-testid="m13-installment-row"][data-schedule-id="' + m13ScheduleId + '"]');
