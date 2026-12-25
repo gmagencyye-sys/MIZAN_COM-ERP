@@ -2016,7 +2016,7 @@ export const P2pInventoryWorkspaceView: React.FC<P2pInventoryWorkspaceViewProps>
                   unit_cost_minor: invUnitCost.trim(),
                   ...(invGrLineId ? { goods_receipt_line_id: invGrLineId } : {}),
                   ...(invItemId ? { item_id: invItemId } : {}),
-                  ...(invTaxRateId ? { tax_rate_id: invTaxRateId } : {}),
+                  ...(invTaxRateId ? { tax_rate_id: invTaxRateId } : { tax_category: "exempt" }),
                 };
                 void runAction("Create Supplier Invoice", () =>
                   apiClient.createSupplierInvoice(aeId, {

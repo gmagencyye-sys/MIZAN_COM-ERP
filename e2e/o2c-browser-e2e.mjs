@@ -256,11 +256,12 @@ async function main() {
     const runner = pgRepo.createNodePgRunner(pool);
 
     const appliedMigrations = await pgMigrator.runForwardOnlyMigrations(adminExec, MIGRATIONS_DIR);
-    assert.equal(appliedMigrations.length, 24, "Expected all 24 forward-only migrations (0001..0024)");
+    assert.equal(appliedMigrations.length, 25, "Expected all 25 forward-only migrations (0001..0025)");
     assert.equal(appliedMigrations[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
     assert.equal(appliedMigrations[21]?.filename, "0022_e1_universal_foundation.sql");
     assert.equal(appliedMigrations[22]?.filename, "0023_e1_registry_sync_and_e2_completion.sql");
     assert.equal(appliedMigrations[23]?.filename, "0024_e3_commercial_financial_integrity.sql");
+    assert.equal(appliedMigrations[24]?.filename, "0025_m07_m14_m13_e3_final_closure.sql");
 
     // Provision real Firebase Auth Emulator user
     const e2eEmail = `o2c.e2e.${randomBytes(3).toString("hex")}@mizan.test`;
@@ -710,7 +711,7 @@ async function main() {
     await page.fill('[data-testid="inv-line-desc-input-0"]', "Solar Battery E2E Lot 1");
     await page.fill('[data-testid="inv-line-qty-input-0"]', "200");
     await page.fill('[data-testid="inv-line-price-input-0"]', "5000");
-    await page.selectOption('[data-testid="inv-line-tax-select-0"]', "0");
+    await page.selectOption('[data-testid="inv-line-tax-select-0"]', "category:exempt");
     await waitApiMutation("/sales-invoices", 201, () => page.click('[data-testid="inv-submit-btn"]'));
     await page.waitForSelector('[data-testid="o2c-feedback-success"]');
 
@@ -806,7 +807,7 @@ async function main() {
       await page.fill('[data-testid="inv-line-desc-input-0"]', desc);
       await page.fill('[data-testid="inv-line-qty-input-0"]', qtyScaled);
       await page.fill('[data-testid="inv-line-price-input-0"]', "5000");
-      await page.selectOption('[data-testid="inv-line-tax-select-0"]', "0");
+      await page.selectOption('[data-testid="inv-line-tax-select-0"]', "category:exempt");
       await waitApiMutation("/sales-invoices", 201, () => page.click('[data-testid="inv-submit-btn"]'));
       await page.waitForSelector('[data-testid="o2c-feedback-success"]');
 

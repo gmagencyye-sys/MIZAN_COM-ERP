@@ -90,3 +90,50 @@
 | **M14 — Purchase Orders** | Header-level endpoints; direct `received` status transition returns 409 and state remains unchanged. | PO lines, PO→GR line linkage, partial/concurrent receipt checks, stock/FIFO/GRNI, and fail-closed configured accounts for service/expense/asset. |
 | **O2C delivery/customer integrity** | Cross-customer delivery-line claim returns 422 in PG16/PG17; no post and no journal entry. | No further module scope is claimed from this single integrity fix; keep it as regression proof in the O2C suite. |
 
+
+
+## 6. PR #8 — E3 + M56 exact-head evidence and closure disposition
+
+### Current verified code candidate
+- PR [#8](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/8), source `feat/e3-m56-zero-deferral-0025`, base `main` (`7a5a19540a5c813debe695da0389cbcd48ce40f7`).
+- Exact tested code SHA: `9d687961178f36953fa981247de1f5e30584f554`.
+- Run #358 [`51749867039`](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51749867039) — **10/10 SUCCESS**.
+- Disposition: `0 P0 proven`; `0 open P1 proven in PR #8 scope`. This is specific to this PR slice, not a declaration that all 60 modules or live gates are complete.
+
+### GitHub Actions — 10 jobs on exact code SHA
+| # | Job | Job ID | Result | Evidence |
+|---:|---|---:|---|---|
+| 1 | Web ERP PWA Typecheck, Invariants & Build | `159980037884` | PASS | Online-Only PWA typecheck, invariant suite and build. |
+| 2 | Real Browser O2C E2E | `159980038097` | PASS | Chromium → Vite → node:http → PostgreSQL 16; O2C cycle and reconciliation. |
+| 3 | Real Browser P2P & Inventory E2E | `159980038246` | PASS | P2P/inventory browser cycle and AP/Inventory/Cash reconciliation. |
+| 4 | Android Build, Robolectric & Room v8 Freeze | `159980038254` | PASS | APK and Robolectric succeeded; Room v8 checksum guard passed. |
+| 5 | Mobile & Tablet Viewport E2E | `159980038258` | PASS | Chromium 390×844 / 768×1024, AR/EN, light/dark. |
+| 6 | Real Browser Batch 3 Final E2E | `159980038317` | PASS | M07/M08/M09/M11/M14 browser cycle; M13 recurring/M28; M56 backup; zero variance. |
+| 7 | Backend Core + PostgreSQL 16 RLS & Concurrency | `159980038327` | PASS | M56, shared-workspace party isolation, E3 PG, O2C, P2P and inventory tests. |
+| 8 | Firestore CON-10 Rules Emulator | `159980038368` | PASS | Emulator security suite; not live deployment. |
+| 9 | Backend Core + PostgreSQL 17 RLS & Concurrency | `159980038386` | PASS | Same migrations, E3, M56 and accounting regressions on PG17. |
+| 10 | Backend Docker Runtime & Fail-Closed Migrator | `159980038397` | PASS | 25 migrations in built image; fail-closed migrator verification. |
+
+### Accounting, inventory and backup evidence
+- **M07/M08/M09/M11/M14:** Chromium verifies quotation/revision/conversion, POS checkout/close, sales delivery and PO→GR→supplier-invoice; journal balance, stock and audit persistence; zero variance.
+- **M13 AR:** partial `1500` and final `2500` against `4000` persist `allocated` link and timestamp, update schedule paid amount/status, replay Idempotency-Key without double allocation; concurrent duplicate claims yield one success and one `409`.
+- **M13 AP:** `3000` supplier payment creates one M28 payment; link/schedule persist `allocated/paid`; replay returns same document without duplication.
+- **M14 Three-Way Match:** PO stock/service/asset lines, goods receipts and supplier-invoice match; service GR journals expense debit `3000` / GRNI credit `-3000`, with no inventory debit. PO cannot be marked received outside GR process.
+- **M09 POS cash:** CASH reconciliation row asserts subledger `41500`, GL `41500`, variance `0`, reconciled `true`.
+- **WAVG:** moving-average cost basis `500`, balanced postings, return valuation and fail-closed `409` without valued layers.
+- **M56:** AES-256-GCM with AE ID AAD, SHA-256, persisted ciphertext, tamper detection `409 BACKUP_TAMPER_DETECTED`, verify-restore, audit and reload. Party snapshot filters through active AE links and excludes other-AE-only identities in a shared workspace.
+- **Migration/RLS:** 25 forward-only migrations, no `FLOAT/REAL/DOUBLE`, 144 ENABLE+FORCE RLS tables; 0025 adds five forced-RLS tables. Migrations 0001–0024 untouched.
+- **Protected Room v8:** checksum `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` unchanged.
+
+### Historical failure sequence
+Runs #332–#357 remain historical troubleshooting evidence. They include earlier M14 SQLSTATE 42703, O2C 422 and fixture bind-parameter failures, all superseded for the current code head by exact-head Run #358. Never reuse CI evidence from a different SHA.
+
+### Scope boundary and remaining V1.0 obligations
+- PR #8 closes only its verified `E3 + M56` slice within **V1.0 Universal**.
+- All `M01–M60` across `E1–E5` remain mandatory. No module is removed or deferred outside V1.0.
+- `ADR-024 = DRAFT`; `ADR-025 = DRAFT`; `TD-06 = OPEN`; `TD-07 / Room v9 + SQLCipher`; `AUD-09`; `M57` remain mandatory/open until separately proven closed.
+- `C01–C09 = NOT_VERIFIED`; Run #358 does not prove live Staging/Cloud SQL restore, live Firestore, physical Android, physical printer or production readiness.
+- Workflow change is limited to the authorized migration-count check `24 → 25`; no protected asset changed.
+
+### Next release sequence
+PR #9: unify the V1.0 Universal constitution and full 60-module evidence matrix; resolve `ADR-024`, `ADR-025` and `AUD-09`; proceed through remaining E4/E5 obligations without deferring them outside V1.0.

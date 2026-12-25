@@ -101,6 +101,7 @@ test("Wave 2B: 1. SSR render of OnboardingWizardView, TeamInvitationsView, Barco
         isOnline: true,
         apiClient: dummyApiClient,
         accountingEntityId: "22222222-2222-4222-8222-222222222222",
+        actorPermissions: ["entity.members.read", "entity.members.manage", "role.assign"],
       })
     );
     assert.ok(teamHtml.length > 200, `Expected teamHtml for ${locale} to render`);

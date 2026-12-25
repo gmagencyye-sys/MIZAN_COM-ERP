@@ -64,6 +64,7 @@ interface SeededO2cWorld {
   readonly inactiveAccA: string;
   readonly apAccA: string;
   readonly cashAccountIdA: string;
+  readonly vat15TaxRateId: string;
   readonly tokenOwnerA: string;
   readonly tokenAccountantA: string;
   readonly tokenOperatorA: string;
@@ -202,10 +203,11 @@ async function seedO2cWorld(adminExec: SqlExecutor): Promise<SeededO2cWorld> {
     [cashAccountIdA, aeA, cashAccGlA]
   );
 
+  const vat15TaxRateId = randomUUID();
   await adminExec.query(
-    `INSERT INTO public.tax_rates (accounting_entity_id, code, name, rate_bps, country_code, is_zatca_applicable, is_active, created_by_user_id)
-     VALUES ($1, 'VAT-15', 'Saudi Standard VAT 15%', 1500, 'SA', true, true, $2)`,
-    [aeA, ownerId]
+    `INSERT INTO public.tax_rates (id, accounting_entity_id, code, name, rate_bps, country_code, is_zatca_applicable, is_active, created_by_user_id)
+     VALUES ($1, $2, 'VAT-15', 'Saudi Standard VAT 15%', 1500, 'SA', true, true, $3)`,
+    [vat15TaxRateId, aeA, ownerId]
   );
 
   return {
@@ -231,6 +233,7 @@ async function seedO2cWorld(adminExec: SqlExecutor): Promise<SeededO2cWorld> {
     inactiveAccA,
     apAccA,
     cashAccountIdA,
+    vat15TaxRateId,
     tokenOwnerA: "Bearer tok-o2c-owner-a",
     tokenAccountantA: "Bearer tok-o2c-acc-a",
     tokenOperatorA: "Bearer tok-o2c-op-a",
@@ -309,13 +312,13 @@ describe("P1 V1.0 O2C — Complete End-to-End Operational Delivery, Security & C
       assert.ok(preRes.every((r) => r.newlyApplied === true));
 
       const upRes = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(upRes.length, 24);
+      assert.equal(upRes.length, 25);
       assert.ok(upRes.slice(0, 12).every((r) => r.newlyApplied === false));
       assert.equal(upRes[12]!.filename, "0013_o2c_operational_cycle.sql");
       assert.equal(upRes[12]!.newlyApplied, true);
 
       const idempRes = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(idempRes.length, 24);
+      assert.equal(idempRes.length, 25);
       assert.ok(idempRes.every((r) => r.newlyApplied === false));
     } finally {
       rmSync(tempPre0013Dir, { recursive: true, force: true });
@@ -329,7 +332,7 @@ describe("P1 V1.0 O2C — Complete End-to-End Operational Delivery, Security & C
     const db = await createIsolatedDb("e2e");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 24);
+      assert.equal(migs.length, 25);
 
       const w = await seedO2cWorld(db.adminExec);
       const app = createMizanBackendApp({
@@ -550,7 +553,7 @@ describe("P1 V1.0 O2C — Complete End-to-End Operational Delivery, Security & C
                 quantity_scaled: "200", // 2.00 units initially
                 unit_scale: 2,
                 unit_price_minor: "10000",
-                tax_rate_bps: 1500,
+                tax_rate_id: w.vat15TaxRateId,
               },
             ],
           },
@@ -564,6 +567,39 @@ describe("P1 V1.0 O2C — Complete End-to-End Operational Delivery, Security & C
       const inv1Id = sinv1DraftJson.resource_id;
       assert.equal(sinv1DraftJson.data["status"], "draft");
       assert.equal("total_cost_minor" in sinv1DraftJson.data, false, "Operator must NOT see cost");
+
+      // Strict server-side tax contract: POST /sales-invoices must reject client tax_rate_bps with 422
+      const spoofedTaxPostRes = await app.request(
+        sinvPath,
+        buildSignedCmdRequest({
+          method: "POST",
+          path: sinvPath,
+          aeId: w.aeA,
+          token: w.tokenOperatorA,
+          idempotencyKey: "o2c-sinv-spoof-tax-422",
+          payload: {
+            party_id: customerId,
+            fiscal_period_id: w.openPeriodA,
+            site_id: w.siteA,
+            issue_date: "2026-03-05",
+            due_date: "2026-04-04",
+            currency_code: "SAR",
+            exchange_rate: "1.000000",
+            lines: [
+              {
+                item_id: stockItemId,
+                warehouse_id: warehouseId,
+                description: "Spoofed tax_rate_bps",
+                quantity_scaled: "200",
+                unit_scale: 2,
+                unit_price_minor: "10000",
+                tax_rate_bps: 1500,
+              },
+            ],
+          },
+        })
+      );
+      assert.equal(spoofedTaxPostRes.status, 422, "POST /sales-invoices must reject client tax_rate_bps with 422.");
 
       // Step 8: PATCH Draft Sales Invoice 1 -> update quantity to 4.00 units (400 scaled) => subtotal 40000, tax 6000, total 46000
       const inv1Path = `/api/v1/entities/${w.aeA}/sales-invoices/${inv1Id}`;
@@ -586,7 +622,7 @@ describe("P1 V1.0 O2C — Complete End-to-End Operational Delivery, Security & C
                 quantity_scaled: "400", // 4.00 units
                 unit_scale: 2,
                 unit_price_minor: "10000",
-                tax_rate_bps: 1500,
+                tax_rate_id: w.vat15TaxRateId,
               },
             ],
           },
@@ -807,7 +843,7 @@ describe("P1 V1.0 O2C — Complete End-to-End Operational Delivery, Security & C
                 quantity_scaled: "200",
                 unit_scale: 2,
                 unit_price_minor: "10000",
-                tax_rate_bps: 1500,
+                tax_rate_id: w.vat15TaxRateId,
               },
             ],
           },
@@ -1015,7 +1051,7 @@ describe("P1 V1.0 O2C — Complete End-to-End Operational Delivery, Security & C
             due_date: "2026-03-20",
             currency_code: "SAR",
             exchange_rate: "1.000000",
-            lines: [{ description: "Bad site", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "1000", tax_rate_bps: 0 }],
+            lines: [{ description: "Bad site", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "1000", tax_category: "exempt" }],
           },
         })
       );
@@ -1037,7 +1073,7 @@ describe("P1 V1.0 O2C — Complete End-to-End Operational Delivery, Security & C
             due_date: "2026-03-15",
             currency_code: "SAR",
             exchange_rate: "1.000000",
-            lines: [{ description: "Closed period", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "1000", tax_rate_bps: 0 }],
+            lines: [{ description: "Closed period", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "1000", tax_category: "exempt" }],
           },
         })
       );
@@ -1059,7 +1095,7 @@ describe("P1 V1.0 O2C — Complete End-to-End Operational Delivery, Security & C
             due_date: "2026-03-20",
             currency_code: "USD",
             exchange_rate: "3.750000",
-            lines: [{ description: "Unconfigured USD", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "1000", tax_rate_bps: 0 }],
+            lines: [{ description: "Unconfigured USD", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "1000", tax_category: "exempt" }],
           },
         })
       );
@@ -1094,7 +1130,7 @@ describe("P1 V1.0 O2C — Complete End-to-End Operational Delivery, Security & C
             due_date: "2026-03-20",
             currency_code: "SAR",
             exchange_rate: "1.000000",
-            lines: [{ item_id: stockItemId, warehouse_id: warehouseId, description: "Deactivated", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "1000", tax_rate_bps: 0 }],
+            lines: [{ item_id: stockItemId, warehouse_id: warehouseId, description: "Deactivated", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "1000", tax_category: "exempt" }],
           },
         })
       );
@@ -1129,7 +1165,7 @@ describe("P1 V1.0 O2C — Complete End-to-End Operational Delivery, Security & C
             due_date: "2026-03-20",
             currency_code: "SAR",
             exchange_rate: "1.000000",
-            lines: [{ warehouse_id: warehouseId, description: "Suspended WH", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "1000", tax_rate_bps: 0 }],
+            lines: [{ warehouse_id: warehouseId, description: "Suspended WH", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "1000", tax_category: "exempt" }],
           },
         })
       );
@@ -1160,7 +1196,7 @@ describe("P1 V1.0 O2C — Complete End-to-End Operational Delivery, Security & C
     const db = await createIsolatedDb("race");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 24);
+      assert.equal(migs.length, 25);
 
       const w = await seedO2cWorld(db.adminExec);
       const app = createMizanBackendApp({
@@ -1200,7 +1236,7 @@ describe("P1 V1.0 O2C — Complete End-to-End Operational Delivery, Security & C
               due_date: "2026-03-30",
               currency_code: "SAR",
               exchange_rate: "1.000000",
-              lines: [{ description: "Consulting", quantity_scaled: "200", unit_scale: 2, unit_price_minor: "5000", tax_rate_bps: 0 }],
+              lines: [{ description: "Consulting", quantity_scaled: "200", unit_scale: 2, unit_price_minor: "5000", tax_category: "exempt" }],
             },
           })
         )

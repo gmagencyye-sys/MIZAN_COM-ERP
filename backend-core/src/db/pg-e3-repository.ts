@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   computeTaxMinor,
   divideRoundHalfAwayFromZero,
@@ -15,6 +15,7 @@ import {
 } from "./persistence-port.js";
 import type { SqlExecutor } from "./pg-migrator.js";
 import { withTenantAppTransaction, type PgSessionRunner } from "./pg-repository.js";
+import { getBaseCurrencyInTx, loadPostingMaps, resolveAccountChecked } from "./pg-p2p-helpers.js";
 
 function normalizeIsoTs(val: unknown): string {
   if (val instanceof Date) return val.toISOString();
@@ -30,17 +31,76 @@ function shortDocSuffix(): string {
   return randomBytes(3).toString("hex").toUpperCase();
 }
 
-/**
- * Fail closed until quotation revisions, immutable line/tax/UOM snapshots, and
- * atomic transfer into sales_order_lines are implemented together.
- * Migration 0025 will replace this guard with the complete line-transfer path.
- */
-function assertM07QuotationLineTransferReady(): void {
-  throw new MizanApiError(
-    "CONFLICT",
-    "Quotation conversion is disabled until accepted quotation lines and immutable snapshots can be transferred atomically to the sales order.",
-    { conflict_reason: "QUOTATION_LINES_REQUIRED" }
-  );
+// backup_jobs would nest earlier backups; notification rows are RLS-scoped to one principal
+// and would be exported only partially.
+const M56_BACKUP_EXCLUDED_TABLES: ReadonlySet<string> = new Set([
+  "backup_jobs",
+  "notifications",
+  "notification_preferences",
+]);
+
+function resolveM56BackupEncryptionKey(): Buffer {
+  const configured = process.env["MIZAN_BACKUP_ENC_KEY"]?.trim();
+  if (configured && configured.length > 0) {
+    return createHash("sha256").update(configured, "utf8").digest();
+  }
+  if (process.env["NODE_ENV"] === "production") {
+    throw new MizanApiError("CONFLICT", "Backup encryption key MIZAN_BACKUP_ENC_KEY is not configured.", {
+      conflict_reason: "BACKUP_KEY_NOT_CONFIGURED",
+    });
+  }
+  return createHash("sha256").update("mizan-e3-isolated-test-backup-key-v1", "utf8").digest();
+}
+
+function encryptM56Snapshot(aeId: string, plaintextUtf8: string): {
+  ivB64: string;
+  authTagB64: string;
+  ciphertextB64: string;
+  checksumSha256: string;
+} {
+  const plaintextBuf = Buffer.from(plaintextUtf8, "utf8");
+  const checksumSha256 = createHash("sha256").update(plaintextBuf).digest("hex");
+  const key = resolveM56BackupEncryptionKey();
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  cipher.setAAD(Buffer.from(aeId, "utf8"));
+  const encrypted = Buffer.concat([cipher.update(plaintextBuf), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  return {
+    ivB64: iv.toString("base64"),
+    authTagB64: authTag.toString("base64"),
+    ciphertextB64: encrypted.toString("base64"),
+    checksumSha256,
+  };
+}
+
+function decryptM56Snapshot(aeId: string, ivB64: string, authTagB64: string, ciphertextB64: string): {
+  plaintextUtf8: string;
+  checksumSha256: string;
+} {
+  let iv: Buffer;
+  let authTag: Buffer;
+  let ciphertext: Buffer;
+  try {
+    iv = Buffer.from(ivB64, "base64");
+    authTag = Buffer.from(authTagB64, "base64");
+    ciphertext = Buffer.from(ciphertextB64, "base64");
+    if (iv.length !== 12 || authTag.length !== 16 || ciphertext.length === 0) {
+      throw new Error("Invalid AES-256-GCM envelope lengths");
+    }
+    const key = resolveM56BackupEncryptionKey();
+    const decipher = createDecipheriv("aes-256-gcm", key, iv);
+    decipher.setAAD(Buffer.from(aeId, "utf8"));
+    decipher.setAuthTag(authTag);
+    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    const checksumSha256 = createHash("sha256").update(decrypted).digest("hex");
+    return { plaintextUtf8: decrypted.toString("utf8"), checksumSha256 };
+  } catch (err) {
+    if (err instanceof MizanApiError) throw err;
+    throw new MizanApiError("CONFLICT", "Encrypted backup verification failed; payload or authentication tag is invalid.", {
+      conflict_reason: "BACKUP_TAMPER_DETECTED",
+    });
+  }
 }
 
 function mapE3PgError(err: unknown): never {
@@ -480,7 +540,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           `SELECT id, accounting_entity_id, document_number, party_link_id,
                   issue_date::text AS issue_date, valid_until::text AS valid_until,
                   currency_code, grand_total_minor::text AS grand_total_minor,
-                  status, created_by_user_id, created_at_utc
+                  status, current_revision_no, created_by_user_id, created_at_utc
            FROM public.quotations
            WHERE accounting_entity_id = $1
            ORDER BY created_at_utc DESC`,
@@ -498,11 +558,47 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           if (replay) return replay;
 
           await assertPartyInAe(tx, aeId, payload.party_link_id);
+          await assertCurrencyInAe(tx, aeId, payload.currency_code);
           if (payload.valid_until < payload.issue_date) {
             throw new MizanApiError("VALIDATION_FAILED", "Quotation valid_until must be on or after issue_date.");
           }
-          const totalMinor = parseBigIntMinorString(payload.grand_total_minor, "grand_total_minor");
+          const resolvedQuoteLines: Array<{
+            readonly id: string;
+            readonly lineNo: number;
+            readonly item: ItemInAe;
+            readonly warehouseId: string;
+            readonly qtyScaled: bigint;
+            readonly unitPriceMinor: bigint;
+            readonly lineSubtotalMinor: bigint;
+            readonly tax: ResolvedTaxSnapshot;
+          }> = [];
+          let serverGrandTotal = 0n;
+          for (let idx = 0; idx < payload.lines.length; idx++) {
+            const line = payload.lines[idx]!;
+            const item = await assertItemInAe(tx, aeId, line.item_id);
+            await assertWarehouseInAe(tx, aeId, line.warehouse_id);
+            const qtyScaled = parseBigIntMinorString(line.qty_scaled, `lines[${idx}].qty_scaled`);
+            const unitPrice = parseBigIntMinorString(line.unit_price_minor, `lines[${idx}].unit_price_minor`);
+            const lineSubtotal = divideRoundHalfAwayFromZero(qtyScaled * unitPrice, 10n ** BigInt(item.unit_scale));
+            const taxSnap = await resolveTaxSnapshot(tx, aeId, line.tax_rate_id, line.tax_category, lineSubtotal);
+            serverGrandTotal = safeAdd(serverGrandTotal, taxSnap.lineTotalMinor);
+            resolvedQuoteLines.push({
+              id: randomUUID(),
+              lineNo: idx + 1,
+              item,
+              warehouseId: line.warehouse_id,
+              qtyScaled,
+              unitPriceMinor: unitPrice,
+              lineSubtotalMinor: lineSubtotal,
+              tax: taxSnap,
+            });
+          }
+          const totalMinor = serverGrandTotal;
+          if (parseBigIntMinorString(payload.grand_total_minor, "grand_total_minor") !== serverGrandTotal) {
+            throw new MizanApiError("VALIDATION_FAILED", "Quotation grand_total_minor does not match the server-computed line total.");
+          }
           const id = randomUUID();
+          const revisionId = randomUUID();
           const docNum = payload.document_number ?? `QT-${shortDocSuffix()}`;
           const res = await tx.query<Record<string, unknown>>(
             `INSERT INTO public.quotations (
@@ -512,10 +608,52 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
              RETURNING id, accounting_entity_id, document_number, party_link_id,
                        issue_date::text AS issue_date, valid_until::text AS valid_until,
                        currency_code, grand_total_minor::text AS grand_total_minor,
-                       status, created_by_user_id, created_at_utc`,
+                       status, current_revision_no, created_by_user_id, created_at_utc`,
             [id, aeId, docNum, payload.party_link_id, payload.issue_date, payload.valid_until, payload.currency_code, totalMinor.toString(), ctx.actor.user_id]
           );
-          const row = { ...res.rows[0]!, created_at_utc: normalizeIsoTs(res.rows[0]!["created_at_utc"]) };
+          await tx.query(
+            `INSERT INTO public.quotation_revisions (
+               id, accounting_entity_id, quotation_id, revision_no, status, issue_date,
+               valid_until, currency_code, grand_total_minor, created_by_user_id
+             ) VALUES ($1,$2,$3,1,'draft',$4::date,$5::date,$6,$7::bigint,$8)`,
+            [revisionId, aeId, id, payload.issue_date, payload.valid_until, payload.currency_code, totalMinor.toString(), ctx.actor.user_id]
+          );
+          const insertedLines: Record<string, unknown>[] = [];
+          for (const ql of resolvedQuoteLines) {
+            const lineRes = await tx.query<Record<string, unknown>>(
+              `INSERT INTO public.quotation_lines (
+                 id, accounting_entity_id, quotation_revision_id, line_no, item_id, warehouse_id,
+                 uom_id, qty_scaled, unit_scale, currency_code, unit_price_minor, line_subtotal_minor,
+                 tax_rate_id, tax_code_snapshot, tax_name_snapshot, tax_category_snapshot,
+                 tax_rate_bps_snapshot, tax_calculation_mode_snapshot, taxable_base_minor,
+                 tax_minor, line_total_minor, created_by_user_id
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::bigint,$9,$10,$11::bigint,$12::bigint,
+                         $13,$14,$15,$16,$17,$18,$19::bigint,$20::bigint,$21::bigint,$22)
+               RETURNING id, line_no, item_id, warehouse_id, uom_id, qty_scaled::text AS qty_scaled,
+                         unit_scale, currency_code, unit_price_minor::text AS unit_price_minor,
+                         line_subtotal_minor::text AS line_subtotal_minor, tax_rate_id,
+                         tax_code_snapshot, tax_name_snapshot, tax_category_snapshot,
+                         tax_rate_bps_snapshot, tax_calculation_mode_snapshot,
+                         taxable_base_minor::text AS taxable_base_minor, tax_minor::text AS tax_minor,
+                         line_total_minor::text AS line_total_minor`,
+              [
+                ql.id, aeId, revisionId, ql.lineNo, ql.item.id, ql.warehouseId, ql.item.uom_id,
+                ql.qtyScaled.toString(), ql.item.unit_scale, payload.currency_code,
+                ql.unitPriceMinor.toString(), ql.lineSubtotalMinor.toString(), ql.tax.taxRateId,
+                ql.tax.taxCode, ql.tax.taxName, ql.tax.taxCategory, ql.tax.taxRateBps,
+                ql.tax.taxCalcMode, ql.tax.taxableBaseMinor.toString(), ql.tax.taxMinor.toString(),
+                ql.tax.lineTotalMinor.toString(), ctx.actor.user_id,
+              ]
+            );
+            insertedLines.push(lineRes.rows[0]!);
+          }
+          const row = {
+            ...res.rows[0]!,
+            created_at_utc: normalizeIsoTs(res.rows[0]!["created_at_utc"]),
+            revision_no: 1,
+            revision_id: revisionId,
+            lines: insertedLines,
+          };
           await appendE3Audit(tx, {
             aeId,
             actorUserId: ctx.actor.user_id,
@@ -530,6 +668,152 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           });
           const body = { ok: true as const, command_id: commandId, resource_id: id, data: row, meta };
           await saveE3Idem(tx, aeId, idempotencyKey, requestHash, id, ctx.actor.user_id, body);
+          return { statusCode: 201, body };
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    async createQuotationRevision({ ctx, commandId, idempotencyKey, requestHash, quotationId, payload, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+          if (payload.valid_until < payload.issue_date) {
+            throw new MizanApiError("VALIDATION_FAILED", "Quotation valid_until must be on or after issue_date.");
+          }
+          await assertCurrencyInAe(tx, aeId, payload.currency_code);
+
+          const quoteRes = await tx.query<{
+            id: string; document_number: string; status: string; current_revision_no: number;
+          }>(
+            `SELECT id, document_number, status, current_revision_no
+             FROM public.quotations
+             WHERE accounting_entity_id = $1 AND id = $2
+             FOR UPDATE`,
+            [aeId, quotationId]
+          );
+          const quote = quoteRes.rows[0];
+          if (!quote) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Quotation not found.");
+          if (!["sent", "accepted", "expired"].includes(quote.status)) {
+            throw new MizanApiError("CONFLICT", "A new quotation revision can only supersede a previously issued quotation.");
+          }
+
+          const priorRes = await tx.query<{ id: string; status: string }>(
+            `SELECT id, status FROM public.quotation_revisions
+             WHERE accounting_entity_id = $1 AND quotation_id = $2 AND revision_no = $3
+             FOR UPDATE`,
+            [aeId, quotationId, quote.current_revision_no]
+          );
+          const prior = priorRes.rows[0];
+          if (!prior || !["sent", "accepted", "expired"].includes(prior.status)) {
+            throw new MizanApiError("CONFLICT", "Current quotation revision is not eligible for supersession.");
+          }
+
+          const resolved: Array<{
+            id: string; lineNo: number; item: ItemInAe; warehouseId: string;
+            qtyScaled: bigint; unitPriceMinor: bigint; lineSubtotalMinor: bigint; tax: ResolvedTaxSnapshot;
+          }> = [];
+          let serverGrandTotal = 0n;
+          for (let idx = 0; idx < payload.lines.length; idx++) {
+            const line = payload.lines[idx]!;
+            const item = await assertItemInAe(tx, aeId, line.item_id);
+            await assertWarehouseInAe(tx, aeId, line.warehouse_id);
+            const qtyScaled = parseBigIntMinorString(line.qty_scaled, `lines[${idx}].qty_scaled`);
+            const unitPrice = parseBigIntMinorString(line.unit_price_minor, `lines[${idx}].unit_price_minor`);
+            const lineSubtotal = divideRoundHalfAwayFromZero(qtyScaled * unitPrice, 10n ** BigInt(item.unit_scale));
+            const tax = await resolveTaxSnapshot(tx, aeId, line.tax_rate_id, line.tax_category, lineSubtotal);
+            serverGrandTotal = safeAdd(serverGrandTotal, tax.lineTotalMinor);
+            resolved.push({
+              id: randomUUID(), lineNo: idx + 1, item, warehouseId: line.warehouse_id,
+              qtyScaled, unitPriceMinor: unitPrice, lineSubtotalMinor: lineSubtotal, tax,
+            });
+          }
+          if (parseBigIntMinorString(payload.grand_total_minor, "grand_total_minor") !== serverGrandTotal) {
+            throw new MizanApiError("VALIDATION_FAILED", "Quotation revision total does not match server-computed line snapshots.");
+          }
+
+          const revisionId = randomUUID();
+          const revisionNo = quote.current_revision_no + 1;
+          await tx.query(
+            `UPDATE public.quotation_revisions SET status = 'superseded'
+             WHERE accounting_entity_id = $1 AND id = $2`,
+            [aeId, prior.id]
+          );
+          await tx.query(
+            `INSERT INTO public.quotation_revisions (
+               id, accounting_entity_id, quotation_id, revision_no, status, issue_date,
+               valid_until, currency_code, grand_total_minor, supersedes_revision_id, created_by_user_id
+             ) VALUES ($1,$2,$3,$4,'draft',$5::date,$6::date,$7,$8::bigint,$9,$10)`,
+            [revisionId, aeId, quotationId, revisionNo, payload.issue_date, payload.valid_until,
+             payload.currency_code, serverGrandTotal.toString(), prior.id, ctx.actor.user_id]
+          );
+
+          const insertedLines: Record<string, unknown>[] = [];
+          for (const line of resolved) {
+            const result = await tx.query<Record<string, unknown>>(
+              `INSERT INTO public.quotation_lines (
+                 id, accounting_entity_id, quotation_revision_id, line_no, item_id, warehouse_id,
+                 uom_id, qty_scaled, unit_scale, currency_code, unit_price_minor, line_subtotal_minor,
+                 tax_rate_id, tax_code_snapshot, tax_name_snapshot, tax_category_snapshot,
+                 tax_rate_bps_snapshot, tax_calculation_mode_snapshot, taxable_base_minor,
+                 tax_minor, line_total_minor, created_by_user_id
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::bigint,$9,$10,$11::bigint,$12::bigint,
+                         $13,$14,$15,$16,$17,$18,$19::bigint,$20::bigint,$21::bigint,$22)
+               RETURNING id, line_no, item_id, warehouse_id, uom_id, qty_scaled::text AS qty_scaled,
+                         unit_scale, currency_code, unit_price_minor::text AS unit_price_minor,
+                         line_subtotal_minor::text AS line_subtotal_minor, tax_rate_id,
+                         tax_code_snapshot, tax_name_snapshot, tax_category_snapshot,
+                         tax_rate_bps_snapshot, tax_calculation_mode_snapshot,
+                         taxable_base_minor::text AS taxable_base_minor, tax_minor::text AS tax_minor,
+                         line_total_minor::text AS line_total_minor`,
+              [
+                line.id, aeId, revisionId, line.lineNo, line.item.id, line.warehouseId, line.item.uom_id,
+                line.qtyScaled.toString(), line.item.unit_scale, payload.currency_code,
+                line.unitPriceMinor.toString(), line.lineSubtotalMinor.toString(), line.tax.taxRateId,
+                line.tax.taxCode, line.tax.taxName, line.tax.taxCategory, line.tax.taxRateBps,
+                line.tax.taxCalcMode, line.tax.taxableBaseMinor.toString(), line.tax.taxMinor.toString(),
+                line.tax.lineTotalMinor.toString(), ctx.actor.user_id,
+              ]
+            );
+            insertedLines.push(result.rows[0]!);
+          }
+
+          const updated = await tx.query<Record<string, unknown>>(
+            `UPDATE public.quotations
+             SET issue_date = $3::date, valid_until = $4::date, currency_code = $5,
+                 grand_total_minor = $6::bigint, current_revision_no = $7, status = 'draft'
+             WHERE accounting_entity_id = $1 AND id = $2
+             RETURNING id, accounting_entity_id, document_number, party_link_id,
+                       issue_date::text AS issue_date, valid_until::text AS valid_until,
+                       currency_code, grand_total_minor::text AS grand_total_minor,
+                       status, current_revision_no, created_by_user_id, created_at_utc`,
+            [aeId, quotationId, payload.issue_date, payload.valid_until, payload.currency_code,
+             serverGrandTotal.toString(), revisionNo]
+          );
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "quotation.revision.create",
+            entityTable: "quotations",
+            entityId: quotationId,
+            documentNumber: quote.document_number,
+            summary: `Created quotation revision ${revisionNo} for ${quote.document_number}; previous revision ${quote.current_revision_no} superseded`,
+            requestId: meta.request_id,
+          });
+          const row = {
+            ...updated.rows[0]!,
+            created_at_utc: normalizeIsoTs(updated.rows[0]!["created_at_utc"]),
+            revision_id: revisionId,
+            revision_no: revisionNo,
+            lines: insertedLines,
+          };
+          const body = { ok: true as const, command_id: commandId, resource_id: quotationId, data: row, meta };
+          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, quotationId, ctx.actor.user_id, body);
           return { statusCode: 201, body };
         });
       } catch (err) {
@@ -565,7 +849,14 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
              RETURNING id, accounting_entity_id, document_number, party_link_id,
                        issue_date::text AS issue_date, valid_until::text AS valid_until,
                        currency_code, grand_total_minor::text AS grand_total_minor,
-                       status, created_by_user_id, created_at_utc`,
+                       status, current_revision_no, created_by_user_id, created_at_utc`,
+            [aeId, quotationId, payload.target_status]
+          );
+          await tx.query(
+            `UPDATE public.quotation_revisions
+             SET status = $3
+             WHERE accounting_entity_id = $1 AND quotation_id = $2
+               AND revision_no = (SELECT current_revision_no FROM public.quotations WHERE accounting_entity_id = $1 AND id = $2)`,
             [aeId, quotationId, payload.target_status]
           );
           const row = { ...upd.rows[0]!, created_at_utc: normalizeIsoTs(upd.rows[0]!["created_at_utc"]) };
@@ -604,25 +895,103 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             currency_code: string;
             grand_total_minor: string;
             status: string;
+            current_revision_no: number;
           }>(
-            `SELECT id, document_number, party_link_id, currency_code, grand_total_minor::text AS grand_total_minor, status
-             FROM public.quotations WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
+            `SELECT id, document_number, party_link_id, currency_code,
+                    grand_total_minor::text AS grand_total_minor, status, current_revision_no
+             FROM public.quotations
+             WHERE accounting_entity_id = $1 AND id = $2
+             FOR UPDATE`,
             [aeId, quotationId]
           );
           const q = cur.rows[0];
           if (!q) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Quotation not found.");
+          if (q.status === "converted") {
+            const converted = await tx.query<{ id: string; document_number: string }>(
+              `SELECT id, document_number FROM public.sales_orders
+               WHERE accounting_entity_id = $1 AND quotation_id = $2 LIMIT 1`,
+              [aeId, quotationId]
+            );
+            const existing = converted.rows[0];
+            if (!existing) {
+              throw new MizanApiError("CONFLICT", "Quotation is marked converted but its sales order is missing.");
+            }
+            const count = await tx.query<{ count: string }>(
+              `SELECT COUNT(*)::text AS count FROM public.sales_order_lines
+               WHERE accounting_entity_id = $1 AND sales_order_id = $2
+                 AND source_quotation_line_id IS NOT NULL`,
+              [aeId, existing.id]
+            );
+            if (Number(count.rows[0]?.count ?? "0") === 0) {
+              throw new MizanApiError("CONFLICT", "Converted sales order has no transferred quotation lines.");
+            }
+            const body = {
+              ok: true as const,
+              command_id: commandId,
+              resource_id: existing.id,
+              data: { id: existing.id, document_number: existing.document_number, quotation_id: quotationId, reused_existing_conversion: true },
+              meta,
+            };
+            await saveE3Idem(tx, aeId, idempotencyKey, requestHash, existing.id, ctx.actor.user_id, body);
+            return { statusCode: 200, body };
+          }
           if (q.status !== "accepted") {
             throw new MizanApiError("CONFLICT", `Only 'accepted' quotations can be converted (current: '${q.status}').`);
           }
 
-          assertM07QuotationLineTransferReady();
+          const revisionRes = await tx.query<{ id: string; status: string }>(
+            `SELECT id, status FROM public.quotation_revisions
+             WHERE accounting_entity_id = $1 AND quotation_id = $2 AND revision_no = $3
+             FOR UPDATE`,
+            [aeId, quotationId, q.current_revision_no]
+          );
+          const revision = revisionRes.rows[0];
+          if (!revision || revision.status !== "accepted") {
+            throw new MizanApiError("CONFLICT", "Accepted quotation revision is missing or not accepted.");
+          }
+          const totals = await tx.query<{ line_count: string; total_minor: string }>(
+            `SELECT COUNT(*)::text AS line_count,
+                    COALESCE(SUM(line_total_minor), 0)::text AS total_minor
+             FROM public.quotation_lines
+             WHERE accounting_entity_id = $1 AND quotation_revision_id = $2`,
+            [aeId, revision.id]
+          );
+          const lineCount = Number(totals.rows[0]?.line_count ?? "0");
+          const lineTotal = BigInt(totals.rows[0]?.total_minor ?? "0");
+          if (lineCount === 0) {
+            throw new MizanApiError("CONFLICT", "Quotation conversion requires at least one accepted quotation line.", {
+              conflict_reason: "QUOTATION_LINES_REQUIRED",
+            });
+          }
+          if (lineTotal !== BigInt(q.grand_total_minor)) {
+            throw new MizanApiError("VALIDATION_FAILED", "Quotation line snapshots do not reconcile to the accepted quotation total.");
+          }
 
-          const existingSo = await tx.query<{ id: string }>(
-            `SELECT id FROM public.sales_orders WHERE accounting_entity_id = $1 AND quotation_id = $2 LIMIT 1`,
+          const existingSo = await tx.query<{ id: string; document_number: string }>(
+            `SELECT id, document_number FROM public.sales_orders
+             WHERE accounting_entity_id = $1 AND quotation_id = $2
+             LIMIT 1`,
             [aeId, quotationId]
           );
-          if (existingSo.rows.length > 0) {
-            throw new MizanApiError("CONFLICT", "Quotation is already converted to a Sales Order.");
+          if (existingSo.rows[0]) {
+            const existingLines = await tx.query<{ count: string }>(
+              `SELECT COUNT(*)::text AS count FROM public.sales_order_lines
+               WHERE accounting_entity_id = $1 AND sales_order_id = $2
+                 AND source_quotation_line_id IS NOT NULL`,
+              [aeId, existingSo.rows[0].id]
+            );
+            if (Number(existingLines.rows[0]?.count ?? "0") !== lineCount) {
+              throw new MizanApiError("CONFLICT", "Existing sales order does not contain the complete quotation line transfer.");
+            }
+            const body = {
+              ok: true as const,
+              command_id: commandId,
+              resource_id: existingSo.rows[0].id,
+              data: { id: existingSo.rows[0].id, document_number: existingSo.rows[0].document_number, quotation_id: quotationId, reused_existing_conversion: true },
+              meta,
+            };
+            await saveE3Idem(tx, aeId, idempotencyKey, requestHash, existingSo.rows[0].id, ctx.actor.user_id, body);
+            return { statusCode: 200, body };
           }
 
           const soId = randomUUID();
@@ -637,7 +1006,40 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
                        status, created_by_user_id, created_at_utc`,
             [soId, aeId, quotationId, soDoc, q.party_link_id, orderDate, q.currency_code, q.grand_total_minor, ctx.actor.user_id]
           );
-          await tx.query(`UPDATE public.quotations SET status = 'converted' WHERE accounting_entity_id = $1 AND id = $2`, [aeId, quotationId]);
+
+          const copied = await tx.query<Record<string, unknown>>(
+            `INSERT INTO public.sales_order_lines (
+               id, accounting_entity_id, sales_order_id, line_no, item_id, warehouse_id, uom_id,
+               qty_ordered_scaled, unit_scale, currency_code, unit_price_minor, line_subtotal_minor,
+               tax_rate_id, tax_code_snapshot, tax_name_snapshot, tax_category_snapshot,
+               tax_rate_bps_snapshot, tax_calculation_mode_snapshot, taxable_base_minor,
+               tax_minor, line_total_minor, created_by_user_id, source_quotation_line_id
+             )
+             SELECT gen_random_uuid(), ql.accounting_entity_id, $3, ql.line_no, ql.item_id, ql.warehouse_id,
+                    ql.uom_id, ql.qty_scaled, ql.unit_scale, ql.currency_code, ql.unit_price_minor,
+                    ql.line_subtotal_minor, ql.tax_rate_id, ql.tax_code_snapshot, ql.tax_name_snapshot,
+                    ql.tax_category_snapshot, ql.tax_rate_bps_snapshot, ql.tax_calculation_mode_snapshot,
+                    ql.taxable_base_minor, ql.tax_minor, ql.line_total_minor, $4, ql.id
+             FROM public.quotation_lines ql
+             WHERE ql.accounting_entity_id = $1 AND ql.quotation_revision_id = $2
+             ORDER BY ql.line_no
+             RETURNING id, line_no, source_quotation_line_id`,
+            [aeId, revision.id, soId, ctx.actor.user_id]
+          );
+          if (copied.rows.length !== lineCount) {
+            throw new MizanApiError("CONFLICT", "Quotation line transfer count changed during conversion.");
+          }
+
+          await tx.query(
+            `UPDATE public.quotation_revisions SET status = 'converted'
+             WHERE accounting_entity_id = $1 AND id = $2`,
+            [aeId, revision.id]
+          );
+          await tx.query(
+            `UPDATE public.quotations SET status = 'converted'
+             WHERE accounting_entity_id = $1 AND id = $2`,
+            [aeId, quotationId]
+          );
           await appendE3Audit(tx, {
             aeId,
             actorUserId: ctx.actor.user_id,
@@ -647,10 +1049,14 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             entityTable: "sales_orders",
             entityId: soId,
             documentNumber: soDoc,
-            summary: `Converted quotation ${q.document_number} into sales order ${soDoc}`,
+            summary: `Converted quotation ${q.document_number} into sales order ${soDoc} with ${copied.rows.length} immutable lines`,
             requestId: meta.request_id,
           });
-          const row = { ...soRes.rows[0]!, created_at_utc: normalizeIsoTs(soRes.rows[0]!["created_at_utc"]) };
+          const row = {
+            ...soRes.rows[0]!,
+            created_at_utc: normalizeIsoTs(soRes.rows[0]!["created_at_utc"]),
+            lines: copied.rows,
+          };
           const body = { ok: true as const, command_id: commandId, resource_id: soId, data: row, meta };
           await saveE3Idem(tx, aeId, idempotencyKey, requestHash, soId, ctx.actor.user_id, body);
           return { statusCode: 201, body };
@@ -1983,7 +2389,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
         const res = await tx.query<Record<string, unknown>>(
           `SELECT id, accounting_entity_id, template_code, document_kind, cadence,
                   next_run_date::text AS next_run_date, currency_code,
-                  amount_minor::text AS amount_minor, is_active, created_by_user_id, created_at_utc
+                  amount_minor::text AS amount_minor, document_payload, is_active, created_by_user_id, created_at_utc
            FROM public.recurring_templates WHERE accounting_entity_id = $1 ORDER BY created_at_utc DESC`,
           [aeId]
         );
@@ -2003,12 +2409,14 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           const res = await tx.query<Record<string, unknown>>(
             `INSERT INTO public.recurring_templates (
                id, accounting_entity_id, template_code, document_kind, cadence,
-               next_run_date, currency_code, amount_minor, is_active, created_by_user_id
-             ) VALUES ($1,$2,$3,$4,$5,$6::date,$7,$8::bigint,true,$9)
+               next_run_date, currency_code, amount_minor, document_payload,
+               is_active, created_by_user_id
+             ) VALUES ($1,$2,$3,$4,$5,$6::date,$7,$8::bigint,$9::jsonb,true,$10)
              RETURNING id, accounting_entity_id, template_code, document_kind, cadence,
                        next_run_date::text AS next_run_date, currency_code,
-                       amount_minor::text AS amount_minor, is_active, created_by_user_id, created_at_utc`,
-            [id, aeId, payload.template_code, payload.document_kind, payload.cadence, payload.next_run_date, payload.currency_code, amount.toString(), ctx.actor.user_id]
+                       amount_minor::text AS amount_minor, document_payload,
+                       is_active, created_by_user_id, created_at_utc`,
+            [id, aeId, payload.template_code, payload.document_kind, payload.cadence, payload.next_run_date, payload.currency_code, amount.toString(), JSON.stringify(payload.document_payload), ctx.actor.user_id]
           );
           await appendE3Audit(tx, {
             aeId,
@@ -2030,6 +2438,165 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
       } catch (err) {
         mapE3PgError(err);
       }
+    },
+
+    async claimDueRecurringTemplateRuns({ ctx, payload, allowedDocumentKinds }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      if (allowedDocumentKinds.length === 0) return [];
+      return withTenantAppTransaction(runner, aeId, async (tx) => {
+        const due = await tx.query<Record<string, unknown>>(
+          `SELECT t.id AS template_id, t.template_code, t.document_kind, t.cadence,
+                  t.next_run_date::text AS scheduled_date, t.currency_code,
+                  t.amount_minor::text AS amount_minor, t.document_payload
+           FROM public.recurring_templates t
+           WHERE t.accounting_entity_id = $1
+             AND t.is_active = true
+             AND t.next_run_date <= $2::date
+             AND t.document_kind = ANY($3::text[])
+             AND t.document_payload IS NOT NULL
+             AND NOT EXISTS (
+               SELECT 1 FROM public.recurring_template_runs r
+               WHERE r.accounting_entity_id = t.accounting_entity_id
+                 AND r.template_id = t.id
+                 AND r.scheduled_date = t.next_run_date
+                 AND (
+                   r.status = 'created'
+                   OR (r.status = 'processing' AND r.lease_until_utc > now())
+                 )
+             )
+           ORDER BY t.next_run_date ASC, t.id ASC
+           LIMIT $4
+           FOR UPDATE OF t SKIP LOCKED`,
+          [aeId, payload.as_of_date ?? new Date().toISOString().slice(0, 10), allowedDocumentKinds, payload.limit]
+        );
+
+        const claimed: Record<string, unknown>[] = [];
+        for (const template of due.rows) {
+          const templateId = String(template["template_id"]);
+          const scheduledDate = String(template["scheduled_date"]);
+          const idempotencyKey = `m13-recurring-${templateId}-${scheduledDate}`;
+          const run = await tx.query<{ id: string }>(
+            `INSERT INTO public.recurring_template_runs (
+               id, accounting_entity_id, template_id, scheduled_date, idempotency_key,
+               status, attempt_count, last_attempt_at_utc, lease_until_utc
+             ) VALUES ($1,$2,$3,$4::date,$5,'processing',1,now(),now() + interval '5 minutes')
+             ON CONFLICT (accounting_entity_id, template_id, scheduled_date)
+             DO UPDATE SET
+               status = 'processing',
+               attempt_count = public.recurring_template_runs.attempt_count + 1,
+               last_error_code = NULL,
+               last_attempt_at_utc = now(),
+               lease_until_utc = now() + interval '5 minutes',
+               updated_at_utc = now()
+             WHERE public.recurring_template_runs.status = 'failed'
+                OR (public.recurring_template_runs.status = 'processing'
+                    AND public.recurring_template_runs.lease_until_utc <= now())
+             RETURNING id`,
+            [randomUUID(), aeId, templateId, scheduledDate, idempotencyKey]
+          );
+          if (run.rows[0]) {
+            claimed.push({ ...template, run_id: run.rows[0].id, idempotency_key: idempotencyKey });
+          }
+        }
+        return claimed;
+      });
+    },
+
+    async completeRecurringTemplateRun({ ctx, runId, documentTable, documentId, generatedAmountMinor, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const run = await tx.query<{
+            template_id: string;
+            scheduled_date: string;
+            cadence: string;
+            amount_minor: string;
+            template_code: string;
+          }>(
+            `SELECT r.template_id, r.scheduled_date::text AS scheduled_date,
+                    t.cadence, t.amount_minor::text AS amount_minor, t.template_code
+             FROM public.recurring_template_runs r
+             JOIN public.recurring_templates t
+               ON t.accounting_entity_id = r.accounting_entity_id AND t.id = r.template_id
+             WHERE r.accounting_entity_id = $1 AND r.id = $2 AND r.status = 'processing'
+             FOR UPDATE OF r, t`,
+            [aeId, runId]
+          );
+          const row = run.rows[0];
+          if (!row) throw new MizanApiError("CONFLICT", "Recurring run is not in a claimable processing state.");
+          const expectedAmount = parseBigIntMinorString(row.amount_minor, "template.amount_minor");
+          const actualAmount = parseBigIntMinorString(generatedAmountMinor, "generated_amount_minor");
+          if (actualAmount !== expectedAmount) {
+            throw new MizanApiError("VALIDATION_FAILED", "Generated invoice total does not match the recurring template's immutable amount snapshot.", {
+              conflict_reason: "RECURRING_AMOUNT_MISMATCH",
+            });
+          }
+
+          await tx.query(
+            `UPDATE public.recurring_template_runs
+             SET status = 'created', generated_document_table = $3, generated_document_id = $4,
+                 last_error_code = NULL, lease_until_utc = NULL,
+                 completed_at_utc = now(), updated_at_utc = now()
+             WHERE accounting_entity_id = $1 AND id = $2`,
+            [aeId, runId, documentTable, documentId]
+          );
+          await tx.query(
+            `UPDATE public.recurring_templates
+             SET next_run_date = CASE cadence
+                   WHEN 'weekly' THEN ($3::date + 7)
+                   WHEN 'monthly' THEN ($3::date + INTERVAL '1 month')::date
+                   WHEN 'quarterly' THEN ($3::date + INTERVAL '3 months')::date
+                   WHEN 'annual' THEN ($3::date + INTERVAL '1 year')::date
+                 END
+             WHERE accounting_entity_id = $1 AND id = $2`,
+            [aeId, row.template_id, row.scheduled_date]
+          );
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "recurring_template.run",
+            entityTable: "recurring_template_runs",
+            entityId: runId,
+            documentNumber: row.template_code,
+            summary: `Generated ${documentTable} ${documentId} from recurring template ${row.template_code} for ${row.scheduled_date}`,
+            requestId: meta.request_id,
+          });
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    async failRecurringTemplateRun({ ctx, runId, errorCode, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      await withTenantAppTransaction(runner, aeId, async (tx) => {
+        const safeCode = errorCode.replace(/[^A-Z0-9_]/g, "_").slice(0, 64) || "RECURRING_RUN_FAILED";
+        const res = await tx.query<{ template_id: string; template_code: string }>(
+          `UPDATE public.recurring_template_runs r
+           SET status = 'failed', last_error_code = $3, lease_until_utc = NULL, updated_at_utc = now()
+           FROM public.recurring_templates t
+           WHERE r.accounting_entity_id = $1 AND r.id = $2 AND r.status = 'processing'
+             AND t.accounting_entity_id = r.accounting_entity_id AND t.id = r.template_id
+           RETURNING r.template_id, t.template_code`,
+          [aeId, runId, safeCode]
+        );
+        if (res.rows[0]) {
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "recurring_template.run_failed",
+            entityTable: "recurring_template_runs",
+            entityId: runId,
+            documentNumber: res.rows[0].template_code,
+            summary: `Recurring template ${res.rows[0].template_code} run failed with ${safeCode}`,
+            requestId: meta.request_id,
+          });
+        }
+      });
     },
 
     async listInstallmentSchedules({ ctx, sourceTable, sourceId }) {
@@ -2054,6 +2621,20 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           sourceTable && sourceId ? [aeId, sourceTable, sourceId] : [aeId]
         );
         return res.rows;
+      });
+    },
+
+    async getInstallmentScheduleSource({ ctx, scheduleId }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      return withTenantAppTransaction(runner, aeId, async (tx) => {
+        const res = await tx.query<{ id: string; source_table: string; source_id: string }>(
+          `SELECT id, source_table, source_id
+           FROM public.installment_schedules
+           WHERE accounting_entity_id = $1 AND id = $2
+           LIMIT 1`,
+          [aeId, scheduleId]
+        );
+        return res.rows[0] ?? null;
       });
     },
 
@@ -2111,12 +2692,178 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
       }
     },
 
-    async recordInstallmentPayment(_command) {
-      throw new MizanApiError(
-        "CONFLICT",
-        "Installment settlement must be recorded through an M28 cash receipt/payment and allocation; schedule-only payment updates are disabled.",
-        { conflict_reason: "M28_SETTLEMENT_REQUIRED" }
-      );
+    async recordInstallmentPayment({ ctx, commandId, scheduleId, idempotencyKey, requestHash, payload, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+
+          const scheduleRes = await tx.query<{
+            id: string; source_table: string; source_id: string; currency_code: string;
+            amount_due_minor: string; amount_paid_minor: string; status: string;
+          }>(
+            `SELECT id, source_table, source_id, currency_code,
+                    amount_due_minor::text, amount_paid_minor::text, status
+             FROM public.installment_schedules
+             WHERE accounting_entity_id = $1 AND id = $2
+             FOR UPDATE`,
+            [aeId, scheduleId]
+          );
+          const schedule = scheduleRes.rows[0];
+          if (!schedule) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Installment schedule not found.");
+          if (schedule.status === "paid") throw new MizanApiError("CONFLICT", "Installment schedule is already fully paid.");
+
+          let source: { party_link_id: string; currency_code: string; status: string } | undefined;
+          if (schedule.source_table === "sales_invoices") {
+            const sourceRes = await tx.query<{ party_link_id: string; currency_code: string; status: string }>(
+              `SELECT party_link_id, currency_code, status FROM public.sales_invoices
+               WHERE accounting_entity_id = $1 AND id = $2`,
+              [aeId, schedule.source_id]
+            );
+            source = sourceRes.rows[0];
+          } else if (schedule.source_table === "supplier_invoices") {
+            const sourceRes = await tx.query<{ party_link_id: string; currency_code: string; status: string }>(
+              `SELECT party_link_id, currency_code, status FROM public.supplier_invoices
+               WHERE accounting_entity_id = $1 AND id = $2`,
+              [aeId, schedule.source_id]
+            );
+            source = sourceRes.rows[0];
+          } else {
+            throw new MizanApiError("VALIDATION_FAILED", "Sales-order installment settlement is blocked pending customer-advance policy.", {
+              conflict_reason: "INSTALLMENT_SOURCE_UNSUPPORTED",
+            });
+          }
+          if (!source || source.status !== "posted") {
+            throw new MizanApiError("CONFLICT", "Installment settlement requires an existing posted invoice source.", {
+              conflict_reason: "INSTALLMENT_SOURCE_NOT_POSTED",
+            });
+          }
+          if (source.currency_code !== schedule.currency_code) {
+            throw new MizanApiError("VALIDATION_FAILED", "Installment currency does not match its source invoice.");
+          }
+
+          const amount = parseBigIntMinorString(payload.amount_paid_minor, "amount_paid_minor");
+          const existingLinkRes = await tx.query<{ id: string; status: string }>(
+            `SELECT id, status FROM public.installment_m28_links
+             WHERE accounting_entity_id = $1 AND schedule_id = $2 AND idempotency_key = $3
+             FOR UPDATE`,
+            [aeId, scheduleId, idempotencyKey]
+          );
+          const existingLink = existingLinkRes.rows[0];
+          if (existingLink && existingLink.status !== "failed") {
+            throw new MizanApiError("CONFLICT", `Installment M28 settlement link is already in '${existingLink.status}' state.`, {
+              conflict_reason: existingLink.status === "allocated" ? "INSTALLMENT_ALREADY_ALLOCATED" : "INSTALLMENT_SETTLEMENT_IN_PROGRESS",
+            });
+          }
+
+          const reservedRes = await tx.query<{ reserved_minor: string }>(
+            `SELECT COALESCE(SUM(amount_minor), 0)::text AS reserved_minor
+             FROM public.installment_m28_links
+             WHERE accounting_entity_id = $1 AND schedule_id = $2
+               AND status IN ('processing', 'awaiting_approval')`,
+            [aeId, scheduleId]
+          );
+          const alreadyPaid = BigInt(schedule.amount_paid_minor);
+          const reserved = BigInt(reservedRes.rows[0]?.reserved_minor ?? "0");
+          const remaining = BigInt(schedule.amount_due_minor) - alreadyPaid - reserved;
+          if (amount <= 0n || amount > remaining) {
+            throw new MizanApiError("CONFLICT", "Installment payment exceeds the unallocated outstanding balance.", {
+              conflict_reason: "INSTALLMENT_OVERPAYMENT",
+            });
+          }
+
+          let linkId: string;
+          if (existingLink) {
+            linkId = existingLink.id;
+            await tx.query(
+              `UPDATE public.installment_m28_links
+               SET amount_minor = $3::bigint, status = 'processing', last_error_code = NULL,
+                   m28_document_table = NULL, m28_document_id = NULL, updated_at_utc = now()
+               WHERE accounting_entity_id = $1 AND id = $2`,
+              [aeId, linkId, amount.toString()]
+            );
+          } else {
+            linkId = randomUUID();
+            await tx.query(
+              `INSERT INTO public.installment_m28_links (
+                 id, accounting_entity_id, schedule_id, idempotency_key, amount_minor, status
+               ) VALUES ($1,$2,$3,$4,$5::bigint,'processing')`,
+              [linkId, aeId, scheduleId, idempotencyKey, amount.toString()]
+            );
+          }
+
+          const body = {
+            ok: true as const,
+            command_id: commandId,
+            resource_id: linkId,
+            data: {
+              link_id: linkId,
+              schedule_id: scheduleId,
+              source_table: schedule.source_table,
+              source_id: schedule.source_id,
+              party_link_id: source.party_link_id,
+              currency_code: schedule.currency_code,
+              amount_paid_minor: amount.toString(),
+              status: "processing",
+            },
+            meta,
+          };
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "installment_m28.prepare",
+            entityTable: "installment_m28_links",
+            entityId: linkId,
+            documentNumber: `INSTALLMENT-${scheduleId.slice(0, 8)}`,
+            summary: `Prepared ${amount.toString()} ${schedule.currency_code} M28 settlement link for ${schedule.source_table}`,
+            requestId: meta.request_id,
+          });
+          return { statusCode: 201, body };
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    async attachInstallmentM28Document({ ctx, linkId, documentTable, documentId }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      await withTenantAppTransaction(runner, aeId, async (tx) => {
+        // 0025 CHECK constraint requires status IN ('awaiting_approval', 'allocated') whenever m28_document_table/id are non-null.
+        const res = await tx.query<{ id: string }>(
+          `UPDATE public.installment_m28_links
+           SET m28_document_table = $3, m28_document_id = $4,
+               status = 'awaiting_approval', updated_at_utc = now()
+           WHERE accounting_entity_id = $1 AND id = $2
+             AND status IN ('processing', 'awaiting_approval')
+             AND (m28_document_id IS NULL OR m28_document_id = $4)
+           RETURNING id`,
+          [aeId, linkId, documentTable, documentId]
+        );
+        if (!res.rows[0]) throw new MizanApiError("CONFLICT", "Installment M28 link could not be attached to the generated document.");
+      });
+    },
+
+    async failInstallmentM28Link({ ctx, linkId, errorCode }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      const safeCode = errorCode.replace(/[^A-Z0-9_]/g, "_").slice(0, 64) || "M28_SETTLEMENT_FAILED";
+      await withTenantAppTransaction(runner, aeId, async (tx) => {
+        await tx.query(
+          `UPDATE public.installment_m28_links
+           SET status = 'failed', last_error_code = $3, updated_at_utc = now()
+           WHERE accounting_entity_id = $1 AND id = $2 AND status <> 'allocated'`,
+          [aeId, linkId, safeCode]
+        );
+      });
+    },
+
+    async finalizeInstallmentM28Idempotency({ ctx, linkId, idempotencyKey, requestHash, responseBody }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      await withTenantAppTransaction(runner, aeId, async (tx) => {
+        await saveE3Idem(tx, aeId, idempotencyKey, requestHash, linkId, ctx.actor.user_id, responseBody);
+      });
     },
 
     // M14 — Purchase Orders
@@ -2131,7 +2878,30 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
            FROM public.purchase_orders WHERE accounting_entity_id = $1 ORDER BY created_at_utc DESC`,
           [aeId]
         );
-        return res.rows.map((r) => ({ ...r, created_at_utc: normalizeIsoTs(r["created_at_utc"]) }));
+        const linesRes = await tx.query<Record<string, unknown>>(
+          `SELECT id, purchase_order_id, line_no, line_kind, description, item_id, warehouse_id, uom_id,
+                  unit_scale, currency_code, qty_ordered_scaled::text AS qty_ordered_scaled,
+                  qty_received_scaled::text AS qty_received_scaled,
+                  qty_invoiced_scaled::text AS qty_invoiced_scaled,
+                  unit_cost_minor::text AS unit_cost_minor, line_total_minor::text AS line_total_minor,
+                  posting_account_id
+           FROM public.purchase_order_lines
+           WHERE accounting_entity_id = $1
+           ORDER BY line_no ASC`,
+          [aeId]
+        );
+        const linesByPo = new Map<string, Record<string, unknown>[]>();
+        for (const l of linesRes.rows) {
+          const poId = String(l["purchase_order_id"]);
+          const arr = linesByPo.get(poId) ?? [];
+          arr.push(l);
+          linesByPo.set(poId, arr);
+        }
+        return res.rows.map((r) => ({
+          ...r,
+          created_at_utc: normalizeIsoTs(r["created_at_utc"]),
+          lines: linesByPo.get(String(r["id"])) ?? [],
+        }));
       });
     },
 
@@ -2143,7 +2913,110 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           if (replay) return replay;
 
           await assertPartyInAe(tx, aeId, payload.party_link_id);
-          const totalMinor = parseBigIntMinorString(payload.grand_total_minor, "grand_total_minor");
+          await assertCurrencyInAe(tx, aeId, payload.currency_code);
+          const baseCurrency = await getBaseCurrencyInTx(tx, aeId);
+          const postingMaps = await loadPostingMaps(tx, aeId);
+          const resolvedLines: Array<{
+            id: string;
+            lineNo: number;
+            lineKind: string;
+            description: string;
+            itemId: string | null;
+            warehouseId: string | null;
+            uomId: string;
+            unitScale: number;
+            qtyOrdered: bigint;
+            unitCost: bigint;
+            lineTotal: bigint;
+            postingAccountId: string | null;
+          }> = [];
+          let computedTotal = 0n;
+
+          for (let i = 0; i < payload.lines.length; i++) {
+            const line = payload.lines[i]!;
+            const uomRes = await tx.query<{ unit_scale: number }>(
+              `SELECT unit_scale FROM public.units_of_measure
+               WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
+              [aeId, line.uom_id]
+            );
+            const uom = uomRes.rows[0];
+            if (!uom) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `UOM ${line.uom_id} not found in entity.`);
+            const unitScale = Number(uom.unit_scale);
+
+            const itemId: string | null = line.item_id ?? null;
+            let warehouseId: string | null = line.warehouse_id ?? null;
+            if (line.line_kind === "stock") {
+              const itemRes = await tx.query<{ id: string; item_type: string; uom_id: string }>(
+                `SELECT id, item_type, uom_id FROM public.items
+                 WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
+                [aeId, itemId]
+              );
+              const item = itemRes.rows[0];
+              if (!item || item.item_type !== "stock") {
+                throw new MizanApiError("VALIDATION_FAILED", "Stock PO lines require an active stock item in the same accounting entity.");
+              }
+              if (item.uom_id !== line.uom_id) {
+                throw new MizanApiError("VALIDATION_FAILED", "Stock PO line UOM must match the item's configured UOM.");
+              }
+              const warehouse = await tx.query<{ status: string }>(
+                `SELECT status FROM public.warehouses
+                 WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
+                [aeId, warehouseId]
+              );
+              if (warehouse.rows[0]?.status !== "active") {
+                throw new MizanApiError("VALIDATION_FAILED", "Stock PO lines require an active warehouse in the same accounting entity.");
+              }
+            } else {
+              warehouseId = null;
+              if (itemId) {
+                const itemRes = await tx.query<{ item_type: string }>(
+                  `SELECT item_type FROM public.items
+                   WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
+                  [aeId, itemId]
+                );
+                if (!itemRes.rows[0] || itemRes.rows[0].item_type === "stock") {
+                  throw new MizanApiError("VALIDATION_FAILED", "Non-stock PO lines cannot reference a stock item.");
+                }
+              }
+            }
+
+            let postingAccountId: string | null = null;
+            if (line.line_kind !== "stock") {
+              const mappingKey = line.line_kind === "asset" ? "fixed_asset_control" : "purchase_expense";
+              postingAccountId = line.posting_account_id ?? postingMaps.get(mappingKey) ?? null;
+              if (!postingAccountId) {
+                throw new MizanApiError("CONFLICT", `Posting map '${mappingKey}' or an explicit configured line account is required for ${line.line_kind} PO lines.`, {
+                  conflict_reason: "POSTING_MAP_MISSING",
+                });
+              }
+              await resolveAccountChecked(tx, aeId, postingAccountId, baseCurrency.code, mappingKey);
+            }
+
+            const qtyOrdered = parseBigIntMinorString(line.qty_ordered_scaled, `lines[${i}].qty_ordered_scaled`);
+            const unitCost = parseBigIntMinorString(line.unit_cost_minor, `lines[${i}].unit_cost_minor`);
+            const lineTotal = divideRoundHalfAwayFromZero(qtyOrdered * unitCost, 10n ** BigInt(unitScale));
+            computedTotal = safeAdd(computedTotal, lineTotal);
+            resolvedLines.push({
+              id: randomUUID(),
+              lineNo: i + 1,
+              lineKind: line.line_kind,
+              description: line.description,
+              itemId,
+              warehouseId,
+              uomId: line.uom_id,
+              unitScale,
+              qtyOrdered,
+              unitCost,
+              lineTotal,
+              postingAccountId,
+            });
+          }
+
+          const suppliedTotal = parseBigIntMinorString(payload.grand_total_minor, "grand_total_minor");
+          if (suppliedTotal !== computedTotal) {
+            throw new MizanApiError("VALIDATION_FAILED", "Purchase order total does not match server-computed line snapshots.");
+          }
+
           const id = randomUUID();
           const docNum = payload.document_number ?? `PO-${shortDocSuffix()}`;
           const res = await tx.query<Record<string, unknown>>(
@@ -2154,8 +3027,33 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
              RETURNING id, accounting_entity_id, document_number, party_link_id,
                        order_date::text AS order_date, currency_code,
                        grand_total_minor::text AS grand_total_minor, status, created_by_user_id, created_at_utc`,
-            [id, aeId, docNum, payload.party_link_id, payload.order_date, payload.currency_code, totalMinor.toString(), ctx.actor.user_id]
+            [id, aeId, docNum, payload.party_link_id, payload.order_date, payload.currency_code, computedTotal.toString(), ctx.actor.user_id]
           );
+
+          const insertedLines: Record<string, unknown>[] = [];
+          for (const line of resolvedLines) {
+            const lineRes = await tx.query<Record<string, unknown>>(
+              `INSERT INTO public.purchase_order_lines (
+                 id, accounting_entity_id, purchase_order_id, line_no, line_kind, description,
+                 item_id, warehouse_id, uom_id, unit_scale, currency_code, qty_ordered_scaled,
+                 unit_cost_minor, line_total_minor, posting_account_id, created_by_user_id
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::bigint,$13::bigint,$14::bigint,$15,$16)
+               RETURNING id, line_no, line_kind, description, item_id, warehouse_id, uom_id,
+                         unit_scale, currency_code, qty_ordered_scaled::text AS qty_ordered_scaled,
+                         qty_received_scaled::text AS qty_received_scaled,
+                         qty_invoiced_scaled::text AS qty_invoiced_scaled,
+                         unit_cost_minor::text AS unit_cost_minor, line_total_minor::text AS line_total_minor,
+                         posting_account_id`,
+              [
+                line.id, aeId, id, line.lineNo, line.lineKind, line.description, line.itemId,
+                line.warehouseId, line.uomId, line.unitScale, payload.currency_code,
+                line.qtyOrdered.toString(), line.unitCost.toString(), line.lineTotal.toString(),
+                line.postingAccountId, ctx.actor.user_id,
+              ]
+            );
+            insertedLines.push(lineRes.rows[0]!);
+          }
+
           await appendE3Audit(tx, {
             aeId,
             actorUserId: ctx.actor.user_id,
@@ -2165,10 +3063,14 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             entityTable: "purchase_orders",
             entityId: id,
             documentNumber: docNum,
-            summary: `Created purchase order ${docNum} (${totalMinor.toString()} ${payload.currency_code})`,
+            summary: `Created purchase order ${docNum} with ${insertedLines.length} lines (${computedTotal.toString()} ${payload.currency_code}); no stock or GL effect`,
             requestId: meta.request_id,
           });
-          const row = { ...res.rows[0]!, created_at_utc: normalizeIsoTs(res.rows[0]!["created_at_utc"]) };
+          const row = {
+            ...res.rows[0]!,
+            created_at_utc: normalizeIsoTs(res.rows[0]!["created_at_utc"]),
+            lines: insertedLines,
+          };
           const body = { ok: true as const, command_id: commandId, resource_id: id, data: row, meta };
           await saveE3Idem(tx, aeId, idempotencyKey, requestHash, id, ctx.actor.user_id, body);
           return { statusCode: 201, body };
@@ -2231,6 +3133,345 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           const row = { ...upd.rows[0]!, created_at_utc: normalizeIsoTs(upd.rows[0]!["created_at_utc"]) };
           const body = { ok: true as const, command_id: commandId, resource_id: purchaseOrderId, data: row, meta };
           await saveE3Idem(tx, aeId, idempotencyKey, requestHash, purchaseOrderId, ctx.actor.user_id, body);
+          return { statusCode: 200, body };
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    // M56 — Encrypted Backup Jobs & Non-Destructive Restore Verification
+    // -------------------------------------------------------------------------
+    async listBackupJobs({ ctx }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      return withTenantAppTransaction(runner, aeId, async (tx) => {
+        const res = await tx.query<Record<string, unknown>>(
+          `SELECT id, accounting_entity_id, job_type, format_version,
+                  COALESCE(checksum_sha256, sha256_hex) AS checksum_sha256,
+                  encryption_alg, row_counts_json AS row_counts,
+                  ledger_fingerprint_json AS ledger_fingerprint,
+                  verification_status, verified_at_utc, verified_by_user_id,
+                  verification_error_code, status, requested_by_user_id, created_at_utc
+           FROM public.backup_jobs
+           WHERE accounting_entity_id = $1
+           ORDER BY created_at_utc DESC, id DESC`,
+          [aeId]
+        );
+        return res.rows.map((r) => ({
+          ...r,
+          created_at_utc: normalizeIsoTs(r["created_at_utc"]),
+          verified_at_utc: r["verified_at_utc"] ? normalizeIsoTs(r["verified_at_utc"]) : null,
+        }));
+      });
+    },
+
+    async getBackupJob({ ctx, jobId }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      return withTenantAppTransaction(runner, aeId, async (tx) => {
+        const res = await tx.query<Record<string, unknown>>(
+          `SELECT id, accounting_entity_id, job_type, format_version,
+                  COALESCE(checksum_sha256, sha256_hex) AS checksum_sha256,
+                  encryption_alg, row_counts_json AS row_counts,
+                  ledger_fingerprint_json AS ledger_fingerprint,
+                  verification_status, verified_at_utc, verified_by_user_id,
+                  verification_error_code, status, requested_by_user_id, created_at_utc
+           FROM public.backup_jobs
+           WHERE accounting_entity_id = $1 AND id = $2
+           LIMIT 1`,
+          [aeId, jobId]
+        );
+        const r = res.rows[0];
+        if (!r) return null;
+        return {
+          ...r,
+          created_at_utc: normalizeIsoTs(r["created_at_utc"]),
+          verified_at_utc: r["verified_at_utc"] ? normalizeIsoTs(r["verified_at_utc"]) : null,
+        };
+      });
+    },
+
+    async createBackupJob({ ctx, commandId, idempotencyKey, requestHash, payload, nowUtcIso, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+
+          // Entity tables come from the catalog so later tables cannot be silently omitted.
+          const entityTables = (await tx.query<{ table_name: string }>(
+            `SELECT c.relname AS table_name
+               FROM pg_catalog.pg_class c
+               JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+               JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid
+              WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relispartition
+                AND a.attname = 'accounting_entity_id' AND NOT a.attisdropped
+              ORDER BY c.relname ASC`
+          )).rows.map((r) => r.table_name).filter((name) => !M56_BACKUP_EXCLUDED_TABLES.has(name));
+
+          const tables: Record<string, readonly Record<string, unknown>[]> = {};
+          for (const name of entityTables) {
+            if (!/^[a-z_][a-z0-9_]*$/.test(name)) {
+              throw new MizanApiError("CONFLICT", `Unsupported table name in backup catalog: ${name}`);
+            }
+            tables[name] = (await tx.query<Record<string, unknown>>(
+              `SELECT * FROM public.${name} WHERE accounting_entity_id = $1 ORDER BY ctid`,
+              [aeId]
+            )).rows;
+          }
+          // Entity header and its legal entities carry no accounting_entity_id of their own.
+          tables["accounting_entities"] = (await tx.query<Record<string, unknown>>(
+            `SELECT * FROM public.accounting_entities WHERE id = $1`,
+            [aeId]
+          )).rows;
+          tables["legal_entities"] = (await tx.query<Record<string, unknown>>(
+            `SELECT le.* FROM public.legal_entities le
+               JOIN public.accounting_entity_legal_entity_links l ON l.legal_entity_id = le.id
+              WHERE l.accounting_entity_id = $1 ORDER BY le.id ASC`,
+            [aeId]
+          )).rows;
+          // Customer/supplier names are workspace-level; export only those linked to this entity.
+          tables["workspace_party_identities"] = (await tx.query<Record<string, unknown>>(
+            `SELECT wp.* FROM public.workspace_party_identities wp
+               JOIN public.accounting_entity_party_links pl ON pl.workspace_party_id = wp.id
+              WHERE pl.accounting_entity_id = $1 ORDER BY wp.id ASC`,
+            [aeId]
+          )).rows;
+          const journal_entries = tables["journal_entries"] ?? [];
+          const postings = tables["postings"] ?? [];
+
+          const rowCounts: Record<string, number> = {};
+          for (const [tbl, rows] of Object.entries(tables)) {
+            rowCounts[tbl] = rows.length;
+          }
+
+          let totalDebit = 0n;
+          let totalCredit = 0n;
+          for (const jl of postings) {
+            const amt = BigInt(String(jl["base_amount_minor"] ?? "0"));
+            if (amt >= 0n) totalDebit = safeAdd(totalDebit, amt);
+            else totalCredit = safeAdd(totalCredit, -amt);
+          }
+          const balanced = totalDebit === totalCredit;
+          if (!balanced) {
+            throw new MizanApiError("CONFLICT", "Cannot export backup from an unbalanced accounting entity ledger.", {
+              conflict_reason: "BACKUP_LEDGER_UNBALANCED",
+            });
+          }
+
+          const ledgerFingerprint = {
+            entry_count: journal_entries.length,
+            line_count: postings.length,
+            posting_count: postings.length,
+            total_debit_base_minor: totalDebit.toString(),
+            total_credit_base_minor: totalCredit.toString(),
+            balanced,
+          };
+
+          const snapshotPayload = {
+            format_version: "mizanbak-v3" as const,
+            accounting_entity_id: aeId,
+            exported_at_utc: nowUtcIso,
+            notes: payload.notes ?? null,
+            row_counts: rowCounts,
+            ledger_fingerprint: ledgerFingerprint,
+            tables,
+          };
+          const encrypted = encryptM56Snapshot(aeId, JSON.stringify(snapshotPayload));
+
+          const jobId = randomUUID();
+          const insertRes = await tx.query<Record<string, unknown>>(
+            `INSERT INTO public.backup_jobs (
+               id, accounting_entity_id, job_type, format_version, sha256_hex, checksum_sha256,
+               status, requested_by_user_id, idempotency_key, encryption_alg,
+               iv_b64, auth_tag_b64, ciphertext_b64, row_counts_json, ledger_fingerprint_json,
+               verification_status, created_at_utc
+             ) VALUES ($1,$2,'export','mizanbak-v3',$3,$3,'completed',$4,$5,'aes-256-gcm',$6,$7,$8,$9::jsonb,$10::jsonb,'unverified',$11)
+             RETURNING id, accounting_entity_id, job_type, format_version,
+                       COALESCE(checksum_sha256, sha256_hex) AS checksum_sha256,
+                       encryption_alg, row_counts_json AS row_counts,
+                       ledger_fingerprint_json AS ledger_fingerprint,
+                       verification_status, verified_at_utc, verified_by_user_id,
+                       verification_error_code, status, requested_by_user_id, created_at_utc`,
+            [
+              jobId,
+              aeId,
+              encrypted.checksumSha256,
+              ctx.actor.user_id,
+              idempotencyKey,
+              encrypted.ivB64,
+              encrypted.authTagB64,
+              encrypted.ciphertextB64,
+              JSON.stringify(rowCounts),
+              JSON.stringify(ledgerFingerprint),
+              nowUtcIso,
+            ]
+          );
+
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "export.backup.export",
+            entityTable: "backup_jobs",
+            entityId: jobId,
+            documentNumber: `BAK-${jobId.slice(0, 8).toUpperCase()}`,
+            summary: `Created AES-256-GCM encrypted entity backup ${jobId} (sha256=${encrypted.checksumSha256.slice(0, 12)})`,
+            requestId: meta.request_id,
+          });
+
+          const row = {
+            ...insertRes.rows[0]!,
+            created_at_utc: normalizeIsoTs(insertRes.rows[0]!["created_at_utc"]),
+            verified_at_utc: null,
+          };
+          const body = { ok: true as const, command_id: commandId, resource_id: jobId, data: row, meta };
+          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, jobId, ctx.actor.user_id, body);
+          return { statusCode: 201, body };
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    async verifyBackupRestore({ ctx, jobId, commandId, idempotencyKey, requestHash, nowUtcIso, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+
+          const jobRes = await tx.query<{
+            id: string;
+            accounting_entity_id: string;
+            format_version: string;
+            sha256_hex: string | null;
+            checksum_sha256: string | null;
+            encryption_alg: string;
+            iv_b64: string | null;
+            auth_tag_b64: string | null;
+            ciphertext_b64: string | null;
+            row_counts_json: Record<string, number> | null;
+            ledger_fingerprint_json: Record<string, unknown> | null;
+          }>(
+            `SELECT id, accounting_entity_id, format_version, sha256_hex, checksum_sha256,
+                    encryption_alg, iv_b64, auth_tag_b64, ciphertext_b64,
+                    row_counts_json, ledger_fingerprint_json
+             FROM public.backup_jobs
+             WHERE accounting_entity_id = $1 AND id = $2
+             FOR UPDATE`,
+            [aeId, jobId]
+          );
+          const job = jobRes.rows[0];
+          if (!job) {
+            throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Backup job not found.");
+          }
+          if (job.encryption_alg !== "aes-256-gcm" || !job.iv_b64 || !job.auth_tag_b64 || !job.ciphertext_b64) {
+            throw new MizanApiError("CONFLICT", "Backup job lacks valid AES-256-GCM encrypted payload.", {
+              conflict_reason: "BACKUP_PAYLOAD_MISSING",
+            });
+          }
+
+          const decrypted = decryptM56Snapshot(aeId, job.iv_b64, job.auth_tag_b64, job.ciphertext_b64);
+          const expectedChecksum = job.checksum_sha256 ?? job.sha256_hex;
+          if (!expectedChecksum || decrypted.checksumSha256 !== expectedChecksum) {
+            throw new MizanApiError("CONFLICT", "Decrypted backup SHA-256 checksum does not match stored digest.", {
+              conflict_reason: "BACKUP_CHECKSUM_MISMATCH",
+            });
+          }
+
+          let parsed: {
+            format_version?: string;
+            accounting_entity_id?: string;
+            row_counts?: Record<string, number>;
+            ledger_fingerprint?: {
+              total_debit_base_minor?: string;
+              total_credit_base_minor?: string;
+              balanced?: boolean;
+            };
+            tables?: Record<string, unknown[]>;
+          };
+          try {
+            parsed = JSON.parse(decrypted.plaintextUtf8) as typeof parsed;
+          } catch {
+            throw new MizanApiError("VALIDATION_FAILED", "Decrypted backup payload is not valid JSON.", {
+              conflict_reason: "BACKUP_JSON_INVALID",
+            });
+          }
+
+          if (parsed.accounting_entity_id !== aeId) {
+            throw new MizanApiError("CONFLICT", "Backup snapshot belongs to a different accounting entity.", {
+              conflict_reason: "BACKUP_ENTITY_MISMATCH",
+            });
+          }
+          if (parsed.format_version !== "mizanbak-v3" || !parsed.tables || !parsed.row_counts) {
+            throw new MizanApiError("VALIDATION_FAILED", "Backup snapshot structure or format_version is invalid.");
+          }
+
+          for (const [tbl, expectedCount] of Object.entries(parsed.row_counts)) {
+            const actualRows = parsed.tables[tbl];
+            if (!Array.isArray(actualRows) || actualRows.length !== expectedCount) {
+              throw new MizanApiError("CONFLICT", `Backup table '${tbl}' row count mismatch during restore verification.`, {
+                conflict_reason: "BACKUP_ROW_COUNT_MISMATCH",
+              });
+            }
+          }
+
+          const jlRows = (parsed.tables["postings"] ?? []) as Record<string, unknown>[];
+          let verifyDebit = 0n;
+          let verifyCredit = 0n;
+          for (const jl of jlRows) {
+            const amt = BigInt(String(jl["base_amount_minor"] ?? "0"));
+            if (amt >= 0n) verifyDebit = safeAdd(verifyDebit, amt);
+            else verifyCredit = safeAdd(verifyCredit, -amt);
+          }
+          if (
+            verifyDebit !== verifyCredit ||
+            parsed.ledger_fingerprint?.total_debit_base_minor !== verifyDebit.toString() ||
+            parsed.ledger_fingerprint?.total_credit_base_minor !== verifyCredit.toString()
+          ) {
+            throw new MizanApiError("CONFLICT", "Backup ledger fingerprint is unbalanced or tampered.", {
+              conflict_reason: "BACKUP_LEDGER_UNBALANCED",
+            });
+          }
+
+          const updRes = await tx.query<Record<string, unknown>>(
+            `UPDATE public.backup_jobs
+             SET verification_status = 'verified',
+                 verified_at_utc = $3,
+                 verified_by_user_id = $4,
+                 verification_error_code = NULL
+             WHERE accounting_entity_id = $1 AND id = $2
+             RETURNING id, accounting_entity_id, job_type, format_version,
+                       COALESCE(checksum_sha256, sha256_hex) AS checksum_sha256,
+                       encryption_alg, row_counts_json AS row_counts,
+                       ledger_fingerprint_json AS ledger_fingerprint,
+                       verification_status, verified_at_utc, verified_by_user_id,
+                       verification_error_code, status, requested_by_user_id, created_at_utc`,
+            [aeId, jobId, nowUtcIso, ctx.actor.user_id]
+          );
+
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "export.backup.restore",
+            entityTable: "backup_jobs",
+            entityId: jobId,
+            documentNumber: `BAK-${jobId.slice(0, 8).toUpperCase()}`,
+            summary: `Non-destructively verified restore integrity for backup ${jobId} (debit=credit=${verifyDebit.toString()})`,
+            requestId: meta.request_id,
+          });
+
+          const row = {
+            ...updRes.rows[0]!,
+            created_at_utc: normalizeIsoTs(updRes.rows[0]!["created_at_utc"]),
+            verified_at_utc: updRes.rows[0]!["verified_at_utc"] ? normalizeIsoTs(updRes.rows[0]!["verified_at_utc"]) : nowUtcIso,
+            non_destructive: true,
+          };
+          const body = { ok: true as const, command_id: commandId, resource_id: jobId, data: row, meta };
+          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, jobId, ctx.actor.user_id, body);
           return { statusCode: 200, body };
         });
       } catch (err) {

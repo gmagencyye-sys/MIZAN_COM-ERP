@@ -145,7 +145,8 @@ export const P2pMatchingTolerancesOutputSchema = z.strictObject({
 // =============================================================================
 
 export const GoodsReceiptLineInputSchema = z.strictObject({
-  item_id: z.string().uuid(),
+  purchase_order_line_id: z.string().uuid().optional(),
+  item_id: z.string().uuid().nullable().optional(),
   uom_id: z.string().uuid(),
   received_qty_scaled: PositiveScaledQtyStringSchema,
   unit_cost_minor: BigIntMinorStringSchema,
@@ -156,6 +157,7 @@ export const GoodsReceiptLineInputSchema = z.strictObject({
 });
 
 export const CreateGoodsReceiptPayloadSchema = z.strictObject({
+  purchase_order_id: z.string().uuid().optional(),
   party_link_id: z.string().uuid(),
   warehouse_id: z.string().uuid(),
   fiscal_period_id: z.string().uuid(),
@@ -167,6 +169,24 @@ export const CreateGoodsReceiptPayloadSchema = z.strictObject({
   warehouse_location_code: z.string().trim().max(64).nullable().optional(),
   notes: z.string().max(1000).nullable().optional(),
   lines: z.array(GoodsReceiptLineInputSchema).min(1).max(200),
+}).superRefine((payload, ctx) => {
+  const poLineIds = payload.lines.map((line) => line.purchase_order_line_id).filter((id): id is string => Boolean(id));
+  if (payload.purchase_order_id && poLineIds.length !== payload.lines.length) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Every PO-linked goods receipt line must reference its purchase_order_line_id.", path: ["lines"] });
+  }
+  if (!payload.purchase_order_id && poLineIds.length > 0) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "purchase_order_line_id requires purchase_order_id on the goods receipt header.", path: ["purchase_order_id"] });
+  }
+  if (!payload.purchase_order_id) {
+    for (let i = 0; i < payload.lines.length; i++) {
+      if (!payload.lines[i]!.item_id) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Standalone goods receipt lines require item_id.", path: ["lines", i, "item_id"] });
+      }
+    }
+  }
+  if (new Set(poLineIds).size !== poLineIds.length) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "A PO line may appear only once per goods receipt.", path: ["lines"] });
+  }
 });
 
 export const InspectGoodsReceiptLineSchema = z.strictObject({
@@ -201,23 +221,36 @@ export const ReverseGoodsReceiptPayloadSchema = z.strictObject({
 // D. Supplier Invoices (Match, Exception Approval, Post, Dispute, Void)
 // =============================================================================
 
-export const SupplierInvoiceLineInputSchema = z.strictObject({
-  line_kind: z.enum(["stock", "service", "expense", "asset"]).default("stock"),
-  goods_receipt_line_id: z.string().uuid().nullable().optional(),
-  item_id: z.string().uuid().nullable().optional(),
-  warehouse_id: z.string().uuid().nullable().optional(),
-  uom_id: z.string().uuid().nullable().optional(),
-  expense_account_id: z.string().uuid().nullable().optional(),
-  description: z.string().trim().min(1).max(400),
-  quantity_scaled: PositiveScaledQtyStringSchema,
-  unit_scale: z.number().int().min(0).max(6),
-  unit_cost_minor: BigIntMinorStringSchema,
-  discount_minor: BigIntMinorStringSchema.default("0"),
-  charges_minor: BigIntMinorStringSchema.default("0"),
-  tax_rate_id: z.string().uuid().nullable().optional(),
-  tax_rate_bps: z.number().int().min(0).max(100_000).optional(),
-  is_tax_recoverable: z.boolean().optional(),
-});
+export const SupplierInvoiceLineInputSchema = z
+  .strictObject({
+    purchase_order_line_id: z.string().uuid().nullable().optional(),
+    line_kind: z.enum(["stock", "service", "expense", "asset"]).default("stock"),
+    goods_receipt_line_id: z.string().uuid().nullable().optional(),
+    item_id: z.string().uuid().nullable().optional(),
+    warehouse_id: z.string().uuid().nullable().optional(),
+    uom_id: z.string().uuid().nullable().optional(),
+    expense_account_id: z.string().uuid().nullable().optional(),
+    description: z.string().trim().min(1).max(400),
+    quantity_scaled: PositiveScaledQtyStringSchema,
+    unit_scale: z.number().int().min(0).max(6),
+    unit_cost_minor: BigIntMinorStringSchema,
+    discount_minor: BigIntMinorStringSchema.default("0"),
+    charges_minor: BigIntMinorStringSchema.default("0"),
+    tax_rate_id: z.string().uuid().nullable().optional(),
+    tax_category: z.enum(["exempt", "zero_rated", "out_of_scope"]).optional(),
+    is_tax_recoverable: z.boolean().optional(),
+  })
+  .superRefine((line, ctx) => {
+    const hasRate = Boolean(line.tax_rate_id);
+    const hasCat = Boolean(line.tax_category);
+    if (hasRate === hasCat) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Specify exactly one of tax_rate_id or tax_category ('exempt', 'zero_rated', 'out_of_scope').",
+        path: ["tax_rate_id"],
+      });
+    }
+  });
 
 export const CreateSupplierInvoicePayloadSchema = z.strictObject({
   party_link_id: z.string().uuid(),

@@ -1004,7 +1004,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
                           AND pr.reversal_of_id IS NULL
                       ), 0)::text AS returned_qty_scaled
                FROM public.goods_receipt_lines grl
-               JOIN public.items i ON i.accounting_entity_id = grl.accounting_entity_id AND i.id = grl.item_id
+               LEFT JOIN public.items i ON i.accounting_entity_id = grl.accounting_entity_id AND i.id = grl.item_id
                JOIN public.units_of_measure u ON u.accounting_entity_id = grl.accounting_entity_id AND u.id = grl.uom_id
                WHERE grl.accounting_entity_id = $1 AND grl.goods_receipt_id = $2
                ORDER BY grl.line_no ASC`,
@@ -1014,6 +1014,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             out.push({
               id: String(row["id"]),
               document_number: String(row["document_number"]),
+              purchase_order_id: (row["purchase_order_id"] as string | null) ?? null,
               party_link_id: String(row["party_link_id"]),
               supplier_code: String(row["supplier_code"]),
               supplier_name: String(row["supplier_name"]),
@@ -1040,10 +1041,13 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
                 const returned = BigInt(String(l["returned_qty_scaled"]));
                 const lineObj: Record<string, unknown> = {
                   id: String(l["id"]),
+                  purchase_order_line_id: (l["purchase_order_line_id"] as string | null) ?? null,
+                  line_kind: String(l["line_kind"] ?? "stock"),
+                  posting_account_id: (l["posting_account_id"] as string | null) ?? null,
                   line_no: Number(l["line_no"]),
-                  item_id: String(l["item_id"]),
-                  sku: String(l["sku"]),
-                  item_name: String(l["item_name"]),
+                  item_id: (l["item_id"] as string | null) ?? null,
+                  sku: (l["sku"] as string | null) ?? null,
+                  item_name: (l["item_name"] as string | null) ?? null,
                   uom_id: String(l["uom_id"]),
                   uom_code: String(l["uom_code"]),
                   unit_scale: Number(l["unit_scale"]),
@@ -1124,6 +1128,108 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             });
           }
 
+          const poLinesById = new Map<string, {
+            id: string;
+            line_kind: string;
+            item_id: string | null;
+            warehouse_id: string | null;
+            uom_id: string;
+            unit_scale: number;
+            qty_ordered_scaled: string;
+            qty_received_scaled: string;
+            unit_cost_minor: string;
+            posting_account_id: string | null;
+          }>();
+          if (payload.purchase_order_id) {
+            const poRes = await tx.query<{ id: string; status: string; party_link_id: string; currency_code: string }>(
+              `SELECT id, status, party_link_id, currency_code
+               FROM public.purchase_orders
+               WHERE accounting_entity_id = $1 AND id = $2
+               FOR UPDATE`,
+              [aeId, payload.purchase_order_id]
+            );
+            const po = poRes.rows[0];
+            if (!po) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Purchase order not found in this accounting entity.");
+            if (!["approved", "open"].includes(po.status)) {
+              throw new MizanApiError("CONFLICT", "Goods receipts require an approved/open purchase order.", {
+                conflict_reason: "PURCHASE_ORDER_NOT_RECEIVABLE",
+              });
+            }
+            if (po.party_link_id !== payload.party_link_id || po.currency_code !== payload.currency_code) {
+              throw new MizanApiError("VALIDATION_FAILED", "Goods receipt supplier and currency must match its purchase order.");
+            }
+            const poLineIds = payload.lines.map((line) => line.purchase_order_line_id!).sort();
+            const poLineRes = await tx.query<{
+              id: string;
+              line_kind: string;
+              item_id: string | null;
+              warehouse_id: string | null;
+              uom_id: string;
+              unit_scale: number;
+              qty_ordered_scaled: string;
+              qty_received_scaled: string;
+              unit_cost_minor: string;
+              posting_account_id: string | null;
+            }>(
+              `SELECT id, line_kind, item_id, warehouse_id, uom_id, unit_scale,
+                      qty_ordered_scaled::text, qty_received_scaled::text, unit_cost_minor::text,
+                      posting_account_id
+               FROM public.purchase_order_lines
+               WHERE accounting_entity_id = $1 AND purchase_order_id = $2 AND id = ANY($3::uuid[])
+               ORDER BY id
+               FOR UPDATE`,
+              [aeId, payload.purchase_order_id, poLineIds]
+            );
+            if (poLineRes.rows.length !== poLineIds.length) {
+              throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "One or more purchase-order lines were not found in the linked order.");
+            }
+            for (const poLine of poLineRes.rows) {
+              poLinesById.set(poLine.id, poLine);
+            }
+            for (const line of payload.lines) {
+              const poLine = poLinesById.get(line.purchase_order_line_id!)!;
+              if (poLine.line_kind === "stock") {
+                if (poLine.item_id !== (line.item_id ?? null) || poLine.warehouse_id !== payload.warehouse_id || poLine.uom_id !== line.uom_id) {
+                  throw new MizanApiError("VALIDATION_FAILED", "Goods receipt item, warehouse and UOM must match the linked stock PO line.");
+                }
+              } else {
+                if (!poLine.posting_account_id) {
+                  throw new MizanApiError("CONFLICT", `Non-stock PO line (${poLine.line_kind}) is missing its configured posting_account_id.`, {
+                    conflict_reason: "POSTING_MAP_MISSING",
+                  });
+                }
+                if (poLine.uom_id !== line.uom_id) {
+                  throw new MizanApiError("VALIDATION_FAILED", "Goods receipt UOM must match the linked PO line UOM.");
+                }
+                if (line.item_id && poLine.item_id && line.item_id !== poLine.item_id) {
+                  throw new MizanApiError("VALIDATION_FAILED", "Goods receipt item must match the linked PO line item.");
+                }
+              }
+              const reservedRes = await tx.query<{ reserved_qty: string }>(
+                `SELECT COALESCE(SUM(grl.received_qty_scaled), 0)::text AS reserved_qty
+                 FROM public.goods_receipt_lines grl
+                 JOIN public.goods_receipts gr
+                   ON gr.accounting_entity_id = grl.accounting_entity_id AND gr.id = grl.goods_receipt_id
+                 WHERE grl.accounting_entity_id = $1
+                   AND grl.purchase_order_line_id = $2
+                   AND gr.status = 'draft'
+                   AND gr.workflow_status IN ('draft', 'inspected', 'accepted', 'partially_accepted')`,
+                [aeId, poLine.id]
+              );
+              const nextReserved = BigInt(poLine.qty_received_scaled)
+                + BigInt(reservedRes.rows[0]?.reserved_qty ?? "0")
+                + BigInt(line.received_qty_scaled);
+              if (nextReserved > BigInt(poLine.qty_ordered_scaled)) {
+                throw new MizanApiError("CONFLICT", "Goods receipt quantity exceeds the remaining purchase-order quantity.", {
+                  conflict_reason: "PURCHASE_ORDER_OVER_RECEIPT",
+                });
+              }
+              if (parseBigIntMinorString(line.unit_cost_minor) !== BigInt(poLine.unit_cost_minor)) {
+                throw new MizanApiError("VALIDATION_FAILED", "Goods receipt unit cost must use the approved purchase-order cost snapshot.");
+              }
+            }
+          }
+
           const receiptId = randomUUID();
           const seq = await allocateSeq(tx, aeId, ctx.entity.site_code, "GRN");
           const docNum = formatDocumentNumber("GRN", ctx.entity.site_code, seq);
@@ -1132,14 +1238,14 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             `INSERT INTO public.goods_receipts (
                id, accounting_entity_id, site_id, document_number, party_link_id, warehouse_id,
                fiscal_period_id, receipt_date, currency_code, exchange_rate, external_po_reference,
-               warehouse_location_code, status, workflow_status, notes, idempotency_key, request_hash,
+               purchase_order_id, warehouse_location_code, status, workflow_status, notes, idempotency_key, request_hash,
                version, entity_name_snapshot, legal_entity_id, legal_entity_name_snapshot,
                site_code_snapshot, site_name_snapshot,
                created_by_user_id, created_by_name, created_by_role, created_at_utc,
                updated_by_user_id, updated_by_name, updated_at_utc
              ) VALUES (
-               $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'draft','draft',$13,$14,$15,1,
-               $16,$17,$18,$19,$20,$21,$22,$23,$24,$21,$22,$24
+               $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'draft','draft',$14,$15,$16,1,
+               $17,$18,$19,$20,$21,$22,$23,$24,$25,$22,$23,$25
              )`,
             [
               receiptId,
@@ -1153,6 +1259,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
               payload.currency_code,
               payload.exchange_rate,
               payload.external_po_reference ?? null,
+              payload.purchase_order_id ?? null,
               payload.warehouse_location_code ?? null,
               payload.notes ?? null,
               idempotencyKey,
@@ -1172,24 +1279,47 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
           const linesOut: Record<string, unknown>[] = [];
           for (let i = 0; i < payload.lines.length; i++) {
             const l = payload.lines[i]!;
-            const itemRes = await tx.query<{ id: string; uom_id: string; item_type: string; unit_scale: number }>(
-              `SELECT i.id, i.uom_id, i.item_type, u.unit_scale
-               FROM public.items i
-               JOIN public.units_of_measure u ON u.accounting_entity_id = i.accounting_entity_id AND u.id = i.uom_id
-               WHERE i.accounting_entity_id = $1 AND i.id = $2
-               LIMIT 1`,
-              [aeId, l.item_id]
-            );
-            const item = itemRes.rows[0];
-            if (!item) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Item ${l.item_id} not found in entity.`);
-            if (item.item_type !== "stock") {
-              throw new MizanApiError("VALIDATION_FAILED", "Goods receipts accept stock items only.");
-            }
-            if (item.uom_id !== l.uom_id) {
-              throw new MizanApiError("VALIDATION_FAILED", "Goods receipt line UOM must match item configured UOM.");
+            const linkedPoLine = l.purchase_order_line_id ? poLinesById.get(l.purchase_order_line_id)! : null;
+            const lineKind = linkedPoLine ? linkedPoLine.line_kind : "stock";
+            const postingAccountId = linkedPoLine ? linkedPoLine.posting_account_id : null;
+            const resolvedItemId = l.item_id ?? linkedPoLine?.item_id ?? null;
+
+            let unitScale: number;
+            if (lineKind === "stock") {
+              if (!resolvedItemId) {
+                throw new MizanApiError("VALIDATION_FAILED", "Stock goods receipt lines require item_id.");
+              }
+              const itemRes = await tx.query<{ id: string; uom_id: string; item_type: string; unit_scale: number }>(
+                `SELECT i.id, i.uom_id, i.item_type, u.unit_scale
+                 FROM public.items i
+                 JOIN public.units_of_measure u ON u.accounting_entity_id = i.accounting_entity_id AND u.id = i.uom_id
+                 WHERE i.accounting_entity_id = $1 AND i.id = $2
+                 LIMIT 1`,
+                [aeId, resolvedItemId]
+              );
+              const item = itemRes.rows[0];
+              if (!item) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Item ${resolvedItemId} not found in entity.`);
+              if (item.item_type !== "stock") {
+                throw new MizanApiError("VALIDATION_FAILED", "Goods receipts accept stock items only for stock lines.");
+              }
+              if (item.uom_id !== l.uom_id) {
+                throw new MizanApiError("VALIDATION_FAILED", "Goods receipt line UOM must match item configured UOM.");
+              }
+              unitScale = Number(item.unit_scale);
+            } else {
+              const uomRes = await tx.query<{ unit_scale: number }>(
+                `SELECT unit_scale FROM public.units_of_measure WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
+                [aeId, l.uom_id]
+              );
+              if (!uomRes.rows[0]) {
+                throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `UOM ${l.uom_id} not found in entity.`);
+              }
+              unitScale = Number(uomRes.rows[0].unit_scale);
             }
 
-            const unitCostMinor = parseBigIntMinorString(l.unit_cost_minor);
+            const unitCostMinor = linkedPoLine
+              ? BigInt(linkedPoLine.unit_cost_minor)
+              : parseBigIntMinorString(l.unit_cost_minor);
             const { baseAmountMinor: baseUnitCost } = buildConversionSafeBaseAmount(
               unitCostMinor,
               payload.exchange_rate,
@@ -1210,19 +1340,24 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             const lineId = randomUUID();
             await tx.query(
               `INSERT INTO public.goods_receipt_lines (
-                 id, accounting_entity_id, goods_receipt_id, line_no, item_id, uom_id, unit_scale,
+                 id, accounting_entity_id, goods_receipt_id, purchase_order_id, purchase_order_line_id,
+                 line_kind, posting_account_id, line_no, item_id, uom_id, unit_scale,
                  received_qty_scaled, accepted_qty_scaled, rejected_qty_scaled, quarantine_qty_scaled,
                  unit_cost_minor, base_unit_cost_minor, accepted_value_base_minor,
                  lot_number, production_date, expiry_date
-               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,0,0,0,$9,$10,0,$11,$12::date,$13::date)`,
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,0,0,0,$13,$14,0,$15,$16::date,$17::date)`,
               [
                 lineId,
                 aeId,
                 receiptId,
+                payload.purchase_order_id ?? null,
+                l.purchase_order_line_id ?? null,
+                lineKind,
+                postingAccountId,
                 i + 1,
-                l.item_id,
+                resolvedItemId,
                 l.uom_id,
-                Number(item.unit_scale),
+                unitScale,
                 l.received_qty_scaled,
                 unitCostMinor.toString(),
                 baseUnitCost.toString(),
@@ -1233,10 +1368,13 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             );
             linesOut.push({
               id: lineId,
+              purchase_order_line_id: l.purchase_order_line_id ?? null,
+              line_kind: lineKind,
+              posting_account_id: postingAccountId,
               line_no: i + 1,
-              item_id: l.item_id,
+              item_id: resolvedItemId,
               uom_id: l.uom_id,
-              unit_scale: Number(item.unit_scale),
+              unit_scale: unitScale,
               received_qty_scaled: l.received_qty_scaled,
               accepted_qty_scaled: "0",
               rejected_qty_scaled: "0",
@@ -1534,23 +1672,13 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
           await assertOpenFiscalPeriodInTx(tx, aeId, fiscalPeriodId, receiptDate);
 
           const baseCurr = await getBaseCurrencyInTx(tx, aeId);
-          const maps = await loadPostingMaps(tx, aeId);
-          const invAccId = maps.get("inventory_control");
-          const grniAccId = maps.get("grni_control");
-          if (!invAccId || !grniAccId) {
-            throw new MizanApiError(
-              "CONFLICT",
-              "Posting maps for 'inventory_control' and 'grni_control' must be configured before posting goods receipts.",
-              { conflict_reason: "POSTING_MAP_MISSING" }
-            );
-          }
-          await resolveAccountChecked(tx, aeId, invAccId, baseCurr.code, "inventory_control");
-          await resolveAccountChecked(tx, aeId, grniAccId, baseCurr.code, "grni_control");
-
           const linesRes = await tx.query<{
             id: string;
             line_no: number;
-            item_id: string;
+            purchase_order_line_id: string | null;
+            line_kind: "stock" | "service" | "expense" | "asset";
+            item_id: string | null;
+            posting_account_id: string | null;
             unit_scale: number;
             accepted_qty_scaled: string;
             base_unit_cost_minor: string;
@@ -1558,7 +1686,8 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             production_date: unknown;
             expiry_date: unknown;
           }>(
-            `SELECT id, line_no, item_id, unit_scale, accepted_qty_scaled::text, base_unit_cost_minor::text,
+            `SELECT id, line_no, purchase_order_line_id, line_kind, item_id, posting_account_id,
+                    unit_scale, accepted_qty_scaled::text, base_unit_cost_minor::text,
                     lot_number, production_date, expiry_date
              FROM public.goods_receipt_lines
              WHERE accounting_entity_id = $1 AND goods_receipt_id = $2
@@ -1567,66 +1696,130 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             [aeId, receiptId]
           );
 
+          const acceptedLines = linesRes.rows.filter((l) => BigInt(l.accepted_qty_scaled) > 0n);
+          const acceptedStockLines = acceptedLines.filter((l) => l.line_kind === "stock");
+          const acceptedNonStockLines = acceptedLines.filter((l) => l.line_kind !== "stock");
+
+          const maps = await loadPostingMaps(tx, aeId);
+          const invAccId = maps.get("inventory_control");
+          const grniAccId = maps.get("grni_control");
+          if (!grniAccId || (acceptedStockLines.length > 0 && !invAccId)) {
+            throw new MizanApiError(
+              "CONFLICT",
+              "Posting maps for 'inventory_control' (for stock lines) and 'grni_control' must be configured before posting goods receipts.",
+              { conflict_reason: "POSTING_MAP_MISSING" }
+            );
+          }
+          if (acceptedStockLines.length > 0 && invAccId) {
+            await resolveAccountChecked(tx, aeId, invAccId, baseCurr.code, "inventory_control");
+          }
+          await resolveAccountChecked(tx, aeId, grniAccId, baseCurr.code, "grni_control");
+
           const docNum = String(cur["document_number"]);
           const whId = String(cur["warehouse_id"]);
           let totalAcceptedBase = 0n;
+          let totalAcceptedStockBase = 0n;
+          const nonStockLineValues = new Map<string, bigint>();
           const lineLinks: {
             lineId: string;
-            movId: string;
-            layerId: string;
+            movId: string | null;
+            layerId: string | null;
             valBase: bigint;
             batchId: string | null;
             lotNumber: string | null;
           }[] = [];
 
-          // Compute exact value & prepare JE FIRST so stock_movements can carry journal_entry_id
-          const acceptedLines = linesRes.rows.filter((l) => BigInt(l.accepted_qty_scaled) > 0n);
-          for (const l of acceptedLines) {
+          for (const l of acceptedStockLines) {
+            if (!l.item_id) {
+              throw new MizanApiError("VALIDATION_FAILED", `Stock GRN line ${l.line_no} is missing item_id.`);
+            }
             const val = divideRoundHalfAway(
               safeMultiply(BigInt(l.accepted_qty_scaled), BigInt(l.base_unit_cost_minor)),
               pow10BigInt(Number(l.unit_scale))
             );
+            totalAcceptedStockBase = safeAdd(totalAcceptedStockBase, val);
+            totalAcceptedBase = safeAdd(totalAcceptedBase, val);
+          }
+
+          for (const l of acceptedNonStockLines) {
+            if (!l.posting_account_id) {
+              throw new MizanApiError(
+                "CONFLICT",
+                `Non-stock GRN line ${l.line_no} (${l.line_kind}) requires a configured posting_account_id.`,
+                { conflict_reason: "POSTING_MAP_MISSING" }
+              );
+            }
+            await resolveAccountChecked(tx, aeId, l.posting_account_id, baseCurr.code, `grn_line_${l.line_no}`);
+            const val = divideRoundHalfAway(
+              safeMultiply(BigInt(l.accepted_qty_scaled), BigInt(l.base_unit_cost_minor)),
+              pow10BigInt(Number(l.unit_scale))
+            );
+            nonStockLineValues.set(l.id, val);
             totalAcceptedBase = safeAdd(totalAcceptedBase, val);
           }
 
           let jeId: string | null = null;
           if (totalAcceptedBase > 0n) {
+            const jeLines: {
+              accountId: string;
+              currencyCode: string;
+              amountMinor: bigint;
+              exchangeRate: string;
+              baseAmountMinor: bigint;
+              memo: string;
+            }[] = [];
+            if (totalAcceptedStockBase > 0n && invAccId) {
+              jeLines.push({
+                accountId: invAccId,
+                currencyCode: baseCurr.code,
+                amountMinor: totalAcceptedStockBase,
+                exchangeRate: "1.000000",
+                baseAmountMinor: totalAcceptedStockBase,
+                memo: `GRN ${docNum} inventory recognition`,
+              });
+            }
+            for (const l of acceptedNonStockLines) {
+              const val = nonStockLineValues.get(l.id) ?? 0n;
+              if (val > 0n && l.posting_account_id) {
+                jeLines.push({
+                  accountId: l.posting_account_id,
+                  currencyCode: baseCurr.code,
+                  amountMinor: val,
+                  exchangeRate: "1.000000",
+                  baseAmountMinor: val,
+                  memo: `GRN ${docNum} line ${l.line_no} (${l.line_kind}) acceptance`,
+                });
+              }
+            }
+            jeLines.push({
+              accountId: grniAccId,
+              currencyCode: baseCurr.code,
+              amountMinor: -totalAcceptedBase,
+              exchangeRate: "1.000000",
+              baseAmountMinor: -totalAcceptedBase,
+              memo: `GRN ${docNum} GRNI accrual`,
+            });
+
             const je = await insertBalancedJournalEntryInTx(tx, {
               ctx,
               fiscalPeriodId,
               entryDate: receiptDate,
-              description: `Goods receipt ${docNum} (Dr Inventory / Cr GRNI)`,
+              description: `Goods receipt ${docNum} (Dr Inventory/Expense/Asset / Cr GRNI)`,
               idempotencyKey: `${idempotencyKey}:je`,
               requestHash,
               baseCurrencyCode: baseCurr.code,
-              lines: [
-                {
-                  accountId: invAccId,
-                  currencyCode: baseCurr.code,
-                  amountMinor: totalAcceptedBase,
-                  exchangeRate: "1.000000",
-                  baseAmountMinor: totalAcceptedBase,
-                  memo: `GRN ${docNum} inventory recognition`,
-                },
-                {
-                  accountId: grniAccId,
-                  currencyCode: baseCurr.code,
-                  amountMinor: -totalAcceptedBase,
-                  exchangeRate: "1.000000",
-                  baseAmountMinor: -totalAcceptedBase,
-                  memo: `GRN ${docNum} GRNI accrual`,
-                },
-              ],
+              lines: jeLines,
               nowUtcIso,
             });
             jeId = je.journalEntryId;
           }
 
-          for (const l of acceptedLines) {
+          for (const l of acceptedStockLines) {
+            const itemId = l.item_id!;
             const added = await addInventoryCostLayerInTx(tx, {
               aeId,
               warehouseId: whId,
-              itemId: l.item_id,
+              itemId,
               documentNumber: docNum,
               movementType: "receipt",
               quantityScaled: BigInt(l.accepted_qty_scaled),
@@ -1642,7 +1835,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             const expDate = l.expiry_date ? normalizeDate(l.expiry_date) : null;
             const batchPolicy = await shouldUseBatchEngineInTx(tx, {
               aeId,
-              itemId: l.item_id,
+              itemId,
               warehouseId: whId,
               hasExplicitBatchHint: Boolean(l.lot_number || prodDate || expDate),
             });
@@ -1652,7 +1845,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
               const resolvedLot = l.lot_number?.trim() || buildAutoLotNumber(docNum, Number(l.line_no));
               const recBatch = await receiveBatchInTx(tx, {
                 aeId,
-                itemId: l.item_id,
+                itemId,
                 warehouseId: whId,
                 lotNumber: resolvedLot,
                 productionDate: prodDate,
@@ -1682,6 +1875,17 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             });
           }
 
+          for (const l of acceptedNonStockLines) {
+            lineLinks.push({
+              lineId: l.id,
+              movId: null,
+              layerId: null,
+              valBase: nonStockLineValues.get(l.id) ?? 0n,
+              batchId: null,
+              lotNumber: null,
+            });
+          }
+
           // Link stock_movement_id, fifo_layer_id & item_batch_id on lines WHILE parent is still draft!
           for (const lk of lineLinks) {
             await tx.query(
@@ -1694,6 +1898,118 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
                WHERE accounting_entity_id = $1 AND id = $2`,
               [aeId, lk.lineId, lk.movId, lk.layerId, lk.valBase.toString(), lk.batchId, lk.lotNumber]
             );
+          }
+
+          // Update linked Purchase Order line received quantities atomically under deterministic locking
+          const poLineIncrements = new Map<string, bigint>();
+          for (const l of acceptedLines) {
+            if (l.purchase_order_line_id) {
+              poLineIncrements.set(
+                l.purchase_order_line_id,
+                safeAdd(poLineIncrements.get(l.purchase_order_line_id) ?? 0n, BigInt(l.accepted_qty_scaled))
+              );
+            }
+          }
+          const linkedPoId = cur["purchase_order_id"] ? String(cur["purchase_order_id"]) : null;
+          if (poLineIncrements.size > 0 || linkedPoId) {
+            const poIdsToCheck = new Set<string>();
+            if (linkedPoId) poIdsToCheck.add(linkedPoId);
+
+            const sortedPoLineIds = [...poLineIncrements.keys()].sort();
+            if (sortedPoLineIds.length > 0) {
+              const poLineRows = await tx.query<{
+                id: string;
+                purchase_order_id: string;
+                qty_ordered_scaled: string;
+                qty_received_scaled: string;
+              }>(
+                `SELECT id, purchase_order_id, qty_ordered_scaled::text, qty_received_scaled::text
+                 FROM public.purchase_order_lines
+                 WHERE accounting_entity_id = $1 AND id = ANY($2::uuid[])
+                 ORDER BY id ASC
+                 FOR UPDATE`,
+                [aeId, sortedPoLineIds]
+              );
+              const byId = new Map(poLineRows.rows.map((r) => [r.id, r]));
+              for (const poLineId of sortedPoLineIds) {
+                const pol = byId.get(poLineId);
+                if (!pol) {
+                  throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Linked purchase order line not found.");
+                }
+                poIdsToCheck.add(pol.purchase_order_id);
+                const inc = poLineIncrements.get(poLineId) ?? 0n;
+                const nextReceived = safeAdd(BigInt(pol.qty_received_scaled), inc);
+                if (nextReceived > BigInt(pol.qty_ordered_scaled)) {
+                  throw new MizanApiError(
+                    "CONFLICT",
+                    `Accepted quantity exceeds remaining ordered quantity on purchase order line ${poLineId}.`,
+                    { conflict_reason: "PURCHASE_ORDER_OVER_RECEIPT" }
+                  );
+                }
+                await tx.query(
+                  `UPDATE public.purchase_order_lines
+                   SET qty_received_scaled = $3, updated_at_utc = $4
+                   WHERE accounting_entity_id = $1 AND id = $2`,
+                  [aeId, poLineId, nextReceived.toString(), nowUtcIso]
+                );
+              }
+            }
+
+            for (const poId of [...poIdsToCheck].sort()) {
+              const poRes = await tx.query<{ status: string; document_number: string }>(
+                `SELECT status, document_number FROM public.purchase_orders WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
+                [aeId, poId]
+              );
+              const poRow = poRes.rows[0];
+              const poStatus = poRow?.status;
+              if (poRow && poStatus && (poStatus === "approved" || poStatus === "open" || poStatus === "received")) {
+                const remRes = await tx.query<{ cnt: string }>(
+                  `SELECT COUNT(*)::text AS cnt
+                   FROM public.purchase_order_lines
+                   WHERE accounting_entity_id = $1
+                     AND purchase_order_id = $2
+                     AND (
+                       (line_kind = 'stock' AND qty_received_scaled < qty_ordered_scaled)
+                       OR (line_kind <> 'stock' AND qty_received_scaled < qty_ordered_scaled AND qty_invoiced_scaled < qty_ordered_scaled)
+                     )`,
+                  [aeId, poId]
+                );
+                const remainingCount = Number(remRes.rows[0]?.cnt ?? "0");
+                const nextPoStatus = remainingCount === 0 ? "received" : "open";
+                if (nextPoStatus !== poStatus) {
+                  await tx.query(
+                    `UPDATE public.purchase_orders
+                     SET status = $3
+                     WHERE accounting_entity_id = $1 AND id = $2`,
+                    [aeId, poId, nextPoStatus]
+                  );
+                  await appendStateEvent(tx, {
+                    aeId,
+                    entityTable: "purchase_orders",
+                    entityId: poId,
+                    documentNumber: poRow.document_number,
+                    fromState: poStatus,
+                    toState: nextPoStatus,
+                    actorUserId: ctx.actor.user_id,
+                    actorName: ctx.actor.display_name,
+                    nowUtcIso,
+                  });
+                  await appendAudit(tx, {
+                    aeId,
+                    siteId: ctx.entity.site_id,
+                    actorUserId: ctx.actor.user_id,
+                    actorName: ctx.actor.display_name,
+                    actorRole: ctx.actor.role_code,
+                    action: `purchase_order.${nextPoStatus}`,
+                    entityTable: "purchase_orders",
+                    entityId: poId,
+                    documentNumber: poRow.document_number,
+                    summary: `Transitioned purchase order ${poRow.document_number} from ${poStatus} to ${nextPoStatus} on goods receipt ${docNum} post`,
+                    requestId: meta.request_id,
+                  });
+                }
+              }
+            }
           }
 
           const nextVersion = Number(cur["version"]) + 1;
@@ -1726,7 +2042,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             entityTable: "goods_receipts",
             entityId: receiptId,
             documentNumber: docNum,
-            summary: `Posted goods receipt ${docNum} (Inventory/GRNI=${totalAcceptedBase.toString()})`,
+            summary: `Posted goods receipt ${docNum} (Inventory/Expense/GRNI=${totalAcceptedBase.toString()})`,
             requestId: meta.request_id,
           });
 
@@ -2101,6 +2417,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
                 line_no: Number(l["line_no"]),
                 line_kind: String(l["line_kind"] ?? "stock"),
                 goods_receipt_line_id: (l["goods_receipt_line_id"] as string | null) ?? null,
+                purchase_order_line_id: (l["purchase_order_line_id"] as string | null) ?? null,
                 item_id: (l["item_id"] as string | null) ?? null,
                 warehouse_id: (l["warehouse_id"] as string | null) ?? null,
                 expense_account_id: (l["expense_account_id"] as string | null) ?? null,
@@ -2112,6 +2429,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
                 charges_minor: String(l["charges_minor"] ?? "0"),
                 line_gross_minor: String(l["line_gross_minor"]),
                 tax_rate_id: (l["tax_rate_id"] as string | null) ?? null,
+                tax_category_snapshot: (l["tax_category_snapshot"] as string | null) ?? null,
                 tax_rate_bps: Number(l["tax_rate_bps"] ?? 0),
                 tax_amount_minor: String(l["tax_amount_minor"] ?? "0"),
                 is_tax_recoverable: Boolean(l["is_tax_recoverable"] ?? false),
@@ -2161,10 +2479,14 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
           let recTaxTotal = 0n;
           let nonRecTaxTotal = 0n;
 
+          const poLineRequestedQty = new Map<string, bigint>();
+          const poLineRemainingQty = new Map<string, bigint>();
+
           const computedLines: {
             lineNo: number;
             lineKind: string;
             grLineId: string | null;
+            poLineId: string | null;
             itemId: string | null;
             warehouseId: string | null;
             uomId: string | null;
@@ -2177,6 +2499,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             chargesMinor: bigint;
             lineGrossMinor: bigint;
             taxRateId: string | null;
+            taxCategorySnapshot: string;
             taxRateBps: number;
             taxAmountMinor: bigint;
             isTaxRecoverable: boolean;
@@ -2194,11 +2517,136 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
               throw new MizanApiError("VALIDATION_FAILED", `Line ${i + 1} net amount cannot be negative.`);
             }
 
-            let taxBps = l.tax_rate_bps ?? 0;
-            let isRecoverable = l.is_tax_recoverable ?? false;
+            const grLineId = l.goods_receipt_line_id ?? null;
+            let poLineId = l.purchase_order_line_id ?? null;
+            let resolvedItemId = l.item_id ?? null;
+            let resolvedUomId = l.uom_id ?? null;
+            let resolvedExpenseAccId = l.expense_account_id ?? null;
+
+            if (grLineId) {
+              const grlRes = await tx.query<{
+                id: string;
+                purchase_order_line_id: string | null;
+                line_kind: string;
+                item_id: string | null;
+                uom_id: string;
+                unit_scale: number;
+                posting_account_id: string | null;
+                party_link_id: string;
+              }>(
+                `SELECT grl.id, grl.purchase_order_line_id, grl.line_kind, grl.item_id, grl.uom_id,
+                        grl.unit_scale, grl.posting_account_id, gr.party_link_id
+                 FROM public.goods_receipt_lines grl
+                 JOIN public.goods_receipts gr
+                   ON gr.accounting_entity_id = grl.accounting_entity_id AND gr.id = grl.goods_receipt_id
+                 WHERE grl.accounting_entity_id = $1 AND grl.id = $2 LIMIT 1`,
+                [aeId, grLineId]
+              );
+              const grl = grlRes.rows[0];
+              if (!grl) {
+                throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Goods receipt line ${grLineId} not found.`);
+              }
+              if (poLineId && grl.purchase_order_line_id && poLineId !== grl.purchase_order_line_id) {
+                throw new MizanApiError("CONFLICT", `Line ${i + 1} purchase_order_line_id does not match goods receipt line.`, {
+                  conflict_reason: "PURCHASE_ORDER_LINE_MISMATCH",
+                });
+              }
+              if (poLineId && !grl.purchase_order_line_id) {
+                throw new MizanApiError("CONFLICT", `Line ${i + 1} goods receipt line is not linked to a purchase order line.`, {
+                  conflict_reason: "PURCHASE_ORDER_LINE_MISMATCH",
+                });
+              }
+              poLineId = poLineId ?? grl.purchase_order_line_id ?? null;
+              resolvedExpenseAccId = resolvedExpenseAccId ?? grl.posting_account_id ?? null;
+              resolvedItemId = resolvedItemId ?? grl.item_id ?? null;
+              resolvedUomId = resolvedUomId ?? grl.uom_id ?? null;
+            }
+
+            if (poLineId) {
+              const polRes = await tx.query<{
+                id: string;
+                line_kind: string;
+                item_id: string | null;
+                uom_id: string;
+                unit_scale: number;
+                currency_code: string;
+                qty_ordered_scaled: string;
+                qty_invoiced_scaled: string;
+                posting_account_id: string | null;
+                party_link_id: string;
+                po_status: string;
+              }>(
+                `SELECT pol.id, pol.line_kind, pol.item_id, pol.uom_id, pol.unit_scale, pol.currency_code,
+                        pol.qty_ordered_scaled::text, pol.qty_invoiced_scaled::text, pol.posting_account_id,
+                        po.party_link_id, po.status AS po_status
+                 FROM public.purchase_order_lines pol
+                 JOIN public.purchase_orders po
+                   ON po.accounting_entity_id = pol.accounting_entity_id AND po.id = pol.purchase_order_id
+                 WHERE pol.accounting_entity_id = $1 AND pol.id = $2 LIMIT 1`,
+                [aeId, poLineId]
+              );
+              const pol = polRes.rows[0];
+              if (!pol) {
+                throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Purchase order line ${poLineId} not found.`);
+              }
+              if (pol.po_status !== "approved" && pol.po_status !== "open" && pol.po_status !== "received") {
+                throw new MizanApiError("CONFLICT", `Purchase order must be approved before invoicing (current=${pol.po_status}).`, {
+                  conflict_reason: "PURCHASE_ORDER_NOT_APPROVED",
+                });
+              }
+              if (pol.party_link_id !== payload.party_link_id) {
+                throw new MizanApiError("CONFLICT", `Line ${i + 1} PO supplier does not match supplier invoice party.`, {
+                  conflict_reason: "SUPPLIER_MISMATCH",
+                });
+              }
+              if (pol.currency_code !== payload.currency_code) {
+                throw new MizanApiError("CONFLICT", `Line ${i + 1} PO currency (${pol.currency_code}) does not match invoice currency (${payload.currency_code}).`, {
+                  conflict_reason: "CURRENCY_MISMATCH",
+                });
+              }
+              if (resolvedUomId && pol.uom_id !== resolvedUomId) {
+                throw new MizanApiError("CONFLICT", `Line ${i + 1} UOM does not match purchase order line UOM.`, {
+                  conflict_reason: "UOM_MISMATCH",
+                });
+              }
+              resolvedUomId = resolvedUomId ?? pol.uom_id;
+              if (Number(pol.unit_scale) !== l.unit_scale) {
+                throw new MizanApiError("CONFLICT", `Line ${i + 1} unit_scale does not match purchase order line unit_scale.`, {
+                  conflict_reason: "UOM_MISMATCH",
+                });
+              }
+              if (pol.line_kind !== l.line_kind) {
+                throw new MizanApiError("CONFLICT", `Line ${i + 1} line_kind (${l.line_kind}) does not match PO line_kind (${pol.line_kind}).`, {
+                  conflict_reason: "LINE_KIND_MISMATCH",
+                });
+              }
+              if (pol.item_id && resolvedItemId && pol.item_id !== resolvedItemId) {
+                throw new MizanApiError("CONFLICT", `Line ${i + 1} item_id does not match purchase order line item_id.`, {
+                  conflict_reason: "ITEM_MISMATCH",
+                });
+              }
+              resolvedItemId = resolvedItemId ?? pol.item_id ?? null;
+              resolvedExpenseAccId = resolvedExpenseAccId ?? pol.posting_account_id ?? null;
+              if (l.line_kind !== "stock" && !resolvedExpenseAccId) {
+                throw new MizanApiError("CONFLICT", `Non-stock PO line ${i + 1} requires a configured posting_account_id.`, {
+                  conflict_reason: "POSTING_MAP_MISSING",
+                });
+              }
+              poLineRemainingQty.set(poLineId, BigInt(pol.qty_ordered_scaled) - BigInt(pol.qty_invoiced_scaled));
+              poLineRequestedQty.set(poLineId, safeAdd(poLineRequestedQty.get(poLineId) ?? 0n, qtyScaled));
+            }
+
+            let taxBps = 0;
+            let isRecoverable = false;
+            let taxCategorySnapshot: string;
             if (l.tax_rate_id) {
-              const trRes = await tx.query<{ rate_bps: number; is_input_recoverable: boolean; is_active: boolean }>(
-                `SELECT rate_bps, is_input_recoverable, is_active
+              const trRes = await tx.query<{
+                rate_bps: number;
+                is_input_recoverable: boolean;
+                is_active: boolean;
+                tax_category: string | null;
+              }>(
+                `SELECT rate_bps, is_input_recoverable, is_active, tax_category
                  FROM public.tax_rates
                  WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
                 [aeId, l.tax_rate_id]
@@ -2209,6 +2657,13 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
               }
               taxBps = Number(tr.rate_bps);
               isRecoverable = Boolean(tr.is_input_recoverable);
+              taxCategorySnapshot = tr.tax_category ?? (taxBps === 0 ? "zero_rated" : "standard");
+            } else if (l.tax_category) {
+              taxCategorySnapshot = l.tax_category;
+              taxBps = 0;
+              isRecoverable = false;
+            } else {
+              throw new MizanApiError("VALIDATION_FAILED", `Supplier invoice line ${i + 1} requires tax_rate_id or tax_category.`);
             }
 
             const taxAmt = computeTaxMinor(lineGross, taxBps);
@@ -2220,11 +2675,12 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             computedLines.push({
               lineNo: i + 1,
               lineKind: l.line_kind,
-              grLineId: l.goods_receipt_line_id ?? null,
-              itemId: l.item_id ?? null,
+              grLineId,
+              poLineId,
+              itemId: resolvedItemId,
               warehouseId: l.warehouse_id ?? null,
-              uomId: l.uom_id ?? null,
-              expenseAccountId: l.expense_account_id ?? null,
+              uomId: resolvedUomId,
+              expenseAccountId: resolvedExpenseAccId,
               description: l.description,
               qtyScaled,
               unitScale: l.unit_scale,
@@ -2233,10 +2689,22 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
               chargesMinor: chg,
               lineGrossMinor: lineGross,
               taxRateId: l.tax_rate_id ?? null,
+              taxCategorySnapshot,
               taxRateBps: taxBps,
               taxAmountMinor: taxAmt,
               isTaxRecoverable: isRecoverable,
             });
+          }
+
+          for (const [poLineId, reqQty] of poLineRequestedQty.entries()) {
+            const rem = poLineRemainingQty.get(poLineId) ?? 0n;
+            if (reqQty > rem) {
+              throw new MizanApiError(
+                "CONFLICT",
+                `Invoiced quantity (${reqQty.toString()}) exceeds remaining purchase order line quantity (${rem.toString()}).`,
+                { conflict_reason: "PURCHASE_ORDER_OVER_INVOICE" }
+              );
+            }
           }
 
           const headerDisc = parseBigIntMinorString(payload.discount_minor);
@@ -2312,16 +2780,17 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             await tx.query(
               `INSERT INTO public.supplier_invoice_lines (
                  accounting_entity_id, supplier_invoice_id, line_no, line_kind, goods_receipt_line_id,
-                 item_id, warehouse_id, uom_id, expense_account_id, description,
+                 purchase_order_line_id, item_id, warehouse_id, uom_id, expense_account_id, description,
                  quantity_scaled, unit_scale, unit_cost_minor, discount_minor, charges_minor,
-                 line_gross_minor, tax_rate_id, tax_rate_bps, tax_amount_minor, is_tax_recoverable
-               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+                 line_gross_minor, tax_rate_id, tax_category_snapshot, tax_rate_bps, tax_amount_minor, is_tax_recoverable
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
               [
                 aeId,
                 invId,
                 cl.lineNo,
                 cl.lineKind,
                 cl.grLineId,
+                cl.poLineId,
                 cl.itemId,
                 cl.warehouseId,
                 cl.uomId,
@@ -2334,6 +2803,7 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
                 cl.chargesMinor.toString(),
                 cl.lineGrossMinor.toString(),
                 cl.taxRateId,
+                cl.taxCategorySnapshot,
                 cl.taxRateBps,
                 cl.taxAmountMinor.toString(),
                 cl.isTaxRecoverable,
@@ -2423,6 +2893,11 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             taxTotal = 0n;
             recTax = 0n;
             nonRecTax = 0n;
+            const curPartyId = String(cur["party_link_id"]);
+            const curCurrency = String(cur["currency_code"]);
+            const poLineRequestedQty = new Map<string, bigint>();
+            const poLineRemainingQty = new Map<string, bigint>();
+
             for (let i = 0; i < payload.lines.length; i++) {
               const l = payload.lines[i]!;
               const qtyScaled = BigInt(l.quantity_scaled);
@@ -2430,16 +2905,148 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
               const disc = parseBigIntMinorString(l.discount_minor);
               const chg = parseBigIntMinorString(l.charges_minor);
               const lineGross = safeAdd(safeSubtract(computeLineGrossMinor(qtyScaled, unitCostMinor, l.unit_scale), disc), chg);
-              let taxBps = l.tax_rate_bps ?? 0;
-              let isRec = l.is_tax_recoverable ?? false;
+
+              const grLineId = l.goods_receipt_line_id ?? null;
+              let poLineId = l.purchase_order_line_id ?? null;
+              let resolvedItemId = l.item_id ?? null;
+              let resolvedUomId = l.uom_id ?? null;
+              let resolvedExpenseAccId = l.expense_account_id ?? null;
+
+              if (grLineId) {
+                const grlRes = await tx.query<{
+                  id: string;
+                  purchase_order_line_id: string | null;
+                  line_kind: string;
+                  item_id: string | null;
+                  uom_id: string;
+                  posting_account_id: string | null;
+                }>(
+                  `SELECT grl.id, grl.purchase_order_line_id, grl.line_kind, grl.item_id, grl.uom_id, grl.posting_account_id
+                   FROM public.goods_receipt_lines grl
+                   WHERE grl.accounting_entity_id = $1 AND grl.id = $2 LIMIT 1`,
+                  [aeId, grLineId]
+                );
+                const grl = grlRes.rows[0];
+                if (!grl) {
+                  throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Goods receipt line ${grLineId} not found.`);
+                }
+                if (poLineId && grl.purchase_order_line_id && poLineId !== grl.purchase_order_line_id) {
+                  throw new MizanApiError("CONFLICT", `Line ${i + 1} purchase_order_line_id does not match goods receipt line.`, {
+                    conflict_reason: "PURCHASE_ORDER_LINE_MISMATCH",
+                  });
+                }
+                if (poLineId && !grl.purchase_order_line_id) {
+                  throw new MizanApiError("CONFLICT", `Line ${i + 1} goods receipt line is not linked to a purchase order line.`, {
+                    conflict_reason: "PURCHASE_ORDER_LINE_MISMATCH",
+                  });
+                }
+                poLineId = poLineId ?? grl.purchase_order_line_id ?? null;
+                resolvedExpenseAccId = resolvedExpenseAccId ?? grl.posting_account_id ?? null;
+                resolvedItemId = resolvedItemId ?? grl.item_id ?? null;
+                resolvedUomId = resolvedUomId ?? grl.uom_id ?? null;
+              }
+
+              if (poLineId) {
+                const polRes = await tx.query<{
+                  id: string;
+                  line_kind: string;
+                  item_id: string | null;
+                  uom_id: string;
+                  unit_scale: number;
+                  currency_code: string;
+                  qty_ordered_scaled: string;
+                  qty_invoiced_scaled: string;
+                  posting_account_id: string | null;
+                  party_link_id: string;
+                  po_status: string;
+                }>(
+                  `SELECT pol.id, pol.line_kind, pol.item_id, pol.uom_id, pol.unit_scale, pol.currency_code,
+                          pol.qty_ordered_scaled::text, pol.qty_invoiced_scaled::text, pol.posting_account_id,
+                          po.party_link_id, po.status AS po_status
+                   FROM public.purchase_order_lines pol
+                   JOIN public.purchase_orders po
+                     ON po.accounting_entity_id = pol.accounting_entity_id AND po.id = pol.purchase_order_id
+                   WHERE pol.accounting_entity_id = $1 AND pol.id = $2 LIMIT 1`,
+                  [aeId, poLineId]
+                );
+                const pol = polRes.rows[0];
+                if (!pol) {
+                  throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Purchase order line ${poLineId} not found.`);
+                }
+                if (pol.po_status !== "approved" && pol.po_status !== "open" && pol.po_status !== "received") {
+                  throw new MizanApiError("CONFLICT", `Purchase order must be approved before invoicing (current=${pol.po_status}).`, {
+                    conflict_reason: "PURCHASE_ORDER_NOT_APPROVED",
+                  });
+                }
+                if (pol.party_link_id !== curPartyId) {
+                  throw new MizanApiError("CONFLICT", `Line ${i + 1} PO supplier does not match supplier invoice party.`, {
+                    conflict_reason: "SUPPLIER_MISMATCH",
+                  });
+                }
+                if (pol.currency_code !== curCurrency) {
+                  throw new MizanApiError("CONFLICT", `Line ${i + 1} PO currency (${pol.currency_code}) does not match invoice currency (${curCurrency}).`, {
+                    conflict_reason: "CURRENCY_MISMATCH",
+                  });
+                }
+                if (resolvedUomId && pol.uom_id !== resolvedUomId) {
+                  throw new MizanApiError("CONFLICT", `Line ${i + 1} UOM does not match purchase order line UOM.`, {
+                    conflict_reason: "UOM_MISMATCH",
+                  });
+                }
+                resolvedUomId = resolvedUomId ?? pol.uom_id;
+                if (Number(pol.unit_scale) !== l.unit_scale) {
+                  throw new MizanApiError("CONFLICT", `Line ${i + 1} unit_scale does not match purchase order line unit_scale.`, {
+                    conflict_reason: "UOM_MISMATCH",
+                  });
+                }
+                if (pol.line_kind !== l.line_kind) {
+                  throw new MizanApiError("CONFLICT", `Line ${i + 1} line_kind (${l.line_kind}) does not match PO line_kind (${pol.line_kind}).`, {
+                    conflict_reason: "LINE_KIND_MISMATCH",
+                  });
+                }
+                if (pol.item_id && resolvedItemId && pol.item_id !== resolvedItemId) {
+                  throw new MizanApiError("CONFLICT", `Line ${i + 1} item_id does not match purchase order line item_id.`, {
+                    conflict_reason: "ITEM_MISMATCH",
+                  });
+                }
+                resolvedItemId = resolvedItemId ?? pol.item_id ?? null;
+                resolvedExpenseAccId = resolvedExpenseAccId ?? pol.posting_account_id ?? null;
+                if (l.line_kind !== "stock" && !resolvedExpenseAccId) {
+                  throw new MizanApiError("CONFLICT", `Non-stock PO line ${i + 1} requires a configured posting_account_id.`, {
+                    conflict_reason: "POSTING_MAP_MISSING",
+                  });
+                }
+                poLineRemainingQty.set(poLineId, BigInt(pol.qty_ordered_scaled) - BigInt(pol.qty_invoiced_scaled));
+                poLineRequestedQty.set(poLineId, safeAdd(poLineRequestedQty.get(poLineId) ?? 0n, qtyScaled));
+              }
+
+              let taxBps = 0;
+              let isRec = false;
+              let taxCategorySnapshot: string;
               if (l.tax_rate_id) {
-                const trRes = await tx.query<{ rate_bps: number; is_input_recoverable: boolean }>(
-                  `SELECT rate_bps, is_input_recoverable FROM public.tax_rates WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
+                const trRes = await tx.query<{
+                  rate_bps: number;
+                  is_input_recoverable: boolean;
+                  is_active: boolean;
+                  tax_category: string | null;
+                }>(
+                  `SELECT rate_bps, is_input_recoverable, is_active, tax_category
+                   FROM public.tax_rates WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
                   [aeId, l.tax_rate_id]
                 );
-                if (!trRes.rows[0]) throw new MizanApiError("VALIDATION_FAILED", "Tax rate not found.");
-                taxBps = Number(trRes.rows[0].rate_bps);
-                isRec = Boolean(trRes.rows[0].is_input_recoverable);
+                const tr = trRes.rows[0];
+                if (!tr || !tr.is_active) {
+                  throw new MizanApiError("VALIDATION_FAILED", `Configured tax rate ${l.tax_rate_id} not found or inactive.`);
+                }
+                taxBps = Number(tr.rate_bps);
+                isRec = Boolean(tr.is_input_recoverable);
+                taxCategorySnapshot = tr.tax_category ?? (taxBps === 0 ? "zero_rated" : "standard");
+              } else if (l.tax_category) {
+                taxCategorySnapshot = l.tax_category;
+                taxBps = 0;
+                isRec = false;
+              } else {
+                throw new MizanApiError("VALIDATION_FAILED", `Supplier invoice line ${i + 1} requires tax_rate_id or tax_category.`);
               }
               const taxAmt = computeTaxMinor(lineGross, taxBps);
               subtotal = safeAdd(subtotal, lineGross);
@@ -2450,20 +3057,21 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
               await tx.query(
                 `INSERT INTO public.supplier_invoice_lines (
                    accounting_entity_id, supplier_invoice_id, line_no, line_kind, goods_receipt_line_id,
-                   item_id, warehouse_id, uom_id, expense_account_id, description,
+                   purchase_order_line_id, item_id, warehouse_id, uom_id, expense_account_id, description,
                    quantity_scaled, unit_scale, unit_cost_minor, discount_minor, charges_minor,
-                   line_gross_minor, tax_rate_id, tax_rate_bps, tax_amount_minor, is_tax_recoverable
-                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+                   line_gross_minor, tax_rate_id, tax_category_snapshot, tax_rate_bps, tax_amount_minor, is_tax_recoverable
+                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
                 [
                   aeId,
                   invoiceId,
                   i + 1,
                   l.line_kind,
-                  l.goods_receipt_line_id ?? null,
-                  l.item_id ?? null,
+                  grLineId,
+                  poLineId,
+                  resolvedItemId,
                   l.warehouse_id ?? null,
-                  l.uom_id ?? null,
-                  l.expense_account_id ?? null,
+                  resolvedUomId,
+                  resolvedExpenseAccId,
                   l.description,
                   qtyScaled.toString(),
                   l.unit_scale,
@@ -2472,11 +3080,23 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
                   chg.toString(),
                   lineGross.toString(),
                   l.tax_rate_id ?? null,
+                  taxCategorySnapshot,
                   taxBps,
                   taxAmt.toString(),
                   isRec,
                 ]
               );
+            }
+
+            for (const [poLineId, reqQty] of poLineRequestedQty.entries()) {
+              const rem = poLineRemainingQty.get(poLineId) ?? 0n;
+              if (reqQty > rem) {
+                throw new MizanApiError(
+                  "CONFLICT",
+                  `Invoiced quantity (${reqQty.toString()}) exceeds remaining purchase order line quantity (${rem.toString()}).`,
+                  { conflict_reason: "PURCHASE_ORDER_OVER_INVOICE" }
+                );
+              }
             }
           }
 
@@ -2613,23 +3233,26 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
           for (const l of linesRes.rows) {
             const lineKind = String(l["line_kind"] ?? "stock");
             const grLineId = (l["goods_receipt_line_id"] as string | null) ?? null;
+            const poLineId = (l["purchase_order_line_id"] as string | null) ?? null;
+            let checkedGrPriceVariance = false;
 
-            if (lineKind === "stock") {
-              if (!grLineId) {
-                exceptions.push({
-                  line_no: Number(l["line_no"]),
-                  code: "MISSING_GOODS_RECEIPT_LINK",
-                  blocking: true,
-                  message: "Stock supplier invoice line must be linked to a posted goods receipt line.",
-                });
-                continue;
-              }
+            if (lineKind === "stock" && !grLineId) {
+              exceptions.push({
+                line_no: Number(l["line_no"]),
+                code: "MISSING_GOODS_RECEIPT_LINK",
+                blocking: true,
+                message: "Stock supplier invoice line must be linked to a posted goods receipt line.",
+              });
+              continue;
+            }
+
+            if (grLineId) {
               const grlRes = await tx.query<{
                 id: string;
                 goods_receipt_id: string;
                 gr_status: string;
                 gr_party_link_id: string;
-                item_id: string;
+                item_id: string | null;
                 accepted_qty_scaled: string;
                 unit_cost_minor: string;
                 unit_scale: number;
@@ -2709,6 +3332,100 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
                   tolerance_bps: Number(tol.price_tolerance_bps),
                   message: `Unit price variance (${priceVarBps} bps) exceeds configured tolerance (${tol.price_tolerance_bps} bps); Maker-Checker approval required.`,
                 });
+              }
+              checkedGrPriceVariance = true;
+            }
+
+            if (poLineId) {
+              const polRes = await tx.query<{
+                id: string;
+                currency_code: string;
+                qty_ordered_scaled: string;
+                qty_invoiced_scaled: string;
+                unit_cost_minor: string;
+                party_link_id: string;
+                po_status: string;
+              }>(
+                `SELECT pol.id, pol.currency_code, pol.qty_ordered_scaled::text, pol.qty_invoiced_scaled::text,
+                        pol.unit_cost_minor::text, po.party_link_id, po.status AS po_status
+                 FROM public.purchase_order_lines pol
+                 JOIN public.purchase_orders po
+                   ON po.accounting_entity_id = pol.accounting_entity_id AND po.id = pol.purchase_order_id
+                 WHERE pol.accounting_entity_id = $1 AND pol.id = $2
+                 LIMIT 1`,
+                [aeId, poLineId]
+              );
+              const pol = polRes.rows[0];
+              if (!pol || (pol.po_status !== "approved" && pol.po_status !== "open" && pol.po_status !== "received")) {
+                exceptions.push({
+                  line_no: Number(l["line_no"]),
+                  code: "PURCHASE_ORDER_NOT_APPROVED",
+                  blocking: true,
+                  message: "Linked purchase order must be approved before matching.",
+                });
+              } else {
+                if (pol.party_link_id !== String(cur["party_link_id"])) {
+                  exceptions.push({
+                    line_no: Number(l["line_no"]),
+                    code: "SUPPLIER_MISMATCH",
+                    blocking: true,
+                    message: "Purchase order supplier does not match invoice supplier.",
+                  });
+                }
+                if (pol.currency_code !== String(cur["currency_code"])) {
+                  exceptions.push({
+                    line_no: Number(l["line_no"]),
+                    code: "CURRENCY_MISMATCH",
+                    blocking: true,
+                    message: "Purchase order currency does not match invoice currency.",
+                  });
+                }
+                const otherPoInvRes = await tx.query<{ qty: string }>(
+                  `SELECT COALESCE(SUM(sil.quantity_scaled), 0)::text AS qty
+                   FROM public.supplier_invoice_lines sil
+                   JOIN public.supplier_invoices si
+                     ON si.accounting_entity_id = sil.accounting_entity_id AND si.id = sil.supplier_invoice_id
+                   WHERE sil.accounting_entity_id = $1
+                     AND sil.purchase_order_line_id = $2
+                     AND si.id <> $3
+                     AND si.reversal_of_id IS NULL
+                     AND si.workflow_status <> 'voided'`,
+                  [aeId, poLineId, invoiceId]
+                );
+                const otherQty = BigInt(otherPoInvRes.rows[0]?.qty ?? "0");
+                const postedPoQty = BigInt(pol.qty_invoiced_scaled);
+                const usedPoQty = otherQty > postedPoQty ? otherQty : postedPoQty;
+                const remainingPo = BigInt(pol.qty_ordered_scaled) - usedPoQty;
+                const invQty = BigInt(String(l["quantity_scaled"]));
+                if (invQty > remainingPo) {
+                  exceptions.push({
+                    line_no: Number(l["line_no"]),
+                    code: "QTY_EXCEEDS_PO_REMAINING",
+                    blocking: true,
+                    invoiced_qty_scaled: invQty.toString(),
+                    remaining_ordered_qty_scaled: remainingPo.toString(),
+                    message: `Invoiced qty (${invQty.toString()}) exceeds remaining purchase order qty (${remainingPo.toString()}).`,
+                  });
+                }
+                if (!checkedGrPriceVariance) {
+                  const poUnitCost = BigInt(pol.unit_cost_minor);
+                  const invUnitCost = BigInt(String(l["unit_cost_minor"]));
+                  const diff = invUnitCost >= poUnitCost ? invUnitCost - poUnitCost : poUnitCost - invUnitCost;
+                  const denom = poUnitCost > 0n ? poUnitCost : 1n;
+                  const priceVarBps = Number(divideRoundHalfAway(safeMultiply(diff, 10000n), denom));
+                  if (priceVarBps > Number(tol.price_tolerance_bps)) {
+                    exceptions.push({
+                      line_no: Number(l["line_no"]),
+                      code: "PRICE_TOLERANCE_EXCEEDED",
+                      blocking: false,
+                      po_unit_cost_minor: poUnitCost.toString(),
+                      invoice_unit_cost_minor: invUnitCost.toString(),
+                      variance_bps: priceVarBps,
+                      tolerance_bps: Number(tol.price_tolerance_bps),
+                      message: `Unit price variance (${priceVarBps} bps) vs PO exceeds configured tolerance (${tol.price_tolerance_bps} bps); Maker-Checker approval required.`,
+                    });
+                  }
+                }
               }
             }
 
@@ -2970,9 +3687,10 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
               baseCurr.minorUnitScale
             );
 
-            if (lineKind === "stock" && grLineId) {
+            const poLineId = (l["purchase_order_line_id"] as string | null) ?? null;
+            if (grLineId) {
               if (!grniAccId) {
-                throw new MizanApiError("CONFLICT", "Posting map 'grni_control' is required for stock-matched supplier invoices.", {
+                throw new MizanApiError("CONFLICT", "Posting map 'grni_control' is required for receipt-matched supplier invoices.", {
                   conflict_reason: "POSTING_MAP_MISSING",
                 });
               }
@@ -3051,6 +3769,11 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
               }
             } else {
               // Non-stock expense/service/asset line
+              if (poLineId && !l["expense_account_id"]) {
+                throw new MizanApiError("CONFLICT", "Non-stock PO line requires a configured posting_account_id.", {
+                  conflict_reason: "POSTING_MAP_MISSING",
+                });
+              }
               const targetAccId = (l["expense_account_id"] as string | null) ?? expDefaultAccId;
               if (!targetAccId) {
                 throw new MizanApiError("CONFLICT", "Expense/asset account or 'purchase_expense' posting map required for non-stock line.", {
@@ -3152,6 +3875,126 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             baseAmountMinor: -grandTotalBase,
             memo: `Supplier invoice AP ${docNum}`,
           });
+
+          // Lock and update linked purchase_order_lines deterministically to enforce Three-Way Match & prevent concurrent over-invoicing
+          const poLineIncrements = new Map<string, bigint>();
+          for (const l of linesRes.rows) {
+            const poLineId = (l["purchase_order_line_id"] as string | null) ?? null;
+            if (poLineId) {
+              poLineIncrements.set(
+                poLineId,
+                safeAdd(poLineIncrements.get(poLineId) ?? 0n, BigInt(String(l["quantity_scaled"])))
+              );
+            }
+          }
+          if (poLineIncrements.size > 0) {
+            const sortedPoLineIds = [...poLineIncrements.keys()].sort();
+            const poLineRows = await tx.query<{
+              id: string;
+              purchase_order_id: string;
+              currency_code: string;
+              qty_ordered_scaled: string;
+              qty_invoiced_scaled: string;
+            }>(
+              `SELECT id, purchase_order_id, currency_code, qty_ordered_scaled::text, qty_invoiced_scaled::text
+               FROM public.purchase_order_lines
+               WHERE accounting_entity_id = $1 AND id = ANY($2::uuid[])
+               ORDER BY id ASC
+               FOR UPDATE`,
+              [aeId, sortedPoLineIds]
+            );
+            const polById = new Map(poLineRows.rows.map((r) => [r.id, r]));
+            const poIdsToCheck = new Set<string>();
+
+            for (const poLineId of sortedPoLineIds) {
+              const pol = polById.get(poLineId);
+              if (!pol) {
+                throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Linked purchase order line not found.");
+              }
+              poIdsToCheck.add(pol.purchase_order_id);
+              const inc = poLineIncrements.get(poLineId) ?? 0n;
+              const nextInvoiced = safeAdd(BigInt(pol.qty_invoiced_scaled), inc);
+              if (nextInvoiced > BigInt(pol.qty_ordered_scaled)) {
+                throw new MizanApiError(
+                  "CONFLICT",
+                  `Concurrent invoice posting rejected: invoiced quantity exceeds remaining purchase order line ${poLineId} quantity.`,
+                  { conflict_reason: "PURCHASE_ORDER_OVER_INVOICE" }
+                );
+              }
+              await tx.query(
+                `UPDATE public.purchase_order_lines
+                 SET qty_invoiced_scaled = $3, updated_at_utc = $4
+                 WHERE accounting_entity_id = $1 AND id = $2`,
+                [aeId, poLineId, nextInvoiced.toString(), nowUtcIso]
+              );
+            }
+
+            for (const poId of [...poIdsToCheck].sort()) {
+              const poRes = await tx.query<{ status: string; party_link_id: string; document_number: string }>(
+                `SELECT status, party_link_id, document_number FROM public.purchase_orders WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
+                [aeId, poId]
+              );
+              const poRow = poRes.rows[0];
+              if (!poRow) {
+                throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Linked purchase order not found.");
+              }
+              if (poRow.party_link_id !== String(cur["party_link_id"])) {
+                throw new MizanApiError("CONFLICT", "Purchase order supplier does not match invoice supplier.", {
+                  conflict_reason: "SUPPLIER_MISMATCH",
+                });
+              }
+              if (poRow.status !== "approved" && poRow.status !== "open" && poRow.status !== "received") {
+                throw new MizanApiError("CONFLICT", `Purchase order must be approved before invoicing (current=${poRow.status}).`, {
+                  conflict_reason: "PURCHASE_ORDER_NOT_APPROVED",
+                });
+              }
+              const remRes = await tx.query<{ cnt: string }>(
+                `SELECT COUNT(*)::text AS cnt
+                 FROM public.purchase_order_lines
+                 WHERE accounting_entity_id = $1
+                   AND purchase_order_id = $2
+                   AND (
+                     (line_kind = 'stock' AND qty_received_scaled < qty_ordered_scaled)
+                     OR (line_kind <> 'stock' AND qty_received_scaled < qty_ordered_scaled AND qty_invoiced_scaled < qty_ordered_scaled)
+                   )`,
+                [aeId, poId]
+              );
+              const remainingCount = Number(remRes.rows[0]?.cnt ?? "0");
+              const nextPoStatus = remainingCount === 0 ? "received" : "open";
+              if (nextPoStatus !== poRow.status) {
+                await tx.query(
+                  `UPDATE public.purchase_orders
+                   SET status = $3
+                   WHERE accounting_entity_id = $1 AND id = $2`,
+                  [aeId, poId, nextPoStatus]
+                );
+                await appendStateEvent(tx, {
+                  aeId,
+                  entityTable: "purchase_orders",
+                  entityId: poId,
+                  documentNumber: poRow.document_number,
+                  fromState: poRow.status,
+                  toState: nextPoStatus,
+                  actorUserId: ctx.actor.user_id,
+                  actorName: ctx.actor.display_name,
+                  nowUtcIso,
+                });
+                await appendAudit(tx, {
+                  aeId,
+                  siteId: ctx.entity.site_id,
+                  actorUserId: ctx.actor.user_id,
+                  actorName: ctx.actor.display_name,
+                  actorRole: ctx.actor.role_code,
+                  action: `purchase_order.${nextPoStatus}`,
+                  entityTable: "purchase_orders",
+                  entityId: poId,
+                  documentNumber: poRow.document_number,
+                  summary: `Transitioned purchase order ${poRow.document_number} from ${poRow.status} to ${nextPoStatus} on supplier invoice ${docNum} post`,
+                  requestId: meta.request_id,
+                });
+              }
+            }
+          }
 
           const je = await insertBalancedJournalEntryInTx(tx, {
             ctx,
@@ -5099,6 +5942,56 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
               allocated_minor: amt.toString(),
               base_allocated_minor: row.base_allocated_minor,
             });
+          }
+
+          // Atomically settle linked M13 installment schedule (when supplier payment settles an AP installment)
+          const instLinkRes = await tx.query<{
+            link_id: string;
+            schedule_id: string;
+            amount_minor: string;
+            source_id: string;
+            amount_due_minor: string;
+            amount_paid_minor: string;
+          }>(
+            `SELECT l.id AS link_id, l.schedule_id, l.amount_minor::text,
+                    s.source_id, s.amount_due_minor::text, s.amount_paid_minor::text
+             FROM public.installment_m28_links l
+             JOIN public.installment_schedules s
+               ON s.accounting_entity_id = l.accounting_entity_id AND s.id = l.schedule_id
+             WHERE l.accounting_entity_id = $1
+               AND l.m28_document_table = 'supplier_payments'
+               AND l.m28_document_id = $2
+               AND l.status IN ('processing', 'awaiting_approval')
+             FOR UPDATE OF l, s`,
+            [aeId, payload.payment_id]
+          );
+          for (const lk of instLinkRes.rows) {
+            const matchedAlloc = sorted
+              .filter((it) => it.supplier_invoice_id === lk.source_id)
+              .reduce((acc, it) => acc + parseBigIntMinorString(it.allocated_minor), 0n);
+            if (matchedAlloc <= 0n) {
+              throw new MizanApiError("CONFLICT", "Linked installment schedule source supplier invoice was not allocated by this payment.", {
+                conflict_reason: "INSTALLMENT_SOURCE_INVOICE_MISMATCH",
+              });
+            }
+            const due = BigInt(lk.amount_due_minor);
+            const curPaid = BigInt(lk.amount_paid_minor);
+            const settleAmt = BigInt(lk.amount_minor) < matchedAlloc ? BigInt(lk.amount_minor) : matchedAlloc;
+            const nextPaid = curPaid + settleAmt > due ? due : curPaid + settleAmt;
+            const nextSchedStatus = nextPaid >= due ? "paid" : "partial";
+            await tx.query(
+              `UPDATE public.installment_schedules
+               SET amount_paid_minor = $3::bigint,
+                   status = $4
+               WHERE accounting_entity_id = $1 AND id = $2`,
+              [aeId, lk.schedule_id, nextPaid.toString(), nextSchedStatus]
+            );
+            await tx.query(
+              `UPDATE public.installment_m28_links
+               SET status = 'allocated', allocated_at_utc = now(), updated_at_utc = now()
+               WHERE accounting_entity_id = $1 AND id = $2`,
+              [aeId, lk.link_id]
+            );
           }
 
           await appendAudit(tx, {

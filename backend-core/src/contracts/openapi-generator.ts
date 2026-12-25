@@ -2733,6 +2733,15 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           responses: { "201": { description: "Quotation created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
         },
       },
+      "/entities/{ae_id}/quotations/{quotation_id}/revisions": {
+        post: {
+          operationId: "createQuotationRevision",
+          summary: "Create a new immutable quotation revision superseding the previously issued revision (M07)",
+          parameters: [aeIdParam, uuidPathParam("quotation_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "New quotation revision created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
+        },
+      },
       "/entities/{ae_id}/quotations/{quotation_id}/transition": {
         post: {
           operationId: "transitionQuotation",
@@ -2899,6 +2908,15 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           responses: { "201": { description: "Recurring template created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
         },
       },
+      "/entities/{ae_id}/recurring-templates/run-due": {
+        post: {
+          operationId: "runDueRecurringTemplates",
+          summary: "Claim and execute due recurring billing templates idempotently (M13)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Due recurring template runs processed" }, ...standardErrorResponses },
+        },
+      },
       "/entities/{ae_id}/installment-schedules": {
         get: {
           operationId: "listInstallmentSchedules",
@@ -2949,6 +2967,38 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           parameters: [aeIdParam, uuidPathParam("purchase_order_id"), idempotencyHeaderParam, requestHashHeaderParam],
           requestBody: commandRequestBody,
           responses: { "200": { description: "Purchase order transitioned" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/backup-jobs": {
+        get: {
+          operationId: "listBackupJobs",
+          summary: "List encrypted entity backup jobs without exposing raw ciphertext (M56)",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Backup jobs list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createBackupJob",
+          summary: "Create an AES-256-GCM encrypted entity backup snapshot with SHA-256 & ledger fingerprint (M56)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Encrypted backup job created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/backup-jobs/{job_id}": {
+        get: {
+          operationId: "getBackupJob",
+          summary: "Inspect a single encrypted backup job metadata and verification status (M56)",
+          parameters: [aeIdParam, uuidPathParam("job_id")],
+          responses: { "200": { description: "Backup job details" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/backup-jobs/{job_id}/verify-restore": {
+        post: {
+          operationId: "verifyBackupRestore",
+          summary: "Non-destructively decrypt and verify backup integrity, checksum, row counts, and ledger balance (M56)",
+          parameters: [aeIdParam, uuidPathParam("job_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Backup restore verification succeeded" }, ...standardErrorResponses },
         },
       },
     },

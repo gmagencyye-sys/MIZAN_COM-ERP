@@ -584,8 +584,8 @@ test("Run 114 Surgical Closure: O2C UOM scale, fail-closed tax_rate_bps (null/0%
   const taxSelectIdx = invoicesHtml.indexOf('data-testid="inv-line-tax-select-0"');
   const taxSelectSlice = invoicesHtml.slice(taxSelectIdx, taxSelectIdx + 900);
   const blankOptPos = taxSelectSlice.indexOf('<option value="" selected="">');
-  const vatOptPos = taxSelectSlice.indexOf('value="1500"');
-  const zeroOptPos = taxSelectSlice.indexOf('value="0"');
+  const vatOptPos = taxSelectSlice.indexOf('value="rate:');
+  const zeroOptPos = taxSelectSlice.indexOf('value="category:exempt"');
   assert.ok(blankOptPos > 0 && vatOptPos > blankOptPos && zeroOptPos > vatOptPos);
   assert.ok(invoicesHtml.includes("— (Select Tax)"));
   assert.ok(invoicesHtml.includes("— (Incomplete)"));
@@ -605,16 +605,17 @@ test("Run 114 Surgical Closure: O2C UOM scale, fail-closed tax_rate_bps (null/0%
   assert.equal(missingTaxEst.taxMinor, null);
   assert.equal(missingTaxEst.grandTotalMinor, null);
 
-  // 3) Explicit 0% selection
+  // 3) Explicit zero-tax category (no client-supplied basis-point rate)
   const explicitZeroTaxEst = estimateInvoiceTotalsMinor([
     {
       item_id: "",
       warehouse_id: "",
-      description: "Zero Rated Supply",
+      description: "Exempt Supply",
       quantity_scaled: "200",
       unit_scale: 2,
       unit_price_minor: "5000",
-      tax_rate_bps: 0,
+      tax_rate_bps: null,
+      tax_category: "exempt",
     },
   ]);
   assert.equal(explicitZeroTaxEst.hasMissingTax, false);

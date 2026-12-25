@@ -3,14 +3,17 @@ import { z } from "zod";
 import { assertNoSpoofedAttributionFields, type ServerClock } from "../contracts/attribution.js";
 import { computeCanonicalRequestHash, verifyOptionalClientRequestHash } from "../contracts/canonical-hash.js";
 import { createCommandEnvelopeSchema } from "../contracts/command-envelope.js";
+import { CreateSalesInvoicePayloadSchema } from "../contracts/domain-schemas.js";
 import {
   ClosePosSessionPayloadSchema,
+  CreateBackupJobPayloadSchema,
   CreateCrmLeadPayloadSchema,
   CreateCrmOpportunityPayloadSchema,
   CreateInstallmentSchedulePayloadSchema,
   CreatePriceTierPayloadSchema,
   CreatePurchaseOrderPayloadSchema,
   CreateQuotationPayloadSchema,
+  CreateQuotationRevisionPayloadSchema,
   CreateRecurringTemplatePayloadSchema,
   CreateSalesDeliveryPayloadSchema,
   CreateSalesOrderPayloadSchema,
@@ -18,14 +21,17 @@ import {
   OpenPosSessionPayloadSchema,
   PosCheckoutPayloadSchema,
   RecordInstallmentPaymentPayloadSchema,
+  RunRecurringTemplatesPayloadSchema,
   TransitionPurchaseOrderPayloadSchema,
   TransitionQuotationPayloadSchema,
   TransitionSalesOrderPayloadSchema,
+  VerifyBackupRestorePayloadSchema,
 } from "../contracts/e3-schemas.js";
 import { MizanApiError, type ResponseMeta } from "../contracts/error-catalog.js";
+import { CreateSupplierInvoicePayloadSchema } from "../contracts/p2p-schemas.js";
 import type { MizanE3PersistencePort } from "../db/e3-port.js";
 import type { MizanPersistencePort } from "../db/persistence-port.js";
-import { assertPermission } from "../security/permissions.js";
+import { assertPermission, hasPermission } from "../security/permissions.js";
 import {
   authenticateAndResolveContext,
   type MembershipStore,
@@ -155,6 +161,29 @@ export function registerE3Routes(deps: {
       requireIdempotencyKeyHeader,
     });
     const res = await e3.createQuotation({ ctx, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
+    return c.json(res.body, res.statusCode);
+  });
+
+  app.post("/api/v1/entities/:aeId/quotations/:quotationId/revisions", async (c) => {
+    const meta = buildMeta(c);
+    const quotationId = assertUuidParam(c.req.param("quotationId"), "quotationId");
+    const { aeId, ctx, e3 } = await authAndPerm(c, "sales_invoice.create");
+    const cmd = await parseE3Command({
+      c,
+      schema: CreateQuotationRevisionPayloadSchema,
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/quotations/${quotationId}/revisions`,
+      aeId,
+      label: "quotation revision",
+      requireIdempotencyKeyHeader,
+    });
+    const res = await e3.createQuotationRevision({
+      ctx,
+      quotationId,
+      ...cmd,
+      nowUtcIso: clock.nowUtcIso(),
+      meta,
+    });
     return c.json(res.body, res.statusCode);
   });
 
@@ -450,6 +479,153 @@ export function registerE3Routes(deps: {
     return c.json(res.body, res.statusCode);
   });
 
+  app.post("/api/v1/entities/:aeId/recurring-templates/run-due", async (c) => {
+    const meta = buildMeta(c);
+    const { aeId, ctx } = await authContext(c);
+    const cmd = await parseE3Command({
+      c,
+      schema: RunRecurringTemplatesPayloadSchema,
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/recurring-templates/run-due`,
+      aeId,
+      label: "run due recurring templates",
+      requireIdempotencyKeyHeader,
+    });
+    const allowedDocumentKinds: ("sales_invoice" | "supplier_invoice")[] = [];
+    if (hasPermission(ctx.actor.role_code, "sales_invoice.create")) {
+      allowedDocumentKinds.push("sales_invoice");
+    }
+    if (hasPermission(ctx.actor.role_code, "supplier_invoice.create")) {
+      allowedDocumentKinds.push("supplier_invoice");
+    }
+    if (allowedDocumentKinds.length === 0) {
+      throw new MizanApiError("FORBIDDEN", "Recurring generation requires sales_invoice.create or supplier_invoice.create.", {
+        required_action: "sales_invoice.create",
+      });
+    }
+
+    const e3 = requireE3Port(persistence);
+    const runPayload = {
+      ...cmd.payload,
+      as_of_date: cmd.payload.as_of_date ?? clock.nowUtcIso().slice(0, 10),
+    };
+    const claimed = await e3.claimDueRecurringTemplateRuns({ ctx, payload: runPayload, allowedDocumentKinds });
+    const results: Array<Record<string, unknown>> = [];
+
+    const addDays = (date: string, days: number): string => {
+      const value = new Date(`${date}T00:00:00.000Z`);
+      value.setUTCDate(value.getUTCDate() + Math.max(0, days));
+      return value.toISOString().slice(0, 10);
+    };
+    const dayOffset = (from: string, to: string): number =>
+      Math.max(0, Math.round((Date.parse(`${to}T00:00:00.000Z`) - Date.parse(`${from}T00:00:00.000Z`)) / 86_400_000));
+
+    for (const run of claimed) {
+      const runId = String(run["run_id"]);
+      const templateId = String(run["template_id"]);
+      const scheduledDate = String(run["scheduled_date"]);
+      const documentKind = String(run["document_kind"]);
+      const idempotencyKey = String(run["idempotency_key"]);
+      try {
+        const sourcePayload = run["document_payload"];
+        if (!sourcePayload || typeof sourcePayload !== "object" || Array.isArray(sourcePayload)) {
+          throw new MizanApiError("VALIDATION_FAILED", "Recurring template is missing its canonical document payload.");
+        }
+
+        let generated: { statusCode: number; body: Record<string, unknown> };
+        let documentTable: "sales_invoices" | "supplier_invoices";
+        if (documentKind === "sales_invoice") {
+          const parsedSales = CreateSalesInvoicePayloadSchema.safeParse(sourcePayload);
+          if (!parsedSales.success) {
+            throw new MizanApiError("VALIDATION_FAILED", "Recurring sales_invoice document_payload is invalid.");
+          }
+          const dueOffset = dayOffset(parsedSales.data.issue_date, parsedSales.data.due_date);
+          const invoicePayload: z.infer<typeof CreateSalesInvoicePayloadSchema> = CreateSalesInvoicePayloadSchema.parse({
+            ...parsedSales.data,
+            issue_date: scheduledDate,
+            due_date: addDays(scheduledDate, dueOffset),
+          });
+          const hash = computeCanonicalRequestHash({
+            method: "POST",
+            path: `/api/v1/entities/${aeId}/sales-invoices`,
+            accountingEntityId: aeId,
+            payload: invoicePayload,
+          }).requestHash;
+          generated = await persistence.createSalesInvoice({
+            ctx,
+            commandId: runId,
+            executionMode: "CLOUD_LINKED_ONLINE_CENTRAL",
+            idempotencyKey,
+            requestHash: hash,
+            payload: invoicePayload,
+            nowUtcIso: clock.nowUtcIso(),
+            meta,
+          });
+          documentTable = "sales_invoices";
+        } else if (documentKind === "supplier_invoice") {
+          if (!persistence.p2p) {
+            throw new MizanApiError("DEPENDENCY_UNAVAILABLE", "M28 P2P document service is unavailable.");
+          }
+          const parsedSupplier = CreateSupplierInvoicePayloadSchema.safeParse(sourcePayload);
+          if (!parsedSupplier.success) {
+            throw new MizanApiError("VALIDATION_FAILED", "Recurring supplier_invoice document_payload is invalid.");
+          }
+          const dueOffset = dayOffset(parsedSupplier.data.issue_date, parsedSupplier.data.due_date);
+          const invoicePayload: z.infer<typeof CreateSupplierInvoicePayloadSchema> = CreateSupplierInvoicePayloadSchema.parse({
+            ...parsedSupplier.data,
+            supplier_reference: `${parsedSupplier.data.supplier_reference.slice(0, 100)}-${scheduledDate}`,
+            supplier_invoice_date: scheduledDate,
+            issue_date: scheduledDate,
+            due_date: addDays(scheduledDate, dueOffset),
+          });
+          const hash = computeCanonicalRequestHash({
+            method: "POST",
+            path: `/api/v1/entities/${aeId}/supplier-invoices`,
+            accountingEntityId: aeId,
+            payload: invoicePayload,
+          }).requestHash;
+          generated = await persistence.p2p.createSupplierInvoice({
+            ctx,
+            commandId: runId,
+            idempotencyKey,
+            requestHash: hash,
+            payload: invoicePayload,
+            nowUtcIso: clock.nowUtcIso(),
+            meta,
+          });
+          documentTable = "supplier_invoices";
+        } else {
+          throw new MizanApiError("VALIDATION_FAILED", "Recurring journal_entry generation is permanently disabled.");
+        }
+
+        if (generated.statusCode < 200 || generated.statusCode >= 300) {
+          throw new MizanApiError("CONFLICT", "Existing invoice service did not create a draft document.");
+        }
+        const generatedBody = generated.body as { resource_id?: string; data?: { id?: string; grand_total_minor?: string } };
+        const documentId = generatedBody.resource_id ?? generatedBody.data?.id;
+        const generatedAmount = generatedBody.data?.grand_total_minor;
+        if (!documentId || !generatedAmount) {
+          throw new MizanApiError("VALIDATION_FAILED", "Existing invoice service returned an incomplete draft result.");
+        }
+        await e3.completeRecurringTemplateRun({
+          ctx,
+          runId,
+          documentTable,
+          documentId,
+          generatedAmountMinor: generatedAmount,
+          meta,
+        });
+        results.push({ template_id: templateId, run_id: runId, status: "created", document_table: documentTable, document_id: documentId });
+      } catch (error) {
+        const errorCode = error instanceof MizanApiError ? error.code : "RECURRING_RUN_FAILED";
+        await e3.failRecurringTemplateRun({ ctx, runId, errorCode, meta });
+        results.push({ template_id: templateId, run_id: runId, status: "failed", error_code: errorCode });
+      }
+    }
+
+    return c.json({ ok: true, data: { claimed: claimed.length, results }, meta }, 200);
+  });
+
   app.get("/api/v1/entities/:aeId/installment-schedules", async (c) => {
     const meta = buildMeta(c);
     const { ctx } = await authContext(c);
@@ -496,7 +672,25 @@ export function registerE3Routes(deps: {
   app.post("/api/v1/entities/:aeId/installment-schedules/:scheduleId/pay", async (c) => {
     const meta = buildMeta(c);
     const scheduleId = assertUuidParam(c.req.param("scheduleId"), "scheduleId");
-    const { aeId, ctx, e3 } = await authAndPerm(c, "sales_invoice.create");
+    const { aeId, ctx } = await authContext(c);
+    if (!hasPermission(ctx.actor.role_code, "cash_receipt.create") && !hasPermission(ctx.actor.role_code, "payment.create")) {
+      assertPermission(ctx.actor.role_code, "cash_receipt.create");
+    }
+    const e3 = requireE3Port(persistence);
+    const scheduleSource = await e3.getInstallmentScheduleSource({ ctx, scheduleId });
+    if (!scheduleSource) {
+      throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Installment schedule not found.");
+    }
+    if (scheduleSource.source_table === "sales_invoices") {
+      assertPermission(ctx.actor.role_code, "cash_receipt.create");
+    } else if (scheduleSource.source_table === "supplier_invoices") {
+      assertPermission(ctx.actor.role_code, "payment.create");
+    } else {
+      throw new MizanApiError("VALIDATION_FAILED", "Sales-order installment settlement is blocked pending customer-advance policy.", {
+        conflict_reason: "INSTALLMENT_SOURCE_UNSUPPORTED",
+      });
+    }
+
     const cmd = await parseE3Command({
       c,
       schema: RecordInstallmentPaymentPayloadSchema,
@@ -506,8 +700,278 @@ export function registerE3Routes(deps: {
       label: "installment payment",
       requireIdempotencyKeyHeader,
     });
-    const res = await e3.recordInstallmentPayment({ ctx, scheduleId, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
-    return c.json(res.body, res.statusCode);
+
+    const prep = await e3.recordInstallmentPayment({ ctx, scheduleId, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
+    if (prep.statusCode === 200) {
+      return c.json(prep.body, 200);
+    }
+
+    const prepData = prep.body["data"] as Record<string, unknown>;
+    const linkId = String(prepData["link_id"]);
+    const sourceTable = String(prepData["source_table"]);
+    const sourceId = String(prepData["source_id"]);
+    const partyLinkId = String(prepData["party_link_id"]);
+    const currencyCode = String(prepData["currency_code"]);
+    const amountPaidMinor = String(prepData["amount_paid_minor"]);
+    const nowUtcIso = clock.nowUtcIso();
+
+    try {
+      if (sourceTable === "sales_invoices") {
+        if (!persistence.o2c) {
+          throw new MizanApiError("DEPENDENCY_UNAVAILABLE", "M28 O2C cash receipt service is unavailable.");
+        }
+        const crPayload = {
+          party_id: partyLinkId,
+          fiscal_period_id: cmd.payload.fiscal_period_id,
+          receipt_date: cmd.payload.payment_date,
+          currency_code: currencyCode,
+          exchange_rate: cmd.payload.exchange_rate,
+          amount_minor: amountPaidMinor,
+          cash_account_id: cmd.payload.cash_account_id ?? null,
+          bank_account_id: cmd.payload.bank_account_id ?? null,
+          reference: cmd.payload.reference ?? `INST-${scheduleId.slice(0, 8)}`,
+          notes: cmd.payload.notes ?? null,
+        };
+        const crRes = await persistence.o2c.createCashReceiptDraft({
+          ctx,
+          commandId: `${linkId}:cr-create`,
+          idempotencyKey: `m13-inst-cr-create-${linkId}`,
+          requestHash: computeCanonicalRequestHash({
+            method: "POST",
+            path: `/api/v1/entities/${aeId}/cash-receipts`,
+            accountingEntityId: aeId,
+            payload: crPayload,
+          }).requestHash,
+          payload: crPayload,
+          nowUtcIso,
+          meta,
+        });
+        const cashReceiptDraftId = String((crRes.body as { resource_id?: string; data?: { id?: string } }).resource_id ?? (crRes.body as { data?: { id?: string } }).data?.id ?? "");
+        if (!cashReceiptDraftId) {
+          throw new MizanApiError("CONFLICT", "Failed to create M28 cash receipt draft for installment settlement.");
+        }
+        const postCrRes = await persistence.o2c.postCashReceipt({
+          ctx,
+          draftId: cashReceiptDraftId,
+          commandId: `${linkId}:cr-post`,
+          idempotencyKey: `m13-inst-cr-post-${linkId}`,
+          requestHash: computeCanonicalRequestHash({
+            method: "POST",
+            path: `/api/v1/entities/${aeId}/cash-receipts/${cashReceiptDraftId}/post`,
+            accountingEntityId: aeId,
+            payload: { confirm_post: true },
+          }).requestHash,
+          expectedVersion: 1,
+          payload: { confirm_post: true },
+          nowUtcIso,
+          meta,
+        });
+        const cashReceiptId = String((postCrRes.body as { resource_id?: string; data?: { id?: string } }).resource_id ?? (postCrRes.body as { data?: { id?: string } }).data?.id ?? "");
+        if (!cashReceiptId) {
+          throw new MizanApiError("CONFLICT", "Failed to post M28 cash receipt for installment settlement.");
+        }
+        await e3.attachInstallmentM28Document({
+          ctx,
+          linkId,
+          documentTable: "cash_receipts",
+          documentId: cashReceiptId,
+          awaitingApproval: false,
+        });
+        const allocPayload = {
+          cash_receipt_id: cashReceiptId,
+          allocations: [{ sales_invoice_id: sourceId, allocated_minor: amountPaidMinor }],
+        };
+        await persistence.o2c.applyAllocations({
+          ctx,
+          commandId: `${linkId}:cr-alloc`,
+          idempotencyKey: `m13-inst-cr-alloc-${linkId}`,
+          requestHash: computeCanonicalRequestHash({
+            method: "POST",
+            path: `/api/v1/entities/${aeId}/allocations`,
+            accountingEntityId: aeId,
+            payload: allocPayload,
+          }).requestHash,
+          payload: allocPayload,
+          nowUtcIso,
+          meta,
+        });
+        const finalBody = {
+          ok: true as const,
+          command_id: cmd.commandId,
+          resource_id: linkId,
+          data: {
+            link_id: linkId,
+            schedule_id: scheduleId,
+            source_table: sourceTable,
+            source_id: sourceId,
+            m28_document_table: "cash_receipts" as const,
+            m28_document_id: cashReceiptId,
+            amount_paid_minor: amountPaidMinor,
+            status: "allocated" as const,
+          },
+          meta,
+        };
+        await e3.finalizeInstallmentM28Idempotency({
+          ctx,
+          linkId,
+          idempotencyKey: cmd.idempotencyKey,
+          requestHash: cmd.requestHash,
+          responseBody: finalBody,
+        });
+        return c.json(finalBody, 201);
+      }
+
+      if (!persistence.p2p) {
+        throw new MizanApiError("DEPENDENCY_UNAVAILABLE", "M28 P2P supplier payment service is unavailable.");
+      }
+      const payPayload = {
+        party_link_id: partyLinkId,
+        fiscal_period_id: cmd.payload.fiscal_period_id,
+        payment_date: cmd.payload.payment_date,
+        currency_code: currencyCode,
+        exchange_rate: cmd.payload.exchange_rate,
+        amount_minor: amountPaidMinor,
+        payment_method: cmd.payload.payment_method ?? (cmd.payload.bank_account_id ? ("bank_transfer" as const) : ("cash" as const)),
+        cash_account_id: cmd.payload.cash_account_id ?? null,
+        bank_account_id: cmd.payload.bank_account_id ?? null,
+        external_reference: cmd.payload.reference ?? `INST-${scheduleId.slice(0, 8)}`,
+        provider_confirmation_status: cmd.payload.provider_confirmation_status,
+        notes: cmd.payload.notes ?? null,
+      };
+      const payRes = await persistence.p2p.createSupplierPayment({
+        ctx,
+        commandId: `${linkId}:sp-create`,
+        idempotencyKey: `m13-inst-sp-create-${linkId}`,
+        requestHash: computeCanonicalRequestHash({
+          method: "POST",
+          path: `/api/v1/entities/${aeId}/supplier-payments`,
+          accountingEntityId: aeId,
+          payload: payPayload,
+        }).requestHash,
+        payload: payPayload,
+        nowUtcIso,
+        meta,
+      });
+      const paymentId = String((payRes.body as { resource_id?: string; data?: { id?: string } }).resource_id ?? (payRes.body as { data?: { id?: string } }).data?.id ?? "");
+      if (!paymentId) {
+        throw new MizanApiError("CONFLICT", "Failed to create M28 supplier payment draft for installment settlement.");
+      }
+      await e3.attachInstallmentM28Document({
+        ctx,
+        linkId,
+        documentTable: "supplier_payments",
+        documentId: paymentId,
+        awaitingApproval: false,
+      });
+
+      const postPayPayload = {
+        provider_confirmation_status: cmd.payload.provider_confirmation_status,
+        notes: cmd.payload.notes ?? undefined,
+      };
+      try {
+        await persistence.p2p.postSupplierPayment({
+          ctx,
+          paymentId,
+          commandId: `${linkId}:sp-post`,
+          idempotencyKey: `m13-inst-sp-post-${linkId}`,
+          requestHash: computeCanonicalRequestHash({
+            method: "POST",
+            path: `/api/v1/entities/${aeId}/supplier-payments/${paymentId}/post`,
+            accountingEntityId: aeId,
+            payload: postPayPayload,
+          }).requestHash,
+          expectedVersion: 1,
+          payload: postPayPayload,
+          nowUtcIso,
+          meta,
+        });
+      } catch (postErr) {
+        if (
+          postErr instanceof MizanApiError &&
+          (postErr.details as Record<string, unknown> | undefined)?.["conflict_reason"] === "PAYMENT_APPROVAL_REQUIRED"
+        ) {
+          await e3.attachInstallmentM28Document({
+            ctx,
+            linkId,
+            documentTable: "supplier_payments",
+            documentId: paymentId,
+            awaitingApproval: true,
+          });
+          const awaitingBody = {
+            ok: true as const,
+            command_id: cmd.commandId,
+            resource_id: linkId,
+            data: {
+              link_id: linkId,
+              schedule_id: scheduleId,
+              source_table: sourceTable,
+              source_id: sourceId,
+              m28_document_table: "supplier_payments" as const,
+              m28_document_id: paymentId,
+              amount_paid_minor: amountPaidMinor,
+              status: "awaiting_approval" as const,
+            },
+            meta,
+          };
+          await e3.finalizeInstallmentM28Idempotency({
+            ctx,
+            linkId,
+            idempotencyKey: cmd.idempotencyKey,
+            requestHash: cmd.requestHash,
+            responseBody: awaitingBody,
+          });
+          return c.json(awaitingBody, 201);
+        }
+        throw postErr;
+      }
+
+      const payableAllocPayload = {
+        payment_id: paymentId,
+        allocations: [{ supplier_invoice_id: sourceId, allocated_minor: amountPaidMinor }],
+      };
+      await persistence.p2p.applyPayableAllocations({
+        ctx,
+        commandId: `${linkId}:sp-alloc`,
+        idempotencyKey: `m13-inst-sp-alloc-${linkId}`,
+        requestHash: computeCanonicalRequestHash({
+          method: "POST",
+          path: `/api/v1/entities/${aeId}/payable-allocations`,
+          accountingEntityId: aeId,
+          payload: payableAllocPayload,
+        }).requestHash,
+        payload: payableAllocPayload,
+        nowUtcIso,
+        meta,
+      });
+      const finalBody = {
+        ok: true as const,
+        command_id: cmd.commandId,
+        resource_id: linkId,
+        data: {
+          link_id: linkId,
+          schedule_id: scheduleId,
+          source_table: sourceTable,
+          source_id: sourceId,
+          m28_document_table: "supplier_payments" as const,
+          m28_document_id: paymentId,
+          amount_paid_minor: amountPaidMinor,
+          status: "allocated" as const,
+        },
+        meta,
+      };
+      await e3.finalizeInstallmentM28Idempotency({
+        ctx,
+        linkId,
+        idempotencyKey: cmd.idempotencyKey,
+        requestHash: cmd.requestHash,
+        responseBody: finalBody,
+      });
+      return c.json(finalBody, 201);
+    } catch (error) {
+      const errorCode = error instanceof MizanApiError ? error.code : "M28_SETTLEMENT_FAILED";
+      await e3.failInstallmentM28Link({ ctx, linkId, errorCode });
+      throw error;
+    }
   });
 
   // M14 — Purchase Orders
@@ -549,6 +1013,60 @@ export function registerE3Routes(deps: {
       requireIdempotencyKeyHeader,
     });
     const res = await e3.transitionPurchaseOrder({ ctx, purchaseOrderId, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
+    return c.json(res.body, res.statusCode);
+  });
+
+  // ===========================================================================
+  // M56 — Encrypted Backup Jobs & Non-Destructive Restore Verification
+  // ===========================================================================
+  app.get("/api/v1/entities/:aeId/backup-jobs", async (c) => {
+    const meta = buildMeta(c);
+    const { ctx, e3 } = await authAndPerm(c, "export.backup.export");
+    const items = await e3.listBackupJobs({ ctx });
+    return c.json({ ok: true, data: { items }, meta }, 200);
+  });
+
+  app.get("/api/v1/entities/:aeId/backup-jobs/:jobId", async (c) => {
+    const meta = buildMeta(c);
+    const jobId = assertUuidParam(c.req.param("jobId"), "jobId");
+    const { ctx, e3 } = await authAndPerm(c, "export.backup.export");
+    const item = await e3.getBackupJob({ ctx, jobId });
+    if (!item) {
+      throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Backup job not found.");
+    }
+    return c.json({ ok: true, data: item, meta }, 200);
+  });
+
+  app.post("/api/v1/entities/:aeId/backup-jobs", async (c) => {
+    const meta = buildMeta(c);
+    const { aeId, ctx, e3 } = await authAndPerm(c, "export.backup.export");
+    const cmd = await parseE3Command({
+      c,
+      schema: CreateBackupJobPayloadSchema,
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/backup-jobs`,
+      aeId,
+      label: "backup job",
+      requireIdempotencyKeyHeader,
+    });
+    const res = await e3.createBackupJob({ ctx, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
+    return c.json(res.body, res.statusCode);
+  });
+
+  app.post("/api/v1/entities/:aeId/backup-jobs/:jobId/verify-restore", async (c) => {
+    const meta = buildMeta(c);
+    const jobId = assertUuidParam(c.req.param("jobId"), "jobId");
+    const { aeId, ctx, e3 } = await authAndPerm(c, "export.backup.restore");
+    const cmd = await parseE3Command({
+      c,
+      schema: VerifyBackupRestorePayloadSchema,
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/backup-jobs/${jobId}/verify-restore`,
+      aeId,
+      label: "backup verify restore",
+      requireIdempotencyKeyHeader,
+    });
+    const res = await e3.verifyBackupRestore({ ctx, jobId, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
     return c.json(res.body, res.statusCode);
   });
 }

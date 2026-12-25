@@ -22,12 +22,12 @@ describe("CON-13 Closure — Zero Silent unit_scale & tax_rate_bps Defaults", ()
     assert.equal(CreateUomPayloadSchema.safeParse({ code: "PCS", name: "Piece" }).success, false);
     assert.equal(CreateUomPayloadSchema.safeParse({ code: "PCS", name: "Piece", unit_scale: 0 }).success, true);
 
-    // 2. SalesInvoiceLineInputSchema (domain-schemas)
+    // 2. SalesInvoiceLineInputSchema (domain-schemas: forbids client tax_rate_bps, requires XOR tax_rate_id | tax_category)
     const missingSalesUnit = SalesInvoiceLineInputSchema.safeParse({
       description: "Line",
       quantity_scaled: "100",
       unit_price_minor: "500",
-      tax_rate_bps: 0,
+      tax_category: "exempt",
     });
     assert.equal(missingSalesUnit.success, false);
 
@@ -39,20 +39,51 @@ describe("CON-13 Closure — Zero Silent unit_scale & tax_rate_bps Defaults", ()
     });
     assert.equal(missingSalesTax.success, false);
 
-    const explicitZeroSales = SalesInvoiceLineInputSchema.safeParse({
+    const spoofedBpsSales = SalesInvoiceLineInputSchema.safeParse({
       description: "Line",
       quantity_scaled: "100",
       unit_scale: 0,
       unit_price_minor: "500",
       tax_rate_bps: 0,
     });
+    assert.equal(spoofedBpsSales.success, false);
+
+    const bothTaxSales = SalesInvoiceLineInputSchema.safeParse({
+      description: "Line",
+      quantity_scaled: "100",
+      unit_scale: 0,
+      unit_price_minor: "500",
+      tax_rate_id: randomUUID(),
+      tax_category: "exempt",
+    });
+    assert.equal(bothTaxSales.success, false);
+
+    const explicitZeroSales = SalesInvoiceLineInputSchema.safeParse({
+      description: "Line",
+      quantity_scaled: "100",
+      unit_scale: 0,
+      unit_price_minor: "500",
+      tax_category: "exempt",
+    });
     assert.equal(explicitZeroSales.success, true);
 
-    // 3. UpdateSalesInvoiceDraftPayloadSchema
+    // 3. UpdateSalesInvoiceDraftPayloadSchema (A-X11: forbids client tax_rate_bps, requires tax_rate_id or tax_category)
     const missingDraftDefaults = UpdateSalesInvoiceDraftPayloadSchema.safeParse({
       lines: [{ description: "Edit", quantity_scaled: "10", unit_price_minor: "200" }],
     });
     assert.equal(missingDraftDefaults.success, false);
+    assert.equal(
+      UpdateSalesInvoiceDraftPayloadSchema.safeParse({
+        lines: [{ description: "Edit", quantity_scaled: "10", unit_scale: 0, unit_price_minor: "200", tax_rate_bps: 0 }],
+      }).success,
+      false
+    );
+    assert.equal(
+      UpdateSalesInvoiceDraftPayloadSchema.safeParse({
+        lines: [{ description: "Edit", quantity_scaled: "10", unit_scale: 0, unit_price_minor: "200", tax_category: "exempt" }],
+      }).success,
+      true
+    );
 
     // 4. V1 SupplierInvoiceLineInputSchema
     assert.equal(
@@ -84,11 +115,21 @@ describe("CON-13 Closure — Zero Silent unit_scale & tax_rate_bps Defaults", ()
       true
     );
 
-    // 5. P2P SupplierInvoiceLineInputSchema & PurchaseReturnLineInputSchema
+    // 5. P2P SupplierInvoiceLineInputSchema (A-X12) & PurchaseReturnLineInputSchema
     assert.equal(
       P2pSupplierInvoiceLineInputSchema.safeParse({
         description: "P2P",
         quantity_scaled: "100",
+        unit_cost_minor: "250",
+        tax_category: "exempt",
+      }).success,
+      false
+    );
+    assert.equal(
+      P2pSupplierInvoiceLineInputSchema.safeParse({
+        description: "P2P",
+        quantity_scaled: "100",
+        unit_scale: 0,
         unit_cost_minor: "250",
       }).success,
       false
@@ -99,6 +140,17 @@ describe("CON-13 Closure — Zero Silent unit_scale & tax_rate_bps Defaults", ()
         quantity_scaled: "100",
         unit_scale: 0,
         unit_cost_minor: "250",
+        tax_rate_bps: 0,
+      }).success,
+      false
+    );
+    assert.equal(
+      P2pSupplierInvoiceLineInputSchema.safeParse({
+        description: "P2P",
+        quantity_scaled: "100",
+        unit_scale: 0,
+        unit_cost_minor: "250",
+        tax_category: "exempt",
       }).success,
       true
     );

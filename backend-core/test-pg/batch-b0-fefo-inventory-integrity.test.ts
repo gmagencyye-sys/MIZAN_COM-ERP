@@ -409,7 +409,7 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
     const db = await createIsolatedDb("fefo");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 24);
+      assert.equal(migs.length, 25);
       assert.equal(migs[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
 
       const w = await seedWorld(db.adminExec);
@@ -561,7 +561,7 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
               quantity_scaled: "400", // consumes LOT-EARLY (300, exp 2026-04-01) + LOT-LATE (100, exp 2026-09-30)
               unit_scale: 2,
               unit_price_minor: "5000",
-              tax_rate_bps: 0,
+              tax_category: "exempt",
             },
           ],
         },
@@ -691,7 +691,7 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
               quantity_scaled: "200",
               unit_scale: 2,
               unit_price_minor: "5000",
-              tax_rate_bps: 0,
+              tax_category: "exempt",
             },
           ],
         },
@@ -819,7 +819,7 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
               quantity_scaled: "100",
               unit_scale: 2,
               unit_price_minor: "5000",
-              tax_rate_bps: 0,
+              tax_category: "exempt",
             },
           ],
         },
@@ -905,7 +905,7 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
               quantity_scaled: "200",
               unit_scale: 2,
               unit_price_minor: "1000",
-              tax_rate_bps: 0,
+              tax_category: "exempt",
             },
             {
               item_id: w.plainItemId,
@@ -914,7 +914,7 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
               quantity_scaled: "100",
               unit_scale: 2,
               unit_price_minor: "1000",
-              tax_rate_bps: 0,
+              tax_category: "exempt",
             },
           ],
         },
@@ -1285,7 +1285,7 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
          JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true AND c.relforcerowsecurity = true`
       );
-      assert.equal(rlsCountRes.rows[0]?.cnt, 139);
+      assert.equal(rlsCountRes.rows[0]?.cnt, 144);
 
       // Cross-tenant RLS on item_batch_movements under mizan_app
       await withTenantAppTransaction(db.runner, w.aeB, async (tx) => {
@@ -1336,7 +1336,7 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
       assert.ok((db.pool.options.max ?? 10) >= 2, "pg.Pool must allow at least 2 concurrent connections");
 
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 24);
+      assert.equal(migs.length, 25);
       assert.equal(migs[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
 
       const w = await seedWorld(db.adminExec);
@@ -1484,7 +1484,7 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
                 quantity_scaled: "100",
                 unit_scale: 2,
                 unit_price_minor: "5000",
-                tax_rate_bps: 0,
+                tax_category: "exempt",
               },
             ],
           },

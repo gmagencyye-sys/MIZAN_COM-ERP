@@ -1,16 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  CreateBackupJobPayloadSchema,
   CreateInstallmentSchedulePayloadSchema,
   CreatePriceTierPayloadSchema,
   CreatePurchaseOrderPayloadSchema,
   CreateQuotationPayloadSchema,
+  CreateQuotationRevisionPayloadSchema,
   CreateSalesDeliveryPayloadSchema,
   CreateRecurringTemplatePayloadSchema,
   CreateSalesOrderPayloadSchema,
   OpenPosSessionPayloadSchema,
   PosCheckoutPayloadSchema,
   RecordInstallmentPaymentPayloadSchema,
+  VerifyBackupRestorePayloadSchema,
 } from "../src/contracts/e3-schemas.js";
 
 const SAMPLE_UUID = "00000000-0000-4000-8000-000000000001";
@@ -22,6 +25,7 @@ test("E3 Contracts: reject float/JS Number money & quantities (ADR-023 zero-floa
     valid_until: "2026-04-30",
     currency_code: "SAR",
     grand_total_minor: 1500,
+    lines: [{ item_id: SAMPLE_UUID, warehouse_id: SAMPLE_UUID, qty_scaled: "100", unit_price_minor: "1500", tax_category: "exempt" }],
   });
   assert.equal(qFloat.success, false);
 
@@ -31,6 +35,7 @@ test("E3 Contracts: reject float/JS Number money & quantities (ADR-023 zero-floa
     valid_until: "2026-04-30",
     currency_code: "SAR",
     grand_total_minor: "15.50",
+    lines: [{ item_id: SAMPLE_UUID, warehouse_id: SAMPLE_UUID, qty_scaled: "100", unit_price_minor: "1500", tax_category: "exempt" }],
   });
   assert.equal(qDecimal.success, false);
 
@@ -79,6 +84,32 @@ test("M13 contracts fail closed for recurring journal entries and sales-order in
     false
   );
   assert.equal(
+    CreateRecurringTemplatePayloadSchema.safeParse({
+      template_code: "REC-SI-OK",
+      document_kind: "sales_invoice",
+      cadence: "monthly",
+      next_run_date: "2026-05-01",
+      currency_code: "SAR",
+      amount_minor: "10000",
+      document_payload: {
+        party_id: SAMPLE_UUID,
+        fiscal_period_id: SAMPLE_UUID,
+        issue_date: "2026-05-01",
+        due_date: "2026-05-31",
+        currency_code: "SAR",
+        exchange_rate: "1.000000",
+        lines: [{
+          description: "Monthly Hosting",
+          quantity_scaled: "1",
+          unit_scale: 0,
+          unit_price_minor: "10000",
+          tax_category: "exempt",
+        }],
+      },
+    }).success,
+    true
+  );
+  assert.equal(
     CreateInstallmentSchedulePayloadSchema.safeParse({
       source_table: "sales_orders",
       source_id: SAMPLE_UUID,
@@ -92,6 +123,35 @@ test("M13 contracts fail closed for recurring journal entries and sales-order in
 });
 
 test("E3 Contracts: accept canonical minor-unit strings for Quotations, SO, PO, POS, Delivery, Price Tiers, Installments", () => {
+  const validQuotation = {
+    party_link_id: SAMPLE_UUID,
+    issue_date: "2026-04-01",
+    valid_until: "2026-04-30",
+    currency_code: "SAR",
+    grand_total_minor: "1000",
+    lines: [{
+      item_id: SAMPLE_UUID,
+      warehouse_id: SAMPLE_UUID,
+      qty_scaled: "100",
+      unit_price_minor: "1000",
+      tax_category: "exempt" as const,
+    }],
+  };
+  assert.equal(CreateQuotationPayloadSchema.safeParse(validQuotation).success, true);
+  assert.equal(CreateQuotationRevisionPayloadSchema.safeParse({
+    issue_date: "2026-04-02",
+    valid_until: "2026-05-01",
+    currency_code: "SAR",
+    grand_total_minor: "1000",
+    lines: validQuotation.lines,
+  }).success, true);
+  assert.equal(CreateQuotationPayloadSchema.safeParse({
+    party_link_id: SAMPLE_UUID,
+    issue_date: "2026-04-01",
+    valid_until: "2026-04-30",
+    currency_code: "SAR",
+    grand_total_minor: "1000",
+  }).success, false);
   assert.equal(
     CreatePriceTierPayloadSchema.safeParse({
       item_id: SAMPLE_UUID,
@@ -160,6 +220,55 @@ test("E3 Contracts: accept canonical minor-unit strings for Quotations, SO, PO, 
   assert.equal(
     RecordInstallmentPaymentPayloadSchema.safeParse({
       amount_paid_minor: "2500",
+      fiscal_period_id: SAMPLE_UUID,
+      payment_date: "2026-05-01",
+      cash_account_id: SAMPLE_UUID,
+    }).success,
+    true
+  );
+  assert.equal(
+    RecordInstallmentPaymentPayloadSchema.safeParse({
+      amount_paid_minor: "2500",
+      fiscal_period_id: SAMPLE_UUID,
+      payment_date: "2026-05-01",
+    }).success,
+    false
+  );
+  assert.equal(
+    RecordInstallmentPaymentPayloadSchema.safeParse({
+      amount_paid_minor: "2500",
+      fiscal_period_id: SAMPLE_UUID,
+      payment_date: "2026-05-01",
+      cash_account_id: SAMPLE_UUID,
+      bank_account_id: SAMPLE_UUID,
+    }).success,
+    false
+  );
+  assert.equal(
+    CreatePurchaseOrderPayloadSchema.safeParse({
+      party_link_id: SAMPLE_UUID,
+      order_date: "2026-04-10",
+      currency_code: "SAR",
+      grand_total_minor: "20000",
+      lines: [
+        {
+          line_kind: "stock",
+          description: "Stock item",
+          item_id: SAMPLE_UUID,
+          warehouse_id: SAMPLE_UUID,
+          uom_id: SAMPLE_UUID,
+          qty_ordered_scaled: "200",
+          unit_cost_minor: "10000",
+        },
+        {
+          line_kind: "service",
+          description: "Installation service",
+          uom_id: SAMPLE_UUID,
+          qty_ordered_scaled: "1",
+          unit_cost_minor: "5000",
+          posting_account_id: SAMPLE_UUID,
+        },
+      ],
     }).success,
     true
   );
@@ -168,9 +277,10 @@ test("E3 Contracts: accept canonical minor-unit strings for Quotations, SO, PO, 
       party_link_id: SAMPLE_UUID,
       order_date: "2026-04-10",
       currency_code: "SAR",
-      grand_total_minor: "20000",
+      grand_total_minor: "0",
+      lines: [],
     }).success,
-    true
+    false
   );
   assert.equal(
     PosCheckoutPayloadSchema.safeParse({
@@ -288,4 +398,16 @@ test("E3 Contracts: fail-closed tax classification on SO and POS lines (forbid s
     }).success,
     true
   );
+});
+
+test("M56 Contracts: strict backup job and restore verification payloads", () => {
+  assert.equal(CreateBackupJobPayloadSchema.safeParse({}).success, true);
+  assert.equal(CreateBackupJobPayloadSchema.safeParse({ notes: "Month-end close snapshot" }).success, true);
+  assert.equal(CreateBackupJobPayloadSchema.safeParse({ notes: null }).success, true);
+  assert.equal(CreateBackupJobPayloadSchema.safeParse({ unexpected_key: "bad" }).success, false);
+  assert.equal(CreateBackupJobPayloadSchema.safeParse({ notes: "x".repeat(501) }).success, false);
+
+  assert.equal(VerifyBackupRestorePayloadSchema.safeParse({}).success, true);
+  assert.equal(VerifyBackupRestorePayloadSchema.safeParse({ notes: "Dry-run restore audit" }).success, true);
+  assert.equal(VerifyBackupRestorePayloadSchema.safeParse({ overwrite_live: true }).success, false);
 });

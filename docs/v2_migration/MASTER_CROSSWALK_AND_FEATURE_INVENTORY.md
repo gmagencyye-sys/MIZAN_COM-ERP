@@ -1,9 +1,12 @@
 # MIZAN ERP — مصفوفة الجرد الموحّد والتقاطع وحفظ الميزات (`Master Crosswalk & Feature Preservation Matrix`)
 
+> **Controlling Owner release rule (2026-12-25):** every canonical module `M01–M60` across `E1–E5` is mandatory in `V1.0 Universal`. No module is outside V1.0. Historical `V1.1/V1.2/V2.0` phase labels describe technical sequencing only and do not waive the universal V1.0 obligation. Preserve canonical registry `execution_wave` values.
+
+
 - **تاريخ التحديث:** `2026-12-13` (موحّدة ضمن دفعة `Master Documentation Unification`)
 - **المرجعية العليا:** [`ADR_023_DUAL_NATIVE_UNIFIED_ARCHITECTURE.md`](./ADR_023_DUAL_NATIVE_UNIFIED_ARCHITECTURE.md) + [`OWNER_CONFLICT_DECISION_TABLE.md`](./OWNER_CONFLICT_DECISION_TABLE.md) (`CON-01..CON-15`) + [`MIZAN_MASTER_SPEC_V2_0_UNIFIED.md`](../unified_spec/MIZAN_MASTER_SPEC_V2_0_UNIFIED.md)
 - **سجلات الحوكمة والأدلة المرتبطة:** [`MIZAN_REFERENCE_AUTHORITY_REGISTER.md`](../governance/MIZAN_REFERENCE_AUTHORITY_REGISTER.md) | [`MIZAN_REFERENCE_CONFLICT_REGISTER.md`](../governance/MIZAN_REFERENCE_CONFLICT_REGISTER.md) | [`PROJECT_MASTER_STATUS.md`](../PROJECT_MASTER_STATUS.md)
-- **القاعدة الحاكمة (`CON-03: ALL`):** حفظ جميع الميزات الموجودة في تطبيق Android (`63` جدول `Room v8`) وكافة الوحدات الـ `60` في مواصفة Codex (`v1.0.1`) وقدرات `Batch 5`، إلى جانب حفظ متطلبات الإثراء المستلهمة من الدراسات المرجعية (`2.745` و`دفترة 2.4.5`) دون نسخ كود أو واجهات، مع توزيع مرحلي منضبط (`V1.0 → V1.1 → V1.2 → V2.0`) وتصنيف دليلي صارم.
+- **القاعدة الحاكمة (`CON-03: ALL`):** حفظ جميع الميزات الموجودة في تطبيق Android (`63` جدول `Room v8`) وكافة الوحدات الـ `60` في مواصفة Codex (`v1.0.1`) وقدرات `Batch 5`، إلى جانب حفظ متطلبات الإثراء المستلهمة من الدراسات المرجعية (`2.745` و`دفترة 2.4.5`) دون نسخ كود أو واجهات، مع التزام إصدار موحّد `V1.0 Universal` لجميع الوحدات الـ60؛ ترتيب التنفيذ لا يؤجل أي وحدة عن هذا الالتزام.
 
 ---
 
@@ -117,25 +120,25 @@
 | `M02` | Chart of Accounts | `/accounts` | `CODE PRESENT` | `CODE PRESENT` (`0002`) | `V1.0` |
 | `M03` | Journals & Financial Periods | `/journals`, `/periods` | `CODE PRESENT` | `CODE PRESENT` (`fiscal_periods`) | `V1.0` |
 | `M04..M06` | Customers, Suppliers & Unified Parties | `/parties` | `CODE PRESENT` | `CODE PRESENT` (`0003`) | `V1.0` |
-| `M07` | CRM | `/leads`, `/opportunities` | غير موجود | غير موجود | `V2.0` |
-| `M08..M09` | Quotations & Sales Orders | `/quotations`, `/orders` | `CODE PRESENT` (`trade_orders`) | غير موجود | `V1.1` |
+| `M07` | CRM | `/leads`, `/opportunities` | غير موجود | غير موجود | V1.0 Universal — mandatory; implementation/vertical proof remains required |
+| `M08..M09` | Quotations & Sales Orders | `/quotations`, `/orders` | `CODE PRESENT` (`trade_orders`) | غير موجود | V1.0 Universal — mandatory; implementation/vertical proof remains required |
 | `M10..M12` | Sales Invoices, Delivery & Returns | `/sales-invoices`, `/sales-returns` | `CODE PRESENT` | `CODE PRESENT` (`0004`, OpenAPI) | `V1.0` |
-| `M13..M17` | Purchasing, PO, Receiving, Supplier Invoices & Returns | `/supplier-invoices`, `/purchase-returns` | `CODE PRESENT` (جزئي للطلبات) | جزئي (`purchase-returns` OpenAPI) | `V1.0 / V1.1` |
+| `M13..M17` | Purchasing, PO, Receiving, Supplier Invoices & Returns | `/supplier-invoices`, `/purchase-returns` | `CODE PRESENT` (جزئي للطلبات) | جزئي (`purchase-returns` OpenAPI) | V1.0 Universal — mandatory; implementation/vertical proof remains required |
 | `M18..M23` | Inventory, Warehouses (`CON-05`), Transfers, Counts, UoM, Costing | `/warehouses`, `/items`, `/stock` | `CODE PRESENT` (`M19` محصّن) | `CODE PRESENT` (`0003`) | `V1.0` |
-| `M24` | POS | `/pos/sessions`, `/pos/sales` | `CODE PRESENT` (`cash_sessions`) | غير موجود | `V1.1` |
+| `M24` | POS | `/pos/sessions`, `/pos/sales` | `CODE PRESENT` (`cash_sessions`) | غير موجود | V1.0 Universal — mandatory; implementation/vertical proof remains required |
 | `M25..M31` | Cash, Treasury, Banks, Receipts/Payments, Reconciliation, AR/AP | `/cash-receipts`, `/allocations` | `CODE PRESENT` | جزئي (`cash_receipts` + `allocations` في `0004`) | `V1.0` |
 | `M32..M33` | Fixed Assets & Depreciation | `/assets`, `/depreciation-runs` | `CODE PRESENT` | غير موجود | `V1.0` |
-| `M34..M38` | Expenses, Revenues, HR, Employees, Payroll | `/expenses`, `/payroll-runs` | `CODE PRESENT` | غير موجود | `V1.2` |
-| `M39..M43` | Projects, Time, Work Orders, Manufacturing, Bookings | `/projects`, `/bookings` | غير موجود | غير موجود | `V1.2 / V2.0` |
-| `M44` | Rentals & Lease-to-Own | `/rentals` | `CODE PRESENT` (`4` جداول) | غير موجود | `V1.2` |
-| `M45..M46` | Approvals & Workflows | `/approvals`, `/workflows` | `CODE PRESENT` (`approval_requests`) | `CODE PRESENT` (`approval_instances` في `0004`) | `V1.2 / V2.0` |
-| `M47` | Branch Management (`Sites`) | `/sites` | `CODE PRESENT` (`branches`) | `CODE PRESENT` (`sites` في `0001`) | `V1.1` |
+| `M34..M38` | Expenses, Revenues, HR, Employees, Payroll | `/expenses`, `/payroll-runs` | `CODE PRESENT` | غير موجود | V1.0 Universal — mandatory; implementation/vertical proof remains required |
+| `M39..M43` | Projects, Time, Work Orders, Manufacturing, Bookings | `/projects`, `/bookings` | غير موجود | غير موجود | V1.0 Universal — mandatory; implementation/vertical proof remains required |
+| `M44` | Rentals & Lease-to-Own | `/rentals` | `CODE PRESENT` (`4` جداول) | غير موجود | V1.0 Universal — mandatory; implementation/vertical proof remains required |
+| `M45..M46` | Approvals & Workflows | `/approvals`, `/workflows` | `CODE PRESENT` (`approval_requests`) | `CODE PRESENT` (`approval_instances` في `0004`) | V1.0 Universal — mandatory; implementation/vertical proof remains required |
+| `M47` | Branch Management (`Sites`) | `/sites` | `CODE PRESENT` (`branches`) | `CODE PRESENT` (`sites` في `0001`) | V1.0 Universal — mandatory; implementation/vertical proof remains required |
 | `M48` | Roles & Permissions (`187` معتمد بـ `OD-2026-12-13-05`؛ `173` تاريخياً في `CON-04`) | `/roles`, `/permission-grants` | `CODE PRESENT` (محصّن في Batch 2) | `CODE PRESENT` (`CONF-06 = OWNER DECISION RATIFIED`؛ `176` قبل `Phase 2-B` → `187` في `Phase 2-B`) | `V1.0` |
-| `M49..M50` | Attachments & Document Centre | `/attachments`, `/document-sequences` | `CODE PRESENT` | `CODE PRESENT` (`0002`, `0007`) | `V1.1` |
-| `M51..M54` | Notifications, Reports, Integrations, API Management | `/reports/{id}` | جزئي (التقارير موجودة) | `v_trial_balance` (`0005`) | `V1.0..V2.0` |
+| `M49..M50` | Attachments & Document Centre | `/attachments`, `/document-sequences` | `CODE PRESENT` | `CODE PRESENT` (`0002`, `0007`) | V1.0 Universal — mandatory; implementation/vertical proof remains required |
+| `M51..M54` | Notifications, Reports, Integrations, API Management | `/reports/{id}` | جزئي (التقارير موجودة) | `v_trial_balance` (`0005`) | V1.0 Universal — mandatory; implementation/vertical proof remains required |
 | `M55..M56` | Audit & Compliance, Backup & Restore | `/audit-events`, `.mizanbak v3` | `CODE PRESENT` | `CODE PRESENT` (`audit_logs`, OpenAPI) | `V1.0` |
-| `M57` | Offline Operations & Sync | `/sync/*` (`Cloud-Linked` فقط) | جزئي (`Fail-Closed` — `TD-06 OPEN`) | غير موجود | `V2.0` |
-| `M58..M60` | PDF/CSV Export, A4 & 80mm Thermal Printing | طباعة وتصدير آمن | `CODE PRESENT` (`DEVICE = NOT VERIFIED`) | مخطط للويب في `Phase 2-H` *(التسمية التاريخية `Batch 8`)* | `V1.0 / V1.1` |
+| `M57` | Offline Operations & Sync | `/sync/*` (`Cloud-Linked` فقط) | جزئي (`Fail-Closed` — `TD-06 OPEN`) | غير موجود | V1.0 Universal — mandatory; implementation/vertical proof remains required |
+| `M58..M60` | PDF/CSV Export, A4 & 80mm Thermal Printing | طباعة وتصدير آمن | `CODE PRESENT` (`DEVICE = NOT VERIFIED`) | مخطط للويب في `Phase 2-H` *(التسمية التاريخية `Batch 8`)* | V1.0 Universal — mandatory; implementation/vertical proof remains required |
 | `EXT-AI` | Server Gemini Governance (`CON-07`) | `/entities/{ae_id}/ai/*` | `ServerAiGateway` Fail-Closed (**`AUD-10 CLOSED`** في `Wave 1`) | `CODE PRESENT` (`ai.*` يُفتح في `Phase 2-B` ضمن `187` مع بقاء `503` وفق `CON-06/07`) | `V1.0` |
 | `EXT-MON` | Local Wallets & Licensing (`CON-12`) | إعدادات محلية قابلة للتهيئة | `CODE PRESENT` (`MonetizationConfig`) | مخطط لاحقاً | `V1.1` |
 | **`EXT-DEV`** | **Device Integration & User Media (`Batch 5`)** | `/profile/avatar`, `/entities/{ae_id}/logo`, `/media-assets/{asset_id}` | `CODE PRESENT` (`FinancialCalculator`, `MediaIdentityRepository`, `ContactPickerParser`, `Camera` — `DEVICE = NOT VERIFIED`) | `CODE PRESENT` (`0007`, `media-validator.ts`, OpenAPI) | `V1.0 / V1.1` |
@@ -151,7 +154,7 @@
 - **`TD-04` (`CON-04`):** حُصّنت مستودعات Android في `Batch 2`؛ وفجوة `CONF-06 (PERM-SLICE)` أصبحت **`OWNER DECISION RATIFIED`** (`OD-2026-12-13-05`: من `176` قبل `Phase 2-B` إلى **`187`** معيارياً في **`Phase 2-B`** المقابلة تاريخياً لـ `Batch 6`).
 - **`TD-05` (`CON-13`):** القوالب والضرائب الاختيارية منفّذة في `CompanyProvisioningRepository`؛ **`AUD-09` مفتوح (`OPEN`)** لتوحيد `minor_unit_scale` و`QTY_SCALE`.
 - **`TD-06` (`CON-02`):** **`OPEN / UNDECIDED`** مع حفظ حد `OD-2026-12-13-02` المثبت (المسودات الأوفلاين غير مرحّلة).
-- **`TD-07` (`CON-14`):** **`OPEN` (مجدول لـ `V2.0`)** — تشفير `SQLCipher` لقاعدة Room الحية دون كسر `Room v8`.
+- **`TD-07` (`CON-14`):** **`OPEN` ومطلوب ضمن V1.0 Universal** — تشفير `SQLCipher` لقاعدة Room الحية دون كسر `Room v8`; remains protected until Owner unlock.
 
 ---
 
@@ -173,3 +176,77 @@
 | الطباعة الحرارية `80mm` وإدارة ملفات الطابعات | `2.745` (`§3.11`) | دعم طابعات الإيصالات `ESC/POS` بملفات تعريف محفوظة | متوافق (Android أصلي + Web عبر Print/Bridge) | `V1.1` | Android (موجود) + Web | `printer_profiles` موجود في `Room v8` | اختبار جهاز فعلي (`DEVICE VERIFIED`) |
 | مؤشر حالة الاتصال والنسخ الاحتياطي المشفر والاستعادة المعزولة | `2.745` (`§3.12`) | شفافية `LOCAL_COMMITTED` مقابل `CLOUD_POSTED` + `.mizanbak v3` | متوافق (`CON-02`, `CON-11`, `OD-2026-12-13-02`) | `V1.0 / V2.0` | Android + Web | يتأثر بقرار `TD-06` و`TD-07 (SQLCipher)` | نعم (`CONF-01 / TD-06`) |
 | الآلة الحاسبة المالية وهوية المستخدم وشعار المنشأة واستيراد جهات الاتصال | `Batch 5` + متطلبات المالك | أدوات مساعدة دقيقة وسريعة دون المساس بالدفتر أو صلاحيات Google Play | متوافق (`BigDecimal`, صفر `READ_CONTACTS`, `0007` RLS) | `V1.0 / V1.1` | Android + Web + Backend | `0007` موجود؛ `Room v8` ثابت | تأكيد `CONF-08 (OD-04)` + جهاز فعلي |
+
+
+## 2026-12-25 — Canonical Registry Mapping + Owner V1.0 Scope Overlay
+
+The following is the single module-code/path mapping for release reconciliation. Source of truth for symbol, name and path is `backend-core/src/contracts/universal-registry-schemas.ts`; Owner V1.0 scope is separately overlaid and never changes `execution_wave`.
+
+| Module | Canonical name | Registry wave | Canonical path | Owner V1.0 Universal | Owner disposition |
+|---|---|---|---|---|---|
+| M48 | Roles & 187 Permissions | E1 | `/rbac/catalog` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M55 | Audit & Compliance Log | E1 | `/audit-events` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M01 | General Ledger | E2 | `/journal-entries` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M02 | Chart of Accounts & Posting Maps | E2 | `/accounts` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M03 | Journals & Fiscal Periods | E2 | `/journals` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M04 | Customers | E2 | `/parties?role=customer` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M05 | Suppliers | E2 | `/parties?role=supplier` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M06 | Unified Parties | E2 | `/parties` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M10 | Sales Invoices | E2 | `/sales-invoices` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M12 | Sales Returns | E2 | `/sales-returns` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M25 | Cash Management | E2 | `/cash-accounts` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M26 | Treasury Transfers | E2 | `/treasury-transfers` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M27 | Bank Accounts | E2 | `/bank-accounts` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M28 | Cash Receipts & Payments | E2 | `/cash-receipts` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M29 | Bank Reconciliation & Control | E2 | `/reconciliation/subledger-to-gl` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M30 | AR/AP Allocations & Aging | E2 | `/allocations` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M31 | Multi-Currency FX Revaluation | E2 | `/fx-revaluation` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M45 | Maker-Checker Approvals | E2 | `/approvals` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M52 | Core Financial Reports | E2 | `/reports/trial-balance` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M07 | Quotations & Price Lists | E3 | `/quotations` | IN | Immediate vertical closure required |
+| M08 | Sales Orders | E3 | `/sales-orders` | IN | Immediate vertical closure required |
+| M09 | POS Sessions & Retail Checkout | E3 | `/pos/sessions` | IN | Immediate vertical closure required |
+| M11 | Sales Delivery | E3 | `/stock-movements` | IN | Immediate vertical closure required |
+| M13 | Recurring Billing & Installments | E3 | `/recurring-templates` | IN | Immediate vertical closure required |
+| M14 | Purchase Orders | E3 | `/purchase-orders` | IN | Immediate vertical closure required |
+| M15 | Goods Receiving | E3 | `/goods-receipts` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M16 | Supplier Invoices | E3 | `/supplier-invoices` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M17 | Purchase Returns & Debit Notes | E3 | `/debit-notes` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M18 | Inventory & Items | E3 | `/items` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M19 | Warehouses (CON-05) | E3 | `/warehouses` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M20 | Stock Transfers | E3 | `/stock-transfers` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M21 | Stock Counts & Adjustments | E3 | `/stock-counts` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M22 | Units of Measure | E3 | `/units-of-measure` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M23 | Inventory Valuation (FIFO) | E3 | `/fifo-layers` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M24 | Barcodes & Multi-Tier Pricing | E3 | `/items/barcodes` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M32 | Fixed Assets | E4 | `/fixed-assets` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M33 | Depreciation Runs | E4 | `/depreciation-runs` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M34 | Operational Expenses | E4 | `/expenses` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M35 | Cost Centers & Dimensions | E4 | `/cost-centers` | IN | Mandatory V1.0 Universal — implementation and vertical proof required |
+| M36 | Budgets & Variance Control | E4 | `/budgets` | IN | Mandatory V1.0 Universal — implementation and vertical proof required |
+| M37 | Employees & HR Directory | E4 | `/employees` | IN | Mandatory V1.0 Universal — implementation and vertical proof required |
+| M38 | Payroll Runs & Disbursement | E4 | `/payroll-runs` | IN | Mandatory V1.0 Universal — implementation and vertical proof required |
+| M39 | Asset & Property Rental Leases | E4 | `/rentals/contracts` | IN | Mandatory V1.0 Universal — implementation and vertical proof required |
+| M40 | Projects & Time Tracking | E4 | `/projects` | IN | Mandatory V1.0 Universal — implementation and vertical proof required |
+| M41 | Work Orders & Maintenance | E4 | `/work-orders` | IN | Mandatory V1.0 Universal — implementation and vertical proof required |
+| M42 | Bill of Materials (BOM) | E4 | `/boms` | IN | Mandatory V1.0 Universal — implementation and vertical proof required |
+| M43 | Production & Manufacturing Orders | E4 | `/production-orders` | IN | Mandatory V1.0 Universal — implementation and vertical proof required |
+| M44 | Resource Bookings & Rentals | E4 | `/bookings` | IN | Mandatory V1.0 Universal — implementation and vertical proof required |
+| M46 | CRM Leads & Opportunities | E4 | `/crm/leads` | IN | Mandatory V1.0 Universal — implementation and vertical proof required |
+| M47 | Multi-Branch & Site Operations | E4 | `/sites` | IN | Mandatory V1.0 Universal — implementation and vertical proof required |
+| M49 | Document Attachments & Private Media | E4 | `/attachments` | IN | Mandatory V1.0 Universal — implementation and vertical proof required |
+| M50 | Multi-Step Approval Workflows | E4 | `/approval-workflows` | IN | Mandatory V1.0 Universal — implementation and vertical proof required |
+| M51 | Notifications & Escalations | E5 | `/notifications` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M53 | Custom Financial Report Builder | E5 | `/custom-reports` | IN | Mandatory V1.0 Universal — implementation and vertical proof required |
+| M54 | Regional E-Invoicing & Compliance | E5 | `/tax-plugins` | IN | Mandatory V1.0 Universal — implementation and vertical proof required |
+| M56 | Encrypted Backup & Restore | E5 | `/backup-jobs` | IN | Immediate vertical closure required |
+| M57 | Offline Sync & Device Trust | E5 | `/idempotency` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M58 | Safe CSV/PDF Export | E5 | `/exports` | IN | Mandatory V1.0 Universal — closure evidence tracked independently |
+| M59 | A4 Printing & Stationery Layouts | E5 | `/printing/a4` | IN | Mandatory V1.0 Universal — implementation and vertical proof required |
+| M60 | Thermal Printing 80mm & Hardware | E5 | `/hardware/printers` | IN | Mandatory V1.0 Universal — implementation and vertical proof required |
+
+Owner release disposition: **60/60 modules are mandatory in V1.0 Universal; zero modules are excluded.** Immediate closure of M07/M08/M09/M11/M13/M14/M56 is an execution priority only; all remaining E1/E2/E3/E4/E5 modules also remain V1.0 obligations. Preserve canonical registry waves and paths.
+
+TD-06 remains **OPEN and mandatory V1.0 debt**; ADR-023 Online-Only continues to prohibit Web financial drafts/ledger/outbox. TD-07/CON-14 Room v9 + SQLCipher is **OPEN and mandatory V1.0 debt**; preserve Room v8 and `app/**` until separate explicit Owner unlock. `AUD-09` and `M57` are mandatory V1.0 obligations. `ADR-024 = DRAFT`; `ADR-025 = DRAFT`. `C01–C09 = NOT_VERIFIED` live gates, distinct from CI.
+
+M59 source discrepancy remains unchanged: `فروقات_الوحدات!B63 = A4 Printing`; `فروقات_الوحدات!C63 = Post-V1.0 / V1.x`; Owner roadmap display label `A4 Printing & Stationery Layouts`. M59 remains mandatory in V1.0 Universal.

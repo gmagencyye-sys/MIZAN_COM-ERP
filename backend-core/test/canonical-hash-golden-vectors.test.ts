@@ -201,7 +201,7 @@ describe("P1 Canonical requestHash v1 — Shared Golden Vectors, CORS & Server V
           quantity_scaled: "250",
           unit_scale: 2,
           unit_price_minor: "120000",
-          tax_rate_bps: 1500,
+          tax_category: "exempt",
         },
       ],
     };
@@ -224,8 +224,13 @@ describe("P1 Canonical requestHash v1 — Shared Golden Vectors, CORS & Server V
     });
     assert.equal(badHashRes.status, 422);
 
-    // Exact golden hash from vec_01 -> 201 Created (draft)
-    const v1Hash = fixture.vectors[0]!.expected_sha256;
+    // Exact canonical hash for valid tax_category payload -> 201 Created (draft)
+    const v1Hash = computeCanonicalRequestHash({
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/sales-invoices`,
+      accountingEntityId: aeId,
+      payload,
+    }).requestHash;
     const goodHashRes = await app.request(`/api/v1/entities/${aeId}/sales-invoices`, {
       method: "POST",
       headers: {

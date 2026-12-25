@@ -3136,3 +3136,59 @@
   - `VM_VERIFIED_PENDING_GITHUB_CI`: `node --experimental-strip-types backend-core/scripts/audit-sql-migrations.ts` (`23 migrations verified, 0 float types`), `node --check` on all `4` `e2e/*.mjs` files, static `data-testid` parity, and `Room v8` `8.json` SHA-256 unchanged (`c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`).
   - `BLOCKED` inside VM: `npm ci` (`registry.npmjs.org` DNS lookup failed `EAI_AGAIN`) and `docker pull postgres` (`registry-1.docker.io` DNS lookup blocked by VM network allowlist; only `github.com`/`api.github.com` reachable), blocking local `tsc`, `npm test`, `vite build`, `test:pg`, and live Chromium E2E inside this VM.
   - `NOT_VERIFIED`: GitHub Actions `Run 127`, `Staging`, `Live Firestore Rules`, physical device, printer, and production.
+
+
+## 2026-12-25 — PR #8 zero-deferral execution (ChatGPT-owned web/e2e/docs)
+
+### Owner decision and scope
+- [SUPERSEDED HISTORICAL ENTRY — 2026-12-25] An earlier preliminary note stated 42 modules and 18 exclusions. The controlling Owner re-ratification below explicitly withdraws that scope: all 60 modules M01–M60 across E1–E5 are mandatory V1.0 Universal obligations.
+- [SUPERSEDED HISTORICAL ENTRY — 2026-12-25] This earlier overlay recorded TD-06 as dropped and TD-07 outside V1.0. The controlling Owner re-ratification below keeps TD-06 OPEN and TD-07/CON-14, AUD-09 and M57 as mandatory V1.0 debt; ADR-024/025 remain DRAFT, Android assets stay frozen until explicit Owner unlock, and C01–C09 remain live gates.
+- M59 discrepancy unchanged: `فروقات_الوحدات!B63 = A4 Printing`; `C63 = Post-V1.0 / V1.x`; roadmap label `A4 Printing & Stationery Layouts`.
+
+### Work completed in ChatGPT ownership
+- A-X16: missing role fallback changed from `owner` to safe `viewer`; administration controls require explicit permissions; API/SSR tests added.
+- Updated O2C/P2P browser migration counters to 25 and assert migration 0025. Updated O2C strict-tax payload selector.
+- Added M13 API/UI: immutable canonical `document_payload`, controlled `run-due` date/limit and M28 settlement fields; added route contract tests and a Chromium cycle for invoice draft creation and linked M28 payment.
+- Added bilingual Online-Only E3 workspace, tenant-scoped API methods and per-operation permissions for M07/M08/M09/M11/M14/M56. Added M56 backup/checksum/verify-restore UI with sanitized output. Added M14 PO→GR→three-way-match supplier invoice UI path; M09 POS orders and M11 selected sales order workflow.
+- Expanded Batch3 Chromium test with M07 revision/accept/convert, M09 POS checkout/close, M11 delivery and M14 PO→GR→supplier invoice assertions plus PostgreSQL stock/GL/GRNI reconciliation. Corrected dynamic row selectors after Run #319 revealed malformed CSS; current code head is `ab182bbe63ea8caf53124f8ea0f4975fe4114eb5` at documentation-base time.
+- PR #7 closed as superseded by PR #8.
+
+### CI and blockers
+- Run #214 on SHA `607ecbc41387d28bc46d3b16538bd82046eb1c05` remains historical last full 10/10 success, not current PR #8 release evidence.
+- Run #312 on SHA `3a997aa1ecf84a21c402d2359c68799c2596100c`: 6 successes / 4 failures (Batch3, O2C, PG16, PG17).
+- Run #319 on SHA `4fdc157edc0f516589282ca06f5cd9f0573726d2`: Web, Firestore, Docker, Mobile passed; Batch3 failed on the malformed row selector, O2C returned 422, PG16/17 reproduced undefined `salesOrderId` and O2C 422. Android/P2P remained in progress at the last job snapshot.
+- Run #320 on SHA `ab182bbe63ea8caf53124f8ea0f4975fe4114eb5`: Web, Firestore, Docker and Mobile passed at latest observed job list; remaining jobs were in progress. It is not a completed 10/10 run.
+- Antigravity-owned SURGICAL_FIX blockers: O2C shared strict tax Zod schema + PG fixtures; undefined E3 `salesOrderId`; persisted M13 M28 link/schedule totals/status and retry-safe partial/full reconciliation; M11 sales-order lines read contract.
+- No `is_implemented=true` flags were changed. No backend, migration, Android, workflow, Firestore, or protected assets were edited by ChatGPT.
+- **Merge gate remains unmet:** PR #8 stays OPEN. No 10/10 on exact current HEAD, no closure proof for all 42 Core units/no open P1s, no post-merge main push 10/10.
+
+
+## Run #332 — 2026-12-25 exact-head status (PR #8)
+
+- Historical exact tested code SHA: `31edab80b0371ef453d5469867afa22012caab73`; Run #332 `51725198514`; conclusion `failure`; **6/10 jobs succeeded, 4/10 failed**. Superseded as current code verdict by Run #358 on `9d687961178f36953fa981247de1f5e30584f554`.
+- PASS: Web PWA Typecheck/Invariant/Build; Firestore CON-10 Rules; P2P & Inventory Chromium; Mobile/Tablet Chromium; Docker/Fail-Closed Migrator; Android/Robolectric/Room v8 (frozen SHA unchanged).
+- FAIL: Batch3 Chromium (M14 Goods Receipt post INTERNAL 500, SQLSTATE 42703); O2C Chromium (sales invoice POST 422); PG16 and PG17 (E3 undefined `salesOrderId` at test line 964 and O2C PATCH 422).
+- M14 root-cause schema/code mismatch identified: `purchase_orders` table from Migration 0009 lacks `updated_by_user_id` and `updated_at_utc`, but `postGoodsReceipt` updates those fields when PO transitions to `received`. Detailed SURGICAL_FIX comment sent to Antigravity.
+- O2C root cause and undefined test variable remain Antigravity-owned. M13 M28 persisted link/schedule reconciliation is not yet proven. M11 API line read contract remains incomplete; web fails closed.
+- No current exact-head 10/10. PR #8 remains OPEN. No merge; no implemented flags changed.
+
+
+## 2026-12-25 — Owner Universal Re-Ratification + PR #8 Solo Relay Closure
+
+### Controlling V1.0 release obligation
+- The current Owner decision is **V1.0 Universal = all 60 modules M01–M60 across E1–E5, without exception**. This supersedes the earlier historical 42/18 scope note above; no module, E4/E5 wave, technical debt or live gate is removed or deferred outside V1.0.
+- Mandatory open obligations: `ADR-024 = DRAFT`, `ADR-025 = DRAFT`, `TD-06 = OPEN`, `TD-07 / Room v9 + SQLCipher`, `AUD-09`, `M57`, and `C01–C09`. Preserve `app/**` and Room v8 until separate explicit Owner unlock; this does not waive any V1.0 obligation.
+- ADR-023 Online-Only stays frozen; no Web financial ledger, IndexedDB ledger or Web financial outbox is authorized.
+- M59 note preserved exactly: `فروقات_الوحدات!B63 = A4 Printing`; `فروقات_الوحدات!C63 = Post-V1.0 / V1.x`; Owner roadmap label `A4 Printing & Stationery Layouts`.
+
+### PR #8 code evidence (before this documentation commit)
+- PR #8 source branch `feat/e3-m56-zero-deferral-0025` into `main` base `7a5a19540a5c813debe695da0389cbcd48ce40f7`; PR #7 is closed and superseded.
+- Exact code SHA: `9d687961178f36953fa981247de1f5e30584f554`. Run #358 (`51749867039`) completed **10/10 SUCCESS** on that exact SHA, 2026-12-25T07:51:38Z.
+- All ten jobs passed: Web; O2C Chromium; P2P/Inventory Chromium; Android/Robolectric/Room v8; Mobile/Tablet Chromium; Batch 3 Chromium; PostgreSQL 16; Firestore rules emulator; PostgreSQL 17; Docker/migrator.
+- Confirmed: 25 forward migrations; 144 ENABLE+FORCE RLS tables; zero FLOAT/REAL/DOUBLE; Room v8 checksum `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`; M56 shared-workspace AE party-link isolation; POS cash reconciliation subledger=GL=41500, variance 0; M13 AR/AP partial/full/retry allocation and idempotency; M14 PO→GR→supplier invoice Three-Way Match; WAVG and zero-variance Batch3/O2C/P2P browser checks.
+- PR #8 closes only the CI-proven `E3 + M56` slice. This does not state that all 60 modules are complete, and it does not verify any physical/live gate.
+- `C01–C09 = NOT_VERIFIED` until their separate real-world evidence exists.
+
+### Protected boundary and next action
+- Workflow diff is limited to the authorized migration count `24 → 25` (two counter assertions only). No app/Room v8, published migration 0001–0024, permission catalog, Firestore rules, package/TypeScript config or secrets were changed. `company-accounting` was never inspected or touched.
+- Next action: PR #9 unifies the 60-module V1.0 Universal constitution/catalogue and resolves `ADR-024/025` plus `AUD-09` before advancing the remaining E4/E5 work.

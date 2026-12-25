@@ -1,11 +1,13 @@
 import type { ResponseMeta } from "../contracts/error-catalog.js";
 import type {
+  CreateBackupJobPayload,
   CreateCrmLeadPayload,
   CreateCrmOpportunityPayload,
   CreateInstallmentSchedulePayload,
   CreatePriceTierPayload,
   CreatePurchaseOrderPayload,
   CreateQuotationPayload,
+  CreateQuotationRevisionPayload,
   CreateRecurringTemplatePayload,
   CreateSalesDeliveryPayload,
   CreateSalesOrderPayload,
@@ -13,9 +15,11 @@ import type {
   OpenPosSessionPayload,
   PosCheckoutPayload,
   RecordInstallmentPaymentPayload,
+  RunRecurringTemplatesPayload,
   TransitionPurchaseOrderPayload,
   TransitionQuotationPayload,
   TransitionSalesOrderPayload,
+  VerifyBackupRestorePayload,
 } from "../contracts/e3-schemas.js";
 import type { TrustedRequestContext } from "../security/trusted-context.js";
 
@@ -38,6 +42,9 @@ export interface MizanE3PersistencePort {
   // M07 Quotations, Price Tiers & CRM
   listQuotations(params: { readonly ctx: TrustedRequestContext }): Promise<readonly Record<string, unknown>[]>;
   createQuotation(params: E3CommandParams<CreateQuotationPayload>): Promise<E3CommandResult>;
+  createQuotationRevision(
+    params: E3CommandParams<CreateQuotationRevisionPayload> & { readonly quotationId: string }
+  ): Promise<E3CommandResult>;
   transitionQuotation(
     params: E3CommandParams<TransitionQuotationPayload> & { readonly quotationId: string }
   ): Promise<E3CommandResult>;
@@ -82,20 +89,70 @@ export interface MizanE3PersistencePort {
   // M13 Recurring Templates & Installments
   listRecurringTemplates(params: { readonly ctx: TrustedRequestContext }): Promise<readonly Record<string, unknown>[]>;
   createRecurringTemplate(params: E3CommandParams<CreateRecurringTemplatePayload>): Promise<E3CommandResult>;
+  claimDueRecurringTemplateRuns(params: {
+    readonly ctx: TrustedRequestContext;
+    readonly payload: RunRecurringTemplatesPayload;
+    readonly allowedDocumentKinds: readonly ("sales_invoice" | "supplier_invoice")[];
+  }): Promise<readonly Record<string, unknown>[]>;
+  completeRecurringTemplateRun(params: {
+    readonly ctx: TrustedRequestContext;
+    readonly runId: string;
+    readonly documentTable: "sales_invoices" | "supplier_invoices";
+    readonly documentId: string;
+    readonly generatedAmountMinor: string;
+    readonly meta: ResponseMeta;
+  }): Promise<void>;
+  failRecurringTemplateRun(params: {
+    readonly ctx: TrustedRequestContext;
+    readonly runId: string;
+    readonly errorCode: string;
+    readonly meta: ResponseMeta;
+  }): Promise<void>;
   listInstallmentSchedules(params: {
     readonly ctx: TrustedRequestContext;
     readonly sourceTable?: string | undefined;
     readonly sourceId?: string | undefined;
   }): Promise<readonly Record<string, unknown>[]>;
+  getInstallmentScheduleSource(params: {
+    readonly ctx: TrustedRequestContext;
+    readonly scheduleId: string;
+  }): Promise<{ readonly id: string; readonly source_table: string; readonly source_id: string } | null>;
   createInstallmentSchedule(params: E3CommandParams<CreateInstallmentSchedulePayload>): Promise<E3CommandResult>;
   recordInstallmentPayment(
     params: E3CommandParams<RecordInstallmentPaymentPayload> & { readonly scheduleId: string }
   ): Promise<E3CommandResult>;
+  attachInstallmentM28Document(params: {
+    readonly ctx: TrustedRequestContext;
+    readonly linkId: string;
+    readonly documentTable: "cash_receipts" | "supplier_payments";
+    readonly documentId: string;
+    readonly awaitingApproval: boolean;
+  }): Promise<void>;
+  failInstallmentM28Link(params: {
+    readonly ctx: TrustedRequestContext;
+    readonly linkId: string;
+    readonly errorCode: string;
+  }): Promise<void>;
+  finalizeInstallmentM28Idempotency(params: {
+    readonly ctx: TrustedRequestContext;
+    readonly linkId: string;
+    readonly idempotencyKey: string;
+    readonly requestHash: string;
+    readonly responseBody: Record<string, unknown>;
+  }): Promise<void>;
 
   // M14 Purchase Orders
   listPurchaseOrders(params: { readonly ctx: TrustedRequestContext }): Promise<readonly Record<string, unknown>[]>;
   createPurchaseOrder(params: E3CommandParams<CreatePurchaseOrderPayload>): Promise<E3CommandResult>;
   transitionPurchaseOrder(
     params: E3CommandParams<TransitionPurchaseOrderPayload> & { readonly purchaseOrderId: string }
+  ): Promise<E3CommandResult>;
+
+  // M56 Encrypted Backup Jobs & Non-Destructive Restore Verification
+  listBackupJobs(params: { readonly ctx: TrustedRequestContext }): Promise<readonly Record<string, unknown>[]>;
+  getBackupJob(params: { readonly ctx: TrustedRequestContext; readonly jobId: string }): Promise<Record<string, unknown> | null>;
+  createBackupJob(params: E3CommandParams<CreateBackupJobPayload>): Promise<E3CommandResult>;
+  verifyBackupRestore(
+    params: E3CommandParams<VerifyBackupRestorePayload> & { readonly jobId: string }
   ): Promise<E3CommandResult>;
 }

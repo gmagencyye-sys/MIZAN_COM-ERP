@@ -78,7 +78,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
     const preDir18 = mkdtempSync(join(tmpdir(), "mizan-pre-0018-"));
     try {
       const allFiles = listMigrationFiles(DEFAULT_MIGRATIONS_DIR);
-      assert.equal(allFiles.length, 24);
+      assert.equal(allFiles.length, 25);
       const pre0017Files = allFiles.filter((f) => f < "0017_");
       const pre0018Files = allFiles.filter((f) => f < "0018_");
       assert.equal(pre0017Files.length, 16);
@@ -129,7 +129,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
 
       // Upgrade 0017 -> 0023 (expires legacy 0008 placeholder invite, applies 0018..0023)
       const up18Res = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(up18Res.length, 24);
+      assert.equal(up18Res.length, 25);
       assert.ok(up18Res.slice(0, 17).every((r) => r.newlyApplied === false));
       assert.equal(up18Res[17]?.filename, "0018_wave2a_invitation_legacy_cleanup.sql");
       assert.equal(up18Res[17]?.newlyApplied, true);
@@ -146,7 +146,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
 
       // Idempotent re-run
       const idempRes = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(idempRes.length, 24);
+      assert.equal(idempRes.length, 25);
       assert.ok(idempRes.every((r) => r.newlyApplied === false));
 
       // Verify legacy invitation is preserved historically but cleanly EXPIRED so it never leaks as actionable
@@ -226,7 +226,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
          JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true AND c.relforcerowsecurity = true`
       );
-      assert.equal(rlsCount.rows[0]?.cnt, 139, "FORCE RLS table count must remain 139");
+      assert.equal(rlsCount.rows[0]?.cnt, 144, "FORCE RLS table count must equal 144 after Migration 0025");
 
       const floats = await db.adminExec.query(
         `SELECT table_name, column_name FROM information_schema.columns
@@ -245,7 +245,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
     const db = await createIsolatedDb("e2e");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 24);
+      assert.equal(migs.length, 25);
 
       const tokOwnerA = "tok_owner_a_verified_12345";
       const tokInviteeUnverified = "tok_invitee_unverified_123";
@@ -856,7 +856,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
     const db = await createIsolatedDb("first_invoice");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 24);
+      assert.equal(migs.length, 25);
 
       const tokFounder = "tok_founder_first_invoice_123";
       const app = createMizanBackendApp({
@@ -974,6 +974,14 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
       assert.equal(cashAccRes.status, 201);
       const cashAccountId = String(cashAccRes.json["resource_id"]);
 
+      const vat15RateId = randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.tax_rates (id, accounting_entity_id, code, name, rate_bps, country_code, is_zatca_applicable, is_active, created_by_user_id)
+         SELECT $1, $2, 'VAT-15', 'Saudi Standard VAT 15%', 1500, 'SA', true, true, id
+         FROM public.principals LIMIT 1`,
+        [vat15RateId, aeId]
+      );
+
       // 4. Create Sales Invoice Draft (2.00 hrs @ 500.00 SAR + 15% VAT = 1,000.00 + 150.00 = 1,150.00 SAR = 115000 minor)
       const invDraftRes = await signedCmd("POST", `/api/v1/entities/${aeId}/sales-invoices`, aeId, "fi-sinv-draft-01", {
         party_id: customerId,
@@ -990,7 +998,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
             quantity_scaled: "200",
             unit_scale: 2,
             unit_price_minor: "50000",
-            tax_rate_bps: 1500,
+            tax_rate_id: vat15RateId,
           },
         ],
       });
