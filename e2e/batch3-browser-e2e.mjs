@@ -18,7 +18,7 @@ import { pathToFileURL } from "node:url";
  *     -> Real Vite Production Preview Server (web-app/dist)
  *     -> Real Firebase Auth Emulator (2 distinct volatile In-Memory ID Tokens)
  *     -> Real Node.js HTTP Server (node:http + Hono + strict CORS + Canonical Hash v1)
- *     -> Live PostgreSQL Database (Migrations 0001..0027 + 149 ENABLE/FORCE RLS tenant tables)
+ *     -> Live PostgreSQL Database (Migrations 0001..0028 + 151 ENABLE/FORCE RLS tenant tables)
  *     -> REST JSON Response -> Real Browser UI Assertions + Direct PostgreSQL Assertions
  *
  * Fails honestly with explicit "STATUS: BLOCKED" exit code 2 if Chromium/Playwright,
@@ -258,7 +258,7 @@ async function main() {
     const runner = pgRepo.createNodePgRunner(pool);
 
     const appliedMigrations = await pgMigrator.runForwardOnlyMigrations(adminExec, MIGRATIONS_DIR);
-    assert.equal(appliedMigrations.length, 27, "Expected all 27 forward-only migrations (0001..0027)");
+    assert.equal(appliedMigrations.length, 28, "Expected all 28 forward-only migrations (0001..0028)");
     assert.equal(appliedMigrations[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
     assert.equal(appliedMigrations[21]?.filename, "0022_e1_universal_foundation.sql");
     assert.equal(appliedMigrations[22]?.filename, "0023_e1_registry_sync_and_e2_completion.sql");
@@ -266,6 +266,7 @@ async function main() {
     assert.equal(appliedMigrations[24]?.filename, "0025_m07_m14_m13_e3_final_closure.sql");
     assert.equal(appliedMigrations[25]?.filename, "0026_e4_m35_m36_cost_centers_and_budgets.sql");
     assert.equal(appliedMigrations[26]?.filename, "0027_e4_m37_m38_hr_employees_and_payroll.sql");
+    assert.equal(appliedMigrations[27]?.filename, "0028_e4_m39_rental_leases_and_contracts.sql");
 
     // Provision THREE distinct Firebase Auth Emulator users:
     //   Maker        = accountant (creates/submits Batch 3 docs, lacks approval.approve -> 403 RBAC proof)
@@ -331,6 +332,9 @@ async function main() {
     const faDeprExpId = randomUUID();
     const faDispGlId = randomUUID();
     const fxLossId = randomUUID();
+    const rentalReceivableId = randomUUID();
+    const rentalRevenueId = randomUUID();
+    const rentalDepositLiabilityId = randomUUID();
 
     const recTaxRateId = randomUUID();
     const nonRecTaxRateId = randomUUID();
@@ -439,6 +443,9 @@ async function main() {
       [faDeprExpId, "6100", "Depreciation Expense", "expense", "debit", "SAR"],
       [faDispGlId, "6150", "Asset Disposal Gain/Loss", "expense", "debit", "SAR"],
       [fxLossId, "6300", "FX Loss", "expense", "debit", "SAR"],
+      [rentalReceivableId, "1230", "Dedicated Rental Receivables", "asset", "debit", "SAR"],
+      [rentalDepositLiabilityId, "2300", "Refundable Rental Deposits", "liability", "credit", "SAR"],
+      [rentalRevenueId, "4050", "Rental Revenue", "revenue", "credit", "SAR"],
     ];
     for (const [id, code, name, cls, side, curr] of coaRows) {
       await adminExec.query(
@@ -3858,6 +3865,242 @@ async function main() {
       ),
       checkerPage.click('[data-testid="audit-pagination-prev"]'),
     ]);
+
+
+    // E4 Slice 3 — Chromium M39 vertical flow: asset, lease, M28 receipts/refund, PostgreSQL and reload.
+    const m39Suffix = randomBytes(4).toString("hex").toUpperCase();
+    const m39AssetCode = "M39-E2E-ASSET-" + m39Suffix;
+    const m39ContractNo = "M39-E2E-LEASE-" + m39Suffix;
+    const m39Tenant = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+      const q = await tx.query(
+        "SELECT id, party_kind FROM public.accounting_entity_party_links " +
+        "WHERE accounting_entity_id=$1 AND code='UP-E2E-01' LIMIT 1",
+        [aeId]
+      );
+      return q.rows[0] ?? null;
+    });
+    assert.ok(m39Tenant?.id);
+    assert.ok(m39Tenant.party_kind === "customer" || m39Tenant.party_kind === "both");
+
+    await clickNavTestId(checkerPage, "nav-rentals");
+    await checkerPage.waitForSelector('[data-testid="rental-leases-view"]');
+    await checkerPage.click('[data-testid="rental-subtab-assets"]');
+    await checkerPage.waitForSelector('[data-testid="rental-asset-create-form"]');
+    await checkerPage.waitForFunction(
+      (id) => Array.from(document.querySelector('[data-testid="rental-asset-cost-center"]')?.options ?? [])
+        .some((option) => option.value === id),
+      e4CostCenterId
+    );
+    await checkerPage.fill('[data-testid="rental-asset-code"]', m39AssetCode);
+    await checkerPage.fill('[data-testid="rental-asset-name"]', "M39 Rental Vehicle " + m39Suffix);
+    await checkerPage.fill('[data-testid="rental-asset-category"]', "vehicle");
+    await checkerPage.selectOption('[data-testid="rental-asset-currency"]', "SAR");
+    await checkerPage.fill('[data-testid="rental-asset-rate"]', "100000");
+    await checkerPage.fill('[data-testid="rental-asset-location"]', "Riyadh M39 E2E Yard");
+    await checkerPage.selectOption('[data-testid="rental-asset-cost-center"]', e4CostCenterId);
+    const assetRes = await Promise.all([
+      checkerPage.waitForResponse(r => r.request().method()==="POST" && r.url().endsWith("/api/v1/entities/"+aeId+"/rental-assets") && r.status()===201),
+      checkerPage.click('[data-testid="rental-asset-create-submit"]')
+    ]).then(x=>x[0]);
+    const m39AssetId=(await assetRes.json())?.data?.id;
+    assert.ok(m39AssetId);
+    await checkerPage.getByTestId("rental-asset-row-"+m39AssetId).waitFor();
+    const assetPg=await pgRepo.withTenantAppTransaction(runner,aeId,async(tx)=>{
+      const q=await tx.query("SELECT asset_code,status,cost_center_id FROM public.rental_assets WHERE accounting_entity_id=$1 AND id=$2::uuid",[aeId,m39AssetId]);
+      return q.rows[0]??null;
+    });
+    assert.equal(assetPg?.asset_code,m39AssetCode);
+    assert.equal(assetPg?.status,"available");
+    assert.equal(assetPg?.cost_center_id,e4CostCenterId);
+
+    await checkerPage.click('[data-testid="rental-subtab-contracts"]');
+    await checkerPage.waitForSelector('[data-testid="rental-contract-create-form"]');
+    await checkerPage.waitForFunction((ids)=>{
+      const has=(testId,value)=>{
+        const el=Array.from(document.querySelectorAll("[data-testid]")).find(n=>n.getAttribute("data-testid")===testId);
+        return Boolean(el&&Array.from(el.options??[]).some(o=>o.value===value));
+      };
+      return has("rental-contract-asset",ids.asset)&&has("rental-contract-tenant",ids.tenant)&&
+        has("rental-contract-cost-center",ids.cc)&&has("rental-contract-rec-acc",ids.rec)&&
+        has("rental-contract-rev-acc",ids.rev)&&has("rental-contract-dep-acc",ids.dep);
+    },{asset:m39AssetId,tenant:m39Tenant.id,cc:e4CostCenterId,rec:rentalReceivableId,rev:rentalRevenueId,dep:rentalDepositLiabilityId});
+    await checkerPage.selectOption('[data-testid="rental-contract-asset"]',m39AssetId);
+    await checkerPage.selectOption('[data-testid="rental-contract-tenant"]',m39Tenant.id);
+    await checkerPage.fill('[data-testid="rental-contract-number"]',m39ContractNo);
+    await checkerPage.selectOption('[data-testid="rental-contract-lease-type"]',"operating");
+    await checkerPage.selectOption('[data-testid="rental-contract-frequency"]',"monthly");
+    await checkerPage.fill('[data-testid="rental-contract-count"]',"1");
+    await checkerPage.fill('[data-testid="rental-contract-start'],"2027-07-01");
+    await checkerPage.fill('[data-testid="rental-contract-end"]',"2027-07-31");
+    await checkerPage.fill('[data-testid="rental-contract-first-due"]',"2027-07-15");
+    await checkerPage.selectOption('[data-testid="rental-contract-currency"]',"SAR");
+    await checkerPage.fill('[data-testid="rental-contract-rate'],"1.000000");
+    await checkerPage.fill('[data-testid="rental-contract-rent"]',"100000");
+    await checkerPage.fill('[data-testid="rental-contract-deposit"]',"50000");
+    await checkerPage.fill('[data-testid="rental-contract-down-payment"]',"0");
+    await checkerPage.fill('[data-testid="rental-contract-balloon"]',"0");
+    await checkerPage.selectOption('[data-testid="rental-contract-cost-center"]',e4CostCenterId);
+    await checkerPage.selectOption('[data-testid="rental-contract-rec-acc"]',rentalReceivableId);
+    await checkerPage.selectOption('[data-testid="rental-contract-rev-acc"]',rentalRevenueId);
+    await checkerPage.selectOption('[data-testid="rental-contract-dep-acc"]',rentalDepositLiabilityId);
+    const contractRes=await Promise.all([
+      checkerPage.waitForResponse(r=>r.request().method()==="POST"&&r.url().endsWith("/api/v1/entities/"+aeId+"/rental-contracts")&&r.status()===201),
+      checkerPage.click('[data-testid="rental-contract-create-submit"]')
+    ]).then(x=>x[0]);
+    const m39ContractId=(await contractRes.json())?.data?.id;
+    assert.ok(m39ContractId);
+    await checkerPage.getByTestId("rental-contract-row-"+m39ContractId).waitFor();
+    await checkerPage.getByTestId("rental-contract-row-"+m39ContractId).click();
+    await checkerPage.waitForFunction(()=>document.querySelector('[data-testid="rental-contract-status-badge"]')?.getAttribute("data-status")==="draft");
+    await Promise.all([
+      checkerPage.waitForResponse(r=>r.request().method()==="POST"&&r.url().endsWith("/api/v1/entities/"+aeId+"/rental-contracts/"+m39ContractId+"/activate")&&r.status()>=200&&r.status()<300),
+      checkerPage.click('[data-testid="rental-contract-activate"]')
+    ]);
+    await checkerPage.waitForFunction(()=>document.querySelector('[data-testid="rental-contract-status-badge"]')?.getAttribute("data-status")==="active");
+
+    const installmentRows=await pgRepo.withTenantAppTransaction(runner,aeId,async(tx)=>{
+      const q=await tx.query("SELECT id,due_date::text,amount_due_minor::text,amount_collected_minor::text,status,journal_entry_id FROM public.rental_installments WHERE accounting_entity_id=$1 AND rental_contract_id=$2::uuid ORDER BY installment_no",[aeId,m39ContractId]);
+      return q.rows;
+    });
+    assert.equal(installmentRows.length,1);
+    const m39InstallmentId=installmentRows[0].id;
+    assert.equal(String(installmentRows[0].due_date).slice(0,10),"2027-07-15");
+    assert.equal(installmentRows[0].amount_due_minor,"100000");
+    assert.equal(installmentRows[0].amount_collected_minor,"0");
+    assert.equal(installmentRows[0].status,"due");
+    assert.equal(installmentRows[0].journal_entry_id,null);
+
+    await checkerPage.selectOption('[data-testid="rental-deposit-period"]',e4PeriodId);
+    await checkerPage.fill('[data-testid="rental-deposit-date"]',"2027-07-02");
+    await checkerPage.fill('[data-testid="rental-deposit-amount"]',"50000");
+    await checkerPage.fill('[data-testid="rental-deposit-rate"]',"1.000000");
+    await checkerPage.selectOption('[data-testid="rental-deposit-source"]',"cash");
+    await checkerPage.selectOption('[data-testid="rental-deposit-cash-acc"]',accountsDb.cshSarId);
+    await Promise.all([
+      checkerPage.waitForResponse(r=>r.request().method()==="POST"&&r.url().endsWith("/api/v1/entities/"+aeId+"/rental-contracts/"+m39ContractId+"/deposit/collect")&&r.status()===201),
+      checkerPage.click('[data-testid="rental-deposit-collect-submit"]')
+    ]);
+
+    await checkerPage.selectOption('[data-testid="rental-inst-period"]',e4PeriodId);
+    await checkerPage.fill('[data-testid="rental-inst-date'],"2027-07-15");
+    await checkerPage.fill('[data-testid="rental-inst-rate"]',"1.000000");
+    await checkerPage.selectOption('[data-testid="rental-inst-source"]',"cash");
+    await checkerPage.selectOption('[data-testid="rental-inst-cash-acc"]',accountsDb.cshSarId);
+    await Promise.all([
+      checkerPage.waitForResponse(r=>r.request().method()==="POST"&&r.url().endsWith("/api/v1/entities/"+aeId+"/rental-contracts/"+m39ContractId+"/installments/"+m39InstallmentId+"/accrue")&&r.status()>=200&&r.status()<300),
+      checkerPage.getByTestId("rental-inst-accrue-"+m39InstallmentId).click()
+    ]);
+    await checkerPage.getByTestId("rental-inst-collect-"+m39InstallmentId).waitFor();
+    await checkerPage.fill('[data-testid="rental-inst-collect-amount"]',"40000");
+    await Promise.all([
+      checkerPage.waitForResponse(r=>r.request().method()==="POST"&&r.url().endsWith("/api/v1/entities/"+aeId+"/rental-contracts/"+m39ContractId+"/installments/"+m39InstallmentId+"/collect")&&r.status()===201),
+      checkerPage.getByTestId("rental-inst-collect-"+m39InstallmentId).click()
+    ]);
+    await checkerPage.waitForFunction(testId=>{
+      const row=Array.from(document.querySelectorAll("[data-testid]")).find(n=>n.getAttribute("data-testid")===testId);
+      return row?.getAttribute("data-status")==="partial";
+    },"rental-inst-row-"+m39InstallmentId);
+    await checkerPage.fill('[data-testid="rental-inst-collect-amount"]',"60000");
+    await Promise.all([
+      checkerPage.waitForResponse(r=>r.request().method()==="POST"&&r.url().endsWith("/api/v1/entities/"+aeId+"/rental-contracts/"+m39ContractId+"/installments/"+m39InstallmentId+"/collect")&&r.status()===201),
+      checkerPage.getByTestId("rental-inst-collect-"+m39InstallmentId).click()
+    ]);
+    await checkerPage.waitForFunction(testId=>{
+      const row=Array.from(document.querySelectorAll("[data-testid]")).find(n=>n.getAttribute("data-testid")===testId);
+      return row?.getAttribute("data-status")==="paid";
+    },"rental-inst-row-"+m39InstallmentId);
+
+    await checkerPage.selectOption('[data-testid="rental-settle-period"]',e4PeriodId);
+    await checkerPage.fill('[data-testid="rental-settle-date"]',"2027-07-20");
+    await checkerPage.fill('[data-testid="rental-settle-refund"]',"50000");
+    await checkerPage.fill('[data-testid="rental-settle-forfeit"]',"0");
+    await checkerPage.fill('[data-testid="rental-settle-rate"]',"1.000000");
+    await checkerPage.selectOption('[data-testid="rental-settle-source"]',"cash");
+    await checkerPage.selectOption('[data-testid="rental-settle-cash-acc"]',accountsDb.cshSarId);
+    const settleRes=await Promise.all([
+      checkerPage.waitForResponse(r=>r.request().method()==="POST"&&r.url().endsWith("/api/v1/entities/"+aeId+"/rental-contracts/"+m39ContractId+"/deposit/settle")&&r.status()===201),
+      checkerPage.click('[data-testid="rental-settle-submit"]')
+    ]).then(x=>x[0]);
+    const settleJson=await settleRes.json();
+    assert.equal(settleJson?.data?.refund_minor,"50000");
+    assert.equal(settleJson?.data?.deposit_held_minor,"0");
+
+    await checkerPage.fill('[data-testid="rental-contract-terminate-reason'],"M39 E2E lease fully settled");
+    await Promise.all([
+      checkerPage.waitForResponse(r=>r.request().method()==="POST"&&r.url().endsWith("/api/v1/entities/"+aeId+"/rental-contracts/"+m39ContractId+"/terminate")&&r.status()>=200&&r.status()<300),
+      checkerPage.click('[data-testid="rental-contract-terminate"]')
+    ]);
+    await checkerPage.waitForFunction(()=>document.querySelector('[data-testid="rental-contract-status-badge"]')?.getAttribute("data-status")==="terminated");
+
+    const pgProof=await pgRepo.withTenantAppTransaction(runner,aeId,async(tx)=>{
+      const asset=await tx.query("SELECT asset_code,status,cost_center_id FROM public.rental_assets WHERE accounting_entity_id=$1 AND id=$2::uuid",[aeId,m39AssetId]);
+      const contract=await tx.query("SELECT status,rental_asset_id,party_link_id,cost_center_id,rental_receivable_account_id,rental_revenue_account_id,security_deposit_liability_account_id FROM public.rental_contracts WHERE accounting_entity_id=$1 AND id=$2::uuid",[aeId,m39ContractId]);
+      const inst=await tx.query("SELECT status,amount_due_minor::text,amount_collected_minor::text,journal_entry_id FROM public.rental_installments WHERE accounting_entity_id=$1 AND id=$2::uuid",[aeId,m39InstallmentId]);
+      const deposits=await tx.query("SELECT kind,count(*)::int AS cnt,sum(amount_minor)::text AS total FROM public.rental_deposit_transactions WHERE accounting_entity_id=$1 AND rental_contract_id=$2::uuid GROUP BY kind ORDER BY kind",[aeId,m39ContractId]);
+      const receipt=await tx.query("SELECT cr.party_link_id FROM public.rental_deposit_transactions d JOIN public.cash_receipts cr ON cr.accounting_entity_id=d.accounting_entity_id AND cr.id=d.cash_receipt_id WHERE d.accounting_entity_id=$1 AND d.rental_contract_id=$2::uuid AND d.kind='collect'",[aeId,m39ContractId]);
+      const refund=await tx.query("SELECT p.party_link_id,p.status,p.amount_minor::text FROM public.rental_deposit_transactions d JOIN public.payments p ON p.accounting_entity_id=d.accounting_entity_id AND p.id=d.payment_id WHERE d.accounting_entity_id=$1 AND d.rental_contract_id=$2::uuid AND d.kind='refund'",[aeId,m39ContractId]);
+      const collections=await tx.query("SELECT count(*)::int AS cnt,sum(c.amount_minor)::text AS total,count(*) FILTER(WHERE r.party_link_id IS NULL)::int AS null_party FROM public.rental_installment_collections c JOIN public.cash_receipts r ON r.accounting_entity_id=c.accounting_entity_id AND r.id=c.cash_receipt_id WHERE c.accounting_entity_id=$1 AND c.rental_contract_id=$2::uuid",[aeId,m39ContractId]);
+      const journal=await tx.query("WITH ids AS (SELECT journal_entry_id FROM public.rental_installments WHERE accounting_entity_id=$1 AND rental_contract_id=$2::uuid AND journal_entry_id IS NOT NULL UNION SELECT journal_entry_id FROM public.rental_installment_collections WHERE accounting_entity_id=$1 AND rental_contract_id=$2::uuid UNION SELECT journal_entry_id FROM public.rental_deposit_transactions WHERE accounting_entity_id=$1 AND rental_contract_id=$2::uuid), totals AS (SELECT i.journal_entry_id,coalesce(sum(p.base_amount_minor),0)::text AS net FROM ids i LEFT JOIN public.postings p ON p.accounting_entity_id=$1 AND p.journal_entry_id=i.journal_entry_id GROUP BY i.journal_entry_id) SELECT count(*)::int AS cnt,count(*) FILTER(WHERE net='0')::int AS balanced FROM totals",[aeId,m39ContractId]);
+      const controls=await tx.query("WITH ids AS (SELECT journal_entry_id FROM public.rental_installments WHERE accounting_entity_id=$1 AND rental_contract_id=$2::uuid AND journal_entry_id IS NOT NULL UNION SELECT journal_entry_id FROM public.rental_installment_collections WHERE accounting_entity_id=$1 AND rental_contract_id=$2::uuid UNION SELECT journal_entry_id FROM public.rental_deposit_transactions WHERE accounting_entity_id=$1 AND rental_contract_id=$2::uuid) SELECT count(*)::int AS cnt FROM public.postings p JOIN ids i ON i.journal_entry_id=p.journal_entry_id JOIN public.posting_maps m ON m.accounting_entity_id=p.accounting_entity_id AND m.account_id=p.account_id AND m.mapping_key IN ('ar_control','ap_control') WHERE p.accounting_entity_id=$1",[aeId,m39ContractId]);
+      const recon=await tx.query("SELECT (SELECT variance_minor::text FROM public.v_reconciliation_ar WHERE accounting_entity_id=$1) AS ar,(SELECT variance_minor::text FROM public.v_reconciliation_ap WHERE accounting_entity_id=$1) AS ap,(SELECT variance_minor::text FROM public.v_reconciliation_inventory WHERE accounting_entity_id=$1) AS inv,(SELECT variance_minor::text FROM public.v_reconciliation_cash WHERE accounting_entity_id=$1) AS cash,(SELECT variance_minor::text FROM public.v_reconciliation_fixed_assets WHERE accounting_entity_id=$1) AS fa",[aeId]);
+      return {asset:asset.rows[0]??null,contract:contract.rows[0]??null,inst:inst.rows[0]??null,deposits:deposits.rows,receipt:receipt.rows[0]??null,refund:refund.rows[0]??null,collections:collections.rows[0]??null,journal:journal.rows[0]??null,controls:controls.rows[0]?.cnt??0,recon:recon.rows[0]??null};
+    });
+    assert.equal(pgProof.asset?.asset_code,m39AssetCode);
+    assert.equal(pgProof.asset?.status,"available");
+    assert.equal(pgProof.asset?.cost_center_id,e4CostCenterId);
+    assert.equal(pgProof.contract?.status,"terminated");
+    assert.equal(pgProof.contract?.rental_asset_id,m39AssetId);
+    assert.equal(pgProof.contract?.party_link_id,m39Tenant.id);
+    assert.equal(pgProof.contract?.cost_center_id,e4CostCenterId);
+    assert.equal(pgProof.contract?.rental_receivable_account_id,rentalReceivableId);
+    assert.equal(pgProof.contract?.rental_revenue_account_id,rentalRevenueId);
+    assert.equal(pgProof.contract?.security_deposit_liability_account_id,rentalDepositLiabilityId);
+    assert.equal(pgProof.inst?.status,"paid");
+    assert.equal(pgProof.inst?.amount_due_minor,"100000");
+    assert.equal(pgProof.inst?.amount_collected_minor,"100000");
+    assert.ok(pgProof.inst?.journal_entry_id);
+    assert.deepEqual(pgProof.deposits.map(x=>[x.kind,x.cnt,x.total]).sort(),[["collect",1,"50000"],["refund",1,"50000"]].sort());
+    assert.equal(pgProof.receipt?.party_link_id,null);
+    assert.equal(pgProof.refund?.party_link_id,null);
+    assert.equal(pgProof.refund?.status,"posted");
+    assert.equal(pgProof.refund?.amount_minor,"50000");
+    assert.equal(pgProof.collections?.cnt,2);
+    assert.equal(pgProof.collections?.total,"100000");
+    assert.equal(pgProof.collections?.null_party,2);
+    assert.equal(pgProof.journal?.cnt,5);
+    assert.equal(pgProof.journal?.balanced,5);
+    assert.equal(pgProof.controls,0);
+    for(const k of ["ar","ap","inv","cash","fa"]) assert.equal(pgProof.recon?.[k],"0","M39 reconciliation must remain zero: "+k);
+
+    await checkerPage.reload({waitUntil:"networkidle"});
+    if(await checkerPage.locator('[data-testid="auth-email-input"]').count()){
+      await signInAndSync(checkerPage,checkerEmail);
+      await clickNavTestId(checkerPage,"nav-rentals");
+    }else{
+      await syncPageToTab(checkerPage,"nav-rentals");
+    }
+    await checkerPage.waitForSelector('[data-testid="rental-leases-view"]');
+    await checkerPage.click('[data-testid="rental-subtab-contracts"]');
+    await checkerPage.getByTestId("rental-contract-row-"+m39ContractId).waitFor();
+    await checkerPage.getByTestId("rental-contract-row-"+m39ContractId).click();
+    await checkerPage.waitForFunction(()=>document.querySelector('[data-testid="rental-contract-status-badge"]')?.getAttribute("data-status")==="terminated");
+    await checkerPage.waitForFunction(testId=>{
+      const row=Array.from(document.querySelectorAll("[data-testid]")).find(n=>n.getAttribute("data-testid")===testId);
+      return row?.getAttribute("data-status")==="paid";
+    },"rental-inst-row-"+m39InstallmentId);
+    await checkerPage.click('[data-testid="rental-subtab-assets"]');
+    await checkerPage.getByTestId("rental-asset-row-"+m39AssetId).waitFor();
+    await checkerPage.getByTestId("rental-asset-status-select-"+m39AssetId).waitFor();
+    assert.equal(await checkerPage.getByTestId("rental-asset-status-select-"+m39AssetId).inputValue(),"available");
+    const reloaded=await pgRepo.withTenantAppTransaction(runner,aeId,async(tx)=>{
+      const q=await tx.query("SELECT a.status AS asset_status,c.status AS contract_status,i.status AS installment_status,i.amount_collected_minor::text AS amount FROM public.rental_assets a JOIN public.rental_contracts c ON c.accounting_entity_id=a.accounting_entity_id AND c.rental_asset_id=a.id JOIN public.rental_installments i ON i.accounting_entity_id=c.accounting_entity_id AND i.rental_contract_id=c.id WHERE a.accounting_entity_id=$1 AND a.id=$2::uuid AND c.id=$3::uuid AND i.id=$4::uuid",[aeId,m39AssetId,m39ContractId,m39InstallmentId]);
+      return q.rows[0]??null;
+    });
+    assert.equal(reloaded?.asset_status,"available");
+    assert.equal(reloaded?.contract_status,"terminated");
+    assert.equal(reloaded?.installment_status,"paid");
+    assert.equal(reloaded?.amount,"100000");
+    console.log("E4_M39_RENTAL_LEASES_BROWSER_E2E=PASS (Chromium M39/M28, PostgreSQL ledger/reconciliation, reload persistence)");
 
     // Direct PostgreSQL Zero-Variance, M03/M06/M45/M48/M55 & Audit Log Assertions
     const pgCheck = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
