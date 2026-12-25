@@ -1029,7 +1029,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         headers: { Authorization: "Bearer tok-e3-owner-a" },
       });
       const poListBody = (await poListAfterRejectedReceipt.json()) as any;
-      assert.equal(poListBody.data.items.find((row: any) => row.id === poId)?.status, "approved", "Rejected direct receipt must not mutate PO status.");
+      assert.equal(poListBody.data.items.find((row: any) => row.id === poId)?.status, "open", "Rejected direct receipt must not mutate the partially received PO status.");
 
       // Tenant B RLS isolation check
       for (const path of ["/quotations", "/sales-orders", "/purchase-orders", "/pos/sessions", "/recurring-templates", "/price-tiers"]) {
