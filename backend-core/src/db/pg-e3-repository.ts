@@ -2606,12 +2606,141 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
       }
     },
 
-    async recordInstallmentPayment(_command) {
-      throw new MizanApiError(
-        "CONFLICT",
-        "Installment settlement must be recorded through an M28 cash receipt/payment and allocation; schedule-only payment updates are disabled.",
-        { conflict_reason: "M28_SETTLEMENT_REQUIRED" }
-      );
+    async recordInstallmentPayment({ ctx, commandId, scheduleId, idempotencyKey, requestHash, payload, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+
+          const scheduleRes = await tx.query<{
+            id: string; source_table: string; source_id: string; currency_code: string;
+            amount_due_minor: string; amount_paid_minor: string; status: string;
+          }>(
+            `SELECT id, source_table, source_id, currency_code,
+                    amount_due_minor::text, amount_paid_minor::text, status
+             FROM public.installment_schedules
+             WHERE accounting_entity_id = $1 AND id = $2
+             FOR UPDATE`,
+            [aeId, scheduleId],
+          );
+          const schedule = scheduleRes.rows[0];
+          if (!schedule) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Installment schedule not found.");
+          if (schedule.status === "paid") throw new MizanApiError("CONFLICT", "Installment schedule is already fully paid.");
+
+          let source: { party_link_id: string; currency_code: string; status: string } | undefined;
+          if (schedule.source_table === "sales_invoices") {
+            const sourceRes = await tx.query<{ party_link_id: string; currency_code: string; status: string }>(
+              `SELECT party_link_id, currency_code, status FROM public.sales_invoices
+               WHERE accounting_entity_id = $1 AND id = $2`,
+              [aeId, schedule.source_id],
+            );
+            source = sourceRes.rows[0];
+          } else if (schedule.source_table === "supplier_invoices") {
+            const sourceRes = await tx.query<{ party_link_id: string; currency_code: string; status: string }>(
+              `SELECT party_link_id, currency_code, status FROM public.supplier_invoices
+               WHERE accounting_entity_id = $1 AND id = $2`,
+              [aeId, schedule.source_id],
+            );
+            source = sourceRes.rows[0];
+          }
+          if (!source || source.status !== "posted") {
+            throw new MizanApiError("CONFLICT", "Installment settlement requires an existing posted invoice source.", {
+              conflict_reason: "INSTALLMENT_SOURCE_NOT_POSTED",
+            });
+          }
+          if (source.currency_code !== schedule.currency_code) {
+            throw new MizanApiError("VALIDATION_FAILED", "Installment currency does not match its source invoice.");
+          }
+
+          const amount = parseBigIntMinorString(payload.amount_paid_minor, "amount_paid_minor");
+          const reservedRes = await tx.query<{ reserved_minor: string }>(
+            `SELECT COALESCE(SUM(amount_minor), 0)::text AS reserved_minor
+             FROM public.installment_m28_links
+             WHERE accounting_entity_id = $1 AND schedule_id = $2
+               AND status IN ('processing', 'awaiting_approval')`,
+            [aeId, scheduleId],
+          );
+          const alreadyPaid = BigInt(schedule.amount_paid_minor);
+          const reserved = BigInt(reservedRes.rows[0]?.reserved_minor ?? "0");
+          const remaining = BigInt(schedule.amount_due_minor) - alreadyPaid - reserved;
+          if (amount <= 0n || amount > remaining) {
+            throw new MizanApiError("CONFLICT", "Installment payment exceeds the unallocated outstanding balance.", {
+              conflict_reason: "INSTALLMENT_OVERPAYMENT",
+            });
+          }
+
+          const linkId = randomUUID();
+          await tx.query(
+            `INSERT INTO public.installment_m28_links (
+               id, accounting_entity_id, schedule_id, idempotency_key, amount_minor, status
+             ) VALUES ($1,$2,$3,$4,$5::bigint,'processing')`,
+            [linkId, aeId, scheduleId, idempotencyKey, amount.toString()],
+          );
+          const body = {
+            ok: true as const,
+            command_id: commandId,
+            resource_id: linkId,
+            data: {
+              link_id: linkId,
+              schedule_id: scheduleId,
+              source_table: schedule.source_table,
+              source_id: schedule.source_id,
+              party_link_id: source.party_link_id,
+              currency_code: schedule.currency_code,
+              amount_paid_minor: amount.toString(),
+              status: "processing",
+            },
+            meta,
+          };
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "installment_m28.prepare",
+            entityTable: "installment_m28_links",
+            entityId: linkId,
+            documentNumber: `INSTALLMENT-${scheduleId.slice(0, 8)}`,
+            summary: `Prepared ${amount.toString()} ${schedule.currency_code} M28 settlement link for ${schedule.source_table}`,
+            requestId: meta.request_id,
+          });
+          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, linkId, ctx.actor.user_id, body);
+          return { statusCode: 201, body };
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    async attachInstallmentM28Document({ ctx, linkId, documentTable, documentId, awaitingApproval }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      await withTenantAppTransaction(runner, aeId, async (tx) => {
+        const res = await tx.query<{ id: string }>(
+          `UPDATE public.installment_m28_links
+           SET m28_document_table = $3, m28_document_id = $4,
+               status = $5, updated_at_utc = now()
+           WHERE accounting_entity_id = $1 AND id = $2
+             AND status IN ('processing', 'awaiting_approval')
+             AND (m28_document_id IS NULL OR m28_document_id = $4)
+           RETURNING id`,
+          [aeId, linkId, documentTable, documentId, awaitingApproval ? "awaiting_approval" : "processing"],
+        );
+        if (!res.rows[0]) throw new MizanApiError("CONFLICT", "Installment M28 link could not be attached to the generated document.");
+      });
+    },
+
+    async failInstallmentM28Link({ ctx, linkId, errorCode }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      const safeCode = errorCode.replace(/[^A-Z0-9_]/g, "_").slice(0, 64) || "M28_SETTLEMENT_FAILED";
+      await withTenantAppTransaction(runner, aeId, async (tx) => {
+        await tx.query(
+          `UPDATE public.installment_m28_links
+           SET status = 'failed', last_error_code = $3, updated_at_utc = now()
+           WHERE accounting_entity_id = $1 AND id = $2 AND status <> 'allocated'`,
+          [aeId, linkId, safeCode],
+        );
+      });
     },
 
     // M14 — Purchase Orders
