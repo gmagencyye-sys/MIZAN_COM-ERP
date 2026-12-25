@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CreateSalesInvoicePayloadSchema } from "./domain-schemas.js";
+import { CreateSalesInvoicePayloadSchema, PositiveFxRateStringSchema } from "./domain-schemas.js";
 import { CreateSupplierInvoicePayloadSchema } from "./p2p-schemas.js";
 
 const MINOR_UNIT_STRING_REGEX = /^[0-9]+$/;
@@ -277,7 +277,7 @@ export const RecordInstallmentPaymentPayloadSchema = z.strictObject({
   amount_paid_minor: PositiveMinorStringSchema,
   fiscal_period_id: z.string().uuid(),
   payment_date: IsoDateOnlySchema,
-  exchange_rate: z.string().regex(/^\\d+(?:\\.\\d{1,6})?$/).default("1.000000"),
+  exchange_rate: PositiveFxRateStringSchema.default("1.000000"),
   cash_account_id: z.string().uuid().nullable().optional(),
   bank_account_id: z.string().uuid().nullable().optional(),
   payment_method: z.enum(["cash", "bank_transfer", "cheque", "card", "other"]).optional(),
