@@ -1281,10 +1281,10 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
     assert.equal(catJson.data.total_catalog_count, 60);
     assert.equal(catJson.data.module_count, 60);
     assert.deepEqual(catJson.data.wave_breakdown, {
-      "V1.0": 33,
-      "V1.1": 8,
-      "V1.2": 9,
-      "V2.0": 10,
+      "V1.0": 60,
+      "V1.1": 0,
+      "V1.2": 0,
+      "V2.0": 0,
     });
   });
 

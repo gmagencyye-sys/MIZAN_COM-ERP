@@ -1,7 +1,7 @@
 # MIZAN ERP — Master Execution Progress (`ADR-023`)
 
 **آخر تحديث:** 2026-12-13 (اعتماد بوابة `Wave 1 = ACCEPTED` + إتمام القسم (1) توحيد الحوكمة والأدلة قبل بدء القسم (2) `B → D → E → H → I → J`)  
-**المعمارية النشطة:** `ADR-023` (Dual-Native Unified Architecture — مع احترام `CON-01..CON-15` و`OD-2026-12-13-01..06`، تجميد Room v8، وإبقاء `TD-06 = OPEN / UNDECIDED`)  
+**المعمارية النشطة:** `ADR-023` + `ADR-024/025 = ACCEPTED — OWNER APPROVED FOR V1.0 UNIVERSAL` (Dual-Native Unified Architecture — مع احترام `CON-01..CON-15` و`OD-2026-12-13-01..06`، تجميد Room v8، وإبقاء `TD-06 = OPEN / UNDECIDED`)  
 **حالة بوابة الموجة الأولى (Gate Status):** **`WAVE 1 = ACCEPTED`** *(اعتماد رسمي من المالك استناداً إلى `INDEPENDENT GITHUB CI VERIFIED EVIDENCE` — Run `49174797018` على `gmagencyye-sys/MIZAN_COM-ERP` فقط)*  
 **حالة القسم (1) — توحيد الحوكمة والأدلة:** مكتمل قبل لمس أي سطر كود (مُدقّق بـ `Unified Diff` و`SHA-256` وثبات `0` تغييرات في الكود/الاختبارات/`8.json`).  
 **المرحلة التنفيذية الثانية (`B → D → E → H → I → J`):** مفتوحة للتنفيذ المتواصل بدءاً من **`Phase 2-B`** *(توضيح التسمية: تُميَّز تسمية `Phase 2-B` في أمر التنفيذ الموحّد عن تسمية `Batch 6` التاريخية في `MIZAN_UNIFIED_EXECUTION_PLAN.md` دون افتراض تطابقهما الحرفي)*.
@@ -3192,3 +3192,9 @@
 ### Protected boundary and next action
 - Workflow diff is limited to the authorized migration count `24 → 25` (two counter assertions only). No app/Room v8, published migration 0001–0024, permission catalog, Firestore rules, package/TypeScript config or secrets were changed. `company-accounting` was never inspected or touched.
 - Next action: PR #9 unifies the 60-module V1.0 Universal constitution/catalogue and resolves `ADR-024/025` plus `AUD-09` before advancing the remaining E4/E5 work.
+
+---
+
+## 2026-12-25 — PR #9 V1.0 Universal unification and independent acceptance evidence
+
+PR #9 branch feat/pr9-v1-universal-constitution-alignment → main; base fd1edbe2941fcb919f6e48b21e335a2dbcfa63e2; exact code HEAD 949ba405911449c9873aaf7485a67692e71f3318. Antigravity closed SURGICAL_FIX #8061343157 and published RELEASE_READY #8061498594. Independent review confirms numeric functional_module_id capture, exact 1..60 coverage, uniqueness, suffix parity with Mxx, Backend/Web parity and mutation rejection. Run #364 (51758273286) = 10/10 SUCCESS on exact code HEAD. Web = 107/107, zero failures. Android APK and Unit/Robolectric success; Room v8 checksum unchanged: c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d. Artifacts: APK 17837704189, test reports 17838485974. All 60 V1.0 Universal modules mandatory; wave distribution E1:2/E2:17/E3:16/E4:17/E5:8; flags 42 true and 18 false are not vertical closure. M57 inherited true means partial structure only; live Cloud-Linked sync not vertically closed, mandatory/open E5 with TD-06/TD-07. Current counts: 25 migrations; OpenAPI 3.1.0 / 216 paths / 280 operations; 187 permissions; 144 ENABLE+FORCE RLS tables verified in temporary PG16/17 CI; zero float types. ADR-024/025 accepted. AUD-09 backend lock 0..6 BigInt + Golden Vectors / Android alignment pending E5. AUD-10 closed; AUD-08 CI_VERIFIED/live NOT_VERIFIED; TD-06 Android/M57 only; TD-07/CON-14 open E5. CONF-07 external instructions only/no root AGENTS/GEMINI; CONF-08 accept intermediate OD-03/04 and preserve OD-05 with truncation disclosed. M59 note unchanged verbatim. C01–C09 NOT_VERIFIED. Snapshot causal rule: records only Run #364 completed before this docs commit; do not record this docs commit's later CI in this same snapshot. Next: PR #10 E4 Slice 1 M35 Cost Centers & Dimensions + M36 Budgets & Variance Control.

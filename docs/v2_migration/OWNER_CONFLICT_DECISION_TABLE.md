@@ -106,7 +106,7 @@
 
 ---
 
-## 4. ملحقات التوسّع العالمي (`V1.0 Universal: E1..E5`) والقرارات المفتوحة بانتظار المالك
+## 4. ملحق تاريخي قبل PR #9 — توسّع V1.0 Universal وقرارات كانت بانتظار المالك (الحالات القديمة superseded)
 
 - **توزيع سجل الـ 60 وحدة وظيفية عبر موجات `V1.0 Universal` (`E1..E5 = 60`):**
   - `E1`: `2` وحدتان (`M48`, `M55`) — الأساس الشامل والحوكمة والسجلات.
@@ -115,12 +115,12 @@
   - `E4`: `17` وحدة — تشمل الحجوزات والتأجير (`FUNCTIONAL-44 / M44`) والتصنيع والرواتب وسلاسل الاعتماد.
   - `E5`: `8` وحدات — تشمل المزامنة وثقة الأجهزة (`FUNCTIONAL-57 / M57`) والطباعة الحرارية 80mm (`FUNCTIONAL-60 / M60`).
 - **فصل ثلاثية `M57` مع الحفاظ على الكتالوج القديم (`CON-03`):**
-  - يبقى `/modules/catalog` و`FULL_60_MODULE_CATALOG` (`33` وحدة تشغيلية حالية) سليماً دون إعادة تسمية.
+  - كان `/modules/catalog` و`FULL_60_MODULE_CATALOG` يعكسان كتالوجاً أقدم من 33 مدخلاً؛ هذه حالة تاريخية. PR #9 يوحّد سجلي Backend/Web إلى 60/60 V1.0 Universal.
   - يُفصل السجل الوظيفي المعياري (`universal-catalog`) إلى: `WEB-M57` (عقود Idempotency/Sync بالويب)، و`FUNCTIONAL-57` (عمليات الأوفلاين والمزامنة بالهاتف)، وربط صلاحيات `device.*` بـ `moduleCode: M57` دون إضافة أي صلاحية #188 فوق `CANONICAL_PERMISSIONS_187`.
 - **البنود المفتوحة بانتظار اعتماد صريح من المالك (لا تُنفّذ ضمنياً):**
   - `TD-06` (إدارة/ترحيل مسودات السحابة الأوفلاين في الأرشيف القديم ومساراته).
   - `AUD-08` (`firestore.rules` والتحقق الحي خارج المحاكي)، `AUD-09` (`minor_unit_scale / QTY_SCALE`)، `AUD-10` (تبعية `libs.firebase.ai`).
-  - مسودتا المعمارية **`ADR-024`** (المرونة العالمية والتهيئة الهرمية) و**`ADR-025`** (الأوفلاين وثقة الأجهزة) — بالحالة **`DRAFT — READY FOR OWNER APPROVAL`**.
+  - [تاريخياً قبل اعتماد PR #9] مسودتا المعمارية **`ADR-024`** (المرونة العالمية والتهيئة الهرمية) و**`ADR-025`** (الأوفلاين وثقة الأجهزة) — بالحالة **`DRAFT — READY FOR OWNER APPROVAL`**.
   - مقترح **`Room v9 + SQLCipher`** في `E5` — بالحالة **`PROPOSED — OWNER APPROVAL REQUIRED`** مع إبقاء `Room v8` (`8.json`) مجمّداً بالكامل حالياً.
 - **ملاحظة تدقيق `Run 123 → Run 124` ومصدر `M59` (دون تغيير أي قرار سابق):**
   - **`Run 123` (`51451215825` | `a8b8d4f0fb51722b24cd72b95e2d940ee4c566c9`):** `5/10 FAILURE`, `0 P0` (نجحت Docker 23 ترحيلاً وAndroid/`Room v8` وWeb وMobile Viewport وFirestore؛ وفشلت 3 وظائف Browser E2E بسبب عدّاد ترحيلات `22` القديم + وظيفتا `PG16/PG17` بسبب نقص `currencies/posting_maps` في fixture الاختبار `wave-e1-universal-foundation.pg.test.ts` مع بقاء `resolveControlAccountAndCurrencyForLink` Fail-Closed سليماً).
@@ -134,7 +134,7 @@
 This is the current binding Owner release decision. It supersedes every earlier 42-module / 18-exclusion / TD-06-dropped / TD-07-outside wording in historical records. **V1.0 Universal = all 60 canonical modules M01–M60 across E1, E2, E3, E4 and E5.** No module or wave is removed, deferred outside V1.0, or optional.
 
 - **All 60 modules are mandatory V1.0 deliverables:** preserve canonical module codes, names, execution waves and REST paths. Execution remains sequential in small PRs; V1.0 completion requires end-to-end proof for every module.
-- **Mandatory open technical/architectural debt:** `ADR-024 = DRAFT`; `ADR-025 = DRAFT`; `TD-06 = OPEN`; `TD-07 / Room v9 + SQLCipher`; `AUD-09`; `M57`; and all physical/live gates `C01–C09`. None is dropped from V1.0.
+- **[سجل تاريخي مرجعي غير حاكم — قبل PR #9] Mandatory open technical/architectural debt:** `ADR-024 = DRAFT`; `ADR-025 = DRAFT`; `TD-06 = OPEN`; `TD-07 / Room v9 + SQLCipher`; `AUD-09`; `M57`; and all physical/live gates `C01–C09`. None is dropped from V1.0.
 - **Android protection:** `app/**` and Room v8 remain frozen until a separate explicit Owner unlock. This freeze does not waive the V1.0 obligations tracked under `M57/TD-06/TD-07/AUD-09`.
 - **Web architecture:** ADR-023 Online-Only remains frozen. TD-06 being OPEN does not authorize a Web financial ledger, IndexedDB ledger, offline financial outbox or local financial writes.
 - **M59 discrepancy preserved verbatim:** `فروقات_الوحدات!B63 = A4 Printing`; `فروقات_الوحدات!C63 = Post-V1.0 / V1.x`; Owner roadmap label remains `A4 Printing & Stationery Layouts`. The discrepancy is not a scope exclusion: M59 is mandatory in V1.0 Universal.
@@ -156,3 +156,19 @@ Runs #332–#357 record earlier failures while the PR was being repaired. Run #3
 ### Remaining universal V1.0 obligations
 
 The complete `M01–M60` vertical proof matrix, `ADR-024/025` decisions, `TD-06`, `TD-07/Room v9 + SQLCipher`, `AUD-09`, `M57`, and `C01–C09` remain mandatory/open as applicable. Do not mark V1.0 complete until all 60 modules and all live gates are proven. PR #8 closes only its verified `E3 + M56` slice within V1.0 Universal.
+
+---
+
+## PR #9 Owner Decisions — 2026-12-25 (controlling addendum)
+
+1. ADR-024: **ACCEPTED — OWNER APPROVED FOR V1.0 UNIVERSAL** (2026-12-25).
+2. ADR-025: **ACCEPTED — OWNER APPROVED FOR V1.0 UNIVERSAL** (2026-12-25). This approves design only; app/** and Room v8 8.json remain frozen until the dedicated E5 Android unlock slice and explicit Owner authorization.
+3. V1.0 Universal: all 60 modules M01–M60, waves E1:2 / E2:17 / E3:16 / E4:17 / E5:8; no exclusion outside V1.0.
+4. AUD-09: BACKEND_CANONICAL_LOCKED (0..6 BigInt + Golden Vectors) / ANDROID_ALIGNMENT_PENDING_E5_UNLOCK.
+5. AUD-10=CLOSED (libs.firebase.ai absent); AUD-08=CI_VERIFIED / LIVE_NOT_VERIFIED.
+6. TD-06=OPEN for Android/M57 Cloud-Linked sync/device trust only; Web remains Online-Only under ADR-023. TD-07/CON-14=OPEN, mandatory E5 Room v9 + SQLCipher.
+7. CONF-07: agent governance stays outside repo root at ~/.gemini/AGENTS.md and ChatGPT Project Instructions; no root AGENTS.md/GEMINI.md.
+8. CONF-08: accept existing intermediate OD-03/OD-04 record and preserve OD-05; disclose truncation and do not reconstruct absent text.
+9. M57 inherited is_implemented=true reflects partial structure only, not live sync vertical closure; M57 is still mandatory/open V1.0 E5 work under TD-06/TD-07.
+10. M59 discrepancy (verbatim): فروقات_الوحدات!B63 = A4 Printing; فروقات_الوحدات!C63 = Post-V1.0 / V1.x; Owner roadmap label = A4 Printing & Stationery Layouts.
+11. C01–C09=NOT_VERIFIED; CI is not live or physical proof.

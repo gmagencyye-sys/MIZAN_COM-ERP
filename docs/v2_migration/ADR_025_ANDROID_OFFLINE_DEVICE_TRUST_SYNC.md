@@ -1,7 +1,7 @@
 # ADR-025: Android Offline Device Trust, Operational Modes & Sync Architecture
 
-- **الحالة (Status):** `DRAFT — READY FOR OWNER APPROVAL`
-- **التاريخ (Date):** 2026-12-22
+- **الحالة (Status):** `ACCEPTED — OWNER APPROVED FOR V1.0 UNIVERSAL`
+- **التاريخ (Date):** 2026-12-25
 - **المؤلف / المرجع (Author):** MIZAN Architecture Team
 - **الموجة المعمارية (Architectural Wave):** `Wave E1 — Universal Foundation` (تمهيداً لـ `Wave E5`)
 - **السياق والمستودع:** `gmagencyye-sys/MIZAN_COM-ERP` (`main`)
@@ -64,10 +64,10 @@
 
 ### 2.6 جدولة تشفير قاعدة البيانات المحلية (`CON-14 Room v9 + SQLCipher`)
 - **الوضع الحالي:** قاعدة بيانات Room v8 المحلية في أندرويد محمية بصلاحيات صندوق الرمل للنظام (`Android Sandbox`) والنسخ الاحتياطية مشفرة بـ `PBKDF2-SHA256 + AES-256-GCM`.
-- **التوصية المرفوعة للمالك:** تُسجل ترقية قاعدة Room إلى **`Room v9 + SQLCipher`** بصيغة **`PROPOSED — OWNER APPROVAL REQUIRED`** لتكون ضمن **`Wave E5`** بدلاً من التأجيل غير المحدد لـ `V2.0`، وتُشترط بـ:
+- **التوصية المرفوعة للمالك:** تُسجل ترقية قاعدة Room إلى **`Room v9 + SQLCipher`** بصيغة **`ACCEPTED — MANDATORY V1.0 / E5 DESIGN; IMPLEMENTATION AFTER EXPLICIT E5 UNLOCK`** لتكون ضمن **`Wave E5`** بدلاً من التأجيل غير المحدد لـ `V2.0`، وتُشترط بـ:
   - خطة ترحيل سلسة غير هدّامة للبيانات القائمة (`In-Place Migration`).
   - اختبارات استعادة وضغط على أجهزة مادية حقيقية.
-  - بقاء بصمة `Room v8` الحالية مجمّدة تماماً طوال الموجات `E1` إلى `E4`.
+  - بقاء `app/**` ومخطط Room v8 (`8.json`) مجمّدين حتى شريحة فتح Android المنفصلة في E5 وبموافقة مالك صريحة؛ لا تغيير مبكر للبصمة أو المخطط.
 
 ### 2.7 الإشعارات السحابية وإدارة المهام (`FCM + WorkManager`)
 - يُستخدم `Firebase Cloud Messaging (FCM)` كناقل إشارات تنبيه فقط (`Wake-up Signal / Silent Push`).
@@ -84,3 +84,9 @@
 - **الالتزامات:**
   1. عدم تعديل أي سطر في مجلد `app/` خلال Wave E1.
   2. حصر تطبيق E1 على العقود الخادمية والمسارات REST الداعمة للثقة بالأجهزة والتسجيل الذاتي.
+
+---
+
+## Owner acceptance — 2026-12-25
+
+Status: ACCEPTED — OWNER APPROVED FOR V1.0 UNIVERSAL. ADR-025 is accepted as the Android offline/device trust/sync design obligation, not as implementation closure of M57. M57 registry is_implemented=true denotes inherited partial structure only; live Cloud-Linked sync is not vertically closed and remains mandatory/open in E5 under TD-06/TD-07. app/** and Room v8 8.json remain frozen until separate E5 Android unlock. Web remains Online-Only under ADR-023; no local Web financial ledger/IndexedDB/outbox.

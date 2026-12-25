@@ -2,8 +2,8 @@ import React, { useMemo, useState } from "react";
 import { RefreshCw, Search, Server, ShieldAlert } from "lucide-react";
 import type { Dictionary, LocaleCode } from "../../domain/i18n";
 import {
-  WEB_V1_0_THIRTY_THREE_MODULES,
-  type ModulePriority,
+  WEB_UNIVERSAL_60_MODULES,
+  type ExecutionWave,
   type WorkspaceSectionId,
 } from "../../domain/modulesCatalog";
 import type { ActiveTenantContext } from "../../domain/onlineOnlyGuard";
@@ -26,13 +26,13 @@ export interface DeveloperDiagnosticsViewProps {
   readonly onNavigateSection: (section: WorkspaceSectionId) => void;
 }
 
-const PRIORITY_OPTIONS: readonly ("ALL" | ModulePriority)[] = [
+const WAVE_OPTIONS: readonly ("ALL" | ExecutionWave)[] = [
   "ALL",
-  "P0",
-  "P1",
-  "P2A",
-  "P2B",
-  "P2C",
+  "E1",
+  "E2",
+  "E3",
+  "E4",
+  "E5",
 ];
 
 export const DeveloperDiagnosticsView: React.FC<DeveloperDiagnosticsViewProps> = ({
@@ -49,12 +49,12 @@ export const DeveloperDiagnosticsView: React.FC<DeveloperDiagnosticsViewProps> =
 }) => {
   const isAr = locale === "ar";
   const [searchQuery, setSearchQuery] = useState("");
-  const [priorityFilter, setPriorityFilter] = useState<"ALL" | ModulePriority>("ALL");
+  const [waveFilter, setWaveFilter] = useState<"ALL" | ExecutionWave>("ALL");
 
   const filteredModules = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return WEB_V1_0_THIRTY_THREE_MODULES.filter((mod) => {
-      if (priorityFilter !== "ALL" && mod.priority !== priorityFilter) {
+    return WEB_UNIVERSAL_60_MODULES.filter((mod) => {
+      if (waveFilter !== "ALL" && mod.executionWave !== waveFilter) {
         return false;
       }
       if (!q) return true;
@@ -66,7 +66,7 @@ export const DeveloperDiagnosticsView: React.FC<DeveloperDiagnosticsViewProps> =
         mod.requiredReadPermission.toLowerCase().includes(q)
       );
     });
-  }, [searchQuery, priorityFilter]);
+  }, [searchQuery, waveFilter]);
 
   return (
     <div data-testid="developer-diagnostics-view" className="space-y-6">
@@ -259,7 +259,7 @@ export const DeveloperDiagnosticsView: React.FC<DeveloperDiagnosticsViewProps> =
         </div>
       </section>
 
-      {/* Authoritative 33-Module Technical Directory */}
+      {/* Authoritative 60-Module V1.0 Universal Technical Directory */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
         <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
@@ -267,7 +267,7 @@ export const DeveloperDiagnosticsView: React.FC<DeveloperDiagnosticsViewProps> =
               {dict.v1ModulesHeading}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 font-mono-tabular mt-0.5">
-              {filteredModules.length} / {WEB_V1_0_THIRTY_THREE_MODULES.length}
+              {filteredModules.length} / {WEB_UNIVERSAL_60_MODULES.length}
             </p>
           </div>
 
@@ -285,18 +285,18 @@ export const DeveloperDiagnosticsView: React.FC<DeveloperDiagnosticsViewProps> =
             </div>
 
             <div className="inline-flex rounded-md border border-slate-200 dark:border-slate-700 overflow-hidden">
-              {PRIORITY_OPTIONS.map((p) => (
+              {WAVE_OPTIONS.map((w) => (
                 <button
-                  key={p}
+                  key={w}
                   type="button"
-                  onClick={() => setPriorityFilter(p)}
+                  onClick={() => setWaveFilter(w)}
                   className={`px-2.5 py-1.5 text-xs font-medium whitespace-nowrap ${
-                    priorityFilter === p
+                    waveFilter === w
                       ? "bg-[#155E59] text-white"
                       : "bg-white dark:bg-slate-950 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                   }`}
                 >
-                  {p === "ALL" ? dict.allPriorities : p}
+                  {w === "ALL" ? (isAr ? "كل الموجات" : "All Waves") : w}
                 </button>
               ))}
             </div>
@@ -311,7 +311,7 @@ export const DeveloperDiagnosticsView: React.FC<DeveloperDiagnosticsViewProps> =
                   {isAr ? "الرمز" : "Code"}
                 </th>
                 <th className="py-2.5 px-4 text-start w-20">
-                  {isAr ? "الأولوية" : "Tier"}
+                  {isAr ? "الموجة" : "Wave"}
                 </th>
                 <th className="py-2.5 px-4 text-start">
                   {isAr ? "الوحدة التشغيلية" : "Operational Module"}
@@ -323,7 +323,7 @@ export const DeveloperDiagnosticsView: React.FC<DeveloperDiagnosticsViewProps> =
                   {isAr ? "صلاحية القراءة" : "Read Permission"}
                 </th>
                 <th className="py-2.5 px-4 text-end w-28">
-                  {isAr ? "الفتح" : "Open"}
+                  {isAr ? "الحالة" : "Status"}
                 </th>
               </tr>
             </thead>
@@ -337,7 +337,7 @@ export const DeveloperDiagnosticsView: React.FC<DeveloperDiagnosticsViewProps> =
                     {mod.code}
                   </td>
                   <td className="py-2.5 px-4 font-mono-tabular text-xs text-slate-600 dark:text-slate-400">
-                    {mod.priority}
+                    {mod.executionWave}
                   </td>
                   <td className="py-2.5 px-4 text-xs font-medium text-slate-900 dark:text-slate-100">
                     {isAr ? mod.nameAr : mod.nameEn}
@@ -355,13 +355,19 @@ export const DeveloperDiagnosticsView: React.FC<DeveloperDiagnosticsViewProps> =
                     {mod.requiredReadPermission}
                   </td>
                   <td className="py-2.5 px-4 text-end">
-                    <button
-                      type="button"
-                      onClick={() => onNavigateSection(mod.section)}
-                      className="text-xs font-medium text-[#155E59] hover:underline dark:text-teal-400 whitespace-nowrap"
-                    >
-                      {isAr ? "انتقال" : "Open"}
-                    </button>
+                    {mod.isImplemented ? (
+                      <button
+                        type="button"
+                        onClick={() => onNavigateSection(mod.section)}
+                        className="text-xs font-medium text-[#155E59] hover:underline dark:text-teal-400 whitespace-nowrap"
+                      >
+                        {isAr ? "مفعّلة — فتح" : "Active — Open"}
+                      </button>
+                    ) : (
+                      <span className="text-xs font-medium text-slate-400 dark:text-slate-500 whitespace-nowrap">
+                        {isAr ? "مخطط لها (V1.0)" : "Planned (V1.0)"}
+                      </span>
+                    )}
                   </td>
                 </tr>
               ))}
