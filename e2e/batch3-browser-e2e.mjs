@@ -1431,6 +1431,22 @@ async function main() {
       is_active: true,
     });
     assert.equal(e3PosJournalRes.status, 201, "M09 must have a real active journal before checkout");
+    const e3PosPrerequisites = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+      const journals = await tx.query(
+        `SELECT id, code, is_active FROM public.journals
+         WHERE accounting_entity_id = $1 AND code = $2 AND is_active = true`,
+        [aeId, e3PosJournalCode]
+      );
+      const periods = await tx.query(
+        `SELECT id, code, status FROM public.fiscal_periods
+         WHERE accounting_entity_id = $1 AND status = 'open'
+         ORDER BY start_date DESC`,
+        [aeId]
+      );
+      return { journals: journals.rows, periods: periods.rows };
+    });
+    assert.equal(e3PosPrerequisites.journals.length, 1, "M09 active journal must be visible under mizan_app");
+    assert.ok(e3PosPrerequisites.periods.length > 0, "M09 requires at least one open fiscal period under mizan_app");
 
     // M09: open a cash-backed POS session, checkout one FIFO item, then close at the exact counted amount.
     await checkerPage.click('[data-testid="e3-tab-M09"]');
