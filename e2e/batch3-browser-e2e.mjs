@@ -1911,7 +1911,7 @@ async function main() {
     await makerPage.fill('[data-testid="m13-settlement-amount"]', "100000");
     const [m13PaymentResponse] = await Promise.all([
       makerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/api/v1/entities/" + aeId + "/installment-schedules/" + m13ScheduleId + "/pay")),
-      makerPage.click('[data-testid="m13-settle-' + m13ScheduleId + ']'),
+      makerPage.getByTestId("m13-settle-" + m13ScheduleId).click(),
     ]);
     assert.equal(m13PaymentResponse.status(), 201, "M13 M28-linked installment settlement must return 201");
     const m13PaymentBody = await m13PaymentResponse.json();
