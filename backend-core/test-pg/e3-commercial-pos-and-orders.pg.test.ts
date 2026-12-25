@@ -61,6 +61,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
 
       const ownerA = randomUUID();
       const ownerB = randomUUID();
+      const adminA = randomUUID();
       const operatorA = randomUUID();
       const viewerA = randomUUID();
       const wsA = randomUUID();
@@ -99,8 +100,9 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
          ($1, 'uid-e3-a', 'ownera', 'Owner A', 'ownera@mizan.test', 'active'),
          ($2, 'uid-e3-b', 'ownerb', 'Owner B', 'ownerb@mizan.test', 'active'),
          ($3, 'uid-e3-op-a', 'operatora', 'Operator A', 'operatora@mizan.test', 'active'),
-         ($4, 'uid-e3-view-a', 'viewera', 'Viewer A', 'viewera@mizan.test', 'active')`,
-        [ownerA, ownerB, operatorA, viewerA]
+         ($4, 'uid-e3-view-a', 'viewera', 'Viewer A', 'viewera@mizan.test', 'active'),
+         ($5, 'uid-e3-admin-a', 'admina', 'Admin A', 'admina@mizan.test', 'active')`,
+        [ownerA, ownerB, operatorA, viewerA, adminA]
       );
       await db.adminExec.query(
         `INSERT INTO public.workspaces (
@@ -141,8 +143,9 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
            ($1, $3, 'owner', 'active'),
            ($2, $4, 'owner', 'active'),
            ($1, $5, 'operator', 'active'),
-           ($1, $6, 'viewer', 'active')`,
-        [aeA, aeB, ownerA, ownerB, operatorA, viewerA]
+           ($1, $6, 'viewer', 'active'),
+           ($1, $7, 'admin', 'active')`,
+        [aeA, aeB, ownerA, ownerB, operatorA, viewerA, adminA]
       );
       await db.adminExec.query(
         `INSERT INTO public.currencies (accounting_entity_id, code, name, symbol, minor_unit_scale, display_scale, is_base)
@@ -296,6 +299,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
           "tok-e3-owner-b": { firebaseUid: "uid-e3-b", email: "ownerb@mizan.test", signInProvider: "password" },
           "tok-e3-operator-a": { firebaseUid: "uid-e3-op-a", email: "operatora@mizan.test", signInProvider: "password" },
           "tok-e3-viewer-a": { firebaseUid: "uid-e3-view-a", email: "viewera@mizan.test", signInProvider: "password" },
+          "tok-e3-admin-a": { firebaseUid: "uid-e3-admin-a", email: "admina@mizan.test", signInProvider: "password" },
         }),
         membershipStore: createPgMembershipStore(db.runner),
         persistence: createPgPersistencePort(db.runner),
@@ -1595,8 +1599,80 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       const grRaceStatuses = [grR1.status, grR2.status].sort((a, b) => a - b);
       assert.deepEqual(grRaceStatuses, [201, 409], `Expected [201, 409] for concurrent PO GR claims, got ${grR1.status}, ${grR2.status}`);
 
+      // M56 Encrypted Backup Jobs & Non-Destructive Restore Verification (RBAC, Idempotency, Tamper Detection, RLS)
+      const opBakDenied = await signedPost(app, "tok-e3-operator-a", aeA, "/backup-jobs", { notes: "Op attempt" });
+      assert.equal(opBakDenied.status, 403, "Operator must receive 403 on POST /backup-jobs");
+      const viewBakListDenied = await app.request(`/api/v1/entities/${aeA}/backup-jobs`, {
+        headers: { Authorization: "Bearer tok-e3-viewer-a" },
+      });
+      assert.equal(viewBakListDenied.status, 403, "Viewer must receive 403 on GET /backup-jobs");
+
+      // Admin has export.backup.export (201/200) but NOT export.backup.restore (403 on verify-restore)
+      const adminBakKey = `m56-admin-${randomUUID()}`;
+      const adminBakRes = await signedPost(app, "tok-e3-admin-a", aeA, "/backup-jobs", { notes: "Admin export snapshot" }, adminBakKey);
+      assert.equal(adminBakRes.status, 201, `Admin POST /backup-jobs failed: ${await adminBakRes.clone().text()}`);
+      const adminBakJson = (await adminBakRes.json()) as any;
+      const adminBakJobId = adminBakJson.resource_id as string;
+      assert.equal(adminBakJson.data.encryption_alg, "aes-256-gcm");
+      assert.equal(adminBakJson.data.verification_status, "unverified");
+      assert.equal(adminBakJson.data.ledger_fingerprint?.balanced, true);
+      assert.equal("ciphertext_b64" in adminBakJson.data, false, "Backup response must never leak raw ciphertext");
+      assert.equal("iv_b64" in adminBakJson.data, false, "Backup response must never leak IV");
+      assert.equal("auth_tag_b64" in adminBakJson.data, false, "Backup response must never leak GCM auth tag");
+
+      const adminVerifyDenied = await signedPost(app, "tok-e3-admin-a", aeA, `/backup-jobs/${adminBakJobId}/verify-restore`, {});
+      assert.equal(adminVerifyDenied.status, 403, "Admin without export.backup.restore must receive 403");
+
+      // Idempotency replay on POST /backup-jobs returns 200 with same jobId
+      const adminBakReplay = await signedPost(app, "tok-e3-admin-a", aeA, "/backup-jobs", { notes: "Admin export snapshot" }, adminBakKey);
+      assert.equal(adminBakReplay.status, 200);
+      assert.equal(((await adminBakReplay.json()) as any).resource_id, adminBakJobId);
+
+      // Owner creates backup + lists + verifies non-destructive restore
+      const ownerBakRes = await signedPost(app, "tok-e3-owner-a", aeA, "/backup-jobs", { notes: "Owner verified backup" });
+      assert.equal(ownerBakRes.status, 201);
+      const ownerBakJobId = ((await ownerBakRes.json()) as any).resource_id as string;
+
+      const listBakRes = await app.request(`/api/v1/entities/${aeA}/backup-jobs`, {
+        headers: { Authorization: "Bearer tok-e3-owner-a" },
+      });
+      assert.equal(listBakRes.status, 200);
+      assert.ok(((await listBakRes.json()) as any).data.items.length >= 2);
+
+      const getBakRes = await app.request(`/api/v1/entities/${aeA}/backup-jobs/${ownerBakJobId}`, {
+        headers: { Authorization: "Bearer tok-e3-owner-a" },
+      });
+      assert.equal(getBakRes.status, 200);
+      assert.equal(((await getBakRes.json()) as any).data.id, ownerBakJobId);
+
+      const verifyOk = await signedPost(app, "tok-e3-owner-a", aeA, `/backup-jobs/${ownerBakJobId}/verify-restore`, {
+        notes: "Audit dry-run verification",
+      });
+      assert.equal(verifyOk.status, 200, `Owner verify-restore failed: ${await verifyOk.clone().text()}`);
+      const verifyOkJson = (await verifyOk.json()) as any;
+      assert.equal(verifyOkJson.data.verification_status, "verified");
+      assert.equal(verifyOkJson.data.non_destructive, true);
+      assert.ok(verifyOkJson.data.verified_at_utc);
+      assert.equal(verifyOkJson.data.ledger_fingerprint?.balanced, true);
+
+      // Cross-tenant isolation: Tenant B cannot inspect or verify AE A's backup job
+      const crossBakGet = await app.request(`/api/v1/entities/${aeB}/backup-jobs/${ownerBakJobId}`, {
+        headers: { Authorization: "Bearer tok-e3-owner-b" },
+      });
+      assert.equal(crossBakGet.status, 404);
+      const crossBakVerify = await signedPost(app, "tok-e3-owner-b", aeB, `/backup-jobs/${ownerBakJobId}/verify-restore`, {});
+      assert.equal(crossBakVerify.status, 404);
+
+      // Tamper detection (fail-closed 409 BACKUP_TAMPER_DETECTED) without modifying live ledger
+      await db.adminExec.query(
+        `UPDATE public.backup_jobs SET ciphertext_b64 = 'AAAA' WHERE accounting_entity_id = $1 AND id = $2`,
+        [aeA, adminBakJobId]
+      );
+      const tamperRes = await signedPost(app, "tok-e3-owner-a", aeA, `/backup-jobs/${adminBakJobId}/verify-restore`, {});
+      assert.equal(tamperRes.status, 409, `Expected 409 BACKUP_TAMPER_DETECTED, got ${tamperRes.status}`);
+
       // Tenant B RLS isolation check
-      for (const path of ["/quotations", "/sales-orders", "/purchase-orders", "/pos/sessions", "/recurring-templates", "/price-tiers"]) {
+      for (const path of ["/quotations", "/sales-orders", "/purchase-orders", "/pos/sessions", "/recurring-templates", "/price-tiers", "/backup-jobs"]) {
         const bRes = await app.request(`/api/v1/entities/${aeB}${path}`, { headers: { Authorization: "Bearer tok-e3-owner-b" } });
         assert.equal(bRes.status, 200);
         assert.equal(((await bRes.json()) as any).data.items.length, 0, `Tenant B must see 0 items on ${path}`);

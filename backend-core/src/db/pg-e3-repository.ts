@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   computeTaxMinor,
   divideRoundHalfAwayFromZero,
@@ -29,6 +29,70 @@ function digestJson(obj: unknown): string {
 
 function shortDocSuffix(): string {
   return randomBytes(3).toString("hex").toUpperCase();
+}
+
+function resolveM56BackupEncryptionKey(): Buffer {
+  const configured = process.env["MIZAN_BACKUP_ENC_KEY"]?.trim();
+  if (configured && configured.length > 0) {
+    return createHash("sha256").update(configured, "utf8").digest();
+  }
+  if (process.env["NODE_ENV"] === "production") {
+    throw new MizanApiError("CONFLICT", "Backup encryption key MIZAN_BACKUP_ENC_KEY is not configured.", {
+      conflict_reason: "BACKUP_KEY_NOT_CONFIGURED",
+    });
+  }
+  return createHash("sha256").update("mizan-e3-isolated-test-backup-key-v1", "utf8").digest();
+}
+
+function encryptM56Snapshot(aeId: string, plaintextUtf8: string): {
+  ivB64: string;
+  authTagB64: string;
+  ciphertextB64: string;
+  checksumSha256: string;
+} {
+  const plaintextBuf = Buffer.from(plaintextUtf8, "utf8");
+  const checksumSha256 = createHash("sha256").update(plaintextBuf).digest("hex");
+  const key = resolveM56BackupEncryptionKey();
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  cipher.setAAD(Buffer.from(aeId, "utf8"));
+  const encrypted = Buffer.concat([cipher.update(plaintextBuf), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  return {
+    ivB64: iv.toString("base64"),
+    authTagB64: authTag.toString("base64"),
+    ciphertextB64: encrypted.toString("base64"),
+    checksumSha256,
+  };
+}
+
+function decryptM56Snapshot(aeId: string, ivB64: string, authTagB64: string, ciphertextB64: string): {
+  plaintextUtf8: string;
+  checksumSha256: string;
+} {
+  let iv: Buffer;
+  let authTag: Buffer;
+  let ciphertext: Buffer;
+  try {
+    iv = Buffer.from(ivB64, "base64");
+    authTag = Buffer.from(authTagB64, "base64");
+    ciphertext = Buffer.from(ciphertextB64, "base64");
+    if (iv.length !== 12 || authTag.length !== 16 || ciphertext.length === 0) {
+      throw new Error("Invalid AES-256-GCM envelope lengths");
+    }
+    const key = resolveM56BackupEncryptionKey();
+    const decipher = createDecipheriv("aes-256-gcm", key, iv);
+    decipher.setAAD(Buffer.from(aeId, "utf8"));
+    decipher.setAuthTag(authTag);
+    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    const checksumSha256 = createHash("sha256").update(decrypted).digest("hex");
+    return { plaintextUtf8: decrypted.toString("utf8"), checksumSha256 };
+  } catch (err) {
+    if (err instanceof MizanApiError) throw err;
+    throw new MizanApiError("CONFLICT", "Encrypted backup verification failed; payload or authentication tag is invalid.", {
+      conflict_reason: "BACKUP_TAMPER_DETECTED",
+    });
+  }
 }
 
 function mapE3PgError(err: unknown): never {
@@ -3060,6 +3124,412 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           const row = { ...upd.rows[0]!, created_at_utc: normalizeIsoTs(upd.rows[0]!["created_at_utc"]) };
           const body = { ok: true as const, command_id: commandId, resource_id: purchaseOrderId, data: row, meta };
           await saveE3Idem(tx, aeId, idempotencyKey, requestHash, purchaseOrderId, ctx.actor.user_id, body);
+          return { statusCode: 200, body };
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    // M56 — Encrypted Backup Jobs & Non-Destructive Restore Verification
+    // -------------------------------------------------------------------------
+    async listBackupJobs({ ctx }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      return withTenantAppTransaction(runner, aeId, async (tx) => {
+        const res = await tx.query<Record<string, unknown>>(
+          `SELECT id, accounting_entity_id, job_type, format_version,
+                  COALESCE(checksum_sha256, sha256_hex) AS checksum_sha256,
+                  encryption_alg, row_counts_json AS row_counts,
+                  ledger_fingerprint_json AS ledger_fingerprint,
+                  verification_status, verified_at_utc, verified_by_user_id,
+                  verification_error_code, status, requested_by_user_id, created_at_utc
+           FROM public.backup_jobs
+           WHERE accounting_entity_id = $1
+           ORDER BY created_at_utc DESC, id DESC`,
+          [aeId]
+        );
+        return res.rows.map((r) => ({
+          ...r,
+          created_at_utc: normalizeIsoTs(r["created_at_utc"]),
+          verified_at_utc: r["verified_at_utc"] ? normalizeIsoTs(r["verified_at_utc"]) : null,
+        }));
+      });
+    },
+
+    async getBackupJob({ ctx, jobId }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      return withTenantAppTransaction(runner, aeId, async (tx) => {
+        const res = await tx.query<Record<string, unknown>>(
+          `SELECT id, accounting_entity_id, job_type, format_version,
+                  COALESCE(checksum_sha256, sha256_hex) AS checksum_sha256,
+                  encryption_alg, row_counts_json AS row_counts,
+                  ledger_fingerprint_json AS ledger_fingerprint,
+                  verification_status, verified_at_utc, verified_by_user_id,
+                  verification_error_code, status, requested_by_user_id, created_at_utc
+           FROM public.backup_jobs
+           WHERE accounting_entity_id = $1 AND id = $2
+           LIMIT 1`,
+          [aeId, jobId]
+        );
+        const r = res.rows[0];
+        if (!r) return null;
+        return {
+          ...r,
+          created_at_utc: normalizeIsoTs(r["created_at_utc"]),
+          verified_at_utc: r["verified_at_utc"] ? normalizeIsoTs(r["verified_at_utc"]) : null,
+        };
+      });
+    },
+
+    async createBackupJob({ ctx, commandId, idempotencyKey, requestHash, payload, nowUtcIso, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+
+          const currencies = (await tx.query<Record<string, unknown>>(
+            `SELECT * FROM public.currencies WHERE accounting_entity_id = $1 ORDER BY code ASC`,
+            [aeId]
+          )).rows;
+          const ledger_accounts = (await tx.query<Record<string, unknown>>(
+            `SELECT * FROM public.ledger_accounts WHERE accounting_entity_id = $1 ORDER BY id ASC`,
+            [aeId]
+          )).rows;
+          const fiscal_periods = (await tx.query<Record<string, unknown>>(
+            `SELECT * FROM public.fiscal_periods WHERE accounting_entity_id = $1 ORDER BY id ASC`,
+            [aeId]
+          )).rows;
+          const party_links = (await tx.query<Record<string, unknown>>(
+            `SELECT * FROM public.accounting_entity_party_links WHERE accounting_entity_id = $1 ORDER BY id ASC`,
+            [aeId]
+          )).rows;
+          const tax_rates = (await tx.query<Record<string, unknown>>(
+            `SELECT * FROM public.tax_rates WHERE accounting_entity_id = $1 ORDER BY id ASC`,
+            [aeId]
+          )).rows;
+          const items = (await tx.query<Record<string, unknown>>(
+            `SELECT * FROM public.items WHERE accounting_entity_id = $1 ORDER BY id ASC`,
+            [aeId]
+          )).rows;
+          const warehouses = (await tx.query<Record<string, unknown>>(
+            `SELECT * FROM public.warehouses WHERE accounting_entity_id = $1 ORDER BY id ASC`,
+            [aeId]
+          )).rows;
+          const journal_entries = (await tx.query<Record<string, unknown>>(
+            `SELECT * FROM public.journal_entries WHERE accounting_entity_id = $1 ORDER BY id ASC`,
+            [aeId]
+          )).rows;
+          const journal_lines = (await tx.query<Record<string, unknown>>(
+            `SELECT * FROM public.journal_lines WHERE accounting_entity_id = $1 ORDER BY id ASC`,
+            [aeId]
+          )).rows;
+          const postings = (await tx.query<Record<string, unknown>>(
+            `SELECT * FROM public.postings WHERE accounting_entity_id = $1 ORDER BY id ASC`,
+            [aeId]
+          )).rows;
+          const quotations = (await tx.query<Record<string, unknown>>(
+            `SELECT * FROM public.quotations WHERE accounting_entity_id = $1 ORDER BY id ASC`,
+            [aeId]
+          )).rows;
+          const sales_orders = (await tx.query<Record<string, unknown>>(
+            `SELECT * FROM public.sales_orders WHERE accounting_entity_id = $1 ORDER BY id ASC`,
+            [aeId]
+          )).rows;
+          const sales_invoices = (await tx.query<Record<string, unknown>>(
+            `SELECT * FROM public.sales_invoices WHERE accounting_entity_id = $1 ORDER BY id ASC`,
+            [aeId]
+          )).rows;
+          const purchase_orders = (await tx.query<Record<string, unknown>>(
+            `SELECT * FROM public.purchase_orders WHERE accounting_entity_id = $1 ORDER BY id ASC`,
+            [aeId]
+          )).rows;
+          const goods_receipts = (await tx.query<Record<string, unknown>>(
+            `SELECT * FROM public.goods_receipts WHERE accounting_entity_id = $1 ORDER BY id ASC`,
+            [aeId]
+          )).rows;
+          const supplier_invoices = (await tx.query<Record<string, unknown>>(
+            `SELECT * FROM public.supplier_invoices WHERE accounting_entity_id = $1 ORDER BY id ASC`,
+            [aeId]
+          )).rows;
+          const cash_receipts = (await tx.query<Record<string, unknown>>(
+            `SELECT * FROM public.cash_receipts WHERE accounting_entity_id = $1 ORDER BY id ASC`,
+            [aeId]
+          )).rows;
+          const payments = (await tx.query<Record<string, unknown>>(
+            `SELECT * FROM public.payments WHERE accounting_entity_id = $1 ORDER BY id ASC`,
+            [aeId]
+          )).rows;
+          const stock_movements = (await tx.query<Record<string, unknown>>(
+            `SELECT * FROM public.stock_movements WHERE accounting_entity_id = $1 ORDER BY id ASC`,
+            [aeId]
+          )).rows;
+          const installment_schedules = (await tx.query<Record<string, unknown>>(
+            `SELECT * FROM public.installment_schedules WHERE accounting_entity_id = $1 ORDER BY id ASC`,
+            [aeId]
+          )).rows;
+          const recurring_templates = (await tx.query<Record<string, unknown>>(
+            `SELECT * FROM public.recurring_templates WHERE accounting_entity_id = $1 ORDER BY id ASC`,
+            [aeId]
+          )).rows;
+
+          const tables: Record<string, readonly Record<string, unknown>[]> = {
+            currencies,
+            ledger_accounts,
+            fiscal_periods,
+            accounting_entity_party_links: party_links,
+            tax_rates,
+            items,
+            warehouses,
+            journal_entries,
+            journal_lines,
+            postings,
+            quotations,
+            sales_orders,
+            sales_invoices,
+            purchase_orders,
+            goods_receipts,
+            supplier_invoices,
+            cash_receipts,
+            payments,
+            stock_movements,
+            installment_schedules,
+            recurring_templates,
+          };
+
+          const rowCounts: Record<string, number> = {};
+          for (const [tbl, rows] of Object.entries(tables)) {
+            rowCounts[tbl] = rows.length;
+          }
+
+          let totalDebit = 0n;
+          let totalCredit = 0n;
+          for (const jl of journal_lines) {
+            const amt = BigInt(String(jl["base_amount_minor"] ?? "0"));
+            if (amt >= 0n) totalDebit = safeAdd(totalDebit, amt);
+            else totalCredit = safeAdd(totalCredit, -amt);
+          }
+          const balanced = totalDebit === totalCredit;
+          if (!balanced) {
+            throw new MizanApiError("CONFLICT", "Cannot export backup from an unbalanced accounting entity ledger.", {
+              conflict_reason: "BACKUP_LEDGER_UNBALANCED",
+            });
+          }
+
+          const ledgerFingerprint = {
+            entry_count: journal_entries.length,
+            line_count: journal_lines.length,
+            posting_count: postings.length,
+            total_debit_base_minor: totalDebit.toString(),
+            total_credit_base_minor: totalCredit.toString(),
+            balanced,
+          };
+
+          const snapshotPayload = {
+            format_version: "mizanbak-v3" as const,
+            accounting_entity_id: aeId,
+            exported_at_utc: nowUtcIso,
+            notes: payload.notes ?? null,
+            row_counts: rowCounts,
+            ledger_fingerprint: ledgerFingerprint,
+            tables,
+          };
+          const encrypted = encryptM56Snapshot(aeId, JSON.stringify(snapshotPayload));
+
+          const jobId = randomUUID();
+          const insertRes = await tx.query<Record<string, unknown>>(
+            `INSERT INTO public.backup_jobs (
+               id, accounting_entity_id, job_type, format_version, sha256_hex, checksum_sha256,
+               status, requested_by_user_id, idempotency_key, encryption_alg,
+               iv_b64, auth_tag_b64, ciphertext_b64, row_counts_json, ledger_fingerprint_json,
+               verification_status, created_at_utc
+             ) VALUES ($1,$2,'export','mizanbak-v3',$3,$3,'completed',$4,$5,'aes-256-gcm',$6,$7,$8,$9::jsonb,$10::jsonb,'unverified',$11)
+             RETURNING id, accounting_entity_id, job_type, format_version,
+                       COALESCE(checksum_sha256, sha256_hex) AS checksum_sha256,
+                       encryption_alg, row_counts_json AS row_counts,
+                       ledger_fingerprint_json AS ledger_fingerprint,
+                       verification_status, verified_at_utc, verified_by_user_id,
+                       verification_error_code, status, requested_by_user_id, created_at_utc`,
+            [
+              jobId,
+              aeId,
+              encrypted.checksumSha256,
+              ctx.actor.user_id,
+              idempotencyKey,
+              encrypted.ivB64,
+              encrypted.authTagB64,
+              encrypted.ciphertextB64,
+              JSON.stringify(rowCounts),
+              JSON.stringify(ledgerFingerprint),
+              nowUtcIso,
+            ]
+          );
+
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "export.backup.export",
+            entityTable: "backup_jobs",
+            entityId: jobId,
+            documentNumber: `BAK-${jobId.slice(0, 8).toUpperCase()}`,
+            summary: `Created AES-256-GCM encrypted entity backup ${jobId} (sha256=${encrypted.checksumSha256.slice(0, 12)})`,
+            requestId: meta.request_id,
+          });
+
+          const row = {
+            ...insertRes.rows[0]!,
+            created_at_utc: normalizeIsoTs(insertRes.rows[0]!["created_at_utc"]),
+            verified_at_utc: null,
+          };
+          const body = { ok: true as const, command_id: commandId, resource_id: jobId, data: row, meta };
+          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, jobId, ctx.actor.user_id, body);
+          return { statusCode: 201, body };
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    async verifyBackupRestore({ ctx, jobId, commandId, idempotencyKey, requestHash, nowUtcIso, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+
+          const jobRes = await tx.query<{
+            id: string;
+            accounting_entity_id: string;
+            format_version: string;
+            sha256_hex: string | null;
+            checksum_sha256: string | null;
+            encryption_alg: string;
+            iv_b64: string | null;
+            auth_tag_b64: string | null;
+            ciphertext_b64: string | null;
+            row_counts_json: Record<string, number> | null;
+            ledger_fingerprint_json: Record<string, unknown> | null;
+          }>(
+            `SELECT id, accounting_entity_id, format_version, sha256_hex, checksum_sha256,
+                    encryption_alg, iv_b64, auth_tag_b64, ciphertext_b64,
+                    row_counts_json, ledger_fingerprint_json
+             FROM public.backup_jobs
+             WHERE accounting_entity_id = $1 AND id = $2
+             FOR UPDATE`,
+            [aeId, jobId]
+          );
+          const job = jobRes.rows[0];
+          if (!job) {
+            throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Backup job not found.");
+          }
+          if (job.encryption_alg !== "aes-256-gcm" || !job.iv_b64 || !job.auth_tag_b64 || !job.ciphertext_b64) {
+            throw new MizanApiError("CONFLICT", "Backup job lacks valid AES-256-GCM encrypted payload.", {
+              conflict_reason: "BACKUP_PAYLOAD_MISSING",
+            });
+          }
+
+          const decrypted = decryptM56Snapshot(aeId, job.iv_b64, job.auth_tag_b64, job.ciphertext_b64);
+          const expectedChecksum = job.checksum_sha256 ?? job.sha256_hex;
+          if (!expectedChecksum || decrypted.checksumSha256 !== expectedChecksum) {
+            throw new MizanApiError("CONFLICT", "Decrypted backup SHA-256 checksum does not match stored digest.", {
+              conflict_reason: "BACKUP_CHECKSUM_MISMATCH",
+            });
+          }
+
+          let parsed: {
+            format_version?: string;
+            accounting_entity_id?: string;
+            row_counts?: Record<string, number>;
+            ledger_fingerprint?: {
+              total_debit_base_minor?: string;
+              total_credit_base_minor?: string;
+              balanced?: boolean;
+            };
+            tables?: Record<string, unknown[]>;
+          };
+          try {
+            parsed = JSON.parse(decrypted.plaintextUtf8) as typeof parsed;
+          } catch {
+            throw new MizanApiError("VALIDATION_FAILED", "Decrypted backup payload is not valid JSON.", {
+              conflict_reason: "BACKUP_JSON_INVALID",
+            });
+          }
+
+          if (parsed.accounting_entity_id !== aeId) {
+            throw new MizanApiError("CONFLICT", "Backup snapshot belongs to a different accounting entity.", {
+              conflict_reason: "BACKUP_ENTITY_MISMATCH",
+            });
+          }
+          if (parsed.format_version !== "mizanbak-v3" || !parsed.tables || !parsed.row_counts) {
+            throw new MizanApiError("VALIDATION_FAILED", "Backup snapshot structure or format_version is invalid.");
+          }
+
+          for (const [tbl, expectedCount] of Object.entries(parsed.row_counts)) {
+            const actualRows = parsed.tables[tbl];
+            if (!Array.isArray(actualRows) || actualRows.length !== expectedCount) {
+              throw new MizanApiError("CONFLICT", `Backup table '${tbl}' row count mismatch during restore verification.`, {
+                conflict_reason: "BACKUP_ROW_COUNT_MISMATCH",
+              });
+            }
+          }
+
+          const jlRows = (parsed.tables["journal_lines"] ?? []) as Record<string, unknown>[];
+          let verifyDebit = 0n;
+          let verifyCredit = 0n;
+          for (const jl of jlRows) {
+            const amt = BigInt(String(jl["base_amount_minor"] ?? "0"));
+            if (amt >= 0n) verifyDebit = safeAdd(verifyDebit, amt);
+            else verifyCredit = safeAdd(verifyCredit, -amt);
+          }
+          if (
+            verifyDebit !== verifyCredit ||
+            parsed.ledger_fingerprint?.total_debit_base_minor !== verifyDebit.toString() ||
+            parsed.ledger_fingerprint?.total_credit_base_minor !== verifyCredit.toString()
+          ) {
+            throw new MizanApiError("CONFLICT", "Backup ledger fingerprint is unbalanced or tampered.", {
+              conflict_reason: "BACKUP_LEDGER_UNBALANCED",
+            });
+          }
+
+          const updRes = await tx.query<Record<string, unknown>>(
+            `UPDATE public.backup_jobs
+             SET verification_status = 'verified',
+                 verified_at_utc = $3,
+                 verified_by_user_id = $4,
+                 verification_error_code = NULL
+             WHERE accounting_entity_id = $1 AND id = $2
+             RETURNING id, accounting_entity_id, job_type, format_version,
+                       COALESCE(checksum_sha256, sha256_hex) AS checksum_sha256,
+                       encryption_alg, row_counts_json AS row_counts,
+                       ledger_fingerprint_json AS ledger_fingerprint,
+                       verification_status, verified_at_utc, verified_by_user_id,
+                       verification_error_code, status, requested_by_user_id, created_at_utc`,
+            [aeId, jobId, nowUtcIso, ctx.actor.user_id]
+          );
+
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "export.backup.restore",
+            entityTable: "backup_jobs",
+            entityId: jobId,
+            documentNumber: `BAK-${jobId.slice(0, 8).toUpperCase()}`,
+            summary: `Non-destructively verified restore integrity for backup ${jobId} (debit=credit=${verifyDebit.toString()})`,
+            requestId: meta.request_id,
+          });
+
+          const row = {
+            ...updRes.rows[0]!,
+            created_at_utc: normalizeIsoTs(updRes.rows[0]!["created_at_utc"]),
+            verified_at_utc: updRes.rows[0]!["verified_at_utc"] ? normalizeIsoTs(updRes.rows[0]!["verified_at_utc"]) : nowUtcIso,
+            non_destructive: true,
+          };
+          const body = { ok: true as const, command_id: commandId, resource_id: jobId, data: row, meta };
+          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, jobId, ctx.actor.user_id, body);
           return { statusCode: 200, body };
         });
       } catch (err) {

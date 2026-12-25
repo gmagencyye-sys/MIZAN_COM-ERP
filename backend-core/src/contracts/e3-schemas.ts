@@ -342,3 +342,17 @@ export const TransitionPurchaseOrderPayloadSchema = z.strictObject({
   target_status: z.enum(["approved", "open", "received", "cancelled"]),
 });
 export type TransitionPurchaseOrderPayload = z.infer<typeof TransitionPurchaseOrderPayloadSchema>;
+
+// =============================================================================
+// M56 — Encrypted Backup Jobs & Non-Destructive Restore Verification
+// =============================================================================
+
+export const CreateBackupJobPayloadSchema = z.strictObject({
+  notes: z.string().trim().max(500).nullable().optional(),
+});
+export type CreateBackupJobPayload = z.infer<typeof CreateBackupJobPayloadSchema>;
+
+export const VerifyBackupRestorePayloadSchema = z.strictObject({
+  notes: z.string().trim().max(500).nullable().optional(),
+});
+export type VerifyBackupRestorePayload = z.infer<typeof VerifyBackupRestorePayloadSchema>;

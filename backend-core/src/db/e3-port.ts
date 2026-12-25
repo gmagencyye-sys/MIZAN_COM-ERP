@@ -1,5 +1,6 @@
 import type { ResponseMeta } from "../contracts/error-catalog.js";
 import type {
+  CreateBackupJobPayload,
   CreateCrmLeadPayload,
   CreateCrmOpportunityPayload,
   CreateInstallmentSchedulePayload,
@@ -18,6 +19,7 @@ import type {
   TransitionPurchaseOrderPayload,
   TransitionQuotationPayload,
   TransitionSalesOrderPayload,
+  VerifyBackupRestorePayload,
 } from "../contracts/e3-schemas.js";
 import type { TrustedRequestContext } from "../security/trusted-context.js";
 
@@ -144,5 +146,13 @@ export interface MizanE3PersistencePort {
   createPurchaseOrder(params: E3CommandParams<CreatePurchaseOrderPayload>): Promise<E3CommandResult>;
   transitionPurchaseOrder(
     params: E3CommandParams<TransitionPurchaseOrderPayload> & { readonly purchaseOrderId: string }
+  ): Promise<E3CommandResult>;
+
+  // M56 Encrypted Backup Jobs & Non-Destructive Restore Verification
+  listBackupJobs(params: { readonly ctx: TrustedRequestContext }): Promise<readonly Record<string, unknown>[]>;
+  getBackupJob(params: { readonly ctx: TrustedRequestContext; readonly jobId: string }): Promise<Record<string, unknown> | null>;
+  createBackupJob(params: E3CommandParams<CreateBackupJobPayload>): Promise<E3CommandResult>;
+  verifyBackupRestore(
+    params: E3CommandParams<VerifyBackupRestorePayload> & { readonly jobId: string }
   ): Promise<E3CommandResult>;
 }

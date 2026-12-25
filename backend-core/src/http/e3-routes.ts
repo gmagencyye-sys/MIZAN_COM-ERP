@@ -6,6 +6,7 @@ import { createCommandEnvelopeSchema } from "../contracts/command-envelope.js";
 import { CreateSalesInvoicePayloadSchema } from "../contracts/domain-schemas.js";
 import {
   ClosePosSessionPayloadSchema,
+  CreateBackupJobPayloadSchema,
   CreateCrmLeadPayloadSchema,
   CreateCrmOpportunityPayloadSchema,
   CreateInstallmentSchedulePayloadSchema,
@@ -24,6 +25,7 @@ import {
   TransitionPurchaseOrderPayloadSchema,
   TransitionQuotationPayloadSchema,
   TransitionSalesOrderPayloadSchema,
+  VerifyBackupRestorePayloadSchema,
 } from "../contracts/e3-schemas.js";
 import { MizanApiError, type ResponseMeta } from "../contracts/error-catalog.js";
 import { CreateSupplierInvoicePayloadSchema } from "../contracts/p2p-schemas.js";
@@ -1011,6 +1013,60 @@ export function registerE3Routes(deps: {
       requireIdempotencyKeyHeader,
     });
     const res = await e3.transitionPurchaseOrder({ ctx, purchaseOrderId, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
+    return c.json(res.body, res.statusCode);
+  });
+
+  // ===========================================================================
+  // M56 — Encrypted Backup Jobs & Non-Destructive Restore Verification
+  // ===========================================================================
+  app.get("/api/v1/entities/:aeId/backup-jobs", async (c) => {
+    const meta = buildMeta(c);
+    const { ctx, e3 } = await authAndPerm(c, "export.backup.export");
+    const items = await e3.listBackupJobs({ ctx });
+    return c.json({ ok: true, data: { items }, meta }, 200);
+  });
+
+  app.get("/api/v1/entities/:aeId/backup-jobs/:jobId", async (c) => {
+    const meta = buildMeta(c);
+    const jobId = assertUuidParam(c.req.param("jobId"), "jobId");
+    const { ctx, e3 } = await authAndPerm(c, "export.backup.export");
+    const item = await e3.getBackupJob({ ctx, jobId });
+    if (!item) {
+      throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Backup job not found.");
+    }
+    return c.json({ ok: true, data: item, meta }, 200);
+  });
+
+  app.post("/api/v1/entities/:aeId/backup-jobs", async (c) => {
+    const meta = buildMeta(c);
+    const { aeId, ctx, e3 } = await authAndPerm(c, "export.backup.export");
+    const cmd = await parseE3Command({
+      c,
+      schema: CreateBackupJobPayloadSchema,
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/backup-jobs`,
+      aeId,
+      label: "backup job",
+      requireIdempotencyKeyHeader,
+    });
+    const res = await e3.createBackupJob({ ctx, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
+    return c.json(res.body, res.statusCode);
+  });
+
+  app.post("/api/v1/entities/:aeId/backup-jobs/:jobId/verify-restore", async (c) => {
+    const meta = buildMeta(c);
+    const jobId = assertUuidParam(c.req.param("jobId"), "jobId");
+    const { aeId, ctx, e3 } = await authAndPerm(c, "export.backup.restore");
+    const cmd = await parseE3Command({
+      c,
+      schema: VerifyBackupRestorePayloadSchema,
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/backup-jobs/${jobId}/verify-restore`,
+      aeId,
+      label: "backup verify restore",
+      requireIdempotencyKeyHeader,
+    });
+    const res = await e3.verifyBackupRestore({ ctx, jobId, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
     return c.json(res.body, res.statusCode);
   });
 }

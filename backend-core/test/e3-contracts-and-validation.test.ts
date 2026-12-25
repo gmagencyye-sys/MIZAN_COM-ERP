@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  CreateBackupJobPayloadSchema,
   CreateInstallmentSchedulePayloadSchema,
   CreatePriceTierPayloadSchema,
   CreatePurchaseOrderPayloadSchema,
@@ -12,6 +13,7 @@ import {
   OpenPosSessionPayloadSchema,
   PosCheckoutPayloadSchema,
   RecordInstallmentPaymentPayloadSchema,
+  VerifyBackupRestorePayloadSchema,
 } from "../src/contracts/e3-schemas.js";
 
 const SAMPLE_UUID = "00000000-0000-4000-8000-000000000001";
@@ -396,4 +398,16 @@ test("E3 Contracts: fail-closed tax classification on SO and POS lines (forbid s
     }).success,
     true
   );
+});
+
+test("M56 Contracts: strict backup job and restore verification payloads", () => {
+  assert.equal(CreateBackupJobPayloadSchema.safeParse({}).success, true);
+  assert.equal(CreateBackupJobPayloadSchema.safeParse({ notes: "Month-end close snapshot" }).success, true);
+  assert.equal(CreateBackupJobPayloadSchema.safeParse({ notes: null }).success, true);
+  assert.equal(CreateBackupJobPayloadSchema.safeParse({ unexpected_key: "bad" }).success, false);
+  assert.equal(CreateBackupJobPayloadSchema.safeParse({ notes: "x".repeat(501) }).success, false);
+
+  assert.equal(VerifyBackupRestorePayloadSchema.safeParse({}).success, true);
+  assert.equal(VerifyBackupRestorePayloadSchema.safeParse({ notes: "Dry-run restore audit" }).success, true);
+  assert.equal(VerifyBackupRestorePayloadSchema.safeParse({ overwrite_live: true }).success, false);
 });
