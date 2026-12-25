@@ -1122,8 +1122,8 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       await db.adminExec.query(
         `INSERT INTO public.p2p_matching_tolerances (
            accounting_entity_id, qty_tolerance_bps, price_tolerance_bps, tax_tolerance_minor,
-           require_maker_checker_above_minor, allow_over_receipt, updated_by_user_id, updated_at_utc
-         ) VALUES ($1, 0, 0, 0, 100000000, false, $2, '2026-04-01T00:00:00Z')`,
+           require_maker_checker_above_minor, updated_by_user_id, updated_at_utc
+         ) VALUES ($1, 0, 0, 0, 100000000, $2, '2026-04-01T00:00:00Z')`,
         [aeA, ownerA]
       );
 
