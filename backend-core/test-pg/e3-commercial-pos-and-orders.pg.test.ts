@@ -991,7 +991,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       const partialReceipt = await signedPost(app, "tok-e3-owner-a", aeA, "/goods-receipts", {
         purchase_order_id: poId, party_link_id: partyIdA, warehouse_id: whIdA,
         fiscal_period_id: fiscalPeriodIdA, receipt_date: "2026-04-02", currency_code: "SAR",
-        lines: [{ purchase_order_line_id: poLineId, item_id: itemIdA, uom_id: uomIdA, received_qty_scaled: "250", unit_cost_minor: "5000" }],
+        lines: [{ purchase_order_line_id: poLineId, item_id: poItemId, uom_id: uomIdA, received_qty_scaled: "250", unit_cost_minor: "5000" }],
       });
       assert.equal(partialReceipt.status, 201, "A partial receipt below the ordered quantity must be accepted as a draft.");
       const partialReceiptBody = (await partialReceipt.json()) as any;
