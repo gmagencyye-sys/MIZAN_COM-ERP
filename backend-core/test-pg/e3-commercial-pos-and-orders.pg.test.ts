@@ -128,7 +128,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       await db.adminExec.query(
         `INSERT INTO public.legal_entities (id, workspace_id, legal_name, country_code)
          VALUES ($1, $3, 'Legal E3 A LLC', 'SA'), ($2, $3, 'Legal E3 B LLC', 'SA')`,
-        [leA, leB, wsA, wsB]
+        [leA, leB, wsA]
       );
       await db.adminExec.query(
         `INSERT INTO public.accounting_entity_legal_entity_links (accounting_entity_id, legal_entity_id)
