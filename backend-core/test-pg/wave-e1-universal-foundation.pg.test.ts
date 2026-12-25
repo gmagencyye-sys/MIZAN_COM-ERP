@@ -21,7 +21,7 @@ function createMapTokenVerifier(claimsMap: Record<string, VerifiedTokenClaims>):
   };
 }
 
-describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (141 tables), Restart-Persistence & Audit Trail", () => {
+describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (142 tables), Restart-Persistence & Audit Trail", () => {
   let db: IsolatedDb;
 
   const principalOwnerA = randomUUID();
@@ -84,14 +84,14 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (141 tables), Res
     assert.equal(secondRun.length, 25);
     assert.ok(secondRun.every((m) => m.newlyApplied === false), "Migration 0023 re-run must be 100% idempotent");
 
-    // Verify 141 FORCE RLS tables across public schema (134 + public.journals)
+    // Verify 142 FORCE RLS tables across public schema after M07/M14 additions
     const rlsRes = await db.adminExec.query<{ cnt: number }>(
       `SELECT count(*)::int AS cnt
        FROM pg_class c
        JOIN pg_namespace n ON n.oid = c.relnamespace
        WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true AND c.relforcerowsecurity = true`
     );
-    assert.equal(rlsRes.rows[0]?.cnt, 141, "FORCE RLS table count must equal 141 after Migration 0025");
+    assert.equal(rlsRes.rows[0]?.cnt, 142, "FORCE RLS table count must equal 142 after Migration 0025");
 
     // Seed Principals, Workspaces, Accounting Entities A & B, Legal Entity, Site, Memberships
     await db.adminExec.query(
