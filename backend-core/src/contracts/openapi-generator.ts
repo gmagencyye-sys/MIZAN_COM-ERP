@@ -2908,6 +2908,15 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           responses: { "201": { description: "Recurring template created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
         },
       },
+      "/entities/{ae_id}/recurring-templates/run-due": {
+        post: {
+          operationId: "runDueRecurringTemplates",
+          summary: "Claim and execute due recurring billing templates idempotently (M13)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Due recurring template runs processed" }, ...standardErrorResponses },
+        },
+      },
       "/entities/{ae_id}/installment-schedules": {
         get: {
           operationId: "listInstallmentSchedules",

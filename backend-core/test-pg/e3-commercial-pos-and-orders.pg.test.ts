@@ -61,6 +61,8 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
 
       const ownerA = randomUUID();
       const ownerB = randomUUID();
+      const operatorA = randomUUID();
+      const viewerA = randomUUID();
       const wsA = randomUUID();
       const wsB = randomUUID();
       const aeA = randomUUID();
@@ -95,8 +97,10 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       await db.adminExec.query(
         `INSERT INTO public.principals (id, firebase_uid, username, display_name, email, status) VALUES
          ($1, 'uid-e3-a', 'ownera', 'Owner A', 'ownera@mizan.test', 'active'),
-         ($2, 'uid-e3-b', 'ownerb', 'Owner B', 'ownerb@mizan.test', 'active')`,
-        [ownerA, ownerB]
+         ($2, 'uid-e3-b', 'ownerb', 'Owner B', 'ownerb@mizan.test', 'active'),
+         ($3, 'uid-e3-op-a', 'operatora', 'Operator A', 'operatora@mizan.test', 'active'),
+         ($4, 'uid-e3-view-a', 'viewera', 'Viewer A', 'viewera@mizan.test', 'active')`,
+        [ownerA, ownerB, operatorA, viewerA]
       );
       await db.adminExec.query(
         `INSERT INTO public.workspaces (
@@ -133,8 +137,12 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       );
       await db.adminExec.query(
         `INSERT INTO public.accounting_entity_memberships (accounting_entity_id, principal_id, role_code, status)
-         VALUES ($1, $3, 'owner', 'active'), ($2, $4, 'owner', 'active')`,
-        [aeA, aeB, ownerA, ownerB]
+         VALUES
+           ($1, $3, 'owner', 'active'),
+           ($2, $4, 'owner', 'active'),
+           ($1, $5, 'operator', 'active'),
+           ($1, $6, 'viewer', 'active')`,
+        [aeA, aeB, ownerA, ownerB, operatorA, viewerA]
       );
       await db.adminExec.query(
         `INSERT INTO public.currencies (accounting_entity_id, code, name, symbol, minor_unit_scale, display_scale, is_base)
@@ -158,8 +166,12 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       );
       await db.adminExec.query(
         `INSERT INTO public.posting_maps (id, accounting_entity_id, mapping_key, account_id, is_active, updated_by_user_id)
-         VALUES ($1, $2, 'tax_output', $3, true, $4)`,
-        [randomUUID(), aeA, glTaxOutA, ownerA]
+         VALUES
+           ($1, $2, 'tax_output', $3, true, $4),
+           ($5, $2, 'ar_control', $6, true, $4),
+           ($7, $2, 'sales_revenue', $8, true, $4),
+           ($9, $2, 'cash_control', $10, true, $4)`,
+        [randomUUID(), aeA, glTaxOutA, ownerA, randomUUID(), glArA, randomUUID(), glSalesA, randomUUID(), glCashA]
       );
 
       await db.adminExec.query(
@@ -282,6 +294,8 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         tokenVerifier: createMapTokenVerifier({
           "tok-e3-owner-a": { firebaseUid: "uid-e3-a", email: "ownera@mizan.test", signInProvider: "password" },
           "tok-e3-owner-b": { firebaseUid: "uid-e3-b", email: "ownerb@mizan.test", signInProvider: "password" },
+          "tok-e3-operator-a": { firebaseUid: "uid-e3-op-a", email: "operatora@mizan.test", signInProvider: "password" },
+          "tok-e3-viewer-a": { firebaseUid: "uid-e3-view-a", email: "viewera@mizan.test", signInProvider: "password" },
         }),
         membershipStore: createPgMembershipStore(db.runner),
         persistence: createPgPersistencePort(db.runner),
@@ -893,20 +907,138 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       });
       assert.equal(chkWavgZeroCostShortage.status, 409);
 
-      // M13 fail-closed boundaries: no unbalanced journal template, no sales-order advance schedule,
-      // and no schedule-only payment until it creates an actual M28 receipt/payment + allocation.
+      // M13 Recurring Templates + Run-Due Execution + Sales Invoice Installment M28 Cash Receipt Settlement + RBAC
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, "/recurring-templates", {
         template_code: "REC-JE-01", document_kind: "journal_entry", cadence: "monthly", next_run_date: "2026-05-01", currency_code: "SAR", amount_minor: "10000",
       })).status, 422, "Recurring journal_entry is disabled until balanced multi-line templates exist.");
-      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, "/recurring-templates", {
-        template_code: "REC-01", document_kind: "sales_invoice", cadence: "monthly", next_run_date: "2026-05-01", currency_code: "SAR", amount_minor: "10000",
-      })).status, 201);
+
+      const recSiRes = await signedPost(app, "tok-e3-owner-a", aeA, "/recurring-templates", {
+        template_code: "REC-01",
+        document_kind: "sales_invoice",
+        cadence: "monthly",
+        next_run_date: "2026-04-01",
+        currency_code: "SAR",
+        amount_minor: "4000",
+        document_payload: {
+          party_id: partyIdA,
+          fiscal_period_id: fiscalPeriodIdA,
+          issue_date: "2026-04-01",
+          due_date: "2026-05-01",
+          currency_code: "SAR",
+          exchange_rate: "1.000000",
+          lines: [{
+            description: "Monthly Retainer Service",
+            quantity_scaled: "1",
+            unit_scale: 0,
+            unit_price_minor: "4000",
+            tax_rate_bps: 0,
+          }],
+        },
+      });
+      assert.equal(recSiRes.status, 201, `Recurring template create failed: ${await recSiRes.clone().text()}`);
+
+      const runDue1 = await signedPost(app, "tok-e3-owner-a", aeA, "/recurring-templates/run-due", { as_of_date: "2026-04-15", limit: 10 });
+      assert.equal(runDue1.status, 200);
+      const runDue1Json = (await runDue1.json()) as any;
+      assert.equal(runDue1Json.data.claimed, 1);
+      assert.equal(runDue1Json.data.results[0].status, "created");
+      assert.equal(runDue1Json.data.results[0].document_table, "sales_invoices");
+      const runDue2 = await signedPost(app, "tok-e3-owner-a", aeA, "/recurring-templates/run-due", { as_of_date: "2026-04-15", limit: 10 });
+      assert.equal(runDue2.status, 200);
+      assert.equal(((await runDue2.json()) as any).data.claimed, 0, "Already executed recurring run must not be re-claimed for same cycle.");
+
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, "/installment-schedules", {
         source_table: "sales_orders", source_id: randomUUID(), installment_no: 1, due_date: "2026-05-01", currency_code: "SAR", amount_due_minor: "10000",
       })).status, 422, "Sales-order installment source is blocked pending the approved customer-advance policy.");
-      const scheduleOnlyPayment = await signedPost(app, "tok-e3-owner-a", aeA, `/installment-schedules/${randomUUID()}/pay`, { amount_paid_minor: "4000" });
-      assert.equal(scheduleOnlyPayment.status, 409, "Schedule-only payment cannot be recorded without M28 settlement.");
-      assert.match(JSON.stringify(await scheduleOnlyPayment.json()), /M28_SETTLEMENT_REQUIRED/);
+
+      // Verify pre-existing sales_orders installment schedule is also rejected (422) on /pay
+      const soBlockedSchedId = randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.installment_schedules (
+           id, accounting_entity_id, source_table, source_id, installment_no, due_date, currency_code, amount_due_minor, amount_paid_minor, status
+         ) VALUES ($1, $2, 'sales_orders', $3, 1, '2026-05-01', 'SAR', 5000, 0, 'pending')`,
+        [soBlockedSchedId, aeA, salesOrderId]
+      );
+      const paySoBlocked = await signedPost(app, "tok-e3-owner-a", aeA, `/installment-schedules/${soBlockedSchedId}/pay`, {
+        amount_paid_minor: "5000",
+        fiscal_period_id: fiscalPeriodIdA,
+        payment_date: "2026-04-03",
+        cash_account_id: cashAcctA,
+      });
+      assert.equal(paySoBlocked.status, 422);
+
+      // Posted Sales Invoice -> Installment Schedule -> Real M28 Cash Receipt + Posting + Allocation
+      const m13SiRes = await signedPost(app, "tok-e3-owner-a", aeA, "/sales-invoices", {
+        party_id: partyIdA,
+        fiscal_period_id: fiscalPeriodIdA,
+        issue_date: "2026-04-02",
+        due_date: "2026-05-02",
+        currency_code: "SAR",
+        exchange_rate: "1.000000",
+        lines: [{
+          description: "Installment Consulting Fee",
+          quantity_scaled: "1",
+          unit_scale: 0,
+          unit_price_minor: "4000",
+          tax_rate_bps: 0,
+        }],
+      });
+      assert.equal(m13SiRes.status, 201, `M13 sales invoice create failed: ${await m13SiRes.clone().text()}`);
+      const m13SiId = ((await m13SiRes.json()) as any).resource_id as string;
+
+      const arSchedCreate = await signedPost(app, "tok-e3-owner-a", aeA, "/installment-schedules", {
+        source_table: "sales_invoices",
+        source_id: m13SiId,
+        installment_no: 1,
+        due_date: "2026-04-15",
+        currency_code: "SAR",
+        amount_due_minor: "4000",
+      });
+      assert.equal(arSchedCreate.status, 201);
+      const arSchedId = ((await arSchedCreate.json()) as any).resource_id as string;
+
+      // Viewer lacks cash_receipt.create -> 403
+      const viewerPayAr = await signedPost(app, "tok-e3-viewer-a", aeA, `/installment-schedules/${arSchedId}/pay`, {
+        amount_paid_minor: "1500",
+        fiscal_period_id: fiscalPeriodIdA,
+        payment_date: "2026-04-03",
+        cash_account_id: cashAcctA,
+      });
+      assert.equal(viewerPayAr.status, 403);
+
+      // Operator HAS cash_receipt.create -> partial M28 settlement succeeds & updates schedule to 'partial'
+      const opPayAr = await signedPost(app, "tok-e3-operator-a", aeA, `/installment-schedules/${arSchedId}/pay`, {
+        amount_paid_minor: "1500",
+        fiscal_period_id: fiscalPeriodIdA,
+        payment_date: "2026-04-03",
+        cash_account_id: cashAcctA,
+      });
+      assert.equal(opPayAr.status, 201, `Operator AR installment pay failed: ${await opPayAr.clone().text()}`);
+      const opPayArJson = (await opPayAr.json()) as any;
+      assert.equal(opPayArJson.data.status, "allocated");
+      assert.equal(opPayArJson.data.m28_document_table, "cash_receipts");
+
+      const schedAfterPartial = await db.adminExec.query<{ amount_paid_minor: string; status: string }>(
+        `SELECT amount_paid_minor::text, status FROM public.installment_schedules WHERE accounting_entity_id = $1 AND id = $2`,
+        [aeA, arSchedId]
+      );
+      assert.equal(schedAfterPartial.rows[0]?.amount_paid_minor, "1500");
+      assert.equal(schedAfterPartial.rows[0]?.status, "partial");
+
+      // Owner settles remaining 2500 -> schedule transitions to 'paid'
+      const ownerPayAr = await signedPost(app, "tok-e3-owner-a", aeA, `/installment-schedules/${arSchedId}/pay`, {
+        amount_paid_minor: "2500",
+        fiscal_period_id: fiscalPeriodIdA,
+        payment_date: "2026-04-04",
+        cash_account_id: cashAcctA,
+      });
+      assert.equal(ownerPayAr.status, 201);
+      const schedAfterPaid = await db.adminExec.query<{ amount_paid_minor: string; status: string }>(
+        `SELECT amount_paid_minor::text, status FROM public.installment_schedules WHERE accounting_entity_id = $1 AND id = $2`,
+        [aeA, arSchedId]
+      );
+      assert.equal(schedAfterPaid.rows[0]?.amount_paid_minor, "4000");
+      assert.equal(schedAfterPaid.rows[0]?.status, "paid");
 
       // M14 Purchase Order, Three-Way Match (PO -> GR -> Supplier Invoice), non-stock service/expense/asset & concurrency
       const glApA = randomUUID();
@@ -1152,6 +1284,56 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         }],
       });
       assert.equal(overInvRes.status, 409);
+
+      // M13 Supplier Invoice Installment Settlement -> Real M28 Supplier Payment + Posting + Payable Allocation + Source RBAC (403)
+      const apSchedCreate = await signedPost(app, "tok-e3-owner-a", aeA, "/installment-schedules", {
+        source_table: "supplier_invoices",
+        source_id: invThreeWayId,
+        installment_no: 1,
+        due_date: "2026-04-20",
+        currency_code: "SAR",
+        amount_due_minor: "3000",
+      });
+      assert.equal(apSchedCreate.status, 201);
+      const apSchedId = ((await apSchedCreate.json()) as any).resource_id as string;
+
+      // Operator has cash_receipt.create but NOT payment.create -> 403 on supplier_invoices installment!
+      const opPayAp = await signedPost(app, "tok-e3-operator-a", aeA, `/installment-schedules/${apSchedId}/pay`, {
+        amount_paid_minor: "3000",
+        fiscal_period_id: fiscalPeriodIdA,
+        payment_date: "2026-04-04",
+        cash_account_id: cashAcctA,
+      });
+      assert.equal(opPayAp.status, 403, "Operator without payment.create must receive 403 on supplier_invoices installment.");
+
+      const apPayKey = `ap-inst-${randomUUID()}`;
+      const ownerPayAp = await signedPost(app, "tok-e3-owner-a", aeA, `/installment-schedules/${apSchedId}/pay`, {
+        amount_paid_minor: "3000",
+        fiscal_period_id: fiscalPeriodIdA,
+        payment_date: "2026-04-04",
+        cash_account_id: cashAcctA,
+      }, apPayKey);
+      assert.equal(ownerPayAp.status, 201, `Owner AP installment pay failed: ${await ownerPayAp.clone().text()}`);
+      const ownerPayApJson = (await ownerPayAp.json()) as any;
+      assert.equal(ownerPayApJson.data.status, "allocated");
+      assert.equal(ownerPayApJson.data.m28_document_table, "supplier_payments");
+
+      // Idempotent replay with same key returns 200 without duplicate M28 supplier payment
+      const ownerPayApReplay = await signedPost(app, "tok-e3-owner-a", aeA, `/installment-schedules/${apSchedId}/pay`, {
+        amount_paid_minor: "3000",
+        fiscal_period_id: fiscalPeriodIdA,
+        payment_date: "2026-04-04",
+        cash_account_id: cashAcctA,
+      }, apPayKey);
+      assert.equal(ownerPayApReplay.status, 200);
+      assert.equal(((await ownerPayApReplay.json()) as any).data.m28_document_id, ownerPayApJson.data.m28_document_id);
+
+      const apSchedFinal = await db.adminExec.query<{ amount_paid_minor: string; status: string }>(
+        `SELECT amount_paid_minor::text, status FROM public.installment_schedules WHERE accounting_entity_id = $1 AND id = $2`,
+        [aeA, apSchedId]
+      );
+      assert.equal(apSchedFinal.rows[0]?.amount_paid_minor, "3000");
+      assert.equal(apSchedFinal.rows[0]?.status, "paid");
 
       // 4) A-X09 Concurrency test: Promise.all concurrent receipt claims on the same purchase_order_line_id -> [201, 409]
       const poRaceCreate = await signedPost(app, "tok-e3-owner-a", aeA, "/purchase-orders", {

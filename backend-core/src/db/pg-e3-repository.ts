@@ -2317,7 +2317,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
         const res = await tx.query<Record<string, unknown>>(
           `SELECT id, accounting_entity_id, template_code, document_kind, cadence,
                   next_run_date::text AS next_run_date, currency_code,
-                  amount_minor::text AS amount_minor, is_active, created_by_user_id, created_at_utc
+                  amount_minor::text AS amount_minor, document_payload, is_active, created_by_user_id, created_at_utc
            FROM public.recurring_templates WHERE accounting_entity_id = $1 ORDER BY created_at_utc DESC`,
           [aeId]
         );
@@ -2337,12 +2337,14 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           const res = await tx.query<Record<string, unknown>>(
             `INSERT INTO public.recurring_templates (
                id, accounting_entity_id, template_code, document_kind, cadence,
-               next_run_date, currency_code, amount_minor, is_active, created_by_user_id
-             ) VALUES ($1,$2,$3,$4,$5,$6::date,$7,$8::bigint,true,$9)
+               next_run_date, currency_code, amount_minor, document_payload,
+               is_active, created_by_user_id
+             ) VALUES ($1,$2,$3,$4,$5,$6::date,$7,$8::bigint,$9::jsonb,true,$10)
              RETURNING id, accounting_entity_id, template_code, document_kind, cadence,
                        next_run_date::text AS next_run_date, currency_code,
-                       amount_minor::text AS amount_minor, is_active, created_by_user_id, created_at_utc`,
-            [id, aeId, payload.template_code, payload.document_kind, payload.cadence, payload.next_run_date, payload.currency_code, amount.toString(), ctx.actor.user_id]
+                       amount_minor::text AS amount_minor, document_payload,
+                       is_active, created_by_user_id, created_at_utc`,
+            [id, aeId, payload.template_code, payload.document_kind, payload.cadence, payload.next_run_date, payload.currency_code, amount.toString(), JSON.stringify(payload.document_payload), ctx.actor.user_id]
           );
           await appendE3Audit(tx, {
             aeId,
@@ -2364,6 +2366,165 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
       } catch (err) {
         mapE3PgError(err);
       }
+    },
+
+    async claimDueRecurringTemplateRuns({ ctx, payload, allowedDocumentKinds }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      if (allowedDocumentKinds.length === 0) return [];
+      return withTenantAppTransaction(runner, aeId, async (tx) => {
+        const due = await tx.query<Record<string, unknown>>(
+          `SELECT t.id AS template_id, t.template_code, t.document_kind, t.cadence,
+                  t.next_run_date::text AS scheduled_date, t.currency_code,
+                  t.amount_minor::text AS amount_minor, t.document_payload
+           FROM public.recurring_templates t
+           WHERE t.accounting_entity_id = $1
+             AND t.is_active = true
+             AND t.next_run_date <= $2::date
+             AND t.document_kind = ANY($3::text[])
+             AND t.document_payload IS NOT NULL
+             AND NOT EXISTS (
+               SELECT 1 FROM public.recurring_template_runs r
+               WHERE r.accounting_entity_id = t.accounting_entity_id
+                 AND r.template_id = t.id
+                 AND r.scheduled_date = t.next_run_date
+                 AND (
+                   r.status = 'created'
+                   OR (r.status = 'processing' AND r.lease_until_utc > now())
+                 )
+             )
+           ORDER BY t.next_run_date ASC, t.id ASC
+           LIMIT $4
+           FOR UPDATE OF t SKIP LOCKED`,
+          [aeId, payload.as_of_date ?? new Date().toISOString().slice(0, 10), allowedDocumentKinds, payload.limit]
+        );
+
+        const claimed: Record<string, unknown>[] = [];
+        for (const template of due.rows) {
+          const templateId = String(template["template_id"]);
+          const scheduledDate = String(template["scheduled_date"]);
+          const idempotencyKey = `m13-recurring-${templateId}-${scheduledDate}`;
+          const run = await tx.query<{ id: string }>(
+            `INSERT INTO public.recurring_template_runs (
+               id, accounting_entity_id, template_id, scheduled_date, idempotency_key,
+               status, attempt_count, last_attempt_at_utc, lease_until_utc
+             ) VALUES ($1,$2,$3,$4::date,$5,'processing',1,now(),now() + interval '5 minutes')
+             ON CONFLICT (accounting_entity_id, template_id, scheduled_date)
+             DO UPDATE SET
+               status = 'processing',
+               attempt_count = public.recurring_template_runs.attempt_count + 1,
+               last_error_code = NULL,
+               last_attempt_at_utc = now(),
+               lease_until_utc = now() + interval '5 minutes',
+               updated_at_utc = now()
+             WHERE public.recurring_template_runs.status = 'failed'
+                OR (public.recurring_template_runs.status = 'processing'
+                    AND public.recurring_template_runs.lease_until_utc <= now())
+             RETURNING id`,
+            [randomUUID(), aeId, templateId, scheduledDate, idempotencyKey]
+          );
+          if (run.rows[0]) {
+            claimed.push({ ...template, run_id: run.rows[0].id, idempotency_key: idempotencyKey });
+          }
+        }
+        return claimed;
+      });
+    },
+
+    async completeRecurringTemplateRun({ ctx, runId, documentTable, documentId, generatedAmountMinor, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const run = await tx.query<{
+            template_id: string;
+            scheduled_date: string;
+            cadence: string;
+            amount_minor: string;
+            template_code: string;
+          }>(
+            `SELECT r.template_id, r.scheduled_date::text AS scheduled_date,
+                    t.cadence, t.amount_minor::text AS amount_minor, t.template_code
+             FROM public.recurring_template_runs r
+             JOIN public.recurring_templates t
+               ON t.accounting_entity_id = r.accounting_entity_id AND t.id = r.template_id
+             WHERE r.accounting_entity_id = $1 AND r.id = $2 AND r.status = 'processing'
+             FOR UPDATE OF r, t`,
+            [aeId, runId]
+          );
+          const row = run.rows[0];
+          if (!row) throw new MizanApiError("CONFLICT", "Recurring run is not in a claimable processing state.");
+          const expectedAmount = parseBigIntMinorString(row.amount_minor, "template.amount_minor");
+          const actualAmount = parseBigIntMinorString(generatedAmountMinor, "generated_amount_minor");
+          if (actualAmount !== expectedAmount) {
+            throw new MizanApiError("VALIDATION_FAILED", "Generated invoice total does not match the recurring template's immutable amount snapshot.", {
+              conflict_reason: "RECURRING_AMOUNT_MISMATCH",
+            });
+          }
+
+          await tx.query(
+            `UPDATE public.recurring_template_runs
+             SET status = 'created', generated_document_table = $3, generated_document_id = $4,
+                 last_error_code = NULL, lease_until_utc = NULL,
+                 completed_at_utc = now(), updated_at_utc = now()
+             WHERE accounting_entity_id = $1 AND id = $2`,
+            [aeId, runId, documentTable, documentId]
+          );
+          await tx.query(
+            `UPDATE public.recurring_templates
+             SET next_run_date = CASE cadence
+                   WHEN 'weekly' THEN ($3::date + 7)
+                   WHEN 'monthly' THEN ($3::date + INTERVAL '1 month')::date
+                   WHEN 'quarterly' THEN ($3::date + INTERVAL '3 months')::date
+                   WHEN 'annual' THEN ($3::date + INTERVAL '1 year')::date
+                 END
+             WHERE accounting_entity_id = $1 AND id = $2`,
+            [aeId, row.template_id, row.scheduled_date]
+          );
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "recurring_template.run",
+            entityTable: "recurring_template_runs",
+            entityId: runId,
+            documentNumber: row.template_code,
+            summary: `Generated ${documentTable} ${documentId} from recurring template ${row.template_code} for ${row.scheduled_date}`,
+            requestId: meta.request_id,
+          });
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    async failRecurringTemplateRun({ ctx, runId, errorCode, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      await withTenantAppTransaction(runner, aeId, async (tx) => {
+        const safeCode = errorCode.replace(/[^A-Z0-9_]/g, "_").slice(0, 64) || "RECURRING_RUN_FAILED";
+        const res = await tx.query<{ template_id: string; template_code: string }>(
+          `UPDATE public.recurring_template_runs r
+           SET status = 'failed', last_error_code = $3, lease_until_utc = NULL, updated_at_utc = now()
+           FROM public.recurring_templates t
+           WHERE r.accounting_entity_id = $1 AND r.id = $2 AND r.status = 'processing'
+             AND t.accounting_entity_id = r.accounting_entity_id AND t.id = r.template_id
+           RETURNING r.template_id, t.template_code`,
+          [aeId, runId, safeCode]
+        );
+        if (res.rows[0]) {
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "recurring_template.run_failed",
+            entityTable: "recurring_template_runs",
+            entityId: runId,
+            documentNumber: res.rows[0].template_code,
+            summary: `Recurring template ${res.rows[0].template_code} run failed with ${safeCode}`,
+            requestId: meta.request_id,
+          });
+        }
+      });
     },
 
     async listInstallmentSchedules({ ctx, sourceTable, sourceId }) {
@@ -2388,6 +2549,20 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           sourceTable && sourceId ? [aeId, sourceTable, sourceId] : [aeId]
         );
         return res.rows;
+      });
+    },
+
+    async getInstallmentScheduleSource({ ctx, scheduleId }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      return withTenantAppTransaction(runner, aeId, async (tx) => {
+        const res = await tx.query<{ id: string; source_table: string; source_id: string }>(
+          `SELECT id, source_table, source_id
+           FROM public.installment_schedules
+           WHERE accounting_entity_id = $1 AND id = $2
+           LIMIT 1`,
+          [aeId, scheduleId]
+        );
+        return res.rows[0] ?? null;
       });
     },
 
@@ -2445,12 +2620,177 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
       }
     },
 
-    async recordInstallmentPayment(_command) {
-      throw new MizanApiError(
-        "CONFLICT",
-        "Installment settlement must be recorded through an M28 cash receipt/payment and allocation; schedule-only payment updates are disabled.",
-        { conflict_reason: "M28_SETTLEMENT_REQUIRED" }
-      );
+    async recordInstallmentPayment({ ctx, commandId, scheduleId, idempotencyKey, requestHash, payload, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+
+          const scheduleRes = await tx.query<{
+            id: string; source_table: string; source_id: string; currency_code: string;
+            amount_due_minor: string; amount_paid_minor: string; status: string;
+          }>(
+            `SELECT id, source_table, source_id, currency_code,
+                    amount_due_minor::text, amount_paid_minor::text, status
+             FROM public.installment_schedules
+             WHERE accounting_entity_id = $1 AND id = $2
+             FOR UPDATE`,
+            [aeId, scheduleId]
+          );
+          const schedule = scheduleRes.rows[0];
+          if (!schedule) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Installment schedule not found.");
+          if (schedule.status === "paid") throw new MizanApiError("CONFLICT", "Installment schedule is already fully paid.");
+
+          let source: { party_link_id: string; currency_code: string; status: string } | undefined;
+          if (schedule.source_table === "sales_invoices") {
+            const sourceRes = await tx.query<{ party_link_id: string; currency_code: string; status: string }>(
+              `SELECT party_link_id, currency_code, status FROM public.sales_invoices
+               WHERE accounting_entity_id = $1 AND id = $2`,
+              [aeId, schedule.source_id]
+            );
+            source = sourceRes.rows[0];
+          } else if (schedule.source_table === "supplier_invoices") {
+            const sourceRes = await tx.query<{ party_link_id: string; currency_code: string; status: string }>(
+              `SELECT party_link_id, currency_code, status FROM public.supplier_invoices
+               WHERE accounting_entity_id = $1 AND id = $2`,
+              [aeId, schedule.source_id]
+            );
+            source = sourceRes.rows[0];
+          } else {
+            throw new MizanApiError("VALIDATION_FAILED", "Sales-order installment settlement is blocked pending customer-advance policy.", {
+              conflict_reason: "INSTALLMENT_SOURCE_UNSUPPORTED",
+            });
+          }
+          if (!source || source.status !== "posted") {
+            throw new MizanApiError("CONFLICT", "Installment settlement requires an existing posted invoice source.", {
+              conflict_reason: "INSTALLMENT_SOURCE_NOT_POSTED",
+            });
+          }
+          if (source.currency_code !== schedule.currency_code) {
+            throw new MizanApiError("VALIDATION_FAILED", "Installment currency does not match its source invoice.");
+          }
+
+          const amount = parseBigIntMinorString(payload.amount_paid_minor, "amount_paid_minor");
+          const existingLinkRes = await tx.query<{ id: string; status: string }>(
+            `SELECT id, status FROM public.installment_m28_links
+             WHERE accounting_entity_id = $1 AND schedule_id = $2 AND idempotency_key = $3
+             FOR UPDATE`,
+            [aeId, scheduleId, idempotencyKey]
+          );
+          const existingLink = existingLinkRes.rows[0];
+          if (existingLink?.status === "processing") {
+            throw new MizanApiError("CONFLICT", "Installment M28 settlement for this idempotency key is currently processing.", {
+              conflict_reason: "INSTALLMENT_SETTLEMENT_IN_PROGRESS",
+            });
+          }
+
+          const reservedRes = await tx.query<{ reserved_minor: string }>(
+            `SELECT COALESCE(SUM(amount_minor), 0)::text AS reserved_minor
+             FROM public.installment_m28_links
+             WHERE accounting_entity_id = $1 AND schedule_id = $2
+               AND status IN ('processing', 'awaiting_approval')`,
+            [aeId, scheduleId]
+          );
+          const alreadyPaid = BigInt(schedule.amount_paid_minor);
+          const reserved = BigInt(reservedRes.rows[0]?.reserved_minor ?? "0");
+          const remaining = BigInt(schedule.amount_due_minor) - alreadyPaid - reserved;
+          if (amount <= 0n || amount > remaining) {
+            throw new MizanApiError("CONFLICT", "Installment payment exceeds the unallocated outstanding balance.", {
+              conflict_reason: "INSTALLMENT_OVERPAYMENT",
+            });
+          }
+
+          let linkId: string;
+          if (existingLink) {
+            linkId = existingLink.id;
+            await tx.query(
+              `UPDATE public.installment_m28_links
+               SET amount_minor = $3::bigint, status = 'processing', last_error_code = NULL,
+                   m28_document_table = NULL, m28_document_id = NULL, updated_at_utc = now()
+               WHERE accounting_entity_id = $1 AND id = $2`,
+              [aeId, linkId, amount.toString()]
+            );
+          } else {
+            linkId = randomUUID();
+            await tx.query(
+              `INSERT INTO public.installment_m28_links (
+                 id, accounting_entity_id, schedule_id, idempotency_key, amount_minor, status
+               ) VALUES ($1,$2,$3,$4,$5::bigint,'processing')`,
+              [linkId, aeId, scheduleId, idempotencyKey, amount.toString()]
+            );
+          }
+
+          const body = {
+            ok: true as const,
+            command_id: commandId,
+            resource_id: linkId,
+            data: {
+              link_id: linkId,
+              schedule_id: scheduleId,
+              source_table: schedule.source_table,
+              source_id: schedule.source_id,
+              party_link_id: source.party_link_id,
+              currency_code: schedule.currency_code,
+              amount_paid_minor: amount.toString(),
+              status: "processing",
+            },
+            meta,
+          };
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "installment_m28.prepare",
+            entityTable: "installment_m28_links",
+            entityId: linkId,
+            documentNumber: `INSTALLMENT-${scheduleId.slice(0, 8)}`,
+            summary: `Prepared ${amount.toString()} ${schedule.currency_code} M28 settlement link for ${schedule.source_table}`,
+            requestId: meta.request_id,
+          });
+          return { statusCode: 201, body };
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    async attachInstallmentM28Document({ ctx, linkId, documentTable, documentId, awaitingApproval }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      await withTenantAppTransaction(runner, aeId, async (tx) => {
+        const res = await tx.query<{ id: string }>(
+          `UPDATE public.installment_m28_links
+           SET m28_document_table = $3, m28_document_id = $4,
+               status = $5, updated_at_utc = now()
+           WHERE accounting_entity_id = $1 AND id = $2
+             AND status IN ('processing', 'awaiting_approval')
+             AND (m28_document_id IS NULL OR m28_document_id = $4)
+           RETURNING id`,
+          [aeId, linkId, documentTable, documentId, awaitingApproval ? "awaiting_approval" : "processing"]
+        );
+        if (!res.rows[0]) throw new MizanApiError("CONFLICT", "Installment M28 link could not be attached to the generated document.");
+      });
+    },
+
+    async failInstallmentM28Link({ ctx, linkId, errorCode }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      const safeCode = errorCode.replace(/[^A-Z0-9_]/g, "_").slice(0, 64) || "M28_SETTLEMENT_FAILED";
+      await withTenantAppTransaction(runner, aeId, async (tx) => {
+        await tx.query(
+          `UPDATE public.installment_m28_links
+           SET status = 'failed', last_error_code = $3, updated_at_utc = now()
+           WHERE accounting_entity_id = $1 AND id = $2 AND status <> 'allocated'`,
+          [aeId, linkId, safeCode]
+        );
+      });
+    },
+
+    async finalizeInstallmentM28Idempotency({ ctx, linkId, idempotencyKey, requestHash, responseBody }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      await withTenantAppTransaction(runner, aeId, async (tx) => {
+        await saveE3Idem(tx, aeId, idempotencyKey, requestHash, linkId, ctx.actor.user_id, responseBody);
+      });
     },
 
     // M14 — Purchase Orders

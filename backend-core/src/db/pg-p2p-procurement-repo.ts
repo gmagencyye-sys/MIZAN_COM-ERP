@@ -5860,6 +5860,57 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             });
           }
 
+          // Atomically settle linked M13 installment schedule (when supplier payment settles an AP installment)
+          const instLinkRes = await tx.query<{
+            link_id: string;
+            schedule_id: string;
+            amount_minor: string;
+            source_id: string;
+            amount_due_minor: string;
+            amount_paid_minor: string;
+          }>(
+            `SELECT l.id AS link_id, l.schedule_id, l.amount_minor::text,
+                    s.source_id, s.amount_due_minor::text, s.amount_paid_minor::text
+             FROM public.installment_m28_links l
+             JOIN public.installment_schedules s
+               ON s.accounting_entity_id = l.accounting_entity_id AND s.id = l.schedule_id
+             WHERE l.accounting_entity_id = $1
+               AND l.m28_document_table = 'supplier_payments'
+               AND l.m28_document_id = $2
+               AND l.status IN ('processing', 'awaiting_approval')
+             FOR UPDATE OF l, s`,
+            [aeId, payload.payment_id]
+          );
+          for (const lk of instLinkRes.rows) {
+            const matchedAlloc = sorted
+              .filter((it) => it.supplier_invoice_id === lk.source_id)
+              .reduce((acc, it) => acc + parseBigIntMinorString(it.allocated_minor), 0n);
+            if (matchedAlloc <= 0n) {
+              throw new MizanApiError("CONFLICT", "Linked installment schedule source supplier invoice was not allocated by this payment.", {
+                conflict_reason: "INSTALLMENT_SOURCE_INVOICE_MISMATCH",
+              });
+            }
+            const due = BigInt(lk.amount_due_minor);
+            const curPaid = BigInt(lk.amount_paid_minor);
+            const settleAmt = BigInt(lk.amount_minor) < matchedAlloc ? BigInt(lk.amount_minor) : matchedAlloc;
+            const nextPaid = curPaid + settleAmt > due ? due : curPaid + settleAmt;
+            const nextSchedStatus = nextPaid >= due ? "paid" : "partial";
+            await tx.query(
+              `UPDATE public.installment_schedules
+               SET amount_paid_minor = $3::bigint,
+                   status = $4,
+                   paid_at_utc = CASE WHEN $4 = 'paid' THEN now() ELSE paid_at_utc END
+               WHERE accounting_entity_id = $1 AND id = $2`,
+              [aeId, lk.schedule_id, nextPaid.toString(), nextSchedStatus]
+            );
+            await tx.query(
+              `UPDATE public.installment_m28_links
+               SET status = 'allocated', allocated_at_utc = now(), updated_at_utc = now()
+               WHERE accounting_entity_id = $1 AND id = $2`,
+              [aeId, lk.link_id]
+            );
+          }
+
           await appendAudit(tx, {
             aeId,
             siteId: ctx.entity.site_id,

@@ -82,6 +82,32 @@ test("M13 contracts fail closed for recurring journal entries and sales-order in
     false
   );
   assert.equal(
+    CreateRecurringTemplatePayloadSchema.safeParse({
+      template_code: "REC-SI-OK",
+      document_kind: "sales_invoice",
+      cadence: "monthly",
+      next_run_date: "2026-05-01",
+      currency_code: "SAR",
+      amount_minor: "10000",
+      document_payload: {
+        party_id: SAMPLE_UUID,
+        fiscal_period_id: SAMPLE_UUID,
+        issue_date: "2026-05-01",
+        due_date: "2026-05-31",
+        currency_code: "SAR",
+        exchange_rate: "1.000000",
+        lines: [{
+          description: "Monthly Hosting",
+          quantity_scaled: "1",
+          unit_scale: 0,
+          unit_price_minor: "10000",
+          tax_rate_bps: 0,
+        }],
+      },
+    }).success,
+    true
+  );
+  assert.equal(
     CreateInstallmentSchedulePayloadSchema.safeParse({
       source_table: "sales_orders",
       source_id: SAMPLE_UUID,
@@ -192,8 +218,29 @@ test("E3 Contracts: accept canonical minor-unit strings for Quotations, SO, PO, 
   assert.equal(
     RecordInstallmentPaymentPayloadSchema.safeParse({
       amount_paid_minor: "2500",
+      fiscal_period_id: SAMPLE_UUID,
+      payment_date: "2026-05-01",
+      cash_account_id: SAMPLE_UUID,
     }).success,
     true
+  );
+  assert.equal(
+    RecordInstallmentPaymentPayloadSchema.safeParse({
+      amount_paid_minor: "2500",
+      fiscal_period_id: SAMPLE_UUID,
+      payment_date: "2026-05-01",
+    }).success,
+    false
+  );
+  assert.equal(
+    RecordInstallmentPaymentPayloadSchema.safeParse({
+      amount_paid_minor: "2500",
+      fiscal_period_id: SAMPLE_UUID,
+      payment_date: "2026-05-01",
+      cash_account_id: SAMPLE_UUID,
+      bank_account_id: SAMPLE_UUID,
+    }).success,
+    false
   );
   assert.equal(
     CreatePurchaseOrderPayloadSchema.safeParse({
