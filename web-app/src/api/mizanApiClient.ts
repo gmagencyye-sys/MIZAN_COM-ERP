@@ -438,6 +438,8 @@ export interface O2cSalesInvoiceLine {
   readonly unit_scale: number;
   readonly unit_price_minor: string;
   readonly line_gross_minor: string;
+  readonly tax_rate_id?: string | null;
+  readonly tax_category_snapshot?: "standard" | "zero_rated" | "exempt" | "out_of_scope" | null;
   readonly tax_rate_bps: number;
   readonly tax_amount_minor: string;
   readonly unit_cost_minor?: string;
