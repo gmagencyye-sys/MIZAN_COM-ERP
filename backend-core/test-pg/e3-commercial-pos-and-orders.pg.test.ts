@@ -929,6 +929,18 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.equal(scheduleOnlyPayment.status, 409, "Schedule-only payment cannot be recorded without M28 settlement.");
       assert.match(JSON.stringify(await scheduleOnlyPayment.json()), /M28_SETTLEMENT_REQUIRED/);
 
+      // M14 non-stock lines must fail closed when their dedicated posting map is absent.
+      for (const lineKind of ["service", "expense", "asset"] as const) {
+        const missingPostingMap = await signedPost(app, "tok-e3-owner-a", aeA, "/purchase-orders", {
+          party_link_id: partyIdA, order_date: "2026-04-02", currency_code: "SAR", grand_total_minor: "100",
+          lines: [{
+            line_kind: lineKind, description: `Unconfigured ${lineKind} purchase`,
+            uom_id: uomIdA, qty_ordered_scaled: "100", unit_cost_minor: "100",
+          }],
+        });
+        assert.equal(missingPostingMap.status, 409, `${lineKind} PO lines must fail closed without their configured account mapping.`);
+      }
+
       // M14 Purchase Order lifecycle
       const poRes = await signedPost(app, "tok-e3-owner-a", aeA, "/purchase-orders", {
         party_link_id: partyIdA, order_date: "2026-04-02", currency_code: "SAR", grand_total_minor: "25000",
