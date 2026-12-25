@@ -3231,8 +3231,8 @@ async function main() {
     // The distinct owner Checker approves and posts the accountant-created payroll draft.
     await clickNavTestId(checkerPage, "nav-payroll");
     await checkerPage.waitForSelector('[data-testid="payroll-runs-view"]');
-    await checkerPage.waitForSelector('[data-testid="payroll-run-' + hrPayrollRunId + ']');
-    await checkerPage.click('[data-testid="payroll-run-' + hrPayrollRunId + ']');
+    await checkerPage.waitForSelector('[data-testid="payroll-run-' + hrPayrollRunId + '"]');
+    await checkerPage.click('[data-testid="payroll-run-' + hrPayrollRunId + '"]');
     await checkerPage.waitForFunction(
       () => document.querySelector('[data-testid="payroll-disbursement-status"]')?.getAttribute("data-status") === "unpaid"
     );
@@ -3242,16 +3242,16 @@ async function main() {
         response.url().endsWith("/api/v1/entities/" + aeId + "/payroll-runs/" + hrPayrollRunId + "/approve") &&
         response.status() === 200
       ),
-      checkerPage.click('[data-testid="payroll-approve-' + hrPayrollRunId + ']'),
+      checkerPage.click('[data-testid="payroll-approve-' + hrPayrollRunId + '"]'),
     ]);
-    await checkerPage.waitForSelector('[data-testid="payroll-post-' + hrPayrollRunId + ']');
+    await checkerPage.waitForSelector('[data-testid="payroll-post-' + hrPayrollRunId + '"]');
     await Promise.all([
       checkerPage.waitForResponse((response) =>
         response.request().method() === "POST" &&
         response.url().endsWith("/api/v1/entities/" + aeId + "/payroll-runs/" + hrPayrollRunId + "/post") &&
         response.status() === 200
       ),
-      checkerPage.click('[data-testid="payroll-post-' + hrPayrollRunId + ']'),
+      checkerPage.click('[data-testid="payroll-post-' + hrPayrollRunId + '"]'),
     ]);
     await checkerPage.waitForFunction(
       () => document.querySelector('[data-testid="payroll-disbursement-status"]')?.getAttribute("data-status") === "unpaid"
@@ -3497,8 +3497,8 @@ async function main() {
     await checkerPage.reload({ waitUntil: "networkidle" });
     await signInAndSync(checkerPage, checkerEmail);
     await clickNavTestId(checkerPage, "nav-payroll");
-    await checkerPage.waitForSelector('[data-testid="payroll-run-' + hrPayrollRunId + ']');
-    await checkerPage.click('[data-testid="payroll-run-' + hrPayrollRunId + ']');
+    await checkerPage.waitForSelector('[data-testid="payroll-run-' + hrPayrollRunId + '"]');
+    await checkerPage.click('[data-testid="payroll-run-' + hrPayrollRunId + '"]');
     await checkerPage.waitForFunction(
       () => {
         const status = document.querySelector('[data-testid="payroll-disbursement-status"]');
