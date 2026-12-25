@@ -432,6 +432,11 @@ ALTER TABLE public.recurring_templates
   ADD CONSTRAINT chk_recurring_templates_payload_object
     CHECK (document_payload IS NULL OR jsonb_typeof(document_payload) = 'object');
 
+-- Legacy amount-only templates are disabled rather than generating incomplete invoices.
+UPDATE public.recurring_templates
+SET is_active = false
+WHERE document_payload IS NULL;
+
 CREATE TABLE public.recurring_template_runs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   accounting_entity_id UUID NOT NULL REFERENCES public.accounting_entities(id),
