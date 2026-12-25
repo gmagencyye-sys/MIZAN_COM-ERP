@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { CreateSalesInvoicePayloadSchema } from "./domain-schemas.js";
+import { CreateSupplierInvoicePayloadSchema } from "./p2p-schemas.js";
 
 const MINOR_UNIT_STRING_REGEX = /^[0-9]+$/;
 const POSITIVE_MINOR_UNIT_STRING_REGEX = /^[1-9][0-9]*$/;
@@ -218,6 +220,12 @@ export type CreateSalesDeliveryPayload = z.infer<typeof CreateSalesDeliveryPaylo
 // M13 — Recurring Billing & Installment Schedules
 // =============================================================================
 
+export const RecurringDocumentPayloadSchema = z.union([
+  CreateSalesInvoicePayloadSchema,
+  CreateSupplierInvoicePayloadSchema,
+]);
+export type RecurringDocumentPayload = z.infer<typeof RecurringDocumentPayloadSchema>;
+
 export const CreateRecurringTemplatePayloadSchema = z.strictObject({
   template_code: z.string().trim().min(2).max(48),
   document_kind: z.enum(["sales_invoice", "supplier_invoice"]),
@@ -225,8 +233,30 @@ export const CreateRecurringTemplatePayloadSchema = z.strictObject({
   next_run_date: IsoDateOnlySchema,
   currency_code: CurrencyCodeSchema,
   amount_minor: PositiveMinorStringSchema,
+  document_payload: RecurringDocumentPayloadSchema,
+}).superRefine((payload, ctx) => {
+  if (payload.document_payload.currency_code !== payload.currency_code) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Recurring template currency_code must match the immutable document payload currency.",
+      path: ["document_payload", "currency_code"],
+    });
+  }
+  const isSales = "party_id" in payload.document_payload;
+  if (payload.document_kind === "sales_invoice" && !isSales) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "sales_invoice templates require a canonical sales invoice payload.", path: ["document_payload"] });
+  }
+  if (payload.document_kind === "supplier_invoice" && isSales) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "supplier_invoice templates require a canonical supplier invoice payload.", path: ["document_payload"] });
+  }
 });
 export type CreateRecurringTemplatePayload = z.infer<typeof CreateRecurringTemplatePayloadSchema>;
+
+export const RunRecurringTemplatesPayloadSchema = z.strictObject({
+  as_of_date: IsoDateOnlySchema.optional(),
+  limit: z.number().int().min(1).max(50).default(20),
+});
+export type RunRecurringTemplatesPayload = z.infer<typeof RunRecurringTemplatesPayloadSchema>;
 
 export const AllowedInstallmentSourceTableSchema = z.enum([
   "sales_invoices",
