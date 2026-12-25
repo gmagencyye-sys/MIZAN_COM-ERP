@@ -6,6 +6,7 @@ import type {
   CreatePriceTierPayload,
   CreatePurchaseOrderPayload,
   CreateQuotationPayload,
+  CreateQuotationRevisionPayload,
   CreateRecurringTemplatePayload,
   CreateSalesDeliveryPayload,
   CreateSalesOrderPayload,
@@ -38,6 +39,9 @@ export interface MizanE3PersistencePort {
   // M07 Quotations, Price Tiers & CRM
   listQuotations(params: { readonly ctx: TrustedRequestContext }): Promise<readonly Record<string, unknown>[]>;
   createQuotation(params: E3CommandParams<CreateQuotationPayload>): Promise<E3CommandResult>;
+  createQuotationRevision(
+    params: E3CommandParams<CreateQuotationRevisionPayload> & { readonly quotationId: string }
+  ): Promise<E3CommandResult>;
   transitionQuotation(
     params: E3CommandParams<TransitionQuotationPayload> & { readonly quotationId: string }
   ): Promise<E3CommandResult>;

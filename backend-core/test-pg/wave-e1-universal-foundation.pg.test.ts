@@ -77,21 +77,21 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (139 tables), Res
     db = await createIsolatedDb("wave_e1", "live", { ensureRolesOnPglite: true, poolMax: 10 });
 
     const firstRun = await runForwardOnlyMigrations(db.adminExec);
-    assert.equal(firstRun.length, 24, "All 24 forward-only migrations must execute cleanly");
+    assert.equal(firstRun.length, 25, "All 25 forward-only migrations must execute cleanly");
     assert.ok(firstRun.every((m) => m.newlyApplied === true));
 
     const secondRun = await runForwardOnlyMigrations(db.adminExec);
-    assert.equal(secondRun.length, 24);
-    assert.ok(secondRun.every((m) => m.newlyApplied === false), "Migration 0023 re-run must be 100% idempotent");
+    assert.equal(secondRun.length, 25);
+    assert.ok(secondRun.every((m) => m.newlyApplied === false), "Migration 0025 re-run must be 100% idempotent");
 
-    // Verify 139 FORCE RLS tables across public schema (134 + public.journals)
+    // Verify 144 FORCE RLS tables across public schema (139 + 5 in Migration 0025)
     const rlsRes = await db.adminExec.query<{ cnt: number }>(
       `SELECT count(*)::int AS cnt
        FROM pg_class c
        JOIN pg_namespace n ON n.oid = c.relnamespace
        WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true AND c.relforcerowsecurity = true`
     );
-    assert.equal(rlsRes.rows[0]?.cnt, 139, "FORCE RLS table count must equal 139 after Migration 0024");
+    assert.equal(rlsRes.rows[0]?.cnt, 144, "FORCE RLS table count must equal 144 after Migration 0025");
 
     // Seed Principals, Workspaces, Accounting Entities A & B, Legal Entity, Site, Memberships
     await db.adminExec.query(

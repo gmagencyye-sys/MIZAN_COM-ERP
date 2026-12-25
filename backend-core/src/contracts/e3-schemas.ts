@@ -30,6 +30,25 @@ export const CurrencyCodeSchema = z
 export const QuotationStatusSchema = z.enum(["draft", "sent", "accepted", "expired", "converted"]);
 export type QuotationStatus = z.infer<typeof QuotationStatusSchema>;
 
+export const CreateQuotationLineSchema = z.strictObject({
+  item_id: z.string().uuid(),
+  warehouse_id: z.string().uuid(),
+  qty_scaled: PositiveMinorStringSchema,
+  unit_price_minor: NonNegativeMinorStringSchema,
+  tax_rate_id: z.string().uuid().optional(),
+  tax_category: z.enum(["exempt", "zero_rated", "out_of_scope"]).optional(),
+}).superRefine((val, ctx) => {
+  const hasRate = typeof val.tax_rate_id === "string";
+  const hasCat = typeof val.tax_category === "string";
+  if (hasRate === hasCat) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Exactly one of tax_rate_id or tax_category (exempt, zero_rated, out_of_scope) is required.",
+      path: [hasRate ? "tax_category" : "tax_rate_id"],
+    });
+  }
+});
+
 export const CreateQuotationPayloadSchema = z.strictObject({
   party_link_id: z.string().uuid(),
   document_number: z.string().trim().min(2).max(64).optional(),
@@ -37,8 +56,18 @@ export const CreateQuotationPayloadSchema = z.strictObject({
   valid_until: IsoDateOnlySchema,
   currency_code: CurrencyCodeSchema,
   grand_total_minor: NonNegativeMinorStringSchema,
+  lines: z.array(CreateQuotationLineSchema).min(1).max(200),
 });
 export type CreateQuotationPayload = z.infer<typeof CreateQuotationPayloadSchema>;
+
+export const CreateQuotationRevisionPayloadSchema = z.strictObject({
+  issue_date: IsoDateOnlySchema,
+  valid_until: IsoDateOnlySchema,
+  currency_code: CurrencyCodeSchema,
+  grand_total_minor: NonNegativeMinorStringSchema,
+  lines: z.array(CreateQuotationLineSchema).min(1).max(200),
+});
+export type CreateQuotationRevisionPayload = z.infer<typeof CreateQuotationRevisionPayloadSchema>;
 
 export const TransitionQuotationPayloadSchema = z.strictObject({
   target_status: z.enum(["sent", "accepted", "expired"]),

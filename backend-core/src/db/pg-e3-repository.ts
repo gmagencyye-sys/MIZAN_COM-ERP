@@ -30,19 +30,6 @@ function shortDocSuffix(): string {
   return randomBytes(3).toString("hex").toUpperCase();
 }
 
-/**
- * Fail closed until quotation revisions, immutable line/tax/UOM snapshots, and
- * atomic transfer into sales_order_lines are implemented together.
- * Migration 0025 will replace this guard with the complete line-transfer path.
- */
-function assertM07QuotationLineTransferReady(): void {
-  throw new MizanApiError(
-    "CONFLICT",
-    "Quotation conversion is disabled until accepted quotation lines and immutable snapshots can be transferred atomically to the sales order.",
-    { conflict_reason: "QUOTATION_LINES_REQUIRED" }
-  );
-}
-
 function mapE3PgError(err: unknown): never {
   if (err instanceof MizanApiError) throw err;
   const pgErr = err as { code?: string; message?: string };
@@ -480,7 +467,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           `SELECT id, accounting_entity_id, document_number, party_link_id,
                   issue_date::text AS issue_date, valid_until::text AS valid_until,
                   currency_code, grand_total_minor::text AS grand_total_minor,
-                  status, created_by_user_id, created_at_utc
+                  status, current_revision_no, created_by_user_id, created_at_utc
            FROM public.quotations
            WHERE accounting_entity_id = $1
            ORDER BY created_at_utc DESC`,
@@ -498,11 +485,47 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           if (replay) return replay;
 
           await assertPartyInAe(tx, aeId, payload.party_link_id);
+          await assertCurrencyInAe(tx, aeId, payload.currency_code);
           if (payload.valid_until < payload.issue_date) {
             throw new MizanApiError("VALIDATION_FAILED", "Quotation valid_until must be on or after issue_date.");
           }
-          const totalMinor = parseBigIntMinorString(payload.grand_total_minor, "grand_total_minor");
+          const resolvedQuoteLines: Array<{
+            readonly id: string;
+            readonly lineNo: number;
+            readonly item: ItemInAe;
+            readonly warehouseId: string;
+            readonly qtyScaled: bigint;
+            readonly unitPriceMinor: bigint;
+            readonly lineSubtotalMinor: bigint;
+            readonly tax: ResolvedTaxSnapshot;
+          }> = [];
+          let serverGrandTotal = 0n;
+          for (let idx = 0; idx < payload.lines.length; idx++) {
+            const line = payload.lines[idx]!;
+            const item = await assertItemInAe(tx, aeId, line.item_id);
+            await assertWarehouseInAe(tx, aeId, line.warehouse_id);
+            const qtyScaled = parseBigIntMinorString(line.qty_scaled, `lines[${idx}].qty_scaled`);
+            const unitPrice = parseBigIntMinorString(line.unit_price_minor, `lines[${idx}].unit_price_minor`);
+            const lineSubtotal = divideRoundHalfAwayFromZero(qtyScaled * unitPrice, 10n ** BigInt(item.unit_scale));
+            const taxSnap = await resolveTaxSnapshot(tx, aeId, line.tax_rate_id, line.tax_category, lineSubtotal);
+            serverGrandTotal = safeAdd(serverGrandTotal, taxSnap.lineTotalMinor);
+            resolvedQuoteLines.push({
+              id: randomUUID(),
+              lineNo: idx + 1,
+              item,
+              warehouseId: line.warehouse_id,
+              qtyScaled,
+              unitPriceMinor: unitPrice,
+              lineSubtotalMinor: lineSubtotal,
+              tax: taxSnap,
+            });
+          }
+          const totalMinor = serverGrandTotal;
+          if (parseBigIntMinorString(payload.grand_total_minor, "grand_total_minor") !== serverGrandTotal) {
+            throw new MizanApiError("VALIDATION_FAILED", "Quotation grand_total_minor does not match the server-computed line total.");
+          }
           const id = randomUUID();
+          const revisionId = randomUUID();
           const docNum = payload.document_number ?? `QT-${shortDocSuffix()}`;
           const res = await tx.query<Record<string, unknown>>(
             `INSERT INTO public.quotations (
@@ -512,10 +535,52 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
              RETURNING id, accounting_entity_id, document_number, party_link_id,
                        issue_date::text AS issue_date, valid_until::text AS valid_until,
                        currency_code, grand_total_minor::text AS grand_total_minor,
-                       status, created_by_user_id, created_at_utc`,
+                       status, current_revision_no, created_by_user_id, created_at_utc`,
             [id, aeId, docNum, payload.party_link_id, payload.issue_date, payload.valid_until, payload.currency_code, totalMinor.toString(), ctx.actor.user_id]
           );
-          const row = { ...res.rows[0]!, created_at_utc: normalizeIsoTs(res.rows[0]!["created_at_utc"]) };
+          await tx.query(
+            `INSERT INTO public.quotation_revisions (
+               id, accounting_entity_id, quotation_id, revision_no, status, issue_date,
+               valid_until, currency_code, grand_total_minor, created_by_user_id
+             ) VALUES ($1,$2,$3,1,'draft',$4::date,$5::date,$6,$7::bigint,$8)`,
+            [revisionId, aeId, id, payload.issue_date, payload.valid_until, payload.currency_code, totalMinor.toString(), ctx.actor.user_id]
+          );
+          const insertedLines: Record<string, unknown>[] = [];
+          for (const ql of resolvedQuoteLines) {
+            const lineRes = await tx.query<Record<string, unknown>>(
+              `INSERT INTO public.quotation_lines (
+                 id, accounting_entity_id, quotation_revision_id, line_no, item_id, warehouse_id,
+                 uom_id, qty_scaled, unit_scale, currency_code, unit_price_minor, line_subtotal_minor,
+                 tax_rate_id, tax_code_snapshot, tax_name_snapshot, tax_category_snapshot,
+                 tax_rate_bps_snapshot, tax_calculation_mode_snapshot, taxable_base_minor,
+                 tax_minor, line_total_minor, created_by_user_id
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::bigint,$9,$10,$11::bigint,$12::bigint,
+                         $13,$14,$15,$16,$17,$18,$19::bigint,$20::bigint,$21::bigint,$22)
+               RETURNING id, line_no, item_id, warehouse_id, uom_id, qty_scaled::text AS qty_scaled,
+                         unit_scale, currency_code, unit_price_minor::text AS unit_price_minor,
+                         line_subtotal_minor::text AS line_subtotal_minor, tax_rate_id,
+                         tax_code_snapshot, tax_name_snapshot, tax_category_snapshot,
+                         tax_rate_bps_snapshot, tax_calculation_mode_snapshot,
+                         taxable_base_minor::text AS taxable_base_minor, tax_minor::text AS tax_minor,
+                         line_total_minor::text AS line_total_minor`,
+              [
+                ql.id, aeId, revisionId, ql.lineNo, ql.item.id, ql.warehouseId, ql.item.uom_id,
+                ql.qtyScaled.toString(), ql.item.unit_scale, payload.currency_code,
+                ql.unitPriceMinor.toString(), ql.lineSubtotalMinor.toString(), ql.tax.taxRateId,
+                ql.tax.taxCode, ql.tax.taxName, ql.tax.taxCategory, ql.tax.taxRateBps,
+                ql.tax.taxCalcMode, ql.tax.taxableBaseMinor.toString(), ql.tax.taxMinor.toString(),
+                ql.tax.lineTotalMinor.toString(), ctx.actor.user_id,
+              ]
+            );
+            insertedLines.push(lineRes.rows[0]!);
+          }
+          const row = {
+            ...res.rows[0]!,
+            created_at_utc: normalizeIsoTs(res.rows[0]!["created_at_utc"]),
+            revision_no: 1,
+            revision_id: revisionId,
+            lines: insertedLines,
+          };
           await appendE3Audit(tx, {
             aeId,
             actorUserId: ctx.actor.user_id,
@@ -530,6 +595,152 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           });
           const body = { ok: true as const, command_id: commandId, resource_id: id, data: row, meta };
           await saveE3Idem(tx, aeId, idempotencyKey, requestHash, id, ctx.actor.user_id, body);
+          return { statusCode: 201, body };
+        });
+      } catch (err) {
+        mapE3PgError(err);
+      }
+    },
+
+    async createQuotationRevision({ ctx, commandId, idempotencyKey, requestHash, quotationId, payload, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+          if (payload.valid_until < payload.issue_date) {
+            throw new MizanApiError("VALIDATION_FAILED", "Quotation valid_until must be on or after issue_date.");
+          }
+          await assertCurrencyInAe(tx, aeId, payload.currency_code);
+
+          const quoteRes = await tx.query<{
+            id: string; document_number: string; status: string; current_revision_no: number;
+          }>(
+            `SELECT id, document_number, status, current_revision_no
+             FROM public.quotations
+             WHERE accounting_entity_id = $1 AND id = $2
+             FOR UPDATE`,
+            [aeId, quotationId]
+          );
+          const quote = quoteRes.rows[0];
+          if (!quote) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Quotation not found.");
+          if (!["sent", "accepted", "expired"].includes(quote.status)) {
+            throw new MizanApiError("CONFLICT", "A new quotation revision can only supersede a previously issued quotation.");
+          }
+
+          const priorRes = await tx.query<{ id: string; status: string }>(
+            `SELECT id, status FROM public.quotation_revisions
+             WHERE accounting_entity_id = $1 AND quotation_id = $2 AND revision_no = $3
+             FOR UPDATE`,
+            [aeId, quotationId, quote.current_revision_no]
+          );
+          const prior = priorRes.rows[0];
+          if (!prior || !["sent", "accepted", "expired"].includes(prior.status)) {
+            throw new MizanApiError("CONFLICT", "Current quotation revision is not eligible for supersession.");
+          }
+
+          const resolved: Array<{
+            id: string; lineNo: number; item: ItemInAe; warehouseId: string;
+            qtyScaled: bigint; unitPriceMinor: bigint; lineSubtotalMinor: bigint; tax: ResolvedTaxSnapshot;
+          }> = [];
+          let serverGrandTotal = 0n;
+          for (let idx = 0; idx < payload.lines.length; idx++) {
+            const line = payload.lines[idx]!;
+            const item = await assertItemInAe(tx, aeId, line.item_id);
+            await assertWarehouseInAe(tx, aeId, line.warehouse_id);
+            const qtyScaled = parseBigIntMinorString(line.qty_scaled, `lines[${idx}].qty_scaled`);
+            const unitPrice = parseBigIntMinorString(line.unit_price_minor, `lines[${idx}].unit_price_minor`);
+            const lineSubtotal = divideRoundHalfAwayFromZero(qtyScaled * unitPrice, 10n ** BigInt(item.unit_scale));
+            const tax = await resolveTaxSnapshot(tx, aeId, line.tax_rate_id, line.tax_category, lineSubtotal);
+            serverGrandTotal = safeAdd(serverGrandTotal, tax.lineTotalMinor);
+            resolved.push({
+              id: randomUUID(), lineNo: idx + 1, item, warehouseId: line.warehouse_id,
+              qtyScaled, unitPriceMinor: unitPrice, lineSubtotalMinor: lineSubtotal, tax,
+            });
+          }
+          if (parseBigIntMinorString(payload.grand_total_minor, "grand_total_minor") !== serverGrandTotal) {
+            throw new MizanApiError("VALIDATION_FAILED", "Quotation revision total does not match server-computed line snapshots.");
+          }
+
+          const revisionId = randomUUID();
+          const revisionNo = quote.current_revision_no + 1;
+          await tx.query(
+            `UPDATE public.quotation_revisions SET status = 'superseded'
+             WHERE accounting_entity_id = $1 AND id = $2`,
+            [aeId, prior.id]
+          );
+          await tx.query(
+            `INSERT INTO public.quotation_revisions (
+               id, accounting_entity_id, quotation_id, revision_no, status, issue_date,
+               valid_until, currency_code, grand_total_minor, supersedes_revision_id, created_by_user_id
+             ) VALUES ($1,$2,$3,$4,'draft',$5::date,$6::date,$7,$8::bigint,$9,$10)`,
+            [revisionId, aeId, quotationId, revisionNo, payload.issue_date, payload.valid_until,
+             payload.currency_code, serverGrandTotal.toString(), prior.id, ctx.actor.user_id]
+          );
+
+          const insertedLines: Record<string, unknown>[] = [];
+          for (const line of resolved) {
+            const result = await tx.query<Record<string, unknown>>(
+              `INSERT INTO public.quotation_lines (
+                 id, accounting_entity_id, quotation_revision_id, line_no, item_id, warehouse_id,
+                 uom_id, qty_scaled, unit_scale, currency_code, unit_price_minor, line_subtotal_minor,
+                 tax_rate_id, tax_code_snapshot, tax_name_snapshot, tax_category_snapshot,
+                 tax_rate_bps_snapshot, tax_calculation_mode_snapshot, taxable_base_minor,
+                 tax_minor, line_total_minor, created_by_user_id
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::bigint,$9,$10,$11::bigint,$12::bigint,
+                         $13,$14,$15,$16,$17,$18,$19::bigint,$20::bigint,$21::bigint,$22)
+               RETURNING id, line_no, item_id, warehouse_id, uom_id, qty_scaled::text AS qty_scaled,
+                         unit_scale, currency_code, unit_price_minor::text AS unit_price_minor,
+                         line_subtotal_minor::text AS line_subtotal_minor, tax_rate_id,
+                         tax_code_snapshot, tax_name_snapshot, tax_category_snapshot,
+                         tax_rate_bps_snapshot, tax_calculation_mode_snapshot,
+                         taxable_base_minor::text AS taxable_base_minor, tax_minor::text AS tax_minor,
+                         line_total_minor::text AS line_total_minor`,
+              [
+                line.id, aeId, revisionId, line.lineNo, line.item.id, line.warehouseId, line.item.uom_id,
+                line.qtyScaled.toString(), line.item.unit_scale, payload.currency_code,
+                line.unitPriceMinor.toString(), line.lineSubtotalMinor.toString(), line.tax.taxRateId,
+                line.tax.taxCode, line.tax.taxName, line.tax.taxCategory, line.tax.taxRateBps,
+                line.tax.taxCalcMode, line.tax.taxableBaseMinor.toString(), line.tax.taxMinor.toString(),
+                line.tax.lineTotalMinor.toString(), ctx.actor.user_id,
+              ]
+            );
+            insertedLines.push(result.rows[0]!);
+          }
+
+          const updated = await tx.query<Record<string, unknown>>(
+            `UPDATE public.quotations
+             SET issue_date = $3::date, valid_until = $4::date, currency_code = $5,
+                 grand_total_minor = $6::bigint, current_revision_no = $7, status = 'draft'
+             WHERE accounting_entity_id = $1 AND id = $2
+             RETURNING id, accounting_entity_id, document_number, party_link_id,
+                       issue_date::text AS issue_date, valid_until::text AS valid_until,
+                       currency_code, grand_total_minor::text AS grand_total_minor,
+                       status, current_revision_no, created_by_user_id, created_at_utc`,
+            [aeId, quotationId, payload.issue_date, payload.valid_until, payload.currency_code,
+             serverGrandTotal.toString(), revisionNo]
+          );
+          await appendE3Audit(tx, {
+            aeId,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "quotation.revision.create",
+            entityTable: "quotations",
+            entityId: quotationId,
+            documentNumber: quote.document_number,
+            summary: `Created quotation revision ${revisionNo} for ${quote.document_number}; previous revision ${quote.current_revision_no} superseded`,
+            requestId: meta.request_id,
+          });
+          const row = {
+            ...updated.rows[0]!,
+            created_at_utc: normalizeIsoTs(updated.rows[0]!["created_at_utc"]),
+            revision_id: revisionId,
+            revision_no: revisionNo,
+            lines: insertedLines,
+          };
+          const body = { ok: true as const, command_id: commandId, resource_id: quotationId, data: row, meta };
+          await saveE3Idem(tx, aeId, idempotencyKey, requestHash, quotationId, ctx.actor.user_id, body);
           return { statusCode: 201, body };
         });
       } catch (err) {
@@ -565,7 +776,14 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
              RETURNING id, accounting_entity_id, document_number, party_link_id,
                        issue_date::text AS issue_date, valid_until::text AS valid_until,
                        currency_code, grand_total_minor::text AS grand_total_minor,
-                       status, created_by_user_id, created_at_utc`,
+                       status, current_revision_no, created_by_user_id, created_at_utc`,
+            [aeId, quotationId, payload.target_status]
+          );
+          await tx.query(
+            `UPDATE public.quotation_revisions
+             SET status = $3
+             WHERE accounting_entity_id = $1 AND quotation_id = $2
+               AND revision_no = (SELECT current_revision_no FROM public.quotations WHERE accounting_entity_id = $1 AND id = $2)`,
             [aeId, quotationId, payload.target_status]
           );
           const row = { ...upd.rows[0]!, created_at_utc: normalizeIsoTs(upd.rows[0]!["created_at_utc"]) };
@@ -604,25 +822,103 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             currency_code: string;
             grand_total_minor: string;
             status: string;
+            current_revision_no: number;
           }>(
-            `SELECT id, document_number, party_link_id, currency_code, grand_total_minor::text AS grand_total_minor, status
-             FROM public.quotations WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
+            `SELECT id, document_number, party_link_id, currency_code,
+                    grand_total_minor::text AS grand_total_minor, status, current_revision_no
+             FROM public.quotations
+             WHERE accounting_entity_id = $1 AND id = $2
+             FOR UPDATE`,
             [aeId, quotationId]
           );
           const q = cur.rows[0];
           if (!q) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Quotation not found.");
+          if (q.status === "converted") {
+            const converted = await tx.query<{ id: string; document_number: string }>(
+              `SELECT id, document_number FROM public.sales_orders
+               WHERE accounting_entity_id = $1 AND quotation_id = $2 LIMIT 1`,
+              [aeId, quotationId]
+            );
+            const existing = converted.rows[0];
+            if (!existing) {
+              throw new MizanApiError("CONFLICT", "Quotation is marked converted but its sales order is missing.");
+            }
+            const count = await tx.query<{ count: string }>(
+              `SELECT COUNT(*)::text AS count FROM public.sales_order_lines
+               WHERE accounting_entity_id = $1 AND sales_order_id = $2
+                 AND source_quotation_line_id IS NOT NULL`,
+              [aeId, existing.id]
+            );
+            if (Number(count.rows[0]?.count ?? "0") === 0) {
+              throw new MizanApiError("CONFLICT", "Converted sales order has no transferred quotation lines.");
+            }
+            const body = {
+              ok: true as const,
+              command_id: commandId,
+              resource_id: existing.id,
+              data: { id: existing.id, document_number: existing.document_number, quotation_id: quotationId, reused_existing_conversion: true },
+              meta,
+            };
+            await saveE3Idem(tx, aeId, idempotencyKey, requestHash, existing.id, ctx.actor.user_id, body);
+            return { statusCode: 200, body };
+          }
           if (q.status !== "accepted") {
             throw new MizanApiError("CONFLICT", `Only 'accepted' quotations can be converted (current: '${q.status}').`);
           }
 
-          assertM07QuotationLineTransferReady();
+          const revisionRes = await tx.query<{ id: string; status: string }>(
+            `SELECT id, status FROM public.quotation_revisions
+             WHERE accounting_entity_id = $1 AND quotation_id = $2 AND revision_no = $3
+             FOR UPDATE`,
+            [aeId, quotationId, q.current_revision_no]
+          );
+          const revision = revisionRes.rows[0];
+          if (!revision || revision.status !== "accepted") {
+            throw new MizanApiError("CONFLICT", "Accepted quotation revision is missing or not accepted.");
+          }
+          const totals = await tx.query<{ line_count: string; total_minor: string }>(
+            `SELECT COUNT(*)::text AS line_count,
+                    COALESCE(SUM(line_total_minor), 0)::text AS total_minor
+             FROM public.quotation_lines
+             WHERE accounting_entity_id = $1 AND quotation_revision_id = $2`,
+            [aeId, revision.id]
+          );
+          const lineCount = Number(totals.rows[0]?.line_count ?? "0");
+          const lineTotal = BigInt(totals.rows[0]?.total_minor ?? "0");
+          if (lineCount === 0) {
+            throw new MizanApiError("CONFLICT", "Quotation conversion requires at least one accepted quotation line.", {
+              conflict_reason: "QUOTATION_LINES_REQUIRED",
+            });
+          }
+          if (lineTotal !== BigInt(q.grand_total_minor)) {
+            throw new MizanApiError("VALIDATION_FAILED", "Quotation line snapshots do not reconcile to the accepted quotation total.");
+          }
 
-          const existingSo = await tx.query<{ id: string }>(
-            `SELECT id FROM public.sales_orders WHERE accounting_entity_id = $1 AND quotation_id = $2 LIMIT 1`,
+          const existingSo = await tx.query<{ id: string; document_number: string }>(
+            `SELECT id, document_number FROM public.sales_orders
+             WHERE accounting_entity_id = $1 AND quotation_id = $2
+             LIMIT 1`,
             [aeId, quotationId]
           );
-          if (existingSo.rows.length > 0) {
-            throw new MizanApiError("CONFLICT", "Quotation is already converted to a Sales Order.");
+          if (existingSo.rows[0]) {
+            const existingLines = await tx.query<{ count: string }>(
+              `SELECT COUNT(*)::text AS count FROM public.sales_order_lines
+               WHERE accounting_entity_id = $1 AND sales_order_id = $2
+                 AND source_quotation_line_id IS NOT NULL`,
+              [aeId, existingSo.rows[0].id]
+            );
+            if (Number(existingLines.rows[0]?.count ?? "0") !== lineCount) {
+              throw new MizanApiError("CONFLICT", "Existing sales order does not contain the complete quotation line transfer.");
+            }
+            const body = {
+              ok: true as const,
+              command_id: commandId,
+              resource_id: existingSo.rows[0].id,
+              data: { id: existingSo.rows[0].id, document_number: existingSo.rows[0].document_number, quotation_id: quotationId, reused_existing_conversion: true },
+              meta,
+            };
+            await saveE3Idem(tx, aeId, idempotencyKey, requestHash, existingSo.rows[0].id, ctx.actor.user_id, body);
+            return { statusCode: 200, body };
           }
 
           const soId = randomUUID();
@@ -637,7 +933,40 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
                        status, created_by_user_id, created_at_utc`,
             [soId, aeId, quotationId, soDoc, q.party_link_id, orderDate, q.currency_code, q.grand_total_minor, ctx.actor.user_id]
           );
-          await tx.query(`UPDATE public.quotations SET status = 'converted' WHERE accounting_entity_id = $1 AND id = $2`, [aeId, quotationId]);
+
+          const copied = await tx.query<Record<string, unknown>>(
+            `INSERT INTO public.sales_order_lines (
+               id, accounting_entity_id, sales_order_id, line_no, item_id, warehouse_id, uom_id,
+               qty_ordered_scaled, unit_scale, currency_code, unit_price_minor, line_subtotal_minor,
+               tax_rate_id, tax_code_snapshot, tax_name_snapshot, tax_category_snapshot,
+               tax_rate_bps_snapshot, tax_calculation_mode_snapshot, taxable_base_minor,
+               tax_minor, line_total_minor, created_by_user_id, source_quotation_line_id
+             )
+             SELECT gen_random_uuid(), ql.accounting_entity_id, $3, ql.line_no, ql.item_id, ql.warehouse_id,
+                    ql.uom_id, ql.qty_scaled, ql.unit_scale, ql.currency_code, ql.unit_price_minor,
+                    ql.line_subtotal_minor, ql.tax_rate_id, ql.tax_code_snapshot, ql.tax_name_snapshot,
+                    ql.tax_category_snapshot, ql.tax_rate_bps_snapshot, ql.tax_calculation_mode_snapshot,
+                    ql.taxable_base_minor, ql.tax_minor, ql.line_total_minor, $4, ql.id
+             FROM public.quotation_lines ql
+             WHERE ql.accounting_entity_id = $1 AND ql.quotation_revision_id = $2
+             ORDER BY ql.line_no
+             RETURNING id, line_no, source_quotation_line_id`,
+            [aeId, revision.id, soId, ctx.actor.user_id]
+          );
+          if (copied.rows.length !== lineCount) {
+            throw new MizanApiError("CONFLICT", "Quotation line transfer count changed during conversion.");
+          }
+
+          await tx.query(
+            `UPDATE public.quotation_revisions SET status = 'converted'
+             WHERE accounting_entity_id = $1 AND id = $2`,
+            [aeId, revision.id]
+          );
+          await tx.query(
+            `UPDATE public.quotations SET status = 'converted'
+             WHERE accounting_entity_id = $1 AND id = $2`,
+            [aeId, quotationId]
+          );
           await appendE3Audit(tx, {
             aeId,
             actorUserId: ctx.actor.user_id,
@@ -647,10 +976,14 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             entityTable: "sales_orders",
             entityId: soId,
             documentNumber: soDoc,
-            summary: `Converted quotation ${q.document_number} into sales order ${soDoc}`,
+            summary: `Converted quotation ${q.document_number} into sales order ${soDoc} with ${copied.rows.length} immutable lines`,
             requestId: meta.request_id,
           });
-          const row = { ...soRes.rows[0]!, created_at_utc: normalizeIsoTs(soRes.rows[0]!["created_at_utc"]) };
+          const row = {
+            ...soRes.rows[0]!,
+            created_at_utc: normalizeIsoTs(soRes.rows[0]!["created_at_utc"]),
+            lines: copied.rows,
+          };
           const body = { ok: true as const, command_id: commandId, resource_id: soId, data: row, meta };
           await saveE3Idem(tx, aeId, idempotencyKey, requestHash, soId, ctx.actor.user_id, body);
           return { statusCode: 201, body };

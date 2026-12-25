@@ -328,7 +328,7 @@ describe("Batch 3 Final V1.0 — Full PostgreSQL Integration & Accounting Integr
     const db = await createIsolatedDb("e2e");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 24, "Expected all 24 forward-only migrations");
+      assert.equal(migs.length, 25, "Expected all 25 forward-only migrations");
       assert.ok(migs[14]?.filename.startsWith("0015_") && migs[14]?.newlyApplied === true);
       assert.ok(migs[15]?.filename.startsWith("0016_") && migs[15]?.newlyApplied === true);
       assert.ok(migs[16]?.filename.startsWith("0017_") && migs[16]?.newlyApplied === true);
@@ -337,7 +337,7 @@ describe("Batch 3 Final V1.0 — Full PostgreSQL Integration & Accounting Integr
       assert.ok(migs[19]?.filename.startsWith("0020_") && migs[19]?.newlyApplied === true);
 
       const secondRun = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(secondRun.length, 24);
+      assert.equal(secondRun.length, 25);
       assert.equal(secondRun.filter((m) => m.newlyApplied).length, 0);
 
       const w = await seedBatch3World(db.adminExec);

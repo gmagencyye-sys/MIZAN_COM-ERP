@@ -95,13 +95,13 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
     harness = await createDirectTestDbHarness();
     console.log(`[Batch4 PG Suite] mode=${harness.mode} | ${harness.pgVersion}`);
 
-    // Apply all 24 forward-only migrations and verify idempotent re-run
+    // Apply all 25 forward-only migrations and verify idempotent re-run
     const firstRun = await runForwardOnlyMigrations(harness.adminExec);
-    assert.equal(firstRun.length, 24);
+    assert.equal(firstRun.length, 25);
     assert.ok(firstRun.every((m) => m.newlyApplied === true));
 
     const secondRun = await runForwardOnlyMigrations(harness.adminExec);
-    assert.equal(secondRun.length, 24);
+    assert.equal(secondRun.length, 25);
     assert.ok(secondRun.every((m) => m.newlyApplied === false));
 
     // Seed Principals, Workspaces, Accounting Entities A & B, Legal Entity, Site, Periods, CoA, Party, Warehouse, Item
@@ -265,7 +265,7 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
          AND c.relrowsecurity = true
          AND c.relforcerowsecurity = true`
     );
-    assert.equal(rlsRes.rows[0]?.forced_count, 139);
+    assert.equal(rlsRes.rows[0]?.forced_count, 144);
 
     const waveE1Tables = [
       "universal_modules_registry",
@@ -291,6 +291,25 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
         [t]
       );
       assert.equal(check.rows[0]?.ok, true, `Wave E1 Table ${t} must have ENABLE+FORCE RLS`);
+    }
+
+    for (const table of [
+      "quotation_revisions",
+      "quotation_lines",
+      "purchase_order_lines",
+      "recurring_template_runs",
+      "installment_m28_links",
+      "backup_jobs",
+    ]) {
+      const rls = await harness.adminExec.query<{ enabled: boolean; forced: boolean }>(
+        `SELECT c.relrowsecurity AS enabled, c.relforcerowsecurity AS forced
+         FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'public' AND c.relname = $1`,
+        [table]
+      );
+      assert.equal(rls.rows[0]?.enabled, true, `${table} must ENABLE RLS`);
+      assert.equal(rls.rows[0]?.forced, true, `${table} must FORCE RLS`);
     }
   });
 
@@ -426,6 +445,57 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
       headers: { Authorization: tokenOwnerB },
     });
     assert.equal(crossHttp.status, 404);
+
+    // A-X10: Cross-tenant RLS read & write isolation for installment_m28_links and backup_jobs under mizan_app
+    const schedAId = randomUUID();
+    const linkAId = randomUUID();
+    const backupAId = randomUUID();
+    await harness.adminExec.query(
+      `INSERT INTO public.installment_schedules (id, accounting_entity_id, source_table, source_id, installment_no, due_date, currency_code, amount_due_minor, amount_paid_minor, status)
+       VALUES ($1, $2, 'sales_invoices', $3, 1, '2026-05-01', 'USD', 5000, 0, 'pending')`,
+      [schedAId, aeA, randomUUID()]
+    );
+    await harness.adminExec.query(
+      `INSERT INTO public.installment_m28_links (id, accounting_entity_id, schedule_id, idempotency_key, amount_minor, status)
+       VALUES ($1, $2, $3, $4, 5000, 'processing')`,
+      [linkAId, aeA, schedAId, `rls-link-${randomUUID()}`]
+    );
+    await harness.adminExec.query(
+      `INSERT INTO public.backup_jobs (id, accounting_entity_id, job_type, format_version, sha256_hex, checksum_sha256, status, requested_by_user_id)
+       VALUES ($1, $2, 'export', 'mizanbak-v3', $3, $3, 'completed', $4)`,
+      [backupAId, aeA, "a".repeat(64), principalA]
+    );
+
+    const tenantBLeak = await withTenantAppTransaction(harness.runner, aeB, async (tx) => {
+      const links = await tx.query<{ c: number }>(`SELECT COUNT(*)::int AS c FROM public.installment_m28_links WHERE id = $1`, [linkAId]);
+      const backups = await tx.query<{ c: number }>(`SELECT COUNT(*)::int AS c FROM public.backup_jobs WHERE id = $1`, [backupAId]);
+      return { links: links.rows[0]?.c, backups: backups.rows[0]?.c };
+    });
+    assert.equal(tenantBLeak.links, 0, "Tenant B must see 0 rows in installment_m28_links from Tenant A");
+    assert.equal(tenantBLeak.backups, 0, "Tenant B must see 0 rows in backup_jobs from Tenant A");
+
+    await assert.rejects(
+      () =>
+        withTenantAppTransaction(harness.runner, aeB, async (tx) => {
+          await tx.query(
+            `INSERT INTO public.backup_jobs (id, accounting_entity_id, job_type, format_version, status, requested_by_user_id)
+             VALUES ($1, $2, 'export', 'mizanbak-v3', 'completed', $3)`,
+            [randomUUID(), aeA, principalB]
+          );
+        }),
+      /row-level security policy/i
+    );
+    await assert.rejects(
+      () =>
+        withTenantAppTransaction(harness.runner, aeB, async (tx) => {
+          await tx.query(
+            `INSERT INTO public.installment_m28_links (id, accounting_entity_id, schedule_id, idempotency_key, amount_minor, status)
+             VALUES ($1, $2, $3, $4, 1000, 'processing')`,
+            [randomUUID(), aeA, schedAId, `cross-link-${randomUUID()}`]
+          );
+        }),
+      /row-level security policy/i
+    );
   });
 
   it("Scenario 4: blocks unauthorized RBAC role and hides cost/margin from Operator while persisting full server attribution", async () => {
