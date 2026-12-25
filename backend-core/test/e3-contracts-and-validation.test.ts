@@ -201,8 +201,37 @@ test("E3 Contracts: accept canonical minor-unit strings for Quotations, SO, PO, 
       order_date: "2026-04-10",
       currency_code: "SAR",
       grand_total_minor: "20000",
+      lines: [
+        {
+          line_kind: "stock",
+          description: "Stock item",
+          item_id: SAMPLE_UUID,
+          warehouse_id: SAMPLE_UUID,
+          uom_id: SAMPLE_UUID,
+          qty_ordered_scaled: "200",
+          unit_cost_minor: "10000",
+        },
+        {
+          line_kind: "service",
+          description: "Installation service",
+          uom_id: SAMPLE_UUID,
+          qty_ordered_scaled: "1",
+          unit_cost_minor: "5000",
+          posting_account_id: SAMPLE_UUID,
+        },
+      ],
     }).success,
     true
+  );
+  assert.equal(
+    CreatePurchaseOrderPayloadSchema.safeParse({
+      party_link_id: SAMPLE_UUID,
+      order_date: "2026-04-10",
+      currency_code: "SAR",
+      grand_total_minor: "0",
+      lines: [],
+    }).success,
+    false
   );
   assert.equal(
     PosCheckoutPayloadSchema.safeParse({

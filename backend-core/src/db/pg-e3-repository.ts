@@ -15,6 +15,7 @@ import {
 } from "./persistence-port.js";
 import type { SqlExecutor } from "./pg-migrator.js";
 import { withTenantAppTransaction, type PgSessionRunner } from "./pg-repository.js";
+import { getBaseCurrencyInTx, loadPostingMaps, resolveAccountChecked } from "./pg-p2p-helpers.js";
 
 function normalizeIsoTs(val: unknown): string {
   if (val instanceof Date) return val.toISOString();
@@ -2464,7 +2465,30 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
            FROM public.purchase_orders WHERE accounting_entity_id = $1 ORDER BY created_at_utc DESC`,
           [aeId]
         );
-        return res.rows.map((r) => ({ ...r, created_at_utc: normalizeIsoTs(r["created_at_utc"]) }));
+        const linesRes = await tx.query<Record<string, unknown>>(
+          `SELECT id, purchase_order_id, line_no, line_kind, description, item_id, warehouse_id, uom_id,
+                  unit_scale, currency_code, qty_ordered_scaled::text AS qty_ordered_scaled,
+                  qty_received_scaled::text AS qty_received_scaled,
+                  qty_invoiced_scaled::text AS qty_invoiced_scaled,
+                  unit_cost_minor::text AS unit_cost_minor, line_total_minor::text AS line_total_minor,
+                  posting_account_id
+           FROM public.purchase_order_lines
+           WHERE accounting_entity_id = $1
+           ORDER BY line_no ASC`,
+          [aeId]
+        );
+        const linesByPo = new Map<string, Record<string, unknown>[]>();
+        for (const l of linesRes.rows) {
+          const poId = String(l["purchase_order_id"]);
+          const arr = linesByPo.get(poId) ?? [];
+          arr.push(l);
+          linesByPo.set(poId, arr);
+        }
+        return res.rows.map((r) => ({
+          ...r,
+          created_at_utc: normalizeIsoTs(r["created_at_utc"]),
+          lines: linesByPo.get(String(r["id"])) ?? [],
+        }));
       });
     },
 
@@ -2476,7 +2500,110 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           if (replay) return replay;
 
           await assertPartyInAe(tx, aeId, payload.party_link_id);
-          const totalMinor = parseBigIntMinorString(payload.grand_total_minor, "grand_total_minor");
+          await assertCurrencyInAe(tx, aeId, payload.currency_code);
+          const baseCurrency = await getBaseCurrencyInTx(tx, aeId);
+          const postingMaps = await loadPostingMaps(tx, aeId);
+          const resolvedLines: Array<{
+            id: string;
+            lineNo: number;
+            lineKind: string;
+            description: string;
+            itemId: string | null;
+            warehouseId: string | null;
+            uomId: string;
+            unitScale: number;
+            qtyOrdered: bigint;
+            unitCost: bigint;
+            lineTotal: bigint;
+            postingAccountId: string | null;
+          }> = [];
+          let computedTotal = 0n;
+
+          for (let i = 0; i < payload.lines.length; i++) {
+            const line = payload.lines[i]!;
+            const uomRes = await tx.query<{ unit_scale: number }>(
+              `SELECT unit_scale FROM public.units_of_measure
+               WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
+              [aeId, line.uom_id]
+            );
+            const uom = uomRes.rows[0];
+            if (!uom) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `UOM ${line.uom_id} not found in entity.`);
+            const unitScale = Number(uom.unit_scale);
+
+            const itemId: string | null = line.item_id ?? null;
+            let warehouseId: string | null = line.warehouse_id ?? null;
+            if (line.line_kind === "stock") {
+              const itemRes = await tx.query<{ id: string; item_type: string; uom_id: string }>(
+                `SELECT id, item_type, uom_id FROM public.items
+                 WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
+                [aeId, itemId]
+              );
+              const item = itemRes.rows[0];
+              if (!item || item.item_type !== "stock") {
+                throw new MizanApiError("VALIDATION_FAILED", "Stock PO lines require an active stock item in the same accounting entity.");
+              }
+              if (item.uom_id !== line.uom_id) {
+                throw new MizanApiError("VALIDATION_FAILED", "Stock PO line UOM must match the item's configured UOM.");
+              }
+              const warehouse = await tx.query<{ status: string }>(
+                `SELECT status FROM public.warehouses
+                 WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
+                [aeId, warehouseId]
+              );
+              if (warehouse.rows[0]?.status !== "active") {
+                throw new MizanApiError("VALIDATION_FAILED", "Stock PO lines require an active warehouse in the same accounting entity.");
+              }
+            } else {
+              warehouseId = null;
+              if (itemId) {
+                const itemRes = await tx.query<{ item_type: string }>(
+                  `SELECT item_type FROM public.items
+                   WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
+                  [aeId, itemId]
+                );
+                if (!itemRes.rows[0] || itemRes.rows[0].item_type === "stock") {
+                  throw new MizanApiError("VALIDATION_FAILED", "Non-stock PO lines cannot reference a stock item.");
+                }
+              }
+            }
+
+            let postingAccountId: string | null = null;
+            if (line.line_kind !== "stock") {
+              const mappingKey = line.line_kind === "asset" ? "fixed_asset_control" : "purchase_expense";
+              postingAccountId = line.posting_account_id ?? postingMaps.get(mappingKey) ?? null;
+              if (!postingAccountId) {
+                throw new MizanApiError("CONFLICT", `Posting map '${mappingKey}' or an explicit configured line account is required for ${line.line_kind} PO lines.`, {
+                  conflict_reason: "POSTING_MAP_MISSING",
+                });
+              }
+              await resolveAccountChecked(tx, aeId, postingAccountId, baseCurrency.code, mappingKey);
+            }
+
+            const qtyOrdered = parseBigIntMinorString(line.qty_ordered_scaled, `lines[${i}].qty_ordered_scaled`);
+            const unitCost = parseBigIntMinorString(line.unit_cost_minor, `lines[${i}].unit_cost_minor`);
+            const lineTotal = divideRoundHalfAwayFromZero(qtyOrdered * unitCost, 10n ** BigInt(unitScale));
+            computedTotal = safeAdd(computedTotal, lineTotal);
+            resolvedLines.push({
+              id: randomUUID(),
+              lineNo: i + 1,
+              lineKind: line.line_kind,
+              description: line.description,
+              itemId,
+              warehouseId,
+              uomId: line.uom_id,
+              unitScale,
+              qtyOrdered,
+              unitCost,
+              lineTotal,
+              postingAccountId,
+            });
+          }
+
+          const suppliedTotal = parseBigIntMinorString(payload.grand_total_minor, "grand_total_minor");
+          if (suppliedTotal !== computedTotal) {
+            throw new MizanApiError("VALIDATION_FAILED", "Purchase order total does not match server-computed line snapshots.");
+          }
+
           const id = randomUUID();
           const docNum = payload.document_number ?? `PO-${shortDocSuffix()}`;
           const res = await tx.query<Record<string, unknown>>(
@@ -2487,8 +2614,33 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
              RETURNING id, accounting_entity_id, document_number, party_link_id,
                        order_date::text AS order_date, currency_code,
                        grand_total_minor::text AS grand_total_minor, status, created_by_user_id, created_at_utc`,
-            [id, aeId, docNum, payload.party_link_id, payload.order_date, payload.currency_code, totalMinor.toString(), ctx.actor.user_id]
+            [id, aeId, docNum, payload.party_link_id, payload.order_date, payload.currency_code, computedTotal.toString(), ctx.actor.user_id]
           );
+
+          const insertedLines: Record<string, unknown>[] = [];
+          for (const line of resolvedLines) {
+            const lineRes = await tx.query<Record<string, unknown>>(
+              `INSERT INTO public.purchase_order_lines (
+                 id, accounting_entity_id, purchase_order_id, line_no, line_kind, description,
+                 item_id, warehouse_id, uom_id, unit_scale, currency_code, qty_ordered_scaled,
+                 unit_cost_minor, line_total_minor, posting_account_id, created_by_user_id
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::bigint,$13::bigint,$14::bigint,$15,$16)
+               RETURNING id, line_no, line_kind, description, item_id, warehouse_id, uom_id,
+                         unit_scale, currency_code, qty_ordered_scaled::text AS qty_ordered_scaled,
+                         qty_received_scaled::text AS qty_received_scaled,
+                         qty_invoiced_scaled::text AS qty_invoiced_scaled,
+                         unit_cost_minor::text AS unit_cost_minor, line_total_minor::text AS line_total_minor,
+                         posting_account_id`,
+              [
+                line.id, aeId, id, line.lineNo, line.lineKind, line.description, line.itemId,
+                line.warehouseId, line.uomId, line.unitScale, payload.currency_code,
+                line.qtyOrdered.toString(), line.unitCost.toString(), line.lineTotal.toString(),
+                line.postingAccountId, ctx.actor.user_id,
+              ]
+            );
+            insertedLines.push(lineRes.rows[0]!);
+          }
+
           await appendE3Audit(tx, {
             aeId,
             actorUserId: ctx.actor.user_id,
@@ -2498,10 +2650,14 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             entityTable: "purchase_orders",
             entityId: id,
             documentNumber: docNum,
-            summary: `Created purchase order ${docNum} (${totalMinor.toString()} ${payload.currency_code})`,
+            summary: `Created purchase order ${docNum} with ${insertedLines.length} lines (${computedTotal.toString()} ${payload.currency_code}); no stock or GL effect`,
             requestId: meta.request_id,
           });
-          const row = { ...res.rows[0]!, created_at_utc: normalizeIsoTs(res.rows[0]!["created_at_utc"]) };
+          const row = {
+            ...res.rows[0]!,
+            created_at_utc: normalizeIsoTs(res.rows[0]!["created_at_utc"]),
+            lines: insertedLines,
+          };
           const body = { ok: true as const, command_id: commandId, resource_id: id, data: row, meta };
           await saveE3Idem(tx, aeId, idempotencyKey, requestHash, id, ctx.actor.user_id, body);
           return { statusCode: 201, body };

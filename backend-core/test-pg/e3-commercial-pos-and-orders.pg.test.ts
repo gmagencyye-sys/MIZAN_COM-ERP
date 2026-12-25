@@ -908,12 +908,95 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.equal(scheduleOnlyPayment.status, 409, "Schedule-only payment cannot be recorded without M28 settlement.");
       assert.match(JSON.stringify(await scheduleOnlyPayment.json()), /M28_SETTLEMENT_REQUIRED/);
 
-      // M14 Purchase Order lifecycle
-      const poRes = await signedPost(app, "tok-e3-owner-a", aeA, "/purchase-orders", {
-        party_link_id: partyIdA, order_date: "2026-04-02", currency_code: "SAR", grand_total_minor: "25000",
+      // M14 Purchase Order, Three-Way Match (PO -> GR -> Supplier Invoice), non-stock service/expense/asset & concurrency
+      const glApA = randomUUID();
+      const glGrniA = randomUUID();
+      const glExpenseA = randomUUID();
+      const glAssetA = randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.ledger_accounts (
+           id, accounting_entity_id, code, name, account_class, normal_side, currency_code, is_postable, is_active
+         ) VALUES
+           ($1, $5, '2100', 'E3 Accounts Payable', 'liability', 'credit', 'SAR', true, true),
+           ($2, $5, '2110', 'E3 GRNI Control', 'liability', 'credit', 'SAR', true, true),
+           ($3, $5, '5200', 'E3 Consulting Service Expense', 'expense', 'debit', 'SAR', true, true),
+           ($4, $5, '1500', 'E3 Fixed Asset Clearing', 'asset', 'debit', 'SAR', true, true)`,
+        [glApA, glGrniA, glExpenseA, glAssetA, aeA]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.posting_maps (id, accounting_entity_id, mapping_key, account_id, is_active, updated_by_user_id)
+         VALUES
+           ($1, $5, 'ap_control', $2, true, $6),
+           ($3, $5, 'grni_control', $4, true, $6),
+           ($7, $5, 'inventory_control', $8, true, $6)`,
+        [randomUUID(), glApA, randomUUID(), glGrniA, aeA, ownerA, randomUUID(), glInventoryA]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.p2p_matching_tolerances (
+           accounting_entity_id, qty_tolerance_bps, price_tolerance_bps, tax_tolerance_minor,
+           require_maker_checker_above_minor, allow_over_receipt, updated_by_user_id, updated_at_utc
+         ) VALUES ($1, 0, 0, 0, 100000000, false, $2, '2026-04-01T00:00:00Z')`,
+        [aeA, ownerA]
+      );
+
+      // Fail-closed: non-stock PO line without explicit posting_account_id and without purchase_expense map -> 409
+      const failPoNoAcct = await signedPost(app, "tok-e3-owner-a", aeA, "/purchase-orders", {
+        party_link_id: partyIdA,
+        order_date: "2026-04-02",
+        currency_code: "SAR",
+        grand_total_minor: "1000",
+        lines: [{
+          line_kind: "expense",
+          description: "Unconfigured expense line",
+          uom_id: uomIdA,
+          qty_ordered_scaled: "100",
+          unit_cost_minor: "1000",
+        }],
       });
-      assert.equal(poRes.status, 201);
-      const poId = ((await poRes.json()) as any).resource_id as string;
+      assert.equal(failPoNoAcct.status, 409);
+
+      // Create mixed stock + service + asset PO (server computes 300*1000/100 + 200*1500/100 + 100*5000/100 = 3000 + 3000 + 5000 = 11000)
+      const poRes = await signedPost(app, "tok-e3-owner-a", aeA, "/purchase-orders", {
+        party_link_id: partyIdA,
+        order_date: "2026-04-02",
+        currency_code: "SAR",
+        grand_total_minor: "11000",
+        lines: [
+          {
+            line_kind: "stock",
+            description: "Stock Widget PO",
+            item_id: itemFifoIdA,
+            warehouse_id: whIdA,
+            uom_id: uomIdA,
+            qty_ordered_scaled: "300",
+            unit_cost_minor: "1000",
+          },
+          {
+            line_kind: "service",
+            description: "Calibration Service PO",
+            uom_id: uomIdA,
+            qty_ordered_scaled: "200",
+            unit_cost_minor: "1500",
+            posting_account_id: glExpenseA,
+          },
+          {
+            line_kind: "asset",
+            description: "Workshop Equipment Asset PO",
+            uom_id: uomIdA,
+            qty_ordered_scaled: "100",
+            unit_cost_minor: "5000",
+            posting_account_id: glAssetA,
+          },
+        ],
+      });
+      assert.equal(poRes.status, 201, `PO create failed: ${await poRes.clone().text()}`);
+      const poCreateJson = (await poRes.json()) as any;
+      const poId = poCreateJson.resource_id as string;
+      const poLinesCreated = poCreateJson.data.lines as any[];
+      const stockPoLineId = poLinesCreated[0].id as string;
+      const servicePoLineId = poLinesCreated[1].id as string;
+      const assetPoLineId = poLinesCreated[2].id as string;
+
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/purchase-orders/${poId}/transition`, { target_status: "approved" })).status, 200);
       const directReceived = await signedPost(app, "tok-e3-owner-a", aeA, `/purchase-orders/${poId}/transition`, { target_status: "received" });
       assert.equal(directReceived.status, 409, "A PO must not be marked received outside the Goods Receipt workflow.");
@@ -922,6 +1005,198 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       });
       const poListBody = (await poListAfterRejectedReceipt.json()) as any;
       assert.equal(poListBody.data.items.find((row: any) => row.id === poId)?.status, "approved", "Rejected direct receipt must not mutate PO status.");
+
+      // 1) Receive & post STOCK PO line only -> PO must stay 'open' (NOT prematurely 'received')
+      const grStockRes = await signedPost(app, "tok-e3-owner-a", aeA, "/goods-receipts", {
+        party_link_id: partyIdA,
+        purchase_order_id: poId,
+        warehouse_id: whIdA,
+        fiscal_period_id: fiscalPeriodIdA,
+        receipt_date: "2026-04-03",
+        currency_code: "SAR",
+        lines: [{
+          purchase_order_line_id: stockPoLineId,
+          item_id: itemFifoIdA,
+          uom_id: uomIdA,
+          unit_scale: 2,
+          received_qty_scaled: "300",
+          unit_cost_minor: "1000",
+        }],
+      });
+      assert.equal(grStockRes.status, 201, `GR stock create failed: ${await grStockRes.clone().text()}`);
+      const grStockId = ((await grStockRes.json()) as any).resource_id as string;
+      const grStockDetail = await app.request(`/api/v1/entities/${aeA}/goods-receipts`, { headers: { Authorization: "Bearer tok-e3-owner-a" } });
+      const grStockObj = ((await grStockDetail.json()) as any).data.goods_receipts.find((g: any) => g.id === grStockId);
+      const grStockLineId = grStockObj.lines[0].id as string;
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/goods-receipts/${grStockId}/inspect`, { qc_required: false })).status, 200);
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/goods-receipts/${grStockId}/decide`, {
+        decision: "accept_all", lines: [{ goods_receipt_line_id: grStockLineId, accepted_qty_scaled: "300", rejected_qty_scaled: "0" }],
+      })).status, 200);
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/goods-receipts/${grStockId}/post`, {})).status, 200);
+
+      const poAfterStockGr = await app.request(`/api/v1/entities/${aeA}/purchase-orders`, { headers: { Authorization: "Bearer tok-e3-owner-a" } });
+      assert.equal(
+        ((await poAfterStockGr.json()) as any).data.items.find((r: any) => r.id === poId)?.status,
+        "open",
+        "PO with open service/asset lines must remain 'open' after stock GR posting."
+      );
+
+      // 2) Accept & post SERVICE PO line via GR -> debits glExpenseA (NOT glInventoryA), credits glGrniA, PO stays 'open'
+      const grSvcRes = await signedPost(app, "tok-e3-owner-a", aeA, "/goods-receipts", {
+        party_link_id: partyIdA,
+        purchase_order_id: poId,
+        warehouse_id: whIdA,
+        fiscal_period_id: fiscalPeriodIdA,
+        receipt_date: "2026-04-03",
+        currency_code: "SAR",
+        lines: [{
+          purchase_order_line_id: servicePoLineId,
+          uom_id: uomIdA,
+          unit_scale: 2,
+          received_qty_scaled: "200",
+          unit_cost_minor: "1500",
+        }],
+      });
+      assert.equal(grSvcRes.status, 201, `GR service create failed: ${await grSvcRes.clone().text()}`);
+      const grSvcJson = (await grSvcRes.json()) as any;
+      const grSvcId = grSvcJson.resource_id as string;
+      const grSvcList = await app.request(`/api/v1/entities/${aeA}/goods-receipts`, { headers: { Authorization: "Bearer tok-e3-owner-a" } });
+      const grSvcObj = ((await grSvcList.json()) as any).data.goods_receipts.find((g: any) => g.id === grSvcId);
+      const grSvcLineId = grSvcObj.lines[0].id as string;
+      assert.equal(grSvcObj.lines[0].line_kind, "service");
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/goods-receipts/${grSvcId}/inspect`, { qc_required: false })).status, 200);
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/goods-receipts/${grSvcId}/decide`, {
+        decision: "accept_all", lines: [{ goods_receipt_line_id: grSvcLineId, accepted_qty_scaled: "200", rejected_qty_scaled: "0" }],
+      })).status, 200);
+      const postSvcGr = await signedPost(app, "tok-e3-owner-a", aeA, `/goods-receipts/${grSvcId}/post`, {});
+      assert.equal(postSvcGr.status, 200);
+      const svcGrJeId = ((await postSvcGr.json()) as any).data.journal_entry_id as string;
+      const svcGrJeLines = await db.adminExec.query<{ account_id: string; base_amount_minor: string }>(
+        `SELECT account_id, base_amount_minor::text FROM public.journal_lines WHERE accounting_entity_id = $1 AND journal_entry_id = $2`,
+        [aeA, svcGrJeId]
+      );
+      assert.equal(svcGrJeLines.rows.some((r) => r.account_id === glExpenseA && r.base_amount_minor === "3000"), true);
+      assert.equal(svcGrJeLines.rows.some((r) => r.account_id === glGrniA && r.base_amount_minor === "-3000"), true);
+      assert.equal(svcGrJeLines.rows.some((r) => r.account_id === glInventoryA), false, "Service GR must NOT debit Inventory Control");
+
+      // 3) Three-Way Match supplier invoice for stock + service GR + direct asset PO line -> transitions PO to 'received'
+      const invThreeWayRes = await signedPost(app, "tok-e3-owner-a", aeA, "/supplier-invoices", {
+        party_link_id: partyIdA,
+        fiscal_period_id: fiscalPeriodIdA,
+        supplier_reference: "PINV-3WAY-01",
+        supplier_invoice_date: "2026-04-04",
+        issue_date: "2026-04-04",
+        due_date: "2026-05-04",
+        currency_code: "SAR",
+        lines: [
+          {
+            line_kind: "stock",
+            goods_receipt_line_id: grStockLineId,
+            description: "Stock Widget Invoice",
+            uom_id: uomIdA,
+            unit_scale: 2,
+            quantity_scaled: "300",
+            unit_cost_minor: "1000",
+          },
+          {
+            line_kind: "service",
+            goods_receipt_line_id: grSvcLineId,
+            description: "Service Invoice via GR",
+            uom_id: uomIdA,
+            unit_scale: 2,
+            quantity_scaled: "200",
+            unit_cost_minor: "1500",
+          },
+          {
+            line_kind: "asset",
+            purchase_order_line_id: assetPoLineId,
+            description: "Direct Asset PO Invoice",
+            uom_id: uomIdA,
+            unit_scale: 2,
+            quantity_scaled: "100",
+            unit_cost_minor: "5000",
+          },
+        ],
+      });
+      assert.equal(invThreeWayRes.status, 201, `3-way SI create failed: ${await invThreeWayRes.clone().text()}`);
+      const invThreeWayId = ((await invThreeWayRes.json()) as any).resource_id as string;
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/supplier-invoices/${invThreeWayId}/match`, {})).status, 200);
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/supplier-invoices/${invThreeWayId}/approve`, {})).status, 200);
+      const postThreeWay = await signedPost(app, "tok-e3-owner-a", aeA, `/supplier-invoices/${invThreeWayId}/post`, {});
+      assert.equal(postThreeWay.status, 200, `3-way SI post failed: ${await postThreeWay.clone().text()}`);
+
+      const poAfterFullCompletion = await app.request(`/api/v1/entities/${aeA}/purchase-orders`, { headers: { Authorization: "Bearer tok-e3-owner-a" } });
+      const completedPo = ((await poAfterFullCompletion.json()) as any).data.items.find((r: any) => r.id === poId);
+      assert.equal(completedPo?.status, "received", "PO transitions to 'received' once all stock/service/asset lines are fulfilled.");
+      assert.equal(completedPo.lines[0].qty_invoiced_scaled, "300");
+      assert.equal(completedPo.lines[1].qty_invoiced_scaled, "200");
+      assert.equal(completedPo.lines[2].qty_invoiced_scaled, "100");
+
+      // Over-invoicing guard against exhausted PO line -> 409
+      const overInvRes = await signedPost(app, "tok-e3-owner-a", aeA, "/supplier-invoices", {
+        party_link_id: partyIdA,
+        fiscal_period_id: fiscalPeriodIdA,
+        supplier_reference: "PINV-OVER-01",
+        supplier_invoice_date: "2026-04-04",
+        issue_date: "2026-04-04",
+        due_date: "2026-05-04",
+        currency_code: "SAR",
+        lines: [{
+          line_kind: "asset",
+          purchase_order_line_id: assetPoLineId,
+          description: "Duplicate Asset Invoice",
+          uom_id: uomIdA,
+          unit_scale: 2,
+          quantity_scaled: "100",
+          unit_cost_minor: "5000",
+        }],
+      });
+      assert.equal(overInvRes.status, 409);
+
+      // 4) A-X09 Concurrency test: Promise.all concurrent receipt claims on the same purchase_order_line_id -> [201, 409]
+      const poRaceCreate = await signedPost(app, "tok-e3-owner-a", aeA, "/purchase-orders", {
+        party_link_id: partyIdA,
+        order_date: "2026-04-04",
+        currency_code: "SAR",
+        grand_total_minor: "1000",
+        lines: [{
+          line_kind: "stock",
+          description: "Concurrent PO Stock Line",
+          item_id: itemFifoIdA,
+          warehouse_id: whIdA,
+          uom_id: uomIdA,
+          qty_ordered_scaled: "100",
+          unit_cost_minor: "1000",
+        }],
+      });
+      assert.equal(poRaceCreate.status, 201);
+      const poRaceJson = (await poRaceCreate.json()) as any;
+      const poRaceId = poRaceJson.resource_id as string;
+      const poRaceLineId = poRaceJson.data.lines[0].id as string;
+      assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/purchase-orders/${poRaceId}/transition`, { target_status: "approved" })).status, 200);
+
+      const grRacePayload = {
+        party_link_id: partyIdA,
+        purchase_order_id: poRaceId,
+        warehouse_id: whIdA,
+        fiscal_period_id: fiscalPeriodIdA,
+        receipt_date: "2026-04-04",
+        currency_code: "SAR",
+        lines: [{
+          purchase_order_line_id: poRaceLineId,
+          item_id: itemFifoIdA,
+          uom_id: uomIdA,
+          unit_scale: 2,
+          received_qty_scaled: "60",
+          unit_cost_minor: "1000",
+        }],
+      };
+      const [grR1, grR2] = await Promise.all([
+        signedPost(app, "tok-e3-owner-a", aeA, "/goods-receipts", grRacePayload),
+        signedPost(app, "tok-e3-owner-a", aeA, "/goods-receipts", grRacePayload),
+      ]);
+      const grRaceStatuses = [grR1.status, grR2.status].sort((a, b) => a - b);
+      assert.deepEqual(grRaceStatuses, [201, 409], `Expected [201, 409] for concurrent PO GR claims, got ${grR1.status}, ${grR2.status}`);
 
       // Tenant B RLS isolation check
       for (const path of ["/quotations", "/sales-orders", "/purchase-orders", "/pos/sessions", "/recurring-templates", "/price-tiers"]) {
