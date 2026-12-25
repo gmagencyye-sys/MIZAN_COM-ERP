@@ -24,6 +24,10 @@
 
 ---
 
+> > **Current controlling truth — PR #9 / 2026-12-25:** all 60 canonical modules M01–M60 are mandatory V1.0 Universal across E1–E5 (2/17/16/17/8). Registry flags are 42 true / 18 false; flags do not indicate vertical closure. Inherited M57 `is_implemented=true` records partial Idempotency/device-trust structure only; it is **not vertically closed for live Cloud-Linked synchronization**, and remains mandatory/open in E5 under TD-06/TD-07. Exact tested code HEAD `949ba405911449c9873aaf7485a67692e71f3318`; Run #364 (`51758273286`) = 10/10 SUCCESS. Current backend: 25 migrations (0001..0025); OpenAPI 3.1.0 (216 paths / 280 operations); 187 permissions; 144 ENABLE+FORCE RLS tables verified in temporary PG16/17 CI; zero FLOAT/REAL/DOUBLE. ADR-024/025 = ACCEPTED — OWNER APPROVED FOR V1.0 UNIVERSAL. AUD-09 = BACKEND_CANONICAL_LOCKED (0..6 BigInt + Golden Vectors) / ANDROID_ALIGNMENT_PENDING_E5_UNLOCK; AUD-10=CLOSED; AUD-08=CI_VERIFIED / LIVE_NOT_VERIFIED; TD-06=OPEN for Android/M57 only; TD-07/CON-14=OPEN for Room v9 + SQLCipher in E5. Web remains Online-Only under ADR-023. `app/**` and Room v8 remain frozen until separate E5 Android unlock. CONF-07 keeps instructions outside repo root; no root AGENTS/GEMINI. CONF-08 accepts the existing intermediate OD-03/OD-04 record, preserves OD-05, discloses truncation, and does not reconstruct missing source. M59 discrepancy verbatim: `فروقات_الوحدات!B63 = A4 Printing`; `فروقات_الوحدات!C63 = Post-V1.0 / V1.x`; roadmap label `A4 Printing & Stationery Layouts`. C01–C09 remain NOT_VERIFIED; CI is not live/physical evidence.
+
+---
+
 ## 1. هوية النظام والمعمارية العليا المعتمدة (`ADR-023`)
 
 منصة **MIZAN ERP** نظام محاسبي ومالي وإداري محايد عالمياً (`Global-Neutral` مع قوالب وضرائب اختيارية — `CON-13`) يعمل بمبدأ القيد المزدوج الصارم والدفتر غير القابل للتعديل، ويُبنى على المعمارية الثنائية الأصلية الموحدة المعتمدة من المالك:
@@ -32,7 +36,7 @@
 - **منصة الويب المستقلة (`Frontend` — مجدولة في `Phase 2-H` / التسمية التاريخية `Batch 8`):** `React + TypeScript + Vite + PWA` (`Online-Only` صارم، عربي `RTL` أصلي + تبديل فوري إلى الإنجليزية `LTR`).
 - **الخادم الموحّد (`backend-core/`):** `Node.js + TypeScript` فوق موجّه `hono` العامل حصراً على Node.js (`node:http` و`app.fetch(Request)` مع محول Node، ودون أي `Cloudflare Workers` — **`CONF-05 = RESOLVED BY OWNER DECISION`** بموجب `OD-2026-12-13-06`). تخدم بنية الطبقات الموحدة العميلين دون أي محرك محاسبي موازٍ.
 - **العقود (`API`):** `REST (/api/v1) + Zod (إدخال وإخراج) + OpenAPI 3.1` (`15` مساراً مولّداً حالياً في `backend-core/openapi/mizan-v2.openapi.json` قبل `Phase 2-D`) و`17` رمز خطأ معياري.
-- **قاعدة البيانات السحابية (`Database`):** `Google Cloud SQL for PostgreSQL` *(مؤجلة التفعيل والفوترة بموجب `CON-06`)* + `Drizzle ORM` + ترحيلات SQL `Forward-Only` (`0001..0007.sql` تضم `32` جدولاً منها `24` بـ `ENABLE/FORCE RLS` و`0` أعمدة `FLOAT/REAL/DOUBLE`؛ **`LIVE CLOUD SQL = NOT VERIFIED`**؛ وتم التحقق من `39/39` Backend + `7/7` PG في حاويات PostgreSQL 16/17 المؤقتة ضمن `INDEPENDENT GITHUB CI VERIFIED EVIDENCE` للتشغيل `49174797018` على `MIZAN_COM-ERP`). **Firestore محظور مالياً وفق `CON-10`** (`AUD-08 / CONF-02 = CLOSED` في `Wave 1` بعد قفل `firestore.rules` ونجاح `5/5` اختبارات محاكي Firestore في التشغيل `49174797018`).
+- **قاعدة البيانات السحابية (`Database`):** `Google Cloud SQL for PostgreSQL` remains deferred under `CON-06` (`LIVE CLOUD SQL = NOT VERIFIED`); Backend currently contains 25 forward-only migrations (`0001..0025`). Run #364 verifies 144 ENABLE+FORCE RLS tables in temporary PostgreSQL 16/17 CI and zero FLOAT/REAL/DOUBLE. OpenAPI 3.1.0 currently exposes 216 paths / 280 operations. `AUD-08 = CI_VERIFIED / LIVE_NOT_VERIFIED`; live Firestore deployment is not claimed.
 - **المصادقة (`Authentication`):** `Firebase Authentication` بهوية موحدة للتطبيقين (تحقق خادمي إلزامي عبر `Firebase Admin SDK` وربط `uid` بـ `principals`؛ **ممنوع `signInAnonymously`**).
 - **الاستضافة (`Hosting`):** `Google Cloud Run` *(مؤجلة بموجب `CON-06`)*.
 - **الذكاء الاصطناعي (`AI`):** `Gemini API` عبر خادم Backend حصراً (`Server Gemini` في `V1.0`) خلف `AiPrivacySanitizer` والصلاحيات، مع حظر مطلق للترحيل المالي التلقائي (`CON-07`؛ أُغلقت `AUD-10 / CONF-04` في `Wave 1` بإزالة `libs.firebase.ai` من `app/build.gradle.kts` والتحقق من `107/107` في التشغيل `49174797018`).
@@ -40,7 +44,7 @@
 ### سياسة العمل دون اتصال وحدود `TD-06` (`CON-02` + `OD-2026-12-13-02`)
 - **عميل الويب (`React PWA`):** `Online-Only` صارم لكافة الأوامر المالية والدفترية الجديدة؛ لا دفتر أستاذ محلي ولا `IndexedDB Outbox` مالية؛ يُحسم الغموض الشبكي عبر `GET /api/v1/entities/{ae_id}/idempotency/{key}`.
 - **حدود المسودات الأوفلاين المثبتة من نص المالك (`OD-2026-12-13-02`):** يُسمح بحفظ العمليات دون اتصال بالإنترنت كمسودات محلية فقط، ولا تُعد قيوداً مالية مرحّلة أو أرصدة معتمدة، ولا تُرحّل تلقائياً قبل اعتماد سياسة المزامنة والتحقق من الصلاحيات ومنع التكرار.
-- **إبقاء `TD-06` مفتوحاً (`OPEN / UNDECIDED`):** يبقى `TD-06` مفتوحاً حتى صدور قرار مالك مستقل بشأن دورة حياة المسودات والمزامنة المالية والتعامل مع ملفات الأوفلاين التاريخية في أرشيف الويب المنفصل.
+- **`TD-06 = OPEN` — Android/M57 فقط:** يخص استكمال Android Cloud-Linked sync/device trust في E5. Web remains Online-Only under ADR-023; no Web financial ledger, IndexedDB financial store, local financial writes or financial outbox are permitted.
 
 ---
 
@@ -85,7 +89,7 @@
 ## 4. خارطة الوحدات الـ `60` والتوزيع المرحلي (`CON-03: ALL`)
 
 تحتفظ الخارطة بجميع الـ **60 وحدة** (`M01..M60`) وكافة كيانات Android (`63` جدول `Room v8`)، ومصفوفة تقاطعها الكاملة في [`MASTER_CROSSWALK_AND_FEATURE_INVENTORY.md`](../v2_migration/MASTER_CROSSWALK_AND_FEATURE_INVENTORY.md):
-- **الإصدار الأول `V1.0_FIRST_RELEASE` (`33` وحدة):** `P0` (`4`: الأستاذ، شجرة الحسابات، اليوميات والفترات، التدقيق) + `P1` (`6`: الاعتمادات، الصلاحيات — النص التاريخي `CON-04` ذكر `173` ثم اعتُمد `187` معيارياً بموجب `OD-2026-12-13-05`، التقارير المالية الأساسية، النسخ والاستعادة، عقود المزامنة، التصدير الآمن) + `P2A` (`9`: العملاء، الموردون، الأطراف، المخزون، المستودعات بضوابط `CON-05`، التحويلات، الجرد والتسويات، الوحدات، التقييم) + `P2B` (`11`: فواتير ومرتجعات البيع والشراء، النقدية، الخزينة، البنوك، السندات، التسوية البنكية، الذمم المدينة والدائنة) + `P2C` (`3`: الأصول الثابتة، الإهلاك، المصروفات).
+- **[سجل تاريخي مرجعي غير حاكم — تقسيم V1.0 الأولي السابق لـ Universal] الإصدار الأول `V1.0_FIRST_RELEASE` (`33` وحدة):** `P0` (`4`: الأستاذ، شجرة الحسابات، اليوميات والفترات، التدقيق) + `P1` (`6`: الاعتمادات، الصلاحيات — النص التاريخي `CON-04` ذكر `173` ثم اعتُمد `187` معيارياً بموجب `OD-2026-12-13-05`، التقارير المالية الأساسية، النسخ والاستعادة، عقود المزامنة، التصدير الآمن) + `P2A` (`9`: العملاء، الموردون، الأطراف، المخزون، المستودعات بضوابط `CON-05`، التحويلات، الجرد والتسويات، الوحدات، التقييم) + `P2B` (`11`: فواتير ومرتجعات البيع والشراء، النقدية، الخزينة، البنوك، السندات، التسوية البنكية، الذمم المدينة والدائنة) + `P2C` (`3`: الأصول الثابتة، الإهلاك، المصروفات).
 - **الوحدات المؤجلة رسمياً (`DEFERRED_POST_V1_0` — `27` وحدة محفوظة):** `V1.x` (`16` وحدة) و`V2+` (`11` وحدة)، مع حفظ وحدات Android العاملة حالياً (`POS`, `HR/Payroll`, `Rentals`, `Branches`, `Attachments`, `A4/80mm Printing`, `MonetizationConfig` بموجب `CON-12`).
 - **ملاحظة عيب الصلاحيات واعتماد المالك (`CONF-06 / CON-04` — `OD-2026-12-13-05 = OWNER DECISION RATIFIED`):**
   - **الحالة الفعلية قبل `Phase 2-B`:** يحتوي `backend-core/src/security/permissions.ts` على `184` مفتاحاً معرّفاً قُصّت عبر `.slice(0, 173)` مما أسقط `11` مفتاحاً (`export.backup.*`, `attachment.*`, `ai.*`, `device.*`) ليصبح المعترف به قبل الإصلاح **`176`** مفتاحاً (`173 + 3` وسائط).
@@ -165,7 +169,7 @@
 4. **حد التغطية الصادق لوحدة `M51`:** يغطي `Wave 2B-1` مركز الإشعارات الداخلي في الخادم والويب وتقييم تنبيهات الصلاحية وانخفاض المخزون؛ أما الإشعارات الفورية لنظام Android والإرسال الفعلي عبر مزود بريد/Push خارجي فتبقى مؤجلة لما بعد تهيئة المزودات.
 
 ### 9.5 حوكمة إثراء التطبيقات المرجعية (`V1.0` مقابل `V1.x / V2.0`)
-- تحافظ المواصفة على ثبات وحدات `V1.0` الـ `33` مقابل الوحدات الـ `27` المؤجلة (`V1.x / V2.0`):
+- **[سجل تاريخي مرجعي غير حاكم]** كان التقسيم السابق يصف 33 وحدة V1.0 و27 وحدة V1.x/V2.0؛ القرار الحالي الحاكم هو V1.0 Universal = 60/60 عبر E1–E5 دون إسقاط أو تأجيل أي وحدة خارج V1.0.
   - توسيعات `item_barcodes` والعبوات (`M18/M22`) والدفعات/الصلاحية (`M18/M23`) وتدفق التأسيس والدعوات (`M48`) واختصارات لوحة التحكم وتلميحات الاستخدام (`Web UX`) تعزّز وحدات `V1.0` التشغيلية ومواصفات `V1.1` دون المساس بـ `Room v8` أو `187` صلاحية.
   - وحدة `M51 (Notifications)` تبقى مصنفة بصدق **`🟡 محفوظ جزئياً`** في سجل الفروقات (`v1.0.2`) لحين إغلاق الإشعارات الأصلية في Android ومزودات الإرسال الخارجي.
 

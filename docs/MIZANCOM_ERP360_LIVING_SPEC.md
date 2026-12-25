@@ -1,6 +1,6 @@
 # MIZANCOM ERP360 — Living Spec & Module Parity Reference
 
-> **وثيقة مرجعية حيّة مضغوطة** مبنية على الواقع الحي وعلى لقطة الحقيقة الخارجية `docs/EXTERNAL_TRUTH_SNAPSHOT.json`: آخر نجاح CI كامل **Run 125** (`51462516021` على `03e434c86fc066d3da895075bccc6a85fce252c7`: **`10/10 SUCCESS`**)، وآخر تشغيل مرصود **Run 126** (`51467025765` على `2000b1d1ba0a25148ee09ae7c5048561c14cd2d3`: **`9/10 FAILURE`** في `Batch 3 Browser E2E` فقط)، وإصلاح **Run 127** قيد مراجعة المالك في `docs/v2_migration/E1_E2_CLOSURE_EVIDENCE_MATRIX.md`.
+> **وثيقة مرجعية حيّة مضغوطة — تحديث PR #9 (2026-12-25):** آخر تحقق CI للكود على HEAD `949ba405911449c9873aaf7485a67692e71f3318` هو Run #364 (`51758273286`) بنتيجة 10/10 SUCCESS. PR #9 ما زال مفتوحاً أثناء هذا التحديث الوثائقي. المرجع الحالي: 60/60 V1.0 Universal، 25 migrations، OpenAPI 3.1.0 (216 paths / 280 operations)، وحالة M57 الجزئية وديون Android موضحة أدناه.
 
 ---
 
@@ -15,7 +15,7 @@
 ## 2. هرمية السلطة (`Normative Authority` vs `Empirical Evidence`)
 1. **قرار المالك الصريح** في المهمة الحالية (عند فتح قفل افتراضي ضمن نطاق محدد).
 2. **الدستور المعماري المجمّد (`Normative`):** `docs/v2_migration/ADR_023_DUAL_NATIVE_UNIFIED_ARCHITECTURE.md` وملاحق الأقفال (`CON-01..15`).
-3. **العقود البرمجية الحية (`Contract`):** `backend-core/src/security/permissions.ts` (`187`)، `backend-core/openapi/mizan-v2.openapi.json` (`3.1.0`, `191/245`)، `backend-core/src/db/migrations/0001..0023*.sql`، `web-app/src/domain/modulesCatalog.ts` (`33`)، `app/schemas/.../8.json`.
+3. **العقود البرمجية الحية (`Contract`):** `backend-core/src/security/permissions.ts` (`187`)، `backend-core/openapi/mizan-v2.openapi.json` (`3.1.0`, `216 paths / 280 operations`)، `backend-core/src/db/migrations/0001..0023*.sql`، `web-app/src/domain/modulesCatalog.ts` (`33`)، `app/schemas/.../8.json`.
 4. **الحقيقة الإمبيريقية الخارجية (`Empirical`):** `docs/EXTERNAL_TRUTH_SNAPSHOT.json` — المرجع المعتمد لنتائج CI (`Run 120..125`) ومصفوفة إغلاق E1/E2 (`docs/v2_migration/E1_E2_CLOSURE_EVIDENCE_MATRIX.md`) و`Neon Staging` و`Railway Staging` (`Run 82`).
 5. **سجل التنفيذ (`Append-Only`):** `MIZAN_EXECUTION_PROGRESS.md` (أثر تاريخي لا يتقدم على اللقطة الخارجية أو الشيفرة الحية).
 6. **مستندات قديمة تحتاج توحيداً لاحقاً (لا يُعتمد عليها كأرقام حية):** `README.md`، `metadata.json`، `v1.0.1/v1.0.2` (لا تُنسخ شاراتها التاريخية كدليل حالي).
@@ -112,10 +112,10 @@
 | `M51` | الإشعارات والتنبيهات | `BUILD_VERIFIED` (`CloudNotificationsScreen`) | `TEST_VERIFIED` (`NotificationsCenterView`) | `TEST_VERIFIED` (`/me/notifications*`) | `LIVE_VERIFIED` (`0019..21`) | `EV-001,002` | Email/Push خارجي `Fail-Closed` |
 | `M52` | التقارير المالية وميزان المراجعة | `BUILD_VERIFIED` (`Batch3CloudScreen` + Local) | `INTEGRATION_VERIFIED` (`FinancialReportsView`, `OverviewView`) | `TEST_VERIFIED` (`trial-balance`, P&L, BS) | `LIVE_VERIFIED` (`0005,0015`) | `EV-001` | `DEVICE_VERIFIED` معلق |
 | `M53` | التكاملات الخارجية | `NOT_VERIFIED` | `NOT_VERIFIED` | `BLOCKED` (`Fail-Closed 503`) | `NOT_VERIFIED` | — | إغلاق إلزامي ضمن V1.0 Universal |
-| `M54` | إدارة API وWebhooks | `NOT_VERIFIED` | `NOT_VERIFIED` | `BLOCKED` (إغلاق إلزامي ضمن V1.0 Universal) | `NOT_VERIFIED` | — | OpenAPI داخلي فقط `191/245` |
+| `M54` | إدارة API وWebhooks | `NOT_VERIFIED` | `NOT_VERIFIED` | `BLOCKED` (إغلاق إلزامي ضمن V1.0 Universal) | `NOT_VERIFIED` | — | OpenAPI داخلي فقط `216 paths / 280 operations` |
 | `M55` | سجل التدقيق والامتثال | `TEST_VERIFIED` (`GovernanceCloudScreen` — C2 Part 1) | `INTEGRATION_VERIFIED` (`GovernanceRbacView`) | `TEST_VERIFIED` (`/audit-events`) | `LIVE_VERIFIED` (`0002`) | `Run 112` (`21/21`) | `DEVICE_VERIFIED` معلق |
 | `M56` | النسخ الاحتياطي والاستعادة المشفرة | `CODE_PRESENT` (Local archive; Room v8 frozen) | `INTEGRATION_VERIFIED` (واجهة النسخ والتحقق) | `TEST_VERIFIED` (AES-256-GCM/SHA-256/verify-restore) | `CI_VERIFIED` (Run #358 PG16/17 + Chromium) | PR #8 / Run #358 | إلزام V1.0؛ الاستعادة الفعلية على Staging تبقى `NOT_VERIFIED` |
-| `M57` | المزامنة وثقة الجهاز | `CODE_PRESENT` (Room v8 محفوظ) | `PROHIBITED` (لا دفتر Web مالي أو Outbox وفق ADR-023) | `PARTIAL / TEST_VERIFIED` (Idempotency-Key) | `NOT_VERIFIED` (اختبارات جهاز/مزامنة حية) | `TD-06 / TD-07` | إلزام V1.0؛ `TD-06 = OPEN` و`TD-07 = OPEN`، ولا تعديل Android قبل Owner unlock |
+| `M57` | المزامنة وثقة الجهاز | `CODE_PRESENT` (Room v8 محفوظ) | `PROHIBITED` (Web Online-Only؛ لا دفتر أو Outbox مالي) | `is_implemented=true` في السجل الموروث بسبب بنية جزئية؛ `PARTIAL / TEST_VERIFIED` لعقود Idempotency فقط | `NOT VERIFIED` للمزامنة السحابية الحية؛ غير مغلق رأسياً | `TD-06 / TD-07` | إلزام V1.0 / E5؛ M57 ما زال مفتوحاً لاستكمال Cloud-Linked sync/device trust؛ لا تعديل Android قبل E5 unlock |
 | `M58` | التصدير الآمن CSV/PDF | `CODE_PRESENT` (Local PDF/CSV) | `TEST_VERIFIED` (`csvSanitizer.ts`) | `TEST_VERIFIED` (تقارير Batch3) | — | Run 82 (`69/69`) | إلزام V1.0 Universal؛ التنفيذ والإثبات الرأسي ما زالا مطلوبين |
 | `M59` | الطباعة المكتبية `A4` | `CODE_PRESENT` (`printer_profiles`) | `NOT_VERIFIED` (طباعة متصفح خام) | — | `NOT_VERIFIED` (طباعة فيزيائية) | — | إلزام V1.0 Universal؛ الطباعة على جهاز فعلي ما زالت `NOT_VERIFIED` |
 | `M60` | الطباعة الحرارية `80mm` | `CODE_PRESENT` (`ESC/POS`) | `CODE_PRESENT / NOT_VERIFIED` (تكامل Web مع العتاد) | — | `NOT_VERIFIED` (طابعة فيزيائية) | — | إلزام V1.0 Universal؛ الاختبار الفيزيائي للطابعة ما زال `NOT_VERIFIED` |
@@ -186,7 +186,7 @@
 ## 9. حدود التحقق مقابل التزام الإصدار
 - **نطاق الإصدار الملزم:** `V1.0 Universal` يتضمن جميع الوحدات الستين `M01–M60` عبر `E1–E5` بلا استثناء. تسميات مراحل `V1.1/V1.2/V2.0` في السجلات التاريخية تصف تسلسلاً تقنياً سابقاً ولا تستبعد أي وحدة من التزام V1.0 الحالي.
 - **الذي تحقق في PR #8:** شريحة `E3 + M56` على HEAD `9d687961178f36953fa981247de1f5e30584f554` مع Run #358 بنتيجة `10/10 SUCCESS`. هذا لا يعني أن الوحدات الستين مكتملة.
-- **الذي يبقى إلزامياً ومفتوحاً على V1.0:** بقية `M01–M60` التي لم تُغلق بأدلة رأسية مطابقة، `ADR-024/025`, `TD-06`, `TD-07 / Room v9 + SQLCipher`, `AUD-09`, `M57`, وجميع بوابات `C01–C09`.
+- **الذي يبقى إلزامياً ومفتوحاً على V1.0:** بقية `M01–M60` التي لم تُغلق بأدلة رأسية مطابقة، `ADR-024/025 = ACCEPTED — OWNER APPROVED FOR V1.0 UNIVERSAL`, `TD-06`, `TD-07 / Room v9 + SQLCipher`, `AUD-09`, `M57`, وجميع بوابات `C01–C09`.
 - **حدود CI:** `C01–C09 = NOT_VERIFIED` حتى تُرفق أدلة Staging/Cloud SQL restore وFirestore الحي والجهاز الفعلي والطابعة والإنتاج بحسب تعريف كل بوابة. نجاح المحاكيات أو CI لا يساوي تحققاً حياً.
 
 ---
@@ -195,7 +195,7 @@
 1. **مزوّد قاعدة البيانات السحابية:** نص `ADR-023` يذكر `Cloud SQL` بينما Staging الفعلي يعمل على `Neon + Railway`.
 2. **`CONF-08`:** غموض/بتر نصّي في القرارين `OD-2026-12-13-03/04` بمصادر الحوكمة القديمة.
 3. **`TD-06` (`CON-02`):** مصير مسودات Android أوفلاين (`OFFLINE_DRAFT`) وسياسة المزامنة المستقبلية.
-4. **`AUD-09` (`CON-13`) — `OPEN` ومطلوب ضمن V1.0 Universal:** توحيد معيار `minor_unit_scale` و`QTY_SCALE` بالكامل عبر Web/Backend/Android مع الإبقاء على التحقق `Fail-Closed`. نجاح اختبارات C3-B لا يغلق الدين الشامل `AUD-09`.
+4. **`AUD-09` (`CON-13`):** `BACKEND_CANONICAL_LOCKED (0..6 BigInt + Golden Vectors) / ANDROID_ALIGNMENT_PENDING_E5_UNLOCK`. نجاح Backend في Run #364 لا يغلق مواءمة Android/Room v8 المؤجلة إلى E5 بعد Owner unlock.
 5. **توحيد الهوية والتصميم (`C3-Brand + C3-UI` — محسوم في `Run 116`):** مثبت في CI `Run 116` (`9/9 SUCCESS`) على `MIZANCOM ERP360` + `Red & Gold Enterprise` (`Meridian Orbit`).
 6. **تحفظات `P1` وضوابط الاختبار (محسومة في `C3-B`):**
    - حارس `DATABASE_URL` تم ترقيته إلى قائمة سماح إيجابية صارمة (`test-db-allowlist.ts` و`isolated-db.ts`) في كافة اختبارات PG.
@@ -221,7 +221,7 @@
 ## Owner Universal Re-Ratification — 2026-12-25 (controlling; supersedes prior scope notes)
 
 - **V1.0 Universal = all 60 modules `M01–M60` across `E1–E5`, without exception.** Earlier `42`-module / `18`-exclusion wording is withdrawn and has no current release authority.
-- `ADR-024 = DRAFT`; `ADR-025 = DRAFT`; `TD-06 = OPEN`; `TD-07 / Room v9 + SQLCipher`; `AUD-09`; `M57`; and `C01–C09` remain mandatory V1.0 obligations. Preserve `app/**` and Room v8 until separate explicit Owner unlock; this protection is not a waiver of any V1.0 debt.
+- `ADR-024 = DRAFT`; `ADR-025 = DRAFT`; `TD-06 = OPEN (Android/M57 only)`; `TD-07 / Room v9 + SQLCipher`; `AUD-09`; `M57`; and `C01–C09` remain mandatory V1.0 obligations. Preserve `app/**` and Room v8 until separate explicit Owner unlock; this protection is not a waiver of any V1.0 debt.
 - ADR-023 Online-Only remains frozen: no Web financial ledger, IndexedDB ledger or financial outbox. `TD-06 = OPEN` means the debt remains tracked and must be resolved, not that offline Web financial writes are authorized.
 - **M59 discrepancy preserved verbatim:** `فروقات_الوحدات!B63 = A4 Printing`; `فروقات_الوحدات!C63 = Post-V1.0 / V1.x`; Owner roadmap `A4 Printing & Stationery Layouts`. M59 remains mandatory V1.0.
 - **PR #8 evidence:** code HEAD `9d687961178f36953fa981247de1f5e30584f554`; Run #358 `51749867039` = `10/10 SUCCESS`. PR #8 covers `E3 + M56` only. PR #7 is CLOSED; PR #8 base is `main` SHA `7a5a19540a5c813debe695da0389cbcd48ce40f7`.
@@ -233,3 +233,9 @@ Batch 3 Chromium: M07 quotations/revisions/conversion, M09 POS, M11 delivery and
 
 ### Next mandatory execution
 PR #9: unify the V1.0 Universal constitution and full 60-module catalogue; resolve/record `ADR-024`, `ADR-025` and `AUD-09`; then progress into E4/E5 without deferring any of their modules outside V1.0.
+
+---
+
+## PR #9 current authoritative state
+
+Run #364 (`51758273286`) completed 10/10 SUCCESS on exact code HEAD `949ba405911449c9873aaf7485a67692e71f3318`. Web: 107/107, including numeric functional_module_id parity and tampered-ID rejection. Android APK and Unit/Robolectric succeeded; Room v8 checksum remained unchanged. M57's inherited true flag only records partial structure; live Cloud-Linked sync remains open. AUD-10=CLOSED; AUD-08=CI_VERIFIED / LIVE_NOT_VERIFIED; TD-07/CON-14=OPEN in E5. M59 discrepancy remains verbatim as stated in the controlling header. C01–C09 are NOT_VERIFIED.

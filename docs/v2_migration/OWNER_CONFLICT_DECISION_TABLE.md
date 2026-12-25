@@ -106,7 +106,7 @@
 
 ---
 
-## 4. ملحقات التوسّع العالمي (`V1.0 Universal: E1..E5`) والقرارات المفتوحة بانتظار المالك
+## 4. ملحق تاريخي قبل PR #9 — توسّع V1.0 Universal وقرارات كانت بانتظار المالك (الحالات القديمة superseded)
 
 - **توزيع سجل الـ 60 وحدة وظيفية عبر موجات `V1.0 Universal` (`E1..E5 = 60`):**
   - `E1`: `2` وحدتان (`M48`, `M55`) — الأساس الشامل والحوكمة والسجلات.
@@ -115,7 +115,7 @@
   - `E4`: `17` وحدة — تشمل الحجوزات والتأجير (`FUNCTIONAL-44 / M44`) والتصنيع والرواتب وسلاسل الاعتماد.
   - `E5`: `8` وحدات — تشمل المزامنة وثقة الأجهزة (`FUNCTIONAL-57 / M57`) والطباعة الحرارية 80mm (`FUNCTIONAL-60 / M60`).
 - **فصل ثلاثية `M57` مع الحفاظ على الكتالوج القديم (`CON-03`):**
-  - يبقى `/modules/catalog` و`FULL_60_MODULE_CATALOG` (`33` وحدة تشغيلية حالية) سليماً دون إعادة تسمية.
+  - كان `/modules/catalog` و`FULL_60_MODULE_CATALOG` يعكسان كتالوجاً أقدم من 33 مدخلاً؛ هذه حالة تاريخية. PR #9 يوحّد سجلي Backend/Web إلى 60/60 V1.0 Universal.
   - يُفصل السجل الوظيفي المعياري (`universal-catalog`) إلى: `WEB-M57` (عقود Idempotency/Sync بالويب)، و`FUNCTIONAL-57` (عمليات الأوفلاين والمزامنة بالهاتف)، وربط صلاحيات `device.*` بـ `moduleCode: M57` دون إضافة أي صلاحية #188 فوق `CANONICAL_PERMISSIONS_187`.
 - **البنود المفتوحة بانتظار اعتماد صريح من المالك (لا تُنفّذ ضمنياً):**
   - `TD-06` (إدارة/ترحيل مسودات السحابة الأوفلاين في الأرشيف القديم ومساراته).
@@ -156,3 +156,19 @@ Runs #332–#357 record earlier failures while the PR was being repaired. Run #3
 ### Remaining universal V1.0 obligations
 
 The complete `M01–M60` vertical proof matrix, `ADR-024/025` decisions, `TD-06`, `TD-07/Room v9 + SQLCipher`, `AUD-09`, `M57`, and `C01–C09` remain mandatory/open as applicable. Do not mark V1.0 complete until all 60 modules and all live gates are proven. PR #8 closes only its verified `E3 + M56` slice within V1.0 Universal.
+
+---
+
+## PR #9 Owner Decisions — 2026-12-25 (controlling addendum)
+
+1. ADR-024: **ACCEPTED — OWNER APPROVED FOR V1.0 UNIVERSAL** (2026-12-25).
+2. ADR-025: **ACCEPTED — OWNER APPROVED FOR V1.0 UNIVERSAL** (2026-12-25). This approves design only; app/** and Room v8 8.json remain frozen until the dedicated E5 Android unlock slice and explicit Owner authorization.
+3. V1.0 Universal: all 60 modules M01–M60, waves E1:2 / E2:17 / E3:16 / E4:17 / E5:8; no exclusion outside V1.0.
+4. AUD-09: BACKEND_CANONICAL_LOCKED (0..6 BigInt + Golden Vectors) / ANDROID_ALIGNMENT_PENDING_E5_UNLOCK.
+5. AUD-10=CLOSED (libs.firebase.ai absent); AUD-08=CI_VERIFIED / LIVE_NOT_VERIFIED.
+6. TD-06=OPEN for Android/M57 Cloud-Linked sync/device trust only; Web remains Online-Only under ADR-023. TD-07/CON-14=OPEN, mandatory E5 Room v9 + SQLCipher.
+7. CONF-07: agent governance stays outside repo root at ~/.gemini/AGENTS.md and ChatGPT Project Instructions; no root AGENTS.md/GEMINI.md.
+8. CONF-08: accept existing intermediate OD-03/OD-04 record and preserve OD-05; disclose truncation and do not reconstruct absent text.
+9. M57 inherited is_implemented=true reflects partial structure only, not live sync vertical closure; M57 is still mandatory/open V1.0 E5 work under TD-06/TD-07.
+10. M59 discrepancy (verbatim): فروقات_الوحدات!B63 = A4 Printing; فروقات_الوحدات!C63 = Post-V1.0 / V1.x; Owner roadmap label = A4 Printing & Stationery Layouts.
+11. C01–C09=NOT_VERIFIED; CI is not live or physical proof.

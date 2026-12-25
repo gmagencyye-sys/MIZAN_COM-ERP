@@ -1,7 +1,7 @@
 # ADR-024: Global Configuration Studio, Zero-Country-Lock & Universal Foundation
 
-- **الحالة (Status):** `DRAFT — READY FOR OWNER APPROVAL`
-- **التاريخ (Date):** 2026-12-22
+- **الحالة (Status):** `ACCEPTED — OWNER APPROVED FOR V1.0 UNIVERSAL`
+- **التاريخ (Date):** 2026-12-25
 - **المؤلف / المرجع (Author):** MIZAN Architecture Team
 - **الموجة المعمارية (Architectural Wave):** `Wave E1 — Universal Foundation`
 - **السياق والمستودع:** `gmagencyye-sys/MIZAN_COM-ERP` (`main`)
@@ -95,3 +95,9 @@
 - **الالتزامات:**
   1. تدقيق الترحيلات الأمامية بدقة واختبار الفشل المغلق عند غياب التهيئة.
   2. الحفاظ على الـ 187 صلاحية دون إضافة أي صلاحية إضافية.
+
+---
+
+## Owner acceptance — 2026-12-25
+
+Status: ACCEPTED — OWNER APPROVED FOR V1.0 UNIVERSAL. All 60 modules across E1–E5 remain mandatory V1.0. ADR-023 remains supreme for Web Online-Only; no local Web ledger/IndexedDB/outbox. This approval does not permit paid cloud production activation contrary to CON-06. app/** and Room v8 8.json remain frozen until separate E5 Android unlock with explicit Owner authorization; no early Android modifications.

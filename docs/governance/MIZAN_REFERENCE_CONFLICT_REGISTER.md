@@ -39,3 +39,18 @@
 | `RES-08` | استلهام متطلبات التطبيقين المرجعيين («نظام محاسبي متكامل 2.745» و«دفترة 2.4.5») مقابل حماية هوية `MIZAN ERP` ومنع النسخ | توجيهات المالك في ملفي الدراسة + `CON-03` | حفظ المتطلبات والأفكار التشغيلية فقط داخل المواصفة ومصفوفة الميزات، مع حظر نسخ الكود أو الواجهات أو الأصول أو اعتبار تحليل APK دليلاً تشغيلياً |
 | `RES-09` | تعارض المراجعة `CONF-05 (HONO-COMPAT)` حول استخدام `hono` داخل `backend-core` تحت `ADR-023` | `OD-2026-12-13-06` (`OWNER DECIDED — RATIFIED`) | **`CONF-05 = RESOLVED BY OWNER DECISION`** — اعتماد `hono` موجّهاً داخلياً فوق `Node.js node:http` (`app.fetch(Request)`) مع حظر Cloudflare Workers وأي اعتماديات Cloudflare Runtime |
 | `RES-10` | تعارض قص الصلاحيات `CONF-06 (PERM-SLICE)` مقابل النص التاريخي لـ `CON-04` (`173` مفتاحاً) | `OD-2026-12-13-05` (`OWNER DECIDED — RATIFIED`) | حفظ النص التاريخي لـ `CON-04` واعتماد التحديث الصريح إلى `187` صلاحية معيارية (`184` نواة + `3` وسائط وهوية) للتنفيذ في `Phase 2-B` |
+
+---
+
+## PR #9 current controlling disposition — 2026-12-25
+
+CONF-01 / TD-06: OPEN, Android/M57 Cloud-Linked synchronization and device-trust only; Web remains Online-Only with no local financial ledger/IndexedDB/outbox.
+CONF-02 / AUD-08: CI_VERIFIED / LIVE_NOT_VERIFIED; Firestore emulator is CI evidence, not production deployment.
+CONF-03 / AUD-09: BACKEND_CANONICAL_LOCKED (0..6 BigInt + Golden Vectors) / ANDROID_ALIGNMENT_PENDING_E5_UNLOCK.
+CONF-04 / AUD-10: CLOSED — libs.firebase.ai absent.
+CONF-07: agent instructions remain external (~/.gemini/AGENTS.md and ChatGPT Project Instructions); do not create root AGENTS.md or GEMINI.md.
+CONF-08: accept the existing intermediate OD-03/OD-04 record, preserve OD-05, disclose truncation and do not reconstruct missing source text.
+TD-07/CON-14: OPEN, mandatory E5 Room v9 + SQLCipher; app/** and Room v8 remain frozen until explicit E5 Android unlock.
+M57 inherited is_implemented=true records partial structure only; it is not vertically closed for live Cloud-Linked sync.
+M59 discrepancy (verbatim): فروقات_الوحدات!B63 = A4 Printing; فروقات_الوحدات!C63 = Post-V1.0 / V1.x; Owner roadmap = A4 Printing & Stationery Layouts.
+C01–C09 remain NOT_VERIFIED.
