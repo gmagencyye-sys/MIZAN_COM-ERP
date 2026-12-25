@@ -114,3 +114,31 @@
 4. M11 `listSalesOrders` read contract was observed to omit `sales_order_lines`, while web payload preparation requires real line IDs; a backend read-contract fix is required before automatic UI preparation can be verified.
 
 **No closure/merge assertion:** `is_implemented` remains false for all seven immediate modules. No current exact-head 10/10 evidence, no proof of absence of all P1s, no push-to-main confirmation. Staging/Cloud SQL restore, Firestore live, physical Android, printer and production remain separate live gates.
+
+
+## 7. PR #8 completed CI observation — Run #332 (2026-12-25)
+
+Run `51725198514` completed against exact code SHA `31edab80b0371ef453d5469867afa22012caab73` with **6/10 jobs successful and 4/10 failed**. It is not a merge candidate.
+
+| Job | Result | Evidence |
+|---|---:|---|
+| Web ERP PWA Typecheck / Invariants / Build | PASS | Online-only production build and tests |
+| Firestore CON-10 Rules Emulator | PASS | Rules emulator suite |
+| P2P & Inventory Chromium | PASS | Browser flow |
+| Mobile & Tablet Chromium | PASS | 390×844 / 768×1024, AR/EN, light/dark |
+| Docker Runtime / Fail-Closed Migrator | PASS | 25 migrations; 0 float types |
+| Android / Robolectric / Room v8 | PASS | Room v8 SHA unchanged: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` |
+| Batch 3 Chromium | FAIL | M14 GR post HTTP 500 / SQLSTATE 42703 |
+| O2C Chromium | FAIL | `POST /sales-invoices` HTTP 422 |
+| PostgreSQL 16 | FAIL | undefined `salesOrderId` in E3 PG test; O2C PATCH 422 |
+| PostgreSQL 17 | FAIL | same E3 undefined identifier and O2C PATCH 422 |
+
+### Root-cause evidence and ownership
+
+- **M14 GR 500 / 42703:** `pg-p2p-procurement-repo.ts:1980-1982` updates `purchase_orders.updated_by_user_id` and `updated_at_utc`, but Migration 0009's `purchase_orders` header DDL contains neither column. A specific `SURGICAL_FIX` was posted to Antigravity; it must add a forward-only schema fix or use only schema-guaranteed audited fields. No backend file was changed by ChatGPT.
+- **O2C tax contract:** `SalesInvoiceLineInputSchema` still requires `tax_rate_bps`, rejects `tax_rate_id`/`tax_category`, while the repository resolver requires exactly one of the new server-resolvable tax inputs. Antigravity-owned.
+- **E3 PG test:** `e3-commercial-pos-and-orders.pg.test.ts:964:33` uses undeclared `salesOrderId`; the preceding sales-order installment 422 is an intentional negative test, not the failure. Antigravity-owned.
+- **M13 M28 persisted reconciliation:** still unproven; the DB link and schedule balance/status require PG16/17 partial/full/retry assertions.
+- **M11 line read contract:** remains open; `listSalesOrders` omits line records. The UI now fails closed and never fabricates IDs or quantities.
+
+**Verdict for this observation:** `0 P0 proven`; P1 blockers remain. PR #8 OPEN; no merge and no `is_implemented=true` changes.

@@ -3161,3 +3161,13 @@
 - Antigravity-owned SURGICAL_FIX blockers: O2C shared strict tax Zod schema + PG fixtures; undefined E3 `salesOrderId`; persisted M13 M28 link/schedule totals/status and retry-safe partial/full reconciliation; M11 sales-order lines read contract.
 - No `is_implemented=true` flags were changed. No backend, migration, Android, workflow, Firestore, or protected assets were edited by ChatGPT.
 - **Merge gate remains unmet:** PR #8 stays OPEN. No 10/10 on exact current HEAD, no closure proof for all 42 Core units/no open P1s, no post-merge main push 10/10.
+
+
+## Run #332 — 2026-12-25 exact-head status (PR #8)
+
+- Exact tested code SHA: `31edab80b0371ef453d5469867afa22012caab73`; run `51725198514`; conclusion `failure`; **6/10 jobs succeeded, 4/10 failed**.
+- PASS: Web PWA Typecheck/Invariant/Build; Firestore CON-10 Rules; P2P & Inventory Chromium; Mobile/Tablet Chromium; Docker/Fail-Closed Migrator; Android/Robolectric/Room v8 (frozen SHA unchanged).
+- FAIL: Batch3 Chromium (M14 Goods Receipt post INTERNAL 500, SQLSTATE 42703); O2C Chromium (sales invoice POST 422); PG16 and PG17 (E3 undefined `salesOrderId` at test line 964 and O2C PATCH 422).
+- M14 root-cause schema/code mismatch identified: `purchase_orders` table from Migration 0009 lacks `updated_by_user_id` and `updated_at_utc`, but `postGoodsReceipt` updates those fields when PO transitions to `received`. Detailed SURGICAL_FIX comment sent to Antigravity.
+- O2C root cause and undefined test variable remain Antigravity-owned. M13 M28 persisted link/schedule reconciliation is not yet proven. M11 API line read contract remains incomplete; web fails closed.
+- No current exact-head 10/10. PR #8 remains OPEN. No merge; no implemented flags changed.

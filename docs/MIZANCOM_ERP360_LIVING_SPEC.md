@@ -236,3 +236,8 @@ This addendum is the controlling Owner decision for V1.0 release scope; it prese
 - Run #312 (`51719209749`, code SHA `3a997aa1ecf84a21c402d2359c68799c2596100c`) had 6 completed successes and 4 failures (Batch3/O2C/PG16/PG17). Its raw evidence confirms the strict O2C tax-schema mismatch and undefined `salesOrderId` in the E3 PG test.
 - Run #319 (`51721538976`, SHA `4fdc157edc0f516589282ca06f5cd9f0573726d2`) observed Web, Firestore, Docker and Mobile passing; Batch3 failed on a malformed E3 dynamic selector, O2C returned 422, and PG16/PG17 retained the O2C 422 and undefined `salesOrderId`. The selector was corrected in subsequent code commit `ab182bbe63ea8caf53124f8ea0f4975fe4114eb5`; Run #320 on that head is still in progress at this evidence point.
 - No claim is made that M07/M08/M09/M11/M13/M14/M56 is vertically closed. Registry `is_implemented` flags stay false until each chain passes UI → Logic → REST → PostgreSQL → financial effect → permissions/RLS → audit → PG16/17 → Chromium E2E.
+
+
+## PR #8 — final observation of Run #332 (2026-12-25)
+
+The latest completed Actions run available at this documentation base is Run #332 `51725198514` on code SHA `31edab80b0371ef453d5469867afa22012caab73`, which completed 6/10: Web, Firestore, P2P, Mobile, Docker and Android/Room v8 passed; Batch3, O2C, PG16 and PG17 failed. Batch3 reached M14 Goods Receipt posting and the internal safe diagnostic identified SQLSTATE 42703. Source audit proves the PO header update writes `updated_by_user_id/updated_at_utc` missing from Migration 0009 DDL. O2C strict tax-schema mismatch and E3 test's undefined `salesOrderId` remain open. No module closure flags are changed; PR #8 remains open and unmerged.

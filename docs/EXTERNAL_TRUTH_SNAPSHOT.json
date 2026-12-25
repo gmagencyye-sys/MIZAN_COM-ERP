@@ -2,16 +2,16 @@
   "schema_version": "1.0",
   "project": "MIZANCOM ERP360",
   "snapshot_type": "EXTERNAL_TRUTH",
-  "generated_at_utc": "2026-12-25T04:12:21.415Z",
+  "generated_at_utc": "2026-12-25T04:40:12.532Z",
   "repository": {
     "name": "gmagencyye-sys/MIZAN_COM-ERP",
     "branch": "feat/e3-m56-zero-deferral-0025",
     "last_verified_commit": "607ecbc41387d28bc46d3b16538bd82046eb1c05",
-    "observed_head_commit": "3716e734354e73d502180dc0bbba48230412f7d3",
-    "head_commit": "3716e734354e73d502180dc0bbba48230412f7d3",
+    "observed_head_commit": "31edab80b0371ef453d5469867afa22012caab73",
+    "head_commit": "31edab80b0371ef453d5469867afa22012caab73",
     "last_successful_verified_commit": "607ecbc41387d28bc46d3b16538bd82046eb1c05",
     "run_120_verified_commit": "d3037701ff4ba9675879f58a756a6677e635c628",
-    "commit_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/commit/3716e734354e73d502180dc0bbba48230412f7d3",
+    "commit_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/commit/31edab80b0371ef453d5469867afa22012caab73",
     "branch_protected": false,
     "base_branch": "main",
     "base_head_commit": "7a5a19540a5c813debe695da0389cbcd48ce40f7",
@@ -23,7 +23,7 @@
       "base": "main",
       "base_sha": "7a5a19540a5c813debe695da0389cbcd48ce40f7",
       "head": "feat/e3-m56-zero-deferral-0025",
-      "head_sha": "3716e734354e73d502180dc0bbba48230412f7d3"
+      "head_sha": "31edab80b0371ef453d5469867afa22012caab73"
     },
     "superseded_pull_requests": [
       {
@@ -102,7 +102,7 @@
     },
     "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
     "room_v8_sha256_match": true,
-    "verification_scope_note": "Historical last full 10/10 success on an older E1/E2 code head; this is not PR #8 validation."
+    "verification_scope_note": "Historical full 10/10 success on an older E1/E2 head; not PR #8 validation. PR #8 latest completed run is recorded separately under pr8_execution_observation."
   },
   "last_successful_workflow": {
     "run_number": 214,
@@ -172,7 +172,7 @@
     },
     "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
     "room_v8_sha256_match": true,
-    "verification_scope_note": "Historical last full 10/10 success; do not use as closure evidence for PR #8."
+    "verification_scope_note": "Historical last successful 10/10 run; does not establish PR #8 closure."
   },
   "historical_runs": {
     "run_120": {
@@ -364,7 +364,7 @@
       ]
     }
   },
-  "snapshot_causality": "Generated 2026-12-25T04:12:21.415Z from PR #8 code HEAD 3716e734354e73d502180dc0bbba48230412f7d3; this snapshot observes Run #322 (51722329203) job states as they stood before the documentation commit containing this snapshot. It does not claim completion of Run #322 or any CI result for the snapshot commit itself. Run #320 evidence refers only to tested code SHA ab182bbe63ea8caf53124f8ea0f4975fe4114eb5, not the current HEAD.",
+  "snapshot_causality": "Generated 2026-12-25T04:40:12.532Z in a docs-only commit whose parent code HEAD was 31edab80b0371ef453d5469867afa22012caab73. It records completed Run #332, started before this snapshot commit and run against exactly 31edab80b0371ef453d5469867afa22012caab73. No CI result for the snapshot commit itself is implied.",
   "owner_v1_scope": {
     "owner_decision_date": "2026-12-25",
     "core_module_count": 42,
@@ -425,78 +425,50 @@
     "physical_gates": "C01-C09 remain live release gates, separate from CI_VERIFIED."
   },
   "pr8_execution_observation": {
-    "current_code_head": "3716e734354e73d502180dc0bbba48230412f7d3",
+    "code_head_tested": "31edab80b0371ef453d5469867afa22012caab73",
     "pull_request_state": "OPEN",
     "merge_allowed": false,
-    "migration_count": 25,
-    "force_rls_tables_count": 144,
-    "sql_static_audit": "PASS — 25 migrations verified, 0 float types (Run #320 PG16/17 jobs); Migration 0025 adds five FORCE-RLS tables to prior count 139.",
-    "latest_observed_run": {
-      "run_number": 322,
-      "run_id": 51722329203,
-      "head_sha": "3716e734354e73d502180dc0bbba48230412f7d3",
-      "status": "IN_PROGRESS_AT_SNAPSHOT",
+    "latest_completed_run": {
+      "run_number": 332,
+      "run_id": 51725198514,
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51725198514",
+      "head_sha": "31edab80b0371ef453d5469867afa22012caab73",
+      "completed_at_utc": "2026-12-25T04:39:23Z",
+      "conclusion": "failure",
       "jobs_total": 10,
-      "jobs_success_at_last_poll": 4,
-      "jobs_failure_at_last_poll": 0,
-      "jobs_in_progress_at_last_poll": 6,
-      "passed_jobs_at_last_poll": [
-        "Firestore CON-10 Lockdown Security Rules Emulator Suite",
-        "Web ERP PWA (Online-Only) Typecheck, Invariant Tests & Build",
-        "Real Browser Mobile & Tablet Viewport E2E",
-        "Backend Docker Image Runtime & Fail-Closed Migrator Verification"
-      ],
-      "active_jobs_at_last_poll": [
-        "Real Browser Batch 3 Final V1.0 E2E",
-        "Real Browser O2C E2E",
-        "Backend Core + Live PostgreSQL 16 RLS & Concurrency",
-        "Backend Core + Live PostgreSQL 17 RLS & Concurrency",
-        "Real Browser P2P & Inventory E2E",
-        "Android Build, Robolectric Suite & Room v8 Freeze Check"
-      ]
-    },
-    "prior_code_head_run": {
-      "run_number": 320,
-      "run_id": 51721932097,
-      "head_sha": "ab182bbe63ea8caf53124f8ea0f4975fe4114eb5",
-      "status": "IN_PROGRESS_AT_LAST_POLL",
-      "jobs_success": 5,
+      "jobs_success": 6,
       "jobs_failure": 4,
-      "jobs_in_progress": 1,
-      "failure_summary": [
-        "Batch3 Browser: quote revision status assertion expected accepted after conversion; DB state correctly reports converted. Corrected in current code head; rerun #322 pending.",
-        "O2C Browser: POST /sales-invoices returns 422 due backend Zod contract mismatch.",
-        "PostgreSQL 16: salesOrderId is not defined in e3-commercial-pos-and-orders.pg.test.ts:964 and O2C test 422.",
-        "PostgreSQL 17: same undefined salesOrderId and O2C test 422."
-      ],
       "passed_jobs": [
         "Web ERP PWA (Online-Only) Typecheck, Invariant Tests & Build",
         "Firestore CON-10 Lockdown Security Rules Emulator Suite",
         "Real Browser P2P & Inventory E2E",
         "Real Browser Mobile & Tablet Viewport E2E",
-        "Backend Docker Image Runtime & Fail-Closed Migrator Verification"
+        "Backend Docker Image Runtime & Fail-Closed Migrator Verification",
+        "Android Build, Robolectric Suite & Room v8 Freeze Check"
       ],
-      "android_job": "IN_PROGRESS_AT_LAST_POLL"
-    },
-    "backend_p1_blockers": [
-      "SalesInvoiceLineInputSchema still requires tax_rate_bps and rejects tax_rate_id/tax_category while repository resolver requires exactly one; affects O2C/PATCH/recurring flows.",
-      "PG16/17 E3 test references undefined salesOrderId at e3-commercial-pos-and-orders.pg.test.ts:964.",
-      "M13 successful M28 settlement must persist installment_m28_links.status=allocated and increment installment_schedules.amount_paid_minor/status under overpayment/idempotency guards.",
-      "M11 listSalesOrders currently omits sales_order_lines needed by web delivery payload preparation."
-    ],
-    "code_present_not_closed_modules": [
-      "M07",
-      "M08",
-      "M09",
-      "M11",
-      "M13",
-      "M14",
-      "M56"
-    ],
-    "module_registry_flags_changed": false,
-    "backend_or_migration_files_edited_by_chatgpt": false,
-    "protected_android_assets_changed": false,
-    "live_staging_restore": "NOT_VERIFIED — CI M56 verify-restore does not prove an actual Staging/Cloud SQL restore.",
-    "p0_count": "0 P0 proven from evidence inspected; P1 blockers remain open."
+      "failed_jobs": [
+        "Real Browser Batch 3 Final V1.0 E2E",
+        "Real Browser O2C E2E",
+        "Backend Core + Live PostgreSQL 16 RLS & Concurrency",
+        "Backend Core + Live PostgreSQL 17 RLS & Concurrency"
+      ],
+      "failure_details": {
+        "batch3": "M07/M09/M11 passed to M14 PO->GR flow; GR create/inspect/accept pass. GR POST returns INTERNAL 500, SQLSTATE 42703. Code audit pinpoints purchase_orders.updated_by_user_id and updated_at_utc referenced in pg-p2p-procurement-repo.ts:1980-1982 but absent from purchase_orders DDL in migration 0009. SURGICAL_FIX posted to Antigravity; forward-only migration or compatible audited update required.",
+        "o2c": "POST /sales-invoices 422 in Chromium; PG16/17 full O2C PATCH test 422 != 200. SalesInvoiceLineInputSchema still requires tax_rate_bps and rejects tax_rate_id/tax_category while repository resolves exactly one tax_rate_id or explicit category.",
+        "pg16_pg17": "E3 Wave test fails at e3-commercial-pos-and-orders.pg.test.ts:964:33 with ReferenceError salesOrderId is not defined. The earlier 422 schedule request in that test is an intentional negative assertion; the undefined identifier is the actual failure."
+      },
+      "force_rls_tables_count": 144,
+      "migration_count": 25,
+      "sql_static_audit": "PASS — 25 forward migrations, 0 FLOAT/REAL/DOUBLE; migration 0025 adds 5 FORCE RLS tables to the prior 139 count.",
+      "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
+      "room_v8_sha256_match": true,
+      "owner_core_count": 42,
+      "explicit_excluded_count": 18,
+      "seven_immediate_modules_implemented_flag_changed": false,
+      "m13_m28_persisted_reconciliation": "NOT_PROVEN — verify installment_m28_links.status and installment_schedules paid amount/status after partial/full/retry.",
+      "m11_sales_order_lines_rest_contract": "OPEN — GET /sales-orders currently omits sales_order_lines; UI fails closed instead of fabricating IDs/quantities.",
+      "live_staging_restore": "NOT_VERIFIED — CI verify-restore is non-destructive and does not prove a real Staging/Cloud SQL restore.",
+      "p0_count": "0 P0 proven from inspected evidence; P1 blockers remain open."
+    }
   }
 }

@@ -149,3 +149,8 @@ This addendum is the controlling Owner decision for V1.0 release scope; it prese
 - Web client/UX work for M13 canonical `document_payload`, run-due and M28-linked payment, E3 operations screens, M56 encrypted backup/verify, and M14 PO→GR→supplier invoice exists in the PR branch. These are **code present, not closed** until full Chromium/PG16/17 proof passes.
 - Backend SURGICAL_FIX blockers remain Antigravity-owned: strict O2C Zod tax contract and PG fixtures; undefined `salesOrderId`; M13 persisted M28-link and schedule balance/status reconciliation; M11 sales-order line read contract.
 - The canonical 60-row mapping plus Owner scope overlay is maintained in `MASTER_CROSSWALK_AND_FEATURE_INVENTORY.md` under the 2026-12-25 section; no registry waves or protected assets were rewritten.
+
+
+### 2026-12-25 — PR #8 Run #332 evidence delta
+
+Run #332 on exact SHA `31edab80b0371ef453d5469867afa22012caab73` completed 6/10; all six passes (Web, Firestore, P2P, Mobile, Docker, Android/Room v8) are recorded in the E1/E2 closure matrix. The four failures are Batch3 M14 GR post SQLSTATE 42703, O2C Chromium 422, PG16 and PG17 E3 undefined `salesOrderId` plus O2C PATCH 422. Antigravity SURGICAL_FIX identifies the PO header audit columns missing from Migration 0009. No change to Owner scope or registry `is_implemented` flags.
