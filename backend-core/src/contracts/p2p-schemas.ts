@@ -145,6 +145,7 @@ export const P2pMatchingTolerancesOutputSchema = z.strictObject({
 // =============================================================================
 
 export const GoodsReceiptLineInputSchema = z.strictObject({
+  purchase_order_line_id: z.string().uuid().optional(),
   item_id: z.string().uuid(),
   uom_id: z.string().uuid(),
   received_qty_scaled: PositiveScaledQtyStringSchema,
@@ -156,6 +157,7 @@ export const GoodsReceiptLineInputSchema = z.strictObject({
 });
 
 export const CreateGoodsReceiptPayloadSchema = z.strictObject({
+  purchase_order_id: z.string().uuid().optional(),
   party_link_id: z.string().uuid(),
   warehouse_id: z.string().uuid(),
   fiscal_period_id: z.string().uuid(),
@@ -202,6 +204,7 @@ export const ReverseGoodsReceiptPayloadSchema = z.strictObject({
 // =============================================================================
 
 export const SupplierInvoiceLineInputSchema = z.strictObject({
+  purchase_order_line_id: z.string().uuid().optional(),
   line_kind: z.enum(["stock", "service", "expense", "asset"]).default("stock"),
   goods_receipt_line_id: z.string().uuid().nullable().optional(),
   item_id: z.string().uuid().nullable().optional(),
