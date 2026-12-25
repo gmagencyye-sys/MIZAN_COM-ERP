@@ -74,7 +74,9 @@ const fullPayPermissions = [
 ];
 
 test("E4 Web M37: employee directory renders bilingual UI and gates compensation with the three canonical permissions", () => {
-  const apiClient = new MizanWebApiClient({ baseUrl: "http://localhost:8787", bearerToken: "test-token" });
+  const apiClient = new MizanWebApiClient({ baseUrl: "https://api.test.mizancom.example",
+    windowOrigin: "https://app.test.mizancom.example",
+    allowedOrigins: ["https://api.test.mizancom.example"], bearerToken: "test-token" });
   const ownerContext = makeEntityContext("owner", fullPayPermissions);
   const ownerHtml = renderToStaticMarkup(React.createElement(EmployeesView, {
     locale: "ar", dict: getDictionary("ar"), isOnline: true, tenantContext, entityContext: ownerContext, apiClient,
@@ -90,7 +92,8 @@ test("E4 Web M37: employee directory renders bilingual UI and gates compensation
   assert.ok(viewerHtml.includes('data-testid="employees-view"'));
   assert.equal(viewerHtml.includes('data-testid="employee-form"'), false);
   assert.equal(viewerHtml.includes('data-testid="employee-base-salary-input"'), false);
-  assert.ok(viewerHtml.includes("Employees & HR Directory"));
+  assert.ok(viewerHtml.includes('data-testid="employee-search-input"'));
+  assert.ok(viewerHtml.includes('placeholder="Search employee code, name or job title"'));
 
   const incompleteContext = makeEntityContext("admin", [
     "entity.members.read", "entity.members.manage", "sales_invoice.margin.read", "report.cost_margin.read",
@@ -102,7 +105,9 @@ test("E4 Web M37: employee directory renders bilingual UI and gates compensation
 });
 
 test("E4 Web M38: payroll access follows REST read permissions and action permissions, not catalog shorthand", () => {
-  const apiClient = new MizanWebApiClient({ baseUrl: "http://localhost:8787", bearerToken: "test-token" });
+  const apiClient = new MizanWebApiClient({ baseUrl: "https://api.test.mizancom.example",
+    windowOrigin: "https://app.test.mizancom.example",
+    allowedOrigins: ["https://api.test.mizancom.example"], bearerToken: "test-token" });
   const accountantContext = makeEntityContext("accountant", fullPayPermissions);
   const accountantHtml = renderToStaticMarkup(React.createElement(PayrollRunsView, {
     locale: "en", dict: getDictionary("en"), isOnline: true, tenantContext, entityContext: accountantContext, apiClient,
@@ -116,7 +121,8 @@ test("E4 Web M38: payroll access follows REST read permissions and action permis
     locale: "ar", dict: getDictionary("ar"), isOnline: true, tenantContext, entityContext: viewerContext, apiClient,
   }));
   assert.equal(viewerHtml.includes('data-testid="payroll-runs-view"'), false);
-  assert.ok(viewerHtml.includes("journal_entry.read + report.cost_margin.read"));
+  assert.ok(viewerHtml.includes("journal_entry.read"));
+  assert.ok(viewerHtml.includes("report.cost_margin.read"));
 
   const operatorContext = makeEntityContext("operator", ["expense_claim.read", "payment.post"]);
   const operatorHtml = renderToStaticMarkup(React.createElement(PayrollRunsView, {
@@ -159,7 +165,9 @@ test("M37 command client sends central command envelope and idempotency/hash hea
   let observedUrl = "";
   let observedInit: RequestInit | undefined;
   const apiClient = new MizanWebApiClient({
-    baseUrl: "http://localhost:8787",
+    baseUrl: "https://api.test.mizancom.example",
+    windowOrigin: "https://app.test.mizancom.example",
+    allowedOrigins: ["https://api.test.mizancom.example"],
     bearerToken: "test-token",
     fetchImpl: async (input: RequestInfo | URL, init?: RequestInit) => {
       observedUrl = String(input);
@@ -201,7 +209,9 @@ test("M38 disbursement client sends the M28 payload in the central command envel
   let observedUrl = "";
   let observedInit: RequestInit | undefined;
   const apiClient = new MizanWebApiClient({
-    baseUrl: "http://localhost:8787",
+    baseUrl: "https://api.test.mizancom.example",
+    windowOrigin: "https://app.test.mizancom.example",
+    allowedOrigins: ["https://api.test.mizancom.example"],
     bearerToken: "test-token",
     fetchImpl: async (input: RequestInfo | URL, init?: RequestInit) => {
       observedUrl = String(input);
