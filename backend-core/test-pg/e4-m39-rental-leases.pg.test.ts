@@ -1092,13 +1092,13 @@ describe("Wave E4 Slice 3 — PostgreSQL Full Vertical Closure: M39 Rental Lease
         [assetB, w.aeA]
       );
       await c1.query(
-        `INSERT INTO public.rental_contracts (id, accounting_entity_id, rental_asset_id, party_link_id, contract_number, start_date, end_date, periodic_rent_minor, status, created_by_user_id)
-         VALUES (gen_random_uuid(), $1, $2, $3, 'SQL-A', '2026-01-01', '2026-01-31', 1000, 'active', $4)`,
+        `INSERT INTO public.rental_contracts (id, accounting_entity_id, rental_asset_id, party_link_id, contract_number, currency_code, start_date, end_date, periodic_rent_minor, status, created_by_user_id)
+         VALUES (gen_random_uuid(), $1, $2, $3, 'SQL-A', 'SAR', '2026-01-01', '2026-01-31', 1000, 'active', $4)`,
         [w.aeA, assetB, w.tenantLinkA, w.ownerA]
       );
       const loseInsert = c2.query(
-        `INSERT INTO public.rental_contracts (id, accounting_entity_id, rental_asset_id, party_link_id, contract_number, start_date, end_date, periodic_rent_minor, status, created_by_user_id)
-         VALUES (gen_random_uuid(), $1, $2, $3, 'SQL-B', '2026-01-01', '2026-01-31', 1000, 'active', $4)`,
+        `INSERT INTO public.rental_contracts (id, accounting_entity_id, rental_asset_id, party_link_id, contract_number, currency_code, start_date, end_date, periodic_rent_minor, status, created_by_user_id)
+         VALUES (gen_random_uuid(), $1, $2, $3, 'SQL-B', 'SAR', '2026-01-01', '2026-01-31', 1000, 'active', $4)`,
         [w.aeA, assetB, w.tenantLinkA, w.ownerA]
       ).then(() => null, (err: unknown) => err);
       await new Promise<void>((r) => setTimeout(r, 20));
