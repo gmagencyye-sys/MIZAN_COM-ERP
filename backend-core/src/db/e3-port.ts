@@ -8,6 +8,7 @@ import type {
   CreateQuotationPayload,
   CreateQuotationRevisionPayload,
   CreateRecurringTemplatePayload,
+  RunRecurringTemplatesPayload,
   CreateSalesDeliveryPayload,
   CreateSalesOrderPayload,
   ClosePosSessionPayload,
@@ -84,6 +85,26 @@ export interface MizanE3PersistencePort {
   // M13 Recurring Templates & Installments
   listRecurringTemplates(params: { readonly ctx: TrustedRequestContext }): Promise<readonly Record<string, unknown>[]>;
   createRecurringTemplate(params: E3CommandParams<CreateRecurringTemplatePayload>): Promise<E3CommandResult>;
+  claimDueRecurringTemplateRuns(params: {
+    readonly ctx: TrustedRequestContext;
+    readonly asOfDate: string;
+    readonly limit: number;
+    readonly allowedDocumentKinds: readonly ("sales_invoice" | "supplier_invoice")[];
+  }): Promise<readonly Record<string, unknown>[]>;
+  completeRecurringTemplateRun(params: {
+    readonly ctx: TrustedRequestContext;
+    readonly runId: string;
+    readonly documentTable: "sales_invoices" | "supplier_invoices";
+    readonly documentId: string;
+    readonly generatedAmountMinor: string;
+    readonly meta: ResponseMeta;
+  }): Promise<void>;
+  failRecurringTemplateRun(params: {
+    readonly ctx: TrustedRequestContext;
+    readonly runId: string;
+    readonly errorCode: string;
+    readonly meta: ResponseMeta;
+  }): Promise<void>;
   listInstallmentSchedules(params: {
     readonly ctx: TrustedRequestContext;
     readonly sourceTable?: string | undefined;
