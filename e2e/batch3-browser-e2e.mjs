@@ -1520,7 +1520,14 @@ async function main() {
         [aeId, e3PosOrderId]
       );
       const stock = await tx.query(
-        `SELECT on_hand_qty_scaled::text AS on_hand FROM public.warehouse_stock
+        `SELECT COALESCE(SUM(quantity_scaled),0)::text AS on_hand
+         FROM public.stock_movements
+         WHERE accounting_entity_id = $1 AND warehouse_id = $2::uuid AND item_id = $3::uuid`,
+        [aeId, e3WarehouseId, e3StockItemId]
+      );
+      const fifo = await tx.query(
+        `SELECT COALESCE(SUM(remaining_qty_scaled),0)::text AS remaining
+         FROM public.inventory_fifo_layers
          WHERE accounting_entity_id = $1 AND warehouse_id = $2::uuid AND item_id = $3::uuid`,
         [aeId, e3WarehouseId, e3StockItemId]
       );
@@ -1534,7 +1541,7 @@ async function main() {
          WHERE accounting_entity_id = $1 AND entity_id IN ($2::uuid, $3::uuid)`,
         [aeId, e3PosSessionId, e3PosOrderId]
       );
-      return { session: session.rows[0], journal: journal.rows[0], order: order.rows[0], stock: stock.rows[0], gl: gl.rows[0], auditCount: audits.rows[0]?.count ?? 0 };
+      return { session: session.rows[0], journal: journal.rows[0], order: order.rows[0], stock: stock.rows[0], fifo: fifo.rows[0], gl: gl.rows[0], auditCount: audits.rows[0]?.count ?? 0 };
     });
     assert.equal(e3PosProof.journal?.code, e3PosJournalCode);
     assert.equal(e3PosProof.journal?.is_active, true);
@@ -1543,7 +1550,8 @@ async function main() {
     assert.equal(e3PosProof.session?.variance_minor, "0");
     assert.equal(e3PosProof.order?.status, "completed");
     assert.equal(e3PosProof.order?.grand_total_minor, "5000");
-    assert.equal(e3PosProof.stock?.on_hand, "900", "POS checkout must issue exactly one unit from FIFO stock");
+    assert.equal(e3PosProof.stock?.on_hand, "900", "POS movement ledger must net one unit out");
+    assert.equal(e3PosProof.fifo?.remaining, "900", "FIFO valuation layers must decrement exactly one unit");
     assert.equal(e3PosProof.gl?.balance, "0", "POS checkout journal must balance to zero");
     assert.ok(e3PosProof.auditCount >= 2, "POS open/checkout/close must have audit events");
 
@@ -1597,7 +1605,14 @@ async function main() {
         [aeId, e3SourceLine.id]
       );
       const stock = await tx.query(
-        `SELECT on_hand_qty_scaled::text AS on_hand FROM public.warehouse_stock
+        `SELECT COALESCE(SUM(quantity_scaled),0)::text AS on_hand
+         FROM public.stock_movements
+         WHERE accounting_entity_id = $1 AND warehouse_id = $2::uuid AND item_id = $3::uuid`,
+        [aeId, e3WarehouseId, e3StockItemId]
+      );
+      const fifo = await tx.query(
+        `SELECT COALESCE(SUM(remaining_qty_scaled),0)::text AS remaining
+         FROM public.inventory_fifo_layers
          WHERE accounting_entity_id = $1 AND warehouse_id = $2::uuid AND item_id = $3::uuid`,
         [aeId, e3WarehouseId, e3StockItemId]
       );
@@ -1610,13 +1625,14 @@ async function main() {
         `SELECT COUNT(*)::int AS count FROM public.audit_logs WHERE accounting_entity_id = $1 AND entity_id = $2::uuid`,
         [aeId, e3DeliveryId]
       );
-      return { delivery: delivery.rows[0], line: line.rows[0], orderLine: orderLine.rows[0], stock: stock.rows[0], gl: gl.rows[0], auditCount: audit.rows[0]?.count ?? 0 };
+      return { delivery: delivery.rows[0], line: line.rows[0], orderLine: orderLine.rows[0], stock: stock.rows[0], fifo: fifo.rows[0], gl: gl.rows[0], auditCount: audit.rows[0]?.count ?? 0 };
     });
     assert.equal(e3DeliveryProof.delivery?.status, "posted");
     assert.equal(e3DeliveryProof.line?.quantity, "100");
     assert.equal(e3DeliveryProof.line?.cost, "1000");
     assert.equal(e3DeliveryProof.orderLine?.delivered, "100");
-    assert.equal(e3DeliveryProof.stock?.on_hand, "800");
+    assert.equal(e3DeliveryProof.stock?.on_hand, "800", "M11 stock movement ledger must net the delivered unit out");
+    assert.equal(e3DeliveryProof.fifo?.remaining, "800", "M11 must consume the linked FIFO layer");
     assert.equal(e3DeliveryProof.gl?.balance, "0", "M11 delivery COGS journal must balance");
     assert.ok(e3DeliveryProof.auditCount >= 1, "M11 delivery must append an audit event");
 
@@ -1695,7 +1711,14 @@ async function main() {
         [aeId, grniAccId, [gr.rows[0]?.journal_entry_id, si.rows[0]?.journal_entry_id].filter(Boolean)]
       );
       const stock = await tx.query(
-        `SELECT on_hand_qty_scaled::text AS on_hand FROM public.warehouse_stock
+        `SELECT COALESCE(SUM(quantity_scaled),0)::text AS on_hand
+         FROM public.stock_movements
+         WHERE accounting_entity_id = $1 AND warehouse_id = $2::uuid AND item_id = $3::uuid`,
+        [aeId, e3WarehouseId, e3StockItemId]
+      );
+      const fifo = await tx.query(
+        `SELECT COALESCE(SUM(remaining_qty_scaled),0)::text AS remaining
+         FROM public.inventory_fifo_layers
          WHERE accounting_entity_id = $1 AND warehouse_id = $2::uuid AND item_id = $3::uuid`,
         [aeId, e3WarehouseId, e3StockItemId]
       );
@@ -1704,7 +1727,7 @@ async function main() {
          WHERE accounting_entity_id = $1 AND entity_id IN ($2::uuid, $3::uuid, $4::uuid)`,
         [aeId, e3PurchaseOrderId, gr.rows[0]?.id, si.rows[0]?.id]
       );
-      return { po: po.rows[0], gr: gr.rows[0] ?? null, si: si.rows[0] ?? null, grni: grni.rows[0], stock: stock.rows[0], auditCount: audits.rows[0]?.count ?? 0 };
+      return { po: po.rows[0], gr: gr.rows[0] ?? null, si: si.rows[0] ?? null, grni: grni.rows[0], stock: stock.rows[0], fifo: fifo.rows[0], auditCount: audits.rows[0]?.count ?? 0 };
     });
     assert.ok(["received", "partially_received"].includes(e3M14Proof.po?.status), "M14 PO must advance only after linked receipt");
     assert.equal(e3M14Proof.gr?.status, "posted");
@@ -1712,7 +1735,8 @@ async function main() {
     assert.equal(e3M14Proof.si?.match_status, "matched");
     assert.equal(e3M14Proof.si?.total, "2000");
     assert.equal(e3M14Proof.grni?.balance, "0", "GRNI must reconcile to zero after matched supplier invoice posting");
-    assert.equal(e3M14Proof.stock?.on_hand, "1000", "PO receipt must replenish the two units consumed by POS and delivery");
+    assert.equal(e3M14Proof.stock?.on_hand, "1000", "M14 receipt must restore the two units issued by POS and delivery");
+    assert.equal(e3M14Proof.fifo?.remaining, "1000", "M14 posted GR must create a FIFO layer for the received quantity");
     assert.ok(e3M14Proof.auditCount >= 5, "M14 PO/GR/match/approve/post must be audited");
     console.log("E3_M07_M08_M09_M11_M14_BROWSER_E2E=PASS (Chromium quotations/revisions/conversion, POS session checkout/close, sales delivery, PO->GR->supplier invoice, balanced GL, inventory reconciliation, audit)");
 
