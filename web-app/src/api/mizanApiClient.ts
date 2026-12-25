@@ -5825,4 +5825,3 @@ export interface BudgetVarianceResponse {
   readonly totals: BudgetVarianceMetrics;
   readonly lines: readonly BudgetVarianceLineItem[];
 }
-
