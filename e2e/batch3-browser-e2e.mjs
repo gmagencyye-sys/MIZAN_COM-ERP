@@ -399,6 +399,19 @@ async function main() {
       [aprilPeriodId, mayPeriodId, aeId]
     );
 
+    const e3RunDate = new Date().toISOString().slice(0, 10);
+    const e3RunMonth = e3RunDate.slice(0, 7);
+    if (e3RunMonth !== "2026-04" && e3RunMonth !== "2026-05") {
+      const [runYear, runMonth] = e3RunMonth.split("-").map(Number);
+      const runMonthStart = e3RunMonth + "-01";
+      const runMonthEnd = new Date(Date.UTC(runYear, runMonth, 0)).toISOString().slice(0, 10);
+      await adminExec.query(
+        `INSERT INTO public.fiscal_periods (id, accounting_entity_id, code, name, start_date, end_date, status)
+         VALUES ($1, $2, $3, $3, $4::date, $5::date, 'open')`,
+        [randomUUID(), aeId, e3RunMonth, runMonthStart, runMonthEnd]
+      );
+    }
+
     const coaRows = [
       [cashGlId, "1010", "Main Safe Cash SAR", "asset", "debit", "SAR"],
       [bankSarGlId, "1020", "Operating Bank SAR", "asset", "debit", "SAR"],
@@ -1173,6 +1186,498 @@ async function main() {
     assert.equal(e3Persisted.opportunityAuditCount, 1, "CRM opportunity must have one audit record");
     assert.equal(e3Persisted.tierAuditCount, 1, "Price Tier must have one audit record");
     console.log("E3_CRM_PRICE_TIERS_BROWSER_E2E=PASS (Chromium UI CRUD, REST 201/200, PostgreSQL persistence, audit, reload)");
+
+
+    // E3 M07/M08/M09/M11/M14 — real UI -> REST -> PostgreSQL workflows with reconciled stock/GL.
+    const e3Suffix = randomUUID().slice(0, 8).toUpperCase();
+    const e3UomRes = await signedApiRequest(checkerAuth.idToken, "POST", "/uoms", {
+      code: "E3PCS-" + e3Suffix,
+      name: "E3 Test Piece " + e3Suffix,
+      unit_scale: 2,
+    });
+    assert.equal(e3UomRes.status, 201, "E3 stock UOM seed must return 201");
+    const e3UomId = e3UomRes.json.resource_id;
+
+    const e3WarehouseRes = await signedApiRequest(checkerAuth.idToken, "POST", "/warehouses", {
+      code: "E3WH-" + e3Suffix,
+      name: "E3 Browser Warehouse " + e3Suffix,
+      site_id: siteId,
+      status: "active",
+      allow_negative_stock: false,
+    });
+    assert.equal(e3WarehouseRes.status, 201, "E3 warehouse seed must return 201");
+    const e3WarehouseId = e3WarehouseRes.json.resource_id;
+
+    const e3StockItemRes = await signedApiRequest(checkerAuth.idToken, "POST", "/items", {
+      sku: "E3-STOCK-" + e3Suffix,
+      name: "E3 Browser FIFO Item " + e3Suffix,
+      item_type: "stock",
+      uom_id: e3UomId,
+      valuation_method: "fifo",
+      default_unit_price_minor: "5000",
+      inventory_account_id: invAccId,
+      cogs_account_id: cogsAccId,
+      revenue_account_id: revAccId,
+    });
+    assert.equal(e3StockItemRes.status, 201, "E3 stock item seed must return 201");
+    const e3StockItemId = e3StockItemRes.json.resource_id;
+
+    const e3SupplierRes = await signedApiRequest(checkerAuth.idToken, "POST", "/suppliers", {
+      code: "E3-SUP-" + e3Suffix,
+      display_name: "E3 Browser Supplier " + e3Suffix,
+      party_role: "supplier",
+      preferred_currency_code: "SAR",
+      payment_terms_days: 0,
+      ap_account_id: apAccId,
+    });
+    assert.equal(e3SupplierRes.status, 201, "E3 supplier seed must return 201");
+    const e3SupplierId = e3SupplierRes.json.resource_id;
+
+    const e3ToleranceRes = await signedApiRequest(checkerAuth.idToken, "PUT", "/matching-tolerances", {
+      qty_tolerance_bps: 0,
+      price_tolerance_bps: 0,
+      tax_tolerance_minor: "0",
+      require_maker_checker_above_minor: "100000000",
+      block_payment_on_hold: true,
+      allow_unallocated_supplier_advance: false,
+    });
+    assert.ok([200, 201].includes(e3ToleranceRes.status), "E3 P2P matching tolerances must be configured");
+
+    // Opening inventory is a balanced GL journal plus the canonical stock movement, FIFO layer and warehouse balance.
+    const e3Opening = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+      const openingJeId = randomUUID();
+      const seq = await tx.query(
+        "SELECT public.fn_allocate_document_sequence($1::uuid, 'GLOBAL', 'JE_ENTRY_NUM')::text AS seq",
+        [aeId]
+      );
+      const docNo = "E3-OPEN-" + e3Suffix;
+      const idem = "e3-opening-" + e3Suffix;
+      await tx.query(
+        \`INSERT INTO public.journal_entries (
+           id, accounting_entity_id, site_id, document_number, entry_number, fiscal_period_id,
+           entry_date, description, idempotency_key, request_hash, entity_name_snapshot,
+           created_by_user_id, created_by_name, created_by_role, updated_by_user_id, updated_by_name
+         ) VALUES ($1,$2,$3,$4,$5,$6,'2026-04-01',$7,$8,repeat('e',64),
+                   'Al-Mizan Batch 3 Holding SA',$9,'Salma Batch3 Checker','owner',$9,'Salma Batch3 Checker')\`,
+        [openingJeId, aeId, siteId, docNo, seq.rows[0].seq, aprilPeriodId, "E3 opening stock", idem, checkerId]
+      );
+      await tx.query(
+        \`INSERT INTO public.postings (
+           accounting_entity_id, journal_entry_id, line_no, account_id, currency_code,
+           amount_minor, exchange_rate, base_amount_minor, memo
+         ) VALUES
+           ($1,$2,1,$3,'SAR',10000,1.000000,10000,'E3 opening inventory'),
+           ($1,$2,2,$4,'SAR',-10000,1.000000,-10000,'E3 opening equity')\`,
+        [aeId, openingJeId, invAccId, openingEquityId]
+      );
+      const movementId = randomUUID();
+      await tx.query(
+        \`INSERT INTO public.stock_movements (
+           id, accounting_entity_id, document_number, item_id, warehouse_id, movement_type,
+           quantity_scaled, unit_scale, unit_cost_minor, total_cost_minor, journal_entry_id,
+           created_by_user_id, created_by_name, created_at_utc
+         ) VALUES ($1,$2,$3,$4,$5,'receipt',1000,2,1000,10000,$6,$7,'Salma Batch3 Checker','2026-04-01T00:00:00Z')\`,
+        [movementId, aeId, docNo, e3StockItemId, e3WarehouseId, openingJeId, checkerId]
+      );
+      await tx.query(
+        \`INSERT INTO public.inventory_fifo_layers (
+           accounting_entity_id, item_id, warehouse_id, source_movement_id,
+           received_at_utc, initial_qty_scaled, remaining_qty_scaled, unit_scale, unit_cost_minor
+         ) VALUES ($1,$2,$3,$4,'2026-04-01T00:00:00Z',1000,1000,2,1000)\`,
+        [aeId, e3StockItemId, e3WarehouseId, movementId]
+      );
+      await tx.query(
+        \`INSERT INTO public.warehouse_stock (
+           accounting_entity_id, warehouse_id, item_id, on_hand_qty_scaled, reserved_qty_scaled
+         ) VALUES ($1,$2,$3,1000,0)\`,
+        [aeId, e3WarehouseId, e3StockItemId]
+      );
+      return { openingJeId, movementId };
+    });
+
+    await syncPageToTab(checkerPage, "nav-commercial");
+    await checkerPage.waitForSelector('[data-testid="commercial-tab-e3-operations"]');
+    await checkerPage.click('[data-testid="commercial-tab-e3-operations"]');
+    await checkerPage.waitForSelector('[data-testid="e3-operational-workspace"]');
+
+    // M07: create quotation -> send -> create revision -> send/accept -> atomically convert accepted lines into M08.
+    await checkerPage.click('[data-testid="e3-tab-M07"]');
+    const e3QuotationPayload = {
+      party_link_id: customerId,
+      issue_date: "2026-04-20",
+      valid_until: "2026-04-30",
+      currency_code: "SAR",
+      grand_total_minor: "5000",
+      lines: [{
+        item_id: e3StockItemId,
+        warehouse_id: e3WarehouseId,
+        qty_scaled: "100",
+        unit_price_minor: "5000",
+        tax_category: "exempt",
+      }],
+    };
+    await checkerPage.fill('[data-testid="e3-payload-M07"]', JSON.stringify(e3QuotationPayload));
+    const [e3QuotationCreateResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/quotations")),
+      checkerPage.click('[data-testid="e3-create-quotation"]'),
+    ]);
+    assert.equal(e3QuotationCreateResponse.status(), 201, "M07 quotation create must return 201");
+    const e3QuotationCreateBody = await e3QuotationCreateResponse.json();
+    const e3QuotationId = e3QuotationCreateBody.resource_id ?? e3QuotationCreateBody.data?.id;
+    assert.ok(e3QuotationId, "M07 create must return a quotation ID");
+    await checkerPage.waitForSelector('[data-testid="e3-select-row-' + e3QuotationId + '"]');
+    await checkerPage.click('[data-testid="e3-select-row-' + e3QuotationId + ']');
+
+    const transitionE3Quotation = async (target) => {
+      await checkerPage.selectOption('[data-testid="e3-target-status"]', target);
+      const [response] = await Promise.all([
+        checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/quotations/" + e3QuotationId + "/transition")),
+        checkerPage.click('[data-testid="e3-transition-selected"]'),
+      ]);
+      assert.equal(response.status(), 200, "M07 quotation transition to " + target + " must return 200");
+      await checkerPage.waitForFunction(() => {
+        const b = document.querySelector('[data-testid="e3-transition-selected"]');
+        return Boolean(b) && !b.disabled;
+      });
+    };
+    await transitionE3Quotation("sent");
+    const e3RevisionPayload = {
+      issue_date: "2026-04-21",
+      valid_until: "2026-04-30",
+      currency_code: "SAR",
+      grand_total_minor: "5500",
+      lines: [{
+        item_id: e3StockItemId,
+        warehouse_id: e3WarehouseId,
+        qty_scaled: "100",
+        unit_price_minor: "5500",
+        tax_category: "exempt",
+      }],
+    };
+    await checkerPage.fill('[data-testid="e3-payload-M07"]', JSON.stringify(e3RevisionPayload));
+    const [e3RevisionResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/quotations/" + e3QuotationId + "/revisions")),
+      checkerPage.click('[data-testid="e3-create-quotation-revision"]'),
+    ]);
+    assert.equal(e3RevisionResponse.status(), 201, "M07 new revision must return 201");
+    await checkerPage.waitForFunction(() => {
+      const b = document.querySelector('[data-testid="e3-transition-selected"]');
+      return Boolean(b) && !b.disabled;
+    });
+    await transitionE3Quotation("sent");
+    await transitionE3Quotation("accepted");
+    await checkerPage.fill('[data-testid="e3-convert-order-date"]', "2026-04-22");
+    const [e3ConvertResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/quotations/" + e3QuotationId + "/convert-to-order")),
+      checkerPage.click('[data-testid="e3-convert-quotation"]'),
+    ]);
+    assert.ok([200, 201].includes(e3ConvertResponse.status()), "M07 accepted quotation conversion must return 200/201");
+    const e3ConvertBody = await e3ConvertResponse.json();
+    const e3SalesOrderId = e3ConvertBody.resource_id ?? e3ConvertBody.data?.id;
+    assert.ok(e3SalesOrderId, "M07 conversion must return the M08 sales-order ID");
+    const e3QuotationProof = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+      const quote = await tx.query(
+        \`SELECT status, current_revision_no, grand_total_minor::text AS total
+         FROM public.quotations WHERE accounting_entity_id = $1 AND id = $2::uuid\`,
+        [aeId, e3QuotationId]
+      );
+      const revisions = await tx.query(
+        \`SELECT revision_no, status, grand_total_minor::text AS total
+         FROM public.quotation_revisions WHERE accounting_entity_id = $1 AND quotation_id = $2::uuid
+         ORDER BY revision_no\`,
+        [aeId, e3QuotationId]
+      );
+      const order = await tx.query(
+        \`SELECT id, status, grand_total_minor::text AS total
+         FROM public.sales_orders WHERE accounting_entity_id = $1 AND quotation_id = $2::uuid\`,
+        [aeId, e3QuotationId]
+      );
+      const lines = await tx.query(
+        \`SELECT COUNT(*)::int AS count, COALESCE(SUM(line_total_minor),0)::text AS total,
+                COUNT(source_quotation_line_id)::int AS transferred
+         FROM public.sales_order_lines WHERE accounting_entity_id = $1 AND sales_order_id = $2::uuid\`,
+        [aeId, e3SalesOrderId]
+      );
+      const audits = await tx.query(
+        \`SELECT COUNT(*)::int AS count FROM public.audit_logs
+         WHERE accounting_entity_id = $1 AND entity_id IN ($2::uuid, $3::uuid)\`,
+        [aeId, e3QuotationId, e3SalesOrderId]
+      );
+      return { quote: quote.rows[0], revisions: revisions.rows, order: order.rows[0], lines: lines.rows[0], auditCount: audits.rows[0]?.count ?? 0 };
+    });
+    assert.equal(e3QuotationProof.quote?.status, "converted");
+    assert.equal(e3QuotationProof.quote?.current_revision_no, 2);
+    assert.equal(e3QuotationProof.quote?.total, "5500");
+    assert.equal(e3QuotationProof.revisions.length, 2);
+    assert.equal(e3QuotationProof.revisions[0]?.status, "superseded");
+    assert.equal(e3QuotationProof.revisions[1]?.status, "accepted");
+    assert.equal(e3QuotationProof.order?.status, "open");
+    assert.equal(e3QuotationProof.lines?.count, 1);
+    assert.equal(e3QuotationProof.lines?.transferred, 1, "Accepted quotation line must be atomically sourced into M08");
+    assert.equal(e3QuotationProof.lines?.total, "5500");
+    assert.ok(e3QuotationProof.auditCount >= 4, "M07 revision/send/accept/conversion must be audited");
+
+    // M08: the converted order must be visible and selectable in the sales-orders register.
+    await checkerPage.click('[data-testid="e3-tab-M08"]');
+    await checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes("/sales-orders") && r.status() === 200);
+    await checkerPage.waitForSelector('[data-testid="e3-select-row-' + e3SalesOrderId + '"]');
+
+    // M09: open a cash-backed POS session, checkout one FIFO item, then close at the exact counted amount.
+    await checkerPage.click('[data-testid="e3-tab-M09"]');
+    const e3SessionCode = "E3-POS-" + e3Suffix;
+    await checkerPage.fill('[data-testid="e3-payload-M09-open"]', JSON.stringify({
+      cash_account_id: accountsDb.cshSarId,
+      site_id: siteId,
+      session_code: e3SessionCode,
+      currency_code: "SAR",
+      opening_float_minor: "0",
+    }));
+    const [e3SessionCreateResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/pos/sessions")),
+      checkerPage.click('[data-testid="e3-open-pos-session"]'),
+    ]);
+    assert.equal(e3SessionCreateResponse.status(), 201, "M09 open session must return 201");
+    const e3SessionCreateBody = await e3SessionCreateResponse.json();
+    const e3PosSessionId = e3SessionCreateBody.resource_id ?? e3SessionCreateBody.data?.id;
+    assert.ok(e3PosSessionId, "M09 session must return a session ID");
+    await checkerPage.waitForSelector('[data-testid="e3-select-row-' + e3PosSessionId + '"]');
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes("/pos/orders") && r.status() === 200),
+      checkerPage.click('[data-testid="e3-select-row-' + e3PosSessionId + ']'),
+    ]);
+    await checkerPage.fill('[data-testid="e3-payload-M09-checkout"]', JSON.stringify({
+      pos_session_id: e3PosSessionId,
+      party_link_id: customerId,
+      currency_code: "SAR",
+      lines: [{
+        item_id: e3StockItemId,
+        warehouse_id: e3WarehouseId,
+        qty_scaled: "100",
+        unit_price_minor: "5000",
+        tax_category: "exempt",
+      }],
+    }));
+    const [e3PosCheckoutResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/pos/checkout")),
+      checkerPage.click('[data-testid="e3-pos-checkout"]'),
+    ]);
+    assert.equal(e3PosCheckoutResponse.status(), 201, "M09 checkout must return 201");
+    const e3PosCheckoutBody = await e3PosCheckoutResponse.json();
+    const e3PosOrderId = e3PosCheckoutBody.resource_id ?? e3PosCheckoutBody.data?.id;
+    assert.ok(e3PosOrderId, "M09 checkout must return a POS order ID");
+    await checkerPage.fill('[data-testid="e3-pos-closing-counted"]', "5000");
+    const [e3SessionCloseResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/pos/sessions/" + e3PosSessionId + "/close")),
+      checkerPage.click('[data-testid="e3-close-pos-session"]'),
+    ]);
+    assert.equal(e3SessionCloseResponse.status(), 200, "M09 close must return 200");
+
+    const e3PosProof = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+      const session = await tx.query(
+        \`SELECT status, opening_float_minor::text AS opening_float_minor,
+                closing_counted_minor::text AS closing_counted_minor, variance_minor::text AS variance_minor
+         FROM public.pos_sessions WHERE accounting_entity_id = $1 AND id = $2::uuid\`,
+        [aeId, e3PosSessionId]
+      );
+      const order = await tx.query(
+        \`SELECT status, grand_total_minor::text AS grand_total_minor, journal_entry_id
+         FROM public.pos_orders WHERE accounting_entity_id = $1 AND id = $2::uuid\`,
+        [aeId, e3PosOrderId]
+      );
+      const stock = await tx.query(
+        \`SELECT on_hand_qty_scaled::text AS on_hand FROM public.warehouse_stock
+         WHERE accounting_entity_id = $1 AND warehouse_id = $2::uuid AND item_id = $3::uuid\`,
+        [aeId, e3WarehouseId, e3StockItemId]
+      );
+      const gl = await tx.query(
+        \`SELECT COALESCE(SUM(amount_minor),0)::text AS balance
+         FROM public.postings WHERE accounting_entity_id = $1 AND journal_entry_id = $2::uuid\`,
+        [aeId, order.rows[0]?.journal_entry_id]
+      );
+      const audits = await tx.query(
+        \`SELECT COUNT(*)::int AS count FROM public.audit_logs
+         WHERE accounting_entity_id = $1 AND entity_id IN ($2::uuid, $3::uuid)\`,
+        [aeId, e3PosSessionId, e3PosOrderId]
+      );
+      return { session: session.rows[0], order: order.rows[0], stock: stock.rows[0], gl: gl.rows[0], auditCount: audits.rows[0]?.count ?? 0 };
+    });
+    assert.equal(e3PosProof.session?.status, "closed");
+    assert.equal(e3PosProof.session?.closing_counted_minor, "5000");
+    assert.equal(e3PosProof.session?.variance_minor, "0");
+    assert.equal(e3PosProof.order?.status, "completed");
+    assert.equal(e3PosProof.order?.grand_total_minor, "5000");
+    assert.equal(e3PosProof.stock?.on_hand, "900", "POS checkout must issue exactly one unit from FIFO stock");
+    assert.equal(e3PosProof.gl?.balance, "0", "POS checkout journal must balance to zero");
+    assert.ok(e3PosProof.auditCount >= 2, "POS open/checkout/close must have audit events");
+
+    // M11: select the converted order, pass its actual persisted line key, create delivery and reconcile stock/COGS.
+    await checkerPage.click('[data-testid="e3-tab-M11"]');
+    await checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes("/sales-orders") && r.status() === 200);
+    await checkerPage.waitForSelector('[data-testid="e3-select-row-' + e3SalesOrderId + '"]');
+    await checkerPage.click('[data-testid="e3-select-row-' + e3SalesOrderId + ']');
+    const e3SourceLine = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+      const line = await tx.query(
+        \`SELECT id, warehouse_id, qty_ordered_scaled::text AS qty_ordered_scaled
+         FROM public.sales_order_lines WHERE accounting_entity_id = $1 AND sales_order_id = $2::uuid
+         ORDER BY line_no LIMIT 1\`,
+        [aeId, e3SalesOrderId]
+      );
+      return line.rows[0] ?? null;
+    });
+    assert.ok(e3SourceLine?.id, "M11 must use a real persisted sales-order line ID");
+    await checkerPage.fill('[data-testid="e3-payload-M11"]', JSON.stringify({
+      sales_order_id: e3SalesOrderId,
+      movement_date: "2026-04-23",
+      reference_note: "E3 browser delivery " + e3Suffix,
+      lines: [{
+        sales_order_line_id: e3SourceLine.id,
+        warehouse_id: e3SourceLine.warehouse_id,
+        qty_delivered_scaled: "100",
+      }],
+    }));
+    const [e3DeliveryResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/sales-deliveries")),
+      checkerPage.click('[data-testid="e3-create-delivery"]'),
+    ]);
+    assert.equal(e3DeliveryResponse.status(), 201, "M11 delivery must return 201");
+    const e3DeliveryBody = await e3DeliveryResponse.json();
+    const e3DeliveryId = e3DeliveryBody.resource_id ?? e3DeliveryBody.data?.id;
+    assert.ok(e3DeliveryId, "M11 delivery must return a delivery ID");
+    const e3DeliveryProof = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+      const delivery = await tx.query(
+        \`SELECT id, status, journal_entry_id FROM public.sales_deliveries
+         WHERE accounting_entity_id = $1 AND id = $2::uuid\`,
+        [aeId, e3DeliveryId]
+      );
+      const line = await tx.query(
+        \`SELECT qty_delivered_scaled::text AS quantity, total_cost_minor::text AS cost
+         FROM public.sales_delivery_lines WHERE accounting_entity_id = $1 AND sales_delivery_id = $2::uuid\`,
+        [aeId, e3DeliveryId]
+      );
+      const orderLine = await tx.query(
+        \`SELECT qty_delivered_scaled::text AS delivered, qty_ordered_scaled::text AS ordered
+         FROM public.sales_order_lines WHERE accounting_entity_id = $1 AND id = $2::uuid\`,
+        [aeId, e3SourceLine.id]
+      );
+      const stock = await tx.query(
+        \`SELECT on_hand_qty_scaled::text AS on_hand FROM public.warehouse_stock
+         WHERE accounting_entity_id = $1 AND warehouse_id = $2::uuid AND item_id = $3::uuid\`,
+        [aeId, e3WarehouseId, e3StockItemId]
+      );
+      const gl = await tx.query(
+        \`SELECT COALESCE(SUM(amount_minor),0)::text AS balance
+         FROM public.postings WHERE accounting_entity_id = $1 AND journal_entry_id = $2::uuid\`,
+        [aeId, delivery.rows[0]?.journal_entry_id]
+      );
+      const audit = await tx.query(
+        \`SELECT COUNT(*)::int AS count FROM public.audit_logs WHERE accounting_entity_id = $1 AND entity_id = $2::uuid\`,
+        [aeId, e3DeliveryId]
+      );
+      return { delivery: delivery.rows[0], line: line.rows[0], orderLine: orderLine.rows[0], stock: stock.rows[0], gl: gl.rows[0], auditCount: audit.rows[0]?.count ?? 0 };
+    });
+    assert.equal(e3DeliveryProof.delivery?.status, "posted");
+    assert.equal(e3DeliveryProof.line?.quantity, "100");
+    assert.equal(e3DeliveryProof.line?.cost, "1000");
+    assert.equal(e3DeliveryProof.orderLine?.delivered, "100");
+    assert.equal(e3DeliveryProof.stock?.on_hand, "800");
+    assert.equal(e3DeliveryProof.gl?.balance, "0", "M11 delivery COGS journal must balance");
+    assert.ok(e3DeliveryProof.auditCount >= 1, "M11 delivery must append an audit event");
+
+    // M14: PO -> linked goods receipt -> inspect/accept/post -> three-way match -> approve -> supplier invoice post.
+    await checkerPage.click('[data-testid="e3-tab-M14"]');
+    const e3PurchaseOrderPayload = {
+      party_link_id: e3SupplierId,
+      order_date: "2026-04-24",
+      currency_code: "SAR",
+      grand_total_minor: "2000",
+      lines: [{
+        line_kind: "stock",
+        description: "E3 PO-linked FIFO receipt " + e3Suffix,
+        item_id: e3StockItemId,
+        warehouse_id: e3WarehouseId,
+        uom_id: e3UomId,
+        qty_ordered_scaled: "200",
+        unit_cost_minor: "1000",
+      }],
+    };
+    await checkerPage.fill('[data-testid="e3-payload-M14"]', JSON.stringify(e3PurchaseOrderPayload));
+    const [e3PoCreateResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/purchase-orders")),
+      checkerPage.click('[data-testid="e3-create-purchase-order"]'),
+    ]);
+    assert.equal(e3PoCreateResponse.status(), 201, "M14 PO create must return 201");
+    const e3PoCreateBody = await e3PoCreateResponse.json();
+    const e3PurchaseOrderId = e3PoCreateBody.resource_id ?? e3PoCreateBody.data?.id;
+    assert.ok(e3PurchaseOrderId, "M14 PO create must return a purchase-order ID");
+    await checkerPage.waitForSelector('[data-testid="e3-select-row-' + e3PurchaseOrderId + '"]');
+    await checkerPage.click('[data-testid="e3-select-row-' + e3PurchaseOrderId + ']');
+    await checkerPage.fill('[data-testid="e3-action-date"]', "2026-04-25");
+    await checkerPage.fill('[data-testid="m14-supplier-invoice-reference"]', "E3-SI-" + e3Suffix);
+    const [e3GrCreateResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/goods-receipts")),
+      checkerPage.click('[data-testid="m14-create-post-gr"]'),
+    ]);
+    assert.equal(e3GrCreateResponse.status(), 201, "M14 linked GR create must return 201");
+    await checkerPage.waitForSelector('[data-testid="m14-gr-result"]');
+    const e3M14Responses = [];
+    const e3M14ResponseListener = (response) => {
+      const url = new URL(response.url());
+      if (url.pathname.includes("/supplier-invoices")) {
+        e3M14Responses.push({ method: response.request().method(), path: url.pathname, status: response.status() });
+      }
+    };
+    checkerPage.on("response", e3M14ResponseListener);
+    await checkerPage.click('[data-testid="m14-create-post-supplier-invoice"]');
+    await checkerPage.waitForSelector('[data-testid="m14-si-result"]', { timeout: 30000 });
+    checkerPage.off("response", e3M14ResponseListener);
+    assert.ok(e3M14Responses.some((r) => r.method === "POST" && r.path.endsWith("/supplier-invoices") && r.status === 201), "M14 must create supplier invoice draft");
+    assert.ok(e3M14Responses.some((r) => r.method === "POST" && r.path.endsWith("/match") && r.status === 200), "M14 supplier invoice must pass three-way match");
+    assert.ok(e3M14Responses.some((r) => r.method === "POST" && r.path.endsWith("/approve") && r.status === 200), "M14 supplier invoice must be approved");
+    assert.ok(e3M14Responses.some((r) => r.method === "POST" && r.path.endsWith("/post") && r.status === 200), "M14 supplier invoice must post");
+
+    const e3M14Proof = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+      const po = await tx.query(
+        \`SELECT status FROM public.purchase_orders WHERE accounting_entity_id = $1 AND id = $2::uuid\`,
+        [aeId, e3PurchaseOrderId]
+      );
+      const gr = await tx.query(
+        \`SELECT id, status, journal_entry_id FROM public.goods_receipts
+         WHERE accounting_entity_id = $1 AND purchase_order_id = $2::uuid\`,
+        [aeId, e3PurchaseOrderId]
+      );
+      const si = await tx.query(
+        \`SELECT id, status, match_status, grand_total_minor::text AS total, journal_entry_id
+         FROM public.supplier_invoices WHERE accounting_entity_id = $1 AND supplier_reference = $2\`,
+        [aeId, "E3-SI-" + e3Suffix]
+      );
+      const grni = await tx.query(
+        \`SELECT COALESCE(SUM(amount_minor),0)::text AS balance
+         FROM public.postings
+         WHERE accounting_entity_id = $1 AND account_id = $2::uuid
+           AND journal_entry_id = ANY($3::uuid[])\`,
+        [aeId, grniAccId, [gr.rows[0]?.journal_entry_id, si.rows[0]?.journal_entry_id].filter(Boolean)]
+      );
+      const stock = await tx.query(
+        \`SELECT on_hand_qty_scaled::text AS on_hand FROM public.warehouse_stock
+         WHERE accounting_entity_id = $1 AND warehouse_id = $2::uuid AND item_id = $3::uuid\`,
+        [aeId, e3WarehouseId, e3StockItemId]
+      );
+      const audits = await tx.query(
+        \`SELECT COUNT(*)::int AS count FROM public.audit_logs
+         WHERE accounting_entity_id = $1 AND entity_id IN ($2::uuid, $3::uuid, $4::uuid)\`,
+        [aeId, e3PurchaseOrderId, gr.rows[0]?.id, si.rows[0]?.id]
+      );
+      return { po: po.rows[0], gr: gr.rows[0] ?? null, si: si.rows[0] ?? null, grni: grni.rows[0], stock: stock.rows[0], auditCount: audits.rows[0]?.count ?? 0 };
+    });
+    assert.ok(["received", "partially_received"].includes(e3M14Proof.po?.status), "M14 PO must advance only after linked receipt");
+    assert.equal(e3M14Proof.gr?.status, "posted");
+    assert.equal(e3M14Proof.si?.status, "posted");
+    assert.equal(e3M14Proof.si?.match_status, "matched");
+    assert.equal(e3M14Proof.si?.total, "2000");
+    assert.equal(e3M14Proof.grni?.balance, "0", "GRNI must reconcile to zero after matched supplier invoice posting");
+    assert.equal(e3M14Proof.stock?.on_hand, "1000", "PO receipt must replenish the two units consumed by POS and delivery");
+    assert.ok(e3M14Proof.auditCount >= 5, "M14 PO/GR/match/approve/post must be audited");
+    console.log("E3_M07_M08_M09_M11_M14_BROWSER_E2E=PASS (Chromium quotations/revisions/conversion, POS session checkout/close, sales delivery, PO->GR->supplier invoice, balanced GL, inventory reconciliation, audit)");
 
     const sinvRes = await signedApiRequest(makerAuth.idToken, "POST", "/sales-invoices", {
       party_id: customerId,
