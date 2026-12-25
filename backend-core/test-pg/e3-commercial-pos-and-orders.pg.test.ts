@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { describe, it } from "node:test";
 import { computeCanonicalRequestHash } from "../src/contracts/canonical-hash.js";
 import { DEFAULT_MIGRATIONS_DIR, runForwardOnlyMigrations } from "../src/db/pg-migrator.js";
-import { createPgMembershipStore, createPgPersistencePort } from "../src/db/pg-repository.js";
+import { createPgMembershipStore, createPgPersistencePort, withTenantAppTransaction } from "../src/db/pg-repository.js";
 import { createMizanBackendApp } from "../src/http/app.js";
 import type { TokenVerifier, VerifiedTokenClaims } from "../src/security/trusted-context.js";
 import { createIsolatedDb as createSharedIsolatedDb } from "./isolated-db.js";
@@ -957,6 +957,14 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.equal(poBody.data.lines[0].line_kind, "stock");
       assert.equal(poBody.data.lines[0].qty_ordered_scaled, "500");
       const poLineId = poBody.data.lines[0].id as string;
+      const tenantAOwnPoLine = await withTenantAppTransaction(db.runner, aeA, async (tx) =>
+        tx.query<{ id: string }>(`SELECT id FROM public.purchase_order_lines WHERE id = $1`, [poLineId])
+      );
+      const tenantBForeignPoLine = await withTenantAppTransaction(db.runner, aeB, async (tx) =>
+        tx.query<{ id: string }>(`SELECT id FROM public.purchase_order_lines WHERE id = $1`, [poLineId])
+      );
+      assert.equal(tenantAOwnPoLine.rows.length, 1, "The owning accounting entity must read its PO line.");
+      assert.equal(tenantBForeignPoLine.rows.length, 0, "A different accounting entity must not read the PO line.");
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, `/purchase-orders/${poId}/transition`, { target_status: "approved" })).status, 200);
 
       const stockBeforeReceipt = await db.adminExec.query<{ count: string }>(
