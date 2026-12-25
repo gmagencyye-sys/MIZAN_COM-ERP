@@ -1637,7 +1637,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                         tax_rate_bps: null,
                         tax_rate_id: null,
                         tax_category: null,
-,
+      },
                     ]);
                   }
                 );
@@ -2048,7 +2048,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                       tax_rate_bps: null,
                       tax_rate_id: null,
                       tax_category: null,
-,
+      },
                   ])
                 }
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
