@@ -185,7 +185,7 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'M38_LEGACY_PAYROLL_LINE_SCOPE_INVALID: cross-entity payroll line references cannot be changed if posted; reconcile before Migration 0027';
   END IF;
-END $;
+END $$;
 
 ALTER TABLE public.payroll_lines
   ADD CONSTRAINT uq_payroll_lines_ae_id UNIQUE (accounting_entity_id, id),
