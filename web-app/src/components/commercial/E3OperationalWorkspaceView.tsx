@@ -344,7 +344,7 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
     setBusy(true); setError(null); setNotice(null);
     try {
       const lines = poReceipt.lines.map((receiptLine) => {
-        const purchaseOrderLine = poLines.find((line) => line.id === receiptLine.id || line.id === (receiptLine as unknown as JsonRecord).purchase_order_line_id);
+        const purchaseOrderLine = poLines.find((line) => line.id === receiptLine.purchase_order_line_id);
         const sourceLine = purchaseOrderLine ?? poLines[poReceipt.lines!.indexOf(receiptLine)];
         if (!sourceLine) throw new Error("Goods receipt line could not be mapped back to its PO line.");
         return {

@@ -641,6 +641,7 @@ export interface P2pMatchingTolerances {
 
 export interface P2pGoodsReceiptLine {
   readonly id: string;
+  readonly purchase_order_line_id?: string;
   readonly line_no: number;
   readonly item_id: string;
   readonly sku?: string;
