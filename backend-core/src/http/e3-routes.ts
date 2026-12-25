@@ -19,6 +19,7 @@ import {
   OpenPosSessionPayloadSchema,
   PosCheckoutPayloadSchema,
   RecordInstallmentPaymentPayloadSchema,
+  RunRecurringTemplatesPayloadSchema,
   TransitionPurchaseOrderPayloadSchema,
   TransitionQuotationPayloadSchema,
   TransitionSalesOrderPayloadSchema,
@@ -468,6 +469,142 @@ export function registerE3Routes(deps: {
     const e3 = requireE3Port(persistence);
     const res = await e3.createRecurringTemplate({ ctx, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
     return c.json(res.body, res.statusCode);
+  });
+
+  app.post("/api/v1/entities/:aeId/recurring-templates/run-due", async (c) => {
+    const meta = buildMeta(c);
+    const { aeId, ctx } = await authContext(c);
+    const cmd = await parseE3Command({
+      c,
+      schema: RunRecurringTemplatesPayloadSchema,
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/recurring-templates/run-due`,
+      aeId,
+      label: "run due recurring templates",
+      requireIdempotencyKeyHeader,
+    });
+    const allowedDocumentKinds: ("sales_invoice" | "supplier_invoice")[] = [];
+    try { assertPermission(ctx.actor.role_code, "sales_invoice.create"); allowedDocumentKinds.push("sales_invoice"); } catch { /* evaluated per document kind */ }
+    try { assertPermission(ctx.actor.role_code, "supplier_invoice.create"); allowedDocumentKinds.push("supplier_invoice"); } catch { /* evaluated per document kind */ }
+    if (allowedDocumentKinds.length === 0) {
+      throw new MizanApiError("FORBIDDEN", "Recurring generation requires sales_invoice.create or supplier_invoice.create.");
+    }
+
+    const e3 = requireE3Port(persistence);
+    const runPayload = {
+      ...cmd.payload,
+      as_of_date: cmd.payload.as_of_date ?? clock.nowUtcIso().slice(0, 10),
+    };
+    const claimed = await e3.claimDueRecurringTemplateRuns({ ctx, payload: runPayload, allowedDocumentKinds });
+    const results: Array<Record<string, unknown>> = [];
+
+    const addDays = (date: string, days: number): string => {
+      const value = new Date(`${date}T00:00:00.000Z`);
+      value.setUTCDate(value.getUTCDate() + Math.max(0, days));
+      return value.toISOString().slice(0, 10);
+    };
+    const dayOffset = (from: string, to: string): number => Math.max(
+      0,
+      Math.round((Date.parse(`${to}T00:00:00.000Z`) - Date.parse(`${from}T00:00:00.000Z`)) / 86_400_000),
+    );
+
+    for (const run of claimed) {
+      const runId = String(run["run_id"]);
+      const templateId = String(run["template_id"]);
+      const scheduledDate = String(run["scheduled_date"]);
+      const documentKind = String(run["document_kind"]);
+      const idempotencyKey = String(run["idempotency_key"]);
+      try {
+        const sourcePayload = run["document_payload"] as Record<string, unknown>;
+        if (!sourcePayload || typeof sourcePayload !== "object") {
+          throw new MizanApiError("VALIDATION_FAILED", "Recurring template is missing its canonical document payload.");
+        }
+
+        let generated: { statusCode: number; body: Record<string, unknown> };
+        let documentTable: "sales_invoices" | "supplier_invoices";
+        if (documentKind === "sales_invoice") {
+          const originalIssue = String(sourcePayload["issue_date"]);
+          const dueOffset = dayOffset(originalIssue, String(sourcePayload["due_date"]));
+          const invoicePayload = {
+            ...sourcePayload,
+            issue_date: scheduledDate,
+            due_date: addDays(scheduledDate, dueOffset),
+          } as import("../contracts/domain-schemas.js").CreateSalesInvoicePayload;
+          const hash = computeCanonicalRequestHash({
+            method: "POST",
+            path: `/api/v1/entities/${aeId}/sales-invoices`,
+            accountingEntityId: aeId,
+            payload: invoicePayload,
+          }).requestHash;
+          generated = await persistence.createSalesInvoice({
+            ctx,
+            commandId: runId,
+            executionMode: "CLOUD_LINKED_ONLINE_CENTRAL",
+            idempotencyKey,
+            requestHash: hash,
+            payload: invoicePayload,
+            nowUtcIso: clock.nowUtcIso(),
+            meta,
+          });
+          documentTable = "sales_invoices";
+        } else if (documentKind === "supplier_invoice") {
+          if (!persistence.p2p) throw new MizanApiError("DEPENDENCY_UNAVAILABLE", "M28 P2P document service is unavailable.");
+          const originalIssue = String(sourcePayload["issue_date"]);
+          const dueOffset = dayOffset(originalIssue, String(sourcePayload["due_date"]));
+          const supplierReference = String(sourcePayload["supplier_reference"]);
+          const invoicePayload = {
+            ...sourcePayload,
+            supplier_reference: `${supplierReference.slice(0, 100)}-${scheduledDate}`,
+            supplier_invoice_date: scheduledDate,
+            issue_date: scheduledDate,
+            due_date: addDays(scheduledDate, dueOffset),
+          } as import("../contracts/p2p-schemas.js").CreateSupplierInvoicePayload;
+          const hash = computeCanonicalRequestHash({
+            method: "POST",
+            path: `/api/v1/entities/${aeId}/supplier-invoices`,
+            accountingEntityId: aeId,
+            payload: invoicePayload,
+          }).requestHash;
+          generated = await persistence.p2p.createSupplierInvoice({
+            ctx,
+            commandId: runId,
+            idempotencyKey,
+            requestHash: hash,
+            payload: invoicePayload,
+            nowUtcIso: clock.nowUtcIso(),
+            meta,
+          });
+          documentTable = "supplier_invoices";
+        } else {
+          throw new MizanApiError("VALIDATION_FAILED", "Recurring journal_entry generation is permanently disabled.");
+        }
+
+        if (generated.statusCode < 200 || generated.statusCode >= 300) {
+          throw new MizanApiError("CONFLICT", "Existing invoice service did not create a draft document.");
+        }
+        const generatedBody = generated.body as { resource_id?: string; data?: { id?: string; grand_total_minor?: string } };
+        const documentId = generatedBody.resource_id ?? generatedBody.data?.id;
+        const generatedAmount = generatedBody.data?.grand_total_minor;
+        if (!documentId || !generatedAmount) {
+          throw new MizanApiError("VALIDATION_FAILED", "Existing invoice service returned an incomplete draft result.");
+        }
+        await e3.completeRecurringTemplateRun({
+          ctx,
+          runId,
+          documentTable,
+          documentId,
+          generatedAmountMinor: generatedAmount,
+          meta,
+        });
+        results.push({ template_id: templateId, run_id: runId, status: "created", document_table: documentTable, document_id: documentId });
+      } catch (error) {
+        const errorCode = error instanceof MizanApiError ? error.code : "RECURRING_RUN_FAILED";
+        await e3.failRecurringTemplateRun({ ctx, runId, errorCode, meta });
+        results.push({ template_id: templateId, run_id: runId, status: "failed", error_code: errorCode });
+      }
+    }
+
+    return c.json({ ok: true, data: { claimed: claimed.length, results }, meta }, 200);
   });
 
   app.get("/api/v1/entities/:aeId/installment-schedules", async (c) => {
