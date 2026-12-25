@@ -77,6 +77,8 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       const partyIdentityA = randomUUID();
       const partyIdB = randomUUID();
       const partyIdentityB = randomUUID();
+      const partyIdTenantB = randomUUID();
+      const partyIdentityTenantB = randomUUID();
       const uomIdA = randomUUID();
       const itemIdA = randomUUID();
       const itemFifoIdA = randomUUID();
@@ -88,6 +90,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       const taxExemptId = randomUUID();
       const taxUnclassifiedId = randomUUID();
       const glArA = randomUUID();
+      const glArB = randomUUID();
       const glCashA = randomUUID();
       const glTaxOutA = randomUUID();
       const glSalesA = randomUUID();
@@ -119,12 +122,12 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
            created_by_user_id, created_by_name, updated_by_user_id, updated_by_name
          ) VALUES
            ($1, $3, 'business', 'Entity E3 A', 'configured', 'SAR', 'UTC', $5, 'Owner A', $5, 'Owner A'),
-           ($2, $4, 'business', 'Entity E3 B', 'configured', 'SAR', 'UTC', $6, 'Owner B', $6, 'Owner B')`,
+           ($2, $3, 'business', 'Entity E3 B', 'configured', 'SAR', 'UTC', $6, 'Owner B', $6, 'Owner B')`,
         [aeA, aeB, wsA, wsB, ownerA, ownerB]
       );
       await db.adminExec.query(
         `INSERT INTO public.legal_entities (id, workspace_id, legal_name, country_code)
-         VALUES ($1, $3, 'Legal E3 A LLC', 'SA'), ($2, $4, 'Legal E3 B LLC', 'SA')`,
+         VALUES ($1, $3, 'Legal E3 A LLC', 'SA'), ($2, $3, 'Legal E3 B LLC', 'SA')`,
         [leA, leB, wsA, wsB]
       );
       await db.adminExec.query(
@@ -168,6 +171,12 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         [glArA, glCashA, glSalesA, glCogsA, glInventoryA, glTaxOutA, aeA]
       );
       await db.adminExec.query(
+        `INSERT INTO public.ledger_accounts (
+           id, accounting_entity_id, code, name, account_class, normal_side, currency_code, is_postable, is_active
+         ) VALUES ($1, $2, '1100', 'E3 Entity B Accounts Receivable', 'asset', 'debit', 'SAR', true, true)`,
+        [glArB, aeB]
+      );
+      await db.adminExec.query(
         `INSERT INTO public.posting_maps (id, accounting_entity_id, mapping_key, account_id, is_active, updated_by_user_id)
          VALUES
            ($1, $2, 'tax_output', $3, true, $4),
@@ -200,6 +209,18 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
            credit_limit_minor, currency_code, control_account_id, is_active
          ) VALUES ($1, $2, $3, 'both', 'CUST-E3-B', 100000, 'SAR', $4, true)`,
         [partyIdB, aeA, partyIdentityB, glArA]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.workspace_party_identities (id, workspace_id, display_name)
+         VALUES ($1, $2, 'Customer owned by Entity E3 B in the same workspace')`,
+        [partyIdentityTenantB, wsA]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.accounting_entity_party_links (
+           id, accounting_entity_id, workspace_party_id, party_kind, code,
+           credit_limit_minor, currency_code, control_account_id, is_active
+         ) VALUES ($1, $2, $3, 'both', 'CUST-E3-TENANT-B', 100000, 'SAR', $4, true)`,
+        [partyIdTenantB, aeB, partyIdentityTenantB, glArB]
       );
       await db.adminExec.query(
         `INSERT INTO public.units_of_measure (id, accounting_entity_id, code, name, unit_scale)
@@ -1764,6 +1785,18 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         [aeA]
       );
       assert.equal(snapshotCounts["workspace_party_identities"], Number(partyLinkCount.rows[0]?.cnt));
+      const sameWorkspacePartyCount = await db.adminExec.query<{ cnt: string }>(
+        `SELECT COUNT(*)::text AS cnt
+           FROM public.workspace_party_identities
+          WHERE workspace_id = (SELECT workspace_id FROM public.accounting_entities WHERE id = $1)`,
+        [aeA]
+      );
+      assert.equal(sameWorkspacePartyCount.rows[0]?.cnt, "3");
+      assert.equal(partyLinkCount.rows[0]?.cnt, "2");
+      assert.ok(
+        snapshotCounts["workspace_party_identities"] < Number(sameWorkspacePartyCount.rows[0]?.cnt),
+        "AE A backup must exclude the same-workspace identity linked only to AE B"
+      );
 
       const listBakRes = await app.request(`/api/v1/entities/${aeA}/backup-jobs`, {
         headers: { Authorization: "Bearer tok-e3-owner-a" },
