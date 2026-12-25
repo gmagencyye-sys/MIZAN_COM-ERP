@@ -285,11 +285,11 @@ async function verifyViewport(browser, baseUrl, viewport, targetLocale) {
         const commercialTabs = page.locator('[data-testid="commercial-subtabs"] > button');
         assert.equal(
           await commercialTabs.count(),
-          6,
-          `${screenLabel}: expected exactly six commercial sub-tabs`
+          7,
+          `${screenLabel}: expected exactly seven commercial sub-tabs (including E3 operations)`
         );
 
-        for (let index = 0; index < 6; index += 1) {
+        for (let index = 0; index < 7; index += 1) {
           const tab = commercialTabs.nth(index);
           await tab.scrollIntoViewIfNeeded();
           const box = await tab.boundingBox();
@@ -312,6 +312,12 @@ async function verifyViewport(browser, baseUrl, viewport, targetLocale) {
               `${screenLabel}: M13 workspace must render when its fifth tab is selected`
             );
           }
+          if (index === 5) {
+            assert.ok(
+              await page.locator('[data-testid="e3-operational-workspace"]').isVisible(),
+              `${screenLabel}: E3 operations workspace must render when its sixth tab is selected`
+            );
+          }
           const selectedClass = await tab.getAttribute("class");
           assert.ok(
             selectedClass?.includes("text-white"),
@@ -319,12 +325,12 @@ async function verifyViewport(browser, baseUrl, viewport, targetLocale) {
           );
         }
 
-        await assertNoHorizontalOverflow(page, `${screenLabel} after selecting all six commercial tabs`);
-        await assertNoDuplicateTestIdsInDom(page, `${screenLabel} after selecting all six commercial tabs`);
+        await assertNoHorizontalOverflow(page, `${screenLabel} after selecting all seven commercial tabs`);
+        await assertNoDuplicateTestIdsInDom(page, `${screenLabel} after selecting all seven commercial tabs`);
         await assertVisibleControlsWithinBounds(
           page,
           viewport.width,
-          `${screenLabel} after selecting all six commercial tabs`
+          `${screenLabel} after selecting all seven commercial tabs`
         );
       }
     }
