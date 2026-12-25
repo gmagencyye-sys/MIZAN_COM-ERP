@@ -147,7 +147,18 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
       const result = await call();
       if (!result.ok) throw new Error(errorText(result, ar ? "رفض الخادم العملية." : "The server rejected the operation."));
       setNotice(ar ? `نجحت عملية ${label} (HTTP ${result.status ?? "OK"}).` : `${label} succeeded (HTTP ${result.status ?? "OK"}).`);
-      setResultText(JSON.stringify(result.data ?? {}, null, 2));
+      const responseData = recordOf(result.data);
+      const safeBackupResult = {
+        id: responseData.id ?? responseData.resource_id,
+        status: responseData.status,
+        encryption_alg: responseData.encryption_alg,
+        checksum_sha256: responseData.checksum_sha256 ?? responseData.sha256_hex,
+        verification_status: responseData.verification_status,
+        verified_at_utc: responseData.verified_at_utc,
+        row_counts_json: responseData.row_counts_json,
+        ledger_fingerprint_json: responseData.ledger_fingerprint_json,
+      };
+      setResultText(moduleCode === "M56" ? JSON.stringify(safeBackupResult, null, 2) : JSON.stringify(result.data ?? {}, null, 2));
       await refresh();
       if (moduleCode === "M56" && result.data) {
         const data = recordOf(result.data);
@@ -160,9 +171,10 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
     } finally { setBusy(false); }
   };
 
+  const editableModule = moduleCode === "M56" ? "M07" : moduleCode;
   const parsePayload = (): JsonRecord | null => {
     try {
-      const parsed: unknown = JSON.parse(payloads[moduleCode as Exclude<E3Module, "M56">]);
+      const parsed: unknown = JSON.parse(payloads[editableModule]);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Payload must be a JSON object.");
       return parsed as JsonRecord;
     } catch (err) {
@@ -278,7 +290,7 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
           <h3 className="font-bold">{ar ? "حمولة المستند المعيارية" : "Canonical document payload"}</h3>
           <span className="text-xs text-slate-500">{moduleCode} · REST</span>
         </div>
-        <textarea className={inputClass + " min-h-[300px] font-mono text-xs"} spellCheck={false} value={payloads[moduleCode]} onChange={(e) => setPayloads((prev) => ({ ...prev, [moduleCode]: e.target.value }))} disabled={!isOnline || busy} data-testid={"e3-payload-" + moduleCode}/>
+        <textarea className={inputClass + " min-h-[300px] font-mono text-xs"} spellCheck={false} value={payloads[editableModule]} onChange={(e) => setPayloads((prev) => ({ ...prev, [editableModule]: e.target.value }))} disabled={!isOnline || busy} data-testid={"e3-payload-" + moduleCode}/>
         <p className="text-xs text-slate-500">{ar ? "لا تُستخدم قيم افتراضية مالية. أكمل المعرّفات والتواريخ والمبالغ من سياق المنشأة الفعلي. جميع المبالغ أعداد صحيحة بوحدة العملة الصغرى." : "No financial defaults are inferred. Supply IDs, dates and amounts from the live entity context. All money values are integer minor units."}</p>
         <div className="flex flex-wrap gap-2">
           {moduleCode === "M07" && <>
