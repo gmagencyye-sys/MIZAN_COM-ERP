@@ -1,5 +1,5 @@
--- Migration 0025: M07 quotation revisions and immutable commercial line snapshots.
--- Forward-only. M14/M13 structures are intentionally added in later logical commits.
+-- Migration 0025: M07 quotation revisions, M14 purchase-order lines and receipt linkage.
+-- Forward-only. M13 recurring and installment structures are added in the next logical slice.
 -- All monetary values use integer minor units; quantities use scaled integers.
 
 ALTER TABLE public.quotations
@@ -263,3 +263,155 @@ END $$;
 GRANT EXECUTE ON FUNCTION public.fn_guard_quotation_document_immutable() TO mizan_app, mizan_internal;
 GRANT EXECUTE ON FUNCTION public.fn_guard_quotation_revision_immutable() TO mizan_app, mizan_internal;
 GRANT EXECUTE ON FUNCTION public.fn_guard_quotation_line_revision_state() TO mizan_app, mizan_internal;
+
+
+-- =============================================================================
+-- M14: Purchase-order lines and immutable PO -> goods-receipt linkage
+-- =============================================================================
+
+ALTER TABLE public.purchase_orders
+  ADD CONSTRAINT uq_purchase_orders_ae_id UNIQUE (accounting_entity_id, id);
+
+CREATE TABLE public.purchase_order_lines (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  accounting_entity_id UUID NOT NULL REFERENCES public.accounting_entities(id),
+  purchase_order_id UUID NOT NULL,
+  line_no INTEGER NOT NULL CHECK (line_no >= 1),
+  line_kind TEXT NOT NULL CHECK (line_kind IN ('stock', 'service', 'expense', 'asset')),
+  description TEXT NOT NULL CHECK (length(btrim(description)) BETWEEN 1 AND 400),
+  item_id UUID NULL,
+  warehouse_id UUID NULL,
+  uom_id UUID NOT NULL,
+  unit_scale SMALLINT NOT NULL CHECK (unit_scale BETWEEN 0 AND 6),
+  currency_code TEXT NOT NULL,
+  qty_ordered_scaled BIGINT NOT NULL CHECK (qty_ordered_scaled > 0),
+  qty_received_scaled BIGINT NOT NULL DEFAULT 0 CHECK (qty_received_scaled >= 0),
+  qty_invoiced_scaled BIGINT NOT NULL DEFAULT 0 CHECK (qty_invoiced_scaled >= 0),
+  unit_cost_minor BIGINT NOT NULL CHECK (unit_cost_minor >= 0),
+  line_total_minor BIGINT NOT NULL CHECK (line_total_minor >= 0),
+  posting_account_id UUID NULL,
+  created_by_user_id UUID NOT NULL REFERENCES public.principals(id),
+  created_at_utc TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at_utc TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (accounting_entity_id, id),
+  UNIQUE (accounting_entity_id, purchase_order_id, id),
+  UNIQUE (accounting_entity_id, purchase_order_id, line_no),
+  FOREIGN KEY (accounting_entity_id, purchase_order_id)
+    REFERENCES public.purchase_orders (accounting_entity_id, id),
+  FOREIGN KEY (accounting_entity_id, item_id)
+    REFERENCES public.items (accounting_entity_id, id),
+  FOREIGN KEY (accounting_entity_id, warehouse_id)
+    REFERENCES public.warehouses (accounting_entity_id, id),
+  FOREIGN KEY (accounting_entity_id, uom_id)
+    REFERENCES public.units_of_measure (accounting_entity_id, id),
+  FOREIGN KEY (accounting_entity_id, currency_code)
+    REFERENCES public.currencies (accounting_entity_id, code),
+  FOREIGN KEY (accounting_entity_id, posting_account_id)
+    REFERENCES public.ledger_accounts (accounting_entity_id, id),
+  CHECK (qty_received_scaled <= qty_ordered_scaled),
+  CHECK (qty_invoiced_scaled <= qty_ordered_scaled),
+  CHECK (
+    (line_kind = 'stock' AND item_id IS NOT NULL AND warehouse_id IS NOT NULL AND posting_account_id IS NULL)
+    OR
+    (line_kind IN ('service', 'expense', 'asset') AND warehouse_id IS NULL AND posting_account_id IS NOT NULL)
+  )
+);
+
+CREATE INDEX idx_purchase_order_lines_ae_po_line
+  ON public.purchase_order_lines (accounting_entity_id, purchase_order_id, line_no);
+CREATE INDEX idx_purchase_order_lines_ae_open_qty
+  ON public.purchase_order_lines (accounting_entity_id, purchase_order_id, line_kind, qty_received_scaled, qty_invoiced_scaled);
+
+ALTER TABLE public.goods_receipts
+  ADD COLUMN IF NOT EXISTS purchase_order_id UUID NULL;
+ALTER TABLE public.goods_receipt_lines
+  ADD COLUMN IF NOT EXISTS purchase_order_id UUID NULL,
+  ADD COLUMN IF NOT EXISTS purchase_order_line_id UUID NULL;
+ALTER TABLE public.supplier_invoice_lines
+  ADD COLUMN IF NOT EXISTS purchase_order_line_id UUID NULL;
+
+ALTER TABLE public.goods_receipts
+  ADD CONSTRAINT uq_goods_receipts_ae_id_po UNIQUE (accounting_entity_id, id, purchase_order_id);
+ALTER TABLE public.goods_receipt_lines
+  ADD CONSTRAINT fk_gr_lines_ae_po_header
+    FOREIGN KEY (accounting_entity_id, goods_receipt_id, purchase_order_id)
+    REFERENCES public.goods_receipts (accounting_entity_id, id, purchase_order_id),
+  ADD CONSTRAINT fk_gr_lines_ae_po_line
+    FOREIGN KEY (accounting_entity_id, purchase_order_id, purchase_order_line_id)
+    REFERENCES public.purchase_order_lines (accounting_entity_id, purchase_order_id, id);
+ALTER TABLE public.goods_receipts
+  ADD CONSTRAINT fk_goods_receipts_ae_purchase_order
+    FOREIGN KEY (accounting_entity_id, purchase_order_id)
+    REFERENCES public.purchase_orders (accounting_entity_id, id);
+ALTER TABLE public.supplier_invoice_lines
+  ADD CONSTRAINT fk_supplier_invoice_lines_ae_purchase_order_line
+    FOREIGN KEY (accounting_entity_id, purchase_order_line_id)
+    REFERENCES public.purchase_order_lines (accounting_entity_id, id);
+
+CREATE OR REPLACE FUNCTION public.fn_guard_purchase_order_line_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $m14_po_line$
+DECLARE
+  v_status TEXT;
+BEGIN
+  SELECT status INTO v_status
+  FROM public.purchase_orders
+  WHERE accounting_entity_id = COALESCE(NEW.accounting_entity_id, OLD.accounting_entity_id)
+    AND id = COALESCE(NEW.purchase_order_id, OLD.purchase_order_id)
+  FOR UPDATE;
+
+  IF v_status IS NULL THEN
+    RAISE EXCEPTION 'PURCHASE_ORDER_NOT_FOUND' USING ERRCODE = '23503';
+  END IF;
+
+  IF TG_OP = 'DELETE' THEN
+    IF v_status <> 'draft' THEN
+      RAISE EXCEPTION 'PURCHASE_ORDER_LINES_IMMUTABLE_AFTER_APPROVAL' USING ERRCODE = '23514';
+    END IF;
+    RETURN OLD;
+  END IF;
+
+  IF TG_OP = 'INSERT' THEN
+    IF v_status <> 'draft' THEN
+      RAISE EXCEPTION 'PURCHASE_ORDER_LINES_IMMUTABLE_AFTER_APPROVAL' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF NEW.accounting_entity_id <> OLD.accounting_entity_id
+     OR NEW.purchase_order_id <> OLD.purchase_order_id
+     OR NEW.id <> OLD.id THEN
+    RAISE EXCEPTION 'PURCHASE_ORDER_LINE_IDENTITY_IMMUTABLE' USING ERRCODE = '23514';
+  END IF;
+
+  IF v_status = 'draft' THEN
+    RETURN NEW;
+  END IF;
+
+  IF v_status IN ('approved', 'open', 'received')
+     AND (to_jsonb(NEW) - ARRAY['qty_received_scaled', 'qty_invoiced_scaled', 'updated_at_utc'])
+         IS NOT DISTINCT FROM
+         (to_jsonb(OLD) - ARRAY['qty_received_scaled', 'qty_invoiced_scaled', 'updated_at_utc']) THEN
+    RETURN NEW;
+  END IF;
+
+  RAISE EXCEPTION 'PURCHASE_ORDER_LINES_IMMUTABLE_AFTER_APPROVAL' USING ERRCODE = '23514';
+END;
+$m14_po_line$;
+
+CREATE TRIGGER trg_purchase_order_lines_mutation_guard
+BEFORE INSERT OR UPDATE OR DELETE ON public.purchase_order_lines
+FOR EACH ROW EXECUTE FUNCTION public.fn_guard_purchase_order_line_mutation();
+
+ALTER TABLE public.purchase_order_lines ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.purchase_order_lines FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON public.purchase_order_lines
+  FOR ALL
+  USING (accounting_entity_id = public.fn_current_ae_id())
+  WITH CHECK (accounting_entity_id = public.fn_current_ae_id());
+REVOKE ALL ON TABLE public.purchase_order_lines FROM PUBLIC;
+REVOKE TRUNCATE ON TABLE public.purchase_order_lines FROM PUBLIC, mizan_app, mizan_internal;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.purchase_order_lines TO mizan_app, mizan_internal;
+GRANT EXECUTE ON FUNCTION public.fn_guard_purchase_order_line_mutation() TO mizan_app, mizan_internal;
