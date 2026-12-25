@@ -1232,7 +1232,6 @@ async function main() {
     ]);
     await makerPage.waitForSelector('[data-testid="m13-recurring-workspace"]');
     await makerPage.fill('[data-testid="m13-template-code"]', m13TemplateCode);
-    await makerPage.selectOption('[data-testid="m13-template-kind"]', "sales_invoice");
     await makerPage.fill('[data-testid="m13-next-run-date"]', "2026-04-15");
     await makerPage.fill('[data-testid="m13-template-amount"]', "250000");
     await makerPage.fill('[data-testid="m13-document-payload"]', JSON.stringify(m13DocumentPayload));
@@ -1312,8 +1311,12 @@ async function main() {
     assert.ok(m13PaymentBody?.data?.m28_document_id, "M13 settlement must return the posted M28 receipt ID");
 
     await makerPage.reload({ waitUntil: "networkidle" });
-    await signInAndSync(makerPage, makerEmail);
-    await clickNavTestId(makerPage, "nav-commercial");
+    if ((await makerPage.locator('[data-testid="auth-email-input"]').count()) > 0) {
+      await signInAndSync(makerPage, makerEmail);
+    } else {
+      await makerPage.waitForSelector('[data-testid="auth-signed-in"]');
+    }
+    await syncPageToTab(makerPage, "nav-commercial");
     await makerPage.click('[data-testid="commercial-tab-recurring"]');
     await makerPage.waitForSelector('[data-testid="m13-recurring-workspace"]');
     const m13Persisted = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
