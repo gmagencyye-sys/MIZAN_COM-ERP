@@ -583,3 +583,219 @@ ALTER TABLE public.backup_jobs
 CREATE UNIQUE INDEX IF NOT EXISTS uq_backup_jobs_ae_idem
   ON public.backup_jobs (accounting_entity_id, idempotency_key)
   WHERE idempotency_key IS NOT NULL;
+
+-- =============================================================================
+-- M09 / M28: include POS cash sales in the CASH subledger reconciliation
+-- (0015 definition unchanged apart from pos_agg).
+-- =============================================================================
+CREATE OR REPLACE VIEW public.v_reconciliation_cash
+WITH (security_invoker = true) AS
+WITH scope AS (
+  SELECT public.fn_current_ae_id() AS accounting_entity_id
+  WHERE public.fn_current_ae_id() IS NOT NULL
+),
+base_cfg AS (
+  SELECT COUNT(*)::INTEGER AS base_currency_count
+  FROM public.currencies c
+  JOIN scope s ON s.accounting_entity_id = c.accounting_entity_id
+  WHERE c.is_base = true
+),
+cash_ctrl AS (
+  SELECT pm.accounting_entity_id, pm.account_id
+  FROM public.posting_maps pm
+  JOIN scope s ON s.accounting_entity_id = pm.accounting_entity_id
+  WHERE pm.mapping_key = 'cash_control' AND pm.is_active = true
+),
+treasury_ctrl AS (
+  SELECT DISTINCT pm.accounting_entity_id, pm.account_id
+  FROM public.posting_maps pm
+  JOIN scope s ON s.accounting_entity_id = pm.accounting_entity_id
+  WHERE pm.mapping_key IN ('cash_control', 'bank_control') AND pm.is_active = true
+  UNION
+  SELECT DISTINCT ca.accounting_entity_id, ca.ledger_account_id AS account_id
+  FROM public.cash_accounts ca
+  JOIN scope s ON s.accounting_entity_id = ca.accounting_entity_id
+  UNION
+  SELECT DISTINCT ba.accounting_entity_id, ba.ledger_account_id AS account_id
+  FROM public.bank_accounts ba
+  JOIN scope s ON s.accounting_entity_id = ba.accounting_entity_id
+),
+rec_agg AS (
+  SELECT
+    COALESCE(SUM(
+      CASE
+        WHEN cr.base_amount_minor IS NULL OR tc.minor_unit_scale IS NULL THEN 0::NUMERIC
+        WHEN cr.reversal_of_id IS NOT NULL THEN -(cr.base_amount_minor::NUMERIC)
+        ELSE cr.base_amount_minor::NUMERIC
+      END
+    ), 0::NUMERIC) AS total_num,
+    COUNT(*) FILTER (WHERE cr.base_amount_minor IS NULL OR tc.minor_unit_scale IS NULL) AS missing_cnt
+  FROM public.cash_receipts cr
+  JOIN scope s ON s.accounting_entity_id = cr.accounting_entity_id
+  LEFT JOIN public.currencies tc
+    ON tc.accounting_entity_id = cr.accounting_entity_id
+   AND tc.code = cr.currency_code
+),
+pay_agg AS (
+  SELECT
+    COALESCE(SUM(
+      CASE
+        WHEN py.base_amount_minor IS NULL OR tc.minor_unit_scale IS NULL THEN 0::NUMERIC
+        WHEN py.reversal_of_id IS NOT NULL THEN -(py.base_amount_minor::NUMERIC)
+        ELSE py.base_amount_minor::NUMERIC
+      END
+    ), 0::NUMERIC) AS total_num,
+    COUNT(*) FILTER (WHERE py.base_amount_minor IS NULL OR tc.minor_unit_scale IS NULL) AS missing_cnt
+  FROM public.payments py
+  JOIN scope s ON s.accounting_entity_id = py.accounting_entity_id
+  LEFT JOIN public.currencies tc
+    ON tc.accounting_entity_id = py.accounting_entity_id
+   AND tc.code = py.currency_code
+  WHERE py.status = 'posted'
+),
+xfer_agg AS (
+  SELECT COALESCE(SUM(
+    CASE
+      WHEN tt.reversal_of_id IS NOT NULL THEN (tt.from_base_amount_minor::NUMERIC - tt.to_base_amount_minor::NUMERIC)
+      ELSE (tt.to_base_amount_minor::NUMERIC - tt.from_base_amount_minor::NUMERIC)
+    END
+  ), 0::NUMERIC) AS net_num
+  FROM public.treasury_transfers tt
+  JOIN scope s ON s.accounting_entity_id = tt.accounting_entity_id
+  WHERE tt.status = 'posted'
+),
+bank_adj_agg AS (
+  SELECT COALESCE(SUM(
+    CASE
+      WHEN ba.adjustment_type = 'interest_income' THEN ba.base_amount_minor::NUMERIC
+      ELSE -(ba.base_amount_minor::NUMERIC)
+    END
+  ), 0::NUMERIC) AS net_num
+  FROM public.bank_reconciliation_adjustments ba
+  JOIN scope s ON s.accounting_entity_id = ba.accounting_entity_id
+  WHERE ba.status = 'posted'
+),
+exp_direct_agg AS (
+  SELECT COALESCE(SUM(
+    CASE
+      WHEN ex.reversal_of_id IS NOT NULL THEN ex.total_base_minor::NUMERIC
+      ELSE -(ex.total_base_minor::NUMERIC)
+    END
+  ), 0::NUMERIC) AS net_num
+  FROM public.expenses ex
+  JOIN scope s ON s.accounting_entity_id = ex.accounting_entity_id
+  WHERE ex.status = 'posted'
+    AND ex.payment_source_type IN ('cash', 'bank')
+),
+exp_reimb_agg AS (
+  SELECT COALESCE(SUM(
+    CASE
+      WHEN er.reversal_of_id IS NOT NULL THEN er.base_amount_minor::NUMERIC
+      ELSE -(er.base_amount_minor::NUMERIC)
+    END
+  ), 0::NUMERIC) AS net_num
+  FROM public.expense_reimbursements er
+  JOIN scope s ON s.accounting_entity_id = er.accounting_entity_id
+  WHERE er.status = 'posted'
+),
+asset_cash_agg AS (
+  SELECT COALESCE(SUM(-(fa.acquisition_cost_base_minor::NUMERIC)), 0::NUMERIC) AS net_num
+  FROM public.fixed_assets fa
+  JOIN scope s ON s.accounting_entity_id = fa.accounting_entity_id
+  WHERE fa.capitalization_je_id IS NOT NULL
+    AND fa.capitalization_payment_source IN ('cash', 'bank')
+),
+disposal_cash_agg AS (
+  SELECT COALESCE(SUM(fd.proceeds_base_minor::NUMERIC), 0::NUMERIC) AS net_num
+  FROM public.fixed_asset_disposals fd
+  JOIN scope s ON s.accounting_entity_id = fd.accounting_entity_id
+  WHERE fd.status = 'posted'
+    AND fd.proceeds_account_type IN ('cash', 'bank')
+    AND fd.proceeds_base_minor > 0
+),
+fx_cash_agg AS (
+  SELECT COALESCE(SUM(
+    CASE
+      WHEN fb.reversal_of_id IS NOT NULL THEN -(fl.unrealized_delta_base_minor::NUMERIC)
+      ELSE fl.unrealized_delta_base_minor::NUMERIC
+    END
+  ), 0::NUMERIC) AS net_num
+  FROM public.fx_revaluation_lines fl
+  JOIN public.fx_revaluation_batches fb
+    ON fb.accounting_entity_id = fl.accounting_entity_id
+   AND fb.id = fl.batch_id
+  JOIN treasury_ctrl tc
+    ON tc.accounting_entity_id = fl.accounting_entity_id
+   AND tc.account_id = fl.account_id
+  WHERE fb.status = 'posted'
+),
+pos_agg AS (
+  -- POS checkout posts Dr cash directly (base currency only) without a cash_receipts row.
+  SELECT COALESCE(SUM(po.grand_total_minor::NUMERIC), 0::NUMERIC) AS net_num
+  FROM public.pos_orders po
+  JOIN scope s ON s.accounting_entity_id = po.accounting_entity_id
+  WHERE po.status = 'completed'
+    AND po.journal_entry_id IS NOT NULL
+),
+gl_agg AS (
+  SELECT COALESCE(SUM(p.base_amount_minor::NUMERIC), 0::NUMERIC) AS gl_num
+  FROM public.postings p
+  JOIN treasury_ctrl c
+    ON c.accounting_entity_id = p.accounting_entity_id
+   AND c.account_id = p.account_id
+),
+calc AS (
+  SELECT
+    s.accounting_entity_id,
+    (cc.account_id IS NOT NULL) AS control_account_mapped,
+    bc.base_currency_count,
+    (ra.missing_cnt + pa.missing_cnt) AS missing_fx_count,
+    (
+      ra.total_num
+      - pa.total_num
+      + xa.net_num
+      + baa.net_num
+      + eda.net_num
+      + era.net_num
+      + aca.net_num
+      + dca.net_num
+      + fca.net_num
+      + poa.net_num
+    ) AS subledger_num,
+    g.gl_num AS gl_num
+  FROM scope s
+  CROSS JOIN base_cfg bc
+  CROSS JOIN rec_agg ra
+  CROSS JOIN pay_agg pa
+  CROSS JOIN xfer_agg xa
+  CROSS JOIN bank_adj_agg baa
+  CROSS JOIN exp_direct_agg eda
+  CROSS JOIN exp_reimb_agg era
+  CROSS JOIN asset_cash_agg aca
+  CROSS JOIN disposal_cash_agg dca
+  CROSS JOIN fx_cash_agg fca
+  CROSS JOIN pos_agg poa
+  CROSS JOIN gl_agg g
+  LEFT JOIN cash_ctrl cc ON cc.accounting_entity_id = s.accounting_entity_id
+)
+SELECT
+  accounting_entity_id,
+  'CASH'::TEXT AS subledger_code,
+  control_account_mapped,
+  public.fn_checked_numeric_to_bigint(subledger_num, 'CASH_SUBLEDGER') AS subledger_minor,
+  public.fn_checked_numeric_to_bigint(gl_num, 'CASH_GL') AS gl_minor,
+  public.fn_checked_numeric_to_bigint(subledger_num - gl_num, 'CASH_VARIANCE') AS variance_minor,
+  (
+    control_account_mapped
+    AND base_currency_count = 1
+    AND missing_fx_count = 0
+    AND subledger_num = gl_num
+  ) AS reconciled,
+  CASE
+    WHEN NOT control_account_mapped THEN 'CONTROL_ACCOUNT_UNMAPPED'::TEXT
+    WHEN base_currency_count <> 1 THEN 'BASE_CURRENCY_MISSING_OR_AMBIGUOUS'::TEXT
+    WHEN missing_fx_count > 0 THEN 'MISSING_HISTORICAL_FX_OR_CURRENCY_SCALE'::TEXT
+    WHEN subledger_num <> gl_num THEN 'SUBLEDGER_GL_VARIANCE_MISMATCH'::TEXT
+    ELSE NULL::TEXT
+  END AS fail_closed_reason
+FROM calc;
