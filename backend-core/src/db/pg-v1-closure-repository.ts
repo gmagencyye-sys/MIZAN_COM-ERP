@@ -701,10 +701,13 @@ export function createPgV1ClosurePersistencePort(
           const linesRes = await tx.query<Record<string, unknown>>(
             `SELECT p.id, p.line_no, p.account_id, la.code AS account_code, la.name AS account_name,
                     p.currency_code, p.amount_minor::text, p.exchange_rate::text,
-                    p.base_amount_minor::text, p.memo
+                    p.base_amount_minor::text, p.cost_center_id, cc.code AS cost_center_code,
+                    cc.name AS cost_center_name, p.memo
              FROM public.postings p
              JOIN public.ledger_accounts la
                ON la.accounting_entity_id = p.accounting_entity_id AND la.id = p.account_id
+             LEFT JOIN public.cost_centers cc
+               ON cc.accounting_entity_id = p.accounting_entity_id AND cc.id = p.cost_center_id
              WHERE p.accounting_entity_id = $1 AND p.journal_entry_id = $2
              ORDER BY p.line_no ASC`,
             [aeId, entryId]
@@ -725,6 +728,9 @@ export function createPgV1ClosurePersistencePort(
               amount_minor: String(l["amount_minor"]),
               exchange_rate: String(l["exchange_rate"]),
               base_amount_minor: base.toString(),
+              cost_center_id: l["cost_center_id"] ? String(l["cost_center_id"]) : null,
+              cost_center_code: l["cost_center_code"] ? String(l["cost_center_code"]) : null,
+              cost_center_name: l["cost_center_name"] ? String(l["cost_center_name"]) : null,
               memo: String(l["memo"] ?? ""),
             };
           });
