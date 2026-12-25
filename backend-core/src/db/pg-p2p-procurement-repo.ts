@@ -1499,6 +1499,78 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             );
           }
 
+          // Apply accepted quantities to the linked PO under deterministic line locks.
+          // Rejected/quarantined quantities do not satisfy the ordered quantity.
+          const purchaseOrderId = cur["purchase_order_id"] ? String(cur["purchase_order_id"]) : null;
+          if (purchaseOrderId) {
+            const acceptedByPoLine = new Map<string, bigint>();
+            for (const line of linesRes.rows) {
+              if (!line.purchase_order_line_id) continue;
+              const accepted = BigInt(line.accepted_qty_scaled);
+              if (accepted > 0n) {
+                acceptedByPoLine.set(
+                  line.purchase_order_line_id,
+                  safeAdd(acceptedByPoLine.get(line.purchase_order_line_id) ?? 0n, accepted),
+                );
+              }
+            }
+            const poLineIds = [...acceptedByPoLine.keys()].sort();
+            if (poLineIds.length > 0) {
+              const lockedPoLines = await tx.query<{
+                id: string;
+                qty_ordered_scaled: string;
+                qty_received_scaled: string;
+              }>(
+                `SELECT id, qty_ordered_scaled::text, qty_received_scaled::text
+                 FROM public.purchase_order_lines
+                 WHERE accounting_entity_id = $1 AND purchase_order_id = $2 AND id = ANY($3::uuid[])
+                 ORDER BY id FOR UPDATE`,
+                [aeId, purchaseOrderId, poLineIds],
+              );
+              if (lockedPoLines.rows.length !== poLineIds.length) {
+                throw new MizanApiError("CONFLICT", "A linked purchase-order line disappeared before receipt posting.", {
+                  conflict_reason: "PURCHASE_ORDER_LINE_CHANGED",
+                });
+              }
+              for (const poLine of lockedPoLines.rows) {
+                const accepted = acceptedByPoLine.get(poLine.id)!;
+                const nextReceived = BigInt(poLine.qty_received_scaled) + accepted;
+                if (nextReceived > BigInt(poLine.qty_ordered_scaled)) {
+                  throw new MizanApiError("CONFLICT", "Accepted goods receipt quantity exceeds the remaining purchase-order quantity.", {
+                    conflict_reason: "PURCHASE_ORDER_OVER_RECEIPT",
+                  });
+                }
+                await tx.query(
+                  `UPDATE public.purchase_order_lines
+                   SET qty_received_scaled = $4::bigint, updated_at_utc = $5
+                   WHERE accounting_entity_id = $1 AND purchase_order_id = $2 AND id = $3`,
+                  [aeId, purchaseOrderId, poLine.id, nextReceived.toString(), nowUtcIso],
+                );
+              }
+            }
+            const outstandingStock = await tx.query<{ has_open: boolean }>(
+              `SELECT EXISTS (
+                 SELECT 1 FROM public.purchase_order_lines
+                 WHERE accounting_entity_id = $1 AND purchase_order_id = $2
+                   AND line_kind = 'stock' AND qty_received_scaled < qty_ordered_scaled
+               ) AS has_open`,
+              [aeId, purchaseOrderId],
+            );
+            if (!outstandingStock.rows[0]?.has_open) {
+              await tx.query(
+                `UPDATE public.purchase_orders SET status = 'received'
+                 WHERE accounting_entity_id = $1 AND id = $2 AND status IN ('approved', 'open')`,
+                [aeId, purchaseOrderId],
+              );
+            } else {
+              await tx.query(
+                `UPDATE public.purchase_orders SET status = 'open'
+                 WHERE accounting_entity_id = $1 AND id = $2 AND status = 'approved'`,
+                [aeId, purchaseOrderId],
+              );
+            }
+          }
+
           const nextVersion = Number(cur["version"]) + 1;
           await tx.query(
             `UPDATE public.goods_receipts
