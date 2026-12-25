@@ -93,7 +93,7 @@ async function verifyCostCenter(tx: PgTxClient, aeId: string, id: string | null 
 }
 async function loadPayrollEmployees(
   tx: PgTxClient, aeId: string, ids: readonly string[], currencyCode: string
-): Promise<EmployeeRow[]> {
+): Promise<readonly EmployeeRow[]> {
   if (new Set(ids).size !== ids.length) throw new MizanApiError("VALIDATION_FAILED", "Duplicate employees in payroll run.");
   const r = await tx.query<EmployeeRow>(
     `SELECT e.id, e.employee_code, e.full_name, e.job_title, e.department, e.cost_center_id,

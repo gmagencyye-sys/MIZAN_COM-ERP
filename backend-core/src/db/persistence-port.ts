@@ -53,6 +53,7 @@ import { createInMemoryV1ClosurePersistencePort, type MizanV1ClosurePersistenceP
 import { createInMemoryE2PersistencePort, type MizanE2PersistencePort } from "./e2-port.js";
 import type { MizanE3PersistencePort } from "./e3-port.js";
 import { createInMemoryE4PersistencePort, type MizanE4PersistencePort } from "./e4-port.js";
+import type { MizanHrPayrollPersistencePort } from "./hr-payroll-port.js";
 import type { JournalOutput } from "../contracts/e2-schemas.js";
 import { InMemoryUniversalFoundationPort, type UniversalFoundationPort } from "./pg-universal-foundation-repo.js";
 
