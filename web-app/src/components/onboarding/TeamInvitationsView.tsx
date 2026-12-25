@@ -411,7 +411,7 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
                             </select>
                           ) : <span className="text-slate-500">{m.role_code}</span>}
 
-                          {canManageMembers && (m.status === "active" ? (
+                          {canManageMembers ? (m.status === "active" ? (
                             <button
                               type="button"
                               onClick={() => handleUpdateMember(m.membership_id, { status: "suspended" })}
@@ -427,7 +427,7 @@ export const TeamInvitationsView: React.FC<TeamInvitationsViewProps> = ({
                             >
                               {isAr ? "تفعيل" : "Activate"}
                             </button>
-                          ) : null}
+                          )) : null}
                         </div>
                       </td>
                     </tr>
