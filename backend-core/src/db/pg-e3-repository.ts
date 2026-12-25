@@ -3221,10 +3221,6 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             `SELECT * FROM public.journal_entries WHERE accounting_entity_id = $1 ORDER BY id ASC`,
             [aeId]
           )).rows;
-          const journal_lines = (await tx.query<Record<string, unknown>>(
-            `SELECT * FROM public.journal_lines WHERE accounting_entity_id = $1 ORDER BY id ASC`,
-            [aeId]
-          )).rows;
           const postings = (await tx.query<Record<string, unknown>>(
             `SELECT * FROM public.postings WHERE accounting_entity_id = $1 ORDER BY id ASC`,
             [aeId]
@@ -3283,7 +3279,6 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             items,
             warehouses,
             journal_entries,
-            journal_lines,
             postings,
             quotations,
             sales_orders,
@@ -3305,7 +3300,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
 
           let totalDebit = 0n;
           let totalCredit = 0n;
-          for (const jl of journal_lines) {
+          for (const jl of postings) {
             const amt = BigInt(String(jl["base_amount_minor"] ?? "0"));
             if (amt >= 0n) totalDebit = safeAdd(totalDebit, amt);
             else totalCredit = safeAdd(totalCredit, -amt);
@@ -3319,7 +3314,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
 
           const ledgerFingerprint = {
             entry_count: journal_entries.length,
-            line_count: journal_lines.length,
+            line_count: postings.length,
             posting_count: postings.length,
             total_debit_base_minor: totalDebit.toString(),
             total_credit_base_minor: totalCredit.toString(),
@@ -3476,7 +3471,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             }
           }
 
-          const jlRows = (parsed.tables["journal_lines"] ?? []) as Record<string, unknown>[];
+          const jlRows = (parsed.tables["postings"] ?? []) as Record<string, unknown>[];
           let verifyDebit = 0n;
           let verifyCredit = 0n;
           for (const jl of jlRows) {

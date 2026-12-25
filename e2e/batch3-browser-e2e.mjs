@@ -1967,7 +1967,7 @@ async function main() {
     assert.equal(m13Persisted.receipt?.amount_minor, "100000");
     assert.ok(m13Persisted.auditCount >= 2, "Recurring/schedule/M28 actions must be audited");
     await makerPage.waitForSelector('[data-testid="m13-installment-row"][data-schedule-id="' + m13ScheduleId + '"]');
-    assert.ok((await makerPage.textContent('[data-testid="m13-installment-row"][data-schedule-id="' + m13ScheduleId + ']'))?.includes("100000"));
+    assert.ok((await makerPage.textContent('[data-testid="m13-installment-row"][data-schedule-id="' + m13ScheduleId + '"]'))?.includes("100000"));
     console.log("E3_M13_RECURRING_INSTALLMENTS_BROWSER_E2E=PASS (Chromium canonical payload, run-due draft invoice, M28 receipt/post/allocation, PostgreSQL persistence, audit, reload)");
 
 
