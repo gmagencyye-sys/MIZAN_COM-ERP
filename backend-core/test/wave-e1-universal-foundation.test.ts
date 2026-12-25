@@ -301,7 +301,7 @@ test("Wave E1 — Axis A: Universal 60-Module Catalog, SQL 0022 Semantic Parity 
     assert.equal(sqlMod.canonicalPath, tsMod.canonical_path);
     assert.equal(sqlMod.perm, tsMod.required_read_permission);
     assert.deepEqual(sqlMod.deps, tsMod.dependencies);
-    const closedPost0023 = new Set(["M07", "M08", "M09", "M11", "M13", "M14", "M35", "M36", "M56"]);
+    const closedPost0023 = new Set(["M07", "M08", "M09", "M11", "M13", "M14", "M35", "M36", "M37", "M38", "M56"]);
     if (closedPost0023.has(tsMod.module_code)) {
       assert.equal(tsMod.is_implemented, true, `Post-0023 closed module ${tsMod.module_code} must be is_implemented=true`);
     } else {

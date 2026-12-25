@@ -169,6 +169,7 @@ test("M37 command client sends central command envelope and idempotency/hash hea
     windowOrigin: "https://app.test.mizancom.example",
     allowedOrigins: ["https://api.test.mizancom.example"],
     bearerToken: "test-token",
+    isOnline: () => true,
     fetchImpl: async (input: RequestInfo | URL, init?: RequestInit) => {
       observedUrl = String(input);
       observedInit = init;
@@ -213,6 +214,7 @@ test("M38 disbursement client sends the M28 payload in the central command envel
     windowOrigin: "https://app.test.mizancom.example",
     allowedOrigins: ["https://api.test.mizancom.example"],
     bearerToken: "test-token",
+    isOnline: () => true,
     fetchImpl: async (input: RequestInfo | URL, init?: RequestInit) => {
       observedUrl = String(input);
       observedInit = init;

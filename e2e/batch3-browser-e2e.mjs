@@ -3168,7 +3168,7 @@ async function main() {
     await makerPage.selectOption('[data-testid="payroll-salary-account-select"]', expAccId);
     await makerPage.selectOption('[data-testid="payroll-payable-account-select"]', expPayableId);
     await makerPage.selectOption('[data-testid="payroll-deductions-account-select"]', taxOutAccId);
-    await makerPage.check('[data-testid="payroll-employee-' + hrEmployeeId + ']');
+    await makerPage.check('[data-testid="payroll-employee-' + hrEmployeeId + '"]');
     const [hrPayrollCreateResponse] = await Promise.all([
       makerPage.waitForResponse((response) =>
         response.request().method() === "POST" &&
