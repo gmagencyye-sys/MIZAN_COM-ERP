@@ -3930,11 +3930,11 @@ async function main() {
     await checkerPage.selectOption('[data-testid="rental-contract-lease-type"]',"operating");
     await checkerPage.selectOption('[data-testid="rental-contract-frequency"]',"monthly");
     await checkerPage.fill('[data-testid="rental-contract-count"]',"1");
-    await checkerPage.fill('[data-testid="rental-contract-start'],"2027-07-01");
+    await checkerPage.fill('[data-testid="rental-contract-start"]',"2027-07-01");
     await checkerPage.fill('[data-testid="rental-contract-end"]',"2027-07-31");
     await checkerPage.fill('[data-testid="rental-contract-first-due"]',"2027-07-15");
     await checkerPage.selectOption('[data-testid="rental-contract-currency"]',"SAR");
-    await checkerPage.fill('[data-testid="rental-contract-rate'],"1.000000");
+    await checkerPage.fill('[data-testid="rental-contract-rate"]',"1.000000");
     await checkerPage.fill('[data-testid="rental-contract-rent"]',"100000");
     await checkerPage.fill('[data-testid="rental-contract-deposit"]',"50000");
     await checkerPage.fill('[data-testid="rental-contract-down-payment"]',"0");
@@ -3982,7 +3982,7 @@ async function main() {
     ]);
 
     await checkerPage.selectOption('[data-testid="rental-inst-period"]',e4PeriodId);
-    await checkerPage.fill('[data-testid="rental-inst-date'],"2027-07-15");
+    await checkerPage.fill('[data-testid="rental-inst-date"]',"2027-07-15");
     await checkerPage.fill('[data-testid="rental-inst-rate"]',"1.000000");
     await checkerPage.selectOption('[data-testid="rental-inst-source"]',"cash");
     await checkerPage.selectOption('[data-testid="rental-inst-cash-acc"]',accountsDb.cshSarId);
@@ -4025,7 +4025,7 @@ async function main() {
     assert.equal(settleJson?.data?.refund_minor,"50000");
     assert.equal(settleJson?.data?.deposit_held_minor,"0");
 
-    await checkerPage.fill('[data-testid="rental-contract-terminate-reason'],"M39 E2E lease fully settled");
+    await checkerPage.fill('[data-testid="rental-contract-terminate-reason"]',"M39 E2E lease fully settled");
     await Promise.all([
       checkerPage.waitForResponse(r=>r.request().method()==="POST"&&r.url().endsWith("/api/v1/entities/"+aeId+"/rental-contracts/"+m39ContractId+"/terminate")&&r.status()>=200&&r.status()<300),
       checkerPage.click('[data-testid="rental-contract-terminate"]')
