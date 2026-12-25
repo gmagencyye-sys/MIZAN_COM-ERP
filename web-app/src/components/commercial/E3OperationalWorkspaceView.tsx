@@ -527,11 +527,11 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
           <button type="button" data-testid="e3-transition-selected" className={secondaryButton} onClick={transitionSelected} disabled={!isOnline || busy || !selectedId || (moduleCode === "M14" ? !perms.includes("supplier_invoice.create") : !perms.includes("sales_invoice.create"))}>{ar ? "تحديث الحالة" : "Transition status"}</button>
         </>}
         {moduleCode === "M07" && <>
-          <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">{ar ? "تاريخ أمر البيع الناتج" : "Converted sales-order date"}<input className={inputClass + " mt-1"} type="date" value={actionDate} onChange={(e) => setActionDate(e.target.value)}/></label>
+          <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">{ar ? "تاريخ أمر البيع الناتج" : "Converted sales-order date"}<input className={inputClass + " mt-1"} type="date" value={actionDate} onChange={(e) => setActionDate(e.target.value)} data-testid="e3-convert-order-date"/></label>
           <button type="button" data-testid="e3-convert-quotation" className={secondaryButton} onClick={convertQuotation} disabled={!isOnline || busy || !selectedId || !perms.includes("sales_invoice.create")}>{ar ? "تحويل العرض إلى أمر بيع" : "Convert to sales order"}</button>
         </>}
         {moduleCode === "M09" && <>
-          <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">{ar ? "الرصيد المعدود عند الإقفال (صغرى)" : "Counted closing amount (minor)"}<input className={inputClass + " mt-1"} inputMode="numeric" value={closingCounted} onChange={(e) => setClosingCounted(e.target.value)}/></label>
+          <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">{ar ? "الرصيد المعدود عند الإقفال (صغرى)" : "Counted closing amount (minor)"}<input className={inputClass + " mt-1"} inputMode="numeric" value={closingCounted} onChange={(e) => setClosingCounted(e.target.value)} data-testid="e3-pos-closing-counted"/></label>
           <button type="button" data-testid="e3-close-pos-session" className={secondaryButton} onClick={closePosSession} disabled={!isOnline || busy || !selectedId || !perms.includes("cash_receipt.create")}>{ar ? "إقفال جلسة POS" : "Close POS session"}</button>
         </>}
         {moduleCode === "M14" && <>
