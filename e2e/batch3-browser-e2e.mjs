@@ -18,7 +18,7 @@ import { pathToFileURL } from "node:url";
  *     -> Real Vite Production Preview Server (web-app/dist)
  *     -> Real Firebase Auth Emulator (2 distinct volatile In-Memory ID Tokens)
  *     -> Real Node.js HTTP Server (node:http + Hono + strict CORS + Canonical Hash v1)
- *     -> Live PostgreSQL Database (Migrations 0001..0015 + ENABLE/FORCE RLS tenant tables)
+ *     -> Live PostgreSQL Database (Migrations 0001..0027 + 149 ENABLE/FORCE RLS tenant tables)
  *     -> REST JSON Response -> Real Browser UI Assertions + Direct PostgreSQL Assertions
  *
  * Fails honestly with explicit "STATUS: BLOCKED" exit code 2 if Chromium/Playwright,
@@ -3080,6 +3080,431 @@ async function main() {
     assert.ok((await checkerPage.textContent('[data-testid="variance-total-actual"]'))?.includes("6.00 SAR"));
     assert.ok((await checkerPage.textContent('[data-testid="variance-total-variance"]'))?.includes("4.00 SAR"));
     assert.ok((await checkerPage.textContent('[data-testid="variance-total-utilization"]'))?.includes("60.00%"));
+
+
+    // Real Browser E2E — Wave E4 Slice 2: M37 Employees -> M38 Payroll -> M28 partial + full disbursement.
+    // The accountant Maker creates the payroll draft; the distinct owner Checker approves, posts, and pays.
+    const hrSuffix = randomBytes(3).toString("hex").toUpperCase();
+    const hrEmployeeCode = "E4-HR-" + hrSuffix;
+    const hrEmployeeName = "E4 Payroll Employee " + hrSuffix;
+    await clickNavTestId(checkerPage, "nav-employees");
+    await checkerPage.waitForSelector('[data-testid="employees-view"]');
+    await checkerPage.waitForSelector('[data-testid="employee-form"]');
+    await checkerPage.waitForFunction(
+      (ccId) => Array.from(document.querySelector('[data-testid="employee-cost-center-select"]')?.querySelectorAll("option") ?? [])
+        .some((option) => option.value === ccId),
+      e4CostCenterId
+    );
+    await checkerPage.fill('[data-testid="employee-code-input"]', hrEmployeeCode);
+    await checkerPage.fill('[data-testid="employee-name-input"]', hrEmployeeName);
+    await checkerPage.fill('[data-testid="employee-job-title-input"]', "Payroll Specialist");
+    await checkerPage.fill('[data-testid="employee-department-input"]', "Human Resources");
+    await checkerPage.selectOption('[data-testid="employee-currency-select"]', "SAR");
+    await checkerPage.selectOption('[data-testid="employee-cost-center-select"]', e4CostCenterId);
+    await checkerPage.fill('[data-testid="employee-base-salary-input"]', "200000");
+    await checkerPage.fill('[data-testid="employee-allowances-input"]', "10000");
+    await checkerPage.fill('[data-testid="employee-deductions-input"]', "10000");
+    await checkerPage.fill('[data-testid="employee-hire-date-input"]', "2026-01-15");
+    const [hrEmployeeResponse] = await Promise.all([
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/api/v1/entities/" + aeId + "/employees") &&
+        response.status() === 201
+      ),
+      checkerPage.click('[data-testid="employee-create-submit"]'),
+    ]);
+    const hrEmployeeBody = await hrEmployeeResponse.json();
+    const hrEmployeeId = hrEmployeeBody?.data?.id;
+    assert.ok(hrEmployeeId, "M37 employee creation must return the authoritative employee id");
+    const hrEmployeePg = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+      const row = await tx.query(
+        `SELECT id, employee_code, full_name, currency_code, base_salary_minor::text,
+                allowances_minor::text, deductions_minor::text, cost_center_id, status
+         FROM public.employees
+         WHERE accounting_entity_id = $1 AND id = $2::uuid`,
+        [aeId, hrEmployeeId]
+      );
+      return row.rows[0] ?? null;
+    });
+    assert.equal(hrEmployeePg?.employee_code, hrEmployeeCode);
+    assert.equal(hrEmployeePg?.currency_code, "SAR");
+    assert.equal(hrEmployeePg?.base_salary_minor, "200000");
+    assert.equal(hrEmployeePg?.allowances_minor, "10000");
+    assert.equal(hrEmployeePg?.deductions_minor, "10000");
+    assert.equal(hrEmployeePg?.cost_center_id, e4CostCenterId, "M37 employee must link to the M35 cost center");
+    assert.equal(hrEmployeePg?.status, "active");
+
+    // Reload proves employee persistence from REST/PostgreSQL, not browser-local finance storage.
+    await checkerPage.reload({ waitUntil: "networkidle" });
+    await signInAndSync(checkerPage, checkerEmail);
+    await clickNavTestId(checkerPage, "nav-employees");
+    await checkerPage.waitForSelector('[data-testid="employee-row-' + hrEmployeeCode + '"]');
+    const hrEmployeeAfterReload = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+      const row = await tx.query(
+        `SELECT id, employee_code, cost_center_id, base_salary_minor::text, status
+         FROM public.employees
+         WHERE accounting_entity_id = $1 AND employee_code = $2`,
+        [aeId, hrEmployeeCode]
+      );
+      return row.rows[0] ?? null;
+    });
+    assert.equal(hrEmployeeAfterReload?.id, hrEmployeeId);
+    assert.equal(hrEmployeeAfterReload?.cost_center_id, e4CostCenterId);
+    assert.equal(hrEmployeeAfterReload?.base_salary_minor, "200000");
+    assert.equal(hrEmployeeAfterReload?.status, "active");
+
+    // Maker selects the same open period and creates the payroll run through Chromium -> REST.
+    await makerPage.reload({ waitUntil: "networkidle" });
+    await signInAndSync(makerPage, makerEmail);
+    await clickNavTestId(makerPage, "nav-payroll");
+    await makerPage.waitForSelector('[data-testid="payroll-runs-view"]');
+    await makerPage.waitForSelector('[data-testid="payroll-create-form"]');
+    await makerPage.waitForSelector('[data-testid="payroll-employee-' + hrEmployeeId + '"]');
+    const hrPayrollRunCode = "PR11-M38-" + hrSuffix;
+    await makerPage.fill('[data-testid="payroll-run-code-input"]', hrPayrollRunCode);
+    await makerPage.selectOption('[data-testid="payroll-period-select"]', e4PeriodId);
+    await makerPage.selectOption('[data-testid="payroll-currency-select"]', "SAR");
+    await makerPage.fill('[data-testid="payroll-exchange-rate-input"]', "1.000000");
+    await makerPage.selectOption('[data-testid="payroll-salary-account-select"]', expAccId);
+    await makerPage.selectOption('[data-testid="payroll-payable-account-select"]', expPayableId);
+    await makerPage.selectOption('[data-testid="payroll-deductions-account-select"]', taxOutAccId);
+    await makerPage.check('[data-testid="payroll-employee-' + hrEmployeeId + ']');
+    const [hrPayrollCreateResponse] = await Promise.all([
+      makerPage.waitForResponse((response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/api/v1/entities/" + aeId + "/payroll-runs") &&
+        response.status() === 201
+      ),
+      makerPage.click('[data-testid="payroll-create-submit"]'),
+    ]);
+    const hrPayrollCreateBody = await hrPayrollCreateResponse.json();
+    const hrPayrollRunId = hrPayrollCreateBody?.data?.id;
+    assert.ok(hrPayrollRunId, "M38 payroll creation must return the authoritative payroll run id");
+    const hrPayrollSeed = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+      const run = await tx.query(
+        `SELECT id, run_code, fiscal_period_id, currency_code, exchange_rate::text,
+                gross_total_minor::text, deductions_total_minor::text, net_total_minor::text,
+                status, created_by_user_id, salary_expense_account_id, payroll_payable_account_id,
+                deductions_payable_account_id
+         FROM public.payroll_runs
+         WHERE accounting_entity_id = $1 AND id = $2::uuid`,
+        [aeId, hrPayrollRunId]
+      );
+      const lines = await tx.query(
+        `SELECT id, employee_id, gross_minor::text, deductions_minor::text, net_minor::text,
+                base_salary_minor::text, allowances_minor::text, cost_center_id
+         FROM public.payroll_lines
+         WHERE accounting_entity_id = $1 AND payroll_run_id = $2::uuid AND is_active = true`,
+        [aeId, hrPayrollRunId]
+      );
+      const claims = await tx.query(
+        `SELECT COUNT(*)::int AS count, COUNT(DISTINCT employee_id)::int AS employee_count
+         FROM public.payroll_period_employee_claims
+         WHERE accounting_entity_id = $1 AND payroll_run_id = $2::uuid AND is_active = true`,
+        [aeId, hrPayrollRunId]
+      );
+      return { run: run.rows[0] ?? null, lines: lines.rows, claims: claims.rows[0] ?? null };
+    });
+    assert.equal(hrPayrollSeed.run?.run_code, hrPayrollRunCode);
+    assert.equal(hrPayrollSeed.run?.fiscal_period_id, e4PeriodId);
+    assert.equal(hrPayrollSeed.run?.currency_code, "SAR");
+    assert.equal(hrPayrollSeed.run?.exchange_rate, "1.000000", "M38 requires explicit positive FX even in base currency");
+    assert.equal(hrPayrollSeed.run?.gross_total_minor, "210000");
+    assert.equal(hrPayrollSeed.run?.deductions_total_minor, "10000");
+    assert.equal(hrPayrollSeed.run?.net_total_minor, "200000");
+    assert.equal(hrPayrollSeed.run?.status, "draft");
+    assert.equal(hrPayrollSeed.run?.salary_expense_account_id, expAccId);
+    assert.equal(hrPayrollSeed.run?.payroll_payable_account_id, expPayableId);
+    assert.equal(hrPayrollSeed.run?.deductions_payable_account_id, taxOutAccId);
+    assert.equal(hrPayrollSeed.lines.length, 1);
+    const hrPayrollLine = hrPayrollSeed.lines[0];
+    assert.equal(hrPayrollLine.employee_id, hrEmployeeId);
+    assert.equal(hrPayrollLine.gross_minor, "210000");
+    assert.equal(hrPayrollLine.deductions_minor, "10000");
+    assert.equal(hrPayrollLine.net_minor, "200000");
+    assert.equal(hrPayrollLine.base_salary_minor, "200000");
+    assert.equal(hrPayrollLine.allowances_minor, "10000");
+    assert.equal(hrPayrollLine.cost_center_id, e4CostCenterId);
+    assert.equal(hrPayrollSeed.claims?.count, 1, "M38 must create one active employee-period claim");
+    assert.equal(hrPayrollSeed.claims?.employee_count, 1);
+
+    // The distinct owner Checker approves and posts the accountant-created payroll draft.
+    await clickNavTestId(checkerPage, "nav-payroll");
+    await checkerPage.waitForSelector('[data-testid="payroll-runs-view"]');
+    await checkerPage.waitForSelector('[data-testid="payroll-run-' + hrPayrollRunId + ']');
+    await checkerPage.click('[data-testid="payroll-run-' + hrPayrollRunId + ']');
+    await checkerPage.waitForFunction(
+      () => document.querySelector('[data-testid="payroll-disbursement-status"]')?.getAttribute("data-status") === "unpaid"
+    );
+    await Promise.all([
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/api/v1/entities/" + aeId + "/payroll-runs/" + hrPayrollRunId + "/approve") &&
+        response.status() === 200
+      ),
+      checkerPage.click('[data-testid="payroll-approve-' + hrPayrollRunId + ']'),
+    ]);
+    await checkerPage.waitForSelector('[data-testid="payroll-post-' + hrPayrollRunId + ']');
+    await Promise.all([
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/api/v1/entities/" + aeId + "/payroll-runs/" + hrPayrollRunId + "/post") &&
+        response.status() === 200
+      ),
+      checkerPage.click('[data-testid="payroll-post-' + hrPayrollRunId + ']'),
+    ]);
+    await checkerPage.waitForFunction(
+      () => document.querySelector('[data-testid="payroll-disbursement-status"]')?.getAttribute("data-status") === "unpaid"
+    );
+    const hrPostedPg = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+      const run = await tx.query(
+        `SELECT id, status, journal_entry_id, created_by_user_id, approved_by_user_id, posted_by_user_id
+         FROM public.payroll_runs WHERE accounting_entity_id = $1 AND id = $2::uuid`,
+        [aeId, hrPayrollRunId]
+      );
+      const journal = await tx.query(
+        `SELECT COUNT(*)::int AS entry_count,
+                COUNT(*) FILTER (WHERE debit_minor <> '0' OR base_minor <> '0')::int AS unbalanced_count
+         FROM (
+           SELECT p.journal_entry_id,
+                  COALESCE(SUM(p.amount_minor), 0)::text AS debit_minor,
+                  COALESCE(SUM(p.base_amount_minor), 0)::text AS base_minor
+           FROM public.postings p
+           WHERE p.accounting_entity_id = $1
+             AND p.journal_entry_id = (
+               SELECT pr.journal_entry_id
+               FROM public.payroll_runs pr
+               WHERE pr.accounting_entity_id = $1 AND pr.id = $2::uuid
+             )
+           GROUP BY p.journal_entry_id
+         ) balanced_entries`,
+        [aeId, hrPayrollRunId]
+      );
+      const audit = await tx.query(
+        `SELECT action FROM public.audit_logs
+         WHERE accounting_entity_id = $1 AND entity_table = 'payroll_runs' AND entity_id = $2::uuid`,
+        [aeId, hrPayrollRunId]
+      );
+      return { run: run.rows[0] ?? null, journal: journal.rows[0] ?? null, actions: audit.rows.map((row) => row.action) };
+    });
+    assert.equal(hrPostedPg.run?.status, "posted");
+    assert.ok(hrPostedPg.run?.journal_entry_id);
+    assert.notEqual(hrPostedPg.run?.created_by_user_id, hrPostedPg.run?.approved_by_user_id, "M38 maker/checker must be distinct principals");
+    assert.equal(hrPostedPg.run?.posted_by_user_id, checkerId);
+    assert.equal(hrPostedPg.journal?.entry_count, 1);
+    assert.equal(hrPostedPg.journal?.unbalanced_count, 0, "M38 accrual postings must balance in both currencies");
+    assert.ok(hrPostedPg.actions.includes("payroll_run.approve"));
+    assert.ok(hrPostedPg.actions.includes("payroll_run.post"));
+
+    // M28 partial payment first (80,000 minor), then the exact remaining 120,000 minor.
+    await checkerPage.fill('[data-testid="payroll-payment-date"]', "2027-07-15");
+    await checkerPage.fill('[data-testid="payroll-payment-rate"]', "1.000000");
+    await checkerPage.selectOption('[data-testid="payroll-payment-source-type"]', "cash");
+    await checkerPage.selectOption('[data-testid="payroll-cash-account"]', accountsDb.cshSarId);
+    await checkerPage.selectOption('[data-testid="payroll-payment-method"]', "cash");
+    await checkerPage.fill('[data-testid="payroll-allocation-' + hrPayrollLine.id + ']', "80000");
+    const [hrPartialDisburseResponse] = await Promise.all([
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/api/v1/entities/" + aeId + "/payroll-runs/" + hrPayrollRunId + "/disburse") &&
+        response.status() === 201
+      ),
+      checkerPage.click('[data-testid="payroll-disburse-submit"]'),
+    ]);
+    const hrPartialDisburseBody = await hrPartialDisburseResponse.json();
+    assert.equal(hrPartialDisburseBody?.data?.disbursement_status, "partially_paid");
+    assert.equal(hrPartialDisburseBody?.data?.paid_total_minor, "80000");
+    await checkerPage.waitForFunction(
+      () => document.querySelector('[data-testid="payroll-disbursement-status"]')?.getAttribute("data-status") === "partially_paid"
+    );
+    const hrPartialPg = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+      const run = await tx.query(
+        `SELECT status, COALESCE((SELECT SUM(a.allocated_minor)
+                                   FROM public.payroll_disbursement_allocations a
+                                   WHERE a.accounting_entity_id = pr.accounting_entity_id AND a.payroll_run_id = pr.id),0)::text AS paid_minor
+         FROM public.payroll_runs pr WHERE pr.accounting_entity_id = $1 AND pr.id = $2::uuid`,
+        [aeId, hrPayrollRunId]
+      );
+      const docs = await tx.query(
+        `SELECT COUNT(*)::int AS disbursement_count, COALESCE(SUM(amount_minor),0)::text AS amount_minor
+         FROM public.payroll_disbursements WHERE accounting_entity_id = $1 AND payroll_run_id = $2::uuid`,
+        [aeId, hrPayrollRunId]
+      );
+      const payments = await tx.query(
+        `SELECT COUNT(*)::int AS payment_count, COUNT(*) FILTER (WHERE p.status = 'posted')::int AS posted_payment_count
+         FROM public.payroll_disbursements pd
+         JOIN public.payments p ON p.accounting_entity_id = pd.accounting_entity_id AND p.id = pd.payment_id
+         WHERE pd.accounting_entity_id = $1 AND pd.payroll_run_id = $2::uuid`,
+        [aeId, hrPayrollRunId]
+      );
+      return { run: run.rows[0] ?? null, docs: docs.rows[0] ?? null, payments: payments.rows[0] ?? null };
+    });
+    assert.equal(hrPartialPg.run?.status, "posted", "Partial M28 payment must not mutate posted payroll_runs");
+    assert.equal(hrPartialPg.run?.paid_minor, "80000");
+    assert.equal(hrPartialPg.docs?.disbursement_count, 1);
+    assert.equal(hrPartialPg.docs?.amount_minor, "80000");
+    assert.equal(hrPartialPg.payments?.payment_count, 1);
+    assert.equal(hrPartialPg.payments?.posted_payment_count, 1);
+
+    await checkerPage.fill('[data-testid="payroll-payment-date"]', "2027-07-15");
+    await checkerPage.fill('[data-testid="payroll-payment-rate"]', "1.000000");
+    await checkerPage.selectOption('[data-testid="payroll-payment-source-type"]', "cash");
+    await checkerPage.selectOption('[data-testid="payroll-cash-account"]', accountsDb.cshSarId);
+    await checkerPage.selectOption('[data-testid="payroll-payment-method"]', "cash");
+    await checkerPage.fill('[data-testid="payroll-allocation-' + hrPayrollLine.id + ']', "120000");
+    const [hrFinalDisburseResponse] = await Promise.all([
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/api/v1/entities/" + aeId + "/payroll-runs/" + hrPayrollRunId + "/disburse") &&
+        response.status() === 201
+      ),
+      checkerPage.click('[data-testid="payroll-disburse-submit"]'),
+    ]);
+    const hrFinalDisburseBody = await hrFinalDisburseResponse.json();
+    assert.equal(hrFinalDisburseBody?.data?.disbursement_status, "paid");
+    assert.equal(hrFinalDisburseBody?.data?.paid_total_minor, "200000");
+    await checkerPage.waitForFunction(
+      () => document.querySelector('[data-testid="payroll-disbursement-status"]')?.getAttribute("data-status") === "paid"
+    );
+
+    const hrPayrollFinalPg = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+      const run = await tx.query(
+        `SELECT id, run_code, fiscal_period_id, status, journal_entry_id, created_by_user_id,
+                approved_by_user_id, posted_by_user_id, gross_total_minor::text,
+                deductions_total_minor::text, net_total_minor::text, exchange_rate::text
+         FROM public.payroll_runs WHERE accounting_entity_id = $1 AND id = $2::uuid`,
+        [aeId, hrPayrollRunId]
+      );
+      const line = await tx.query(
+        `SELECT pl.id, pl.employee_id, pl.gross_minor::text, pl.deductions_minor::text,
+                pl.net_minor::text, COALESCE(SUM(a.allocated_minor),0)::text AS paid_minor
+         FROM public.payroll_lines pl
+         LEFT JOIN public.payroll_disbursement_allocations a
+           ON a.accounting_entity_id = pl.accounting_entity_id AND a.payroll_line_id = pl.id
+         WHERE pl.accounting_entity_id = $1 AND pl.payroll_run_id = $2::uuid
+         GROUP BY pl.id`,
+        [aeId, hrPayrollRunId]
+      );
+      const claims = await tx.query(
+        `SELECT COUNT(*)::int AS count, COUNT(DISTINCT employee_id)::int AS employee_count
+         FROM public.payroll_period_employee_claims
+         WHERE accounting_entity_id = $1 AND fiscal_period_id = $2::uuid AND employee_id = $3::uuid AND is_active = true`,
+        [aeId, e4PeriodId, hrEmployeeId]
+      );
+      const disbursements = await tx.query(
+        `SELECT COUNT(*)::int AS count, COALESCE(SUM(amount_minor),0)::text AS amount_minor,
+                COUNT(*) FILTER (WHERE exchange_rate = 1.000000)::int AS base_fx_count
+         FROM public.payroll_disbursements WHERE accounting_entity_id = $1 AND payroll_run_id = $2::uuid`,
+        [aeId, hrPayrollRunId]
+      );
+      const payments = await tx.query(
+        `SELECT COUNT(*)::int AS count, COUNT(*) FILTER (WHERE p.status = 'posted')::int AS posted_count,
+                COUNT(*) FILTER (WHERE p.cash_account_id = $3::uuid AND p.bank_account_id IS NULL)::int AS cash_source_count
+         FROM public.payroll_disbursements pd
+         JOIN public.payments p ON p.accounting_entity_id = pd.accounting_entity_id AND p.id = pd.payment_id
+         WHERE pd.accounting_entity_id = $1 AND pd.payroll_run_id = $2::uuid`,
+        [aeId, hrPayrollRunId, accountsDb.cshSarId]
+      );
+      const allocations = await tx.query(
+        `SELECT COUNT(*)::int AS count, COALESCE(SUM(allocated_minor),0)::text AS amount_minor
+         FROM public.payroll_disbursement_allocations WHERE accounting_entity_id = $1 AND payroll_run_id = $2::uuid`,
+        [aeId, hrPayrollRunId]
+      );
+      const overAllocated = await tx.query(
+        `SELECT COUNT(*)::int AS count
+         FROM (
+           SELECT a.payroll_line_id, SUM(a.allocated_minor) AS allocated_minor
+           FROM public.payroll_disbursement_allocations a
+           WHERE a.accounting_entity_id = $1 AND a.payroll_run_id = $2::uuid
+           GROUP BY a.payroll_line_id
+         ) paid
+         JOIN public.payroll_lines pl ON pl.accounting_entity_id = $1 AND pl.id = paid.payroll_line_id
+         WHERE paid.allocated_minor > pl.net_minor`,
+        [aeId, hrPayrollRunId]
+      );
+      const journalBalance = await tx.query(
+        `SELECT COUNT(*)::int AS entry_count,
+                COUNT(*) FILTER (WHERE debit_minor <> '0' OR base_minor <> '0')::int AS unbalanced_count
+         FROM (
+           SELECT p.journal_entry_id,
+                  COALESCE(SUM(p.amount_minor),0)::text AS debit_minor,
+                  COALESCE(SUM(p.base_amount_minor),0)::text AS base_minor
+           FROM public.postings p
+           WHERE p.accounting_entity_id = $1
+             AND p.journal_entry_id IN (
+               SELECT pr.journal_entry_id FROM public.payroll_runs pr
+               WHERE pr.accounting_entity_id = $1 AND pr.id = $2::uuid
+               UNION
+               SELECT pd.journal_entry_id FROM public.payroll_disbursements pd
+               WHERE pd.accounting_entity_id = $1 AND pd.payroll_run_id = $2::uuid
+             )
+           GROUP BY p.journal_entry_id
+         ) balanced_entries`,
+        [aeId, hrPayrollRunId]
+      );
+      const audits = await tx.query(
+        `SELECT action, COUNT(*)::int AS count
+         FROM public.audit_logs
+         WHERE accounting_entity_id = $1
+           AND (
+             (entity_table = 'payroll_runs' AND entity_id = $2::uuid)
+             OR (entity_table = 'payments' AND entity_id IN (
+               SELECT payment_id FROM public.payroll_disbursements
+               WHERE accounting_entity_id = $1 AND payroll_run_id = $2::uuid
+             ))
+           )
+         GROUP BY action`,
+        [aeId, hrPayrollRunId]
+      );
+      return {
+        run: run.rows[0] ?? null, line: line.rows[0] ?? null, claims: claims.rows[0] ?? null,
+        disbursements: disbursements.rows[0] ?? null, payments: payments.rows[0] ?? null,
+        allocations: allocations.rows[0] ?? null, overAllocated: overAllocated.rows[0] ?? null,
+        journalBalance: journalBalance.rows[0] ?? null, audits: audits.rows,
+      };
+    });
+    assert.equal(hrPayrollFinalPg.run?.status, "posted", "M28 full settlement must leave M38 status posted");
+    assert.ok(hrPayrollFinalPg.run?.journal_entry_id);
+    assert.notEqual(hrPayrollFinalPg.run?.created_by_user_id, hrPayrollFinalPg.run?.approved_by_user_id);
+    assert.equal(hrPayrollFinalPg.run?.gross_total_minor, "210000");
+    assert.equal(hrPayrollFinalPg.run?.deductions_total_minor, "10000");
+    assert.equal(hrPayrollFinalPg.run?.net_total_minor, "200000");
+    assert.equal(hrPayrollFinalPg.run?.exchange_rate, "1.000000");
+    assert.equal(hrPayrollFinalPg.line?.gross_minor, "210000");
+    assert.equal(hrPayrollFinalPg.line?.deductions_minor, "10000");
+    assert.equal(hrPayrollFinalPg.line?.net_minor, "200000");
+    assert.equal(hrPayrollFinalPg.line?.paid_minor, "200000");
+    assert.equal(hrPayrollFinalPg.claims?.count, 1);
+    assert.equal(hrPayrollFinalPg.claims?.employee_count, 1);
+    assert.equal(hrPayrollFinalPg.disbursements?.count, 2);
+    assert.equal(hrPayrollFinalPg.disbursements?.amount_minor, "200000");
+    assert.equal(hrPayrollFinalPg.disbursements?.base_fx_count, 2);
+    assert.equal(hrPayrollFinalPg.payments?.count, 2);
+    assert.equal(hrPayrollFinalPg.payments?.posted_count, 2);
+    assert.equal(hrPayrollFinalPg.payments?.cash_source_count, 2);
+    assert.equal(hrPayrollFinalPg.allocations?.count, 2);
+    assert.equal(hrPayrollFinalPg.allocations?.amount_minor, "200000");
+    assert.equal(hrPayrollFinalPg.overAllocated?.count, 0, "M28 allocations must never exceed payroll line net_minor");
+    assert.equal(hrPayrollFinalPg.journalBalance?.entry_count, 3);
+    assert.equal(hrPayrollFinalPg.journalBalance?.unbalanced_count, 0);
+    const hrAuditCounts = new Map(hrPayrollFinalPg.audits.map((row) => [row.action, row.count]));
+    assert.equal(hrAuditCounts.get("payroll_run.approve"), 1);
+    assert.equal(hrAuditCounts.get("payroll_run.post"), 1);
+    assert.equal(hrAuditCounts.get("payroll_run.disburse"), 2);
+    assert.equal(hrAuditCounts.get("payment.post"), 2);
+
+    // A full browser reload must re-hydrate "posted" + "paid" from central REST state.
+    await checkerPage.reload({ waitUntil: "networkidle" });
+    await signInAndSync(checkerPage, checkerEmail);
+    await clickNavTestId(checkerPage, "nav-payroll");
+    await checkerPage.waitForSelector('[data-testid="payroll-run-' + hrPayrollRunId + ']');
+    await checkerPage.click('[data-testid="payroll-run-' + hrPayrollRunId + ']');
+    await checkerPage.waitForFunction(
+      () => {
+        const status = document.querySelector('[data-testid="payroll-disbursement-status"]');
+        return status?.getAttribute("data-run-status") === "posted" && status?.getAttribute("data-status") === "paid";
+      }
+    );
 
     // Real Browser E2E — M06 Unified Parties (UI -> REST -> PostgreSQL -> Reload Persistence)
     await clickNavTestId(checkerPage, "nav-commercial");
