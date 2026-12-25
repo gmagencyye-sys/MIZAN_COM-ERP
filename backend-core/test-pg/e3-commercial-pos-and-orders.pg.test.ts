@@ -941,11 +941,22 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         assert.equal(missingPostingMap.status, 409, `${lineKind} PO lines must fail closed without their configured account mapping.`);
       }
 
+      // Use a dedicated stock item so this M14 receipt fixture cannot change the
+      // independent POS oversell race's 700-unit stock baseline below.
+      const poItemId = randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.items (
+           id, accounting_entity_id, sku, name, item_type, uom_id, valuation_method,
+           inventory_account_id, cogs_account_id, revenue_account_id, is_active
+         ) VALUES ($1, $2, 'SKU-E3-PO-STOCK', 'PO Receipt Stock Item', 'stock', $3, 'wavg', $4, $5, $6, true)`,
+        [poItemId, aeA, uomIdA, glInventoryA, glCogsA, glSalesA]
+      );
+
       // M14 Purchase Order lifecycle
       const poRes = await signedPost(app, "tok-e3-owner-a", aeA, "/purchase-orders", {
         party_link_id: partyIdA, order_date: "2026-04-02", currency_code: "SAR", grand_total_minor: "25000",
         lines: [{
-          line_kind: "stock", description: "Widget E3 stock receipt", item_id: itemIdA,
+          line_kind: "stock", description: "Widget E3 stock receipt", item_id: poItemId,
           warehouse_id: whIdA, uom_id: uomIdA, qty_ordered_scaled: "500",
           unit_cost_minor: "5000",
         }],
@@ -973,7 +984,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       const overReceipt = await signedPost(app, "tok-e3-owner-a", aeA, "/goods-receipts", {
         purchase_order_id: poId, party_link_id: partyIdA, warehouse_id: whIdA,
         fiscal_period_id: fiscalPeriodIdA, receipt_date: "2026-04-02", currency_code: "SAR",
-        lines: [{ purchase_order_line_id: poLineId, item_id: itemIdA, uom_id: uomIdA, received_qty_scaled: "501", unit_cost_minor: "5000" }],
+        lines: [{ purchase_order_line_id: poLineId, item_id: poItemId, uom_id: uomIdA, received_qty_scaled: "501", unit_cost_minor: "5000" }],
       });
       assert.equal(overReceipt.status, 409, "PO-linked goods receipts must reject quantities above the remaining ordered quantity.");
 
