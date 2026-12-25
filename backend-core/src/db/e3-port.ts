@@ -113,6 +113,18 @@ export interface MizanE3PersistencePort {
   recordInstallmentPayment(
     params: E3CommandParams<RecordInstallmentPaymentPayload> & { readonly scheduleId: string }
   ): Promise<E3CommandResult>;
+  attachInstallmentM28Document(params: {
+    readonly ctx: TrustedRequestContext;
+    readonly linkId: string;
+    readonly documentTable: "cash_receipts" | "supplier_payments";
+    readonly documentId: string;
+    readonly awaitingApproval: boolean;
+  }): Promise<void>;
+  failInstallmentM28Link(params: {
+    readonly ctx: TrustedRequestContext;
+    readonly linkId: string;
+    readonly errorCode: string;
+  }): Promise<void>;
 
   // M14 Purchase Orders
   listPurchaseOrders(params: { readonly ctx: TrustedRequestContext }): Promise<readonly Record<string, unknown>[]>;
