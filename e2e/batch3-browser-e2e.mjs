@@ -1695,6 +1695,17 @@ async function main() {
         message: e3GrPostError.message ? sanitizeDiagnosticText(e3GrPostError.message) : null,
         conflict_reason: e3GrPostError.conflict_reason ?? e3GrPostError.details?.conflict_reason ?? null,
         request_id: e3GrPostBody?.meta?.request_id ?? null,
+        internal_diagnostic: diagnosticLogs
+          .filter((entry) => entry.request_id === e3GrPostBody?.meta?.request_id)
+          .map((entry) => ({
+            error_class: entry.error_class,
+            sqlstate: entry.sqlstate ?? null,
+            constraint_name: entry.constraint_name ?? null,
+            error_code: entry.error_code,
+            http_status: entry.http_status,
+            method: entry.method,
+            route_path: entry.route_path,
+          })),
       })
     );
     await checkerPage.waitForSelector('[data-testid="m14-gr-result"]');
