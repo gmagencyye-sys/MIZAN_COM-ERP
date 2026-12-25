@@ -97,11 +97,11 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
 
     // Apply all 26 forward-only migrations and verify idempotent re-run
     const firstRun = await runForwardOnlyMigrations(harness.adminExec);
-    assert.equal(firstRun.length, 27);
+    assert.equal(firstRun.length, 28);
     assert.ok(firstRun.every((m) => m.newlyApplied === true));
 
     const secondRun = await runForwardOnlyMigrations(harness.adminExec);
-    assert.equal(secondRun.length, 27);
+    assert.equal(secondRun.length, 28);
     assert.ok(secondRun.every((m) => m.newlyApplied === false));
 
     // Seed Principals, Workspaces, Accounting Entities A & B, Legal Entity, Site, Periods, CoA, Party, Warehouse, Item
@@ -265,7 +265,7 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
          AND c.relrowsecurity = true
          AND c.relforcerowsecurity = true`
     );
-    assert.equal(rlsRes.rows[0]?.forced_count, 149);
+    assert.equal(rlsRes.rows[0]?.forced_count, 151);
 
     const waveE1Tables = [
       "universal_modules_registry",

@@ -16,7 +16,7 @@ import { pathToFileURL } from "node:url";
  *     -> Real Vite Production Preview Server (web-app/dist)
  *     -> Real Firebase Auth Emulator (volatile In-Memory ID Token)
  *     -> Real Node.js HTTP Server (node:http + Hono + strict CORS + Canonical Hash v1)
- *     -> Live PostgreSQL Database (Migrations 0001..0013 + ENABLE/FORCE RLS)
+ *     -> Live PostgreSQL Database (Migrations 0001..0028 + 151 ENABLE/FORCE RLS tenant tables)
  *     -> REST JSON Response -> Real Browser UI Assertions + PG State Assertions
  *
  * Fails honestly with explicit "BLOCKED:" status if Chromium/Playwright,
@@ -256,7 +256,7 @@ async function main() {
     const runner = pgRepo.createNodePgRunner(pool);
 
     const appliedMigrations = await pgMigrator.runForwardOnlyMigrations(adminExec, MIGRATIONS_DIR);
-    assert.equal(appliedMigrations.length, 27, "Expected all 27 forward-only migrations (0001..0027)");
+    assert.equal(appliedMigrations.length, 28, "Expected all 28 forward-only migrations (0001..0028)");
     assert.equal(appliedMigrations[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
     assert.equal(appliedMigrations[21]?.filename, "0022_e1_universal_foundation.sql");
     assert.equal(appliedMigrations[22]?.filename, "0023_e1_registry_sync_and_e2_completion.sql");
@@ -264,6 +264,7 @@ async function main() {
     assert.equal(appliedMigrations[24]?.filename, "0025_m07_m14_m13_e3_final_closure.sql");
     assert.equal(appliedMigrations[25]?.filename, "0026_e4_m35_m36_cost_centers_and_budgets.sql");
     assert.equal(appliedMigrations[26]?.filename, "0027_e4_m37_m38_hr_employees_and_payroll.sql");
+    assert.equal(appliedMigrations[27]?.filename, "0028_e4_m39_rental_leases_and_contracts.sql");
 
     // Provision real Firebase Auth Emulator user
     const e2eEmail = `o2c.e2e.${randomBytes(3).toString("hex")}@mizan.test`;

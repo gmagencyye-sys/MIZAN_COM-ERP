@@ -15,8 +15,8 @@ describe("V1.0 Universal 60-Module Catalog Parity (E1..E5)", () => {
     assert.equal(V1_1_TO_V2_0_TWENTY_SEVEN_MODULES.length, 27);
     assert.equal(FULL_60_MODULE_CATALOG.length, 60);
     assert.equal(UNIVERSAL_60_MODULE_DEFINITIONS.length, 60);
-    assert.equal(FULL_60_MODULE_CATALOG.filter((m) => m.isImplemented).length, 46);
-    assert.equal(FULL_60_MODULE_CATALOG.filter((m) => !m.isImplemented).length, 14);
+    assert.equal(FULL_60_MODULE_CATALOG.filter((m) => m.isImplemented).length, 47);
+    assert.equal(FULL_60_MODULE_CATALOG.filter((m) => !m.isImplemented).length, 13);
 
     const codeSet = new Set(FULL_60_MODULE_CATALOG.map((m) => m.code));
     assert.equal(codeSet.size, 60);
@@ -62,12 +62,12 @@ describe("V1.0 Universal 60-Module Catalog Parity (E1..E5)", () => {
     assert.equal(m60?.nameEn, "Thermal Printing 80mm & Hardware");
     assert.equal(FOUNDATIONAL_PLATFORM_CAPABILITIES.length, 2);
 
-    // Honest is_implemented: M35/M36 (PR #10) and M37/M38 (PR #11 Part 2) are closed; M57 remains partial.
-    for (const code of ["M35", "M36", "M37", "M38"]) {
+    // Honest is_implemented: M35/M36 (PR #10), M37/M38 (PR #11), and M39 (PR #12) are closed; M57 remains partial.
+    for (const code of ["M35", "M36", "M37", "M38", "M39"]) {
       const mod = FULL_60_MODULE_CATALOG.find((m) => m.code === code);
-      assert.equal(mod?.isImplemented, true, `PR #10 closed module ${code} must be isImplemented=true`);
+      assert.equal(mod?.isImplemented, true, `Closed E4 module ${code} must be isImplemented=true`);
     }
-    for (const code of ["M39", "M40", "M41", "M42", "M43", "M44", "M46", "M47", "M49", "M50", "M53", "M54", "M59", "M60"]) {
+    for (const code of ["M40", "M41", "M42", "M43", "M44", "M46", "M47", "M49", "M50", "M53", "M54", "M59", "M60"]) {
       const mod = FULL_60_MODULE_CATALOG.find((m) => m.code === code);
       assert.equal(mod?.isImplemented, false, `Unbuilt module ${code} must remain isImplemented=false`);
     }

@@ -3,14 +3,14 @@
 > **Controlling Owner release rule (2026-12-25):** every canonical module `M01–M60` across `E1–E5` is mandatory in `V1.0 Universal`. No module is outside V1.0. Historical `V1.1/V1.2/V2.0` phase labels describe technical sequencing only and do not waive the universal V1.0 obligation. Preserve canonical registry `execution_wave` values.
 
 
-- **تاريخ التحديث:** `2026-12-13` (موحّدة ضمن دفعة `Master Documentation Unification`)
+- **تاريخ التحديث:** `2026-12-26` (PR #12 M39 — Run #393 10/10; PR #11 main push Run #390 10/10)
 - **المرجعية العليا:** [`ADR_023_DUAL_NATIVE_UNIFIED_ARCHITECTURE.md`](./ADR_023_DUAL_NATIVE_UNIFIED_ARCHITECTURE.md) + [`OWNER_CONFLICT_DECISION_TABLE.md`](./OWNER_CONFLICT_DECISION_TABLE.md) (`CON-01..CON-15`) + [`MIZAN_MASTER_SPEC_V2_0_UNIFIED.md`](../unified_spec/MIZAN_MASTER_SPEC_V2_0_UNIFIED.md)
 - **سجلات الحوكمة والأدلة المرتبطة:** [`MIZAN_REFERENCE_AUTHORITY_REGISTER.md`](../governance/MIZAN_REFERENCE_AUTHORITY_REGISTER.md) | [`MIZAN_REFERENCE_CONFLICT_REGISTER.md`](../governance/MIZAN_REFERENCE_CONFLICT_REGISTER.md) | [`PROJECT_MASTER_STATUS.md`](../PROJECT_MASTER_STATUS.md)
 - **القاعدة الحاكمة (`CON-03: ALL`):** حفظ جميع الميزات الموجودة في تطبيق Android (`63` جدول `Room v8`) وكافة الوحدات الـ `60` في مواصفة Codex (`v1.0.1`) وقدرات `Batch 5`، إلى جانب حفظ متطلبات الإثراء المستلهمة من الدراسات المرجعية (`2.745` و`دفترة 2.4.5`) دون نسخ كود أو واجهات، مع التزام إصدار موحّد `V1.0 Universal` لجميع الوحدات الـ60؛ ترتيب التنفيذ لا يؤجل أي وحدة عن هذا الالتزام.
 
 ---
 
-> > **Current controlling truth — PR #10 / 2026-12-25:** all 60 canonical modules remain mandatory V1.0 Universal across E1–E5 (2/17/16/17/8). Catalogue flags are 44 true / 16 false; owner vertical closure is 43/60 excluding inherited partial M57. M35 + M36 vertically proven E4 Slice 1 only. Exact HEAD `b1ac2ba4a851e160ce90ef118273bdc731303f4b`; Run #370 (`51814716933`) = 10/10 SUCCESS. Backend: 26 migrations (0001..0026); OpenAPI 3.1.0 (228 paths / 296 operations); 187 permissions; 146 ENABLE+FORCE RLS tables in temporary PG16/17 CI; zero FLOAT/REAL/DOUBLE. ADR-024/025 ACCEPTED; AUD-09 Android alignment pending E5; TD-06 OPEN; TD-07/CON-14 OPEN; M57 partial. Web remains Online-Only. app/** and Room v8 frozen until E5 unlock. M59 discrepancy preserved verbatim. C01–C09 NOT_VERIFIED; CI is not live/physical evidence.
+> > **Current controlling truth — PR #12 / 2026-12-26:** all 60 canonical modules remain mandatory V1.0 Universal across E1–E5 (2/17/16/17/8). Catalogue flags: **47 true / 13 false**; vertical closure **46/60**, excluding inherited partial M57. M35/M36, M37/M38 and M39 have vertical evidence in their E4 slices. PR #12 code HEAD `732e4cf959f4990effcf1fffcffb6edbf3afd2a9`, Run #393 (`51860151339`) = **10/10 SUCCESS**. PR #11 merge SHA `5d909e632426a18a5abc366d69b76a49b978cf4e`, push Run #390 = 10/10. Backend: **28 migrations** (`0001..0028`); OpenAPI 3.1.0 (**251 paths / 327 operations**); 187 permissions; **151 ENABLE+FORCE RLS** tables in temporary PG16/17 CI; zero FLOAT/REAL/DOUBLE. `ADR-024/025 = DRAFT`; `TD-06 = OPEN`; TD-07/CON-14 and AUD-09 remain mandatory. Web remains Online-Only; app/** and Room v8 frozen until explicit E5 unlock. M57 partial; M59 discrepancy preserved. C01–C09 NOT_VERIFIED; CI is not live/physical evidence.
 
 ---
 
@@ -23,8 +23,8 @@
 | كيانات Android `Room v8` (`@Entity`) | **`63`** جدولاً (`version=8`, `identityHash=a1d6dc6388c58bf16c170de1c4e3c6c3`) | `app/schemas/com.example.data.local.MizanDatabase/8.json` | `STATIC FILE INSPECTED` (`UNCHANGED`) |
 | مشغلات SQLite في Android | **`15`** مشغلاً فريداً (`CREATE TRIGGER`) *(تصحيح لرقم `13` في تقارير سابقة)* | `app/src/main/java/com/example/data/local/MizanDatabase.kt` | `CODE PRESENT / STATIC SOURCE INSPECTION` |
 | تقارير واختبارات Android (`JUnit XML` + `Robolectric`) | **`16`** ملف XML بإجمالي **`107/107`** (`32/32` Robolectric، `0` إخفاق/خطأ/تخطي) | `app/src/test/` + Artifact `16701558760` (`Run 49174797018` على `gmagencyye-sys/MIZAN_COM-ERP`) | `INDEPENDENT GITHUB CI VERIFIED EVIDENCE` (`BUILD/TEST VERIFIED` في CI؛ **`DEVICE = NOT VERIFIED`**) |
-| ترحيلات SQL النشطة في `backend-core` | **26** ترحيلاً أمامياً (`0001..0026`)، وصفر `FLOAT/REAL/DOUBLE`؛ Run #370 تحقّق من **146** جدولاً بـ `ENABLE + FORCE RLS` في PostgreSQL 16/17 المؤقتتين | `backend-core/src/db/migrations/0001..0026*.sql` | `CI_VERIFIED` على Run #370؛ `LIVE CLOUD SQL = NOT VERIFIED` وفق `CON-06` |
-| مسارات عقد `OpenAPI 3.1.0` في `backend-core` | **228 paths / 296 operations** (HEAD PR #10) | `backend-core/openapi/mizan-v2.openapi.json` | `STATIC FILE INSPECTED` / `INDEPENDENT GITHUB CI VERIFIED EVIDENCE` |
+| ترحيلات SQL النشطة في `backend-core` | **28** ترحيلاً أمامياً (`0001..0028`)، وصفر `FLOAT/REAL/DOUBLE`؛ Run #393 أثبت **151** جدولاً بـ `ENABLE + FORCE RLS` في PostgreSQL 16/17 المؤقتتين | `backend-core/src/db/migrations/0001..0028*.sql` | `CI_VERIFIED` على Run #393؛ `LIVE CLOUD SQL = NOT VERIFIED` وفق `CON-06` |
+| مسارات عقد `OpenAPI 3.1.0` في `backend-core` | **251 paths / 327 operations** (PR #12 code HEAD) | `backend-core/openapi/mizan-v2.openapi.json` | `STATIC FILE INSPECTED` / `INDEPENDENT GITHUB CI VERIFIED EVIDENCE` |
 | مصفوفة الصلاحيات في `backend-core` | **قبل `Phase 2-B`:** **`184`** معرّفة ← **`173`** بعد `.slice(0, 173)` (**`11` مسقطة**) + **`3`** وسائط = **`176`** معترف بها. **المعتمد (`OD-2026-12-13-05`):** **`187`** (`184 + 3`) تُنفّذ في **`Phase 2-B`** *(التسمية التاريخية `Batch 6`)* | `backend-core/src/security/permissions.ts` | **`CONF-06 = OWNER DECISION RATIFIED`** (`OD-2026-12-13-05`؛ `CONF-05` `hono/node:http` = `RESOLVED BY OWNER DECISION` بموجب `OD-2026-12-13-06`) |
 | اختبارات `backend-core` على القرص | **`39/39`** Backend + **`7/7`** PG (PG16/PG17) + **`5/5`** Firestore Emulator | `backend-core/test/*.test.ts` + `backend-core/test-pg/*.test.ts` + `firestore.test.js` | `INDEPENDENT GITHUB CI VERIFIED EVIDENCE` (`Run 49174797018` على `MIZAN_COM-ERP`؛ **`LIVE CLOUD SQL = NOT VERIFIED`**) |
 | المتجهات المحاسبية الذهبية | **`22`** متجهاً محاسبياً (`targetArchitecture = ADR-023`) | `docs/v2_migration/GOLDEN_ACCOUNTING_VECTORS_22.json` | `STATIC FILE INSPECTED` (`UNCHANGED` — ضمن `39/39` في Run `49174797018`) |
@@ -336,7 +336,7 @@ M59 source discrepancy remains unchanged: `فروقات_الوحدات!B63 = A4 
 - Room v8 Git blob SHA is `6439c93eb940c02546814e89c3c41d78bbec1648` on both PR HEAD and base `main`; the blob is identical across both refs.
 
 ### 60-module scope versus vertical closure
-- Catalogue flags: **46/60** `is_implemented=true`; **14/60 false**: `M39,M40,M41,M42,M43,M44,M46,M47,M49,M50,M53,M54,M59,M60`.
+- Catalogue flags after PR #12: **47/60** `is_implemented=true`; **13/60 false**: `M40,M41,M42,M43,M44,M46,M47,M49,M50,M53,M54,M59,M60`.
 - Vertically proven: **45/60**, excluding inherited partial **M57**. Catalogue flags are not vertical closure.
 - All 60 modules M01–M60 across E1–E5 remain mandatory V1.0 Universal obligations. PR #11 does not declare V1.0 complete.
 - All 14 false modules above remain mandatory V1.0 delivery; M57 stays PARTIAL/open.
@@ -347,4 +347,16 @@ M59 source discrepancy remains unchanged: `فروقات_الوحدات!B63 = A4 
 - `C01–C09 = NOT_VERIFIED`; CI evidence does not substitute for physical/live verification.
 - `M59` discrepancy remains verbatim: `فروقات_الوحدات!B63 = A4 Printing`; `فروقات_الوحدات!C63 = Post-V1.0 / V1.x`; Owner roadmap label = `A4 Printing & Stationery Layouts`.
 - `company-accounting` remains NOT_INSPECTED / NOT_TOUCHED. The historical `E1_E2_CLOSURE_EVIDENCE_MATRIX.md` is unchanged.
-- Next planned slice after PR #11 governance completion: **PR #12 — E4 Slice 3, M39 Asset & Property Rental Leases**.
+- PR #12 M39 is vertically closed on Run #393; continue the next authorized E4/E5 V1.0 slice without deferring any module or technical/live gate.
+
+
+## PR #12 — E4 Slice 3 M39 vertical closure update (2026-12-26)
+
+- Exact code HEAD `732e4cf959f4990effcf1fffcffb6edbf3afd2a9`; PR #12 Run #393 (`51860151339`) = **10/10 SUCCESS**. PR #11 `main` merge SHA `5d909e632426a18a5abc366d69b76a49b978cf4e` was confirmed by push Run #390 (`51846869424`) = 10/10.
+- M39: Asset & Property Rental Leases (`E4`), Web Online-Only `RentalLeasesView.tsx`, REST `/api/v1/entities/:aeId/rental-assets` and `/rental-contracts`, PostgreSQL Migration 0028; M28 supplies deposit receipts/refunds and installment collections.
+- Chromium `e2e/batch3-browser-e2e.mjs:3870-4109`: asset/cost center, lease lifecycle, deposit, accrual, partial/full installments, termination and reload persistence. Direct PG proves five balanced journals, no AR/AP control-account postings and zero AR/AP/INVENTORY/CASH/FIXED_ASSETS variance.
+- Totals: 28 migrations, 151 ENABLE+FORCE RLS, 187 permissions, zero floating money types. PG16/17 each 147/147 backend unit and 61/61 live PG tests. OpenAPI 3.1.0: 251 paths / 327 operations.
+- Catalogue: 47/60 true, 13 false; vertical closure 46/60, M57 PARTIAL and excluded. All 60 M01–M60 across E1–E5 remain mandatory V1.0 Universal.
+- Android parity: assets/contracts/installments/deposits/profitability have corresponding native Room surfaces; Android maintenance-log UI/Room workflow has no matching Web Online-Only CRUD workflow. Cloud Mode blocks local Room writes. Track as P2, not closed; it remains mandatory V1.0.
+- M39 RBAC: `fixed_asset.read` and `account.read` Owner/Admin/Accountant/Viewer; asset create/update, journal draft/post, cash receipt and payment post Owner/Admin/Accountant; `approval.approve` Owner/Admin; Operator has no M39 permissions.
+- Findings: 0 P0 proven / 0 open P1 in PR #12 scope. Existing M38 catalogue-vs-REST read-permission alignment remains separately OPEN. `ADR-024/025 = DRAFT`, `TD-06 = OPEN`; Room v8/app/** frozen until E5 unlock; C01–C09 NOT_VERIFIED.

@@ -220,6 +220,49 @@ export interface Dictionary {
   readonly reasonBusy: string;
   readonly reasonNoDataToExport: string;
   readonly reasonMissingSelection: string;
+  readonly m39Title: string;
+  readonly m39Subtitle: string;
+  readonly m39AssetsTab: string;
+  readonly m39ContractsTab: string;
+  readonly m39CreateAsset: string;
+  readonly m39AssetCode: string;
+  readonly m39AssetName: string;
+  readonly m39AssetCategory: string;
+  readonly m39StandardRate: string;
+  readonly m39Location: string;
+  readonly m39Profitability: string;
+  readonly m39CreateContract: string;
+  readonly m39ContractNumber: string;
+  readonly m39LeaseType: string;
+  readonly m39BillingFrequency: string;
+  readonly m39StartDate: string;
+  readonly m39EndDate: string;
+  readonly m39FirstDueDate: string;
+  readonly m39InstallmentCount: string;
+  readonly m39PeriodicRent: string;
+  readonly m39SecurityDeposit: string;
+  readonly m39DownPayment: string;
+  readonly m39BalloonPayment: string;
+  readonly m39GuarantorName: string;
+  readonly m39GuarantorPhone: string;
+  readonly m39Tenant: string;
+  readonly m39ReceivableAccount: string;
+  readonly m39RevenueAccount: string;
+  readonly m39DepositLiabilityAccount: string;
+  readonly m39ForfeitureIncomeAccount: string;
+  readonly m39Activate: string;
+  readonly m39Close: string;
+  readonly m39Terminate: string;
+  readonly m39DepositCollect: string;
+  readonly m39DepositSettle: string;
+  readonly m39RefundAmount: string;
+  readonly m39ForfeitAmount: string;
+  readonly m39Installments: string;
+  readonly m39Accrue: string;
+  readonly m39Collect: string;
+  readonly m39Waive: string;
+  readonly m39OverdueOnly: string;
+  readonly m39ExpiringDays: string;
 }
 
 const AR: Dictionary = {
@@ -446,6 +489,49 @@ const AR: Dictionary = {
   reasonBusy: "توجد عملية قيد التنفيذ حالياً — انتظر اكتمالها.",
   reasonNoDataToExport: "لا توجد بيانات محمّلة حالياً للتصدير.",
   reasonMissingSelection: "أكمل الحقول والاختيارات المطلوبة لتفعيل الزر.",
+  m39Title: "الإيجارات وعقود الأصول (M39)",
+  m39Subtitle: "إدارة الأصول المؤجرة وعقود الإيجار والتأمين المسترد وتحصيل الأقساط عبر M28.",
+  m39AssetsTab: "الأصول المؤجَّرة",
+  m39ContractsTab: "عقود الإيجار",
+  m39CreateAsset: "تسجيل أصل للإيجار",
+  m39AssetCode: "رمز الأصل",
+  m39AssetName: "اسم الأصل",
+  m39AssetCategory: "فئة الأصل",
+  m39StandardRate: "الإيجار القياسي (وحدات صغرى)",
+  m39Location: "الموقع",
+  m39Profitability: "ملخص ربحية الأصل",
+  m39CreateContract: "إنشاء عقد إيجار",
+  m39ContractNumber: "رقم العقد",
+  m39LeaseType: "نوع الإيجار",
+  m39BillingFrequency: "دورية الأقساط",
+  m39StartDate: "تاريخ البداية",
+  m39EndDate: "تاريخ الانتهاء",
+  m39FirstDueDate: "أول تاريخ استحقاق",
+  m39InstallmentCount: "عدد الأقساط",
+  m39PeriodicRent: "قيمة القسط الدوري (وحدات صغرى)",
+  m39SecurityDeposit: "التأمين المسترد (وحدات صغرى)",
+  m39DownPayment: "الدفعة المقدمة (وحدات صغرى)",
+  m39BalloonPayment: "الدفعة الأخيرة/البالون (وحدات صغرى)",
+  m39GuarantorName: "اسم الضامن",
+  m39GuarantorPhone: "هاتف الضامن",
+  m39Tenant: "المستأجر",
+  m39ReceivableAccount: "حساب ذمم الإيجارات",
+  m39RevenueAccount: "حساب إيراد الإيجارات",
+  m39DepositLiabilityAccount: "حساب التزام التأمينات المستردة",
+  m39ForfeitureIncomeAccount: "حساب إيراد مصادرة التأمين",
+  m39Activate: "تفعيل العقد وتوليد الأقساط",
+  m39Close: "إغلاق العقد",
+  m39Terminate: "إنهاء العقد",
+  m39DepositCollect: "استلام التأمين المسترد (M28)",
+  m39DepositSettle: "رد / مصادرة التأمين المسترد",
+  m39RefundAmount: "مبلغ الرد (وحدات صغرى)",
+  m39ForfeitAmount: "مبلغ المصادرة (وحدات صغرى)",
+  m39Installments: "جدول الأقساط",
+  m39Accrue: "استحقاق محاسبي",
+  m39Collect: "تحصيل عبر M28",
+  m39Waive: "إعفاء",
+  m39OverdueOnly: "المتأخرة فقط",
+  m39ExpiringDays: "تنتهي خلال (أيام)",
 };
 
 const EN: Dictionary = {
@@ -672,6 +758,49 @@ const EN: Dictionary = {
   reasonBusy: "An operation is currently in progress — please wait.",
   reasonNoDataToExport: "No loaded records available to export.",
   reasonMissingSelection: "Complete required fields or selections to enable this action.",
+  m39Title: "Rental Leases & Assets (M39)",
+  m39Subtitle: "Manage rentable assets, lease contracts, security deposits, and M28 installment collections.",
+  m39AssetsTab: "Rental Assets",
+  m39ContractsTab: "Lease Contracts",
+  m39CreateAsset: "Create rental asset",
+  m39AssetCode: "Asset code",
+  m39AssetName: "Asset name",
+  m39AssetCategory: "Asset category",
+  m39StandardRate: "Standard rate (minor units)",
+  m39Location: "Location",
+  m39Profitability: "Asset profitability summary",
+  m39CreateContract: "Create lease contract",
+  m39ContractNumber: "Contract number",
+  m39LeaseType: "Lease type",
+  m39BillingFrequency: "Billing frequency",
+  m39StartDate: "Start date",
+  m39EndDate: "End date",
+  m39FirstDueDate: "First due date",
+  m39InstallmentCount: "Installment count",
+  m39PeriodicRent: "Periodic rent (minor units)",
+  m39SecurityDeposit: "Security deposit (minor units)",
+  m39DownPayment: "Down payment (minor units)",
+  m39BalloonPayment: "Balloon payment (minor units)",
+  m39GuarantorName: "Guarantor name",
+  m39GuarantorPhone: "Guarantor phone",
+  m39Tenant: "Tenant",
+  m39ReceivableAccount: "Rental receivable account",
+  m39RevenueAccount: "Rental revenue account",
+  m39DepositLiabilityAccount: "Security deposit liability account",
+  m39ForfeitureIncomeAccount: "Deposit forfeiture income account",
+  m39Activate: "Activate & generate schedule",
+  m39Close: "Close contract",
+  m39Terminate: "Terminate contract",
+  m39DepositCollect: "Collect security deposit (M28)",
+  m39DepositSettle: "Refund / forfeit deposit",
+  m39RefundAmount: "Refund amount (minor units)",
+  m39ForfeitAmount: "Forfeit amount (minor units)",
+  m39Installments: "Installment schedule",
+  m39Accrue: "Accrue",
+  m39Collect: "Collect via M28",
+  m39Waive: "Waive",
+  m39OverdueOnly: "Overdue only",
+  m39ExpiringDays: "Expiring within (days)",
 };
 
 export function getDictionary(locale: LocaleCode): Dictionary {
@@ -795,6 +924,23 @@ const DOMAIN_CODE_LABELS: Record<string, { readonly ar: string; readonly en: str
   "expense_claim.reimburse": { ar: "سداد وتعويض مصروف", en: "Reimburse Expense Claim" },
   "bank_reconciliation.close": { ar: "إغلاق تسوية بنكية", en: "Close Bank Reconciliation" },
   "bank_reconciliation.import": { ar: "استيراد كشف بنكي", en: "Import Bank Statement" },
+  operating: { ar: "تأجير تشغيلي", en: "Operating Lease" },
+  lease_to_own: { ar: "إيجار منتهٍ بالتمليك", en: "Lease-to-Own" },
+  monthly: { ar: "شهري", en: "Monthly" },
+  quarterly: { ar: "ربع سنوي", en: "Quarterly" },
+  semiannual: { ar: "نصف سنوي", en: "Semiannual" },
+  annual: { ar: "سنوي", en: "Annual" },
+  custom: { ar: "مخصص", en: "Custom Schedule" },
+  available: { ar: "متاح", en: "Available" },
+  leased: { ar: "مؤجَّر", en: "Leased" },
+  maintenance: { ar: "صيانة", en: "Maintenance" },
+  retired: { ar: "متقاعد", en: "Retired" },
+  due: { ar: "مستحق", en: "Due" },
+  partial: { ar: "محصَّل جزئياً", en: "Partial" },
+  waived: { ar: "معفى", en: "Waived" },
+  collect: { ar: "استلام تأمين", en: "Deposit Collect" },
+  refund: { ar: "رد تأمين", en: "Deposit Refund" },
+  forfeit: { ar: "مصادرة تأمين", en: "Deposit Forfeit" },
 };
 
 /**

@@ -86,12 +86,14 @@ import { CostCentersView } from "./components/e4/CostCentersView";
 import { BudgetsView } from "./components/e4/BudgetsView";
 import { EmployeesView } from "./components/e4/EmployeesView";
 import { PayrollRunsView } from "./components/e4/PayrollRunsView";
+import { RentalLeasesView } from "./components/e4/RentalLeasesView";
 
 export const App: React.FC = () => {
   const [locale, setLocale] = useState<LocaleCode>("ar");
   const [darkMode, setDarkMode] = useState(false);
   const [activeSection, setActiveSection] = useState<WorkspaceSectionId>("overview");
   const [ledgerSubTab, setLedgerSubTab] = useState<"journal" | "coa" | "cost_centers" | "budgets" | "employees" | "payroll">("journal");
+  const [assetsSubTab, setAssetsSubTab] = useState<"fixed_assets" | "rentals">("fixed_assets");
   const [governanceSubTab, setGovernanceSubTab] = useState<"rbac" | "approvals">("rbac");
   const [commercialSubTab, setCommercialSubTab] = useState<"o2c" | "debit_note" | "parties" | "price_tiers" | "crm" | "recurring" | "e3_operations">("o2c");
   const [settingsSubTab, setSettingsSubTab] = useState<"general" | "studio" | "diagnostics">("general");
@@ -435,6 +437,11 @@ export const App: React.FC = () => {
       const targetTab = subTab.slice(4) as P2pTabId;
       tabNonceRef.current += 1;
       setP2pTabReq({ tab: targetTab, nonce: tabNonceRef.current });
+      return;
+    }
+    if (subTab.startsWith("assets:")) {
+      const target = subTab.slice(7);
+      setAssetsSubTab(target === "rentals" ? "rentals" : "fixed_assets");
       return;
     }
     if (subTab.startsWith("ledger:")) {
@@ -1350,22 +1357,64 @@ export const App: React.FC = () => {
       )}
 
       {activeSection === "assets" && (
-        <FixedAssetsView
-          locale={locale}
-          isOnline={isOnline}
-          tenantContext={tenantContext}
-          entityContext={entityContext}
-          apiClient={apiClient}
-          categories={faCategories}
-          assets={fixedAssets}
-          depreciationRuns={depreciationRuns}
-          reconReport={faReconReport}
-          cashAccounts={treasuryData.cashAccounts}
-          bankAccounts={treasuryData.bankAccounts}
-          isLoading={isSyncing}
-          loadError={resourceErrors.assets ?? null}
-          onRefreshAll={handleSyncFromBackend}
-        />
+        <div className="space-y-5">
+          <div className="no-print flex flex-wrap items-center gap-2 max-w-full" data-testid="assets-subtabs">
+            <button
+              type="button"
+              data-testid="assets-tab-fixed"
+              onClick={() => setAssetsSubTab("fixed_assets")}
+              className={`min-h-[44px] inline-flex items-center px-3.5 py-2 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 ${
+                assetsSubTab === "fixed_assets"
+                  ? "bg-[#881C2D] text-white"
+                  : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
+              }`}
+            >
+              {dict.navAssets}
+            </button>
+            <button
+              type="button"
+              data-testid="assets-tab-rentals"
+              onClick={() => setAssetsSubTab("rentals")}
+              className={`min-h-[44px] inline-flex items-center px-3.5 py-2 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 ${
+                assetsSubTab === "rentals"
+                  ? "bg-[#881C2D] text-white"
+                  : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
+              }`}
+            >
+              {dict.m39Title}
+            </button>
+          </div>
+          {assetsSubTab === "fixed_assets" ? (
+            <FixedAssetsView
+              locale={locale}
+              isOnline={isOnline}
+              tenantContext={tenantContext}
+              entityContext={entityContext}
+              apiClient={apiClient}
+              categories={faCategories}
+              assets={fixedAssets}
+              depreciationRuns={depreciationRuns}
+              reconReport={faReconReport}
+              cashAccounts={treasuryData.cashAccounts}
+              bankAccounts={treasuryData.bankAccounts}
+              isLoading={isSyncing}
+              loadError={resourceErrors.assets ?? null}
+              onRefreshAll={handleSyncFromBackend}
+            />
+          ) : (
+            <RentalLeasesView
+              locale={locale}
+              dict={dict}
+              isOnline={isOnline}
+              tenantContext={tenantContext}
+              entityContext={entityContext}
+              apiClient={apiClient}
+              customers={o2cData.customers}
+              cashAccounts={treasuryData.cashAccounts}
+              bankAccounts={treasuryData.bankAccounts}
+            />
+          )}
+        </div>
       )}
 
       {activeSection === "fx" && (

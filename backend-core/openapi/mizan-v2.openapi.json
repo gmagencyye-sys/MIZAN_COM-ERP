@@ -23893,6 +23893,1039 @@
           }
         }
       }
+    },
+    "/entities/{ae_id}/rental-assets": {
+      "get": {
+        "operationId": "listRentalAssets",
+        "summary": "List rentable assets for the accounting entity (M39)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "available",
+                "leased",
+                "maintenance",
+                "retired"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rental assets list"
+          },
+          "403": {
+            "description": "Missing fixed_asset.read permission"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createRentalAsset",
+        "summary": "Create a rentable asset (M39)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRentalAssetCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Rental asset created"
+          },
+          "403": {
+            "description": "Missing fixed_asset.create permission"
+          },
+          "409": {
+            "description": "Duplicate asset code or idempotency conflict"
+          },
+          "422": {
+            "description": "Validation failed"
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/rental-assets/{asset_id}": {
+      "get": {
+        "operationId": "getRentalAsset",
+        "summary": "Get a rental asset by ID (M39)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rental asset details"
+          },
+          "404": {
+            "description": "Rental asset not found"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateRentalAsset",
+        "summary": "Update a rental asset (M39)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRentalAssetCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rental asset updated"
+          },
+          "403": {
+            "description": "Missing fixed_asset.update permission"
+          },
+          "409": {
+            "description": "Asset currently leased or conflict"
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/rental-assets/{asset_id}/profitability": {
+      "get": {
+        "operationId": "getRentalAssetProfitability",
+        "summary": "Get GL-derived profitability and deposit summary for a rental asset (M39)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rental asset profitability summary"
+          },
+          "404": {
+            "description": "Rental asset not found"
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/rental-assets/{asset_id}/status": {
+      "post": {
+        "operationId": "changeRentalAssetStatus",
+        "summary": "Transition a non-leased rental asset status (M39)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeRentalAssetStatusCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rental asset status updated"
+          },
+          "409": {
+            "description": "Asset currently leased"
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/rental-contracts": {
+      "get": {
+        "operationId": "listRentalContracts",
+        "summary": "List rental contracts with optional status, expiring_within_days, and overdue_only filters (M39)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "draft",
+                "active",
+                "closed",
+                "terminated"
+              ]
+            }
+          },
+          {
+            "name": "expiring_within_days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3650
+            }
+          },
+          {
+            "name": "overdue_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rental contracts list"
+          },
+          "403": {
+            "description": "Missing fixed_asset.read permission"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createRentalContract",
+        "summary": "Create a draft operating or lease_to_own rental contract (M39)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRentalLeaseContractCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Draft rental contract created"
+          },
+          "403": {
+            "description": "Missing journal_draft.create permission"
+          },
+          "422": {
+            "description": "Validation failed"
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/rental-contracts/{contract_id}": {
+      "get": {
+        "operationId": "getRentalContract",
+        "summary": "Get rental contract with installments, M28 collections, and deposit ledger (M39)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "contract_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rental contract detail"
+          },
+          "404": {
+            "description": "Rental contract not found"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateDraftRentalContract",
+        "summary": "Update a draft rental contract (M39)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "contract_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDraftRentalContractCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Draft rental contract updated"
+          },
+          "409": {
+            "description": "Contract is no longer draft"
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/rental-contracts/{contract_id}/activate": {
+      "post": {
+        "operationId": "activateRentalContract",
+        "summary": "Atomically activate a rental contract, mark asset leased, and generate installments (M39)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "contract_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivateRentalContractCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rental contract activated"
+          },
+          "403": {
+            "description": "Missing approval.approve permission"
+          },
+          "409": {
+            "description": "Asset already leased or contract not draft"
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/rental-contracts/{contract_id}/deposit/collect": {
+      "post": {
+        "operationId": "collectRentalDeposit",
+        "summary": "Collect refundable security deposit via M28 cash_receipts into deposit liability (M39)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "contract_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectRentalDepositCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Security deposit collected via M28 cash receipt"
+          },
+          "409": {
+            "description": "Over-collection or inactive contract"
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/rental-contracts/{contract_id}/deposit/settle": {
+      "post": {
+        "operationId": "settleRentalDeposit",
+        "summary": "Refund (via M28 payments) and/or forfeit security deposit with FX gain/loss clearing (M39)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "contract_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettleRentalDepositCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Security deposit refunded/forfeited"
+          },
+          "409": {
+            "description": "Over-settlement or missing FX maps"
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/rental-contracts/{contract_id}/close": {
+      "post": {
+        "operationId": "closeRentalContract",
+        "summary": "Close a settled active rental contract and release the asset (M39)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "contract_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseRentalContractCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rental contract closed"
+          },
+          "409": {
+            "description": "Open installments or unsettled security deposit"
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/rental-contracts/{contract_id}/terminate": {
+      "post": {
+        "operationId": "terminateRentalContract",
+        "summary": "Terminate an active rental contract, waive unaccrued future installments, and release the asset (M39)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "contract_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TerminateRentalContractCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rental contract terminated"
+          },
+          "409": {
+            "description": "Open deposit or unsettled accrued installments"
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/rental-contracts/{contract_id}/installments/{installment_id}/accrue": {
+      "post": {
+        "operationId": "accrueRentalInstallment",
+        "summary": "Post rental installment accrual journal entry with M36 budget guard (M39)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "contract_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "installment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccrueRentalInstallmentCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Installment accrued"
+          },
+          "409": {
+            "description": "Already accrued or BUDGET_EXCEEDED"
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/rental-contracts/{contract_id}/installments/{installment_id}/collect": {
+      "post": {
+        "operationId": "collectRentalInstallment",
+        "summary": "Collect partial or full installment via M28 cash_receipts with realized FX handling (M39)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "contract_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "installment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectRentalInstallmentCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Installment payment collected via M28 cash receipt"
+          },
+          "409": {
+            "description": "Over-collection, unaccrued, or concurrency conflict"
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/rental-contracts/{contract_id}/installments/{installment_id}/waive": {
+      "post": {
+        "operationId": "waiveRentalInstallment",
+        "summary": "Waive an uncollected, unaccrued rental installment (M39)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "contract_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "installment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WaiveRentalInstallmentCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Installment waived"
+          },
+          "409": {
+            "description": "Installment already collected, paid, or accrued"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -26965,6 +27998,977 @@
               },
               "payload": {
                 "$ref": "#/components/schemas/DisbursePayrollPayload"
+              }
+            }
+          }
+        ]
+      },
+      "RentalMinorString": {
+        "type": "string",
+        "pattern": "^\\d+$",
+        "description": "Non-negative BIGINT minor-unit string."
+      },
+      "RentalPositiveMinorString": {
+        "type": "string",
+        "pattern": "^[1-9]\\d*$",
+        "description": "Positive BIGINT minor-unit string."
+      },
+      "RentalFxRate": {
+        "type": "string",
+        "pattern": "^\\d{1,12}(\\.\\d{1,6})?$",
+        "description": "Positive NUMERIC(18,6) direct quote."
+      },
+      "CreateRentalAssetPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "asset_code",
+          "name",
+          "asset_category",
+          "currency_code",
+          "standard_rate_minor"
+        ],
+        "properties": {
+          "asset_code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asset_category": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "currency_code": {
+            "type": "string",
+            "pattern": "^[A-Z]{3,10}$"
+          },
+          "standard_rate_minor": {
+            "$ref": "#/components/schemas/RentalMinorString"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cost_center_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "fixed_asset_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "UpdateRentalAssetPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "asset_category": {
+            "type": "string"
+          },
+          "currency_code": {
+            "type": "string",
+            "pattern": "^[A-Z]{3,10}$"
+          },
+          "standard_rate_minor": {
+            "$ref": "#/components/schemas/RentalMinorString"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cost_center_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "fixed_asset_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "ChangeRentalAssetStatusPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "maintenance",
+              "retired"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "CustomInstallmentScheduleItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "due_date",
+          "amount_due_minor"
+        ],
+        "properties": {
+          "due_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "amount_due_minor": {
+            "$ref": "#/components/schemas/RentalPositiveMinorString"
+          }
+        }
+      },
+      "CreateRentalLeaseContractPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rental_asset_id",
+          "party_link_id",
+          "contract_number",
+          "start_date",
+          "end_date",
+          "installment_count",
+          "currency_code",
+          "exchange_rate",
+          "periodic_rent_minor",
+          "rental_receivable_account_id",
+          "rental_revenue_account_id",
+          "security_deposit_liability_account_id"
+        ],
+        "properties": {
+          "rental_asset_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "party_link_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contract_number": {
+            "type": "string"
+          },
+          "lease_type": {
+            "type": "string",
+            "enum": [
+              "operating",
+              "lease_to_own"
+            ]
+          },
+          "billing_frequency": {
+            "type": "string",
+            "enum": [
+              "monthly",
+              "quarterly",
+              "semiannual",
+              "annual",
+              "custom"
+            ]
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "first_due_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "installment_count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 360
+          },
+          "currency_code": {
+            "type": "string",
+            "pattern": "^[A-Z]{3,10}$"
+          },
+          "exchange_rate": {
+            "$ref": "#/components/schemas/RentalFxRate"
+          },
+          "periodic_rent_minor": {
+            "$ref": "#/components/schemas/RentalPositiveMinorString"
+          },
+          "security_deposit_minor": {
+            "$ref": "#/components/schemas/RentalMinorString"
+          },
+          "down_payment_minor": {
+            "$ref": "#/components/schemas/RentalMinorString"
+          },
+          "balloon_payment_minor": {
+            "$ref": "#/components/schemas/RentalMinorString"
+          },
+          "guarantor_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "guarantor_phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cost_center_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "rental_receivable_account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rental_revenue_account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "security_deposit_liability_account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "deposit_forfeiture_income_account_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "custom_schedule": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomInstallmentScheduleItem"
+            }
+          }
+        }
+      },
+      "UpdateDraftRentalContractPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "rental_asset_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "party_link_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contract_number": {
+            "type": "string"
+          },
+          "lease_type": {
+            "type": "string",
+            "enum": [
+              "operating",
+              "lease_to_own"
+            ]
+          },
+          "billing_frequency": {
+            "type": "string",
+            "enum": [
+              "monthly",
+              "quarterly",
+              "semiannual",
+              "annual",
+              "custom"
+            ]
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "first_due_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "installment_count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 360
+          },
+          "currency_code": {
+            "type": "string",
+            "pattern": "^[A-Z]{3,10}$"
+          },
+          "exchange_rate": {
+            "$ref": "#/components/schemas/RentalFxRate"
+          },
+          "periodic_rent_minor": {
+            "$ref": "#/components/schemas/RentalPositiveMinorString"
+          },
+          "security_deposit_minor": {
+            "$ref": "#/components/schemas/RentalMinorString"
+          },
+          "down_payment_minor": {
+            "$ref": "#/components/schemas/RentalMinorString"
+          },
+          "balloon_payment_minor": {
+            "$ref": "#/components/schemas/RentalMinorString"
+          },
+          "guarantor_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "guarantor_phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cost_center_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "rental_receivable_account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rental_revenue_account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "security_deposit_liability_account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "deposit_forfeiture_income_account_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "custom_schedule": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CustomInstallmentScheduleItem"
+            }
+          }
+        }
+      },
+      "ActivateRentalContractPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "notes": {
+            "type": "string"
+          }
+        }
+      },
+      "CollectRentalDepositPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fiscal_period_id",
+          "receipt_date",
+          "amount_minor",
+          "exchange_rate",
+          "payment_source_type"
+        ],
+        "properties": {
+          "fiscal_period_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receipt_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "amount_minor": {
+            "$ref": "#/components/schemas/RentalPositiveMinorString"
+          },
+          "exchange_rate": {
+            "$ref": "#/components/schemas/RentalFxRate"
+          },
+          "payment_source_type": {
+            "type": "string",
+            "enum": [
+              "cash",
+              "bank"
+            ]
+          },
+          "cash_account_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "bank_account_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SettleRentalDepositPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fiscal_period_id",
+          "settlement_date",
+          "exchange_rate"
+        ],
+        "properties": {
+          "fiscal_period_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "settlement_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "exchange_rate": {
+            "$ref": "#/components/schemas/RentalFxRate"
+          },
+          "refund_minor": {
+            "$ref": "#/components/schemas/RentalMinorString"
+          },
+          "forfeit_minor": {
+            "$ref": "#/components/schemas/RentalMinorString"
+          },
+          "payment_source_type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "cash",
+              "bank",
+              null
+            ]
+          },
+          "cash_account_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "bank_account_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "payment_method": {
+            "type": "string",
+            "enum": [
+              "cash",
+              "bank_transfer",
+              "cheque",
+              "card",
+              "other"
+            ]
+          },
+          "external_reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CloseRentalContractPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "next_asset_status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "maintenance",
+              "retired"
+            ]
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      },
+      "TerminateRentalContractPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "termination_reason"
+        ],
+        "properties": {
+          "termination_reason": {
+            "type": "string"
+          },
+          "next_asset_status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "maintenance",
+              "retired"
+            ]
+          }
+        }
+      },
+      "AccrueRentalInstallmentPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fiscal_period_id",
+          "accrual_date",
+          "exchange_rate"
+        ],
+        "properties": {
+          "fiscal_period_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "accrual_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "exchange_rate": {
+            "$ref": "#/components/schemas/RentalFxRate"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CollectRentalInstallmentPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fiscal_period_id",
+          "receipt_date",
+          "amount_minor",
+          "exchange_rate",
+          "payment_source_type"
+        ],
+        "properties": {
+          "fiscal_period_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receipt_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "amount_minor": {
+            "$ref": "#/components/schemas/RentalPositiveMinorString"
+          },
+          "exchange_rate": {
+            "$ref": "#/components/schemas/RentalFxRate"
+          },
+          "payment_source_type": {
+            "type": "string",
+            "enum": [
+              "cash",
+              "bank"
+            ]
+          },
+          "cash_account_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "bank_account_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "WaiveRentalInstallmentPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "CreateRentalAssetCommand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "execution_mode": {
+                "type": "string",
+                "enum": [
+                  "CLOUD_LINKED_ONLINE_CENTRAL"
+                ]
+              },
+              "payload": {
+                "$ref": "#/components/schemas/CreateRentalAssetPayload"
+              }
+            }
+          }
+        ]
+      },
+      "UpdateRentalAssetCommand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "execution_mode": {
+                "type": "string",
+                "enum": [
+                  "CLOUD_LINKED_ONLINE_CENTRAL"
+                ]
+              },
+              "payload": {
+                "$ref": "#/components/schemas/UpdateRentalAssetPayload"
+              }
+            }
+          }
+        ]
+      },
+      "ChangeRentalAssetStatusCommand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "execution_mode": {
+                "type": "string",
+                "enum": [
+                  "CLOUD_LINKED_ONLINE_CENTRAL"
+                ]
+              },
+              "payload": {
+                "$ref": "#/components/schemas/ChangeRentalAssetStatusPayload"
+              }
+            }
+          }
+        ]
+      },
+      "CreateRentalLeaseContractCommand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "execution_mode": {
+                "type": "string",
+                "enum": [
+                  "CLOUD_LINKED_ONLINE_CENTRAL"
+                ]
+              },
+              "payload": {
+                "$ref": "#/components/schemas/CreateRentalLeaseContractPayload"
+              }
+            }
+          }
+        ]
+      },
+      "UpdateDraftRentalContractCommand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "execution_mode": {
+                "type": "string",
+                "enum": [
+                  "CLOUD_LINKED_ONLINE_CENTRAL"
+                ]
+              },
+              "payload": {
+                "$ref": "#/components/schemas/UpdateDraftRentalContractPayload"
+              }
+            }
+          }
+        ]
+      },
+      "ActivateRentalContractCommand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "execution_mode": {
+                "type": "string",
+                "enum": [
+                  "CLOUD_LINKED_ONLINE_CENTRAL"
+                ]
+              },
+              "payload": {
+                "$ref": "#/components/schemas/ActivateRentalContractPayload"
+              }
+            }
+          }
+        ]
+      },
+      "CollectRentalDepositCommand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "execution_mode": {
+                "type": "string",
+                "enum": [
+                  "CLOUD_LINKED_ONLINE_CENTRAL"
+                ]
+              },
+              "payload": {
+                "$ref": "#/components/schemas/CollectRentalDepositPayload"
+              }
+            }
+          }
+        ]
+      },
+      "SettleRentalDepositCommand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "execution_mode": {
+                "type": "string",
+                "enum": [
+                  "CLOUD_LINKED_ONLINE_CENTRAL"
+                ]
+              },
+              "payload": {
+                "$ref": "#/components/schemas/SettleRentalDepositPayload"
+              }
+            }
+          }
+        ]
+      },
+      "CloseRentalContractCommand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "execution_mode": {
+                "type": "string",
+                "enum": [
+                  "CLOUD_LINKED_ONLINE_CENTRAL"
+                ]
+              },
+              "payload": {
+                "$ref": "#/components/schemas/CloseRentalContractPayload"
+              }
+            }
+          }
+        ]
+      },
+      "TerminateRentalContractCommand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "execution_mode": {
+                "type": "string",
+                "enum": [
+                  "CLOUD_LINKED_ONLINE_CENTRAL"
+                ]
+              },
+              "payload": {
+                "$ref": "#/components/schemas/TerminateRentalContractPayload"
+              }
+            }
+          }
+        ]
+      },
+      "AccrueRentalInstallmentCommand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "execution_mode": {
+                "type": "string",
+                "enum": [
+                  "CLOUD_LINKED_ONLINE_CENTRAL"
+                ]
+              },
+              "payload": {
+                "$ref": "#/components/schemas/AccrueRentalInstallmentPayload"
+              }
+            }
+          }
+        ]
+      },
+      "CollectRentalInstallmentCommand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "execution_mode": {
+                "type": "string",
+                "enum": [
+                  "CLOUD_LINKED_ONLINE_CENTRAL"
+                ]
+              },
+              "payload": {
+                "$ref": "#/components/schemas/CollectRentalInstallmentPayload"
+              }
+            }
+          }
+        ]
+      },
+      "WaiveRentalInstallmentCommand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "execution_mode": {
+                "type": "string",
+                "enum": [
+                  "CLOUD_LINKED_ONLINE_CENTRAL"
+                ]
+              },
+              "payload": {
+                "$ref": "#/components/schemas/WaiveRentalInstallmentPayload"
               }
             }
           }

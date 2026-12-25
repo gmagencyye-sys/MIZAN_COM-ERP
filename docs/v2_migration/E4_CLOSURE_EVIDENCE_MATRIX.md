@@ -81,3 +81,41 @@ Other Run #370 jobs: Android APK and Unit/Robolectric PASS; Room v8 checksum `c8
 - Vertically closed: **45/60**, excluding inherited partial **M57**. All 60 remain mandatory V1.0 Universal; no E4/E5 module is dropped/deferred outside V1.0.
 - ADR-024/025 ACCEPTED; TD-06 OPEN; TD-07/CON-14 OPEN; AUD-09 Android alignment OPEN; M57 PARTIAL; C01–C09 NOT_VERIFIED.
 - Historical E1/E2 evidence matrix remains unchanged.
+
+
+---
+
+## PR #12 — E4 Slice 3 vertical closure evidence (M39 Asset & Property Rental Leases)
+
+- PR #12 exact code HEAD: `732e4cf959f4990effcf1fffcffb6edbf3afd2a9`; base `main`: `5d909e632426a18a5abc366d69b76a49b978cf4e`.
+- [Run #393 — 51860151339](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51860151339) — **10/10 SUCCESS** on exact code HEAD. PR #11 main push [Run #390 — 51846869424](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51846869424) — 10/10 on merge SHA `5d909e632426a18a5abc366d69b76a49b978cf4e`.
+- Run #393 verified 28 forward migrations, 151 ENABLE+FORCE RLS, 187 canonical permissions, zero FLOAT/REAL/DOUBLE; PG16/17 each 147/147 backend unit and 61/61 live PG; Web 118/118; Android APK + Unit/Robolectric + Room v8 freeze PASS.
+- Room v8 Git blob `6439c93eb940c02546814e89c3c41d78bbec1648`; SHA-256 `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d` unchanged and freeze verified.
+
+### E4 vertical closure — M39
+
+| Module | UI | Logic / REST / OpenAPI | PostgreSQL / Security | Financial effect / Audit | Chromium / CI |
+|---|---|---|---|---|---|
+| M39 Asset & Property Rental Leases | `RentalLeasesView.tsx`; Android `RentalsScreen.kt:102,146,288,358,366,577,776,864` | `rental-leases-routes.ts:125-550`; typed Zod; OpenAPI 3.1; M28 receipt/payment bridge | Migration 0028; tenant FKs, idempotency/unique constraints, append-only collection/deposit rows, 151 FORCE RLS | M28 deposit collect/refund and installment partial/final collection; five balanced journals; no AR/AP control posting; zero AR/AP/INVENTORY/CASH/FIXED_ASSETS variance | `e2e/batch3-browser-e2e.mjs:3870-4109`; `E4_M39_RENTAL_LEASES_BROWSER_E2E=PASS`; reload persistence |
+
+### M39 REST RBAC — Allowed Roles
+
+| Permission | Allowed Roles | Used for |
+|---|---|---|
+| `fixed_asset.read` / `account.read` | Owner, Admin, Accountant, Viewer | Asset/contract/profitability and cost-center reads |
+| `fixed_asset.create` / `fixed_asset.update` | Owner, Admin, Accountant | Asset creation/status updates |
+| `journal_draft.create` / `journal_draft.update` | Owner, Admin, Accountant | Lease draft lifecycle |
+| `approval.approve` | Owner, Admin | Activate/close/terminate/waive |
+| `journal_entry.post` | Owner, Admin, Accountant | Installment accrual / forfeiture journal |
+| `cash_receipt.post` | Owner, Admin, Accountant | M28 deposit/installment receipts |
+| `payment.post` | Owner, Admin, Accountant | M28 deposit refunds |
+
+Operator has no M39 grants; Viewer remains read-only. Canonical permissions remain 187; no permission #188.
+
+### Android parity and remaining disclosure
+
+- Android native assets/contracts/installments/deposit settlement/profitability are present in `RentalsScreen.kt`, `RentalLeaseViewModel.kt` and `RentalLeaseRepository.kt`; Room v8 remains frozen.
+- P2 gap: Android maintenance log/expense is Room-native (`RentalsScreen.kt:366,864`; ViewModel `:230`; repository `:917`) and has no matching Web Online-Only maintenance CRUD/API path. Cloud Mode blocks local Room writes; remains mandatory V1.0.
+- Findings in PR #12 scope: **0 P0 proven; 0 open P1**. Existing M38 catalogue/REST read-permission alignment remains separately OPEN.
+- Catalogue flags **47/60** true / **13/60** false; vertical closure **46/60** plus `M57 = PARTIAL` (excluded from closed count). All 60 modules and C01–C09 remain mandatory V1.0; C01–C09 NOT_VERIFIED.
+- Snapshot causality: Run #393 completed before the documentation commit; this docs commit's own CI is not recorded in `EXTERNAL_TRUTH_SNAPSHOT.json`.

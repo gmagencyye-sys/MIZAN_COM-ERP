@@ -405,11 +405,11 @@ async function receiveAndPostGrn(params: {
 }
 
 describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", () => {
-  it("T1..T7: Full GRN->FEFO O2C->Expiry BLOCK/WARN/ALLOW->Non-Batch Compat->Transfer/Returns/Reversal/Adjustment->STOCK_LOW->149 FORCE RLS", async () => {
+  it("T1..T7: Full GRN->FEFO O2C->Expiry BLOCK/WARN/ALLOW->Non-Batch Compat->Transfer/Returns/Reversal/Adjustment->STOCK_LOW->151 FORCE RLS", async () => {
     const db = await createIsolatedDb("fefo");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 27);
+      assert.equal(migs.length, 28);
       assert.equal(migs[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
 
       const w = await seedWorld(db.adminExec);
@@ -1277,7 +1277,7 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
       assert.equal(plainLowAlert.metadata?.["total_stock_scaled"], "200");
 
       // =====================================================================
-      // T7: 149 FORCE RLS, NOBYPASSRLS, Cross-Tenant Isolation & Append-Only Triggers
+      // T7: 151 FORCE RLS, NOBYPASSRLS, Cross-Tenant Isolation & Append-Only Triggers
       // =====================================================================
       const rlsCountRes = await db.adminExec.query<{ cnt: number }>(
         `SELECT count(*)::int AS cnt
@@ -1285,7 +1285,7 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
          JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true AND c.relforcerowsecurity = true`
       );
-      assert.equal(rlsCountRes.rows[0]?.cnt, 149);
+      assert.equal(rlsCountRes.rows[0]?.cnt, 151);
 
       for (const tbl of ["analytical_dimensions", "budgets"]) {
         const tblRls = await db.adminExec.query<{ ok: boolean }>(
@@ -1347,7 +1347,7 @@ describe("Batch B0 — Atomic FEFO item_batches Integration & STOCK_LOW Suite", 
       assert.ok((db.pool.options.max ?? 10) >= 2, "pg.Pool must allow at least 2 concurrent connections");
 
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 27);
+      assert.equal(migs.length, 28);
       assert.equal(migs[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
 
       const w = await seedWorld(db.adminExec);

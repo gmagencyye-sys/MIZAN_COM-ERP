@@ -4770,6 +4770,205 @@ export class MizanWebApiClient {
       { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
   }
 
+  // ===========================================================================
+  // E4 Slice 3 — M39 Asset & Property Rental Leases, Deposits & M28 Collections
+  // ===========================================================================
+
+  listRentalAssets(aeId: string, status?: RentalAssetStatus) {
+    const query = status ? `?status=${encodeURIComponent(status)}` : "";
+    return this.requestJson<{ readonly items: readonly RentalAssetItem[] }>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/rental-assets${query}`
+    );
+  }
+
+  getRentalAsset(aeId: string, assetId: string) {
+    return this.requestJson<RentalAssetItem>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/rental-assets/${encodeURIComponent(assetId)}`
+    );
+  }
+
+  getRentalAssetProfitability(aeId: string, assetId: string) {
+    return this.requestJson<RentalAssetProfitability>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/rental-assets/${encodeURIComponent(assetId)}/profitability`
+    );
+  }
+
+  createRentalAsset(aeId: string, payload: CreateRentalAssetPayload, idempotencyKey?: string) {
+    return this.requestJson<RentalAssetItem>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/rental-assets`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  updateRentalAsset(aeId: string, assetId: string, payload: UpdateRentalAssetPayload, idempotencyKey?: string) {
+    return this.requestJson<RentalAssetItem>(
+      "PATCH",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/rental-assets/${encodeURIComponent(assetId)}`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  changeRentalAssetStatus(
+    aeId: string,
+    assetId: string,
+    payload: { readonly status: RentalAssetMutableStatus; readonly reason?: string },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<{ readonly id: string; readonly asset_code: string; readonly previous_status: RentalAssetStatus; readonly status: RentalAssetStatus }>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/rental-assets/${encodeURIComponent(assetId)}/status`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  listRentalContracts(
+    aeId: string,
+    filters?: {
+      readonly status?: RentalContractStatus;
+      readonly expiringWithinDays?: number;
+      readonly overdueOnly?: boolean;
+    }
+  ) {
+    const params = new URLSearchParams();
+    if (filters?.status) params.set("status", filters.status);
+    if (filters?.expiringWithinDays !== undefined) params.set("expiring_within_days", String(filters.expiringWithinDays));
+    if (filters?.overdueOnly) params.set("overdue_only", "true");
+    const qs = params.toString();
+    return this.requestJson<{ readonly items: readonly RentalContractSummary[] }>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/rental-contracts${qs ? `?${qs}` : ""}`
+    );
+  }
+
+  getRentalContract(aeId: string, contractId: string) {
+    return this.requestJson<RentalContractDetail>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/rental-contracts/${encodeURIComponent(contractId)}`
+    );
+  }
+
+  createRentalContract(aeId: string, payload: CreateRentalContractPayload, idempotencyKey?: string) {
+    return this.requestJson<{ readonly id: string; readonly contract_number: string; readonly status: RentalContractStatus }>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/rental-contracts`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  updateDraftRentalContract(
+    aeId: string,
+    contractId: string,
+    payload: UpdateDraftRentalContractPayload,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<{ readonly id: string; readonly contract_number: string; readonly status: RentalContractStatus }>(
+      "PATCH",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/rental-contracts/${encodeURIComponent(contractId)}`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  activateRentalContract(
+    aeId: string,
+    contractId: string,
+    payload: { readonly notes?: string } = {},
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<RentalContractDetail>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/rental-contracts/${encodeURIComponent(contractId)}/activate`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  collectRentalDeposit(aeId: string, contractId: string, payload: CollectRentalDepositPayload, idempotencyKey?: string) {
+    return this.requestJson<RentalDepositCollectResult>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/rental-contracts/${encodeURIComponent(contractId)}/deposit/collect`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  settleRentalDeposit(aeId: string, contractId: string, payload: SettleRentalDepositPayload, idempotencyKey?: string) {
+    return this.requestJson<RentalDepositSettleResult>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/rental-contracts/${encodeURIComponent(contractId)}/deposit/settle`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  closeRentalContract(
+    aeId: string,
+    contractId: string,
+    payload: { readonly next_asset_status?: RentalAssetMutableStatus; readonly notes?: string } = {},
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<{ readonly id: string; readonly status: RentalContractStatus; readonly rental_asset_id: string }>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/rental-contracts/${encodeURIComponent(contractId)}/close`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  terminateRentalContract(
+    aeId: string,
+    contractId: string,
+    payload: { readonly termination_reason: string; readonly next_asset_status?: RentalAssetMutableStatus },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<{ readonly id: string; readonly status: RentalContractStatus; readonly rental_asset_id: string; readonly waived_installments_count: number }>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/rental-contracts/${encodeURIComponent(contractId)}/terminate`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  accrueRentalInstallment(
+    aeId: string,
+    contractId: string,
+    installmentId: string,
+    payload: AccrueRentalInstallmentPayload,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<{ readonly id: string; readonly journal_entry_id: string; readonly journal_document_number: string; readonly base_amount_minor: string }>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/rental-contracts/${encodeURIComponent(contractId)}/installments/${encodeURIComponent(installmentId)}/accrue`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  collectRentalInstallment(
+    aeId: string,
+    contractId: string,
+    installmentId: string,
+    payload: CollectRentalInstallmentPayload,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<RentalInstallmentCollectResult>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/rental-contracts/${encodeURIComponent(contractId)}/installments/${encodeURIComponent(installmentId)}/collect`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  waiveRentalInstallment(
+    aeId: string,
+    contractId: string,
+    installmentId: string,
+    payload: { readonly reason: string },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<{ readonly id: string; readonly status: RentalInstallmentStatus }>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/rental-contracts/${encodeURIComponent(contractId)}/installments/${encodeURIComponent(installmentId)}/waive`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
 }
 
 export type EntityProfileMode = "PERSONAL" | "SMALL_BUSINESS" | "ENTERPRISE";
@@ -6057,3 +6256,311 @@ export interface EmployeeStatusChangeResult {
   readonly previous_status: EmployeeStatus;
   readonly status: EmployeeStatus;
 }
+
+export type RentalAssetStatus = "available" | "leased" | "maintenance" | "retired";
+export type RentalAssetMutableStatus = "available" | "maintenance" | "retired";
+export type LeaseType = "operating" | "lease_to_own";
+export type BillingFrequency = "monthly" | "quarterly" | "semiannual" | "annual" | "custom";
+export type RentalContractStatus = "draft" | "active" | "closed" | "terminated";
+export type RentalInstallmentStatus = "due" | "partial" | "paid" | "waived";
+
+export interface RentalAssetItem {
+  readonly id: string;
+  readonly asset_code: string;
+  readonly name: string;
+  readonly asset_category: string;
+  readonly currency_code: string;
+  readonly standard_rate_minor: string;
+  readonly status: RentalAssetStatus;
+  readonly description: string | null;
+  readonly location: string | null;
+  readonly cost_center_id: string | null;
+  readonly cost_center_code?: string | null;
+  readonly fixed_asset_id: string | null;
+  readonly updated_at_utc: string | null;
+}
+
+export interface RentalAssetProfitability {
+  readonly asset_id: string;
+  readonly asset_code: string;
+  readonly asset_name: string;
+  readonly asset_category: string;
+  readonly status: RentalAssetStatus;
+  readonly asset_currency_code: string;
+  readonly base_currency_code: string;
+  readonly standard_rate_minor: string;
+  readonly total_contracts_count: number;
+  readonly active_contracts_count: number;
+  readonly accrued_installments_minor: string;
+  readonly collected_installments_minor: string;
+  readonly collected_installments_base_minor: string;
+  readonly deposit_collected_minor: string;
+  readonly deposit_refunded_minor: string;
+  readonly deposit_forfeited_minor: string;
+  readonly deposit_held_minor: string;
+  readonly deposit_forfeited_base_minor: string;
+  readonly gl_recognized_revenue_base_minor: string;
+  readonly total_cash_inflow_base_minor: string;
+}
+
+export interface CreateRentalAssetPayload {
+  readonly asset_code: string;
+  readonly name: string;
+  readonly asset_category: string;
+  readonly currency_code: string;
+  readonly standard_rate_minor: string;
+  readonly description?: string | null;
+  readonly location?: string | null;
+  readonly cost_center_id?: string | null;
+  readonly fixed_asset_id?: string | null;
+}
+
+export interface UpdateRentalAssetPayload {
+  readonly name?: string;
+  readonly asset_category?: string;
+  readonly currency_code?: string;
+  readonly standard_rate_minor?: string;
+  readonly description?: string | null;
+  readonly location?: string | null;
+  readonly cost_center_id?: string | null;
+  readonly fixed_asset_id?: string | null;
+}
+
+export interface CustomInstallmentScheduleItem {
+  readonly due_date: string;
+  readonly amount_due_minor: string;
+}
+
+export interface RentalContractSummary {
+  readonly id: string;
+  readonly rental_asset_id: string;
+  readonly asset_code: string;
+  readonly asset_name: string;
+  readonly party_link_id: string;
+  readonly tenant_code: string;
+  readonly tenant_name: string;
+  readonly contract_number: string;
+  readonly lease_type: LeaseType;
+  readonly billing_frequency: BillingFrequency;
+  readonly start_date: string;
+  readonly end_date: string;
+  readonly first_due_date: string | null;
+  readonly installment_count: number | null;
+  readonly currency_code: string;
+  readonly exchange_rate: string | null;
+  readonly periodic_rent_minor: string;
+  readonly security_deposit_minor: string;
+  readonly down_payment_minor: string;
+  readonly balloon_payment_minor: string;
+  readonly guarantor_name: string | null;
+  readonly guarantor_phone: string | null;
+  readonly cost_center_id: string | null;
+  readonly rental_receivable_account_id: string | null;
+  readonly rental_revenue_account_id: string | null;
+  readonly security_deposit_liability_account_id: string | null;
+  readonly deposit_forfeiture_income_account_id: string | null;
+  readonly status: RentalContractStatus;
+  readonly notes: string | null;
+  readonly deposit_collected_minor: string;
+  readonly deposit_refunded_minor: string;
+  readonly deposit_forfeited_minor: string;
+  readonly deposit_held_minor: string;
+  readonly total_due_minor: string;
+  readonly total_collected_minor: string;
+  readonly overdue_installments_count: number;
+  readonly overdue_amount_minor: string;
+  readonly created_at_utc: string;
+  readonly activated_at_utc: string | null;
+  readonly closed_at_utc: string | null;
+  readonly terminated_at_utc: string | null;
+  readonly termination_reason: string | null;
+}
+
+export interface RentalInstallmentItem {
+  readonly id: string;
+  readonly installment_no: number;
+  readonly due_date: string;
+  readonly currency_code: string | null;
+  readonly amount_due_minor: string;
+  readonly amount_collected_minor: string;
+  readonly status: RentalInstallmentStatus;
+  readonly journal_entry_id: string | null;
+  readonly accrual_exchange_rate: string | null;
+  readonly accrued_at_utc: string | null;
+  readonly waived_at_utc: string | null;
+  readonly waived_reason: string | null;
+  readonly is_overdue: boolean;
+}
+
+export interface RentalInstallmentCollectionItem {
+  readonly id: string;
+  readonly rental_installment_id: string;
+  readonly cash_receipt_id: string;
+  readonly cash_receipt_document_number: string;
+  readonly currency_code: string;
+  readonly exchange_rate: string;
+  readonly amount_minor: string;
+  readonly base_amount_minor: string;
+  readonly journal_entry_id: string;
+  readonly created_at_utc: string;
+}
+
+export interface RentalDepositTransactionItem {
+  readonly id: string;
+  readonly kind: "collect" | "refund" | "forfeit";
+  readonly amount_minor: string;
+  readonly base_amount_minor: string;
+  readonly liability_base_amount_minor: string;
+  readonly currency_code: string;
+  readonly exchange_rate: string;
+  readonly cash_receipt_id: string | null;
+  readonly payment_id: string | null;
+  readonly journal_entry_id: string;
+  readonly notes: string | null;
+  readonly created_at_utc: string;
+}
+
+export interface RentalContractDetail extends RentalContractSummary {
+  readonly custom_schedule_json?: readonly CustomInstallmentScheduleItem[] | null;
+  readonly installments: readonly RentalInstallmentItem[];
+  readonly collections: readonly RentalInstallmentCollectionItem[];
+  readonly deposit_transactions: readonly RentalDepositTransactionItem[];
+}
+
+export interface CreateRentalContractPayload {
+  readonly rental_asset_id: string;
+  readonly party_link_id: string;
+  readonly contract_number: string;
+  readonly lease_type: LeaseType;
+  readonly billing_frequency: BillingFrequency;
+  readonly start_date: string;
+  readonly end_date: string;
+  readonly first_due_date?: string;
+  readonly installment_count: number;
+  readonly currency_code: string;
+  readonly exchange_rate: string;
+  readonly periodic_rent_minor: string;
+  readonly security_deposit_minor?: string;
+  readonly down_payment_minor?: string;
+  readonly balloon_payment_minor?: string;
+  readonly guarantor_name?: string | null;
+  readonly guarantor_phone?: string | null;
+  readonly cost_center_id?: string | null;
+  readonly rental_receivable_account_id: string;
+  readonly rental_revenue_account_id: string;
+  readonly security_deposit_liability_account_id: string;
+  readonly deposit_forfeiture_income_account_id?: string | null;
+  readonly notes?: string | null;
+  readonly custom_schedule?: readonly CustomInstallmentScheduleItem[];
+}
+
+export interface UpdateDraftRentalContractPayload {
+  readonly rental_asset_id?: string;
+  readonly party_link_id?: string;
+  readonly contract_number?: string;
+  readonly lease_type?: LeaseType;
+  readonly billing_frequency?: BillingFrequency;
+  readonly start_date?: string;
+  readonly end_date?: string;
+  readonly first_due_date?: string;
+  readonly installment_count?: number;
+  readonly currency_code?: string;
+  readonly exchange_rate?: string;
+  readonly periodic_rent_minor?: string;
+  readonly security_deposit_minor?: string;
+  readonly down_payment_minor?: string;
+  readonly balloon_payment_minor?: string;
+  readonly guarantor_name?: string | null;
+  readonly guarantor_phone?: string | null;
+  readonly cost_center_id?: string | null;
+  readonly rental_receivable_account_id?: string;
+  readonly rental_revenue_account_id?: string;
+  readonly security_deposit_liability_account_id?: string;
+  readonly deposit_forfeiture_income_account_id?: string | null;
+  readonly notes?: string | null;
+  readonly custom_schedule?: readonly CustomInstallmentScheduleItem[] | null;
+}
+
+export interface CollectRentalDepositPayload {
+  readonly fiscal_period_id: string;
+  readonly receipt_date: string;
+  readonly amount_minor: string;
+  readonly exchange_rate: string;
+  readonly payment_source_type: "cash" | "bank";
+  readonly cash_account_id?: string | null;
+  readonly bank_account_id?: string | null;
+  readonly reference?: string | null;
+  readonly notes?: string | null;
+}
+
+export interface SettleRentalDepositPayload {
+  readonly fiscal_period_id: string;
+  readonly settlement_date: string;
+  readonly exchange_rate: string;
+  readonly refund_minor?: string;
+  readonly forfeit_minor?: string;
+  readonly payment_source_type?: "cash" | "bank" | null;
+  readonly cash_account_id?: string | null;
+  readonly bank_account_id?: string | null;
+  readonly payment_method?: "cash" | "bank_transfer" | "cheque" | "card" | "other";
+  readonly external_reference?: string | null;
+  readonly notes?: string | null;
+}
+
+export interface AccrueRentalInstallmentPayload {
+  readonly fiscal_period_id: string;
+  readonly accrual_date: string;
+  readonly exchange_rate: string;
+  readonly notes?: string | null;
+}
+
+export interface CollectRentalInstallmentPayload {
+  readonly fiscal_period_id: string;
+  readonly receipt_date: string;
+  readonly amount_minor: string;
+  readonly exchange_rate: string;
+  readonly payment_source_type: "cash" | "bank";
+  readonly cash_account_id?: string | null;
+  readonly bank_account_id?: string | null;
+  readonly reference?: string | null;
+  readonly notes?: string | null;
+}
+
+export interface RentalDepositCollectResult {
+  readonly id: string;
+  readonly rental_contract_id: string;
+  readonly cash_receipt_id: string;
+  readonly cash_receipt_document_number: string;
+  readonly journal_entry_id: string;
+  readonly amount_minor: string;
+  readonly base_amount_minor: string;
+  readonly deposit_collected_minor: string;
+}
+
+export interface RentalDepositSettleResult {
+  readonly rental_contract_id: string;
+  readonly refund_minor: string;
+  readonly forfeit_minor: string;
+  readonly payment_id: string | null;
+  readonly payment_document_number: string | null;
+  readonly refund_journal_entry_id: string | null;
+  readonly forfeit_journal_entry_id: string | null;
+  readonly remaining_deposit_held_minor: string;
+}
+
+export interface RentalInstallmentCollectResult {
+  readonly id: string;
+  readonly rental_contract_id: string;
+  readonly rental_installment_id: string;
+  readonly cash_receipt_id: string;
+  readonly cash_receipt_document_number: string;
+  readonly journal_entry_id: string;
+  readonly currency_code: string;
+  readonly exchange_rate: string;
+  readonly collected_minor: string;
+  readonly base_amount_minor: string;
+  readonly amount_collected_minor: string;
+  readonly amount_due_minor: string;
+  readonly installment_status: RentalInstallmentStatus;
+}
+

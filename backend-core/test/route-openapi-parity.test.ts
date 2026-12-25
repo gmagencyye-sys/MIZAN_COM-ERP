@@ -114,6 +114,26 @@ describe("Phase 2-D P0-D — Automated 1:1 Route / OpenAPI 3.1 Parity Gate", () 
       assert.equal(diskPaths.includes(livePath), true, `Implemented HR/payroll route '${livePath}' must be documented in OpenAPI.`);
     }
 
+    const rentalLeasesImplementedPaths = [
+      "/entities/{ae_id}/rental-assets",
+      "/entities/{ae_id}/rental-assets/{asset_id}",
+      "/entities/{ae_id}/rental-assets/{asset_id}/profitability",
+      "/entities/{ae_id}/rental-assets/{asset_id}/status",
+      "/entities/{ae_id}/rental-contracts",
+      "/entities/{ae_id}/rental-contracts/{contract_id}",
+      "/entities/{ae_id}/rental-contracts/{contract_id}/activate",
+      "/entities/{ae_id}/rental-contracts/{contract_id}/deposit/collect",
+      "/entities/{ae_id}/rental-contracts/{contract_id}/deposit/settle",
+      "/entities/{ae_id}/rental-contracts/{contract_id}/close",
+      "/entities/{ae_id}/rental-contracts/{contract_id}/terminate",
+      "/entities/{ae_id}/rental-contracts/{contract_id}/installments/{installment_id}/accrue",
+      "/entities/{ae_id}/rental-contracts/{contract_id}/installments/{installment_id}/collect",
+      "/entities/{ae_id}/rental-contracts/{contract_id}/installments/{installment_id}/waive",
+    ];
+    for (const livePath of rentalLeasesImplementedPaths) {
+      assert.equal(diskPaths.includes(livePath), true, `Implemented M39 route '${livePath}' must be documented in OpenAPI.`);
+    }
+
     const batch2ImplementedPaths = [
       "/entities/{ae_id}/suppliers",
       "/entities/{ae_id}/goods-receipts",
@@ -144,6 +164,16 @@ describe("Phase 2-D P0-D — Automated 1:1 Route / OpenAPI 3.1 Parity Gate", () 
     ];
     for (const schemaName of requiredHrPayrollSchemas) {
       assert.ok(components[schemaName], `Missing HR/payroll OpenAPI component schema '${schemaName}'`);
+    }
+    const requiredRentalLeasesSchemas = [
+      "CreateRentalAssetPayload", "UpdateRentalAssetPayload", "ChangeRentalAssetStatusPayload",
+      "CreateRentalLeaseContractPayload", "UpdateDraftRentalContractPayload", "ActivateRentalContractPayload",
+      "CollectRentalDepositPayload", "SettleRentalDepositPayload", "CloseRentalContractPayload",
+      "TerminateRentalContractPayload", "AccrueRentalInstallmentPayload", "CollectRentalInstallmentPayload",
+      "WaiveRentalInstallmentPayload",
+    ];
+    for (const schemaName of requiredRentalLeasesSchemas) {
+      assert.ok(components[schemaName], `Missing M39 rental leases OpenAPI component schema '${schemaName}'`);
     }
 
     const requiredWave2aSchemas = [
@@ -188,5 +218,8 @@ describe("Phase 2-D P0-D — Automated 1:1 Route / OpenAPI 3.1 Parity Gate", () 
     assertJsonRef(paths["/entities/{ae_id}/employees"]?.["post"]?.["requestBody"], "#/components/schemas/CreateEmployeeCommand", "POST /employees req");
     assertJsonRef(paths["/entities/{ae_id}/payroll-runs"]?.["post"]?.["requestBody"], "#/components/schemas/CreatePayrollRunCommand", "POST /payroll-runs req");
     assertJsonRef(paths["/entities/{ae_id}/payroll-runs/{run_id}/disburse"]?.["post"]?.["requestBody"], "#/components/schemas/DisbursePayrollCommand", "POST /payroll-runs/disburse req");
+    assertJsonRef(paths["/entities/{ae_id}/rental-assets"]?.["post"]?.["requestBody"], "#/components/schemas/CreateRentalAssetCommand", "POST /rental-assets req");
+    assertJsonRef(paths["/entities/{ae_id}/rental-contracts"]?.["post"]?.["requestBody"], "#/components/schemas/CreateRentalLeaseContractCommand", "POST /rental-contracts req");
+    assertJsonRef(paths["/entities/{ae_id}/rental-contracts/{contract_id}/installments/{installment_id}/collect"]?.["post"]?.["requestBody"], "#/components/schemas/CollectRentalInstallmentCommand", "POST /rental-contracts/installments/collect req");
   });
 });

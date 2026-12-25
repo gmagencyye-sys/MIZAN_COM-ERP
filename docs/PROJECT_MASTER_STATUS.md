@@ -1,10 +1,25 @@
 # MIZAN ERP — سجل حالة المشروع والأدلة الموحّد (`Project Master Status & Evidence Ledger`)
 
 - **معرّف الوثيقة:** `MIZAN-MASTER-STATUS-v1.0`
-- **تاريخ التحديث:** `2026-12-25` (PR #11 — E4 Slice 2: M37/M38/M28; Run #388 10/10 SUCCESS)
+- **تاريخ التحديث:** `2026-12-26` (PR #12 M39; Run #393 10/10 SUCCESS; PR #11 main push Run #390 10/10)
 - **مساحة العمل المحلية المتحقّق منها قرائياً:** `/app/applet` (`LOCAL VERIFIED` عبر `os.getcwd()`).
 - **هوية المستودع البعيد:** مجلد `.git` **غير موجود محلياً** (`os.path.exists(".git") == False`)؛ لذا فإن ربط المساحة بمستودع `gmagencyye-sys/MIZAN-ERP` مُثبَت وفق الوثائق وتعليمات المالك فقط (**`REMOTE REPO IDENTITY = NOT VERIFIED LOCALLY`**)، مع إبقاء `gmagencyye-sys/mizan-accounting-pwa` مستبعداً بالكامل وفق `CON-15`.
 - **المراجع الموحّدة المرتبطة:** [`MIZAN_MASTER_SPEC_V2_0_UNIFIED.md`](./unified_spec/MIZAN_MASTER_SPEC_V2_0_UNIFIED.md) | [`MIZAN_REFERENCE_AUTHORITY_REGISTER.md`](./governance/MIZAN_REFERENCE_AUTHORITY_REGISTER.md) | [`MIZAN_REFERENCE_CONFLICT_REGISTER.md`](./governance/MIZAN_REFERENCE_CONFLICT_REGISTER.md) | [`MIZAN_UNIFIED_EXECUTION_PLAN.md`](./governance/MIZAN_UNIFIED_EXECUTION_PLAN.md)
+
+---
+
+## Current verified repository state — PR #12 / 2026-12-26
+
+- PR #11 merged into `main` at `5d909e632426a18a5abc366d69b76a49b978cf4e`; confirming push Run #390 (`51846869424`) completed 10/10 SUCCESS on that exact SHA.
+- PR #12 M39 code HEAD `732e4cf959f4990effcf1fffcffb6edbf3afd2a9`; Run #393 (`51860151339`) completed 10/10 SUCCESS on exact code HEAD. `RELEASE_READY` comment #8078475308 posted.
+- Current totals: **28 forward migrations** (`0001..0028`); **151 ENABLE + FORCE RLS**; **187** canonical permissions (no #188); **251 OpenAPI 3.1.0 paths / 327 operations**; zero FLOAT/REAL/DOUBLE money types.
+- Run #393: PG16/PG17 each **147/147 backend unit + 61/61 live PG**; Web **118/118**, typecheck/build PASS; Android APK + Unit/Robolectric PASS; Batch 3 Chromium M39/M28 PASS.
+- M39 browser proof: `e2e/batch3-browser-e2e.mjs:3870-4109`; asset/lease/deposit/installment/refund/termination and reload persistence; five balanced journals; AR/AP/INVENTORY/CASH/FIXED_ASSETS variance `0.00`.
+- Catalogue **47/60** flags true; vertical closure **46/60**, with **M57 PARTIAL** excluded. All M01–M60 across E1–E5 remain mandatory V1.0.
+- Room v8 remains frozen; SHA-256 `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`; Git blob `6439c93eb940c02546814e89c3c41d78bbec1648` unchanged.
+- Findings in PR #12 scope: **0 P0 / 0 open P1**. P2: Android Room maintenance logging has no Web Online-Only CRUD equivalent; mandatory V1.0. Existing M38 registry/REST permission alignment remains separately OPEN.
+- Governance defaults: `ADR-024 = DRAFT`; `ADR-025 = DRAFT`; `TD-06 = OPEN`; TD-07/CON-14, AUD-09, M57 and C01–C09 remain mandatory/open or NOT_VERIFIED. CI does not prove live Cloud SQL, production, physical Android or printer gates.
+- Six documentation files are updated in one commit after Run #393; snapshot `docs_commit_ci` remains `NOT_RECORDED` by causality rule.
 
 ---
 

@@ -6,18 +6,18 @@ import { DEFAULT_MIGRATIONS_DIR, runForwardOnlyMigrations } from "../src/db/pg-m
 import { canRunTwoConnectionPgTests, createIsolatedDb } from "./isolated-db.js";
 
 describe("Wave E4 Slice 2 — M37 Employees + M38 Payroll / M28 PostgreSQL integrity", () => {
-  it("applies Migration 0027, keeps 149 FORCE RLS tables, and remains forward-only/idempotent", async () => {
+  it("applies Migration 0027, keeps 151 FORCE RLS tables, and remains forward-only/idempotent", async () => {
     const db = await createIsolatedDb("m37_m38_migration");
     try {
       const first = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(first.length, 27);
+      assert.equal(first.length, 28);
       const rls = await db.adminExec.query<{ cnt: number }>(
         `SELECT count(*)::int AS cnt
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'public' AND c.relkind = 'r'
            AND c.relrowsecurity = true AND c.relforcerowsecurity = true`
       );
-      assert.equal(rls.rows[0]?.cnt, 149);
+      assert.equal(rls.rows[0]?.cnt, 151);
 
       const newTables = [
         "payroll_period_employee_claims",
@@ -55,7 +55,7 @@ describe("Wave E4 Slice 2 — M37 Employees + M38 Payroll / M28 PostgreSQL integ
       assert.ok(sql.includes("REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public.payroll_disbursement_allocations"));
 
       const second = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(second.length, 27);
+      assert.equal(second.length, 28);
       assert.ok(second.every((m) => m.newlyApplied === false));
     } finally {
       await db.close();

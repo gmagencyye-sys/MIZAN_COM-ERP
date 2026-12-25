@@ -131,7 +131,7 @@ test("E4 Web M38: payroll access follows REST read permissions and action permis
   assert.equal(operatorHtml.includes('data-testid="payroll-runs-view"'), false);
 });
 
-test("E4 Web M37/M38: quick jump and universal catalog flags remain in sync (46 true / 14 false)", () => {
+test("E4 Web M37/M38: quick jump and universal catalog flags remain in sync (47 true / 13 false)", () => {
   const m37 = WEB_UNIVERSAL_60_MODULES.find((item) => item.code === "M37");
   const m38 = WEB_UNIVERSAL_60_MODULES.find((item) => item.code === "M38");
   const m57 = WEB_UNIVERSAL_60_MODULES.find((item) => item.code === "M57");
@@ -141,8 +141,8 @@ test("E4 Web M37/M38: quick jump and universal catalog flags remain in sync (46 
   assert.equal(m38?.isImplemented, true);
   assert.equal(m38?.requiredReadPermission, "expense_claim.read");
   assert.equal(m57?.isImplemented, true);
-  assert.equal(WEB_UNIVERSAL_60_MODULES.filter((item) => item.isImplemented).length, 46);
-  assert.equal(WEB_UNIVERSAL_60_MODULES.filter((item) => !item.isImplemented).length, 14);
+  assert.equal(WEB_UNIVERSAL_60_MODULES.filter((item) => item.isImplemented).length, 47);
+  assert.equal(WEB_UNIVERSAL_60_MODULES.filter((item) => !item.isImplemented).length, 13);
   assert.ok(searchQuickJumpItems("employees").some((item) => item.key === "ledger-employees"));
   assert.ok(searchQuickJumpItems("payroll").some((item) => item.key === "ledger-payroll"));
 });

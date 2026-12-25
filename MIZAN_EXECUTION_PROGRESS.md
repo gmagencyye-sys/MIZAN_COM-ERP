@@ -1,7 +1,7 @@
 # MIZAN ERP — Master Execution Progress (`ADR-023`)
 
-**آخر تحديث:** 2026-12-13 (اعتماد بوابة `Wave 1 = ACCEPTED` + إتمام القسم (1) توحيد الحوكمة والأدلة قبل بدء القسم (2) `B → D → E → H → I → J`)  
-**المعمارية النشطة:** `ADR-023` + `ADR-024/025 = ACCEPTED — OWNER APPROVED FOR V1.0 UNIVERSAL` (Dual-Native Unified Architecture — مع احترام `CON-01..CON-15` و`OD-2026-12-13-01..06`، تجميد Room v8، وإبقاء `TD-06 = OPEN / UNDECIDED`)  
+**آخر تحديث:** 2026-12-26 (PR #12 — M39 vertical closure; Run #393 = 10/10 SUCCESS; PR #11 main push Run #390 = 10/10)  
+**المعمارية النشطة:** `ADR-023` مجمّد؛ `ADR-024/025 = DRAFT`؛ `TD-06 = OPEN`؛ Room v8 مجمّد؛ Web Online-Only بلا دفتر مالي محلي.
 **حالة بوابة الموجة الأولى (Gate Status):** **`WAVE 1 = ACCEPTED`** *(اعتماد رسمي من المالك استناداً إلى `INDEPENDENT GITHUB CI VERIFIED EVIDENCE` — Run `49174797018` على `gmagencyye-sys/MIZAN_COM-ERP` فقط)*  
 **حالة القسم (1) — توحيد الحوكمة والأدلة:** مكتمل قبل لمس أي سطر كود (مُدقّق بـ `Unified Diff` و`SHA-256` وثبات `0` تغييرات في الكود/الاختبارات/`8.json`).  
 **المرحلة التنفيذية الثانية (`B → D → E → H → I → J`):** مفتوحة للتنفيذ المتواصل بدءاً من **`Phase 2-B`** *(توضيح التسمية: تُميَّز تسمية `Phase 2-B` في أمر التنفيذ الموحّد عن تسمية `Batch 6` التاريخية في `MIZAN_UNIFIED_EXECUTION_PLAN.md` دون افتراض تطابقهما الحرفي)*.
@@ -3284,3 +3284,31 @@ PR #9 branch feat/pr9-v1-universal-constitution-alignment → main; base fd1edbe
 - `M59` discrepancy remains verbatim: `فروقات_الوحدات!B63 = A4 Printing`; `فروقات_الوحدات!C63 = Post-V1.0 / V1.x`; Owner roadmap label = `A4 Printing & Stationery Layouts`.
 - `company-accounting` remains NOT_INSPECTED / NOT_TOUCHED. The historical `E1_E2_CLOSURE_EVIDENCE_MATRIX.md` is unchanged.
 - Next planned slice after PR #11 governance completion: **PR #12 — E4 Slice 3, M39 Asset & Property Rental Leases**.
+
+
+## PR #12 — E4 Slice 3: M39 Asset & Property Rental Leases — 2026-12-26
+
+### 1. Exact code and CI evidence
+- PR #12 branch `feat/pr12-e4-m39-rental-leases-contracts` → `main`; base SHA `5d909e632426a18a5abc366d69b76a49b978cf4e`.
+- Code HEAD `732e4cf959f4990effcf1fffcffb6edbf3afd2a9`; Run #393 (`51860151339`) completed **10/10 SUCCESS** on this exact HEAD. `RELEASE_READY` comment #8078475308 was posted after exact PR/branch HEAD and all ten jobs were verified.
+- Seven commits: `cecc95b7379e089ebe4c0ae4e8622feefcda4fc4`; `9e136924c8e2751c305b1f4f864f057481c0e00f`; `2c71c22f6a90ad636b3a98cb16411dd08d072c48`; `1f8e0df2cf205b02012d78a0f0e090a2a3c38188`; `d05d8b91159899b3d2ef011b80a018015692b120`; `499f9c61d8e2c2840b78af54c20777385a74482b`; `732e4cf959f4990effcf1fffcffb6edbf3afd2a9`.
+- Owner's exceptional relay fix changed only `backend-core/test-pg/e4-m39-rental-leases.pg.test.ts`: `currency_code='SAR'` was added to SQL-A and SQL-B race fixtures; production `backend-core/src/**` and migrations were not changed by this override; two-connection assertions remain active.
+
+### 2. M39 vertical proof and reconciled effects
+- Web UI: `web-app/src/components/e4/RentalLeasesView.tsx`; REST guards/routes: `backend-core/src/http/rental-leases-routes.ts:125-550`; PostgreSQL Migration 0028; M28 receipt/payment bridge.
+- Real Chromium proof: `e2e/batch3-browser-e2e.mjs:3870-4109` — asset linked to cost center; create/activate lease; M28 deposit receipt; installment accrual; partial 40,000 then final 60,000 collection; refund 50,000 deposit; terminate; asset returns to `available`; reload persistence.
+- Direct PG proof: five balanced journals; no AR/AP control-account posting; AR/AP/INVENTORY/CASH/FIXED_ASSETS variance exactly zero. CI marker `E4_M39_RENTAL_LEASES_BROWSER_E2E=PASS`.
+
+### 3. PostgreSQL / CI totals
+- Forward migrations `0001..0028`: **28**; SQL/Drizzle audit reports zero `FLOAT/REAL/DOUBLE` money types.
+- PostgreSQL 16 and 17 each: **147/147** backend unit tests and **61/61** live PostgreSQL tests; Migration 0028 fail-closed, append-only and two-connection race tests PASS; **151 FORCE RLS** tables.
+- Web PWA: **118/118**; typecheck/build PASS. Android APK and Unit/Robolectric PASS; Room v8 checksum `${roomSha}` matched.
+- Run #393 ten jobs: Firestore, Mobile/Tablet, Web, O2C, P2P/Inventory, PostgreSQL 17, PostgreSQL 16, Docker, Android and Batch 3 — all SUCCESS.
+
+### 4. Scope, parity and remaining work
+- Catalogue flags: **47/60** true / **13/60** false. Vertically proven: **46/60**; `M57` remains **PARTIAL** and is excluded from the vertical count.
+- Android M39 parity: native assets/contracts/installments/deposits/profitability screens/repository exist. Android maintenance logging exists (`RentalsScreen.kt:366,864`; ViewModel `:230`; repository `:917`) but has no Web Online-Only CRUD equivalent; local Room writes are blocked in Cloud Mode. Track as P2; keep mandatory V1.0.
+- Findings: **0 P0 proven; 0 open P1 in PR #12 scope**. Existing M38 catalogue/REST permission alignment remains separately OPEN.
+- PR #11 main confirmation: merge SHA `5d909e632426a18a5abc366d69b76a49b978cf4e`; push Run #390 (`51846869424`) = **10/10 SUCCESS**.
+- Universal scope remains all 60 modules E1–E5 plus ADR-024/025 (DRAFT), TD-06 (OPEN), TD-07/CON-14, AUD-09, M57 and C01–C09. CI does not certify live/physical gates.
+- Snapshot causality: records Run #393 completed before this docs commit; this documentation commit's own CI is intentionally not recorded.
