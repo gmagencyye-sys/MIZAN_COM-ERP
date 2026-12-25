@@ -286,6 +286,11 @@ const SENSITIVE_COST_MARGIN_FIELDS = new Set<string>([
   "cost_minor",
   "payroll_gross_minor",
   "payroll_net_minor",
+  "base_salary_minor",
+  "allowances_minor",
+  "deductions_minor",
+  "gross_minor",
+  "net_minor",
 ]);
 
 /**
@@ -297,7 +302,9 @@ export function projectSensitiveFields<T extends Record<string, unknown>>(
   record: T
 ): Record<string, unknown> {
   const canReadCostAndMargin =
-    hasPermission(role, "sales_invoice.margin.read") && hasPermission(role, "item.cost.read");
+    hasPermission(role, "sales_invoice.margin.read") &&
+    hasPermission(role, "item.cost.read") &&
+    hasPermission(role, "report.cost_margin.read");
   if (canReadCostAndMargin) {
     return { ...record };
   }

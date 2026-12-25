@@ -170,12 +170,22 @@ describe("Phase 2-B: Canonical 187-Permission RBAC, Least-Privilege & AI Fail-Cl
       cost_minor: "6000",
       payroll_gross_minor: "500000",
       payroll_net_minor: "450000",
+      base_salary_minor: "400000",
+      allowances_minor: "50000",
+      deductions_minor: "25000",
+      gross_minor: "450000",
+      net_minor: "425000",
     };
 
     for (const privileged of ["owner", "admin", "accountant"] as const) {
       const projected = projectSensitiveFields(privileged, sample);
       assert.equal(projected["total_cost_minor"], "6000");
       assert.equal(projected["gross_margin_minor"], "4000");
+      assert.equal(projected["base_salary_minor"], "400000");
+      assert.equal(projected["allowances_minor"], "50000");
+      assert.equal(projected["deductions_minor"], "25000");
+      assert.equal(projected["gross_minor"], "450000");
+      assert.equal(projected["net_minor"], "425000");
     }
 
     for (const restricted of ["operator", "viewer"] as const) {
@@ -188,6 +198,11 @@ describe("Phase 2-B: Canonical 187-Permission RBAC, Least-Privilege & AI Fail-Cl
       assert.equal("cost_minor" in projected, false);
       assert.equal("payroll_gross_minor" in projected, false);
       assert.equal("payroll_net_minor" in projected, false);
+      assert.equal("base_salary_minor" in projected, false);
+      assert.equal("allowances_minor" in projected, false);
+      assert.equal("deductions_minor" in projected, false);
+      assert.equal("gross_minor" in projected, false);
+      assert.equal("net_minor" in projected, false);
     }
   });
 

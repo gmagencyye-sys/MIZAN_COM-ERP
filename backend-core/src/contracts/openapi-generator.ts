@@ -3131,6 +3131,728 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           responses: { "200": { description: "Budget locked" }, ...standardErrorResponses },
         },
       },
+
+      "/entities/{ae_id}/employees": {
+        "get": {
+          "operationId": "listEmployees",
+          "summary": "List tenant employees with sensitive pay fields permission-projected (M37)",
+          "parameters": [
+            {
+              "name": "ae_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            {
+              "name": "include_inactive",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "type": "boolean"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Employee directory list"
+            },
+            "403": {
+              "description": "Missing entity.members.read permission"
+            },
+            "503": {
+              "description": "HR persistence unavailable"
+            }
+          }
+        },
+        "post": {
+          "operationId": "createEmployee",
+          "summary": "Create an employee with explicit currency and BIGINT minor-unit salary fields (M37)",
+          "parameters": [
+            {
+              "name": "ae_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            {
+              "name": "Idempotency-Key",
+              "in": "header",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "minLength": 8,
+                "maxLength": 128
+              }
+            },
+            {
+              "name": "X-Request-Hash",
+              "in": "header",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateEmployeeCommand"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Idempotent replay"
+            },
+            "201": {
+              "description": "Employee created"
+            },
+            "403": {
+              "description": "Missing entity.members.manage permission"
+            },
+            "409": {
+              "description": "Duplicate employee or cost-center conflict"
+            },
+            "422": {
+              "description": "Employee validation failed"
+            }
+          }
+        }
+      },
+      "/entities/{ae_id}/employees/{employee_id}": {
+        "get": {
+          "operationId": "getEmployee",
+          "summary": "Get an employee with permission-projected sensitive pay fields (M37)",
+          "parameters": [
+            {
+              "name": "ae_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            {
+              "name": "employee_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Employee detail"
+            },
+            "403": {
+              "description": "Missing entity.members.read permission"
+            },
+            "404": {
+              "description": "Employee not found"
+            }
+          }
+        },
+        "patch": {
+          "operationId": "updateEmployee",
+          "summary": "Update employee profile and compensation fields (M37)",
+          "parameters": [
+            {
+              "name": "ae_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            {
+              "name": "employee_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            {
+              "name": "Idempotency-Key",
+              "in": "header",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "minLength": 8,
+                "maxLength": 128
+              }
+            },
+            {
+              "name": "X-Request-Hash",
+              "in": "header",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateEmployeeCommand"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Employee updated"
+            },
+            "403": {
+              "description": "Missing entity.members.manage permission"
+            },
+            "422": {
+              "description": "Employee validation failed"
+            }
+          }
+        }
+      },
+      "/entities/{ae_id}/employees/{employee_id}/status": {
+        "post": {
+          "operationId": "changeEmployeeStatus",
+          "summary": "Change employee lifecycle status (M37)",
+          "parameters": [
+            {
+              "name": "ae_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            {
+              "name": "employee_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            {
+              "name": "Idempotency-Key",
+              "in": "header",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "minLength": 8,
+                "maxLength": 128
+              }
+            },
+            {
+              "name": "X-Request-Hash",
+              "in": "header",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeEmployeeStatusCommand"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Employee status updated"
+            },
+            "403": {
+              "description": "Missing entity.members.manage permission"
+            },
+            "422": {
+              "description": "Invalid employee status"
+            }
+          }
+        }
+      },
+      "/entities/{ae_id}/payroll-runs": {
+        "get": {
+          "operationId": "listPayrollRuns",
+          "summary": "List payroll accrual runs and derived disbursement summaries (M38)",
+          "parameters": [
+            {
+              "name": "ae_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Payroll run list"
+            },
+            "403": {
+              "description": "Requires journal_entry.read and report.cost_margin.read"
+            }
+          }
+        },
+        "post": {
+          "operationId": "createPayrollRun",
+          "summary": "Create a draft payroll run and atomically claim employees for its fiscal period (M38)",
+          "parameters": [
+            {
+              "name": "ae_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            {
+              "name": "Idempotency-Key",
+              "in": "header",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "minLength": 8,
+                "maxLength": 128
+              }
+            },
+            {
+              "name": "X-Request-Hash",
+              "in": "header",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatePayrollRunCommand"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Idempotent replay"
+            },
+            "201": {
+              "description": "Draft payroll run created"
+            },
+            "409": {
+              "description": "Duplicate period employee claim"
+            },
+            "422": {
+              "description": "Inactive employee, currency mismatch, or payroll validation failed"
+            }
+          }
+        }
+      },
+      "/entities/{ae_id}/payroll-runs/{run_id}": {
+        "get": {
+          "operationId": "getPayrollRun",
+          "summary": "Get payroll run, payroll lines and server-derived payment allocation totals (M38)",
+          "parameters": [
+            {
+              "name": "ae_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Payroll run and line detail"
+            },
+            "403": {
+              "description": "Requires journal_entry.read and report.cost_margin.read"
+            },
+            "404": {
+              "description": "Payroll run not found"
+            }
+          }
+        },
+        "patch": {
+          "operationId": "updateDraftPayrollRun",
+          "summary": "Update a draft payroll run without deleting payroll line history (M38)",
+          "parameters": [
+            {
+              "name": "ae_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            {
+              "name": "Idempotency-Key",
+              "in": "header",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "minLength": 8,
+                "maxLength": 128
+              }
+            },
+            {
+              "name": "X-Request-Hash",
+              "in": "header",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateDraftPayrollRunCommand"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Draft payroll run updated"
+            },
+            "409": {
+              "description": "Payroll run is no longer editable or employee-period claim conflicts"
+            },
+            "422": {
+              "description": "Payroll validation failed"
+            }
+          }
+        }
+      },
+      "/entities/{ae_id}/payroll-runs/{run_id}/approve": {
+        "post": {
+          "operationId": "approvePayrollRun",
+          "summary": "Approve payroll run after revalidating employees and maker-checker separation (M38)",
+          "parameters": [
+            {
+              "name": "ae_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            {
+              "name": "Idempotency-Key",
+              "in": "header",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "minLength": 8,
+                "maxLength": 128
+              }
+            },
+            {
+              "name": "X-Request-Hash",
+              "in": "header",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayrollTransitionCommand"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Payroll run approved"
+            },
+            "403": {
+              "description": "Missing approval.approve permission"
+            },
+            "409": {
+              "description": "Self-approval or invalid payroll lifecycle"
+            },
+            "422": {
+              "description": "Employee no longer active or currency changed"
+            }
+          }
+        }
+      },
+      "/entities/{ae_id}/payroll-runs/{run_id}/cancel": {
+        "post": {
+          "operationId": "cancelPayrollRun",
+          "summary": "Cancel draft or approved payroll run and release employee-period claims (M38)",
+          "parameters": [
+            {
+              "name": "ae_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            {
+              "name": "Idempotency-Key",
+              "in": "header",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "minLength": 8,
+                "maxLength": 128
+              }
+            },
+            {
+              "name": "X-Request-Hash",
+              "in": "header",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayrollTransitionCommand"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Payroll run cancelled"
+            },
+            "403": {
+              "description": "Requires journal_draft.delete for draft or approval.reject for approved"
+            },
+            "409": {
+              "description": "Posted or cancelled payroll run cannot be cancelled"
+            }
+          }
+        }
+      },
+      "/entities/{ae_id}/payroll-runs/{run_id}/post": {
+        "post": {
+          "operationId": "postPayrollRun",
+          "summary": "Post balanced payroll accrual journal entry and enforce M36 budget guard (M38)",
+          "parameters": [
+            {
+              "name": "ae_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            {
+              "name": "Idempotency-Key",
+              "in": "header",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "minLength": 8,
+                "maxLength": 128
+              }
+            },
+            {
+              "name": "X-Request-Hash",
+              "in": "header",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayrollTransitionCommand"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Payroll accrual posted"
+            },
+            "403": {
+              "description": "Missing journal_entry.post permission"
+            },
+            "409": {
+              "description": "Invalid payroll lifecycle or BUDGET_EXCEEDED"
+            },
+            "422": {
+              "description": "Payroll FX or accounting validation failed"
+            }
+          }
+        }
+      },
+      "/entities/{ae_id}/payroll-runs/{run_id}/disburse": {
+        "post": {
+          "operationId": "disbursePayrollRun",
+          "summary": "Create and post an M28 payment with append-only payroll line allocations (M38)",
+          "parameters": [
+            {
+              "name": "ae_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            {
+              "name": "run_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            {
+              "name": "Idempotency-Key",
+              "in": "header",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "minLength": 8,
+                "maxLength": 128
+              }
+            },
+            {
+              "name": "X-Request-Hash",
+              "in": "header",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisbursePayrollCommand"
+                }
+              }
+            }
+          },
+          "responses": {
+            "201": {
+              "description": "M28 payment posted and line allocations appended"
+            },
+            "403": {
+              "description": "Missing payment.post permission"
+            },
+            "409": {
+              "description": "Overpayment, concurrency conflict, or missing FX maps"
+            },
+            "422": {
+              "description": "Invalid cash/bank account or allocation payload"
+            }
+          }
+        }
+      },
     },
     components: {
       securitySchemes: {
@@ -4173,6 +4895,25 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
             meta: { $ref: "#/components/schemas/ResponseMeta" },
           },
         },
+        PayrollMinorString: {"type":"string","pattern":"^\\d+$","description":"Non-negative signed 64-bit BIGINT minor-unit amount, serialized as a decimal string."},
+        PayrollPositiveMinorString: {"type":"string","pattern":"^[1-9]\\d*$","description":"Positive BIGINT minor-unit amount, serialized as a decimal string."},
+        PayrollFxRate: {"type":"string","pattern":"^\\d{1,12}(\\.\\d{1,6})?$","description":"Positive NUMERIC(18,6) direct quote."},
+        EmployeeStatus: {"type":"string","enum":["active","on_leave","suspended","terminated"]},
+        CreateEmployeePayload: {"type":"object","additionalProperties":false,"required":["employee_code","full_name","currency_code","base_salary_minor","hire_date"],"properties":{"employee_code":{"type":"string","minLength":1,"maxLength":64},"full_name":{"type":"string","minLength":1,"maxLength":160},"job_title":{"type":["string","null"],"maxLength":160},"department":{"type":["string","null"],"maxLength":160},"cost_center_id":{"type":["string","null"],"format":"uuid"},"currency_code":{"type":"string","pattern":"^[A-Z]{3,10}$"},"base_salary_minor":{"$ref":"#/components/schemas/PayrollMinorString"},"allowances_minor":{"$ref":"#/components/schemas/PayrollMinorString"},"deductions_minor":{"$ref":"#/components/schemas/PayrollMinorString"},"hire_date":{"type":"string","format":"date"},"status":{"$ref":"#/components/schemas/EmployeeStatus"}}},
+        UpdateEmployeePayload: {"type":"object","additionalProperties":false,"minProperties":1,"properties":{"full_name":{"type":"string","minLength":1,"maxLength":160},"job_title":{"type":["string","null"]},"department":{"type":["string","null"]},"cost_center_id":{"type":["string","null"],"format":"uuid"},"currency_code":{"type":"string","pattern":"^[A-Z]{3,10}$"},"base_salary_minor":{"$ref":"#/components/schemas/PayrollMinorString"},"allowances_minor":{"$ref":"#/components/schemas/PayrollMinorString"},"deductions_minor":{"$ref":"#/components/schemas/PayrollMinorString"},"hire_date":{"type":"string","format":"date"}}},
+        ChangeEmployeeStatusPayload: {"type":"object","additionalProperties":false,"required":["status"],"properties":{"status":{"$ref":"#/components/schemas/EmployeeStatus"},"reason":{"type":"string","minLength":2,"maxLength":300}}},
+        CreatePayrollRunPayload: {"type":"object","additionalProperties":false,"required":["run_code","fiscal_period_id","currency_code","exchange_rate","salary_expense_account_id","payroll_payable_account_id","deductions_payable_account_id","employee_ids"],"properties":{"run_code":{"type":"string","minLength":1,"maxLength":64},"fiscal_period_id":{"type":"string","format":"uuid"},"currency_code":{"type":"string","pattern":"^[A-Z]{3,10}$"},"exchange_rate":{"$ref":"#/components/schemas/PayrollFxRate"},"salary_expense_account_id":{"type":"string","format":"uuid"},"payroll_payable_account_id":{"type":"string","format":"uuid"},"deductions_payable_account_id":{"type":"string","format":"uuid"},"employee_ids":{"type":"array","minItems":1,"items":{"type":"string","format":"uuid"},"uniqueItems":true}}},
+        UpdateDraftPayrollRunPayload: {"type":"object","additionalProperties":false,"minProperties":1,"properties":{"currency_code":{"type":"string","pattern":"^[A-Z]{3,10}$"},"exchange_rate":{"$ref":"#/components/schemas/PayrollFxRate"},"salary_expense_account_id":{"type":"string","format":"uuid"},"payroll_payable_account_id":{"type":"string","format":"uuid"},"deductions_payable_account_id":{"type":"string","format":"uuid"},"employee_ids":{"type":"array","minItems":1,"items":{"type":"string","format":"uuid"},"uniqueItems":true}}},
+        PayrollTransitionPayload: {"type":"object","additionalProperties":false,"properties":{"reason":{"type":"string","minLength":2,"maxLength":500}}},
+        PayrollDisbursementAllocation: {"type":"object","additionalProperties":false,"required":["payroll_line_id","amount_minor"],"properties":{"payroll_line_id":{"type":"string","format":"uuid"},"amount_minor":{"$ref":"#/components/schemas/PayrollPositiveMinorString"}}},
+        DisbursePayrollPayload: {"type":"object","additionalProperties":false,"required":["payment_date","exchange_rate","payment_source_type","payment_method","allocations"],"properties":{"payment_date":{"type":"string","format":"date"},"exchange_rate":{"$ref":"#/components/schemas/PayrollFxRate"},"payment_source_type":{"type":"string","enum":["cash","bank"]},"cash_account_id":{"type":["string","null"],"format":"uuid"},"bank_account_id":{"type":["string","null"],"format":"uuid"},"payment_method":{"type":"string","enum":["cash","bank_transfer","cheque","card","other"]},"external_reference":{"type":["string","null"],"maxLength":160},"allocations":{"type":"array","minItems":1,"items":{"$ref":"#/components/schemas/PayrollDisbursementAllocation"}}}},
+        CreateEmployeeCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/CreateEmployeePayload" } } }] },
+        UpdateEmployeeCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/UpdateEmployeePayload" } } }] },
+        ChangeEmployeeStatusCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/ChangeEmployeeStatusPayload" } } }] },
+        CreatePayrollRunCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/CreatePayrollRunPayload" } } }] },
+        UpdateDraftPayrollRunCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/UpdateDraftPayrollRunPayload" } } }] },
+        PayrollTransitionCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/PayrollTransitionPayload" } } }] },
+        DisbursePayrollCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/DisbursePayrollPayload" } } }] },
       },
     },
   };

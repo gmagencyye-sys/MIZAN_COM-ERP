@@ -21,7 +21,7 @@ function createMapTokenVerifier(claimsMap: Record<string, VerifiedTokenClaims>):
   };
 }
 
-describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (139 tables), Restart-Persistence & Audit Trail", () => {
+describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (149 tables), Restart-Persistence & Audit Trail", () => {
   let db: IsolatedDb;
 
   const principalOwnerA = randomUUID();
@@ -77,21 +77,21 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (139 tables), Res
     db = await createIsolatedDb("wave_e1", "live", { ensureRolesOnPglite: true, poolMax: 10 });
 
     const firstRun = await runForwardOnlyMigrations(db.adminExec);
-    assert.equal(firstRun.length, 26, "All 26 forward-only migrations must execute cleanly");
+    assert.equal(firstRun.length, 27, "All 27 forward-only migrations must execute cleanly");
     assert.ok(firstRun.every((m) => m.newlyApplied === true));
 
     const secondRun = await runForwardOnlyMigrations(db.adminExec);
-    assert.equal(secondRun.length, 26);
-    assert.ok(secondRun.every((m) => m.newlyApplied === false), "Migration 0026 re-run must be 100% idempotent");
+    assert.equal(secondRun.length, 27);
+    assert.ok(secondRun.every((m) => m.newlyApplied === false), "Migrations 0026-0027 re-run must be 100% idempotent");
 
-    // Verify 146 FORCE RLS tables across public schema (144 + 2 in Migration 0026)
+    // Verify 149 FORCE RLS tables across public schema (144 + 2 in Migration 0026 + 3 in Migration 0027)
     const rlsRes = await db.adminExec.query<{ cnt: number }>(
       `SELECT count(*)::int AS cnt
        FROM pg_class c
        JOIN pg_namespace n ON n.oid = c.relnamespace
        WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true AND c.relforcerowsecurity = true`
     );
-    assert.equal(rlsRes.rows[0]?.cnt, 146, "FORCE RLS table count must equal 146 after Migration 0026");
+    assert.equal(rlsRes.rows[0]?.cnt, 149, "FORCE RLS table count must equal 149 after Migration 0027");
 
     for (const tbl of ["analytical_dimensions", "budgets"]) {
       const check = await db.adminExec.query<{ ok: boolean }>(

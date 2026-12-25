@@ -90,7 +90,6 @@ describe("Phase 2-D P0-D — Automated 1:1 Route / OpenAPI 3.1 Parity Gate", () 
 
     const diskPaths = Object.keys((diskJson["paths"] as Record<string, unknown>) ?? {});
     const deferredPhantomPaths = [
-      "/entities/{ae_id}/payroll-runs",
       "/entities/{ae_id}/manufacturing-orders",
     ];
     for (const phantom of deferredPhantomPaths) {
@@ -100,6 +99,21 @@ describe("Phase 2-D P0-D — Automated 1:1 Route / OpenAPI 3.1 Parity Gate", () 
         `Deferred unimplemented route '${phantom}' must NOT appear in OpenAPI until runtime handler exists.`
       );
     }
+    const hrPayrollImplementedPaths = [
+      "/entities/{ae_id}/employees",
+      "/entities/{ae_id}/employees/{employee_id}",
+      "/entities/{ae_id}/employees/{employee_id}/status",
+      "/entities/{ae_id}/payroll-runs",
+      "/entities/{ae_id}/payroll-runs/{run_id}",
+      "/entities/{ae_id}/payroll-runs/{run_id}/approve",
+      "/entities/{ae_id}/payroll-runs/{run_id}/cancel",
+      "/entities/{ae_id}/payroll-runs/{run_id}/post",
+      "/entities/{ae_id}/payroll-runs/{run_id}/disburse",
+    ];
+    for (const livePath of hrPayrollImplementedPaths) {
+      assert.equal(diskPaths.includes(livePath), true, `Implemented HR/payroll route '${livePath}' must be documented in OpenAPI.`);
+    }
+
     const batch2ImplementedPaths = [
       "/entities/{ae_id}/suppliers",
       "/entities/{ae_id}/goods-receipts",
@@ -124,6 +138,14 @@ describe("Phase 2-D P0-D — Automated 1:1 Route / OpenAPI 3.1 Parity Gate", () 
     }
 
     const components = (diskJson["components"] as Record<string, unknown>)["schemas"] as Record<string, unknown>;
+    const requiredHrPayrollSchemas = [
+      "CreateEmployeePayload", "UpdateEmployeePayload", "ChangeEmployeeStatusPayload", "CreatePayrollRunPayload",
+      "UpdateDraftPayrollRunPayload", "PayrollTransitionPayload", "DisbursePayrollPayload",
+    ];
+    for (const schemaName of requiredHrPayrollSchemas) {
+      assert.ok(components[schemaName], `Missing HR/payroll OpenAPI component schema '${schemaName}'`);
+    }
+
     const requiredWave2aSchemas = [
       "SupportedCurrencyCode",
       "OnboardingBootstrapRequest",
@@ -163,5 +185,8 @@ describe("Phase 2-D P0-D — Automated 1:1 Route / OpenAPI 3.1 Parity Gate", () 
     assertJsonRef(paths["/invitations/accept"]?.["post"]?.["requestBody"], "#/components/schemas/AcceptInvitationRequest", "POST /invitations/accept req");
     assertJsonRef(paths["/entities/{ae_id}/members"]?.["get"]?.["responses"]?.["200"], "#/components/schemas/ListEntityMembersResponseEnvelope", "GET /members 200");
     assertJsonRef(paths["/entities/{ae_id}/members/{membership_id}"]?.["patch"]?.["requestBody"], "#/components/schemas/UpdateMemberRequest", "PATCH /members req");
+    assertJsonRef(paths["/entities/{ae_id}/employees"]?.["post"]?.["requestBody"], "#/components/schemas/CreateEmployeeCommand", "POST /employees req");
+    assertJsonRef(paths["/entities/{ae_id}/payroll-runs"]?.["post"]?.["requestBody"], "#/components/schemas/CreatePayrollRunCommand", "POST /payroll-runs req");
+    assertJsonRef(paths["/entities/{ae_id}/payroll-runs/{run_id}/disburse"]?.["post"]?.["requestBody"], "#/components/schemas/DisbursePayrollCommand", "POST /payroll-runs/disburse req");
   });
 });

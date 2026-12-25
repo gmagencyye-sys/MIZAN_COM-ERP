@@ -4698,6 +4698,78 @@ export class MizanWebApiClient {
       }
     );
   }
+ 
+  listEmployees(aeId: string, includeInactive = false) {
+    const query = includeInactive ? "?include_inactive=true" : "";
+    return this.requestJson<{ readonly items: readonly EmployeeItem[] }>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/employees${query}`
+    );
+  }
+
+  getEmployee(aeId: string, employeeId: string) {
+    return this.requestJson<EmployeeItem>("GET", `/api/v1/entities/${encodeURIComponent(aeId)}/employees/${encodeURIComponent(employeeId)}`);
+  }
+
+  createEmployee(aeId: string, payload: CreateEmployeePayload, idempotencyKey?: string) {
+    return this.requestJson<EmployeeItem>("POST", `/api/v1/entities/${encodeURIComponent(aeId)}/employees`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+
+  updateEmployee(aeId: string, employeeId: string, payload: UpdateEmployeePayload, idempotencyKey?: string) {
+    return this.requestJson<EmployeeItem>("PATCH", `/api/v1/entities/${encodeURIComponent(aeId)}/employees/${encodeURIComponent(employeeId)}`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+
+  changeEmployeeStatus(aeId: string, employeeId: string, payload: ChangeEmployeeStatusPayload, idempotencyKey?: string) {
+    return this.requestJson<EmployeeStatusChangeResult>("POST", `/api/v1/entities/${encodeURIComponent(aeId)}/employees/${encodeURIComponent(employeeId)}/status`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+
+  listPayrollRuns(aeId: string) {
+    return this.requestJson<{ readonly items: readonly PayrollRunItem[] }>("GET", `/api/v1/entities/${encodeURIComponent(aeId)}/payroll-runs`);
+  }
+
+  getPayrollRun(aeId: string, runId: string) {
+    return this.requestJson<PayrollRunDetail>("GET", `/api/v1/entities/${encodeURIComponent(aeId)}/payroll-runs/${encodeURIComponent(runId)}`);
+  }
+
+  createPayrollRun(aeId: string, payload: CreatePayrollRunPayload, idempotencyKey?: string) {
+    return this.requestJson<{ readonly id: string; readonly run_code: string; readonly status: PayrollRunStatus }>(
+      "POST", `/api/v1/entities/${encodeURIComponent(aeId)}/payroll-runs`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+
+  updateDraftPayrollRun(aeId: string, runId: string, payload: UpdateDraftPayrollRunPayload, idempotencyKey?: string) {
+    return this.requestJson<{ readonly id: string; readonly status: PayrollRunStatus }>(
+      "PATCH", `/api/v1/entities/${encodeURIComponent(aeId)}/payroll-runs/${encodeURIComponent(runId)}`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+
+  approvePayrollRun(aeId: string, runId: string, reason?: string, idempotencyKey?: string) {
+    return this.requestJson<PayrollRunTransitionResult>("POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/payroll-runs/${encodeURIComponent(runId)}/approve`,
+      { accountingEntityId: aeId, payload: reason ? { reason } : {}, idempotencyKey, wrapCommandEnvelope: true });
+  }
+
+  cancelPayrollRun(aeId: string, runId: string, reason?: string, idempotencyKey?: string) {
+    return this.requestJson<PayrollRunTransitionResult>("POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/payroll-runs/${encodeURIComponent(runId)}/cancel`,
+      { accountingEntityId: aeId, payload: reason ? { reason } : {}, idempotencyKey, wrapCommandEnvelope: true });
+  }
+
+  postPayrollRun(aeId: string, runId: string, reason?: string, idempotencyKey?: string) {
+    return this.requestJson<PayrollRunTransitionResult>("POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/payroll-runs/${encodeURIComponent(runId)}/post`,
+      { accountingEntityId: aeId, payload: reason ? { reason } : {}, idempotencyKey, wrapCommandEnvelope: true });
+  }
+
+  disbursePayrollRun(aeId: string, runId: string, payload: DisbursePayrollPayload, idempotencyKey?: string) {
+    return this.requestJson<PayrollDisbursementResult>("POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/payroll-runs/${encodeURIComponent(runId)}/disburse`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+
 }
 
 export type EntityProfileMode = "PERSONAL" | "SMALL_BUSINESS" | "ENTERPRISE";
@@ -5824,4 +5896,164 @@ export interface BudgetVarianceResponse {
   readonly budget: BudgetItem;
   readonly totals: BudgetVarianceMetrics;
   readonly lines: readonly BudgetVarianceLineItem[];
+}
+
+
+export type EmployeeStatus = "active" | "on_leave" | "suspended" | "terminated";
+
+export interface EmployeeItem {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly employee_code: string;
+  readonly full_name: string;
+  readonly job_title?: string | null;
+  readonly department?: string | null;
+  readonly cost_center_id: string | null;
+  readonly currency_code: string;
+  readonly base_salary_minor?: string;
+  readonly allowances_minor?: string;
+  readonly deductions_minor?: string;
+  readonly hire_date: string;
+  readonly status: EmployeeStatus;
+  readonly created_at_utc?: string;
+  readonly updated_at_utc?: string;
+}
+
+export interface CreateEmployeePayload {
+  readonly employee_code: string;
+  readonly full_name: string;
+  readonly job_title?: string | null;
+  readonly department?: string | null;
+  readonly cost_center_id?: string | null;
+  readonly currency_code: string;
+  readonly base_salary_minor: string;
+  readonly allowances_minor?: string;
+  readonly deductions_minor?: string;
+  readonly hire_date: string;
+  readonly status?: EmployeeStatus;
+}
+
+export interface UpdateEmployeePayload {
+  readonly full_name?: string;
+  readonly job_title?: string | null;
+  readonly department?: string | null;
+  readonly cost_center_id?: string | null;
+  readonly currency_code?: string;
+  readonly base_salary_minor?: string;
+  readonly allowances_minor?: string;
+  readonly deductions_minor?: string;
+  readonly hire_date?: string;
+}
+
+export interface ChangeEmployeeStatusPayload {
+  readonly status: EmployeeStatus;
+  readonly reason?: string;
+}
+
+export type PayrollRunStatus = "draft" | "approved" | "posted" | "cancelled";
+export type PayrollDisbursementStatus = "unpaid" | "partially_paid" | "paid";
+
+export interface PayrollRunItem {
+  readonly id: string;
+  readonly fiscal_period_id: string;
+  readonly run_code: string;
+  readonly currency_code: string;
+  readonly exchange_rate: string;
+  readonly gross_total_minor: string;
+  readonly deductions_total_minor: string;
+  readonly net_total_minor: string;
+  readonly status: PayrollRunStatus;
+  readonly journal_entry_id: string | null;
+  readonly paid_total_minor: string;
+  readonly disbursement_status: PayrollDisbursementStatus;
+  readonly created_at_utc?: string;
+}
+
+export interface PayrollLineItem {
+  readonly id: string;
+  readonly employee_id: string;
+  readonly employee_code: string;
+  readonly employee_name: string;
+  readonly cost_center_id: string | null;
+  readonly base_salary_minor?: string;
+  readonly allowances_minor?: string;
+  readonly gross_minor: string;
+  readonly deductions_minor: string;
+  readonly net_minor: string;
+  readonly paid_minor: string;
+  readonly is_active: boolean;
+  readonly disbursement_status: PayrollDisbursementStatus;
+}
+
+export interface PayrollRunDetail extends PayrollRunItem {
+  readonly lines: readonly PayrollLineItem[];
+  readonly approved_by_user_id?: string | null;
+  readonly approved_at_utc?: string | null;
+  readonly posted_by_user_id?: string | null;
+  readonly posted_at_utc?: string | null;
+  readonly cancelled_by_user_id?: string | null;
+  readonly cancelled_at_utc?: string | null;
+}
+
+export interface CreatePayrollRunPayload {
+  readonly run_code: string;
+  readonly fiscal_period_id: string;
+  readonly currency_code: string;
+  readonly exchange_rate: string;
+  readonly salary_expense_account_id: string;
+  readonly payroll_payable_account_id: string;
+  readonly deductions_payable_account_id: string;
+  readonly employee_ids: readonly string[];
+}
+
+export interface UpdateDraftPayrollRunPayload {
+  readonly currency_code?: string;
+  readonly exchange_rate?: string;
+  readonly salary_expense_account_id?: string;
+  readonly payroll_payable_account_id?: string;
+  readonly deductions_payable_account_id?: string;
+  readonly employee_ids?: readonly string[];
+}
+
+export interface PayrollTransitionPayload {
+  readonly reason?: string;
+}
+
+export interface PayrollDisbursementAllocation {
+  readonly payroll_line_id: string;
+  readonly amount_minor: string;
+}
+
+export interface DisbursePayrollPayload {
+  readonly payment_date: string;
+  readonly exchange_rate: string;
+  readonly payment_source_type: "cash" | "bank";
+  readonly cash_account_id?: string | null;
+  readonly bank_account_id?: string | null;
+  readonly payment_method: "cash" | "bank_transfer" | "cheque" | "card" | "other";
+  readonly external_reference?: string | null;
+  readonly allocations: readonly PayrollDisbursementAllocation[];
+}
+
+export interface PayrollRunTransitionResult {
+  readonly id: string;
+  readonly status: PayrollRunStatus;
+  readonly journal_entry_id?: string | null;
+}
+
+export interface PayrollDisbursementResult {
+  readonly id: string;
+  readonly payment_id: string;
+  readonly payment_document_number: string;
+  readonly journal_entry_id: string;
+  readonly disbursement_amount_minor: string;
+  readonly paid_total_minor: string;
+  readonly disbursement_status: PayrollDisbursementStatus;
+}
+
+export interface EmployeeStatusChangeResult {
+  readonly id: string;
+  readonly employee_code: string;
+  readonly previous_status: EmployeeStatus;
+  readonly status: EmployeeStatus;
 }

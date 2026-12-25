@@ -279,7 +279,7 @@ describe("Wave E4 Slice 1 — PostgreSQL Full Vertical Closure: M35 (Cost Center
     const db = await createIsolatedDb("e4_full");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 26);
+      assert.equal(migs.length, 27);
 
       const w = await seedE4World(db.adminExec);
       const app = createMizanBackendApp({
@@ -918,7 +918,7 @@ describe("Wave E4 Slice 1 — PostgreSQL Full Vertical Closure: M35 (Cost Center
     try {
       assert.equal(db.mode, "tcp-pg-pool");
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 26);
+      assert.equal(migs.length, 27);
       const w = await seedE4World(db.adminExec);
 
       const baseApp = createMizanBackendApp({
@@ -1042,7 +1042,7 @@ describe("Wave E4 Slice 1 — PostgreSQL Full Vertical Closure: M35 (Cost Center
     try {
       assert.equal(db.mode, "tcp-pg-pool");
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 26);
+      assert.equal(migs.length, 27);
 
       const w = await seedE4World(db.adminExec);
 

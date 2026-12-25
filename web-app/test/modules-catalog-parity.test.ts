@@ -134,6 +134,14 @@ describe("Web App 60-Module Catalog Parity (V1.0 Universal)", () => {
     };
     assert.deepEqual(waveCounts, { E1: 2, E2: 17, E3: 16, E4: 17, E5: 8 });
 
+    for (const code of ["M37", "M38"]) {
+      const module = WEB_UNIVERSAL_60_MODULES.find((m) => m.code === code);
+      assert.equal(module?.functional_module_id, Number(code.slice(1)));
+      assert.equal(module?.isImplemented, true);
+    }
+    const m57 = WEB_UNIVERSAL_60_MODULES.find((m) => m.code === "M57");
+    assert.equal(m57?.isImplemented, true, "M57 remains partially implemented; its flag stays true");
+
     const m59 = WEB_UNIVERSAL_60_MODULES.find((m) => m.code === "M59");
     const m60 = WEB_UNIVERSAL_60_MODULES.find((m) => m.code === "M60");
     assert.equal(m59?.functional_module_id, 59);
