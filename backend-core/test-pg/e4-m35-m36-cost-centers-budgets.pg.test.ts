@@ -1073,7 +1073,7 @@ describe("Wave E4 Slice 1 — PostgreSQL Full Vertical Closure: M35 (Cost Center
                 const hitCc =
                   barrierMode === "cc_tree" && !gated && text.includes("pg_advisory_xact_lock");
                 const hitBud =
-                  barrierMode === "budget_guard" && !gated && text.includes("FROM public.budget_lines bl") && text.includes("FOR UPDATE OF bl");
+                  barrierMode === "budget_guard" && !gated && text.includes("FROM public.budgets b") && text.includes("FOR UPDATE OF b");
 
                 if (hitCc || hitBud) {
                   gated = true;
