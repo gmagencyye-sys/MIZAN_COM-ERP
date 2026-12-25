@@ -127,3 +127,25 @@
   - **مصدر `M59` بأمانة الأدلة:** ملف Excel `MIZAN_Functional_Diff_Register_v1.0.1_ADR023_FINAL.xlsx` **غير موجود** داخل `/app/applet` (`BLOCKED — SOURCE NOT FOUND` محلياً)، بينما توثّق المراجعة الخارجية للمصنف القيم التالية: `فروقات_الوحدات!B63 = A4 Printing` ودورة حياة `C63 = Post-V1.0 / V1.x`؛ في حين يضع خارطة الطريق المعتمدة من المالك `M59` ضمن الموجة `E5` ويسمّيه الترحيل `0023` باسم `A4 Printing & Stationery Layouts`، ويوثّق المرجع `docs/governance/MIZAN_Functional_Diff_Register_v1.0.2_ADR023_Run49.md:108` بند `M59` باسم `A4 Printing` (`printer_profiles`, محفوظ جزئياً في Android لمرحلة `V1.1`). يبقى الكتالوج القديم `v2-enterprise-schemas.ts:42` غير معدّل (`CON-03`).
 - **ملاحظة تدقيق `Run 124 → Run 125` (دون تغيير أي قرار سابق):**
   - **`Run 124` (`51457514692` | `3a48e5a33df89e8fc9522dc9b4144549486a482a`):** `7/10 FAILURE`, `0 P0` — نجحت `O2C` و`P2P` و`Docker 23` و`Android/Room v8` و`Web` و`Mobile Viewport` و`Firestore`؛ وفشلت فقط `PG16/PG17` (عمود SQL `party_identity_id → workspace_party_id` في `wave-e1-universal-foundation.pg.test.ts:809`) و`Batch 3 Browser E2E` (عدم تطابق عقد `v_trial_balance` المسبب لخطأ `.trim()` في `monetary.ts:65` + عمود SQL `pl.party_identity_id → pl.workspace_party_id` في `batch3-browser-e2e.mjs:1797`). أُصلحت جميعها محلياً بانتظار المزامنة اليدوية الواحدة لـ **`Run 125`**.
+
+
+## Owner Ratification Supplement — 2026-12-25 (PR #8)
+
+This addendum is the controlling Owner decision for V1.0 release scope; it preserves the registry's canonical module codes, names, waves and REST paths. The Owner release disposition is an overlay and does **not** silently rewrite `execution_wave`.
+
+- **V1.0 Core = 42 modules**, established by the Owner's explicit exclusion list below. Immediate vertical closure applies to `M07, M08, M09, M11, M13, M14, M56`, all `A-X01..A-X13`, `A-X16`, and governance/document normalization `B06..B09`, `B12..B21`.
+- **Explicitly excluded from V1.0 Core (18 modules; E4/E5):** `M35–M44, M46, M47, M49, M50, M53, M54, M59, M60`. This is an explicit scope removal, not V1.0 deferred debt.
+- **Arithmetic reconciliation:** the live registry has 60 entries. Excluding the 18 named modules leaves exactly 42. Registry waves E1+E2+E3 contain 35 entries; adding M56 alone gives 36. The six retained E4/E5-labelled modules `M32,M33,M34,M51,M57,M58` account for the difference and remain inside the Owner's 42-unit Core without changing their registry wave labels.
+- **TD-06** is explicitly dropped from V1.0 Core: no Web offline financial drafts/outbox; ADR-023 Online-Only remains controlling. **TD-07/CON-14** Room v9 + SQLCipher remains outside this release to protect frozen Room v8. **ADR-024/ADR-025** remain `DRAFT` pending a future Owner decision to open E4/E5.
+- **A-X14/A-X15:** no `app/` or Room v8 change in this package. Document and enforce scale server-side; Android changes require a separate Owner exception.
+- **C01–C09** remain physical/live release gates, distinct from `CI_VERIFIED`. CI M56 verification is not a real Staging/Cloud SQL restore exercise.
+- The live repo did not expose definitive, one-to-one definitions for the Owner's B identifiers `B06–B09`, `B12–B21` at this base SHA. They remain requested governance/doc scope; do not invent meanings or close individual B items without repository-backed definition and proof.
+
+**M59 discrepancy preserved verbatim:** `فروقات_الوحدات!B63 = A4 Printing`; `فروقات_الوحدات!C63 = Post-V1.0 / V1.x`; Owner roadmap label remains `A4 Printing & Stationery Layouts`. M59 is OUT of V1.0 Core by the 2026-12-25 Owner decision.
+
+### Evidence status for immediate PR #8 closure — 2026-12-25
+
+- Web role fallback now resolves missing role data to `viewer`; team administration actions are hidden unless member-management and role-assignment permissions are explicit. Automated fail-closed API/UI tests were added.
+- Web client/UX work for M13 canonical `document_payload`, run-due and M28-linked payment, E3 operations screens, M56 encrypted backup/verify, and M14 PO→GR→supplier invoice exists in the PR branch. These are **code present, not closed** until full Chromium/PG16/17 proof passes.
+- Backend SURGICAL_FIX blockers remain Antigravity-owned: strict O2C Zod tax contract and PG fixtures; undefined `salesOrderId`; M13 persisted M28-link and schedule balance/status reconciliation; M11 sales-order line read contract.
+- The canonical 60-row mapping plus Owner scope overlay is maintained in `MASTER_CROSSWALK_AND_FEATURE_INVENTORY.md` under the 2026-12-25 section; no registry waves or protected assets were rewritten.

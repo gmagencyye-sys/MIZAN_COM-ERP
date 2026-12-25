@@ -214,3 +214,25 @@
   2. **`M45` (`e2e/batch3-browser-e2e.mjs`):** إبقاء إثبات `403` لـ Accountant + إضافة Maker يملك `approval.approve` لإثبات **`409 SELF_APPROVAL_FORBIDDEN`** وبقاء الطلب `pending` في PG + اعتماد Checker عبر UI.
   3. **`M48` (`ConfigurationStudioView.tsx` + `e2e/batch3-browser-e2e.mjs`):** تبديل فعلي من `STANDARD` إلى `EXTENDED_UNIVERSAL` والتحقق من بقائه بعد `reload()` عبر UI وREST و`configuration_entries` و`audit_logs`.
 - **الصدق الدليلي:** `sql:audit` (`23` ترحيلاً) و`node --check` (`4/4 .mjs`) منفّذان في VM؛ أمّا `npm ci`/`Docker PG`/`Playwright` فمحجوبة بقيود DNS/الشبكة في VM، و`Run 127` بانتظار موافقة المالك والرفع.
+
+
+## Owner Ratification Supplement — 2026-12-25 (PR #8)
+
+This addendum is the controlling Owner decision for V1.0 release scope; it preserves the registry's canonical module codes, names, waves and REST paths. The Owner release disposition is an overlay and does **not** silently rewrite `execution_wave`.
+
+- **V1.0 Core = 42 modules**, established by the Owner's explicit exclusion list below. Immediate vertical closure applies to `M07, M08, M09, M11, M13, M14, M56`, all `A-X01..A-X13`, `A-X16`, and governance/document normalization `B06..B09`, `B12..B21`.
+- **Explicitly excluded from V1.0 Core (18 modules; E4/E5):** `M35–M44, M46, M47, M49, M50, M53, M54, M59, M60`. This is an explicit scope removal, not V1.0 deferred debt.
+- **Arithmetic reconciliation:** the live registry has 60 entries. Excluding the 18 named modules leaves exactly 42. Registry waves E1+E2+E3 contain 35 entries; adding M56 alone gives 36. The six retained E4/E5-labelled modules `M32,M33,M34,M51,M57,M58` account for the difference and remain inside the Owner's 42-unit Core without changing their registry wave labels.
+- **TD-06** is explicitly dropped from V1.0 Core: no Web offline financial drafts/outbox; ADR-023 Online-Only remains controlling. **TD-07/CON-14** Room v9 + SQLCipher remains outside this release to protect frozen Room v8. **ADR-024/ADR-025** remain `DRAFT` pending a future Owner decision to open E4/E5.
+- **A-X14/A-X15:** no `app/` or Room v8 change in this package. Document and enforce scale server-side; Android changes require a separate Owner exception.
+- **C01–C09** remain physical/live release gates, distinct from `CI_VERIFIED`. CI M56 verification is not a real Staging/Cloud SQL restore exercise.
+- The live repo did not expose definitive, one-to-one definitions for the Owner's B identifiers `B06–B09`, `B12–B21` at this base SHA. They remain requested governance/doc scope; do not invent meanings or close individual B items without repository-backed definition and proof.
+
+**M59 discrepancy preserved verbatim:** `فروقات_الوحدات!B63 = A4 Printing`; `فروقات_الوحدات!C63 = Post-V1.0 / V1.x`; Owner roadmap label remains `A4 Printing & Stationery Layouts`. M59 is OUT of V1.0 Core by the 2026-12-25 Owner decision.
+
+## PR #8 execution observation — 2026-12-25
+
+- PR #8 remains OPEN against `main` base `7a5a19540a5c813debe695da0389cbcd48ce40f7`; the code head at this documentation base is `ab182bbe63ea8caf53124f8ea0f4975fe4114eb5`. PR #7 is CLOSED and explicitly superseded by PR #8.
+- Run #312 (`51719209749`, code SHA `3a997aa1ecf84a21c402d2359c68799c2596100c`) had 6 completed successes and 4 failures (Batch3/O2C/PG16/PG17). Its raw evidence confirms the strict O2C tax-schema mismatch and undefined `salesOrderId` in the E3 PG test.
+- Run #319 (`51721538976`, SHA `4fdc157edc0f516589282ca06f5cd9f0573726d2`) observed Web, Firestore, Docker and Mobile passing; Batch3 failed on a malformed E3 dynamic selector, O2C returned 422, and PG16/PG17 retained the O2C 422 and undefined `salesOrderId`. The selector was corrected in subsequent code commit `ab182bbe63ea8caf53124f8ea0f4975fe4114eb5`; Run #320 on that head is still in progress at this evidence point.
+- No claim is made that M07/M08/M09/M11/M13/M14/M56 is vertically closed. Registry `is_implemented` flags stay false until each chain passes UI → Logic → REST → PostgreSQL → financial effect → permissions/RLS → audit → PG16/17 → Chromium E2E.

@@ -3136,3 +3136,28 @@
   - `VM_VERIFIED_PENDING_GITHUB_CI`: `node --experimental-strip-types backend-core/scripts/audit-sql-migrations.ts` (`23 migrations verified, 0 float types`), `node --check` on all `4` `e2e/*.mjs` files, static `data-testid` parity, and `Room v8` `8.json` SHA-256 unchanged (`c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`).
   - `BLOCKED` inside VM: `npm ci` (`registry.npmjs.org` DNS lookup failed `EAI_AGAIN`) and `docker pull postgres` (`registry-1.docker.io` DNS lookup blocked by VM network allowlist; only `github.com`/`api.github.com` reachable), blocking local `tsc`, `npm test`, `vite build`, `test:pg`, and live Chromium E2E inside this VM.
   - `NOT_VERIFIED`: GitHub Actions `Run 127`, `Staging`, `Live Firestore Rules`, physical device, printer, and production.
+
+
+## 2026-12-25 — PR #8 zero-deferral execution (ChatGPT-owned web/e2e/docs)
+
+### Owner decision and scope
+- Owner ratified V1.0 Core as 42 modules; exact 18 exclusions: M35–M44, M46, M47, M49, M50, M53, M54, M59, M60. Immediate closure set M07/M08/M09/M11/M13/M14/M56 plus A-X01..A-X13/A-X16 and governance B06–B09/B12–B21.
+- Preserved raw registry waves and added separate Owner scope overlay; retained M32/M33/M34/M51/M57/M58 inside Owner Core despite E4/E5 wave labels. TD-06 dropped from V1.0 Core; TD-07/CON-14 outside; ADR-024/025 remain DRAFT; A-X14/A-X15 Android assets untouched; C01–C09 stay live gates.
+- M59 discrepancy unchanged: `فروقات_الوحدات!B63 = A4 Printing`; `C63 = Post-V1.0 / V1.x`; roadmap label `A4 Printing & Stationery Layouts`.
+
+### Work completed in ChatGPT ownership
+- A-X16: missing role fallback changed from `owner` to safe `viewer`; administration controls require explicit permissions; API/SSR tests added.
+- Updated O2C/P2P browser migration counters to 25 and assert migration 0025. Updated O2C strict-tax payload selector.
+- Added M13 API/UI: immutable canonical `document_payload`, controlled `run-due` date/limit and M28 settlement fields; added route contract tests and a Chromium cycle for invoice draft creation and linked M28 payment.
+- Added bilingual Online-Only E3 workspace, tenant-scoped API methods and per-operation permissions for M07/M08/M09/M11/M14/M56. Added M56 backup/checksum/verify-restore UI with sanitized output. Added M14 PO→GR→three-way-match supplier invoice UI path; M09 POS orders and M11 selected sales order workflow.
+- Expanded Batch3 Chromium test with M07 revision/accept/convert, M09 POS checkout/close, M11 delivery and M14 PO→GR→supplier invoice assertions plus PostgreSQL stock/GL/GRNI reconciliation. Corrected dynamic row selectors after Run #319 revealed malformed CSS; current code head is `ab182bbe63ea8caf53124f8ea0f4975fe4114eb5` at documentation-base time.
+- PR #7 closed as superseded by PR #8.
+
+### CI and blockers
+- Run #214 on SHA `607ecbc41387d28bc46d3b16538bd82046eb1c05` remains historical last full 10/10 success, not current PR #8 release evidence.
+- Run #312 on SHA `3a997aa1ecf84a21c402d2359c68799c2596100c`: 6 successes / 4 failures (Batch3, O2C, PG16, PG17).
+- Run #319 on SHA `4fdc157edc0f516589282ca06f5cd9f0573726d2`: Web, Firestore, Docker, Mobile passed; Batch3 failed on the malformed row selector, O2C returned 422, PG16/17 reproduced undefined `salesOrderId` and O2C 422. Android/P2P remained in progress at the last job snapshot.
+- Run #320 on SHA `ab182bbe63ea8caf53124f8ea0f4975fe4114eb5`: Web, Firestore, Docker and Mobile passed at latest observed job list; remaining jobs were in progress. It is not a completed 10/10 run.
+- Antigravity-owned SURGICAL_FIX blockers: O2C shared strict tax Zod schema + PG fixtures; undefined E3 `salesOrderId`; persisted M13 M28 link/schedule totals/status and retry-safe partial/full reconciliation; M11 sales-order lines read contract.
+- No `is_implemented=true` flags were changed. No backend, migration, Android, workflow, Firestore, or protected assets were edited by ChatGPT.
+- **Merge gate remains unmet:** PR #8 stays OPEN. No 10/10 on exact current HEAD, no closure proof for all 42 Core units/no open P1s, no post-merge main push 10/10.

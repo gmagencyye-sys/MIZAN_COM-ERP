@@ -90,3 +90,27 @@
 | **M14 — Purchase Orders** | Header-level endpoints; direct `received` status transition returns 409 and state remains unchanged. | PO lines, PO→GR line linkage, partial/concurrent receipt checks, stock/FIFO/GRNI, and fail-closed configured accounts for service/expense/asset. |
 | **O2C delivery/customer integrity** | Cross-customer delivery-line claim returns 422 in PG16/PG17; no post and no journal entry. | No further module scope is claimed from this single integrity fix; keep it as regression proof in the O2C suite. |
 
+
+
+## 6. PR #8 — E1/E2/E3 + M56 zero-deferral audit observation (2026-12-25)
+
+**Release disposition:** PR #8 is OPEN, base `main` = `7a5a19540a5c813debe695da0389cbcd48ce40f7`. PR #7 is CLOSED / superseded. No merge is authorized by evidence presently available.
+
+**CI evidence (do not conflate runs):**
+
+| Run | Code SHA | Observation | Evidence disposition |
+|---|---|---|---|
+| #312 / `51719209749` | `3a997aa1ecf84a21c402d2359c68799c2596100c` | 6 jobs passed; Batch3, O2C, PG16 and PG17 failed | Strict tax-schema mismatch; PG fixture references undefined `salesOrderId` |
+| #319 / `51721538976` | `4fdc157edc0f516589282ca06f5cd9f0573726d2` | Web, Firestore, Docker, Mobile passed; Batch3/O2C/PG16/PG17 failed; Android and P2P were still running when observed | Batch3 stopped at malformed dynamic CSS selector; O2C 422; PG16/17 reproduced undefined `salesOrderId` and O2C 422 |
+| #320 / `ab182bbe63ea8caf53124f8ea0f4975fe4114eb5` | latest code head at this record | Web, Firestore, Docker and Mobile reported success; remaining jobs were running | Contains the corrected dynamic E3 row selector; not yet a completed 10/10 run |
+
+**New web/E2E implementation in PR branch:** fail-closed workspace-role default to `viewer` with hidden member-admin controls and tests; E3 REST client and bilingual workspace for M07/M08/M09/M11/M14/M56; M13 canonical recurring payload/run-due/M28 settlement controls; M14 PO→GR→supplier invoice workflow; M56 AES-256-GCM/ SHA-256 verify-restore UI and Chromium assertions; E3 Batch3 Chromium cycle was expanded for quotation revisions/conversion, POS checkout/close, sales delivery and PO→GR→supplier invoice. These are implementation claims only until the corresponding test passes on the current HEAD.
+
+**Open P1 blockers (backend-owned, escalated via SURGICAL_FIX comments):**
+
+1. `SalesInvoiceLineInputSchema` still requires client `tax_rate_bps` and rejects `tax_rate_id`/`tax_category`; O2C create/PATCH and recurring document flow return 422. Update shared strict Zod contract and PG16/17 fixtures to require exactly one server-resolvable tax rate ID or explicit category.
+2. `backend-core/test-pg/e3-commercial-pos-and-orders.pg.test.ts:964` uses undeclared `salesOrderId`; PG16/17 fail with ReferenceError.
+3. M13 successful M28 payment path must persist both `installment_m28_links.status='allocated'` and increment `installment_schedules.amount_paid_minor/status` under overpayment and idempotency guards; the prior source audit observed response/database divergence.
+4. M11 `listSalesOrders` read contract was observed to omit `sales_order_lines`, while web payload preparation requires real line IDs; a backend read-contract fix is required before automatic UI preparation can be verified.
+
+**No closure/merge assertion:** `is_implemented` remains false for all seven immediate modules. No current exact-head 10/10 evidence, no proof of absence of all P1s, no push-to-main confirmation. Staging/Cloud SQL restore, Firestore live, physical Android, printer and production remain separate live gates.

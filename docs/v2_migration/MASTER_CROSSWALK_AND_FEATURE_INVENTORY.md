@@ -173,3 +173,77 @@
 | الطباعة الحرارية `80mm` وإدارة ملفات الطابعات | `2.745` (`§3.11`) | دعم طابعات الإيصالات `ESC/POS` بملفات تعريف محفوظة | متوافق (Android أصلي + Web عبر Print/Bridge) | `V1.1` | Android (موجود) + Web | `printer_profiles` موجود في `Room v8` | اختبار جهاز فعلي (`DEVICE VERIFIED`) |
 | مؤشر حالة الاتصال والنسخ الاحتياطي المشفر والاستعادة المعزولة | `2.745` (`§3.12`) | شفافية `LOCAL_COMMITTED` مقابل `CLOUD_POSTED` + `.mizanbak v3` | متوافق (`CON-02`, `CON-11`, `OD-2026-12-13-02`) | `V1.0 / V2.0` | Android + Web | يتأثر بقرار `TD-06` و`TD-07 (SQLCipher)` | نعم (`CONF-01 / TD-06`) |
 | الآلة الحاسبة المالية وهوية المستخدم وشعار المنشأة واستيراد جهات الاتصال | `Batch 5` + متطلبات المالك | أدوات مساعدة دقيقة وسريعة دون المساس بالدفتر أو صلاحيات Google Play | متوافق (`BigDecimal`, صفر `READ_CONTACTS`, `0007` RLS) | `V1.0 / V1.1` | Android + Web + Backend | `0007` موجود؛ `Room v8` ثابت | تأكيد `CONF-08 (OD-04)` + جهاز فعلي |
+
+
+## 2026-12-25 — Canonical Registry Mapping + Owner V1.0 Scope Overlay
+
+The following is the single module-code/path mapping for release reconciliation. Source of truth for symbol, name and path is `backend-core/src/contracts/universal-registry-schemas.ts`; Owner V1.0 scope is separately overlaid and never changes `execution_wave`.
+
+| Module | Canonical name | Registry wave | Canonical path | Owner V1.0 Core | Owner disposition |
+|---|---|---|---|---|---|
+| M48 | Roles & 187 Permissions | E1 | `/rbac/catalog` | IN | Included in 42-unit Core |
+| M55 | Audit & Compliance Log | E1 | `/audit-events` | IN | Included in 42-unit Core |
+| M01 | General Ledger | E2 | `/journal-entries` | IN | Included in 42-unit Core |
+| M02 | Chart of Accounts & Posting Maps | E2 | `/accounts` | IN | Included in 42-unit Core |
+| M03 | Journals & Fiscal Periods | E2 | `/journals` | IN | Included in 42-unit Core |
+| M04 | Customers | E2 | `/parties?role=customer` | IN | Included in 42-unit Core |
+| M05 | Suppliers | E2 | `/parties?role=supplier` | IN | Included in 42-unit Core |
+| M06 | Unified Parties | E2 | `/parties` | IN | Included in 42-unit Core |
+| M10 | Sales Invoices | E2 | `/sales-invoices` | IN | Included in 42-unit Core |
+| M12 | Sales Returns | E2 | `/sales-returns` | IN | Included in 42-unit Core |
+| M25 | Cash Management | E2 | `/cash-accounts` | IN | Included in 42-unit Core |
+| M26 | Treasury Transfers | E2 | `/treasury-transfers` | IN | Included in 42-unit Core |
+| M27 | Bank Accounts | E2 | `/bank-accounts` | IN | Included in 42-unit Core |
+| M28 | Cash Receipts & Payments | E2 | `/cash-receipts` | IN | Included in 42-unit Core |
+| M29 | Bank Reconciliation & Control | E2 | `/reconciliation/subledger-to-gl` | IN | Included in 42-unit Core |
+| M30 | AR/AP Allocations & Aging | E2 | `/allocations` | IN | Included in 42-unit Core |
+| M31 | Multi-Currency FX Revaluation | E2 | `/fx-revaluation` | IN | Included in 42-unit Core |
+| M45 | Maker-Checker Approvals | E2 | `/approvals` | IN | Included in 42-unit Core |
+| M52 | Core Financial Reports | E2 | `/reports/trial-balance` | IN | Included in 42-unit Core |
+| M07 | Quotations & Price Lists | E3 | `/quotations` | IN | Immediate vertical closure required |
+| M08 | Sales Orders | E3 | `/sales-orders` | IN | Immediate vertical closure required |
+| M09 | POS Sessions & Retail Checkout | E3 | `/pos/sessions` | IN | Immediate vertical closure required |
+| M11 | Sales Delivery | E3 | `/stock-movements` | IN | Immediate vertical closure required |
+| M13 | Recurring Billing & Installments | E3 | `/recurring-templates` | IN | Immediate vertical closure required |
+| M14 | Purchase Orders | E3 | `/purchase-orders` | IN | Immediate vertical closure required |
+| M15 | Goods Receiving | E3 | `/goods-receipts` | IN | Included in 42-unit Core |
+| M16 | Supplier Invoices | E3 | `/supplier-invoices` | IN | Included in 42-unit Core |
+| M17 | Purchase Returns & Debit Notes | E3 | `/debit-notes` | IN | Included in 42-unit Core |
+| M18 | Inventory & Items | E3 | `/items` | IN | Included in 42-unit Core |
+| M19 | Warehouses (CON-05) | E3 | `/warehouses` | IN | Included in 42-unit Core |
+| M20 | Stock Transfers | E3 | `/stock-transfers` | IN | Included in 42-unit Core |
+| M21 | Stock Counts & Adjustments | E3 | `/stock-counts` | IN | Included in 42-unit Core |
+| M22 | Units of Measure | E3 | `/units-of-measure` | IN | Included in 42-unit Core |
+| M23 | Inventory Valuation (FIFO) | E3 | `/fifo-layers` | IN | Included in 42-unit Core |
+| M24 | Barcodes & Multi-Tier Pricing | E3 | `/items/barcodes` | IN | Included in 42-unit Core |
+| M32 | Fixed Assets | E4 | `/fixed-assets` | IN | Included in 42-unit Core |
+| M33 | Depreciation Runs | E4 | `/depreciation-runs` | IN | Included in 42-unit Core |
+| M34 | Operational Expenses | E4 | `/expenses` | IN | Included in 42-unit Core |
+| M35 | Cost Centers & Dimensions | E4 | `/cost-centers` | OUT | Explicitly excluded (E4/E5) |
+| M36 | Budgets & Variance Control | E4 | `/budgets` | OUT | Explicitly excluded (E4/E5) |
+| M37 | Employees & HR Directory | E4 | `/employees` | OUT | Explicitly excluded (E4/E5) |
+| M38 | Payroll Runs & Disbursement | E4 | `/payroll-runs` | OUT | Explicitly excluded (E4/E5) |
+| M39 | Asset & Property Rental Leases | E4 | `/rentals/contracts` | OUT | Explicitly excluded (E4/E5) |
+| M40 | Projects & Time Tracking | E4 | `/projects` | OUT | Explicitly excluded (E4/E5) |
+| M41 | Work Orders & Maintenance | E4 | `/work-orders` | OUT | Explicitly excluded (E4/E5) |
+| M42 | Bill of Materials (BOM) | E4 | `/boms` | OUT | Explicitly excluded (E4/E5) |
+| M43 | Production & Manufacturing Orders | E4 | `/production-orders` | OUT | Explicitly excluded (E4/E5) |
+| M44 | Resource Bookings & Rentals | E4 | `/bookings` | OUT | Explicitly excluded (E4/E5) |
+| M46 | CRM Leads & Opportunities | E4 | `/crm/leads` | OUT | Explicitly excluded (E4/E5) |
+| M47 | Multi-Branch & Site Operations | E4 | `/sites` | OUT | Explicitly excluded (E4/E5) |
+| M49 | Document Attachments & Private Media | E4 | `/attachments` | OUT | Explicitly excluded (E4/E5) |
+| M50 | Multi-Step Approval Workflows | E4 | `/approval-workflows` | OUT | Explicitly excluded (E4/E5) |
+| M51 | Notifications & Escalations | E5 | `/notifications` | IN | Included in 42-unit Core |
+| M53 | Custom Financial Report Builder | E5 | `/custom-reports` | OUT | Explicitly excluded (E4/E5) |
+| M54 | Regional E-Invoicing & Compliance | E5 | `/tax-plugins` | OUT | Explicitly excluded (E4/E5) |
+| M56 | Encrypted Backup & Restore | E5 | `/backup-jobs` | IN | Immediate vertical closure required |
+| M57 | Offline Sync & Device Trust | E5 | `/idempotency` | IN | Included in 42-unit Core |
+| M58 | Safe CSV/PDF Export | E5 | `/exports` | IN | Included in 42-unit Core |
+| M59 | A4 Printing & Stationery Layouts | E5 | `/printing/a4` | OUT | Explicitly excluded (E4/E5) |
+| M60 | Thermal Printing 80mm & Hardware | E5 | `/hardware/printers` | OUT | Explicitly excluded (E4/E5) |
+
+Owner exclusions: `M35, M36, M37, M38, M39, M40, M41, M42, M43, M44, M46, M47, M49, M50, M53, M54, M59, M60` (18). Owner Core: all other 42 registry entries. Immediate vertical closure set: `M07, M08, M09, M11, M13, M14, M56`. The six E4/E5 wave-labelled modules retained inside Owner Core are `M32,M33,M34,M51,M57,M58`; retain their canonical registry waves.
+
+TD-06 is dropped from V1.0 Core (Web Offline Drafts prohibited by ADR-023 Online-Only). TD-07/CON-14 Room v9 + SQLCipher remains outside V1.0 Core; Room v8 freeze is preserved. ADR-024/ADR-025 remain DRAFT. A-X14/A-X15 Android assets remain untouched pending an independent Owner exception. C01–C09 remain physical/live release gates, not CI closure.
+
+M59 source discrepancy remains unchanged: `فروقات_الوحدات!B63 = A4 Printing`, `C63 = Post-V1.0 / V1.x`; Owner roadmap display label `A4 Printing & Stationery Layouts`.
