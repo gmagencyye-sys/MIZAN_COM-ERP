@@ -46,8 +46,10 @@ import { createPgP2pPersistencePort } from "./pg-p2p-procurement-repo.js";
 import { createPgBatch3PersistencePort } from "./pg-batch3-repository.js";
 import { createPgWave2bPersistencePort } from "./pg-wave2b-repository.js";
 import { createPgV1ClosurePersistencePort } from "./pg-v1-closure-repository.js";
+import { enforceBudgetGuardInTx } from "./budget-guard.js";
 import { createPgE2PersistencePort } from "./pg-e2-repository.js";
 import { createPgE3PersistencePort } from "./pg-e3-repository.js";
+import { createPgE4PersistencePort } from "./pg-e4-repository.js";
 import { createPgUniversalFoundationRepository } from "./pg-universal-foundation-repo.js";
 
 /**
@@ -190,6 +192,19 @@ function mapPgErrorToMizanApiError(err: unknown): never {
   }
   if (msg.includes("NEGATIVE_STOCK_FORBIDDEN")) {
     throw new MizanApiError("STOCK_UNAVAILABLE", msg, { sqlstate: code });
+  }
+  if (pgErr?.constraint?.includes("fk_postings_ae_cost_center") || pgErr?.constraint?.includes("fk_cost_centers_ae_parent")) {
+    throw new MizanApiError("VALIDATION_FAILED", "Referenced cost center does not belong to this accounting entity.", {
+      sqlstate: code,
+    });
+  }
+  if (
+    msg.includes("BUDGET_IMMUTABLE") ||
+    msg.includes("BUDGET_LOCKED_IMMUTABLE") ||
+    msg.includes("BUDGET_APPROVED_IMMUTABLE") ||
+    msg.includes("BUDGET_LINES_FROZEN_AFTER_APPROVAL")
+  ) {
+    throw new MizanApiError("CONFLICT", msg, { conflict_reason: "BUDGET_IMMUTABLE_AFTER_APPROVAL", sqlstate: code });
   }
   if (code === "23505") {
     throw new MizanApiError("CONFLICT", msg, { conflict_reason: "UNIQUE_VIOLATION", sqlstate: code });
@@ -623,7 +638,11 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
             );
           }
 
-          const normalizedLines: (ValidatedPostingLine & { readonly lineNo: number; readonly memo: string })[] = [];
+          const normalizedLines: (ValidatedPostingLine & {
+            readonly lineNo: number;
+            readonly costCenterId: string | null;
+            readonly memo: string;
+          })[] = [];
           for (let index = 0; index < payload.lines.length; index++) {
             const line = payload.lines[index]!;
             const accRes = await tx.query<{
@@ -657,6 +676,38 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
                 `Line ${index + 1}: account currency (${acc.currency_code}) does not match line currency (${line.currency_code}).`
               );
             }
+            let resolvedCostCenterId: string | null = null;
+            if (line.cost_center_id !== undefined && line.cost_center_id !== null) {
+              const ccRes = await tx.query<{ id: string; is_active: boolean }>(
+                `SELECT id, is_active
+                 FROM public.cost_centers
+                 WHERE accounting_entity_id = $1 AND id = $2
+                 LIMIT 1`,
+                [aeId, line.cost_center_id]
+              );
+              const cc = ccRes.rows[0];
+              if (!cc) {
+                throw new MizanApiError(
+                  "VALIDATION_FAILED",
+                  `Line ${index + 1}: cost center ${line.cost_center_id} not found in accounting entity.`,
+                  {
+                    field_errors: [
+                      {
+                        path: `payload.lines.${index}.cost_center_id`,
+                        code: "COST_CENTER_NOT_FOUND",
+                        message: "Cost center does not belong to this accounting entity.",
+                      },
+                    ],
+                  }
+                );
+              }
+              if (!cc.is_active) {
+                throw new MizanApiError("CONFLICT", `Line ${index + 1}: cannot post to inactive cost center ${cc.id}.`, {
+                  conflict_reason: "COST_CENTER_INACTIVE",
+                });
+              }
+              resolvedCostCenterId = cc.id;
+            }
             const amountMinor = parseBigIntMinorString(line.amount_minor, `lines[${index}].amount_minor`);
             const rate = normalizeExchangeRate(line.exchange_rate);
             const baseAmountMinor = convertMinorToBase(
@@ -673,11 +724,21 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
               exchangeRate: rate,
               baseAmountMinor,
               isFxPosition: acc.is_fx_position,
+              costCenterId: resolvedCostCenterId,
               memo: line.memo?.trim() ?? "",
             });
           }
 
           validateDoubleEntryPostings(baseCurrency.code, normalizedLines);
+          const budgetWarnings = await enforceBudgetGuardInTx(tx, {
+            aeId,
+            fiscalPeriodId: period.id,
+            lines: normalizedLines.map((l) => ({
+              accountId: l.accountId,
+              baseAmountMinor: l.baseAmountMinor,
+              costCenterId: l.costCenterId,
+            })),
+          });
 
           let resolvedJournalId: string | null = null;
           if (payload.journal_id !== undefined) {
@@ -760,8 +821,8 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
             await tx.query(
               `INSERT INTO public.postings (
                  accounting_entity_id, journal_entry_id, line_no, account_id,
-                 currency_code, amount_minor, exchange_rate, base_amount_minor, memo
-               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+                 currency_code, amount_minor, exchange_rate, base_amount_minor, cost_center_id, memo
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
               [
                 aeId,
                 entryId,
@@ -771,6 +832,7 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
                 l.amountMinor.toString(),
                 l.exchangeRate,
                 l.baseAmountMinor.toString(),
+                l.costCenterId,
                 l.memo,
               ]
             );
@@ -807,6 +869,7 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
               amount_minor: l.amountMinor.toString(),
               exchange_rate: l.exchangeRate,
               base_amount_minor: l.baseAmountMinor.toString(),
+              cost_center_id: l.costCenterId,
               memo: l.memo,
             })),
             attribution,
@@ -820,7 +883,14 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
             operation_state: "CLOUD_POSTED" as const,
             attribution,
             data,
-            effects: [{ type: "journal_entry.posted", resource_id: entryId }],
+            effects: [
+              { type: "journal_entry.posted", resource_id: entryId },
+              ...budgetWarnings.map((w) => ({
+                type: "budget.advisory_over_budget",
+                resource_id: w.budget_id,
+                details: w,
+              })),
+            ],
             meta,
           };
 
@@ -905,10 +975,11 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
             amount_minor: string;
             exchange_rate: string;
             base_amount_minor: string;
+            cost_center_id: string | null;
             is_fx_position: boolean;
           }>(
             `SELECT p.account_id, p.currency_code, p.amount_minor::text, p.exchange_rate::text,
-                    p.base_amount_minor::text, a.is_fx_position
+                    p.base_amount_minor::text, p.cost_center_id, a.is_fx_position
              FROM public.postings p
              JOIN public.ledger_accounts a
                ON a.accounting_entity_id = p.accounting_entity_id AND a.id = p.account_id
@@ -917,7 +988,7 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
             [aeId, original.id]
           );
 
-          const mirrorLines = buildExactReversalLines(
+          const mirrorBase = buildExactReversalLines(
             origLinesRes.rows.map((r) => ({
               accountId: r.account_id,
               currencyCode: r.currency_code,
@@ -926,11 +997,23 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
               baseAmountMinor: BigInt(r.base_amount_minor),
               isFxPosition: r.is_fx_position,
             }))
-          ).map((l, idx) => ({
+          );
+          const mirrorLines = mirrorBase.map((l, idx) => ({
             ...l,
             lineNo: idx + 1,
+            costCenterId: origLinesRes.rows[idx]?.cost_center_id ?? null,
             memo: `Reversal of ${original.document_number}: ${payload.reason.trim()}`,
           }));
+
+          await enforceBudgetGuardInTx(tx, {
+            aeId,
+            fiscalPeriodId: payload.fiscal_period_id,
+            lines: mirrorLines.map((l) => ({
+              accountId: l.accountId,
+              baseAmountMinor: l.baseAmountMinor,
+              costCenterId: l.costCenterId,
+            })),
+          });
 
           const reversalId = randomUUID();
           const docSeq = await allocateSequenceInTx(tx, aeId, ctx.entity.site_code, "JE");
@@ -994,8 +1077,8 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
             await tx.query(
               `INSERT INTO public.postings (
                  accounting_entity_id, journal_entry_id, line_no, account_id,
-                 currency_code, amount_minor, exchange_rate, base_amount_minor, memo
-               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+                 currency_code, amount_minor, exchange_rate, base_amount_minor, cost_center_id, memo
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
               [
                 aeId,
                 reversalId,
@@ -1005,6 +1088,7 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
                 l.amountMinor.toString(),
                 l.exchangeRate,
                 l.baseAmountMinor.toString(),
+                l.costCenterId,
                 l.memo,
               ]
             );
@@ -1041,6 +1125,7 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
               amount_minor: l.amountMinor.toString(),
               exchange_rate: l.exchangeRate,
               base_amount_minor: l.baseAmountMinor.toString(),
+              cost_center_id: l.costCenterId,
               memo: l.memo,
             })),
             attribution,
@@ -1804,6 +1889,14 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
             },
           ];
           validateDoubleEntryPostings(baseCurr.code, validatedLines);
+          await enforceBudgetGuardInTx(tx, {
+            aeId,
+            fiscalPeriodId: payload.fiscal_period_id,
+            lines: validatedLines.map((l) => ({
+              accountId: l.accountId,
+              baseAmountMinor: l.baseAmountMinor,
+            })),
+          });
 
           const jeSeq = await allocateSequenceInTx(tx, aeId, ctx.entity.site_code, "JE");
           const entrySeq = await allocateSequenceInTx(tx, aeId, "GLOBAL", "JE_ENTRY_NUM");
@@ -2147,6 +2240,7 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
     }),
     e2: createPgE2PersistencePort(runner),
     e3: createPgE3PersistencePort(runner),
+    e4: createPgE4PersistencePort(runner),
     universalFoundation: createPgUniversalFoundationRepository(runner),
   };
 }

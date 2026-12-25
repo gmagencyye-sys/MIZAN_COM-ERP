@@ -71,6 +71,7 @@ export const JournalEntryLineInputSchema = z.strictObject({
   currency_code: CurrencyCodeSchema,
   amount_minor: NonZeroBigIntMinorStringSchema,
   exchange_rate: PositiveFxRateStringSchema,
+  cost_center_id: z.string().uuid().nullable().optional(),
   memo: z.string().max(300).optional(),
 });
 
@@ -107,6 +108,7 @@ export const JournalEntryOutputSchema = z.strictObject({
       amount_minor: NonZeroBigIntMinorStringSchema,
       exchange_rate: PositiveFxRateStringSchema,
       base_amount_minor: NonZeroBigIntMinorStringSchema,
+      cost_center_id: z.string().uuid().nullable().optional(),
       memo: z.string(),
     })
   ),

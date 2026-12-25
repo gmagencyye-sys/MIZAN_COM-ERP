@@ -267,6 +267,7 @@ export const postings = pgTable(
     exchangeRate: numeric("exchange_rate", { precision: 18, scale: 6 }).notNull(),
     exchangeRateRevisionId: uuid("exchange_rate_revision_id"),
     baseAmountMinor: bigint("base_amount_minor", { mode: "bigint" }).notNull(),
+    costCenterId: uuid("cost_center_id"),
     memo: text("memo").notNull().default(""),
   },
   (t) => [unique("uq_posting_line").on(t.accountingEntityId, t.journalEntryId, t.lineNo)]
@@ -1222,4 +1223,124 @@ export const deviceAuthChallenges = pgTable(
   }
 );
 
+export const analyticalDimensions = pgTable(
+  "analytical_dimensions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    isActive: boolean("is_active").notNull().default(true),
+    version: bigint("version", { mode: "bigint" }).notNull().default(1n),
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => principals.id),
+    createdByName: text("created_by_name").notNull(),
+    createdByRole: text("created_by_role").notNull(),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedByUserId: uuid("updated_by_user_id")
+      .notNull()
+      .references(() => principals.id),
+    updatedByName: text("updated_by_name").notNull(),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("uq_analytical_dimensions_ae_id").on(t.accountingEntityId, t.id),
+    unique("uq_analytical_dimensions_ae_code").on(t.accountingEntityId, t.code),
+  ]
+);
+
+export const costCenters = pgTable(
+  "cost_centers",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    parentId: uuid("parent_id"),
+    dimensionId: uuid("dimension_id"),
+    description: text("description").notNull().default(""),
+    isActive: boolean("is_active").notNull().default(true),
+    version: bigint("version", { mode: "bigint" }).notNull().default(1n),
+    createdByUserId: uuid("created_by_user_id").references(() => principals.id),
+    createdByName: text("created_by_name"),
+    createdByRole: text("created_by_role"),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedByUserId: uuid("updated_by_user_id").references(() => principals.id),
+    updatedByName: text("updated_by_name"),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("uq_cost_centers_ae_id").on(t.accountingEntityId, t.id),
+    unique("uq_cost_centers_ae_code").on(t.accountingEntityId, t.code),
+  ]
+);
+
+export const budgets = pgTable(
+  "budgets",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    fiscalYearLabel: text("fiscal_year_label").notNull().default(""),
+    currencyCode: text("currency_code").notNull(),
+    versionNo: integer("version_no").notNull().default(1),
+    status: text("status").notNull().default("draft"),
+    enforcementMode: text("enforcement_mode").notNull().default("advisory"),
+    notes: text("notes").notNull().default(""),
+    version: bigint("version", { mode: "bigint" }).notNull().default(1n),
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => principals.id),
+    createdByName: text("created_by_name").notNull(),
+    createdByRole: text("created_by_role").notNull(),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedByUserId: uuid("updated_by_user_id")
+      .notNull()
+      .references(() => principals.id),
+    updatedByName: text("updated_by_name").notNull(),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    approvedByUserId: uuid("approved_by_user_id").references(() => principals.id),
+    approvedByName: text("approved_by_name"),
+    approvedAtUtc: timestamp("approved_at_utc", { withTimezone: true }),
+    lockedByUserId: uuid("locked_by_user_id").references(() => principals.id),
+    lockedByName: text("locked_by_name"),
+    lockedAtUtc: timestamp("locked_at_utc", { withTimezone: true }),
+  },
+  (t) => [
+    unique("uq_budgets_ae_id").on(t.accountingEntityId, t.id),
+    unique("uq_budgets_ae_code_version").on(t.accountingEntityId, t.code, t.versionNo),
+  ]
+);
+
+export const budgetLines = pgTable(
+  "budget_lines",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    budgetId: uuid("budget_id").notNull(),
+    lineNo: integer("line_no").notNull().default(1),
+    fiscalPeriodId: uuid("fiscal_period_id").notNull(),
+    accountId: uuid("account_id").notNull(),
+    costCenterId: uuid("cost_center_id"),
+    currencyCode: text("currency_code").notNull(),
+    budgetedMinor: bigint("budgeted_minor", { mode: "bigint" }).notNull(),
+    notes: text("notes").notNull().default(""),
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => principals.id),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_budget_lines_ae_id").on(t.accountingEntityId, t.id)]
+);
 

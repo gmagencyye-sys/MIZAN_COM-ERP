@@ -77,21 +77,32 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (139 tables), Res
     db = await createIsolatedDb("wave_e1", "live", { ensureRolesOnPglite: true, poolMax: 10 });
 
     const firstRun = await runForwardOnlyMigrations(db.adminExec);
-    assert.equal(firstRun.length, 25, "All 25 forward-only migrations must execute cleanly");
+    assert.equal(firstRun.length, 26, "All 26 forward-only migrations must execute cleanly");
     assert.ok(firstRun.every((m) => m.newlyApplied === true));
 
     const secondRun = await runForwardOnlyMigrations(db.adminExec);
-    assert.equal(secondRun.length, 25);
-    assert.ok(secondRun.every((m) => m.newlyApplied === false), "Migration 0025 re-run must be 100% idempotent");
+    assert.equal(secondRun.length, 26);
+    assert.ok(secondRun.every((m) => m.newlyApplied === false), "Migration 0026 re-run must be 100% idempotent");
 
-    // Verify 144 FORCE RLS tables across public schema (139 + 5 in Migration 0025)
+    // Verify 146 FORCE RLS tables across public schema (144 + 2 in Migration 0026)
     const rlsRes = await db.adminExec.query<{ cnt: number }>(
       `SELECT count(*)::int AS cnt
        FROM pg_class c
        JOIN pg_namespace n ON n.oid = c.relnamespace
        WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true AND c.relforcerowsecurity = true`
     );
-    assert.equal(rlsRes.rows[0]?.cnt, 144, "FORCE RLS table count must equal 144 after Migration 0025");
+    assert.equal(rlsRes.rows[0]?.cnt, 146, "FORCE RLS table count must equal 146 after Migration 0026");
+
+    for (const tbl of ["analytical_dimensions", "budgets"]) {
+      const check = await db.adminExec.query<{ ok: boolean }>(
+        `SELECT (c.relrowsecurity AND c.relforcerowsecurity) AS ok
+         FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'public' AND c.relname = $1`,
+        [tbl]
+      );
+      assert.equal(check.rows[0]?.ok, true, `Migration 0026 table ${tbl} must have ENABLE+FORCE RLS`);
+    }
 
     // Seed Principals, Workspaces, Accounting Entities A & B, Legal Entity, Site, Memberships
     await db.adminExec.query(

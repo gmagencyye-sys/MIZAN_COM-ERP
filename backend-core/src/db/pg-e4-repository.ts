@@ -1,0 +1,1695 @@
+import { createHash, randomUUID } from "node:crypto";
+import {
+  computeBudgetVarianceMetrics,
+  getAccountActualSign,
+  type BudgetTransitionPayload,
+  type CostCenterStatusActionPayload,
+  type CreateBudgetPayload,
+  type CreateCostCenterPayload,
+  type CreateDimensionPayload,
+  type UpdateBudgetPayload,
+  type UpdateCostCenterPayload,
+  type UpdateDimensionPayload,
+} from "../contracts/e4-m35-m36-schemas.js";
+import { assertIdempotencyHashMatches, REQUEST_HASH_VERSION } from "../contracts/canonical-hash.js";
+import { MizanApiError } from "../contracts/error-catalog.js";
+import type { MizanE4PersistencePort } from "./e4-port.js";
+import type { SqlExecutor } from "./pg-migrator.js";
+import { withTenantAppTransaction, type PgSessionRunner } from "./pg-repository.js";
+import {
+  assertIdempotencyActorMatches,
+  extractActorPrincipalIdFromBody,
+  type StoredIdempotencyRecord,
+} from "./persistence-port.js";
+
+/**
+ * MIZAN ERP — PostgreSQL Repository for Wave E4 Slice 1:
+ *  - M35: Analytical Dimensions & Cost Centers (concurrency-safe cycle detection + postings summary)
+ *  - M36: Budgets & Variance Control (BigInt + divideRoundHalfAwayFromZero + immutable approval/lock)
+ */
+
+function digestJson(body: Record<string, unknown>): string {
+  return createHash("sha256").update(JSON.stringify(body), "utf8").digest("hex");
+}
+
+function normalizeIsoTs(val: unknown): string {
+  if (val instanceof Date) return val.toISOString();
+  const d = new Date(String(val));
+  return Number.isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
+}
+
+async function lookupE4Idem(
+  tx: SqlExecutor,
+  aeId: string,
+  idempotencyKey: string
+): Promise<StoredIdempotencyRecord | null> {
+  const res = await tx.query<{
+    idempotency_key: string;
+    request_hash: string;
+    request_hash_version: number;
+    resource_id: string | null;
+    actor_principal_id: string | null;
+    response_body: Record<string, unknown>;
+  }>(
+    `SELECT idempotency_key, request_hash, request_hash_version, resource_id, actor_principal_id, response_body
+     FROM public.idempotency_records
+     WHERE accounting_entity_id = $1 AND idempotency_key = $2
+     LIMIT 1`,
+    [aeId, idempotencyKey]
+  );
+  const r = res.rows[0];
+  if (!r) return null;
+  return {
+    accountingEntityId: aeId,
+    key: r.idempotency_key,
+    requestHash: r.request_hash,
+    requestHashVersion: r.request_hash_version,
+    resourceId: r.resource_id ?? "",
+    actorPrincipalId: r.actor_principal_id,
+    responseBody: r.response_body,
+  };
+}
+
+async function saveE4Idem(
+  tx: SqlExecutor,
+  params: {
+    readonly aeId: string;
+    readonly idempotencyKey: string;
+    readonly requestHash: string;
+    readonly resourceId: string;
+    readonly actorUserId: string;
+    readonly responseBody: Record<string, unknown>;
+  }
+): Promise<void> {
+  await tx.query(
+    `INSERT INTO public.idempotency_records (
+       accounting_entity_id, idempotency_key, request_hash, request_hash_version,
+       state, resource_id, actor_principal_id, response_digest, response_body
+     ) VALUES ($1,$2,$3,$4,'committed',$5,$6,$7,$8::jsonb)`,
+    [
+      params.aeId,
+      params.idempotencyKey,
+      params.requestHash,
+      REQUEST_HASH_VERSION,
+      params.resourceId,
+      params.actorUserId,
+      digestJson(params.responseBody),
+      JSON.stringify(params.responseBody),
+    ]
+  );
+}
+
+async function appendE4Audit(
+  tx: SqlExecutor,
+  params: {
+    readonly aeId: string;
+    readonly siteId: string | null;
+    readonly actorUserId: string;
+    readonly actorName: string;
+    readonly actorRole: string;
+    readonly action: string;
+    readonly entityTable: string;
+    readonly entityId: string;
+    readonly documentNumber: string;
+    readonly summary: string;
+    readonly requestId: string;
+  }
+): Promise<void> {
+  await tx.query(
+    `SELECT public.fn_append_audit_log($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+    [
+      params.aeId,
+      params.siteId,
+      params.actorUserId,
+      params.actorName,
+      params.actorRole,
+      params.action,
+      params.entityTable,
+      params.entityId,
+      params.documentNumber,
+      params.summary,
+      params.requestId,
+    ]
+  );
+}
+
+function mapE4PgError(err: unknown): never {
+  if (err instanceof MizanApiError) throw err;
+  const pgErr = err as { code?: string; message?: string; constraint?: string };
+  const msg = pgErr?.message ?? "PostgreSQL operation failed.";
+  const code = pgErr?.code ?? "";
+  if (code === "23505") {
+    throw new MizanApiError("CONFLICT", "Record with the same unique code/key already exists.", {
+      conflict_reason: "UNIQUE_VIOLATION",
+      sqlstate: code,
+    });
+  }
+  if (
+    msg.includes("BUDGET_IMMUTABLE") ||
+    msg.includes("BUDGET_LOCKED_IMMUTABLE") ||
+    msg.includes("BUDGET_APPROVED_IMMUTABLE") ||
+    msg.includes("BUDGET_LINES_FROZEN_AFTER_APPROVAL")
+  ) {
+    throw new MizanApiError("CONFLICT", msg, { conflict_reason: "BUDGET_IMMUTABLE_AFTER_APPROVAL", sqlstate: code });
+  }
+  if (code === "42501") {
+    throw new MizanApiError("FORBIDDEN", msg, { sqlstate: code });
+  }
+  throw err;
+}
+
+export function createPgE4PersistencePort(runner: PgSessionRunner): MizanE4PersistencePort {
+  return {
+    async listDimensions({ ctx, includeInactive }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const res = await tx.query<Record<string, unknown>>(
+            `SELECT id, accounting_entity_id, code, name, description, is_active,
+                    version::int AS version, created_at_utc, updated_at_utc
+             FROM public.analytical_dimensions
+             WHERE accounting_entity_id = $1
+               AND ($2::boolean = true OR is_active = true)
+             ORDER BY code ASC`,
+            [aeId, Boolean(includeInactive)]
+          );
+          return res.rows.map((r) => ({
+            ...r,
+            created_at_utc: normalizeIsoTs(r["created_at_utc"]),
+            updated_at_utc: normalizeIsoTs(r["updated_at_utc"]),
+          }));
+        });
+      } catch (err) {
+        mapE4PgError(err);
+      }
+    },
+
+    async createDimension({ ctx, commandId, idempotencyKey, requestHash, payload, nowUtcIso, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const existing = await lookupE4Idem(tx, aeId, idempotencyKey);
+          if (existing) {
+            assertIdempotencyActorMatches(
+              existing.actorPrincipalId ?? extractActorPrincipalIdFromBody(existing.responseBody),
+              ctx.actor.user_id
+            );
+            assertIdempotencyHashMatches({
+              storedHash: existing.requestHash,
+              incomingHash: requestHash,
+              requestHashVersion: existing.requestHashVersion,
+            });
+            return { statusCode: 200, body: existing.responseBody };
+          }
+
+          const id = randomUUID();
+          const ins = await tx.query<Record<string, unknown>>(
+            `INSERT INTO public.analytical_dimensions (
+               id, accounting_entity_id, code, name, description, is_active, version,
+               created_by_user_id, created_by_name, created_by_role, created_at_utc,
+               updated_by_user_id, updated_by_name, updated_at_utc
+             ) VALUES ($1,$2,$3,$4,$5,true,1,$6,$7,$8,$9,$6,$7,$9)
+             RETURNING id, accounting_entity_id, code, name, description, is_active,
+                       version::int AS version, created_at_utc, updated_at_utc`,
+            [
+              id,
+              aeId,
+              payload.code,
+              payload.name,
+              payload.description ?? "",
+              ctx.actor.user_id,
+              ctx.actor.display_name,
+              ctx.actor.role_code,
+              nowUtcIso,
+            ]
+          );
+          const row = ins.rows[0]!;
+          const data = {
+            ...row,
+            created_at_utc: normalizeIsoTs(row["created_at_utc"]),
+            updated_at_utc: normalizeIsoTs(row["updated_at_utc"]),
+          };
+
+          await appendE4Audit(tx, {
+            aeId,
+            siteId: ctx.entity.site_id,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "dimension.create",
+            entityTable: "analytical_dimensions",
+            entityId: id,
+            documentNumber: payload.code,
+            summary: `Created analytical dimension ${payload.code} (${payload.name})`,
+            requestId: meta.request_id,
+          });
+
+          const responseBody = {
+            ok: true,
+            command_id: commandId,
+            resource_id: id,
+            result_version: 1,
+            operation_state: "CLOUD_POSTED",
+            data,
+            meta,
+          };
+          await saveE4Idem(tx, {
+            aeId,
+            idempotencyKey,
+            requestHash,
+            resourceId: id,
+            actorUserId: ctx.actor.user_id,
+            responseBody,
+          });
+          return { statusCode: 201, body: responseBody };
+        }, ctx.actor.user_id);
+      } catch (err) {
+        mapE4PgError(err);
+      }
+    },
+
+    async updateDimension({ ctx, commandId, dimensionId, idempotencyKey, requestHash, expectedVersion, payload, nowUtcIso, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const existing = await lookupE4Idem(tx, aeId, idempotencyKey);
+          if (existing) {
+            assertIdempotencyActorMatches(
+              existing.actorPrincipalId ?? extractActorPrincipalIdFromBody(existing.responseBody),
+              ctx.actor.user_id
+            );
+            assertIdempotencyHashMatches({
+              storedHash: existing.requestHash,
+              incomingHash: requestHash,
+              requestHashVersion: existing.requestHashVersion,
+            });
+            return { statusCode: 200, body: existing.responseBody };
+          }
+
+          const curRes = await tx.query<{
+            id: string;
+            code: string;
+            name: string;
+            description: string;
+            is_active: boolean;
+            version: number;
+          }>(
+            `SELECT id, code, name, description, is_active, version::int AS version
+             FROM public.analytical_dimensions
+             WHERE accounting_entity_id = $1 AND id = $2
+             FOR UPDATE`,
+            [aeId, dimensionId]
+          );
+          const cur = curRes.rows[0];
+          if (!cur) {
+            throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Analytical dimension not found.");
+          }
+          if (expectedVersion !== undefined && cur.version !== expectedVersion) {
+            throw new MizanApiError("STALE_VERSION", "Analytical dimension version mismatch.", {}, cur.version);
+          }
+
+          const nextName = payload.name ?? cur.name;
+          const nextDesc = payload.description ?? cur.description;
+          const nextActive = payload.is_active ?? cur.is_active;
+
+          const upd = await tx.query<Record<string, unknown>>(
+            `UPDATE public.analytical_dimensions
+             SET name = $3,
+                 description = $4,
+                 is_active = $5,
+                 version = version + 1,
+                 updated_by_user_id = $6,
+                 updated_by_name = $7,
+                 updated_at_utc = $8
+             WHERE accounting_entity_id = $1 AND id = $2
+             RETURNING id, accounting_entity_id, code, name, description, is_active,
+                       version::int AS version, created_at_utc, updated_at_utc`,
+            [aeId, dimensionId, nextName, nextDesc, nextActive, ctx.actor.user_id, ctx.actor.display_name, nowUtcIso]
+          );
+          const row = upd.rows[0]!;
+          const data = {
+            ...row,
+            created_at_utc: normalizeIsoTs(row["created_at_utc"]),
+            updated_at_utc: normalizeIsoTs(row["updated_at_utc"]),
+          };
+
+          await appendE4Audit(tx, {
+            aeId,
+            siteId: ctx.entity.site_id,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "dimension.update",
+            entityTable: "analytical_dimensions",
+            entityId: dimensionId,
+            documentNumber: cur.code,
+            summary: `Updated analytical dimension ${cur.code}`,
+            requestId: meta.request_id,
+          });
+
+          const responseBody = {
+            ok: true,
+            command_id: commandId,
+            resource_id: dimensionId,
+            result_version: Number(row["version"]),
+            operation_state: "CLOUD_POSTED",
+            data,
+            meta,
+          };
+          await saveE4Idem(tx, {
+            aeId,
+            idempotencyKey,
+            requestHash,
+            resourceId: dimensionId,
+            actorUserId: ctx.actor.user_id,
+            responseBody,
+          });
+          return { statusCode: 200, body: responseBody };
+        }, ctx.actor.user_id);
+      } catch (err) {
+        mapE4PgError(err);
+      }
+    },
+
+    async listCostCenters({ ctx, includeInactive }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const res = await tx.query<Record<string, unknown>>(
+            `SELECT cc.id, cc.accounting_entity_id, cc.code, cc.name, cc.parent_id,
+                    cc.dimension_id, ad.code AS dimension_code, ad.name AS dimension_name,
+                    cc.description, cc.is_active, cc.version::int AS version,
+                    cc.created_at_utc, cc.updated_at_utc
+             FROM public.cost_centers cc
+             LEFT JOIN public.analytical_dimensions ad
+               ON ad.accounting_entity_id = cc.accounting_entity_id
+              AND ad.id = cc.dimension_id
+             WHERE cc.accounting_entity_id = $1
+               AND ($2::boolean = true OR cc.is_active = true)
+             ORDER BY cc.code ASC`,
+            [aeId, Boolean(includeInactive)]
+          );
+          return res.rows.map((r) => ({
+            ...r,
+            created_at_utc: normalizeIsoTs(r["created_at_utc"]),
+            updated_at_utc: normalizeIsoTs(r["updated_at_utc"]),
+          }));
+        });
+      } catch (err) {
+        mapE4PgError(err);
+      }
+    },
+
+    async getCostCenterSummary({ ctx, fiscalPeriodId }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const baseRes = await tx.query<{ code: string }>(
+            `SELECT code FROM public.currencies WHERE accounting_entity_id = $1 AND is_base = true LIMIT 1`,
+            [aeId]
+          );
+          const baseCurrencyCode = baseRes.rows[0]?.code ?? "SAR";
+
+          if (fiscalPeriodId) {
+            const pRes = await tx.query<{ id: string }>(
+              `SELECT id FROM public.fiscal_periods WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
+              [aeId, fiscalPeriodId]
+            );
+            if (!pRes.rows[0]) {
+              throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Fiscal period not found in entity.");
+            }
+          }
+
+          const res = await tx.query<{
+            cost_center_id: string;
+            code: string;
+            name: string;
+            parent_id: string | null;
+            dimension_id: string | null;
+            is_active: boolean;
+            debit_base_minor: string;
+            credit_base_minor: string;
+            net_base_minor: string;
+            posting_count: number;
+          }>(
+             `SELECT cc.id AS cost_center_id,
+                    cc.code,
+                    cc.name,
+                    cc.parent_id,
+                    cc.dimension_id,
+                    cc.is_active,
+                    COALESCE(SUM(CASE WHEN ($2::uuid IS NULL OR je.fiscal_period_id = $2::uuid) AND p.base_amount_minor > 0 THEN p.base_amount_minor ELSE 0 END), 0)::text AS debit_base_minor,
+                    COALESCE(SUM(CASE WHEN ($2::uuid IS NULL OR je.fiscal_period_id = $2::uuid) AND p.base_amount_minor < 0 THEN -p.base_amount_minor ELSE 0 END), 0)::text AS credit_base_minor,
+                    COALESCE(SUM(CASE WHEN ($2::uuid IS NULL OR je.fiscal_period_id = $2::uuid) THEN p.base_amount_minor ELSE 0 END), 0)::text AS net_base_minor,
+                    COUNT(CASE WHEN ($2::uuid IS NULL OR je.fiscal_period_id = $2::uuid) THEN p.id ELSE NULL END)::int AS posting_count
+             FROM public.cost_centers cc
+             LEFT JOIN public.postings p
+               ON p.accounting_entity_id = cc.accounting_entity_id
+              AND p.cost_center_id = cc.id
+             LEFT JOIN public.journal_entries je
+               ON je.accounting_entity_id = p.accounting_entity_id
+              AND je.id = p.journal_entry_id
+             WHERE cc.accounting_entity_id = $1
+             GROUP BY cc.id, cc.code, cc.name, cc.parent_id, cc.dimension_id, cc.is_active
+             ORDER BY cc.code ASC`,
+            [aeId, fiscalPeriodId ?? null]
+          );
+
+          return {
+            accounting_entity_id: aeId,
+            currency_code: baseCurrencyCode,
+            fiscal_period_id: fiscalPeriodId ?? null,
+            items: res.rows,
+          };
+        });
+      } catch (err) {
+        mapE4PgError(err);
+      }
+    },
+
+    async createCostCenter({ ctx, commandId, idempotencyKey, requestHash, payload, nowUtcIso, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const existing = await lookupE4Idem(tx, aeId, idempotencyKey);
+          if (existing) {
+            assertIdempotencyActorMatches(
+              existing.actorPrincipalId ?? extractActorPrincipalIdFromBody(existing.responseBody),
+              ctx.actor.user_id
+            );
+            assertIdempotencyHashMatches({
+              storedHash: existing.requestHash,
+              incomingHash: requestHash,
+              requestHashVersion: existing.requestHashVersion,
+            });
+            return { statusCode: 200, body: existing.responseBody };
+          }
+
+          if (payload.parent_id) {
+            const pRes = await tx.query<{ id: string }>(
+              `SELECT id FROM public.cost_centers WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
+              [aeId, payload.parent_id]
+            );
+            if (!pRes.rows[0]) {
+              throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Parent cost center not found in accounting entity.");
+            }
+          }
+          if (payload.dimension_id) {
+            const dRes = await tx.query<{ id: string; is_active: boolean }>(
+              `SELECT id, is_active FROM public.analytical_dimensions WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
+              [aeId, payload.dimension_id]
+            );
+            if (!dRes.rows[0]) {
+              throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Analytical dimension not found in accounting entity.");
+            }
+            if (!dRes.rows[0].is_active) {
+              throw new MizanApiError("CONFLICT", "Cannot link cost center to an inactive dimension.", {
+                conflict_reason: "DIMENSION_INACTIVE",
+              });
+            }
+          }
+
+          const id = randomUUID();
+          const ins = await tx.query<Record<string, unknown>>(
+            `INSERT INTO public.cost_centers (
+               id, accounting_entity_id, code, name, parent_id, dimension_id, description,
+               is_active, version, created_by_user_id, created_by_name, created_by_role, created_at_utc,
+               updated_by_user_id, updated_by_name, updated_at_utc
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,true,1,$8,$9,$10,$11,$8,$9,$11)
+             RETURNING id, accounting_entity_id, code, name, parent_id, dimension_id, description,
+                       is_active, version::int AS version, created_at_utc, updated_at_utc`,
+            [
+              id,
+              aeId,
+              payload.code,
+              payload.name,
+              payload.parent_id ?? null,
+              payload.dimension_id ?? null,
+              payload.description ?? "",
+              ctx.actor.user_id,
+              ctx.actor.display_name,
+              ctx.actor.role_code,
+              nowUtcIso,
+            ]
+          );
+          const row = ins.rows[0]!;
+          const data = {
+            ...row,
+            created_at_utc: normalizeIsoTs(row["created_at_utc"]),
+            updated_at_utc: normalizeIsoTs(row["updated_at_utc"]),
+          };
+
+          await appendE4Audit(tx, {
+            aeId,
+            siteId: ctx.entity.site_id,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "cost_center.create",
+            entityTable: "cost_centers",
+            entityId: id,
+            documentNumber: payload.code,
+            summary: `Created cost center ${payload.code} (${payload.name})`,
+            requestId: meta.request_id,
+          });
+
+          const responseBody = {
+            ok: true,
+            command_id: commandId,
+            resource_id: id,
+            result_version: 1,
+            operation_state: "CLOUD_POSTED",
+            data,
+            meta,
+          };
+          await saveE4Idem(tx, {
+            aeId,
+            idempotencyKey,
+            requestHash,
+            resourceId: id,
+            actorUserId: ctx.actor.user_id,
+            responseBody,
+          });
+          return { statusCode: 201, body: responseBody };
+        }, ctx.actor.user_id);
+      } catch (err) {
+        mapE4PgError(err);
+      }
+    },
+
+    async updateCostCenter({ ctx, commandId, costCenterId, idempotencyKey, requestHash, expectedVersion, payload, nowUtcIso, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const existing = await lookupE4Idem(tx, aeId, idempotencyKey);
+          if (existing) {
+            assertIdempotencyActorMatches(
+              existing.actorPrincipalId ?? extractActorPrincipalIdFromBody(existing.responseBody),
+              ctx.actor.user_id
+            );
+            assertIdempotencyHashMatches({
+              storedHash: existing.requestHash,
+              incomingHash: requestHash,
+              requestHashVersion: existing.requestHashVersion,
+            });
+            return { statusCode: 200, body: existing.responseBody };
+          }
+
+          // Entity-scoped deterministic lock across cost center hierarchy rows to prevent concurrent cycle races (A->B vs B->A)
+          await tx.query(`SELECT pg_advisory_xact_lock(hashtext('cc_tree:' || $1))`, [aeId]);
+          const allRows = await tx.query<{
+            id: string;
+            code: string;
+            name: string;
+            parent_id: string | null;
+            dimension_id: string | null;
+            description: string;
+            is_active: boolean;
+            version: number;
+          }>(
+            `SELECT id, code, name, parent_id, dimension_id, description, is_active, version::int AS version
+             FROM public.cost_centers
+             WHERE accounting_entity_id = $1
+             ORDER BY id ASC
+             FOR UPDATE`,
+            [aeId]
+          );
+
+          const byId = new Map(allRows.rows.map((r) => [r.id, r]));
+          const cur = byId.get(costCenterId);
+          if (!cur) {
+            throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Cost center not found.");
+          }
+          if (expectedVersion !== undefined && cur.version !== expectedVersion) {
+            throw new MizanApiError("STALE_VERSION", "Cost center version mismatch.", {}, cur.version);
+          }
+
+          let nextParentId = cur.parent_id;
+          if (payload.parent_id !== undefined) {
+            if (payload.parent_id === costCenterId) {
+              throw new MizanApiError("CONFLICT", "Cost center cannot reference itself as parent.", {
+                conflict_reason: "COST_CENTER_CYCLE_DETECTED",
+              });
+            }
+            if (payload.parent_id !== null) {
+              if (!byId.has(payload.parent_id)) {
+                throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Parent cost center not found in accounting entity.");
+              }
+              let cursor: string | null = payload.parent_id;
+              const visited = new Set<string>();
+              while (cursor) {
+                if (cursor === costCenterId) {
+                  throw new MizanApiError("CONFLICT", "Cost center hierarchy cycle detected.", {
+                    conflict_reason: "COST_CENTER_CYCLE_DETECTED",
+                  });
+                }
+                if (visited.has(cursor)) break;
+                visited.add(cursor);
+                cursor = byId.get(cursor)?.parent_id ?? null;
+              }
+            }
+            nextParentId = payload.parent_id;
+          }
+
+          let nextDimensionId = cur.dimension_id;
+          if (payload.dimension_id !== undefined) {
+            if (payload.dimension_id !== null) {
+              const dRes = await tx.query<{ id: string }>(
+                `SELECT id FROM public.analytical_dimensions WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
+                [aeId, payload.dimension_id]
+              );
+              if (!dRes.rows[0]) {
+                throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Analytical dimension not found in accounting entity.");
+              }
+            }
+            nextDimensionId = payload.dimension_id;
+          }
+
+          const nextName = payload.name ?? cur.name;
+          const nextDesc = payload.description ?? cur.description;
+          const nextActive = payload.is_active ?? cur.is_active;
+
+          const upd = await tx.query<Record<string, unknown>>(
+            `UPDATE public.cost_centers
+             SET name = $3,
+                 parent_id = $4,
+                 dimension_id = $5,
+                 description = $6,
+                 is_active = $7,
+                 version = version + 1,
+                 updated_by_user_id = $8,
+                 updated_by_name = $9,
+                 updated_at_utc = $10
+             WHERE accounting_entity_id = $1 AND id = $2
+             RETURNING id, accounting_entity_id, code, name, parent_id, dimension_id, description,
+                       is_active, version::int AS version, created_at_utc, updated_at_utc`,
+            [
+              aeId,
+              costCenterId,
+              nextName,
+              nextParentId,
+              nextDimensionId,
+              nextDesc,
+              nextActive,
+              ctx.actor.user_id,
+              ctx.actor.display_name,
+              nowUtcIso,
+            ]
+          );
+          const row = upd.rows[0]!;
+          const data = {
+            ...row,
+            created_at_utc: normalizeIsoTs(row["created_at_utc"]),
+            updated_at_utc: normalizeIsoTs(row["updated_at_utc"]),
+          };
+
+          await appendE4Audit(tx, {
+            aeId,
+            siteId: ctx.entity.site_id,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "cost_center.update",
+            entityTable: "cost_centers",
+            entityId: costCenterId,
+            documentNumber: cur.code,
+            summary: `Updated cost center ${cur.code}`,
+            requestId: meta.request_id,
+          });
+
+          const responseBody = {
+            ok: true,
+            command_id: commandId,
+            resource_id: costCenterId,
+            result_version: Number(row["version"]),
+            operation_state: "CLOUD_POSTED",
+            data,
+            meta,
+          };
+          await saveE4Idem(tx, {
+            aeId,
+            idempotencyKey,
+            requestHash,
+            resourceId: costCenterId,
+            actorUserId: ctx.actor.user_id,
+            responseBody,
+          });
+          return { statusCode: 200, body: responseBody };
+        }, ctx.actor.user_id);
+      } catch (err) {
+        mapE4PgError(err);
+      }
+    },
+
+    async deactivateCostCenter({ ctx, commandId, costCenterId, idempotencyKey, requestHash, payload, nowUtcIso, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const existing = await lookupE4Idem(tx, aeId, idempotencyKey);
+          if (existing) {
+            assertIdempotencyActorMatches(
+              existing.actorPrincipalId ?? extractActorPrincipalIdFromBody(existing.responseBody),
+              ctx.actor.user_id
+            );
+            assertIdempotencyHashMatches({
+              storedHash: existing.requestHash,
+              incomingHash: requestHash,
+              requestHashVersion: existing.requestHashVersion,
+            });
+            return { statusCode: 200, body: existing.responseBody };
+          }
+
+          const upd = await tx.query<Record<string, unknown>>(
+            `UPDATE public.cost_centers
+             SET is_active = false,
+                 version = version + 1,
+                 updated_by_user_id = $3,
+                 updated_by_name = $4,
+                 updated_at_utc = $5
+             WHERE accounting_entity_id = $1 AND id = $2
+             RETURNING id, accounting_entity_id, code, name, parent_id, dimension_id, description,
+                       is_active, version::int AS version, created_at_utc, updated_at_utc`,
+            [aeId, costCenterId, ctx.actor.user_id, ctx.actor.display_name, nowUtcIso]
+          );
+          const row = upd.rows[0];
+          if (!row) {
+            throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Cost center not found.");
+          }
+          const data = {
+            ...row,
+            created_at_utc: normalizeIsoTs(row["created_at_utc"]),
+            updated_at_utc: normalizeIsoTs(row["updated_at_utc"]),
+          };
+
+          await appendE4Audit(tx, {
+            aeId,
+            siteId: ctx.entity.site_id,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "cost_center.deactivate",
+            entityTable: "cost_centers",
+            entityId: costCenterId,
+            documentNumber: String(row["code"]),
+            summary: `Deactivated cost center ${String(row["code"])}${payload.reason ? `: ${payload.reason}` : ""}`,
+            requestId: meta.request_id,
+          });
+
+          const responseBody = {
+            ok: true,
+            command_id: commandId,
+            resource_id: costCenterId,
+            result_version: Number(row["version"]),
+            operation_state: "CLOUD_POSTED",
+            data,
+            meta,
+          };
+          await saveE4Idem(tx, {
+            aeId,
+            idempotencyKey,
+            requestHash,
+            resourceId: costCenterId,
+            actorUserId: ctx.actor.user_id,
+            responseBody,
+          });
+          return { statusCode: 200, body: responseBody };
+        }, ctx.actor.user_id);
+      } catch (err) {
+        mapE4PgError(err);
+      }
+    },
+
+    async activateCostCenter({ ctx, commandId, costCenterId, idempotencyKey, requestHash, payload, nowUtcIso, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const existing = await lookupE4Idem(tx, aeId, idempotencyKey);
+          if (existing) {
+            assertIdempotencyActorMatches(
+              existing.actorPrincipalId ?? extractActorPrincipalIdFromBody(existing.responseBody),
+              ctx.actor.user_id
+            );
+            assertIdempotencyHashMatches({
+              storedHash: existing.requestHash,
+              incomingHash: requestHash,
+              requestHashVersion: existing.requestHashVersion,
+            });
+            return { statusCode: 200, body: existing.responseBody };
+          }
+
+          const upd = await tx.query<Record<string, unknown>>(
+            `UPDATE public.cost_centers
+             SET is_active = true,
+                 version = version + 1,
+                 updated_by_user_id = $3,
+                 updated_by_name = $4,
+                 updated_at_utc = $5
+             WHERE accounting_entity_id = $1 AND id = $2
+             RETURNING id, accounting_entity_id, code, name, parent_id, dimension_id, description,
+                       is_active, version::int AS version, created_at_utc, updated_at_utc`,
+            [aeId, costCenterId, ctx.actor.user_id, ctx.actor.display_name, nowUtcIso]
+          );
+          const row = upd.rows[0];
+          if (!row) {
+            throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Cost center not found.");
+          }
+          const data = {
+            ...row,
+            created_at_utc: normalizeIsoTs(row["created_at_utc"]),
+            updated_at_utc: normalizeIsoTs(row["updated_at_utc"]),
+          };
+
+          await appendE4Audit(tx, {
+            aeId,
+            siteId: ctx.entity.site_id,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "cost_center.activate",
+            entityTable: "cost_centers",
+            entityId: costCenterId,
+            documentNumber: String(row["code"]),
+            summary: `Activated cost center ${String(row["code"])}${payload.reason ? `: ${payload.reason}` : ""}`,
+            requestId: meta.request_id,
+          });
+
+          const responseBody = {
+            ok: true,
+            command_id: commandId,
+            resource_id: costCenterId,
+            result_version: Number(row["version"]),
+            operation_state: "CLOUD_POSTED",
+            data,
+            meta,
+          };
+          await saveE4Idem(tx, {
+            aeId,
+            idempotencyKey,
+            requestHash,
+            resourceId: costCenterId,
+            actorUserId: ctx.actor.user_id,
+            responseBody,
+          });
+          return { statusCode: 200, body: responseBody };
+        }, ctx.actor.user_id);
+      } catch (err) {
+        mapE4PgError(err);
+      }
+    },
+
+    async listBudgets({ ctx }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const res = await tx.query<Record<string, unknown>>(
+            `SELECT b.id, b.accounting_entity_id, b.code, b.name, b.fiscal_year_label,
+                    b.currency_code, b.version_no, b.status, b.enforcement_mode, b.notes,
+                    b.version::int AS version, b.created_by_user_id, b.created_by_name,
+                    b.created_at_utc, b.updated_at_utc,
+                    b.approved_by_user_id, b.approved_by_name, b.approved_at_utc,
+                    b.locked_by_user_id, b.locked_by_name, b.locked_at_utc,
+                    COUNT(bl.id)::int AS line_count,
+                    COALESCE(SUM(bl.budgeted_minor), 0)::text AS total_budgeted_minor
+             FROM public.budgets b
+             LEFT JOIN public.budget_lines bl
+               ON bl.accounting_entity_id = b.accounting_entity_id
+              AND bl.budget_id = b.id
+             WHERE b.accounting_entity_id = $1
+             GROUP BY b.id
+             ORDER BY b.code ASC, b.version_no DESC`,
+            [aeId]
+          );
+          return res.rows.map((r) => ({
+            ...r,
+            created_at_utc: normalizeIsoTs(r["created_at_utc"]),
+            updated_at_utc: normalizeIsoTs(r["updated_at_utc"]),
+            approved_at_utc: r["approved_at_utc"] ? normalizeIsoTs(r["approved_at_utc"]) : null,
+            locked_at_utc: r["locked_at_utc"] ? normalizeIsoTs(r["locked_at_utc"]) : null,
+          }));
+        });
+      } catch (err) {
+        mapE4PgError(err);
+      }
+    },
+
+    async getBudget({ ctx, budgetId }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const bRes = await tx.query<Record<string, unknown>>(
+            `SELECT id, accounting_entity_id, code, name, fiscal_year_label,
+                    currency_code, version_no, status, enforcement_mode, notes,
+                    version::int AS version, created_by_user_id, created_by_name,
+                    created_at_utc, updated_at_utc,
+                    approved_by_user_id, approved_by_name, approved_at_utc,
+                    locked_by_user_id, locked_by_name, locked_at_utc
+             FROM public.budgets
+             WHERE accounting_entity_id = $1 AND id = $2
+             LIMIT 1`,
+            [aeId, budgetId]
+          );
+          const b = bRes.rows[0];
+          if (!b) return null;
+
+          const linesRes = await tx.query<Record<string, unknown>>(
+            `SELECT bl.id, bl.line_no, bl.fiscal_period_id, fp.code AS fiscal_period_code, fp.name AS fiscal_period_name,
+                    bl.account_id, la.code AS account_code, la.name AS account_name, la.account_class, la.normal_side,
+                    bl.cost_center_id, cc.code AS cost_center_code, cc.name AS cost_center_name,
+                    bl.currency_code, bl.budgeted_minor::text, bl.notes
+             FROM public.budget_lines bl
+             JOIN public.fiscal_periods fp
+               ON fp.accounting_entity_id = bl.accounting_entity_id AND fp.id = bl.fiscal_period_id
+             JOIN public.ledger_accounts la
+               ON la.accounting_entity_id = bl.accounting_entity_id AND la.id = bl.account_id
+             LEFT JOIN public.cost_centers cc
+               ON cc.accounting_entity_id = bl.accounting_entity_id AND cc.id = bl.cost_center_id
+             WHERE bl.accounting_entity_id = $1 AND bl.budget_id = $2
+             ORDER BY bl.line_no ASC`,
+            [aeId, budgetId]
+          );
+
+          return {
+            ...b,
+            created_at_utc: normalizeIsoTs(b["created_at_utc"]),
+            updated_at_utc: normalizeIsoTs(b["updated_at_utc"]),
+            approved_at_utc: b["approved_at_utc"] ? normalizeIsoTs(b["approved_at_utc"]) : null,
+            locked_at_utc: b["locked_at_utc"] ? normalizeIsoTs(b["locked_at_utc"]) : null,
+            lines: linesRes.rows,
+          };
+        });
+      } catch (err) {
+        mapE4PgError(err);
+      }
+    },
+
+    async getBudgetVariance({ ctx, budgetId }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const bRes = await tx.query<{
+            id: string;
+            code: string;
+            name: string;
+            fiscal_year_label: string;
+            currency_code: string;
+            version_no: number;
+            status: string;
+            enforcement_mode: string;
+          }>(
+            `SELECT id, code, name, fiscal_year_label, currency_code, version_no, status, enforcement_mode
+             FROM public.budgets
+             WHERE accounting_entity_id = $1 AND id = $2
+             LIMIT 1`,
+            [aeId, budgetId]
+          );
+          const b = bRes.rows[0];
+          if (!b) return null;
+
+          const linesRes = await tx.query<{
+            id: string;
+            line_no: number;
+            fiscal_period_id: string;
+            fiscal_period_code: string;
+            account_id: string;
+            account_code: string;
+            account_name: string;
+            account_class: string;
+            normal_side: string;
+            cost_center_id: string | null;
+            cost_center_code: string | null;
+            cost_center_name: string | null;
+            budgeted_minor: string;
+            raw_sum_base_minor: string;
+          }>(
+            `SELECT bl.id,
+                    bl.line_no,
+                    bl.fiscal_period_id,
+                    fp.code AS fiscal_period_code,
+                    bl.account_id,
+                    la.code AS account_code,
+                    la.name AS account_name,
+                    la.account_class,
+                    la.normal_side,
+                    bl.cost_center_id,
+                    cc.code AS cost_center_code,
+                    cc.name AS cost_center_name,
+                    bl.budgeted_minor::text,
+                    COALESCE((
+                      SELECT SUM(p.base_amount_minor)
+                      FROM public.postings p
+                      JOIN public.journal_entries je
+                        ON je.accounting_entity_id = p.accounting_entity_id
+                       AND je.id = p.journal_entry_id
+                      WHERE p.accounting_entity_id = bl.accounting_entity_id
+                        AND je.fiscal_period_id = bl.fiscal_period_id
+                        AND p.account_id = bl.account_id
+                        AND (bl.cost_center_id IS NULL OR p.cost_center_id = bl.cost_center_id)
+                    ), 0)::text AS raw_sum_base_minor
+             FROM public.budget_lines bl
+             JOIN public.fiscal_periods fp
+               ON fp.accounting_entity_id = bl.accounting_entity_id AND fp.id = bl.fiscal_period_id
+             JOIN public.ledger_accounts la
+               ON la.accounting_entity_id = bl.accounting_entity_id AND la.id = bl.account_id
+             LEFT JOIN public.cost_centers cc
+               ON cc.accounting_entity_id = bl.accounting_entity_id AND cc.id = bl.cost_center_id
+             WHERE bl.accounting_entity_id = $1 AND bl.budget_id = $2
+             ORDER BY bl.line_no ASC`,
+            [aeId, budgetId]
+          );
+
+          let totalBudgeted = 0n;
+          let totalActual = 0n;
+
+          const lines = linesRes.rows.map((r) => {
+            const budgetedMinor = BigInt(r.budgeted_minor);
+            const sign = getAccountActualSign(r.account_class, r.normal_side);
+            const actualAmountMinor = sign * BigInt(r.raw_sum_base_minor);
+            totalBudgeted += budgetedMinor;
+            totalActual += actualAmountMinor;
+            const metrics = computeBudgetVarianceMetrics({ budgetedMinor, actualAmountMinor });
+            return {
+              id: r.id,
+              line_no: r.line_no,
+              fiscal_period_id: r.fiscal_period_id,
+              fiscal_period_code: r.fiscal_period_code,
+              account_id: r.account_id,
+              account_code: r.account_code,
+              account_name: r.account_name,
+              account_class: r.account_class,
+              normal_side: r.normal_side,
+              cost_center_id: r.cost_center_id,
+              cost_center_code: r.cost_center_code,
+              cost_center_name: r.cost_center_name,
+              ...metrics,
+            };
+          });
+
+          return {
+            budget: b,
+            totals: computeBudgetVarianceMetrics({
+              budgetedMinor: totalBudgeted,
+              actualAmountMinor: totalActual,
+            }),
+            lines,
+          };
+        });
+      } catch (err) {
+        mapE4PgError(err);
+      }
+    },
+
+    async createBudget({ ctx, commandId, idempotencyKey, requestHash, payload, nowUtcIso, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const existing = await lookupE4Idem(tx, aeId, idempotencyKey);
+          if (existing) {
+            assertIdempotencyActorMatches(
+              existing.actorPrincipalId ?? extractActorPrincipalIdFromBody(existing.responseBody),
+              ctx.actor.user_id
+            );
+            assertIdempotencyHashMatches({
+              storedHash: existing.requestHash,
+              incomingHash: requestHash,
+              requestHashVersion: existing.requestHashVersion,
+            });
+            return { statusCode: 200, body: existing.responseBody };
+          }
+
+          const baseCurrRes = await tx.query<{ code: string }>(
+            `SELECT code FROM public.currencies WHERE accounting_entity_id = $1 AND is_base = true LIMIT 1`,
+            [aeId]
+          );
+          const baseCurr = baseCurrRes.rows[0]?.code;
+          if (!baseCurr) {
+            throw new MizanApiError("CONFLICT", "Entity base currency is not configured.", {
+              conflict_reason: "BASE_CURRENCY_UNSET",
+            });
+          }
+          if (payload.currency_code !== baseCurr) {
+            throw new MizanApiError(
+              "VALIDATION_FAILED",
+              `Budget currency (${payload.currency_code}) must match entity base currency (${baseCurr}).`
+            );
+          }
+
+          // Validate all referenced periods, accounts, and cost centers within tenant boundary
+          const seenScopes = new Set<string>();
+          for (let i = 0; i < payload.lines.length; i++) {
+            const l = payload.lines[i]!;
+            const pRes = await tx.query<{ id: string }>(
+              `SELECT id FROM public.fiscal_periods WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
+              [aeId, l.fiscal_period_id]
+            );
+            if (!pRes.rows[0]) {
+              throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Line ${i + 1}: fiscal period not found in entity.`);
+            }
+            const aRes = await tx.query<{ id: string; is_postable: boolean }>(
+              `SELECT id, is_postable FROM public.ledger_accounts WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
+              [aeId, l.account_id]
+            );
+            if (!aRes.rows[0]) {
+              throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Line ${i + 1}: account not found in entity.`);
+            }
+            if (!aRes.rows[0].is_postable) {
+              throw new MizanApiError("VALIDATION_FAILED", `Line ${i + 1}: account is not postable.`);
+            }
+            if (l.cost_center_id) {
+              const ccRes = await tx.query<{ id: string; is_active: boolean }>(
+                `SELECT id, is_active FROM public.cost_centers WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
+                [aeId, l.cost_center_id]
+              );
+              if (!ccRes.rows[0]) {
+                throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Line ${i + 1}: cost center not found in entity.`);
+              }
+              if (!ccRes.rows[0].is_active) {
+                throw new MizanApiError("CONFLICT", `Line ${i + 1}: cost center is inactive.`, {
+                  conflict_reason: "COST_CENTER_INACTIVE",
+                });
+              }
+            }
+            const scopeKey = `${l.fiscal_period_id}|${l.account_id}|${l.cost_center_id ?? "ALL"}`;
+            if (seenScopes.has(scopeKey)) {
+              throw new MizanApiError(
+                "VALIDATION_FAILED",
+                `Line ${i + 1}: duplicate budget scope (fiscal_period_id, account_id, cost_center_id).`
+              );
+            }
+            seenScopes.add(scopeKey);
+          }
+
+          const budgetId = randomUUID();
+          await tx.query(
+            `INSERT INTO public.budgets (
+               id, accounting_entity_id, code, name, fiscal_year_label, currency_code,
+               version_no, status, enforcement_mode, notes, version,
+               created_by_user_id, created_by_name, created_by_role, created_at_utc,
+               updated_by_user_id, updated_by_name, updated_at_utc
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,'draft',$8,$9,1,$10,$11,$12,$13,$10,$11,$13)`,
+            [
+              budgetId,
+              aeId,
+              payload.code,
+              payload.name,
+              payload.fiscal_year_label ?? "",
+              payload.currency_code,
+              payload.version_no ?? 1,
+              payload.enforcement_mode,
+              payload.notes ?? "",
+              ctx.actor.user_id,
+              ctx.actor.display_name,
+              ctx.actor.role_code,
+              nowUtcIso,
+            ]
+          );
+
+          for (let i = 0; i < payload.lines.length; i++) {
+            const l = payload.lines[i]!;
+            await tx.query(
+              `INSERT INTO public.budget_lines (
+                 id, accounting_entity_id, budget_id, line_no, fiscal_period_id,
+                 account_id, cost_center_id, currency_code, budgeted_minor, notes,
+                 created_by_user_id, created_at_utc
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::bigint,$10,$11,$12)`,
+              [
+                randomUUID(),
+                aeId,
+                budgetId,
+                i + 1,
+                l.fiscal_period_id,
+                l.account_id,
+                l.cost_center_id ?? null,
+                payload.currency_code,
+                l.budgeted_minor,
+                l.notes ?? "",
+                ctx.actor.user_id,
+                nowUtcIso,
+              ]
+            );
+          }
+
+          await appendE4Audit(tx, {
+            aeId,
+            siteId: ctx.entity.site_id,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "budget.create",
+            entityTable: "budgets",
+            entityId: budgetId,
+            documentNumber: payload.code,
+            summary: `Created draft budget ${payload.code} (${payload.name}) with ${payload.lines.length} line(s)`,
+            requestId: meta.request_id,
+          });
+
+          const createdRes = await tx.query<Record<string, unknown>>(
+            `SELECT id, accounting_entity_id, code, name, fiscal_year_label, currency_code,
+                    version_no, status, enforcement_mode, notes, version::int AS version,
+                    created_at_utc, updated_at_utc
+             FROM public.budgets WHERE accounting_entity_id = $1 AND id = $2`,
+            [aeId, budgetId]
+          );
+          const createdLinesRes = await tx.query<Record<string, unknown>>(
+            `SELECT id, line_no, fiscal_period_id, account_id, cost_center_id, currency_code,
+                    budgeted_minor::text, notes
+             FROM public.budget_lines WHERE accounting_entity_id = $1 AND budget_id = $2 ORDER BY line_no ASC`,
+            [aeId, budgetId]
+          );
+          const hdr = createdRes.rows[0]!;
+          const data = {
+            ...hdr,
+            created_at_utc: normalizeIsoTs(hdr["created_at_utc"]),
+            updated_at_utc: normalizeIsoTs(hdr["updated_at_utc"]),
+            lines: createdLinesRes.rows,
+          };
+
+          const responseBody = {
+            ok: true,
+            command_id: commandId,
+            resource_id: budgetId,
+            result_version: 1,
+            operation_state: "CLOUD_POSTED",
+            data,
+            meta,
+          };
+          await saveE4Idem(tx, {
+            aeId,
+            idempotencyKey,
+            requestHash,
+            resourceId: budgetId,
+            actorUserId: ctx.actor.user_id,
+            responseBody,
+          });
+          return { statusCode: 201, body: responseBody };
+        }, ctx.actor.user_id);
+      } catch (err) {
+        mapE4PgError(err);
+      }
+    },
+
+    async updateBudget({ ctx, commandId, budgetId, idempotencyKey, requestHash, expectedVersion, payload, nowUtcIso, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const existing = await lookupE4Idem(tx, aeId, idempotencyKey);
+          if (existing) {
+            assertIdempotencyActorMatches(
+              existing.actorPrincipalId ?? extractActorPrincipalIdFromBody(existing.responseBody),
+              ctx.actor.user_id
+            );
+            assertIdempotencyHashMatches({
+              storedHash: existing.requestHash,
+              incomingHash: requestHash,
+              requestHashVersion: existing.requestHashVersion,
+            });
+            return { statusCode: 200, body: existing.responseBody };
+          }
+
+          const bRes = await tx.query<{
+            id: string;
+            code: string;
+            name: string;
+            fiscal_year_label: string;
+            currency_code: string;
+            status: string;
+            enforcement_mode: string;
+            notes: string;
+            version: number;
+          }>(
+            `SELECT id, code, name, fiscal_year_label, currency_code, status, enforcement_mode, notes, version::int AS version
+             FROM public.budgets
+             WHERE accounting_entity_id = $1 AND id = $2
+             FOR UPDATE`,
+            [aeId, budgetId]
+          );
+          const cur = bRes.rows[0];
+          if (!cur) {
+            throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Budget not found.");
+          }
+          if (cur.status !== "draft") {
+            throw new MizanApiError("CONFLICT", `Cannot modify budget in status '${cur.status}'.`, {
+              conflict_reason: "BUDGET_IMMUTABLE_AFTER_APPROVAL",
+            });
+          }
+          if (expectedVersion !== undefined && cur.version !== expectedVersion) {
+            throw new MizanApiError("STALE_VERSION", "Budget version mismatch.", {}, cur.version);
+          }
+
+          if (payload.lines !== undefined) {
+            const seenScopes = new Set<string>();
+            for (let i = 0; i < payload.lines.length; i++) {
+              const l = payload.lines[i]!;
+              const pRes = await tx.query<{ id: string }>(
+                `SELECT id FROM public.fiscal_periods WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
+                [aeId, l.fiscal_period_id]
+              );
+              if (!pRes.rows[0]) {
+                throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Line ${i + 1}: fiscal period not found.`);
+              }
+              const aRes = await tx.query<{ id: string; is_postable: boolean }>(
+                `SELECT id, is_postable FROM public.ledger_accounts WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
+                [aeId, l.account_id]
+              );
+              if (!aRes.rows[0] || !aRes.rows[0].is_postable) {
+                throw new MizanApiError("VALIDATION_FAILED", `Line ${i + 1}: account must exist and be postable.`);
+              }
+              if (l.cost_center_id) {
+                const ccRes = await tx.query<{ id: string; is_active: boolean }>(
+                  `SELECT id, is_active FROM public.cost_centers WHERE accounting_entity_id = $1 AND id = $2 LIMIT 1`,
+                  [aeId, l.cost_center_id]
+                );
+                if (!ccRes.rows[0]) {
+                  throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Line ${i + 1}: cost center not found.`);
+                }
+                if (!ccRes.rows[0].is_active) {
+                  throw new MizanApiError("CONFLICT", `Line ${i + 1}: cost center is inactive.`, {
+                    conflict_reason: "COST_CENTER_INACTIVE",
+                  });
+                }
+              }
+              const scopeKey = `${l.fiscal_period_id}|${l.account_id}|${l.cost_center_id ?? "ALL"}`;
+              if (seenScopes.has(scopeKey)) {
+                throw new MizanApiError("VALIDATION_FAILED", `Line ${i + 1}: duplicate budget scope.`);
+              }
+              seenScopes.add(scopeKey);
+            }
+
+            await tx.query(
+              `DELETE FROM public.budget_lines WHERE accounting_entity_id = $1 AND budget_id = $2`,
+              [aeId, budgetId]
+            );
+            for (let i = 0; i < payload.lines.length; i++) {
+              const l = payload.lines[i]!;
+              await tx.query(
+                `INSERT INTO public.budget_lines (
+                   id, accounting_entity_id, budget_id, line_no, fiscal_period_id,
+                   account_id, cost_center_id, currency_code, budgeted_minor, notes,
+                   created_by_user_id, created_at_utc
+                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::bigint,$10,$11,$12)`,
+                [
+                  randomUUID(),
+                  aeId,
+                  budgetId,
+                  i + 1,
+                  l.fiscal_period_id,
+                  l.account_id,
+                  l.cost_center_id ?? null,
+                  cur.currency_code,
+                  l.budgeted_minor,
+                  l.notes ?? "",
+                  ctx.actor.user_id,
+                  nowUtcIso,
+                ]
+              );
+            }
+          }
+
+          const upd = await tx.query<Record<string, unknown>>(
+            `UPDATE public.budgets
+             SET name = $3,
+                 fiscal_year_label = $4,
+                 enforcement_mode = $5,
+                 notes = $6,
+                 version = version + 1,
+                 updated_by_user_id = $7,
+                 updated_by_name = $8,
+                 updated_at_utc = $9
+             WHERE accounting_entity_id = $1 AND id = $2
+             RETURNING id, accounting_entity_id, code, name, fiscal_year_label, currency_code,
+                       version_no, status, enforcement_mode, notes, version::int AS version,
+                       created_at_utc, updated_at_utc`,
+            [
+              aeId,
+              budgetId,
+              payload.name ?? cur.name,
+              payload.fiscal_year_label ?? cur.fiscal_year_label,
+              payload.enforcement_mode ?? cur.enforcement_mode,
+              payload.notes ?? cur.notes,
+              ctx.actor.user_id,
+              ctx.actor.display_name,
+              nowUtcIso,
+            ]
+          );
+          const hdr = upd.rows[0]!;
+          const linesRes = await tx.query<Record<string, unknown>>(
+            `SELECT id, line_no, fiscal_period_id, account_id, cost_center_id, currency_code,
+                    budgeted_minor::text, notes
+             FROM public.budget_lines WHERE accounting_entity_id = $1 AND budget_id = $2 ORDER BY line_no ASC`,
+            [aeId, budgetId]
+          );
+
+          await appendE4Audit(tx, {
+            aeId,
+            siteId: ctx.entity.site_id,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "budget.update",
+            entityTable: "budgets",
+            entityId: budgetId,
+            documentNumber: cur.code,
+            summary: `Updated draft budget ${cur.code}`,
+            requestId: meta.request_id,
+          });
+
+          const responseBody = {
+            ok: true,
+            command_id: commandId,
+            resource_id: budgetId,
+            result_version: Number(hdr["version"]),
+            operation_state: "CLOUD_POSTED",
+            data: {
+              ...hdr,
+              created_at_utc: normalizeIsoTs(hdr["created_at_utc"]),
+              updated_at_utc: normalizeIsoTs(hdr["updated_at_utc"]),
+              lines: linesRes.rows,
+            },
+            meta,
+          };
+          await saveE4Idem(tx, {
+            aeId,
+            idempotencyKey,
+            requestHash,
+            resourceId: budgetId,
+            actorUserId: ctx.actor.user_id,
+            responseBody,
+          });
+          return { statusCode: 200, body: responseBody };
+        }, ctx.actor.user_id);
+      } catch (err) {
+        mapE4PgError(err);
+      }
+    },
+
+    async approveBudget({ ctx, commandId, budgetId, idempotencyKey, requestHash, payload, nowUtcIso, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const existing = await lookupE4Idem(tx, aeId, idempotencyKey);
+          if (existing) {
+            assertIdempotencyActorMatches(
+              existing.actorPrincipalId ?? extractActorPrincipalIdFromBody(existing.responseBody),
+              ctx.actor.user_id
+            );
+            assertIdempotencyHashMatches({
+              storedHash: existing.requestHash,
+              incomingHash: requestHash,
+              requestHashVersion: existing.requestHashVersion,
+            });
+            return { statusCode: 200, body: existing.responseBody };
+          }
+
+          const bRes = await tx.query<{ id: string; code: string; status: string }>(
+            `SELECT id, code, status
+             FROM public.budgets
+             WHERE accounting_entity_id = $1 AND id = $2
+             FOR UPDATE`,
+            [aeId, budgetId]
+          );
+          const cur = bRes.rows[0];
+          if (!cur) {
+            throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Budget not found.");
+          }
+          if (cur.status !== "draft") {
+            throw new MizanApiError("CONFLICT", `Budget cannot be approved from status '${cur.status}'.`, {
+              conflict_reason: cur.status === "locked" ? "BUDGET_LOCKED" : "BUDGET_ALREADY_APPROVED",
+            });
+          }
+
+          await tx.query<{ id: string }>(
+            `SELECT id
+             FROM public.budget_lines
+             WHERE accounting_entity_id = $1 AND budget_id = $2
+             ORDER BY id ASC
+             FOR UPDATE`,
+            [aeId, budgetId]
+          );
+
+          const cntRes = await tx.query<{ cnt: number }>(
+            `SELECT COUNT(*)::int AS cnt FROM public.budget_lines WHERE accounting_entity_id = $1 AND budget_id = $2`,
+            [aeId, budgetId]
+          );
+          if ((cntRes.rows[0]?.cnt ?? 0) < 1) {
+            throw new MizanApiError("VALIDATION_FAILED", "Budget must contain at least one line before approval.");
+          }
+
+          const upd = await tx.query<Record<string, unknown>>(
+            `UPDATE public.budgets
+             SET status = 'approved',
+                 version = version + 1,
+                 updated_by_user_id = $3,
+                 updated_by_name = $4,
+                 updated_at_utc = $5,
+                 approved_by_user_id = $3,
+                 approved_by_name = $4,
+                 approved_at_utc = $5
+             WHERE accounting_entity_id = $1 AND id = $2
+             RETURNING id, accounting_entity_id, code, name, fiscal_year_label, currency_code,
+                       version_no, status, enforcement_mode, notes, version::int AS version,
+                       created_at_utc, updated_at_utc, approved_by_user_id, approved_by_name, approved_at_utc`,
+            [aeId, budgetId, ctx.actor.user_id, ctx.actor.display_name, nowUtcIso]
+          );
+          const hdr = upd.rows[0]!;
+
+          await appendE4Audit(tx, {
+            aeId,
+            siteId: ctx.entity.site_id,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "budget.approve",
+            entityTable: "budgets",
+            entityId: budgetId,
+            documentNumber: cur.code,
+            summary: `Approved budget ${cur.code}${payload.reason ? `: ${payload.reason}` : ""}`,
+            requestId: meta.request_id,
+          });
+
+          const responseBody = {
+            ok: true,
+            command_id: commandId,
+            resource_id: budgetId,
+            result_version: Number(hdr["version"]),
+            operation_state: "CLOUD_POSTED",
+            data: {
+              ...hdr,
+              created_at_utc: normalizeIsoTs(hdr["created_at_utc"]),
+              updated_at_utc: normalizeIsoTs(hdr["updated_at_utc"]),
+              approved_at_utc: normalizeIsoTs(hdr["approved_at_utc"]),
+            },
+            meta,
+          };
+          await saveE4Idem(tx, {
+            aeId,
+            idempotencyKey,
+            requestHash,
+            resourceId: budgetId,
+            actorUserId: ctx.actor.user_id,
+            responseBody,
+          });
+          return { statusCode: 200, body: responseBody };
+        }, ctx.actor.user_id);
+      } catch (err) {
+        mapE4PgError(err);
+      }
+    },
+
+    async lockBudget({ ctx, commandId, budgetId, idempotencyKey, requestHash, payload, nowUtcIso, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const existing = await lookupE4Idem(tx, aeId, idempotencyKey);
+          if (existing) {
+            assertIdempotencyActorMatches(
+              existing.actorPrincipalId ?? extractActorPrincipalIdFromBody(existing.responseBody),
+              ctx.actor.user_id
+            );
+            assertIdempotencyHashMatches({
+              storedHash: existing.requestHash,
+              incomingHash: requestHash,
+              requestHashVersion: existing.requestHashVersion,
+            });
+            return { statusCode: 200, body: existing.responseBody };
+          }
+
+          const bRes = await tx.query<{ id: string; code: string; status: string }>(
+            `SELECT id, code, status
+             FROM public.budgets
+             WHERE accounting_entity_id = $1 AND id = $2
+             FOR UPDATE`,
+            [aeId, budgetId]
+          );
+          const cur = bRes.rows[0];
+          if (!cur) {
+            throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Budget not found.");
+          }
+          if (cur.status !== "approved") {
+            throw new MizanApiError("CONFLICT", `Budget must be approved before locking (current='${cur.status}').`, {
+              conflict_reason: cur.status === "locked" ? "BUDGET_ALREADY_LOCKED" : "BUDGET_MUST_BE_APPROVED_BEFORE_LOCK",
+            });
+          }
+
+          const upd = await tx.query<Record<string, unknown>>(
+            `UPDATE public.budgets
+             SET status = 'locked',
+                 version = version + 1,
+                 updated_by_user_id = $3,
+                 updated_by_name = $4,
+                 updated_at_utc = $5,
+                 locked_by_user_id = $3,
+                 locked_by_name = $4,
+                 locked_at_utc = $5
+             WHERE accounting_entity_id = $1 AND id = $2
+             RETURNING id, accounting_entity_id, code, name, fiscal_year_label, currency_code,
+                       version_no, status, enforcement_mode, notes, version::int AS version,
+                       created_at_utc, updated_at_utc, approved_by_user_id, approved_by_name, approved_at_utc,
+                       locked_by_user_id, locked_by_name, locked_at_utc`,
+            [aeId, budgetId, ctx.actor.user_id, ctx.actor.display_name, nowUtcIso]
+          );
+          const hdr = upd.rows[0]!;
+
+          await appendE4Audit(tx, {
+            aeId,
+            siteId: ctx.entity.site_id,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "budget.lock",
+            entityTable: "budgets",
+            entityId: budgetId,
+            documentNumber: cur.code,
+            summary: `Locked budget ${cur.code}${payload.reason ? `: ${payload.reason}` : ""}`,
+            requestId: meta.request_id,
+          });
+
+          const responseBody = {
+            ok: true,
+            command_id: commandId,
+            resource_id: budgetId,
+            result_version: Number(hdr["version"]),
+            operation_state: "CLOUD_POSTED",
+            data: {
+              ...hdr,
+              created_at_utc: normalizeIsoTs(hdr["created_at_utc"]),
+              updated_at_utc: normalizeIsoTs(hdr["updated_at_utc"]),
+              approved_at_utc: hdr["approved_at_utc"] ? normalizeIsoTs(hdr["approved_at_utc"]) : null,
+              locked_at_utc: normalizeIsoTs(hdr["locked_at_utc"]),
+            },
+            meta,
+          };
+          await saveE4Idem(tx, {
+            aeId,
+            idempotencyKey,
+            requestHash,
+            resourceId: budgetId,
+            actorUserId: ctx.actor.user_id,
+            responseBody,
+          });
+          return { statusCode: 200, body: responseBody };
+        }, ctx.actor.user_id);
+      } catch (err) {
+        mapE4PgError(err);
+      }
+    },
+  };
+}

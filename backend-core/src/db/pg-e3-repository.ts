@@ -13,6 +13,7 @@ import {
   assertIdempotencyActorMatches,
   extractActorPrincipalIdFromBody,
 } from "./persistence-port.js";
+import { enforceBudgetGuardInTx } from "./budget-guard.js";
 import type { SqlExecutor } from "./pg-migrator.js";
 import { withTenantAppTransaction, type PgSessionRunner } from "./pg-repository.js";
 import { getBaseCurrencyInTx, loadPostingMaps, resolveAccountChecked } from "./pg-p2p-helpers.js";
@@ -1885,6 +1886,15 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             postingLines.push({ accountId: taxAcc.account_id, amount: -serverTaxTotal, memo: `POS Tax Output ${docNum}` });
           }
 
+          await enforceBudgetGuardInTx(tx, {
+            aeId,
+            fiscalPeriodId: periodRow.id,
+            lines: postingLines.map((pl) => ({
+              accountId: pl.accountId,
+              baseAmountMinor: pl.amount,
+            })),
+          });
+
           let lineNo = 1;
           for (const pl of postingLines) {
             await tx.query(
@@ -2219,6 +2229,20 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
               nowUtcIso,
             ]
           );
+
+          const deliveryBudgetLines = resolvedDeliveryLines.flatMap((dl) =>
+            dl.lineCostMinor > 0n
+              ? [
+                  { accountId: dl.item.cogs_account_id, baseAmountMinor: dl.lineCostMinor },
+                  { accountId: dl.item.inventory_account_id, baseAmountMinor: -dl.lineCostMinor },
+                ]
+              : []
+          );
+          await enforceBudgetGuardInTx(tx, {
+            aeId,
+            fiscalPeriodId: periodRow.id,
+            lines: deliveryBudgetLines,
+          });
 
           let lineNo = 1;
           for (const dl of resolvedDeliveryLines) {

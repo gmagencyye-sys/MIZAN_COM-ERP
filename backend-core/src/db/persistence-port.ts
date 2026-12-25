@@ -52,6 +52,7 @@ import { createInMemoryWave2bPersistencePort, type MizanWave2bPersistencePort } 
 import { createInMemoryV1ClosurePersistencePort, type MizanV1ClosurePersistencePort } from "./v1-closure-port.js";
 import { createInMemoryE2PersistencePort, type MizanE2PersistencePort } from "./e2-port.js";
 import type { MizanE3PersistencePort } from "./e3-port.js";
+import { createInMemoryE4PersistencePort, type MizanE4PersistencePort } from "./e4-port.js";
 import type { JournalOutput } from "../contracts/e2-schemas.js";
 import { InMemoryUniversalFoundationPort, type UniversalFoundationPort } from "./pg-universal-foundation-repo.js";
 
@@ -104,7 +105,11 @@ export interface StoredJournalEntry {
   readonly entryDate: string;
   readonly description: string;
   readonly reversalOfId: string | null;
-  readonly lines: readonly (ValidatedPostingLine & { readonly lineNo: number; readonly memo: string })[];
+  readonly lines: readonly (ValidatedPostingLine & {
+    readonly lineNo: number;
+    readonly costCenterId?: string | null;
+    readonly memo: string;
+  })[];
   readonly attribution: DocumentAttribution;
 }
 
@@ -281,6 +286,7 @@ export interface MizanPersistencePort {
   readonly v1Closure?: MizanV1ClosurePersistencePort;
   readonly e2?: MizanE2PersistencePort;
   readonly e3?: MizanE3PersistencePort;
+  readonly e4?: MizanE4PersistencePort;
   readonly universalFoundation?: UniversalFoundationPort;
 }
 
@@ -502,7 +508,11 @@ export function createInMemoryPersistencePort(
         );
       }
 
-      const normalizedLines: (ValidatedPostingLine & { readonly lineNo: number; readonly memo: string })[] =
+      const normalizedLines: (ValidatedPostingLine & {
+        readonly lineNo: number;
+        readonly costCenterId?: string | null;
+        readonly memo: string;
+      })[] =
         payload.lines.map((line, index) => {
           const account = repo.accounts.get(line.account_id);
           if (!account || account.accountingEntityId !== aeId) {
@@ -543,6 +553,7 @@ export function createInMemoryPersistencePort(
             exchangeRate: rate,
             baseAmountMinor,
             isFxPosition: account.isFxPosition,
+            costCenterId: line.cost_center_id ?? null,
             memo: line.memo?.trim() ?? "",
           };
         });
@@ -702,6 +713,7 @@ export function createInMemoryPersistencePort(
       const mirrorLines = buildExactReversalLines(original.lines).map((l, idx) => ({
         ...l,
         lineNo: idx + 1,
+        costCenterId: original.lines[idx]?.costCenterId ?? null,
         memo: `Reversal of ${original.documentNumber}: ${payload.reason.trim()}`,
       }));
 
@@ -749,6 +761,7 @@ export function createInMemoryPersistencePort(
           amount_minor: l.amountMinor.toString(),
           exchange_rate: l.exchangeRate,
           base_amount_minor: l.baseAmountMinor.toString(),
+          cost_center_id: l.costCenterId ?? null,
           memo: l.memo,
         })),
         attribution,
@@ -1140,6 +1153,7 @@ export function createInMemoryPersistencePort(
     onboarding: createInMemoryOnboardingPersistencePort(),
     v1Closure: createInMemoryV1ClosurePersistencePort(repo),
     e2: createInMemoryE2PersistencePort(repo),
+    e4: createInMemoryE4PersistencePort(repo),
     universalFoundation: new InMemoryUniversalFoundationPort(),
   };
 }

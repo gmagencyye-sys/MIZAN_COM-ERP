@@ -1,6 +1,6 @@
 # MIZANCOM ERP360 — Living Spec & Module Parity Reference
 
-> **وثيقة مرجعية حيّة مضغوطة — تحديث PR #9 (2026-12-25):** آخر تحقق CI للكود على HEAD `949ba405911449c9873aaf7485a67692e71f3318` هو Run #364 (`51758273286`) بنتيجة 10/10 SUCCESS. PR #9 ما زال مفتوحاً أثناء هذا التحديث الوثائقي. المرجع الحالي: 60/60 V1.0 Universal، 25 migrations، OpenAPI 3.1.0 (216 paths / 280 operations)، وحالة M57 الجزئية وديون Android موضحة أدناه.
+> **آخر تحديث مرجعي — PR #10 (2026-12-25):** HEAD `b1ac2ba4a851e160ce90ef118273bdc731303f4b` اجتاز Run #370 (`51814716933`) بنتيجة 10/10 SUCCESS. PR #10 يغلق M35/M36 فقط ضمن E4؛ جميع الوحدات الستين تظل V1.0 Universal. المرجع الحالي: 26 migrations، OpenAPI 3.1.0 (228 paths / 296 operations)، 146 FORCE RLS، 187 صلاحية، flags 44/16 وvertical closure 43/60 باستبعاد M57 الجزئي. C01–C09 لا تزال NOT_VERIFIED.
 
 ---
 
@@ -15,7 +15,7 @@
 ## 2. هرمية السلطة (`Normative Authority` vs `Empirical Evidence`)
 1. **قرار المالك الصريح** في المهمة الحالية (عند فتح قفل افتراضي ضمن نطاق محدد).
 2. **الدستور المعماري المجمّد (`Normative`):** `docs/v2_migration/ADR_023_DUAL_NATIVE_UNIFIED_ARCHITECTURE.md` وملاحق الأقفال (`CON-01..15`).
-3. **العقود البرمجية الحية (`Contract`):** `backend-core/src/security/permissions.ts` (`187`)، `backend-core/openapi/mizan-v2.openapi.json` (`3.1.0`, `216 paths / 280 operations`)، `backend-core/src/db/migrations/0001..0025*.sql`، `web-app/src/domain/modulesCatalog.ts` (`WEB_UNIVERSAL_60_MODULES`, 60; legacy manifest 33 entries)، `app/schemas/.../8.json`.
+3. **العقود البرمجية الحية (`Contract`):** `backend-core/src/security/permissions.ts` (`187`)، `backend-core/openapi/mizan-v2.openapi.json` (`3.1.0`, `228 paths / 296 operations`)، `backend-core/src/db/migrations/0001..0026*.sql`، `web-app/src/domain/modulesCatalog.ts` (`WEB_UNIVERSAL_60_MODULES`, 60; legacy manifest 33 entries)، `app/schemas/.../8.json`.
 4. **الحقيقة الإمبيريقية الخارجية (`Empirical`):** `docs/EXTERNAL_TRUTH_SNAPSHOT.json` — المرجع المعتمد لنتائج CI (`Run 120..125`) ومصفوفة إغلاق E1/E2 (`docs/v2_migration/E1_E2_CLOSURE_EVIDENCE_MATRIX.md`) و`Neon Staging` و`Railway Staging` (`Run 82`).
 5. **سجل التنفيذ (`Append-Only`):** `MIZAN_EXECUTION_PROGRESS.md` (أثر تاريخي لا يتقدم على اللقطة الخارجية أو الشيفرة الحية).
 6. **مستندات قديمة تحتاج توحيداً لاحقاً (لا يُعتمد عليها كأرقام حية):** `README.md`، `metadata.json`، `v1.0.1/v1.0.2` (لا تُنسخ شاراتها التاريخية كدليل حالي).
@@ -236,6 +236,6 @@ PR #9: unify the V1.0 Universal constitution and full 60-module catalogue; resol
 
 ---
 
-## PR #9 current authoritative state
+## PR #9 historical code-and-CI record (superseded by PR #10)
 
 Run #364 (`51758273286`) completed 10/10 SUCCESS on exact code HEAD `949ba405911449c9873aaf7485a67692e71f3318`. Web: 107/107, including numeric functional_module_id parity and tampered-ID rejection. Android APK and Unit/Robolectric succeeded; Room v8 checksum remained unchanged. M57's inherited true flag only records partial structure; live Cloud-Linked sync remains open. AUD-10=CLOSED; AUD-08=CI_VERIFIED / LIVE_NOT_VERIFIED; TD-07/CON-14=OPEN in E5. M59 discrepancy remains verbatim as stated in the controlling header. C01–C09 are NOT_VERIFIED.

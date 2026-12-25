@@ -258,12 +258,13 @@ async function main() {
     const runner = pgRepo.createNodePgRunner(pool);
 
     const appliedMigrations = await pgMigrator.runForwardOnlyMigrations(adminExec, MIGRATIONS_DIR);
-    assert.equal(appliedMigrations.length, 25, "Expected all 25 forward-only migrations (0001..0025)");
+    assert.equal(appliedMigrations.length, 26, "Expected all 26 forward-only migrations (0001..0026)");
     assert.equal(appliedMigrations[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
     assert.equal(appliedMigrations[21]?.filename, "0022_e1_universal_foundation.sql");
     assert.equal(appliedMigrations[22]?.filename, "0023_e1_registry_sync_and_e2_completion.sql");
     assert.equal(appliedMigrations[23]?.filename, "0024_e3_commercial_financial_integrity.sql");
     assert.equal(appliedMigrations[24]?.filename, "0025_m07_m14_m13_e3_final_closure.sql");
+    assert.equal(appliedMigrations[25]?.filename, "0026_e4_m35_m36_cost_centers_and_budgets.sql");
 
     // Provision THREE distinct Firebase Auth Emulator users:
     //   Maker        = accountant (creates/submits Batch 3 docs, lacks approval.approve -> 403 RBAC proof)
@@ -2966,6 +2967,119 @@ async function main() {
       () => (document.querySelector('[data-testid="posting-maps-panel"]')?.textContent ?? "").includes("5990")
     );
 
+    // Real Browser E2E — Wave E4 Slice 1: M35 (Cost Centers & Dimensions) + M36 (Budgets & Variance Control)
+    const e4PeriodId = randomUUID();
+    await adminExec.query(
+      `INSERT INTO public.fiscal_periods (id, accounting_entity_id, code, name, start_date, end_date, status)
+       VALUES ($1, $2, '2027-07', 'July 2027 E4', '2027-07-01', '2027-07-31', 'open')`,
+      [e4PeriodId, aeId]
+    );
+    await checkerPage.reload({ waitUntil: "networkidle" });
+    await signInAndSync(checkerPage, checkerEmail);
+    const periodSelectLocator = checkerPage.locator(
+      'select[aria-label="اختيار الفترة المالية"], select[aria-label="Select fiscal period"]'
+    ).first();
+    await periodSelectLocator.waitFor();
+    await periodSelectLocator.selectOption(e4PeriodId);
+    await checkerPage.waitForFunction(
+      (pid) => document.querySelector('[data-testid="topbar-context"]')?.getAttribute("data-period-id") === pid,
+      e4PeriodId
+    );
+
+    await clickNavTestId(checkerPage, "nav-cost-centers");
+    await checkerPage.waitForSelector('[data-testid="cost-centers-view"]');
+    await checkerPage.fill('[data-testid="dim-code-input"]', "DEPT");
+    await checkerPage.fill('[data-testid="dim-name-input"]', "E4 Department");
+    const [e4DimRes] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/dimensions`) && r.status() === 201),
+      checkerPage.click('[data-testid="dim-create-submit"]'),
+    ]);
+    const e4DimensionId = (await e4DimRes.json())?.data?.id;
+    assert.ok(e4DimensionId, "M35 dimension create must return id");
+    await checkerPage.waitForFunction(
+      () => (document.querySelector('[data-testid="cc-dimension-select"]')?.textContent ?? "").includes("DEPT")
+    );
+    await checkerPage.selectOption('[data-testid="cc-dimension-select"]', e4DimensionId);
+    await checkerPage.fill('[data-testid="cc-code-input"]', "CC-E4-OPS");
+    await checkerPage.fill('[data-testid="cc-name-input"]', "E4 Operations");
+    const [e4CcRes] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/cost-centers`) && r.status() === 201),
+      checkerPage.click('[data-testid="cc-create-submit"]'),
+    ]);
+    const e4CostCenterId = (await e4CcRes.json())?.data?.id;
+    assert.ok(e4CostCenterId, "M35 cost center create must return id");
+    await checkerPage.waitForSelector('[data-testid="cc-row-CC-E4-OPS"]');
+
+    await checkerPage.click('[data-testid="ledger-tab-budgets"]');
+    await checkerPage.waitForSelector('[data-testid="budgets-view"]');
+    await checkerPage.fill('[data-testid="budget-code-input"]', "BUD-E4-BLK");
+    await checkerPage.fill('[data-testid="budget-name-input"]', "E4 Blocking Budget");
+    await checkerPage.selectOption('[data-testid="budget-mode-select"]', "block_over_budget");
+    await checkerPage.selectOption('[data-testid="budget-line-period-0"]', e4PeriodId);
+    await checkerPage.selectOption('[data-testid="budget-line-account-0"]', m02AccountId);
+    await checkerPage.selectOption('[data-testid="budget-line-cc-0"]', e4CostCenterId);
+    await checkerPage.fill('[data-testid="budget-line-amount-0"]', "1000");
+    const [e4BudRes] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/budgets`) && r.status() === 201),
+      checkerPage.click('[data-testid="budget-create-submit"]'),
+    ]);
+    const e4BudgetId = (await e4BudRes.json())?.data?.id;
+    assert.ok(e4BudgetId, "M36 budget create must return id");
+    await checkerPage.waitForSelector('[data-testid="budget-approve-BUD-E4-BLK"]');
+    await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/budgets/${e4BudgetId}/approve`) && r.status() === 200),
+      checkerPage.click('[data-testid="budget-approve-BUD-E4-BLK"]'),
+    ]);
+
+    await checkerPage.click('[data-testid="ledger-tab-journal"]');
+    await checkerPage.waitForSelector('[data-testid="journal-line-account-0"]');
+    await checkerPage.waitForFunction(
+      (ccId) => Array.from(document.querySelector('[data-testid="journal-line-cost-center-0"]')?.querySelectorAll("option") ?? []).some((o) => o.value === ccId),
+      e4CostCenterId
+    );
+    await checkerPage.selectOption('[data-testid="journal-line-account-0"]', m02AccountId);
+    await checkerPage.selectOption('[data-testid="journal-line-cost-center-0"]', e4CostCenterId);
+    await checkerPage.selectOption('[data-testid="journal-line-account-1"]', expPayableId);
+    await checkerPage.fill("#journal-entry-date", "2027-07-15");
+    await checkerPage.fill("#journal-entry-description", "E4 Cost Center Spend Within Budget");
+    await checkerPage.fill("#journal-line-debit-0", "600");
+    await checkerPage.fill("#journal-line-credit-1", "600");
+    const [e4InBudRes] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/journal-entries`) && !r.url().includes("/reverse") && r.status() === 201),
+      checkerPage.click('[data-testid="journal-post-submit-btn"]'),
+    ]);
+    const e4InBudBody = await e4InBudRes.json();
+    const e4InBudgetJeId = e4InBudBody?.resource_id ?? e4InBudBody?.data?.id;
+    assert.ok(e4InBudgetJeId, "M35 cost-center attributed JE within budget must post");
+
+    await checkerPage.fill("#journal-entry-description", "E4 Over Budget Blocked");
+    await checkerPage.fill("#journal-line-debit-0", "500");
+    await checkerPage.fill("#journal-line-credit-1", "500");
+    const [e4OverBudRes] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/journal-entries`) && !r.url().includes("/reverse") && r.status() === 409),
+      checkerPage.click('[data-testid="journal-post-submit-btn"]'),
+    ]);
+    const e4OverBudJson = await e4OverBudRes.json();
+    assert.equal(e4OverBudJson?.error?.details?.conflict_reason, "BUDGET_EXCEEDED", "Over-budget JE must fail 409 BUDGET_EXCEEDED");
+    await checkerPage.waitForFunction(
+      () => (document.querySelector('[role="alert"]')?.textContent ?? "").includes("BUDGET_EXCEEDED")
+    );
+
+    // Reload browser and confirm M35 Cost Center Summary & M36 Live Variance persistence
+    await checkerPage.reload({ waitUntil: "networkidle" });
+    await signInAndSync(checkerPage, checkerEmail);
+    await clickNavTestId(checkerPage, "nav-cost-centers");
+    await checkerPage.waitForSelector('[data-testid="cc-row-CC-E4-OPS"]');
+    await checkerPage.waitForFunction(
+      () => (document.querySelector('[data-testid="cc-row-CC-E4-OPS"]')?.textContent ?? "").includes("6.00 SAR")
+    );
+    await checkerPage.click('[data-testid="ledger-tab-budgets"]');
+    await checkerPage.waitForSelector('[data-testid="budget-variance-panel"]');
+    assert.ok((await checkerPage.textContent('[data-testid="variance-total-budgeted"]'))?.includes("10.00 SAR"));
+    assert.ok((await checkerPage.textContent('[data-testid="variance-total-actual"]'))?.includes("6.00 SAR"));
+    assert.ok((await checkerPage.textContent('[data-testid="variance-total-variance"]'))?.includes("4.00 SAR"));
+    assert.ok((await checkerPage.textContent('[data-testid="variance-total-utilization"]'))?.includes("60.00%"));
+
     // Real Browser E2E — M06 Unified Parties (UI -> REST -> PostgreSQL -> Reload Persistence)
     await clickNavTestId(checkerPage, "nav-commercial");
     await checkerPage.waitForSelector('[data-testid="commercial-tab-parties"]');
@@ -3428,6 +3542,49 @@ async function main() {
            AND action = 'posting_map.upserted'`,
         [aeId]
       );
+      const e4Dimension = await tx.query(
+        `SELECT id, code, name, is_active
+         FROM public.analytical_dimensions
+         WHERE accounting_entity_id = $1 AND id = $2::uuid
+         LIMIT 1`,
+        [aeId, e4DimensionId]
+      );
+      const e4CostCenter = await tx.query(
+        `SELECT id, code, name, dimension_id, is_active
+         FROM public.cost_centers
+         WHERE accounting_entity_id = $1 AND id = $2::uuid
+         LIMIT 1`,
+        [aeId, e4CostCenterId]
+      );
+      const e4Budget = await tx.query(
+        `SELECT id, code, name, status, enforcement_mode
+         FROM public.budgets
+         WHERE accounting_entity_id = $1 AND id = $2::uuid
+         LIMIT 1`,
+        [aeId, e4BudgetId]
+      );
+      const e4BudgetLine = await tx.query(
+        `SELECT fiscal_period_id, account_id, cost_center_id, budgeted_minor::text
+         FROM public.budget_lines
+         WHERE accounting_entity_id = $1 AND budget_id = $2::uuid
+         ORDER BY line_no ASC LIMIT 1`,
+        [aeId, e4BudgetId]
+      );
+      const e4Posting = await tx.query(
+        `SELECT p.account_id, p.cost_center_id, p.base_amount_minor::text
+         FROM public.postings p
+         WHERE p.accounting_entity_id = $1
+           AND p.journal_entry_id = $2::uuid
+           AND p.cost_center_id = $3::uuid`,
+        [aeId, e4InBudgetJeId, e4CostCenterId]
+      );
+      const e4BlockedCount = await tx.query(
+        `SELECT COUNT(*)::int AS cnt
+         FROM public.journal_entries
+         WHERE accounting_entity_id = $1
+           AND description = 'E4 Over Budget Blocked'`,
+        [aeId]
+      );
       return {
         ap: ar.rows[0]?.variance_minor,
         ar: recAr.rows[0]?.variance_minor,
@@ -3446,6 +3603,12 @@ async function main() {
         m02PostingMap: m02PostingMap.rows[0] ?? null,
         m02AccountAuditCount: m02AccountAudit.rows[0]?.cnt ?? 0,
         m02PostingMapAuditCount: m02PostingMapAudit.rows[0]?.cnt ?? 0,
+        e4Dimension: e4Dimension.rows[0] ?? null,
+        e4CostCenter: e4CostCenter.rows[0] ?? null,
+        e4Budget: e4Budget.rows[0] ?? null,
+        e4BudgetLine: e4BudgetLine.rows[0] ?? null,
+        e4Posting: e4Posting.rows[0] ?? null,
+        e4BlockedJeCount: e4BlockedCount.rows[0]?.cnt ?? 0,
       };
     });
 
@@ -3486,6 +3649,17 @@ async function main() {
     assert.equal(pgCheck.m02PostingMap?.is_active, true, "M02 posting map must remain active");
     assert.equal(pgCheck.m02AccountAuditCount, 1, "M02 account creation must append exactly one account.created audit event");
     assert.equal(pgCheck.m02PostingMapAuditCount, 1, "M02 posting map update must append exactly one posting_map.upserted audit event");
+    assert.equal(pgCheck.e4Dimension?.code, "DEPT", "M35 analytical dimension must persist in PostgreSQL");
+    assert.equal(pgCheck.e4CostCenter?.code, "CC-E4-OPS", "M35 cost center must persist in PostgreSQL");
+    assert.equal(pgCheck.e4CostCenter?.dimension_id, e4DimensionId, "M35 cost center must link to dimension_id");
+    assert.equal(pgCheck.e4Budget?.code, "BUD-E4-BLK", "M36 budget must persist in PostgreSQL");
+    assert.equal(pgCheck.e4Budget?.status, "approved", "M36 budget must persist as approved");
+    assert.equal(pgCheck.e4Budget?.enforcement_mode, "block_over_budget", "M36 budget enforcement_mode must persist");
+    assert.equal(pgCheck.e4BudgetLine?.budgeted_minor, "1000", "M36 budget line must store exact 1000 minor units");
+    assert.equal(pgCheck.e4BudgetLine?.cost_center_id, e4CostCenterId, "M36 budget line must link to e4CostCenterId");
+    assert.equal(pgCheck.e4Posting?.cost_center_id, e4CostCenterId, "Postings row must attribute e4CostCenterId");
+    assert.equal(pgCheck.e4Posting?.base_amount_minor, "600", "Postings row must persist exact 600 base_amount_minor");
+    assert.equal(pgCheck.e4BlockedJeCount, 0, "Blocked over-budget attempt must leave ZERO orphan journal_entries/postings");
     assert.ok(pgCheck.actions.includes("export.csv"), "Audit log must contain export.csv");
     assert.ok(pgCheck.actions.includes("fiscal_period.lock"), "Audit log must contain fiscal_period.lock");
     assert.ok(pgCheck.actions.includes("fiscal_period.annual_close"), "Audit log must contain fiscal_period.annual_close");
@@ -3505,6 +3679,10 @@ async function main() {
     assert.ok(pgCheck.actions.includes("journal_entry.post"), "Audit log must contain journal_entry.post");
     assert.ok(pgCheck.actions.includes("journal_entry.reverse"), "Audit log must contain journal_entry.reverse");
     assert.ok(pgCheck.actions.includes("account.created"), "Audit log must contain account.created");
+    assert.ok(pgCheck.actions.includes("dimension.create"), "Audit log must contain dimension.create");
+    assert.ok(pgCheck.actions.includes("cost_center.create"), "Audit log must contain cost_center.create");
+    assert.ok(pgCheck.actions.includes("budget.create"), "Audit log must contain budget.create");
+    assert.ok(pgCheck.actions.includes("budget.approve"), "Audit log must contain budget.approve");
 
     assert.equal(pageErrors.length, 0, `Uncaught browser page errors: ${pageErrors.join("; ")}`);
     assert.equal(unexpectedServerErrors.length, 0, `Unexpected HTTP 5xx responses: ${unexpectedServerErrors.join("; ")}`);

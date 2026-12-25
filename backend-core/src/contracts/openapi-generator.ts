@@ -3001,6 +3001,136 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           responses: { "200": { description: "Backup restore verification succeeded" }, ...standardErrorResponses },
         },
       },
+      "/entities/{ae_id}/dimensions": {
+        get: {
+          operationId: "listAnalyticalDimensions",
+          summary: "List analytical accounting dimensions for an accounting entity (M35)",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Analytical dimensions list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createAnalyticalDimension",
+          summary: "Create a new analytical dimension (M35)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Analytical dimension created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/dimensions/{dimension_id}": {
+        patch: {
+          operationId: "updateAnalyticalDimension",
+          summary: "Update an analytical dimension (M35)",
+          parameters: [aeIdParam, uuidPathParam("dimension_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Analytical dimension updated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/cost-centers": {
+        get: {
+          operationId: "listCostCenters",
+          summary: "List hierarchical cost centers for an accounting entity (M35)",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Cost centers list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createCostCenter",
+          summary: "Create a hierarchical cost center optionally linked to an analytical dimension (M35)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Cost center created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/cost-centers/summary": {
+        get: {
+          operationId: "getCostCenterSummary",
+          summary: "Server-computed base-currency financial summary per cost center from postings (M35)",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Cost center financial summary" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/cost-centers/{cost_center_id}": {
+        patch: {
+          operationId: "updateCostCenter",
+          summary: "Update cost center details or parent hierarchy with concurrency-safe cycle prevention (M35)",
+          parameters: [aeIdParam, uuidPathParam("cost_center_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Cost center updated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/cost-centers/{cost_center_id}/deactivate": {
+        post: {
+          operationId: "deactivateCostCenter",
+          summary: "Deactivate a cost center (M35)",
+          parameters: [aeIdParam, uuidPathParam("cost_center_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Cost center deactivated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/cost-centers/{cost_center_id}/activate": {
+        post: {
+          operationId: "activateCostCenter",
+          summary: "Activate a cost center (M35)",
+          parameters: [aeIdParam, uuidPathParam("cost_center_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Cost center activated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/budgets": {
+        get: {
+          operationId: "listBudgets",
+          summary: "List budgets for an accounting entity (M36)",
+          parameters: [aeIdParam],
+          responses: { "200": { description: "Budgets list" }, ...standardErrorResponses },
+        },
+        post: {
+          operationId: "createBudget",
+          summary: "Create a draft budget with period/account/cost-center lines (M36)",
+          parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "201": { description: "Draft budget created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/budgets/{budget_id}": {
+        get: {
+          operationId: "getBudget",
+          summary: "Get a single budget and its lines (M36)",
+          parameters: [aeIdParam, uuidPathParam("budget_id")],
+          responses: { "200": { description: "Budget detail" }, ...standardErrorResponses },
+        },
+        patch: {
+          operationId: "updateDraftBudget",
+          summary: "Update a draft budget and its lines; rejected with 409 after approval (M36)",
+          parameters: [aeIdParam, uuidPathParam("budget_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Draft budget updated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/budgets/{budget_id}/variance": {
+        get: {
+          operationId: "getBudgetVariance",
+          summary: "Compute budget vs actual and BigInt utilization_bps variance report (M36)",
+          parameters: [aeIdParam, uuidPathParam("budget_id")],
+          responses: { "200": { description: "Budget variance report" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/budgets/{budget_id}/approve": {
+        post: {
+          operationId: "approveBudget",
+          summary: "Approve a draft budget, freezing its lines and activating enforcement (M36)",
+          parameters: [aeIdParam, uuidPathParam("budget_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Budget approved" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/budgets/{budget_id}/lock": {
+        post: {
+          operationId: "lockBudget",
+          summary: "Lock an approved budget permanently (M36)",
+          parameters: [aeIdParam, uuidPathParam("budget_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "Budget locked" }, ...standardErrorResponses },
+        },
+      },
     },
     components: {
       securitySchemes: {

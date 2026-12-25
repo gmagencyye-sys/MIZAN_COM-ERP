@@ -37,6 +37,7 @@ import {
   extractActorPrincipalIdFromBody,
   formatDocumentNumber,
 } from "./persistence-port.js";
+import { enforceBudgetGuardInTx } from "./budget-guard.js";
 import type { SqlExecutor } from "./pg-migrator.js";
 import {
   consumeBatchesFefoInTx,
@@ -428,6 +429,14 @@ async function insertBalancedJournalEntryInTx(
 ): Promise<{ journalEntryId: string; documentNumber: string }> {
   const aeId = params.ctx.entity.accounting_entity_id;
   validateDoubleEntryPostings(params.baseCurrencyCode, params.lines);
+  await enforceBudgetGuardInTx(tx, {
+    aeId,
+    fiscalPeriodId: params.fiscalPeriodId,
+    lines: params.lines.map((l) => ({
+      accountId: l.accountId,
+      baseAmountMinor: l.baseAmountMinor,
+    })),
+  });
 
   const jeId = randomUUID();
   const docSeq = await allocateSeq(tx, aeId, params.ctx.entity.site_code, "JE");

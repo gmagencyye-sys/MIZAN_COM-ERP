@@ -49,6 +49,7 @@ export interface ApiHttpResult<T> {
   readonly data?: T;
   readonly errorCode?: string;
   readonly errorMessage?: string;
+  readonly conflictReason?: string;
 }
 
 export interface TrialBalanceRow {
@@ -1475,16 +1476,18 @@ export class MizanWebApiClient {
 
     const parsed = await response.json().catch(() => undefined);
     if (!response.ok) {
+      const errObj = parsed as
+        | { error?: { code?: string; message?: string; details?: { conflict_reason?: string } } }
+        | undefined;
       return {
         ok: false,
         status: response.status,
         data: parsed as T | undefined,
-        errorCode:
-          (parsed as { error?: { code?: string } } | undefined)?.error?.code ??
-          `HTTP_${response.status}`,
-        errorMessage:
-          (parsed as { error?: { message?: string } } | undefined)?.error?.message ??
-          response.statusText,
+        errorCode: errObj?.error?.code ?? `HTTP_${response.status}`,
+        errorMessage: errObj?.error?.message ?? response.statusText,
+        ...(errObj?.error?.details?.conflict_reason
+          ? { conflictReason: errObj.error.details.conflict_reason }
+          : {}),
       };
     }
 
@@ -4461,6 +4464,240 @@ export class MizanWebApiClient {
       }
     );
   }
+
+  // ===========================================================================
+  // Wave E4 Slice 1 — M35 Cost Centers & Dimensions + M36 Budgets & Variance
+  // ===========================================================================
+
+  listAnalyticalDimensions(aeId: string, includeInactive = false) {
+    const query = includeInactive ? "?include_inactive=true" : "";
+    return this.requestJson<{ items: readonly AnalyticalDimensionItem[] }>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/dimensions${query}`
+    );
+  }
+
+  createAnalyticalDimension(
+    aeId: string,
+    payload: CreateAnalyticalDimensionPayload,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<AnalyticalDimensionItem>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/dimensions`,
+      {
+        accountingEntityId: aeId,
+        payload,
+        idempotencyKey,
+        wrapCommandEnvelope: true,
+      }
+    );
+  }
+
+  updateAnalyticalDimension(
+    aeId: string,
+    dimensionId: string,
+    expectedVersion: number | undefined,
+    payload: UpdateAnalyticalDimensionPayload,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<AnalyticalDimensionItem>(
+      "PATCH",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/dimensions/${encodeURIComponent(dimensionId)}`,
+      {
+        accountingEntityId: aeId,
+        payload,
+        expectedVersion,
+        idempotencyKey,
+        wrapCommandEnvelope: true,
+      }
+    );
+  }
+
+  listCostCenters(aeId: string, includeInactive = false) {
+    const query = includeInactive ? "?include_inactive=true" : "";
+    return this.requestJson<{ items: readonly CostCenterItem[] }>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/cost-centers${query}`
+    );
+  }
+
+  getCostCenterSummary(aeId: string, fiscalPeriodId?: string) {
+    const query = fiscalPeriodId?.trim()
+      ? `?fiscal_period_id=${encodeURIComponent(fiscalPeriodId.trim())}`
+      : "";
+    return this.requestJson<CostCenterSummaryResponse>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/cost-centers/summary${query}`
+    );
+  }
+
+  createCostCenter(
+    aeId: string,
+    payload: CreateCostCenterPayload,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<CostCenterItem>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/cost-centers`,
+      {
+        accountingEntityId: aeId,
+        payload,
+        idempotencyKey,
+        wrapCommandEnvelope: true,
+      }
+    );
+  }
+
+  updateCostCenter(
+    aeId: string,
+    costCenterId: string,
+    expectedVersion: number | undefined,
+    payload: UpdateCostCenterPayload,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<CostCenterItem>(
+      "PATCH",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/cost-centers/${encodeURIComponent(costCenterId)}`,
+      {
+        accountingEntityId: aeId,
+        payload,
+        expectedVersion,
+        idempotencyKey,
+        wrapCommandEnvelope: true,
+      }
+    );
+  }
+
+  deactivateCostCenter(
+    aeId: string,
+    costCenterId: string,
+    reason?: string,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<CostCenterItem>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/cost-centers/${encodeURIComponent(costCenterId)}/deactivate`,
+      {
+        accountingEntityId: aeId,
+        payload: reason ? { reason } : {},
+        idempotencyKey,
+        wrapCommandEnvelope: true,
+      }
+    );
+  }
+
+  activateCostCenter(
+    aeId: string,
+    costCenterId: string,
+    reason?: string,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<CostCenterItem>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/cost-centers/${encodeURIComponent(costCenterId)}/activate`,
+      {
+        accountingEntityId: aeId,
+        payload: reason ? { reason } : {},
+        idempotencyKey,
+        wrapCommandEnvelope: true,
+      }
+    );
+  }
+
+  listBudgets(aeId: string) {
+    return this.requestJson<{ items: readonly BudgetItem[] }>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/budgets`
+    );
+  }
+
+  getBudget(aeId: string, budgetId: string) {
+    return this.requestJson<BudgetItem>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/budgets/${encodeURIComponent(budgetId)}`
+    );
+  }
+
+  getBudgetVariance(aeId: string, budgetId: string) {
+    return this.requestJson<BudgetVarianceResponse>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/budgets/${encodeURIComponent(budgetId)}/variance`
+    );
+  }
+
+  createBudget(
+    aeId: string,
+    payload: CreateBudgetPayload,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<BudgetItem>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/budgets`,
+      {
+        accountingEntityId: aeId,
+        payload,
+        idempotencyKey,
+        wrapCommandEnvelope: true,
+      }
+    );
+  }
+
+  updateBudget(
+    aeId: string,
+    budgetId: string,
+    expectedVersion: number | undefined,
+    payload: UpdateBudgetPayload,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<BudgetItem>(
+      "PATCH",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/budgets/${encodeURIComponent(budgetId)}`,
+      {
+        accountingEntityId: aeId,
+        payload,
+        expectedVersion,
+        idempotencyKey,
+        wrapCommandEnvelope: true,
+      }
+    );
+  }
+
+  approveBudget(
+    aeId: string,
+    budgetId: string,
+    reason?: string,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<BudgetItem>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/budgets/${encodeURIComponent(budgetId)}/approve`,
+      {
+        accountingEntityId: aeId,
+        payload: reason ? { reason } : {},
+        idempotencyKey,
+        wrapCommandEnvelope: true,
+      }
+    );
+  }
+
+  lockBudget(
+    aeId: string,
+    budgetId: string,
+    reason?: string,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<BudgetItem>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/budgets/${encodeURIComponent(budgetId)}/lock`,
+      {
+        accountingEntityId: aeId,
+        payload: reason ? { reason } : {},
+        idempotencyKey,
+        wrapCommandEnvelope: true,
+      }
+    );
+  }
 }
 
 export type EntityProfileMode = "PERSONAL" | "SMALL_BUSINESS" | "ENTERPRISE";
@@ -5406,4 +5643,185 @@ export interface UnifiedPartyItem {
   readonly notes: string | null;
   readonly is_active: boolean | null;
   readonly version: number | null;
+}
+
+// =============================================================================
+// Wave E4 Slice 1 — M35 Cost Centers & Dimensions + M36 Budgets & Variance Control
+// =============================================================================
+
+export interface AnalyticalDimensionItem {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly description: string;
+  readonly is_active: boolean;
+  readonly version: number;
+  readonly created_at_utc: string;
+  readonly updated_at_utc: string;
+}
+
+export interface CreateAnalyticalDimensionPayload {
+  readonly code: string;
+  readonly name: string;
+  readonly description?: string;
+}
+
+export interface UpdateAnalyticalDimensionPayload {
+  readonly name?: string;
+  readonly description?: string;
+  readonly is_active?: boolean;
+}
+
+export interface CostCenterItem {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly parent_id: string | null;
+  readonly dimension_id: string | null;
+  readonly dimension_code?: string | null;
+  readonly dimension_name?: string | null;
+  readonly description: string;
+  readonly is_active: boolean;
+  readonly version: number;
+  readonly created_at_utc: string;
+  readonly updated_at_utc: string;
+}
+
+export interface CreateCostCenterPayload {
+  readonly code: string;
+  readonly name: string;
+  readonly parent_id?: string | null;
+  readonly dimension_id?: string | null;
+  readonly description?: string;
+}
+
+export interface UpdateCostCenterPayload {
+  readonly name?: string;
+  readonly parent_id?: string | null;
+  readonly dimension_id?: string | null;
+  readonly description?: string;
+  readonly is_active?: boolean;
+}
+
+export interface CostCenterSummaryRow {
+  readonly cost_center_id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly parent_id: string | null;
+  readonly dimension_id: string | null;
+  readonly is_active: boolean;
+  readonly debit_base_minor: string;
+  readonly credit_base_minor: string;
+  readonly net_base_minor: string;
+  readonly posting_count: number;
+}
+
+export interface CostCenterSummaryResponse {
+  readonly accounting_entity_id: string;
+  readonly currency_code: string;
+  readonly fiscal_period_id: string | null;
+  readonly items: readonly CostCenterSummaryRow[];
+}
+
+export type BudgetStatus = "draft" | "approved" | "locked";
+export type BudgetEnforcementMode = "advisory" | "block_over_budget";
+export type BudgetVarianceStatus =
+  | "under_budget"
+  | "on_budget"
+  | "over_budget"
+  | "over_zero_budget";
+
+export interface BudgetLineInput {
+  readonly fiscal_period_id: string;
+  readonly account_id: string;
+  readonly cost_center_id?: string | null;
+  readonly budgeted_minor: string;
+  readonly notes?: string;
+}
+
+export interface BudgetLineItem {
+  readonly id: string;
+  readonly budget_id: string;
+  readonly line_no: number;
+  readonly fiscal_period_id: string;
+  readonly fiscal_period_code?: string;
+  readonly account_id: string;
+  readonly account_code?: string;
+  readonly account_name?: string;
+  readonly cost_center_id: string | null;
+  readonly cost_center_code?: string | null;
+  readonly cost_center_name?: string | null;
+  readonly budgeted_minor: string;
+  readonly notes: string;
+}
+
+export interface BudgetItem {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly fiscal_year_label: string;
+  readonly currency_code: string;
+  readonly version_no: number;
+  readonly status: BudgetStatus;
+  readonly enforcement_mode: BudgetEnforcementMode;
+  readonly notes: string;
+  readonly version: number;
+  readonly approved_by_user_id?: string | null;
+  readonly approved_at_utc?: string | null;
+  readonly locked_by_user_id?: string | null;
+  readonly locked_at_utc?: string | null;
+  readonly created_at_utc: string;
+  readonly updated_at_utc: string;
+  readonly lines?: readonly BudgetLineItem[];
+}
+
+export interface CreateBudgetPayload {
+  readonly code: string;
+  readonly name: string;
+  readonly fiscal_year_label?: string;
+  readonly currency_code: string;
+  readonly version_no?: number;
+  readonly enforcement_mode?: BudgetEnforcementMode;
+  readonly notes?: string;
+  readonly lines: readonly BudgetLineInput[];
+}
+
+export interface UpdateBudgetPayload {
+  readonly name?: string;
+  readonly fiscal_year_label?: string;
+  readonly enforcement_mode?: BudgetEnforcementMode;
+  readonly notes?: string;
+  readonly lines?: readonly BudgetLineInput[];
+}
+
+export interface BudgetVarianceMetrics {
+  readonly budgeted_minor: string;
+  readonly actual_amount_minor: string;
+  readonly variance_minor: string;
+  readonly utilization_bps: string | null;
+  readonly variance_status: BudgetVarianceStatus;
+}
+
+export interface BudgetVarianceLineItem extends BudgetVarianceMetrics {
+  readonly id: string;
+  readonly line_no: number;
+  readonly fiscal_period_id: string;
+  readonly fiscal_period_code: string;
+  readonly account_id: string;
+  readonly account_code: string;
+  readonly account_name: string;
+  readonly account_class: string;
+  readonly normal_side: string;
+  readonly cost_center_id: string | null;
+  readonly cost_center_code: string | null;
+  readonly cost_center_name: string | null;
+}
+
+export interface BudgetVarianceResponse {
+  readonly budget: BudgetItem;
+  readonly totals: BudgetVarianceMetrics;
+  readonly lines: readonly BudgetVarianceLineItem[];
 }

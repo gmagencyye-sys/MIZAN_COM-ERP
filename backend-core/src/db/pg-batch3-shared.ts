@@ -16,6 +16,7 @@ import { buildServerDocumentAttribution, type DocumentAttribution } from "../con
 import { assertIdempotencyHashMatches, REQUEST_HASH_VERSION } from "../contracts/canonical-hash.js";
 import { attachInternalErrorDiagnostic, MizanApiError, type ResponseMeta } from "../contracts/error-catalog.js";
 import type { TrustedRequestContext } from "../security/trusted-context.js";
+import { enforceBudgetGuardInTx } from "./budget-guard.js";
 import type { SqlExecutor } from "./pg-migrator.js";
 import {
   assertIdempotencyActorMatches,
@@ -461,6 +462,14 @@ export async function postBalancedJournalEntry(params: {
     isFxPosition: false,
   }));
   validateDoubleEntryPostings(baseCurr.code, validated);
+  await enforceBudgetGuardInTx(tx, {
+    aeId,
+    fiscalPeriodId: params.fiscalPeriodId,
+    lines: validated.map((l) => ({
+      accountId: l.accountId,
+      baseAmountMinor: l.baseAmountMinor,
+    })),
+  });
 
   const jeSeq = await allocateSequence(tx, aeId, ctx.entity.site_code, "JE");
   const entrySeq = await allocateSequence(tx, aeId, "GLOBAL", "JE_ENTRY_NUM");

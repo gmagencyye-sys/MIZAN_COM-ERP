@@ -10,7 +10,7 @@
 
 ---
 
-> > **Current controlling truth — PR #9 / 2026-12-25:** all 60 canonical modules M01–M60 are mandatory V1.0 Universal across E1–E5 (2/17/16/17/8). Registry flags are 42 true / 18 false; flags do not indicate vertical closure. Inherited M57 `is_implemented=true` records partial Idempotency/device-trust structure only; it is **not vertically closed for live Cloud-Linked synchronization**, and remains mandatory/open in E5 under TD-06/TD-07. Exact tested code HEAD `949ba405911449c9873aaf7485a67692e71f3318`; Run #364 (`51758273286`) = 10/10 SUCCESS. Current backend: 25 migrations (0001..0025); OpenAPI 3.1.0 (216 paths / 280 operations); 187 permissions; 144 ENABLE+FORCE RLS tables verified in temporary PG16/17 CI; zero FLOAT/REAL/DOUBLE. ADR-024/025 = ACCEPTED — OWNER APPROVED FOR V1.0 UNIVERSAL. AUD-09 = BACKEND_CANONICAL_LOCKED (0..6 BigInt + Golden Vectors) / ANDROID_ALIGNMENT_PENDING_E5_UNLOCK; AUD-10=CLOSED; AUD-08=CI_VERIFIED / LIVE_NOT_VERIFIED; TD-06=OPEN for Android/M57 only; TD-07/CON-14=OPEN for Room v9 + SQLCipher in E5. Web remains Online-Only under ADR-023. `app/**` and Room v8 remain frozen until separate E5 Android unlock. CONF-07 keeps instructions outside repo root; no root AGENTS/GEMINI. CONF-08 accepts the existing intermediate OD-03/OD-04 record, preserves OD-05, discloses truncation, and does not reconstruct missing source. M59 discrepancy verbatim: `فروقات_الوحدات!B63 = A4 Printing`; `فروقات_الوحدات!C63 = Post-V1.0 / V1.x`; roadmap label `A4 Printing & Stationery Layouts`. C01–C09 remain NOT_VERIFIED; CI is not live/physical evidence.
+> > **Current controlling truth — PR #10 / 2026-12-25:** all 60 canonical modules remain mandatory V1.0 Universal across E1–E5 (2/17/16/17/8). Catalogue flags are 44 true / 16 false; owner vertical closure is 43/60 excluding inherited partial M57. M35 + M36 vertically proven E4 Slice 1 only. Exact HEAD `b1ac2ba4a851e160ce90ef118273bdc731303f4b`; Run #370 (`51814716933`) = 10/10 SUCCESS. Backend: 26 migrations (0001..0026); OpenAPI 3.1.0 (228 paths / 296 operations); 187 permissions; 146 ENABLE+FORCE RLS tables in temporary PG16/17 CI; zero FLOAT/REAL/DOUBLE. ADR-024/025 ACCEPTED; AUD-09 Android alignment pending E5; TD-06 OPEN; TD-07/CON-14 OPEN; M57 partial. Web remains Online-Only. app/** and Room v8 frozen until E5 unlock. M59 discrepancy preserved verbatim. C01–C09 NOT_VERIFIED; CI is not live/physical evidence.
 
 ---
 
@@ -23,8 +23,8 @@
 | كيانات Android `Room v8` (`@Entity`) | **`63`** جدولاً (`version=8`, `identityHash=a1d6dc6388c58bf16c170de1c4e3c6c3`) | `app/schemas/com.example.data.local.MizanDatabase/8.json` | `STATIC FILE INSPECTED` (`UNCHANGED`) |
 | مشغلات SQLite في Android | **`15`** مشغلاً فريداً (`CREATE TRIGGER`) *(تصحيح لرقم `13` في تقارير سابقة)* | `app/src/main/java/com/example/data/local/MizanDatabase.kt` | `CODE PRESENT / STATIC SOURCE INSPECTION` |
 | تقارير واختبارات Android (`JUnit XML` + `Robolectric`) | **`16`** ملف XML بإجمالي **`107/107`** (`32/32` Robolectric، `0` إخفاق/خطأ/تخطي) | `app/src/test/` + Artifact `16701558760` (`Run 49174797018` على `gmagencyye-sys/MIZAN_COM-ERP`) | `INDEPENDENT GITHUB CI VERIFIED EVIDENCE` (`BUILD/TEST VERIFIED` في CI؛ **`DEVICE = NOT VERIFIED`**) |
-| ترحيلات SQL النشطة في `backend-core` | **25** ترحيلاً أمامياً (`0001..0025`)، وصفر `FLOAT/REAL/DOUBLE`؛ Run #364 تحقّق من **144** جدولاً بـ `ENABLE + FORCE RLS` في حاويات PostgreSQL 16/17 المؤقتة | `backend-core/src/db/migrations/0001..0025*.sql` | `CI_VERIFIED` على Run #364؛ `LIVE CLOUD SQL = NOT VERIFIED` وفق `CON-06` |
-| مسارات عقد `OpenAPI 3.1.0` في `backend-core` | **216 paths / 280 operations** (HEAD PR #9) | `backend-core/openapi/mizan-v2.openapi.json` | `STATIC FILE INSPECTED` / `INDEPENDENT GITHUB CI VERIFIED EVIDENCE` |
+| ترحيلات SQL النشطة في `backend-core` | **26** ترحيلاً أمامياً (`0001..0026`)، وصفر `FLOAT/REAL/DOUBLE`؛ Run #370 تحقّق من **146** جدولاً بـ `ENABLE + FORCE RLS` في PostgreSQL 16/17 المؤقتتين | `backend-core/src/db/migrations/0001..0026*.sql` | `CI_VERIFIED` على Run #370؛ `LIVE CLOUD SQL = NOT VERIFIED` وفق `CON-06` |
+| مسارات عقد `OpenAPI 3.1.0` في `backend-core` | **228 paths / 296 operations** (HEAD PR #10) | `backend-core/openapi/mizan-v2.openapi.json` | `STATIC FILE INSPECTED` / `INDEPENDENT GITHUB CI VERIFIED EVIDENCE` |
 | مصفوفة الصلاحيات في `backend-core` | **قبل `Phase 2-B`:** **`184`** معرّفة ← **`173`** بعد `.slice(0, 173)` (**`11` مسقطة**) + **`3`** وسائط = **`176`** معترف بها. **المعتمد (`OD-2026-12-13-05`):** **`187`** (`184 + 3`) تُنفّذ في **`Phase 2-B`** *(التسمية التاريخية `Batch 6`)* | `backend-core/src/security/permissions.ts` | **`CONF-06 = OWNER DECISION RATIFIED`** (`OD-2026-12-13-05`؛ `CONF-05` `hono/node:http` = `RESOLVED BY OWNER DECISION` بموجب `OD-2026-12-13-06`) |
 | اختبارات `backend-core` على القرص | **`39/39`** Backend + **`7/7`** PG (PG16/PG17) + **`5/5`** Firestore Emulator | `backend-core/test/*.test.ts` + `backend-core/test-pg/*.test.ts` + `firestore.test.js` | `INDEPENDENT GITHUB CI VERIFIED EVIDENCE` (`Run 49174797018` على `MIZAN_COM-ERP`؛ **`LIVE CLOUD SQL = NOT VERIFIED`**) |
 | المتجهات المحاسبية الذهبية | **`22`** متجهاً محاسبياً (`targetArchitecture = ADR-023`) | `docs/v2_migration/GOLDEN_ACCOUNTING_VECTORS_22.json` | `STATIC FILE INSPECTED` (`UNCHANGED` — ضمن `39/39` في Run `49174797018`) |
@@ -104,7 +104,7 @@
 
 ---
 
-## 3. جرد حماية PostgreSQL الحالية — 144 جدولاً بـ `ENABLE + FORCE RLS` في CI Run #364 (ضمن 25 ترحيلاً `0001..0025`؛ لا يثبت قاعدة إنتاجية)
+## 3. جرد حماية PostgreSQL الحالية — 146 جدولاً بـ `ENABLE + FORCE RLS` في CI Run #370 (ضمن 26 ترحيلاً `0001..0026`؛ لا يثبت قاعدة إنتاجية)
 
 - **`0001_roles_and_tenant_hierarchy.sql` (`10` جداول):** `principals`, `workspaces`, `workspace_memberships`, `accounting_entities`, `accounting_entity_memberships` *(RLS)*, `legal_entities`, `accounting_entity_legal_entity_links` *(RLS)*, `sites` *(RLS)*, `role_definitions`, `role_permissions`.
 - **`0002_accounting_core_and_append_only.sql` (`9` جداول — جميعها `FORCE RLS`):** `currencies`, `exchange_rates`, `ledger_accounts`, `fiscal_periods`, `document_sequence_counters`, `journal_entries`, `postings`, `idempotency_records`, `audit_logs`.
@@ -112,7 +112,7 @@
 - **`0004_commercial_treasury_and_attribution.sql` (`6` جداول — جميعها `FORCE RLS`):** `sales_invoices`, `sales_invoice_lines`, `cash_receipts`, `invoice_payment_allocations`, `document_state_events`, `approval_instances`.
 - **`0005` و`0006`:** تطبيق `ENABLE + FORCE RLS` على `23` جدولاً معزولاً + `v_trial_balance (security_invoker = true)` وتحصينات وقت التشغيل.
 - **`0007_media_assets_and_profiles.sql` (`1` جدول — `FORCE RLS`):** `media_assets` (صورة الملف الشخصي وشعار المنشأة مع فحص الصلاحيات وعزل المستأجرين).
-- **الحالة الحالية في CI:** 144 جدولاً بـ `ENABLE + FORCE RLS` عبر PostgreSQL 16/17 المؤقتتين في Run #364؛ 25 migration (`0001..0025`)؛ صفر `FLOAT/REAL/DOUBLE`. هذا لا يثبت اتصال Cloud SQL حي أو نشر إنتاجي (`CON-06`).
+- **الحالة الحالية في CI:** 146 جدولاً بـ `ENABLE + FORCE RLS` عبر PostgreSQL 16/17 المؤقتتين في Run #370؛ 26 migration (`0001..0026`)؛ صفر `FLOAT/REAL/DOUBLE`. هذا لا يثبت اتصال Cloud SQL حي أو نشر إنتاجي (`CON-06`).
 
 ---
 
@@ -257,6 +257,37 @@ M59 source discrepancy remains unchanged: `فروقات_الوحدات!B63 = A4 
 
 ---
 
-## PR #9 current controlling inventory state
+## PR #9 historical controlling inventory state (superseded by PR #10)
 
 25 migrations (0001..0025); OpenAPI 3.1.0 with 216 paths / 280 operations; 144 tables with ENABLE+FORCE RLS verified in temporary PG16/17 CI. AUD-09 backend lock is 0..6 BigInt + Golden Vectors, Android alignment pending E5. AUD-10=CLOSED; AUD-08=CI_VERIFIED / LIVE_NOT_VERIFIED. TD-06 is Android/M57-only and does not change Web Online-Only. TD-07/CON-14 remains OPEN for E5 Room v9 + SQLCipher. M57 is true in the inherited registry for partial structure only, not vertically closed for live Cloud-Linked sync.
+
+
+---
+
+## PR #10 — E4 Slice 1 M35 + M36 closure (2026-12-25)
+
+**Exact code HEAD:** `b1ac2ba4a851e160ce90ef118273bdc731303f4b` · **main base:** `99159e27318b7dd974207d8a99cf23cee4e88bce` · **Run #370:** [51814716933](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51814716933) — **10/10 SUCCESS**.
+
+### 1. New E2E-working features
+- **M35:** UI `web-app/src/components/e4/CostCentersView.tsx:73,301`; REST `backend-core/src/http/e4-routes.ts:119,216`; Chromium `e2e/batch3-browser-e2e.mjs:2970–3055`.
+- **M36:** UI `web-app/src/components/e4/BudgetsView.tsx:72,712`; REST `backend-core/src/http/e4-routes.ts:356,367`; BigInt math `backend-core/src/contracts/e4-m35-m36-schemas.ts`; guard `backend-core/src/db/budget-guard.ts:51+`.
+- Batch 3 Chromium reports 0.00 AR/AP/INVENTORY/CASH/FIXED_ASSETS; zero-CASH assertion remains at `e2e/batch3-browser-e2e.mjs:3618`.
+
+### 2. Closed accounting operations
+- **E4 / M35:** dimensions, hierarchical cost centers, concurrent cycle protection, tenant composite FKs, posting attribution, base_amount_minor summaries, reversals, audit and M56 dynamic snapshot.
+- **E4 / M36:** draft/edit/approve/lock, immutable approved lines, BigInt variance/utilization, zero-budget cases, guard across eight posting paths, 409 rollback with no partial journals/postings, advisory and reversals.
+- PG regression lines: DDL order `backend-core/test-pg/e4-m35-m36-cost-centers-budgets.pg.test.ts:264`; full E4 test `:278`; approval/posting race `:910`; previous cycle/overspend race `:1035`. Four E4 tests pass on PG16/17.
+
+### 3. CI evidence
+- Run #370 51814716933: 10/10 success on exact code HEAD `b1ac2ba4a851e160ce90ef118273bdc731303f4b`.
+- PG16/17 each: live tests 55/55, Backend unit 138/138, SQL audit 26 migrations / zero FLOAT/REAL/DOUBLE; E4 PG tests 4/4.
+- Web 110/110; Android APK and Unit/Robolectric pass; Room v8 hash `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
+- Batch3, O2C, P2P/Inventory, Mobile/Tablet, Firestore, Docker all pass.
+- OpenAPI 3.1.0: 228 paths / 296 operations; FORCE RLS 146; permissions 187, no #188.
+
+### 4. Findings and governance
+- 0 P0 proven; 0 open P1 in PR #10 scope. SURGICAL_FIX #8070795027 closed.
+- Catalogue flags 44/60 true and 16 false; owner vertical closure 43/60 excluding inherited partial M57.
+- ADR-024/025 ACCEPTED; TD-06 OPEN; TD-07/CON-14 OPEN; AUD-09 Android alignment pending E5; M57 partial/open; all remaining E4/E5 mandatory V1.0.
+- C01–C09 NOT_VERIFIED. CI is not live or physical evidence. Protected assets frozen; company-accounting not inspected/touched. Historic E1/E2 matrix unchanged.
+- Next: PR #11 — E4 Slice 2 M37 Employees + M38 Payroll via M28; no V1.0 deferral.
