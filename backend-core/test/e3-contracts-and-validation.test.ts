@@ -199,6 +199,15 @@ test("E3 Contracts: accept canonical minor-unit strings for Quotations, SO, PO, 
       order_date: "2026-04-10",
       currency_code: "SAR",
       grand_total_minor: "20000",
+      lines: [{
+        line_kind: "stock",
+        description: "Test stock PO line",
+        item_id: SAMPLE_UUID,
+        warehouse_id: SAMPLE_UUID,
+        uom_id: SAMPLE_UUID,
+        qty_ordered_scaled: "100",
+        unit_cost_minor: "20000",
+      }],
     }).success,
     true
   );
