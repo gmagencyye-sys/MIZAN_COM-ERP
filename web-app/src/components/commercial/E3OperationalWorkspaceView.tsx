@@ -72,7 +72,7 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
   const [rows, setRows] = useState<readonly unknown[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [targetStatus, setTargetStatus] = useState("sent");
-  const [actionDate, setActionDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [actionDate, setActionDate] = useState(() => entityContext?.fiscal_periods.find((period) => period.id === tenantContext.fiscalPeriodId)?.start_date ?? new Date().toISOString().slice(0, 10));
   const [closingCounted, setClosingCounted] = useState("");
   const [backupNotes, setBackupNotes] = useState("");
   const [selectedBackup, setSelectedBackup] = useState<E3BackupJob | null>(null);
@@ -137,7 +137,6 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
         setSelectedId(first?.id ?? "");
       } else {
         setSelectedBackup(null); setBackupDetail(null);
-      if (moduleCode === "M14") { setPoReceipt(null); setPoSupplierInvoice(null); }
       }
     } catch (err) {
       setRows([]);
@@ -145,7 +144,11 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
     } finally { setLoading(false); }
   }, [aeId, isOnline, canRead, moduleCode, apiClient, ar]);
 
-  useEffect(() => { setSelectedId(""); setError(null); setNotice(null); setResultText(""); void refresh(); }, [refresh]);
+  useEffect(() => { setSelectedId(""); setError(null); setNotice(null); setResultText(""); setPoReceipt(null); setPoSupplierInvoice(null); void refresh(); }, [refresh]);
+  useEffect(() => {
+    const period = entityContext?.fiscal_periods.find((item) => item.id === tenantContext.fiscalPeriodId);
+    if (period?.start_date) setActionDate(period.start_date);
+  }, [entityContext, tenantContext.fiscalPeriodId]);
 
   const perform = async (label: string, call: () => Promise<ApiResult>) => {
     if (!isOnline || !aeId) return;
