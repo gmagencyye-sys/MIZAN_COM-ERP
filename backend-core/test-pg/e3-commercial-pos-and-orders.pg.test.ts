@@ -960,7 +960,6 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       });
       assert.equal(partialReceipt.status, 201, "A partial receipt below the ordered quantity must be accepted as a draft.");
       const partialReceiptBody = (await partialReceipt.json()) as any;
-      const receiptLineId = partialReceiptBody.data.lines[0].id as string;
       const poLineAfterDraft = await db.adminExec.query<{ qty_received_scaled: string }>(
         `SELECT qty_received_scaled::text FROM public.purchase_order_lines WHERE accounting_entity_id = $1 AND id = $2`,
         [aeA, poLineId]
