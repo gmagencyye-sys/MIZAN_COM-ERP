@@ -90,6 +90,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       const glSalesA = randomUUID();
       const glCogsA = randomUUID();
       const glInventoryA = randomUUID();
+      const glGrniA = randomUUID();
 
       // Match the canonical current schema used by the passing O2C/P2P PostgreSQL fixtures.
       await db.adminExec.query(
@@ -153,13 +154,17 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
            ($3, $7, '4100', 'E3 Sales Revenue', 'revenue', 'credit', 'SAR', true, true),
            ($4, $7, '5100', 'E3 Cost of Goods Sold', 'expense', 'debit', 'SAR', true, true),
            ($5, $7, '1300', 'E3 Inventory Control', 'asset', 'debit', 'SAR', true, true),
-           ($6, $7, '2200', 'E3 VAT Output Payable', 'liability', 'credit', 'SAR', true, true)`,
-        [glArA, glCashA, glSalesA, glCogsA, glInventoryA, glTaxOutA, aeA]
+           ($6, $7, '2200', 'E3 VAT Output Payable', 'liability', 'credit', 'SAR', true, true),
+           ($8, $7, '2300', 'E3 Goods Received Not Invoiced', 'liability', 'credit', 'SAR', true, true)`,
+        [glArA, glCashA, glSalesA, glCogsA, glInventoryA, glTaxOutA, aeA, glGrniA]
       );
       await db.adminExec.query(
         `INSERT INTO public.posting_maps (id, accounting_entity_id, mapping_key, account_id, is_active, updated_by_user_id)
-         VALUES ($1, $2, 'tax_output', $3, true, $4)`,
-        [randomUUID(), aeA, glTaxOutA, ownerA]
+         VALUES
+           ($1, $2, 'tax_output', $3, true, $4),
+           ($5, $2, 'inventory_control', $6, true, $4),
+           ($7, $2, 'grni_control', $8, true, $4)`,
+        [randomUUID(), aeA, glTaxOutA, ownerA, randomUUID(), glInventoryA, randomUUID(), glGrniA]
       );
 
       await db.adminExec.query(
