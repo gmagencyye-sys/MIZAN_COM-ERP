@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import type { E3BackupJob, EntityContextData, MizanWebApiClient } from "../../api/mizanApiClient";
+import type { E3BackupJob, EntityContextData, MizanWebApiClient, P2pGoodsReceipt, P2pSupplierInvoice } from "../../api/mizanApiClient";
 import type { ActiveTenantContext } from "../../domain/onlineOnlyGuard";
 import type { LocaleCode } from "../../domain/i18n";
 
@@ -77,6 +77,10 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
   const [backupNotes, setBackupNotes] = useState("");
   const [selectedBackup, setSelectedBackup] = useState<E3BackupJob | null>(null);
   const [backupDetail, setBackupDetail] = useState<JsonRecord | null>(null);
+  const [poReceipt, setPoReceipt] = useState<P2pGoodsReceipt | null>(null);
+  const [poSupplierInvoice, setPoSupplierInvoice] = useState<P2pSupplierInvoice | null>(null);
+  const [supplierInvoiceReference, setSupplierInvoiceReference] = useState("");
+  const [receiptNotes, setReceiptNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -102,6 +106,8 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
     }
   }, [moduleCode, perms]);
   const canRestoreBackup = perms.includes("export.backup.restore");
+  const canReceiveGoods = ["goods_receipt.create", "goods_receipt.inspect", "goods_receipt.decide", "goods_receipt.post"].every((permission) => perms.includes(permission));
+  const canCreatePostSupplierInvoice = ["supplier_invoice.create", "supplier_invoice.match", "supplier_invoice.approve", "supplier_invoice.post"].every((permission) => perms.includes(permission));
   const cashAccounts = (entityContext?.cash_accounts ?? []).filter((item) => item.is_active);
   const currencies = entityContext?.currencies ?? [];
 
@@ -131,6 +137,7 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
         setSelectedId(first?.id ?? "");
       } else {
         setSelectedBackup(null); setBackupDetail(null);
+      if (moduleCode === "M14") { setPoReceipt(null); setPoSupplierInvoice(null); }
       }
     } catch (err) {
       setRows([]);
@@ -220,10 +227,145 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
       if (targetStatus !== "open" && targetStatus !== "cancelled") return;
       void perform("M08 sales-order.transition", () => apiClient.transitionSalesOrder(aeId, selectedId, { target_status: targetStatus as "open" | "cancelled" }));
     } else if (moduleCode === "M14") {
-      const allowed = ["approved", "open", "received", "cancelled"];
+      const allowed = ["approved", "open", "cancelled"];
       if (!allowed.includes(targetStatus)) return;
       void perform("M14 purchase-order.transition", () => apiClient.transitionPurchaseOrder(aeId, selectedId, { target_status: targetStatus as "approved" | "open" | "received" | "cancelled" }));
     }
+  };
+
+  const receiveSelectedPurchaseOrder = async () => {
+    if (moduleCode !== "M14" || !selectedId || !canReceiveGoods || !isOnline || !aeId) return;
+    const po = rows.map(recordOf).find((row) => row.id === selectedId);
+    const lines = Array.isArray(po?.lines) ? po.lines.map(recordOf) : [];
+    if (!po || lines.length === 0) {
+      setError(ar ? "اختر أمر شراء يحتوي على بنود." : "Select a purchase order with at least one line.");
+      return;
+    }
+    if (lines.some((line) => line.line_kind !== "stock")) {
+      setError(ar ? "يجب تنفيذ استلام البنود غير المخزنية عبر مسار الخدمة/المصروف المعتمد؛ هذا المسار ينفذ استلام المخزون فقط." : "Non-stock PO lines must use their configured service/expense receipt path; this flow only posts stock receipts.");
+      return;
+    }
+    const warehouseIds = [...new Set(lines.map((line) => textOf(line.warehouse_id)).filter(Boolean))];
+    if (warehouseIds.length !== 1 || !tenantContext.fiscalPeriodId) {
+      setError(ar ? "يلزم مستودع واحد وفترة مالية نشطة لأمر الشراء." : "A single warehouse and active fiscal period are required for this PO receipt.");
+      return;
+    }
+    const currentStatus = textOf(po.status);
+    setBusy(true); setError(null); setNotice(null); setPoReceipt(null); setPoSupplierInvoice(null);
+    try {
+      if (currentStatus === "draft") {
+        const approved = await apiClient.transitionPurchaseOrder(aeId, selectedId, { target_status: "approved" });
+        if (!approved.ok) throw new Error(errorText(approved, ar ? "تعذر اعتماد أمر الشراء." : "Could not approve the purchase order."));
+      }
+      if (currentStatus === "draft" || currentStatus === "approved") {
+        const open = await apiClient.transitionPurchaseOrder(aeId, selectedId, { target_status: "open" });
+        if (!open.ok) throw new Error(errorText(open, ar ? "تعذر فتح أمر الشراء." : "Could not open the purchase order."));
+      }
+      const created = await apiClient.createGoodsReceipt(aeId, {
+        purchase_order_id: selectedId,
+        party_link_id: textOf(po.party_link_id),
+        warehouse_id: warehouseIds[0],
+        fiscal_period_id: tenantContext.fiscalPeriodId,
+        site_id: tenantContext.branchSiteId || null,
+        receipt_date: actionDate,
+        currency_code: textOf(po.currency_code),
+        exchange_rate: "1.000000",
+        notes: receiptNotes.trim() || null,
+        lines: lines.map((line) => ({
+          purchase_order_line_id: textOf(line.id),
+          item_id: textOf(line.item_id),
+          uom_id: textOf(line.uom_id),
+          received_qty_scaled: textOf(line.qty_ordered_scaled),
+          unit_cost_minor: textOf(line.unit_cost_minor),
+        })),
+      });
+      if (!created.ok || !created.data?.id) throw new Error(errorText(created, ar ? "تعذر إنشاء سند الاستلام." : "Could not create goods receipt."));
+      const receiptId = created.data.id;
+      const receiptResult = await apiClient.getGoodsReceipt(aeId, receiptId);
+      if (!receiptResult.ok || !receiptResult.data?.lines?.length) throw new Error(errorText(receiptResult, ar ? "تعذر تحميل بنود الاستلام." : "Could not load goods receipt lines."));
+      const inspected = await apiClient.inspectGoodsReceipt(aeId, receiptId, {
+        lines: receiptResult.data.lines.map((line) => ({
+          line_id: line.id,
+          accepted_qty_scaled: line.received_qty_scaled,
+          rejected_qty_scaled: "0",
+        })),
+        notes: ar ? "فحص آلي من مساحة أمر الشراء بعد التحقق من بنود PO." : "PO-linked receipt inspection after validating the purchase-order lines.",
+      });
+      if (!inspected.ok) throw new Error(errorText(inspected, ar ? "فشل فحص الاستلام." : "Goods receipt inspection failed."));
+      const accepted = await apiClient.decideGoodsReceipt(aeId, receiptId, {
+        decision: "accept",
+        notes: ar ? "قبول مطابق لأمر الشراء." : "Accepted against the purchase order.",
+      });
+      if (!accepted.ok) throw new Error(errorText(accepted, ar ? "تعذر قبول الاستلام." : "Could not accept goods receipt."));
+      const posted = await apiClient.postGoodsReceipt(aeId, receiptId, { notes: receiptNotes.trim() || null });
+      if (!posted.ok || !posted.data?.id) throw new Error(errorText(posted, ar ? "تعذر ترحيل الاستلام." : "Could not post goods receipt."));
+      const finalReceipt = await apiClient.getGoodsReceipt(aeId, receiptId);
+      if (!finalReceipt.ok || !finalReceipt.data) throw new Error(errorText(finalReceipt, ar ? "تعذر إعادة تحميل الاستلام." : "Could not reload goods receipt."));
+      setPoReceipt(finalReceipt.data);
+      setNotice(ar ? "تم اعتماد أمر الشراء وفتحُه، ثم إنشاء الاستلام وفحصه وقبوله وترحيله. المخزون وGRNI يُحدّثان في الخادم." : "PO approved/opened, then goods receipt created, inspected, accepted and posted. Stock and GRNI effects were applied server-side.");
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : (ar ? "فشل مسار استلام أمر الشراء." : "Purchase-order receipt workflow failed."));
+    } finally { setBusy(false); }
+  };
+
+  const createAndPostSupplierInvoiceFromReceipt = async () => {
+    if (moduleCode !== "M14" || !selectedId || !poReceipt || !canCreatePostSupplierInvoice || !isOnline || !aeId) return;
+    const po = rows.map(recordOf).find((row) => row.id === selectedId);
+    const poLines = Array.isArray(po?.lines) ? po.lines.map(recordOf) : [];
+    if (!po || !poLines.length || !poReceipt.lines?.length) return;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const lines = poReceipt.lines.map((receiptLine) => {
+        const purchaseOrderLine = poLines.find((line) => line.id === receiptLine.id || line.id === (receiptLine as unknown as JsonRecord).purchase_order_line_id);
+        const sourceLine = purchaseOrderLine ?? poLines[poReceipt.lines!.indexOf(receiptLine)];
+        if (!sourceLine) throw new Error("Goods receipt line could not be mapped back to its PO line.");
+        return {
+          purchase_order_line_id: textOf(sourceLine.id),
+          goods_receipt_line_id: receiptLine.id,
+          line_kind: "stock",
+          item_id: textOf(sourceLine.item_id),
+          warehouse_id: textOf(sourceLine.warehouse_id),
+          uom_id: textOf(sourceLine.uom_id),
+          description: textOf(sourceLine.description),
+          quantity_scaled: receiptLine.accepted_qty_scaled,
+          unit_scale: Number(sourceLine.unit_scale ?? 2),
+          unit_cost_minor: textOf(sourceLine.unit_cost_minor),
+          tax_category: "exempt",
+        };
+      });
+      const created = await apiClient.createSupplierInvoice(aeId, {
+        party_link_id: textOf(po.party_link_id),
+        fiscal_period_id: tenantContext.fiscalPeriodId,
+        site_id: tenantContext.branchSiteId || null,
+        supplier_reference: supplierInvoiceReference.trim() || ("PO-" + textOf(po.document_number)),
+        supplier_invoice_date: actionDate,
+        issue_date: actionDate,
+        due_date: actionDate,
+        payment_terms_days: 0,
+        currency_code: textOf(po.currency_code),
+        exchange_rate: "1.000000",
+        discount_minor: "0",
+        charges_minor: "0",
+        lines,
+      });
+      if (!created.ok || !created.data?.id) throw new Error(errorText(created, ar ? "تعذر إنشاء فاتورة المورد." : "Could not create supplier invoice."));
+      const invoiceId = created.data.id;
+      const matched = await apiClient.matchSupplierInvoice(aeId, invoiceId, { notes: ar ? "مطابقة ثلاثية مع أمر الشراء وسند الاستلام." : "Three-way match against purchase order and posted goods receipt." });
+      if (!matched.ok) throw new Error(errorText(matched, ar ? "فشلت المطابقة الثلاثية." : "Three-way match failed."));
+      const approved = await apiClient.approveSupplierInvoice(aeId, invoiceId, { approval_note: ar ? "مطابقة ثلاثية سليمة." : "Three-way match completed without exception." });
+      if (!approved.ok) throw new Error(errorText(approved, ar ? "تعذر اعتماد فاتورة المورد." : "Could not approve supplier invoice."));
+      const posted = await apiClient.postSupplierInvoice(aeId, invoiceId, {});
+      if (!posted.ok) throw new Error(errorText(posted, ar ? "تعذر ترحيل فاتورة المورد." : "Could not post supplier invoice."));
+      const invoiceList = await apiClient.listSupplierInvoices(aeId);
+      if (!invoiceList.ok) throw new Error(errorText(invoiceList, ar ? "تعذر إعادة تحميل فواتير المورد." : "Could not reload supplier invoices."));
+      const invoice = invoiceList.data?.supplier_invoices?.find((item) => item.id === invoiceId) ?? created.data;
+      setPoSupplierInvoice(invoice as P2pSupplierInvoice);
+      setNotice(ar ? "اكتملت المطابقة الثلاثية واعتماد فاتورة المورد وترحيلها من الاستلام المرتبط بأمر الشراء." : "Three-way match, supplier-invoice approval and posting completed from the PO-linked goods receipt.");
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : (ar ? "فشل إنشاء/ترحيل فاتورة المورد." : "Supplier-invoice workflow failed."));
+    } finally { setBusy(false); }
   };
 
   const convertQuotation = () => {
@@ -314,7 +456,7 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
         {(moduleCode === "M07" || moduleCode === "M08" || moduleCode === "M14") && <>
           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">{ar ? "الحالة المستهدفة" : "Target status"}
             <select className={inputClass + " mt-1"} value={targetStatus} onChange={(e) => setTargetStatus(e.target.value)}>
-              {(moduleCode === "M07" ? ["sent", "accepted", "expired"] : moduleCode === "M08" ? ["open", "cancelled"] : ["approved", "open", "received", "cancelled"]).map((status) => <option key={status} value={status}>{status}</option>)}
+              {(moduleCode === "M07" ? ["sent", "accepted", "expired"] : moduleCode === "M08" ? ["open", "cancelled"] : ["approved", "open", "cancelled"]).map((status) => <option key={status} value={status}>{status}</option>)}
             </select>
           </label>
           <button type="button" className={secondaryButton} onClick={transitionSelected} disabled={!isOnline || busy || !selectedId || !canCreate}>{ar ? "تحديث الحالة" : "Transition status"}</button>
@@ -326,6 +468,17 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
         {moduleCode === "M09" && <>
           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">{ar ? "الرصيد المعدود عند الإقفال (صغرى)" : "Counted closing amount (minor)"}<input className={inputClass + " mt-1"} inputMode="numeric" value={closingCounted} onChange={(e) => setClosingCounted(e.target.value)}/></label>
           <button type="button" className={secondaryButton} onClick={closePosSession} disabled={!isOnline || busy || !selectedId || !perms.includes("cash_receipt.create")}>{ar ? "إقفال جلسة POS" : "Close POS session"}</button>
+        </>}
+        {moduleCode === "M14" && <>
+          <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">{ar ? "تاريخ الاستلام/فاتورة المورد" : "Receipt / supplier invoice date"}<input className={inputClass + " mt-1"} type="date" value={actionDate} onChange={(e) => setActionDate(e.target.value)} disabled={busy}/></label>
+          <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">{ar ? "ملاحظات الاستلام" : "Goods receipt notes"}<input className={inputClass + " mt-1"} value={receiptNotes} onChange={(e) => setReceiptNotes(e.target.value)} maxLength={1000} disabled={busy}/></label>
+          <button type="button" data-testid="m14-create-post-gr" className={secondaryButton} onClick={() => void receiveSelectedPurchaseOrder()} disabled={!isOnline || busy || !selectedId || !canReceiveGoods}>{ar ? "إنشاء وفحص وقبول وترحيل GR" : "Create, inspect, accept & post GR"}</button>
+          <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">{ar ? "مرجع فاتورة المورد" : "Supplier invoice reference"}<input className={inputClass + " mt-1"} value={supplierInvoiceReference} onChange={(e) => setSupplierInvoiceReference(e.target.value)} maxLength={120} disabled={busy}/></label>
+          <button type="button" data-testid="m14-create-post-supplier-invoice" className={secondaryButton} onClick={() => void createAndPostSupplierInvoiceFromReceipt()} disabled={!isOnline || busy || !selectedId || !poReceipt || !canCreatePostSupplierInvoice}>{ar ? "مطابقة وإنشاء واعتماد وترحيل فاتورة المورد" : "Match, create, approve & post supplier invoice"}</button>
+          {poReceipt && <p data-testid="m14-gr-result" className="text-xs text-slate-600 dark:text-slate-300">{ar ? "سند الاستلام" : "Goods receipt"}: <span className="font-mono">{poReceipt.document_number}</span> · {poReceipt.status}</p>}
+          {poSupplierInvoice && <p data-testid="m14-si-result" className="text-xs text-slate-600 dark:text-slate-300">{ar ? "فاتورة المورد" : "Supplier invoice"}: <span className="font-mono">{poSupplierInvoice.document_number}</span> · {poSupplierInvoice.status} · {poSupplierInvoice.match_status}</p>}
+          {!canReceiveGoods && <p className="text-xs text-slate-500">{ar ? "يلزم goods_receipt.create/inspect/decide/post." : "Requires explicit goods_receipt.create/inspect/decide/post."}</p>}
+          {!canCreatePostSupplierInvoice && <p className="text-xs text-slate-500">{ar ? "يلزم supplier_invoice.create/match/approve/post." : "Requires explicit supplier_invoice.create/match/approve/post."}</p>}
         </>}
         <button type="button" className={secondaryButton} onClick={() => void refresh()} disabled={!isOnline || loading || busy}>{loading ? (ar ? "جارٍ التحميل..." : "Loading...") : (ar ? "تحديث السجل" : "Refresh records")}</button>
       </section>
@@ -359,6 +512,10 @@ export const E3OperationalWorkspaceView: React.FC<Props> = ({
       {loading ? <p className="text-sm text-slate-500">{ar ? "جارٍ التحميل..." : "Loading..."}</p> : moduleCode === "M11" ? <p className="text-sm text-slate-500">{ar ? "إنشاء التسليم متاح من خلال الحمولة المعيارية؛ تُعاد نتيجة حركة المخزون من الخادم." : "Delivery creation is available through the canonical payload; the server response returns the resulting stock movement."}</p> : rows.length === 0 ? <p className="text-sm text-slate-500">{ar ? "لا توجد سجلات." : "No records found."}</p> :
         <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-sm"><thead className="bg-slate-50 dark:bg-slate-950"><tr><th className="p-3 text-start">ID</th><th className="p-3 text-start">{ar ? "رقم المستند" : "Document"}</th><th className="p-3 text-start">{ar ? "الحالة" : "Status"}</th><th className="p-3 text-end">{ar ? "الإجمالي (صغرى)" : "Total (minor)"}</th><th className="p-3 text-start">{ar ? "تحديد" : "Select"}</th></tr></thead><tbody>{rows.map((raw) => { const row = recordOf(raw); return <tr key={textOf(row.id)} className="border-t border-slate-100 dark:border-slate-800"><td className="p-3 font-mono text-xs">{textOf(row.id)}</td><td className="p-3">{textOf(row.document_number ?? row.template_code)}</td><td className="p-3">{textOf(row.status)}</td><td className="p-3 text-end tabular-nums">{textOf(row.grand_total_minor)}</td><td className="p-3"><button type="button" className="text-[#881C2D] underline text-xs" onClick={() => setSelectedId(textOf(row.id))}>{ar ? "اختيار" : "Select"}</button></td></tr>; })}</tbody></table></div>}
       {selected && <p className="text-xs text-slate-500">{ar ? "المحدد" : "Selected"}: <span className="font-mono">{textOf(selected.id)}</span></p>}
+      {moduleCode === "M14" && selected && Array.isArray(selected.lines) && <div data-testid="m14-selected-po-lines" className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 space-y-1">
+        <p className="text-xs font-semibold">{ar ? "بنود أمر الشراء" : "Purchase order lines"}</p>
+        {(selected.lines as unknown[]).map((raw, index) => { const line = recordOf(raw); return <p key={textOf(line.id) || index} className="text-xs text-slate-500">{textOf(line.description)} · {textOf(line.qty_ordered_scaled)} · {textOf(line.unit_cost_minor)} · {textOf(line.line_kind)}</p>; })}
+      </div>}
     </section>}
     {resultText && <details className="rounded-lg border border-slate-200 dark:border-slate-800 p-3"><summary className="cursor-pointer text-sm font-semibold">{ar ? "نتيجة آخر عملية" : "Last operation response"}</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs">{resultText}</pre></details>}
     <p className="text-xs text-slate-500">{ar ? "يظل ربط أمر الشراء بسند الاستلام وفاتورة المورد عبر P2P، ولا تُنشأ قيود أو دفاتر مالية محلية في الويب." : "Purchase-order receipt and supplier-invoice linkage remains in the P2P workflow; the web client does not create local financial ledgers."}</p>
