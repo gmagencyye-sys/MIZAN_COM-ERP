@@ -141,6 +141,80 @@ export interface Dictionary {
   readonly termBankRecon: string;
   readonly termMatching: string;
   readonly termPeriodClose: string;
+  readonly m37Title: string;
+  readonly m37Subtitle: string;
+  readonly m37Search: string;
+  readonly m37IncludeInactive: string;
+  readonly m37Create: string;
+  readonly m37Edit: string;
+  readonly m37Code: string;
+  readonly m37Name: string;
+  readonly m37JobTitle: string;
+  readonly m37Department: string;
+  readonly m37CostCenter: string;
+  readonly m37NoCostCenter: string;
+  readonly m37BaseSalary: string;
+  readonly m37Allowances: string;
+  readonly m37Deductions: string;
+  readonly m37HireDate: string;
+  readonly m37Status: string;
+  readonly m38Title: string;
+  readonly m38Subtitle: string;
+  readonly m38Create: string;
+  readonly m38Edit: string;
+  readonly m38RunCode: string;
+  readonly m38Period: string;
+  readonly m38ChoosePeriod: string;
+  readonly m38ChooseCurrency: string;
+  readonly m38ChooseAccount: string;
+  readonly m38SalaryAccount: string;
+  readonly m38PayableAccount: string;
+  readonly m38DeductionsAccount: string;
+  readonly m38Employees: string;
+  readonly m38NoEmployees: string;
+  readonly m38Runs: string;
+  readonly m38SelectRun: string;
+  readonly m38Gross: string;
+  readonly m38Deductions: string;
+  readonly m38Net: string;
+  readonly m38Paid: string;
+  readonly m38Remaining: string;
+  readonly m38Source: string;
+  readonly m38CashAccount: string;
+  readonly m38BankAccount: string;
+  readonly m38PaymentMethod: string;
+  readonly m38ExternalReference: string;
+  readonly m38Allocations: string;
+  readonly m38Disburse: string;
+  readonly m38AllocationRequired: string;
+  readonly m38Saved: string;
+  readonly m38Created: string;
+  readonly m38ActionSuccess: string;
+  readonly m38Disbursed: string;
+  readonly actionSave: string;
+  readonly actionCancel: string;
+  readonly actionEdit: string;
+  readonly cash: string;
+  readonly bank: string;
+  readonly m37BaseSalaryRequired: string;
+  readonly m37CompensationInvalid: string;
+  readonly m37CompensationPermission: string;
+  readonly m37Saved: string;
+  readonly m37StatusUpdated: string;
+  readonly m37EmployeesLoadFailed: string;
+  readonly m37EmployeeUpdateFailed: string;
+  readonly m37EmployeeCreateFailed: string;
+  readonly m37StatusChangeFailed: string;
+  readonly m37SaveFailed: string;
+  readonly m37StatusFailed: string;
+  readonly m38RunListLoadFailed: string;
+  readonly m38EmployeeListLoadFailed: string;
+  readonly m38RunDetailLoadFailed: string;
+  readonly m38DraftUpdateFailed: string;
+  readonly m38RunCreateFailed: string;
+  readonly m38TransitionFailed: string;
+  readonly m38DisburseFailed: string;
+  readonly m38ReadPermissionRequired: string;
   readonly reasonOffline: string;
   readonly reasonNoEntity: string;
   readonly reasonBusy: string;
@@ -293,6 +367,80 @@ const AR: Dictionary = {
   termBankRecon: "التسوية البنكية",
   termMatching: "المطابقة",
   termPeriodClose: "إغلاق الفترة",
+  m37Title: "الموظفون وشؤون العاملين (M37)",
+  m37Subtitle: "إدارة بيانات الموظفين وحالاتهم وربطهم بمراكز التكلفة.",
+  m37Search: "ابحث برقم الموظف أو الاسم أو الوظيفة",
+  m37IncludeInactive: "إظهار غير النشطين",
+  m37Create: "إنشاء موظف",
+  m37Edit: "تعديل بيانات الموظف",
+  m37Code: "رقم الموظف",
+  m37Name: "اسم الموظف",
+  m37JobTitle: "المسمى الوظيفي",
+  m37Department: "الإدارة / القسم",
+  m37CostCenter: "مركز التكلفة",
+  m37NoCostCenter: "دون مركز تكلفة",
+  m37BaseSalary: "الراتب الأساسي (وحدات صغرى)",
+  m37Allowances: "البدلات (وحدات صغرى)",
+  m37Deductions: "الاستقطاعات (وحدات صغرى)",
+  m37HireDate: "تاريخ التعيين",
+  m37Status: "الحالة",
+  m38Title: "مسيرات الرواتب والصرف (M38)",
+  m38Subtitle: "إنشاء المسير واعتماده وترحيله وصرفه عبر M28 مع متابعة الرصيد المتبقي.",
+  m38Create: "إنشاء مسير رواتب",
+  m38Edit: "تعديل مسودة المسير",
+  m38RunCode: "رمز المسير",
+  m38Period: "الفترة المالية",
+  m38ChoosePeriod: "اختر فترة مالية مفتوحة",
+  m38ChooseCurrency: "اختر عملة المنشأة",
+  m38ChooseAccount: "اختر الحساب",
+  m38SalaryAccount: "حساب مصروف الرواتب",
+  m38PayableAccount: "حساب مستحقات الرواتب",
+  m38DeductionsAccount: "حساب مستحقات الاستقطاعات",
+  m38Employees: "الموظفون النشطون",
+  m38NoEmployees: "لا يوجد موظفون نشطون بهذه العملة",
+  m38Runs: "المسيرات",
+  m38SelectRun: "اختر مسيراً لعرض التفاصيل",
+  m38Gross: "الإجمالي قبل الاستقطاعات",
+  m38Deductions: "الاستقطاعات",
+  m38Net: "صافي الرواتب",
+  m38Paid: "المدفوع",
+  m38Remaining: "المتبقي",
+  m38Source: "مصدر الدفع",
+  m38CashAccount: "حساب الصندوق",
+  m38BankAccount: "الحساب البنكي",
+  m38PaymentMethod: "طريقة الدفع",
+  m38ExternalReference: "مرجع خارجي (اختياري)",
+  m38Allocations: "تخصيصات الصرف لكل سطر",
+  m38Disburse: "تنفيذ الصرف",
+  m38AllocationRequired: "أدخل تخصيصاً موجباً لسطر واحد على الأقل.",
+  m38Saved: "تم حفظ مسودة المسير.",
+  m38Created: "تم إنشاء مسودة المسير.",
+  m38ActionSuccess: "تم تنفيذ العملية وإعادة تحميل بيانات المسير.",
+  m38Disbursed: "تم تسجيل الصرف وإعادة تحميل الرصيد.",
+  actionSave: "حفظ",
+  actionCancel: "إلغاء",
+  actionEdit: "تعديل",
+  cash: "نقدي",
+  bank: "بنكي",
+  m37BaseSalaryRequired: "الراتب الأساسي مطلوب كسلسلة وحدات صغرى صحيحة.",
+  m37CompensationInvalid: "أدخل مبالغ التعويض كسلاسل أعداد صحيحة غير سالبة.",
+  m37CompensationPermission: "يتطلب إنشاء الموظف صلاحية الاطلاع على بيانات التعويض.",
+  m37Saved: "تم حفظ بيانات الموظف.",
+  m37StatusUpdated: "تم تحديث حالة الموظف.",
+  m37EmployeesLoadFailed: "تعذر تحميل قائمة الموظفين.",
+  m37EmployeeUpdateFailed: "تعذر تحديث بيانات الموظف.",
+  m37EmployeeCreateFailed: "تعذر إنشاء الموظف.",
+  m37StatusChangeFailed: "تعذر تغيير حالة الموظف.",
+  m37SaveFailed: "تعذر حفظ بيانات الموظف.",
+  m37StatusFailed: "تعذر تحديث حالة الموظف.",
+  m38RunListLoadFailed: "تعذر تحميل مسيرات الرواتب.",
+  m38EmployeeListLoadFailed: "تعذر تحميل قائمة الموظفين النشطين.",
+  m38RunDetailLoadFailed: "تعذر تحميل تفاصيل مسير الرواتب.",
+  m38DraftUpdateFailed: "تعذر تحديث مسودة المسير.",
+  m38RunCreateFailed: "تعذر إنشاء مسير الرواتب.",
+  m38TransitionFailed: "تعذر تنفيذ انتقال حالة المسير.",
+  m38DisburseFailed: "تعذر صرف مستحقات الرواتب عبر M28.",
+  m38ReadPermissionRequired: "يلزم توفر صلاحيتي journal_entry.read وreport.cost_margin.read.",
   reasonOffline: "يتطلب اتصالاً نشطاً بالإنترنت لتنفيذ هذا الإجراء.",
   reasonNoEntity: "يلزم اختيار منشأة محاسبية نشطة أولاً.",
   reasonBusy: "توجد عملية قيد التنفيذ حالياً — انتظر اكتمالها.",
@@ -445,6 +593,80 @@ const EN: Dictionary = {
   termBankRecon: "Bank Reconciliation",
   termMatching: "Matching",
   termPeriodClose: "Period Close",
+  m37Title: "Employees & HR Directory (M37)",
+  m37Subtitle: "Manage employee records, lifecycle status and cost-center assignment.",
+  m37Search: "Search employee code, name or job title",
+  m37IncludeInactive: "Include inactive",
+  m37Create: "Create employee",
+  m37Edit: "Edit employee",
+  m37Code: "Employee code",
+  m37Name: "Employee name",
+  m37JobTitle: "Job title",
+  m37Department: "Department",
+  m37CostCenter: "Cost center",
+  m37NoCostCenter: "No cost center",
+  m37BaseSalary: "Base salary (minor units)",
+  m37Allowances: "Allowances (minor units)",
+  m37Deductions: "Deductions (minor units)",
+  m37HireDate: "Hire date",
+  m37Status: "Status",
+  m38Title: "Payroll Runs & Disbursement (M38)",
+  m38Subtitle: "Create, approve and post payroll runs, then disburse through M28 with remaining balances.",
+  m38Create: "Create payroll run",
+  m38Edit: "Edit payroll draft",
+  m38RunCode: "Run code",
+  m38Period: "Fiscal period",
+  m38ChoosePeriod: "Choose an open fiscal period",
+  m38ChooseCurrency: "Choose an entity currency",
+  m38ChooseAccount: "Choose an account",
+  m38SalaryAccount: "Salary expense account",
+  m38PayableAccount: "Payroll payable account",
+  m38DeductionsAccount: "Deductions payable account",
+  m38Employees: "Active employees",
+  m38NoEmployees: "No active employees in this currency",
+  m38Runs: "Payroll runs",
+  m38SelectRun: "Select a run to view details",
+  m38Gross: "Gross total",
+  m38Deductions: "Deductions",
+  m38Net: "Net payroll",
+  m38Paid: "Paid",
+  m38Remaining: "Remaining",
+  m38Source: "Payment source",
+  m38CashAccount: "Cash account",
+  m38BankAccount: "Bank account",
+  m38PaymentMethod: "Payment method",
+  m38ExternalReference: "External reference (optional)",
+  m38Allocations: "Per-line disbursement allocations",
+  m38Disburse: "Disburse",
+  m38AllocationRequired: "Enter a positive allocation for at least one line.",
+  m38Saved: "Payroll draft saved.",
+  m38Created: "Payroll draft created.",
+  m38ActionSuccess: "Operation succeeded and payroll data was reloaded.",
+  m38Disbursed: "Disbursement recorded and balances reloaded.",
+  actionSave: "Save",
+  actionCancel: "Cancel",
+  actionEdit: "Edit",
+  cash: "Cash",
+  bank: "Bank",
+  m37BaseSalaryRequired: "Base salary is required as an integer minor-unit string.",
+  m37CompensationInvalid: "Enter compensation amounts as non-negative integer minor-unit strings.",
+  m37CompensationPermission: "Employee creation requires permission to enter compensation details.",
+  m37Saved: "Employee saved.",
+  m37StatusUpdated: "Employee status updated.",
+  m37EmployeesLoadFailed: "Could not load the employee directory.",
+  m37EmployeeUpdateFailed: "Could not update the employee.",
+  m37EmployeeCreateFailed: "Could not create the employee.",
+  m37StatusChangeFailed: "Could not change employee status.",
+  m37SaveFailed: "Could not save the employee.",
+  m37StatusFailed: "Could not update employee status.",
+  m38RunListLoadFailed: "Could not load payroll runs.",
+  m38EmployeeListLoadFailed: "Could not load active employees.",
+  m38RunDetailLoadFailed: "Could not load payroll run details.",
+  m38DraftUpdateFailed: "Could not update the payroll draft.",
+  m38RunCreateFailed: "Could not create the payroll run.",
+  m38TransitionFailed: "Could not perform the payroll status transition.",
+  m38DisburseFailed: "Could not disburse payroll through M28.",
+  m38ReadPermissionRequired: "Both journal_entry.read and report.cost_margin.read permissions are required.",
   reasonOffline: "An active internet connection is required for this action.",
   reasonNoEntity: "Select an active accounting entity first.",
   reasonBusy: "An operation is currently in progress — please wait.",
