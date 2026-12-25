@@ -22,12 +22,12 @@ describe("CON-13 Closure — Zero Silent unit_scale & tax_rate_bps Defaults", ()
     assert.equal(CreateUomPayloadSchema.safeParse({ code: "PCS", name: "Piece" }).success, false);
     assert.equal(CreateUomPayloadSchema.safeParse({ code: "PCS", name: "Piece", unit_scale: 0 }).success, true);
 
-    // 2. SalesInvoiceLineInputSchema (domain-schemas)
+    // 2. SalesInvoiceLineInputSchema (domain-schemas: forbids client tax_rate_bps, requires XOR tax_rate_id | tax_category)
     const missingSalesUnit = SalesInvoiceLineInputSchema.safeParse({
       description: "Line",
       quantity_scaled: "100",
       unit_price_minor: "500",
-      tax_rate_bps: 0,
+      tax_category: "exempt",
     });
     assert.equal(missingSalesUnit.success, false);
 
@@ -39,12 +39,31 @@ describe("CON-13 Closure — Zero Silent unit_scale & tax_rate_bps Defaults", ()
     });
     assert.equal(missingSalesTax.success, false);
 
-    const explicitZeroSales = SalesInvoiceLineInputSchema.safeParse({
+    const spoofedBpsSales = SalesInvoiceLineInputSchema.safeParse({
       description: "Line",
       quantity_scaled: "100",
       unit_scale: 0,
       unit_price_minor: "500",
       tax_rate_bps: 0,
+    });
+    assert.equal(spoofedBpsSales.success, false);
+
+    const bothTaxSales = SalesInvoiceLineInputSchema.safeParse({
+      description: "Line",
+      quantity_scaled: "100",
+      unit_scale: 0,
+      unit_price_minor: "500",
+      tax_rate_id: randomUUID(),
+      tax_category: "exempt",
+    });
+    assert.equal(bothTaxSales.success, false);
+
+    const explicitZeroSales = SalesInvoiceLineInputSchema.safeParse({
+      description: "Line",
+      quantity_scaled: "100",
+      unit_scale: 0,
+      unit_price_minor: "500",
+      tax_category: "exempt",
     });
     assert.equal(explicitZeroSales.success, true);
 

@@ -512,7 +512,7 @@ describe("Security Guards, 187-RBAC, CSV Sanitizer, AI Privacy & Hono API Integr
               unit_scale: 2,
               unit_price_minor: "5000",
               unit_cost_minor: "3000",
-              tax_rate_bps: 1500,
+              tax_category: "exempt",
             },
           ],
         },
@@ -524,8 +524,8 @@ describe("Security Guards, 187-RBAC, CSV Sanitizer, AI Privacy & Hono API Integr
       attribution: { document_number: string; created_by: { username: string; role_code: string }; entity: { accounting_entity_name: string; site_code: string } };
     };
     assert.equal(invJson.data["subtotal_minor"], "10000");
-    assert.equal(invJson.data["tax_total_minor"], "1500");
-    assert.equal(invJson.data["grand_total_minor"], "11500");
+    assert.equal(invJson.data["tax_total_minor"], "0");
+    assert.equal(invJson.data["grand_total_minor"], "10000");
     assert.equal("total_cost_minor" in invJson.data, false, "Operator must NOT see cost");
     assert.equal("gross_margin_minor" in invJson.data, false, "Operator must NOT see margin");
     assert.equal(invJson.attribution.created_by.username, "sara.operator");
@@ -602,7 +602,7 @@ describe("Security Guards, 187-RBAC, CSV Sanitizer, AI Privacy & Hono API Integr
             unit_scale: 2,
             unit_price_minor: "5000",
             unit_cost_minor: "3000",
-            tax_rate_bps: 1500,
+            tax_category: "exempt",
           },
         ],
       },
@@ -622,7 +622,7 @@ describe("Security Guards, 187-RBAC, CSV Sanitizer, AI Privacy & Hono API Integr
     const opInvJson = (await rOpInvGet.json()) as { record: { data: Record<string, unknown> } };
     assert.equal("total_cost_minor" in opInvJson.record.data, false);
     assert.equal("gross_margin_minor" in opInvJson.record.data, false);
-    assert.equal(opInvJson.record.data["grand_total_minor"], "5750");
+    assert.equal(opInvJson.record.data["grand_total_minor"], "5000");
 
     const rOwnerCrossActorGet = await app.request(`/api/v1/entities/${aeAlphaId}/idempotency/${invIdemKey}`, {
       method: "GET",

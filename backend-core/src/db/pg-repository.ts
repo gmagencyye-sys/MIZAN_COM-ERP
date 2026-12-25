@@ -1183,6 +1183,8 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
             readonly unitScale: number;
             readonly unitPriceMinor: bigint;
             readonly lineGrossMinor: bigint;
+            readonly taxRateId: string | null;
+            readonly taxCategorySnapshot: string;
             readonly taxRateBps: number;
             readonly taxAmountMinor: bigint;
             readonly unitCostMinor: bigint | null;
@@ -1235,7 +1237,38 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
             const qtyScaled = parseBigIntMinorString(line.quantity_scaled, "quantity_scaled");
             const unitPrice = parseBigIntMinorString(line.unit_price_minor, "unit_price_minor");
             const lineGross = computeLineGrossMinor(qtyScaled, unitPrice, line.unit_scale);
-            const lineTax = computeTaxMinor(lineGross, line.tax_rate_bps);
+
+            let resolvedTaxRateId: string | null = null;
+            let resolvedTaxCategory: string;
+            let resolvedTaxBps = 0;
+            if (line.tax_rate_id) {
+              const trRes = await tx.query<{
+                id: string;
+                rate_bps: number;
+                is_active: boolean;
+                tax_category: string | null;
+              }>(
+                `SELECT id, rate_bps, is_active, tax_category
+                 FROM public.tax_rates
+                 WHERE accounting_entity_id = $1 AND id = $2
+                 LIMIT 1`,
+                [aeId, line.tax_rate_id]
+              );
+              const tr = trRes.rows[0];
+              if (!tr || !tr.is_active) {
+                throw new MizanApiError("VALIDATION_FAILED", `Configured tax rate ${line.tax_rate_id} not found or inactive.`);
+              }
+              resolvedTaxRateId = tr.id;
+              resolvedTaxBps = Number(tr.rate_bps);
+              resolvedTaxCategory = tr.tax_category ?? (resolvedTaxBps === 0 ? "zero_rated" : "standard");
+            } else if (line.tax_category) {
+              resolvedTaxCategory = line.tax_category;
+              resolvedTaxBps = 0;
+            } else {
+              throw new MizanApiError("VALIDATION_FAILED", `Line ${i + 1} requires either tax_rate_id or tax_category.`);
+            }
+
+            const lineTax = computeTaxMinor(lineGross, resolvedTaxBps);
             subtotal = safeAdd(subtotal, lineGross);
             taxTotal = safeAdd(taxTotal, lineTax);
             let unitCostMinor: bigint | null = null;
@@ -1256,7 +1289,9 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
               unitScale: line.unit_scale,
               unitPriceMinor: unitPrice,
               lineGrossMinor: lineGross,
-              taxRateBps: line.tax_rate_bps,
+              taxRateId: resolvedTaxRateId,
+              taxCategorySnapshot: resolvedTaxCategory,
+              taxRateBps: resolvedTaxBps,
               taxAmountMinor: lineTax,
               unitCostMinor,
               lineCostMinor,
@@ -1336,8 +1371,8 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
                  accounting_entity_id, sales_invoice_id, line_no, item_id, warehouse_id,
                  item_batch_id, lot_number, description,
                  quantity_scaled, unit_scale, unit_price_minor, line_gross_minor,
-                 tax_rate_bps, tax_amount_minor, unit_cost_minor, line_cost_minor
-               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+                 tax_rate_id, tax_category_snapshot, tax_rate_bps, tax_amount_minor, unit_cost_minor, line_cost_minor
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
               [
                 aeId,
                 invoiceId,
@@ -1351,6 +1386,8 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
                 line.unitScale,
                 line.unitPriceMinor.toString(),
                 line.lineGrossMinor.toString(),
+                line.taxRateId,
+                line.taxCategorySnapshot,
                 line.taxRateBps,
                 line.taxAmountMinor.toString(),
                 line.unitCostMinor !== null ? line.unitCostMinor.toString() : "0",

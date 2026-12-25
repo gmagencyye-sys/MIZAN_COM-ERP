@@ -103,7 +103,7 @@ test("M13 contracts fail closed for recurring journal entries and sales-order in
           quantity_scaled: "1",
           unit_scale: 0,
           unit_price_minor: "10000",
-          tax_rate_bps: 0,
+          tax_category: "exempt",
         }],
       },
     }).success,

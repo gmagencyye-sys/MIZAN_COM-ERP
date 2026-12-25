@@ -803,7 +803,15 @@ export function createInMemoryPersistencePort(
         const qtyScaled = parseBigIntMinorString(line.quantity_scaled, "quantity_scaled");
         const unitPrice = parseBigIntMinorString(line.unit_price_minor, "unit_price_minor");
         const lineGross = computeLineGrossMinor(qtyScaled, unitPrice, line.unit_scale);
-        const lineTax = computeTaxMinor(lineGross, line.tax_rate_bps);
+        let resolvedTaxBps = 0;
+        if (line.tax_rate_id) {
+          throw new MizanApiError("VALIDATION_FAILED", `Configured tax rate ${line.tax_rate_id} not found or inactive.`);
+        } else if (line.tax_category) {
+          resolvedTaxBps = 0;
+        } else {
+          throw new MizanApiError("VALIDATION_FAILED", "Line requires either tax_rate_id or tax_category.");
+        }
+        const lineTax = computeTaxMinor(lineGross, resolvedTaxBps);
         subtotal = safeAdd(subtotal, lineGross);
         taxTotal = safeAdd(taxTotal, lineTax);
         if (line.unit_cost_minor !== undefined) {

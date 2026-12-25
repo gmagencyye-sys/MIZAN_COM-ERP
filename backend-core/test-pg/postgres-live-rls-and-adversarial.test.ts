@@ -524,6 +524,13 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
     });
     assert.equal(viewerPost.status, 403);
 
+    const vat15RateId = randomUUID();
+    await harness.adminExec.query(
+      `INSERT INTO public.tax_rates (id, accounting_entity_id, code, name, rate_bps, country_code, is_zatca_applicable, is_active, created_by_user_id)
+       VALUES ($1, $2, 'VAT-15', 'Standard VAT 15%', 1500, 'SA', true, true, $3)`,
+      [vat15RateId, aeA, principalOperatorA]
+    );
+
     // Operator can create sales invoice, cost/margin MUST be stripped from response, attribution strictly server-derived
     const opInv = await app.request(`/api/v1/entities/${aeA}/sales-invoices`, {
       method: "POST",
@@ -551,7 +558,7 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
               unit_scale: 2,
               unit_price_minor: "10000",
               unit_cost_minor: "6500",
-              tax_rate_bps: 1500,
+              tax_rate_id: vat15RateId,
             },
           ],
         },

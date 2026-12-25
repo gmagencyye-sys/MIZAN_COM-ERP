@@ -974,6 +974,14 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
       assert.equal(cashAccRes.status, 201);
       const cashAccountId = String(cashAccRes.json["resource_id"]);
 
+      const vat15RateId = randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.tax_rates (id, accounting_entity_id, code, name, rate_bps, country_code, is_zatca_applicable, is_active, created_by_user_id)
+         SELECT $1, $2, 'VAT-15', 'Saudi Standard VAT 15%', 1500, 'SA', true, true, id
+         FROM public.principals LIMIT 1`,
+        [vat15RateId, aeId]
+      );
+
       // 4. Create Sales Invoice Draft (2.00 hrs @ 500.00 SAR + 15% VAT = 1,000.00 + 150.00 = 1,150.00 SAR = 115000 minor)
       const invDraftRes = await signedCmd("POST", `/api/v1/entities/${aeId}/sales-invoices`, aeId, "fi-sinv-draft-01", {
         party_id: customerId,
@@ -990,7 +998,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
             quantity_scaled: "200",
             unit_scale: 2,
             unit_price_minor: "50000",
-            tax_rate_bps: 1500,
+            tax_rate_id: vat15RateId,
           },
         ],
       });

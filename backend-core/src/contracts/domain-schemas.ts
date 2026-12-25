@@ -115,18 +115,31 @@ export const JournalEntryOutputSchema = z.strictObject({
 
 // --- Sales Invoices (CON-08 Canonical: /sales-invoices + Owner Decision 3 Attribution) ---
 
-export const SalesInvoiceLineInputSchema = z.strictObject({
-  item_id: z.string().uuid().optional(),
-  warehouse_id: z.string().uuid().optional(),
-  item_batch_id: z.string().uuid().nullable().optional(),
-  lot_number: z.string().trim().min(1).max(128).nullable().optional(),
-  description: z.string().min(1).max(300),
-  quantity_scaled: PositiveBigIntMinorStringSchema,
-  unit_scale: z.number().int().min(0).max(6),
-  unit_price_minor: PositiveBigIntMinorStringSchema,
-  unit_cost_minor: BigIntMinorStringSchema.optional(),
-  tax_rate_bps: z.number().int().min(0).max(100_000),
-});
+export const SalesInvoiceLineInputSchema = z
+  .strictObject({
+    item_id: z.string().uuid().optional(),
+    warehouse_id: z.string().uuid().optional(),
+    item_batch_id: z.string().uuid().nullable().optional(),
+    lot_number: z.string().trim().min(1).max(128).nullable().optional(),
+    description: z.string().min(1).max(300),
+    quantity_scaled: PositiveBigIntMinorStringSchema,
+    unit_scale: z.number().int().min(0).max(6),
+    unit_price_minor: PositiveBigIntMinorStringSchema,
+    unit_cost_minor: BigIntMinorStringSchema.optional(),
+    tax_rate_id: z.string().uuid().optional(),
+    tax_category: z.enum(["exempt", "zero_rated", "out_of_scope"]).optional(),
+  })
+  .superRefine((line, ctx) => {
+    const hasRate = Boolean(line.tax_rate_id);
+    const hasCat = Boolean(line.tax_category);
+    if (hasRate === hasCat) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Specify exactly one of tax_rate_id or tax_category ('exempt', 'zero_rated', 'out_of_scope').",
+        path: ["tax_rate_id"],
+      });
+    }
+  });
 
 export const CreateSalesInvoicePayloadSchema = z.strictObject({
   party_id: z.string().uuid(),

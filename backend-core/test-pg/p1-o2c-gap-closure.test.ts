@@ -573,7 +573,7 @@ describe("P1 V1.0 O2C Targeted Gap Closure", () => {
             due_date: "2026-04-15",
             currency_code: "SAR",
             exchange_rate: "1.000000",
-            lines: [{ item_id: itemId, warehouse_id: whId, description: "Line", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "5000", tax_rate_bps: 0 }],
+            lines: [{ item_id: itemId, warehouse_id: whId, description: "Line", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "5000", tax_category: "exempt" }],
           },
         })
       );
@@ -595,7 +595,7 @@ describe("P1 V1.0 O2C Targeted Gap Closure", () => {
             due_date: "2026-04-01",
             currency_code: "SAR",
             exchange_rate: "1.000000",
-            lines: [{ item_id: itemId, warehouse_id: whId, description: "Line", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "5000", tax_rate_bps: 0 }],
+            lines: [{ item_id: itemId, warehouse_id: whId, description: "Line", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "5000", tax_category: "exempt" }],
           },
         })
       );
@@ -618,7 +618,7 @@ describe("P1 V1.0 O2C Targeted Gap Closure", () => {
             due_date: "2026-04-20",
             currency_code: "SAR",
             exchange_rate: "1.000000",
-            lines: [{ item_id: itemId, warehouse_id: whClosedId, description: "Line", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "5000", tax_rate_bps: 0 }],
+            lines: [{ item_id: itemId, warehouse_id: whClosedId, description: "Line", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "5000", tax_category: "exempt" }],
           },
         })
       );
@@ -641,7 +641,7 @@ describe("P1 V1.0 O2C Targeted Gap Closure", () => {
             due_date: "2026-04-20",
             currency_code: "SAR",
             exchange_rate: "1.000000",
-            lines: [{ item_id: itemId, warehouse_id: whId, description: "Widget", quantity_scaled: "200", unit_scale: 2, unit_price_minor: "5000", tax_rate_bps: 0 }],
+            lines: [{ item_id: itemId, warehouse_id: whId, description: "Widget", quantity_scaled: "200", unit_scale: 2, unit_price_minor: "5000", tax_category: "exempt" }],
           },
         })
       );
@@ -726,7 +726,7 @@ describe("P1 V1.0 O2C Targeted Gap Closure", () => {
             due_date: "2026-02-28",
             currency_code: "SAR",
             exchange_rate: "1.000000",
-            lines: [{ description: "Closed", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "1000", tax_rate_bps: 0 }],
+            lines: [{ description: "Closed", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "1000", tax_category: "exempt" }],
           },
         })
       );
@@ -1208,7 +1208,7 @@ describe("P1 V1.0 O2C Targeted Gap Closure", () => {
               due_date: "2026-04-25",
               currency_code: "SAR",
               exchange_rate: "1.000000",
-              lines: [{ description: "Consulting", quantity_scaled: "500", unit_scale: 2, unit_price_minor: "1000", tax_rate_bps: 0 }],
+              lines: [{ description: "Consulting", quantity_scaled: "500", unit_scale: 2, unit_price_minor: "1000", tax_category: "exempt" }],
             },
           })
         );

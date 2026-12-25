@@ -1956,12 +1956,13 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             }
 
             for (const poId of [...poIdsToCheck].sort()) {
-              const poRes = await tx.query<{ status: string }>(
-                `SELECT status FROM public.purchase_orders WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
+              const poRes = await tx.query<{ status: string; document_number: string }>(
+                `SELECT status, document_number FROM public.purchase_orders WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
                 [aeId, poId]
               );
-              const poStatus = poRes.rows[0]?.status;
-              if (poStatus && (poStatus === "approved" || poStatus === "open" || poStatus === "received")) {
+              const poRow = poRes.rows[0];
+              const poStatus = poRow?.status;
+              if (poRow && poStatus && (poStatus === "approved" || poStatus === "open" || poStatus === "received")) {
                 const remRes = await tx.query<{ cnt: string }>(
                   `SELECT COUNT(*)::text AS cnt
                    FROM public.purchase_order_lines
@@ -1978,10 +1979,34 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
                 if (nextPoStatus !== poStatus) {
                   await tx.query(
                     `UPDATE public.purchase_orders
-                     SET status = $3, updated_by_user_id = $4, updated_at_utc = $5
+                     SET status = $3
                      WHERE accounting_entity_id = $1 AND id = $2`,
-                    [aeId, poId, nextPoStatus, ctx.actor.user_id, nowUtcIso]
+                    [aeId, poId, nextPoStatus]
                   );
+                  await appendStateEvent(tx, {
+                    aeId,
+                    entityTable: "purchase_orders",
+                    entityId: poId,
+                    documentNumber: poRow.document_number,
+                    fromState: poStatus,
+                    toState: nextPoStatus,
+                    actorUserId: ctx.actor.user_id,
+                    actorName: ctx.actor.display_name,
+                    nowUtcIso,
+                  });
+                  await appendAudit(tx, {
+                    aeId,
+                    siteId: ctx.entity.site_id,
+                    actorUserId: ctx.actor.user_id,
+                    actorName: ctx.actor.display_name,
+                    actorRole: ctx.actor.role_code,
+                    action: `purchase_order.${nextPoStatus}`,
+                    entityTable: "purchase_orders",
+                    entityId: poId,
+                    documentNumber: poRow.document_number,
+                    summary: `Transitioned purchase order ${poRow.document_number} from ${poStatus} to ${nextPoStatus} on goods receipt ${docNum} post`,
+                    requestId: meta.request_id,
+                  });
                 }
               }
             }
@@ -3905,8 +3930,8 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
             }
 
             for (const poId of [...poIdsToCheck].sort()) {
-              const poRes = await tx.query<{ status: string; party_link_id: string }>(
-                `SELECT status, party_link_id FROM public.purchase_orders WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
+              const poRes = await tx.query<{ status: string; party_link_id: string; document_number: string }>(
+                `SELECT status, party_link_id, document_number FROM public.purchase_orders WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
                 [aeId, poId]
               );
               const poRow = poRes.rows[0];
@@ -3939,10 +3964,34 @@ export function createPgP2pPersistencePort(runner: PgSessionRunner): MizanP2pPer
               if (nextPoStatus !== poRow.status) {
                 await tx.query(
                   `UPDATE public.purchase_orders
-                   SET status = $3, updated_by_user_id = $4, updated_at_utc = $5
+                   SET status = $3
                    WHERE accounting_entity_id = $1 AND id = $2`,
-                  [aeId, poId, nextPoStatus, ctx.actor.user_id, nowUtcIso]
+                  [aeId, poId, nextPoStatus]
                 );
+                await appendStateEvent(tx, {
+                  aeId,
+                  entityTable: "purchase_orders",
+                  entityId: poId,
+                  documentNumber: poRow.document_number,
+                  fromState: poRow.status,
+                  toState: nextPoStatus,
+                  actorUserId: ctx.actor.user_id,
+                  actorName: ctx.actor.display_name,
+                  nowUtcIso,
+                });
+                await appendAudit(tx, {
+                  aeId,
+                  siteId: ctx.entity.site_id,
+                  actorUserId: ctx.actor.user_id,
+                  actorName: ctx.actor.display_name,
+                  actorRole: ctx.actor.role_code,
+                  action: `purchase_order.${nextPoStatus}`,
+                  entityTable: "purchase_orders",
+                  entityId: poId,
+                  documentNumber: poRow.document_number,
+                  summary: `Transitioned purchase order ${poRow.document_number} from ${poRow.status} to ${nextPoStatus} on supplier invoice ${docNum} post`,
+                  requestId: meta.request_id,
+                });
               }
             }
           }

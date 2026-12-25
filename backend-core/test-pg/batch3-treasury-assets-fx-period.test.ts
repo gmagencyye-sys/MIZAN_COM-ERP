@@ -429,7 +429,7 @@ describe("Batch 3 Final V1.0 — Full PostgreSQL Integration & Accounting Integr
             quantity_scaled: "100",
             unit_scale: 2,
             unit_price_minor: "1665000",
-            tax_rate_bps: 0,
+            tax_category: "exempt",
           },
         ],
       });

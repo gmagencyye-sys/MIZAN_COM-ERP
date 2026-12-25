@@ -532,7 +532,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
           quantity_scaled: "120",
           unit_scale: 2,
           unit_price_minor: "10000",
-          tax_rate_bps: 1500,
+          tax_rate_id: taxVatId,
         }],
       });
       assert.equal(invDraft.status, 201);
@@ -582,7 +582,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         exchange_rate: "1.000000",
         lines: [{
           item_id: itemIdA, warehouse_id: whIdA, description: "Draft for other customer",
-          quantity_scaled: "10", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500,
+          quantity_scaled: "10", unit_scale: 2, unit_price_minor: "10000", tax_rate_id: taxVatId,
         }],
       });
       assert.equal(crossCustomerDraft.status, 201);
@@ -636,7 +636,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       // Duplicate sales_delivery_line_id within the same invoice fails closed (422) while remaining qty (80) >= 50
       const invDupDraft = await signedPost(app, "tok-e3-owner-a", aeA, "/sales-invoices", {
         party_id: partyIdA, fiscal_period_id: fiscalPeriodIdA, issue_date: "2026-04-08", due_date: "2026-05-08", currency_code: "SAR", exchange_rate: "1.000000",
-        lines: [{ item_id: itemIdA, warehouse_id: whIdA, description: "Initial Draft Line", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500 }],
+        lines: [{ item_id: itemIdA, warehouse_id: whIdA, description: "Initial Draft Line", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "10000", tax_rate_id: taxVatId }],
       });
       assert.equal(invDupDraft.status, 201);
       const invDupId = ((await invDupDraft.json()) as any).resource_id as string;
@@ -659,7 +659,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       // Second partial invoice (80 of 200 delivered -> cumulative 200 == 200 -> 200)
       const inv2Draft = await signedPost(app, "tok-e3-owner-a", aeA, "/sales-invoices", {
         party_id: partyIdA, fiscal_period_id: fiscalPeriodIdA, issue_date: "2026-04-08", due_date: "2026-05-08", currency_code: "SAR", exchange_rate: "1.000000",
-        lines: [{ item_id: itemIdA, warehouse_id: whIdA, description: "Initial Draft Line", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500 }],
+        lines: [{ item_id: itemIdA, warehouse_id: whIdA, description: "Initial Draft Line", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "10000", tax_rate_id: taxVatId }],
       });
       assert.equal(inv2Draft.status, 201);
       const inv2Id = ((await inv2Draft.json()) as any).resource_id as string;
@@ -682,7 +682,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       // Over-invoicing beyond delivered qty (10 more -> cumulative 210 > 200 -> 409)
       const inv3Draft = await signedPost(app, "tok-e3-owner-a", aeA, "/sales-invoices", {
         party_id: partyIdA, fiscal_period_id: fiscalPeriodIdA, issue_date: "2026-04-08", due_date: "2026-05-08", currency_code: "SAR", exchange_rate: "1.000000",
-        lines: [{ item_id: itemIdA, warehouse_id: whIdA, description: "Initial Draft Line", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "10000", tax_rate_bps: 1500 }],
+        lines: [{ item_id: itemIdA, warehouse_id: whIdA, description: "Initial Draft Line", quantity_scaled: "100", unit_scale: 2, unit_price_minor: "10000", tax_rate_id: taxVatId }],
       });
       assert.equal(inv3Draft.status, 201);
       const inv3Id = ((await inv3Draft.json()) as any).resource_id as string;
@@ -935,7 +935,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
             quantity_scaled: "1",
             unit_scale: 0,
             unit_price_minor: "4000",
-            tax_rate_bps: 0,
+            tax_category: "exempt",
           }],
         },
       });
@@ -961,7 +961,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         `INSERT INTO public.installment_schedules (
            id, accounting_entity_id, source_table, source_id, installment_no, due_date, currency_code, amount_due_minor, amount_paid_minor, status
          ) VALUES ($1, $2, 'sales_orders', $3, 1, '2026-05-01', 'SAR', 5000, 0, 'pending')`,
-        [soBlockedSchedId, aeA, salesOrderId]
+        [soBlockedSchedId, aeA, soWithLinesId]
       );
       const paySoBlocked = await signedPost(app, "tok-e3-owner-a", aeA, `/installment-schedules/${soBlockedSchedId}/pay`, {
         amount_paid_minor: "5000",
@@ -984,7 +984,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
           quantity_scaled: "1",
           unit_scale: 0,
           unit_price_minor: "4000",
-          tax_rate_bps: 0,
+          tax_category: "exempt",
         }],
       });
       assert.equal(m13SiRes.status, 201, `M13 sales invoice create failed: ${await m13SiRes.clone().text()}`);
@@ -1271,6 +1271,46 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.equal(completedPo.lines[1].qty_invoiced_scaled, "200");
       assert.equal(completedPo.lines[2].qty_invoiced_scaled, "100");
 
+      const poStateEvents = await db.adminExec.query<{
+        from_state: string | null;
+        to_state: string;
+        actor_user_id: string;
+        occurred_at_utc: Date | string;
+      }>(
+        `SELECT from_state, to_state, actor_user_id, occurred_at_utc
+         FROM public.document_state_events
+         WHERE accounting_entity_id = $1 AND entity_table = 'purchase_orders' AND entity_id = $2
+         ORDER BY occurred_at_utc ASC`,
+        [aeA, poId]
+      );
+      assert.equal(
+        poStateEvents.rows.some((r) => r.from_state === "approved" && r.to_state === "open" && r.actor_user_id === ownerA && Boolean(r.occurred_at_utc)),
+        true,
+        "PO approved -> open transition must be recorded in document_state_events with actor and timestamp."
+      );
+      assert.equal(
+        poStateEvents.rows.some((r) => r.from_state === "open" && r.to_state === "received" && r.actor_user_id === ownerA && Boolean(r.occurred_at_utc)),
+        true,
+        "PO open -> received transition must be recorded in document_state_events with actor and timestamp."
+      );
+
+      const poAuditLogs = await db.adminExec.query<{ action: string; actor_user_id: string; created_at_utc: Date | string }>(
+        `SELECT action, actor_user_id, created_at_utc
+         FROM public.audit_logs
+         WHERE accounting_entity_id = $1 AND entity_table = 'purchase_orders' AND entity_id = $2`,
+        [aeA, poId]
+      );
+      assert.equal(
+        poAuditLogs.rows.some((r) => r.action === "purchase_order.open" && r.actor_user_id === ownerA && Boolean(r.created_at_utc)),
+        true,
+        "PO transition to open must be recorded in audit_logs with actor and timestamp."
+      );
+      assert.equal(
+        poAuditLogs.rows.some((r) => r.action === "purchase_order.received" && r.actor_user_id === ownerA && Boolean(r.created_at_utc)),
+        true,
+        "PO transition to received must be recorded in audit_logs with actor and timestamp."
+      );
+
       // Over-invoicing guard against exhausted PO line -> 409
       const overInvRes = await signedPost(app, "tok-e3-owner-a", aeA, "/supplier-invoices", {
         party_link_id: partyIdA,
@@ -1342,7 +1382,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         exchange_rate: "1.000000",
         lines: [{
           item_id: wavgItemO2cId, warehouse_id: whWavgO2cId, description: "WAVG Unit",
-          quantity_scaled: "100", unit_scale: 2, unit_price_minor: "2000", tax_rate_bps: 0,
+          quantity_scaled: "100", unit_scale: 2, unit_price_minor: "2000", tax_category: "exempt",
         }],
       });
       assert.equal(wavgDraftRes.status, 201);
@@ -1456,7 +1496,7 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         exchange_rate: "1.000000",
         lines: [{
           item_id: itemWavgZeroCostId, warehouse_id: whNegNoCostA, description: "Uncosted WAVG sale",
-          quantity_scaled: "100", unit_scale: 2, unit_price_minor: "1000", tax_rate_bps: 0,
+          quantity_scaled: "100", unit_scale: 2, unit_price_minor: "1000", tax_category: "exempt",
         }],
       });
       assert.equal(wavgNoCostDraft.status, 201);
