@@ -341,7 +341,23 @@ export interface E3RecurringTemplate {
   readonly document_kind: "sales_invoice" | "supplier_invoice";
   readonly cadence: "weekly" | "monthly" | "quarterly" | "annual";
   readonly next_run_date: string; readonly currency_code: string; readonly amount_minor: string;
+  readonly document_payload: Record<string, unknown>;
   readonly is_active: boolean; readonly created_by_user_id: string; readonly created_at_utc: string;
+}
+
+export interface E3BackupJob {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly status?: string;
+  readonly sha256_hex?: string | null;
+  readonly checksum_sha256?: string | null;
+  readonly encryption_alg?: string;
+  readonly row_counts_json?: Record<string, number> | null;
+  readonly ledger_fingerprint_json?: Record<string, unknown> | null;
+  readonly verification_status?: string | null;
+  readonly verified_at_utc?: string | null;
+  readonly verification_error_code?: string | null;
+  readonly created_at_utc?: string;
 }
 export interface E3InstallmentSchedule {
   readonly id: string; readonly accounting_entity_id: string;
@@ -3506,8 +3522,19 @@ export class MizanWebApiClient {
   listRecurringTemplates(aeId: string) {
     return this.requestJson<{ readonly items: readonly E3RecurringTemplate[] }>("GET", "/api/v1/entities/" + encodeURIComponent(aeId) + "/recurring-templates");
   }
-  createRecurringTemplate(aeId: string, payload: { readonly template_code: string; readonly document_kind: E3RecurringTemplate["document_kind"]; readonly cadence: E3RecurringTemplate["cadence"]; readonly next_run_date: string; readonly currency_code: string; readonly amount_minor: string }, idempotencyKey?: string) {
+  createRecurringTemplate(aeId: string, payload: {
+    readonly template_code: string;
+    readonly document_kind: E3RecurringTemplate["document_kind"];
+    readonly cadence: E3RecurringTemplate["cadence"];
+    readonly next_run_date: string;
+    readonly currency_code: string;
+    readonly amount_minor: string;
+    readonly document_payload: Record<string, unknown>;
+  }, idempotencyKey?: string) {
     return this.requestJson<E3RecurringTemplate>("POST", "/api/v1/entities/" + encodeURIComponent(aeId) + "/recurring-templates", { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  runDueRecurringTemplates(aeId: string, payload: { readonly as_of_date?: string; readonly limit?: number }, idempotencyKey?: string) {
+    return this.requestJson<{ readonly claimed: number; readonly results: readonly Record<string, unknown>[] }>("POST", "/api/v1/entities/" + encodeURIComponent(aeId) + "/recurring-templates/run-due", { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
   }
   listInstallmentSchedules(aeId: string, filter?: { readonly sourceTable?: E3InstallmentSchedule["source_table"]; readonly sourceId?: string }) {
     const query = new URLSearchParams();
@@ -3519,8 +3546,85 @@ export class MizanWebApiClient {
   createInstallmentSchedule(aeId: string, payload: { readonly source_table: E3InstallmentSchedule["source_table"]; readonly source_id: string; readonly installment_no: number; readonly due_date: string; readonly currency_code: string; readonly amount_due_minor: string }, idempotencyKey?: string) {
     return this.requestJson<E3InstallmentSchedule>("POST", "/api/v1/entities/" + encodeURIComponent(aeId) + "/installment-schedules", { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
   }
-  recordInstallmentPayment(aeId: string, scheduleId: string, payload: { readonly amount_paid_minor: string }, idempotencyKey?: string) {
+  recordInstallmentPayment(aeId: string, scheduleId: string, payload: {
+    readonly amount_paid_minor: string;
+    readonly fiscal_period_id: string;
+    readonly payment_date: string;
+    readonly exchange_rate?: string;
+    readonly cash_account_id?: string | null;
+    readonly bank_account_id?: string | null;
+    readonly payment_method?: "cash" | "bank_transfer" | "cheque" | "card" | "other";
+    readonly reference?: string | null;
+    readonly provider_confirmation_status?: "not_applicable" | "pending_confirmation" | "confirmed" | "failed";
+    readonly notes?: string | null;
+  }, idempotencyKey?: string) {
     return this.requestJson<E3InstallmentSchedule>("POST", "/api/v1/entities/" + encodeURIComponent(aeId) + "/installment-schedules/" + encodeURIComponent(scheduleId) + "/pay", { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+
+  // --- E3 M07/M08/M09/M11/M14/M56 tenant-scoped workspaces ---
+  listQuotations(aeId: string) {
+    return this.requestJson<{ readonly items: readonly Record<string, unknown>[] }>("GET", "/api/v1/entities/" + encodeURIComponent(aeId) + "/quotations");
+  }
+  createQuotation(aeId: string, payload: Record<string, unknown>, idempotencyKey?: string) {
+    return this.requestJson<Record<string, unknown>>("POST", "/api/v1/entities/" + encodeURIComponent(aeId) + "/quotations", { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  createQuotationRevision(aeId: string, quotationId: string, payload: Record<string, unknown>, idempotencyKey?: string) {
+    return this.requestJson<Record<string, unknown>>("POST", "/api/v1/entities/" + encodeURIComponent(aeId) + "/quotations/" + encodeURIComponent(quotationId) + "/revisions", { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  transitionQuotation(aeId: string, quotationId: string, payload: { readonly target_status: "sent" | "accepted" | "expired" }, idempotencyKey?: string) {
+    return this.requestJson<Record<string, unknown>>("POST", "/api/v1/entities/" + encodeURIComponent(aeId) + "/quotations/" + encodeURIComponent(quotationId) + "/transition", { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  convertQuotationToOrder(aeId: string, quotationId: string, payload: { readonly order_date: string }, idempotencyKey?: string) {
+    return this.requestJson<Record<string, unknown>>("POST", "/api/v1/entities/" + encodeURIComponent(aeId) + "/quotations/" + encodeURIComponent(quotationId) + "/convert-to-order", { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  listSalesOrders(aeId: string) {
+    return this.requestJson<{ readonly items: readonly Record<string, unknown>[] }>("GET", "/api/v1/entities/" + encodeURIComponent(aeId) + "/sales-orders");
+  }
+  createSalesOrder(aeId: string, payload: Record<string, unknown>, idempotencyKey?: string) {
+    return this.requestJson<Record<string, unknown>>("POST", "/api/v1/entities/" + encodeURIComponent(aeId) + "/sales-orders", { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  transitionSalesOrder(aeId: string, orderId: string, payload: { readonly target_status: "open" | "cancelled" }, idempotencyKey?: string) {
+    return this.requestJson<Record<string, unknown>>("POST", "/api/v1/entities/" + encodeURIComponent(aeId) + "/sales-orders/" + encodeURIComponent(orderId) + "/transition", { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  listPosSessions(aeId: string) {
+    return this.requestJson<{ readonly items: readonly Record<string, unknown>[] }>("GET", "/api/v1/entities/" + encodeURIComponent(aeId) + "/pos/sessions");
+  }
+  listPosOrders(aeId: string, sessionId?: string) {
+    const query = sessionId ? "?pos_session_id=" + encodeURIComponent(sessionId) : "";
+    return this.requestJson<{ readonly items: readonly Record<string, unknown>[] }>("GET", "/api/v1/entities/" + encodeURIComponent(aeId) + "/pos/orders" + query);
+  }
+  openPosSession(aeId: string, payload: Record<string, unknown>, idempotencyKey?: string) {
+    return this.requestJson<Record<string, unknown>>("POST", "/api/v1/entities/" + encodeURIComponent(aeId) + "/pos/sessions", { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  closePosSession(aeId: string, sessionId: string, payload: { readonly closing_counted_minor: string }, idempotencyKey?: string) {
+    return this.requestJson<Record<string, unknown>>("POST", "/api/v1/entities/" + encodeURIComponent(aeId) + "/pos/sessions/" + encodeURIComponent(sessionId) + "/close", { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  checkoutPosOrder(aeId: string, payload: Record<string, unknown>, idempotencyKey?: string) {
+    return this.requestJson<Record<string, unknown>>("POST", "/api/v1/entities/" + encodeURIComponent(aeId) + "/pos/checkout", { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  createSalesDelivery(aeId: string, payload: Record<string, unknown>, idempotencyKey?: string) {
+    return this.requestJson<Record<string, unknown>>("POST", "/api/v1/entities/" + encodeURIComponent(aeId) + "/sales-deliveries", { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  listPurchaseOrders(aeId: string) {
+    return this.requestJson<{ readonly items: readonly Record<string, unknown>[] }>("GET", "/api/v1/entities/" + encodeURIComponent(aeId) + "/purchase-orders");
+  }
+  createPurchaseOrder(aeId: string, payload: Record<string, unknown>, idempotencyKey?: string) {
+    return this.requestJson<Record<string, unknown>>("POST", "/api/v1/entities/" + encodeURIComponent(aeId) + "/purchase-orders", { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  transitionPurchaseOrder(aeId: string, orderId: string, payload: { readonly target_status: "approved" | "open" | "received" | "cancelled" }, idempotencyKey?: string) {
+    return this.requestJson<Record<string, unknown>>("POST", "/api/v1/entities/" + encodeURIComponent(aeId) + "/purchase-orders/" + encodeURIComponent(orderId) + "/transition", { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  listBackupJobs(aeId: string) {
+    return this.requestJson<{ readonly items: readonly E3BackupJob[] }>("GET", "/api/v1/entities/" + encodeURIComponent(aeId) + "/backup-jobs");
+  }
+  getBackupJob(aeId: string, jobId: string) {
+    return this.requestJson<E3BackupJob>("GET", "/api/v1/entities/" + encodeURIComponent(aeId) + "/backup-jobs/" + encodeURIComponent(jobId));
+  }
+  createBackupJob(aeId: string, payload: { readonly notes?: string | null }, idempotencyKey?: string) {
+    return this.requestJson<E3BackupJob>("POST", "/api/v1/entities/" + encodeURIComponent(aeId) + "/backup-jobs", { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  verifyBackupRestore(aeId: string, jobId: string, payload: { readonly notes?: string | null }, idempotencyKey?: string) {
+    return this.requestJson<Record<string, unknown>>("POST", "/api/v1/entities/" + encodeURIComponent(aeId) + "/backup-jobs/" + encodeURIComponent(jobId) + "/verify-restore", { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
   }
 
   // --- E3 CRM: lead and opportunity intake (read/create contract only) ---

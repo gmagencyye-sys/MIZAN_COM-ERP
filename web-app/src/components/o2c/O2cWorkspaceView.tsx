@@ -98,6 +98,8 @@ export interface DraftInvoiceLineForm {
   unit_scale: number | null;
   unit_price_minor: string;
   tax_rate_bps: number | null;
+  tax_rate_id: string | null;
+  tax_category: "exempt" | "zero_rated" | "out_of_scope" | null;
 }
 
 function formatMoneySafe(
@@ -277,6 +279,8 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
       unit_scale: null,
       unit_price_minor: "",
       tax_rate_bps: null,
+      tax_rate_id: null,
+      tax_category: null,
     },
   ]);
   const [selectedInvoiceDetail, setSelectedInvoiceDetail] = useState<O2cSalesInvoice | null>(null);
@@ -1586,7 +1590,7 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                 quantity_scaled: l.quantity_scaled.trim(),
                 unit_scale: l.unit_scale as number,
                 unit_price_minor: l.unit_price_minor.trim(),
-                tax_rate_bps: l.tax_rate_bps as number,
+                ...(l.tax_rate_id ? { tax_rate_id: l.tax_rate_id } : { tax_category: l.tax_category ?? "exempt" }),
               }));
 
               if (editingInvoiceId) {
@@ -1921,14 +1925,17 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                     data-testid={`inv-line-tax-select-${idx}`}
                     required
                     aria-label={locale === "ar" ? "الضريبة" : "Tax Rate"}
-                    value={line.tax_rate_bps === null ? "" : String(line.tax_rate_bps)}
+                    value={line.tax_rate_id ? "rate:" + line.tax_rate_id : line.tax_category ? "category:" + line.tax_category : ""}
                     onChange={(e) => {
                       const raw = e.target.value;
+                      const selectedRate = (entityContext?.tax_rates ?? []).find((t) => t.id === raw.replace(/^rate:/, ""));
                       setInvLines((prev) =>
                         prev.map((l, i) =>
-                          i === idx
-                            ? { ...l, tax_rate_bps: raw === "" ? null : Number(raw) }
-                            : l
+                          i !== idx ? l : raw.startsWith("rate:") && selectedRate
+                            ? { ...l, tax_rate_id: selectedRate.id, tax_category: null, tax_rate_bps: selectedRate.rate_bps }
+                            : raw === "category:exempt"
+                              ? { ...l, tax_rate_id: null, tax_category: "exempt", tax_rate_bps: 0 }
+                              : { ...l, tax_rate_id: null, tax_category: null, tax_rate_bps: null }
                         )
                       );
                     }}
@@ -1940,11 +1947,11 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                     {(entityContext?.tax_rates ?? [])
                       .filter((t) => t.is_active)
                       .map((t) => (
-                        <option key={t.id} value={t.rate_bps}>
+                        <option key={t.id} value={"rate:" + t.id}>
                           {t.code} ({(t.rate_bps / 100).toFixed(2)}%)
                         </option>
                       ))}
-                    <option value="0">
+                    <option value="category:exempt">
                       {locale === "ar" ? "بلا ضريبة / معفى (0%)" : "No Tax / Exempt (0%)"}
                     </option>
                   </select>
@@ -2191,6 +2198,8 @@ export const O2cWorkspaceView: React.FC<O2cWorkspaceViewProps> = ({
                                         unit_scale: l.unit_scale,
                                         unit_price_minor: l.unit_price_minor,
                                         tax_rate_bps: l.tax_rate_bps,
+                                        tax_rate_id: l.tax_rate_id ?? null,
+                                        tax_category: l.tax_category ?? null,
                                       }))
                                     );
                                   }

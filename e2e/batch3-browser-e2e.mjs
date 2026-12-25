@@ -1189,7 +1189,7 @@ async function main() {
           quantity_scaled: "100",
           unit_scale: 2,
           unit_price_minor: "2000000",
-          tax_rate_bps: 0,
+          tax_category: "exempt",
         },
       ],
     });
