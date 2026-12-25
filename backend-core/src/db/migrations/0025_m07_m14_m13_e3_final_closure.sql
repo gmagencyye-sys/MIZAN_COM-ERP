@@ -444,6 +444,7 @@ CREATE TABLE public.recurring_template_runs (
   generated_document_id UUID NULL,
   last_error_code TEXT NULL CHECK (last_error_code IS NULL OR length(last_error_code) <= 64),
   last_attempt_at_utc TIMESTAMPTZ NOT NULL DEFAULT now(),
+  lease_until_utc TIMESTAMPTZ NULL,
   completed_at_utc TIMESTAMPTZ NULL,
   created_at_utc TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at_utc TIMESTAMPTZ NOT NULL DEFAULT now(),
