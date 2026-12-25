@@ -261,12 +261,35 @@ export const PurchaseOrderStatusSchema = z.enum([
 ]);
 export type PurchaseOrderStatus = z.infer<typeof PurchaseOrderStatusSchema>;
 
+export const CreatePurchaseOrderLineSchema = z.strictObject({
+  line_kind: z.enum(["stock", "service", "expense", "asset"]),
+  description: z.string().trim().min(1).max(400),
+  item_id: z.string().uuid().nullable().optional(),
+  warehouse_id: z.string().uuid().nullable().optional(),
+  uom_id: z.string().uuid(),
+  qty_ordered_scaled: PositiveMinorStringSchema,
+  unit_cost_minor: NonNegativeMinorStringSchema,
+  posting_account_id: z.string().uuid().nullable().optional(),
+}).superRefine((line, ctx) => {
+  if (line.line_kind === "stock") {
+    if (!line.item_id || !line.warehouse_id) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Stock PO lines require item_id and warehouse_id.", path: ["item_id"] });
+    }
+    if (line.posting_account_id) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Stock PO lines use Inventory/GRNI posting maps, not a line posting account.", path: ["posting_account_id"] });
+    }
+  } else if (line.warehouse_id) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Non-stock PO lines cannot target an inventory warehouse.", path: ["warehouse_id"] });
+  }
+});
+
 export const CreatePurchaseOrderPayloadSchema = z.strictObject({
   party_link_id: z.string().uuid(),
   document_number: z.string().trim().min(2).max(64).optional(),
   order_date: IsoDateOnlySchema,
   currency_code: CurrencyCodeSchema,
   grand_total_minor: NonNegativeMinorStringSchema,
+  lines: z.array(CreatePurchaseOrderLineSchema).min(1).max(200),
 });
 export type CreatePurchaseOrderPayload = z.infer<typeof CreatePurchaseOrderPayloadSchema>;
 
