@@ -1,0 +1,771 @@
+import assert from "node:assert/strict";
+import { createDecipheriv, createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, it } from "node:test";
+import { computeCanonicalRequestHash } from "../src/contracts/canonical-hash.js";
+import {
+  DEFAULT_MIGRATIONS_DIR,
+  listMigrationFiles,
+  runForwardOnlyMigrations,
+  type SqlExecutor,
+} from "../src/db/pg-migrator.js";
+import {
+  createPgMembershipStore,
+  createPgPersistencePort,
+} from "../src/db/pg-repository.js";
+import { createMizanBackendApp } from "../src/http/app.js";
+import type { TokenVerifier, VerifiedTokenClaims } from "../src/security/trusted-context.js";
+import {
+  canRunTwoConnectionPgTests,
+  createIsolatedDb as createSharedIsolatedDb,
+} from "./isolated-db.js";
+
+const createIsolatedDb = (label: string) =>
+  createSharedIsolatedDb("e4_m41", label, { ensureRolesOnPglite: true, maxPoolSize: 10 });
+
+function createMapTokenVerifier(claimsMap: Record<string, VerifiedTokenClaims>): TokenVerifier {
+  return {
+    async verifyBearerToken(token: string) {
+      const hit = claimsMap[token];
+      if (!hit) throw new Error("UNKNOWN_TEST_TOKEN");
+      return hit;
+    },
+  };
+}
+
+async function sendSignedCommand(params: {
+  app: ReturnType<typeof createMizanBackendApp>;
+  method: "POST" | "PATCH";
+  aeId: string;
+  subPath: string;
+  token: string;
+  payload: unknown;
+  idemKey?: string;
+  overrideHash?: string;
+}) {
+  const path = `/api/v1/entities/${params.aeId}${params.subPath}`;
+  const { requestHash } = computeCanonicalRequestHash({
+    method: params.method,
+    path,
+    accountingEntityId: params.aeId,
+    payload: params.payload,
+  });
+  const res = await params.app.request(path, {
+    method: params.method,
+    headers: {
+      Authorization: `Bearer ${params.token}`,
+      "Content-Type": "application/json",
+      "Idempotency-Key": params.idemKey ?? `idem-${randomUUID()}`,
+      "X-Request-Hash": params.overrideHash ?? requestHash,
+    },
+    body: JSON.stringify({
+      command_id: randomUUID(),
+      execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL",
+      schema_version: 1,
+      payload: params.payload,
+    }),
+  });
+  const text = await res.text();
+  return { status: res.status, json: JSON.parse(text) as Record<string, unknown> };
+}
+
+function decryptM56BackupRow(
+  aeId: string,
+  row: { iv_b64: string; auth_tag_b64: string; ciphertext_b64: string }
+): Record<string, unknown> {
+  const configured = process.env["MIZAN_BACKUP_ENC_KEY"]?.trim();
+  const key = createHash("sha256")
+    .update(configured && configured.length > 0 ? configured : "mizan-e3-isolated-test-backup-key-v1", "utf8")
+    .digest();
+  const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(row.iv_b64, "base64"));
+  decipher.setAAD(Buffer.from(aeId, "utf8"));
+  decipher.setAuthTag(Buffer.from(row.auth_tag_b64, "base64"));
+  const utf8 = Buffer.concat([
+    decipher.update(Buffer.from(row.ciphertext_b64, "base64")),
+    decipher.final(),
+  ]).toString("utf8");
+  return JSON.parse(utf8) as Record<string, unknown>;
+}
+
+async function seedM41World(adminExec: SqlExecutor) {
+  const ownerA = randomUUID();
+  const adminA = randomUUID();
+  const acctA = randomUUID();
+  const operA = randomUUID();
+  const viewA = randomUUID();
+  const ownerB = randomUUID();
+
+  const wsA = randomUUID();
+  const wsB = randomUUID();
+  const aeA = randomUUID();
+  const aeB = randomUUID();
+  const siteA = randomUUID();
+  const siteInactiveA = randomUUID();
+  const siteB = randomUUID();
+
+  const ccA = randomUUID();
+  const ccInactiveA = randomUUID();
+  const ccB = randomUUID();
+
+  const empA1 = randomUUID();
+  const empAInactive = randomUUID();
+  const empB1 = randomUUID();
+
+  const assetActiveA = randomUUID();
+  const assetDraftA = randomUUID();
+  const assetDisposedA = randomUUID();
+  const assetActiveB = randomUUID();
+
+  const projectActiveA = randomUUID();
+  const projectCancelledA = randomUUID();
+  const projectActiveB = randomUUID();
+
+  await adminExec.query(
+    `INSERT INTO public.principals (id, firebase_uid, username, display_name, email, status)
+     VALUES
+       ($1, 'fb-m41-owner-a', 'm41_owner_a', 'M41 Owner A', 'owner.a@mizan.test', 'active'),
+       ($2, 'fb-m41-admin-a', 'm41_admin_a', 'M41 Admin A', 'admin.a@mizan.test', 'active'),
+       ($3, 'fb-m41-acct-a',  'm41_acct_a',  'M41 Accountant A', 'acct.a@mizan.test', 'active'),
+       ($4, 'fb-m41-op-a',    'm41_op_a',    'M41 Operator A', 'op.a@mizan.test', 'active'),
+       ($5, 'fb-m41-view-a',  'm41_view_a',  'M41 Viewer A', 'view.a@mizan.test', 'active'),
+       ($6, 'fb-m41-owner-b', 'm41_owner_b', 'M41 Owner B', 'owner.b@mizan.test', 'active')`,
+    [ownerA, adminA, acctA, operA, viewA, ownerB]
+  );
+
+  await adminExec.query(
+    `INSERT INTO public.workspaces (id, workspace_type, display_name, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name)
+     VALUES
+       ($1, 'organization', 'M41 WS A', $3, 'M41 Owner A', $3, 'M41 Owner A'),
+       ($2, 'organization', 'M41 WS B', $4, 'M41 Owner B', $4, 'M41 Owner B')`,
+    [wsA, wsB, ownerA, ownerB]
+  );
+
+  await adminExec.query(
+    `INSERT INTO public.accounting_entities (id, workspace_id, entity_type, display_name, setup_state, base_currency_code, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name)
+     VALUES
+       ($1, $3, 'business', 'M41 Alpha Facilities', 'configured', 'SAR', $5, 'M41 Owner A', $5, 'M41 Owner A'),
+       ($2, $4, 'business', 'M41 Beta Facilities',  'configured', 'SAR', $6, 'M41 Owner B', $6, 'M41 Owner B')`,
+    [aeA, aeB, wsA, wsB, ownerA, ownerB]
+  );
+
+  await adminExec.query(
+    `INSERT INTO public.accounting_entity_memberships (accounting_entity_id, principal_id, role_code, status)
+     VALUES
+       ($1, $3, 'owner', 'active'),
+       ($1, $4, 'admin', 'active'),
+       ($1, $5, 'accountant', 'active'),
+       ($1, $6, 'operator', 'active'),
+       ($1, $7, 'viewer', 'active'),
+       ($2, $8, 'owner', 'active')`,
+    [aeA, aeB, ownerA, adminA, acctA, operA, viewA, ownerB]
+  );
+
+  await adminExec.query(
+    `INSERT INTO public.sites (id, accounting_entity_id, code, display_name, is_active)
+     VALUES
+       ($1, $4, 'HQ', 'HQ Site A', true),
+       ($2, $4, 'OLD', 'Closed Site A', false),
+       ($3, $5, 'HQ', 'HQ Site B', true)`,
+    [siteA, siteInactiveA, siteB, aeA, aeB]
+  );
+
+  await adminExec.query(
+    `INSERT INTO public.currencies (accounting_entity_id, code, name, symbol, minor_unit_scale, display_scale, is_base)
+     VALUES
+       ($1, 'SAR', 'Saudi Riyal', 'SAR', 2, 2, true),
+       ($1, 'USD', 'US Dollar', 'USD', 2, 2, false),
+       ($2, 'SAR', 'Saudi Riyal', 'SAR', 2, 2, true)`,
+    [aeA, aeB]
+  );
+
+  await adminExec.query(
+    `INSERT INTO public.cost_centers (id, accounting_entity_id, code, name, is_active)
+     VALUES
+       ($1, $4, 'CC-MAINT', 'Maintenance Ops', true),
+       ($2, $4, 'CC-OLD', 'Retired Cost Center', false),
+       ($3, $5, 'CC-B', 'Beta Cost Center', true)`,
+    [ccA, ccInactiveA, ccB, aeA, aeB]
+  );
+
+  await adminExec.query(
+    `INSERT INTO public.employees (
+       id, accounting_entity_id, employee_code, full_name, cost_center_id,
+       currency_code, base_salary_minor, allowances_minor, deductions_minor, hire_date, status
+     )
+     VALUES
+       ($1, $4, 'EMP-M01', 'Tariq Technician', $6, 'SAR', 950000, 150000, 25000, '2026-01-01', 'active'),
+       ($2, $4, 'EMP-M02', 'Nadia Inactive', $6, 'SAR', 800000, 0, 0, '2026-01-01', 'terminated'),
+       ($3, $5, 'EMP-B01', 'Beta Tech', NULL, 'SAR', 700000, 0, 0, '2026-01-01', 'active')`,
+    [empA1, empAInactive, empB1, aeA, aeB, ccA]
+  );
+
+  await adminExec.query(
+    `INSERT INTO public.fixed_assets (
+       id, accounting_entity_id, asset_code, name, acquisition_date, currency_code,
+       acquisition_cost_minor, salvage_value_minor, useful_life_months, status, created_by_user_id
+     )
+     VALUES
+       ($1, $5, 'FA-GEN-01', 'Diesel Generator 500kVA', '2026-01-15', 'SAR', 5000000, 500000, 120, 'active', $7),
+       ($2, $5, 'FA-DRF-02', 'Draft Chiller', '2026-02-01', 'SAR', 2000000, 0, 60, 'draft', $7),
+       ($3, $5, 'FA-DSP-03', 'Disposed Pump', '2025-01-01', 'SAR', 1000000, 0, 48, 'disposed', $7),
+       ($4, $6, 'FA-B-01', 'Beta Compressor', '2026-01-15', 'SAR', 3000000, 0, 60, 'active', $8)`,
+    [assetActiveA, assetDraftA, assetDisposedA, assetActiveB, aeA, aeB, ownerA, ownerB]
+  );
+
+  await adminExec.query(
+    `INSERT INTO public.projects (
+       id, accounting_entity_id, project_code, name, currency_code, budget_minor, status, created_by_user_id, updated_by_user_id
+     )
+     VALUES
+       ($1, $4, 'PRJ-A1', 'Plant Overhaul', 'SAR', 1000000, 'active', $6, $6),
+       ($2, $4, 'PRJ-A2', 'Cancelled Project', 'SAR', 500000, 'cancelled', $6, $6),
+       ($3, $5, 'PRJ-B1', 'Beta Project', 'SAR', 500000, 'active', $7, $7)`,
+    [projectActiveA, projectCancelledA, projectActiveB, aeA, aeB, ownerA, ownerB]
+  );
+
+  const tokenVerifier = createMapTokenVerifier({
+    "tok-m41-owner-a": { firebaseUid: "fb-m41-owner-a", email: "owner.a@mizan.test", emailVerified: true, signInProvider: "password" },
+    "tok-m41-admin-a": { firebaseUid: "fb-m41-admin-a", email: "admin.a@mizan.test", emailVerified: true, signInProvider: "password" },
+    "tok-m41-acct-a":  { firebaseUid: "fb-m41-acct-a",  email: "acct.a@mizan.test",  emailVerified: true, signInProvider: "password" },
+    "tok-m41-op-a":    { firebaseUid: "fb-m41-op-a",    email: "op.a@mizan.test",    emailVerified: true, signInProvider: "password" },
+    "tok-m41-view-a":  { firebaseUid: "fb-m41-view-a",  email: "view.a@mizan.test",  emailVerified: true, signInProvider: "password" },
+    "tok-m41-owner-b": { firebaseUid: "fb-m41-owner-b", email: "owner.b@mizan.test", emailVerified: true, signInProvider: "password" },
+  });
+
+  return {
+    aeA,
+    aeB,
+    siteA,
+    siteInactiveA,
+    siteB,
+    ccA,
+    ccInactiveA,
+    ccB,
+    empA1,
+    empAInactive,
+    empB1,
+    assetActiveA,
+    assetDraftA,
+    assetDisposedA,
+    assetActiveB,
+    projectActiveA,
+    projectCancelledA,
+    projectActiveB,
+    tokenVerifier,
+  };
+}
+
+describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL + REST)", () => {
+  it("applies 31 migrations idempotently, updates M41 registry, preserves 151 FORCE RLS, and enforces Fail-Closed 0031 pre-checks", async () => {
+    const db = await createIsolatedDb("mig31");
+    try {
+      const allFiles = listMigrationFiles(DEFAULT_MIGRATIONS_DIR);
+      assert.equal(allFiles.length, 31);
+      const first = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
+      assert.equal(first.length, 31);
+      const second = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
+      assert.equal(second.length, 31);
+      assert.ok(second.every((m) => !m.newlyApplied));
+
+      const rlsRes = await db.adminExec.query<{ cnt: string }>(
+        `SELECT count(*)::text AS cnt
+         FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true AND c.relforcerowsecurity = true`
+      );
+      assert.equal(Number(rlsRes.rows[0]?.cnt), 151);
+
+      const regRes = await db.adminExec.query<{
+        required_read_permission: string;
+        dependencies: unknown;
+        is_implemented: boolean;
+      }>(
+        `SELECT required_read_permission, dependencies, is_implemented
+         FROM public.universal_modules_registry WHERE module_code = 'M41'`
+      );
+      assert.equal(regRes.rows[0]?.required_read_permission, "work_order.read");
+      assert.deepEqual(regRes.rows[0]?.dependencies, ["M32", "M37"]);
+      assert.equal(regRes.rows[0]?.is_implemented, true);
+
+      // Verify static Fail-Closed DO block exists in 0031
+      const sql0031 = readFileSync(
+        resolve(DEFAULT_MIGRATIONS_DIR, "0031_e4_m41_work_orders_maintenance.sql"),
+        "utf8"
+      );
+      assert.ok(sql0031.includes("RAISE EXCEPTION 'M41_LEGACY_WORK_ORDER_INTEGRITY_INVALID"));
+      assert.ok(sql0031.includes("RAISE EXCEPTION 'M41_REGISTRY_PRECONDITION_FAILED"));
+    } finally {
+      await db.close();
+    }
+
+    // Dynamic fail-closed precheck test: bad legacy row in work_orders aborts 0031
+    const failDb = await createIsolatedDb("fail_0031");
+    try {
+      const files0030 = listMigrationFiles(DEFAULT_MIGRATIONS_DIR).slice(0, 30);
+      const execSql = failDb.adminExec.exec;
+      if (!execSql) throw new Error("SqlExecutor.exec is required");
+      for (const f of files0030) {
+        const sql = readFileSync(resolve(DEFAULT_MIGRATIONS_DIR, f), "utf8");
+        await execSql(sql);
+      }
+      const pId = randomUUID();
+      const wsId = randomUUID();
+      const aeId = randomUUID();
+      await failDb.adminExec.query(
+        `INSERT INTO public.principals (id, firebase_uid, username, display_name, email, status)
+         VALUES ($1, 'fb-bad', 'bad_user', 'Bad User', 'bad@mizan.test', 'active')`,
+        [pId]
+      );
+      await failDb.adminExec.query(
+        `INSERT INTO public.workspaces (id, workspace_type, display_name, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name)
+         VALUES ($1, 'organization', 'Bad WS', $2, 'Bad User', $2, 'Bad User')`,
+        [wsId, pId]
+      );
+      await failDb.adminExec.query(
+        `INSERT INTO public.accounting_entities (id, workspace_id, entity_type, display_name, setup_state, base_currency_code, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name)
+         VALUES ($1, $2, 'business', 'Bad AE', 'configured', 'SAR', $3, 'Bad User', $3, 'Bad User')`,
+        [aeId, wsId, pId]
+      );
+      // Insert work_order with unregistered currency_code 'XYZ'
+      await failDb.adminExec.query(
+        `INSERT INTO public.work_orders (accounting_entity_id, work_order_number, title, scheduled_date, estimated_cost_minor, currency_code, status)
+         VALUES ($1, 'WO-BAD-1', 'Bad Currency', '2026-05-01', 100, 'XYZ', 'open')`,
+        [aeId]
+      );
+      const sql0031 = readFileSync(
+        resolve(DEFAULT_MIGRATIONS_DIR, "0031_e4_m41_work_orders_maintenance.sql"),
+        "utf8"
+      );
+      await assert.rejects(
+        () => execSql(sql0031),
+        /M41_LEGACY_WORK_ORDER_INTEGRITY_INVALID/
+      );
+    } finally {
+      await failDb.close();
+    }
+  });
+
+  it("closes full M41 vertical: lifecycle, AUD-09 variance, SQL freeze, RBAC 5 roles, cost redaction, tenant isolation, M56 snapshot, and 0 reconciliations", async () => {
+    const db = await createIsolatedDb("full_cycle");
+    try {
+      await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
+      const w = await seedM41World(db.adminExec);
+      const app = createMizanBackendApp({
+        tokenVerifier: w.tokenVerifier,
+        membershipStore: createPgMembershipStore(db.runner),
+        persistence: createPgPersistencePort(db.runner),
+      });
+
+      // 1. RBAC on lookup-options: viewer & accountant -> 403; operator -> 200 (minimal safe fields only)
+      const viewLookup = await app.request(`/api/v1/entities/${w.aeA}/work-orders/lookup-options`, {
+        headers: { Authorization: "Bearer tok-m41-view-a" },
+      });
+      assert.equal(viewLookup.status, 403);
+
+      const acctLookup = await app.request(`/api/v1/entities/${w.aeA}/work-orders/lookup-options`, {
+        headers: { Authorization: "Bearer tok-m41-acct-a" },
+      });
+      assert.equal(acctLookup.status, 403);
+
+      const opLookup = await app.request(`/api/v1/entities/${w.aeA}/work-orders/lookup-options`, {
+        headers: { Authorization: "Bearer tok-m41-op-a" },
+      });
+      assert.equal(opLookup.status, 200);
+      const lookupBody = (await opLookup.json()) as {
+        data: {
+          employees: Record<string, unknown>[];
+          fixed_assets: Record<string, unknown>[];
+          cost_centers: Record<string, unknown>[];
+        };
+      };
+      assert.equal(lookupBody.data.employees.length, 1);
+      assert.equal(lookupBody.data.employees[0]?.["employee_code"], "EMP-M01");
+      assert.equal("base_salary_minor" in (lookupBody.data.employees[0] ?? {}), false);
+      assert.equal(lookupBody.data.fixed_assets.length, 1);
+      assert.equal(lookupBody.data.fixed_assets[0]?.["asset_code"], "FA-GEN-01");
+      assert.equal("acquisition_cost_minor" in (lookupBody.data.fixed_assets[0] ?? {}), false);
+      assert.equal(lookupBody.data.cost_centers.length, 1);
+      assert.equal(lookupBody.data.cost_centers[0]?.["code"], "CC-MAINT");
+
+      // 2. Reject ineligible links (draft/disposed fixed asset, inactive employee, inactive cost center, inactive site, cancelled project, cross-AE refs)
+      for (const badPayload of [
+        { work_order_number: "WO-BAD-FA1", title: "T", scheduled_date: "2026-05-01", currency_code: "SAR", fixed_asset_id: w.assetDraftA },
+        { work_order_number: "WO-BAD-FA2", title: "T", scheduled_date: "2026-05-01", currency_code: "SAR", fixed_asset_id: w.assetDisposedA },
+        { work_order_number: "WO-BAD-EMP", title: "T", scheduled_date: "2026-05-01", currency_code: "SAR", assigned_employee_id: w.empAInactive },
+        { work_order_number: "WO-BAD-CC", title: "T", scheduled_date: "2026-05-01", currency_code: "SAR", cost_center_id: w.ccInactiveA },
+        { work_order_number: "WO-BAD-SITE", title: "T", scheduled_date: "2026-05-01", currency_code: "SAR", site_id: w.siteInactiveA },
+        { work_order_number: "WO-BAD-PRJ", title: "T", scheduled_date: "2026-05-01", currency_code: "SAR", project_id: w.projectCancelledA },
+      ]) {
+        const badRes = await sendSignedCommand({
+          app,
+          method: "POST",
+          aeId: w.aeA,
+          subPath: "/work-orders",
+          token: "tok-m41-op-a",
+          payload: badPayload,
+        });
+        assert.equal(badRes.status, 409, `Expected 409 for ${badPayload.work_order_number}`);
+      }
+
+      // Cross-AE references rejected with 422
+      for (const crossPayload of [
+        { work_order_number: "WO-X-FA", title: "T", scheduled_date: "2026-05-01", currency_code: "SAR", fixed_asset_id: w.assetActiveB },
+        { work_order_number: "WO-X-EMP", title: "T", scheduled_date: "2026-05-01", currency_code: "SAR", assigned_employee_id: w.empB1 },
+        { work_order_number: "WO-X-CC", title: "T", scheduled_date: "2026-05-01", currency_code: "SAR", cost_center_id: w.ccB },
+        { work_order_number: "WO-X-SITE", title: "T", scheduled_date: "2026-05-01", currency_code: "SAR", site_id: w.siteB },
+        { work_order_number: "WO-X-PRJ", title: "T", scheduled_date: "2026-05-01", currency_code: "SAR", project_id: w.projectActiveB },
+        { work_order_number: "WO-X-CUR", title: "T", scheduled_date: "2026-05-01", currency_code: "EUR" },
+      ]) {
+        const crossRes = await sendSignedCommand({
+          app,
+          method: "POST",
+          aeId: w.aeA,
+          subPath: "/work-orders",
+          token: "tok-m41-op-a",
+          payload: crossPayload,
+        });
+        assert.equal(crossRes.status, 422, `Expected 422 for ${crossPayload.work_order_number}`);
+      }
+
+      // 3. Operator creates WO-001 (cost fields redacted to null for operator!)
+      const createIdem = `idem-create-${randomUUID()}`;
+      const createPayload = {
+        work_order_number: "WO-2026-001",
+        title: "Generator 500kVA Overhaul",
+        work_order_type: "preventive",
+        priority: "high",
+        description: "Annual preventive maintenance",
+        scheduled_date: "2026-05-10",
+        currency_code: "SAR",
+        estimated_cost_minor: "12000",
+        project_id: w.projectActiveA,
+        fixed_asset_id: w.assetActiveA,
+        cost_center_id: w.ccA,
+        site_id: w.siteA,
+      };
+      const createRes = await sendSignedCommand({
+        app,
+        method: "POST",
+        aeId: w.aeA,
+        subPath: "/work-orders",
+        token: "tok-m41-op-a",
+        payload: createPayload,
+        idemKey: createIdem,
+      });
+      assert.equal(createRes.status, 201);
+      const wo1 = (createRes.json["data"] as { work_order: Record<string, unknown> }).work_order;
+      const wo1Id = String(wo1["id"]);
+      assert.equal(wo1["status"], "open");
+      assert.equal(wo1["estimated_cost_minor"], null);
+      assert.equal(wo1["actual_cost_minor"], null);
+      assert.equal(wo1["cost_variance_minor"], null);
+
+      // Idempotency replay returns 200; hash mismatch returns 422
+      const replayRes = await sendSignedCommand({
+        app,
+        method: "POST",
+        aeId: w.aeA,
+        subPath: "/work-orders",
+        token: "tok-m41-op-a",
+        payload: createPayload,
+        idemKey: createIdem,
+      });
+      assert.equal(replayRes.status, 200);
+
+      const badHashRes = await sendSignedCommand({
+        app,
+        method: "POST",
+        aeId: w.aeA,
+        subPath: "/work-orders",
+        token: "tok-m41-op-a",
+        payload: createPayload,
+        idemKey: createIdem,
+        overrideHash: "0".repeat(64),
+      });
+      assert.equal(badHashRes.status, 422);
+
+      // Duplicate work_order_number -> 409
+      const dupNumRes = await sendSignedCommand({
+        app,
+        method: "POST",
+        aeId: w.aeA,
+        subPath: "/work-orders",
+        token: "tok-m41-op-a",
+        payload: createPayload,
+      });
+      assert.equal(dupNumRes.status, 409);
+
+      // 4. Assign (keeps status = 'open'), Start (-> 'in_progress'), Complete (actual_cost_minor = "13500" -> variance "+1500")
+      const assignRes = await sendSignedCommand({
+        app,
+        method: "POST",
+        aeId: w.aeA,
+        subPath: `/work-orders/${wo1Id}/assign`,
+        token: "tok-m41-op-a",
+        payload: { employee_id: w.empA1 },
+      });
+      assert.equal(assignRes.status, 200);
+      assert.equal((assignRes.json["data"] as { work_order: Record<string, unknown> }).work_order["status"], "open");
+      assert.equal(
+        (assignRes.json["data"] as { work_order: Record<string, unknown> }).work_order["assigned_employee_id"],
+        w.empA1
+      );
+
+      const startRes = await sendSignedCommand({
+        app,
+        method: "POST",
+        aeId: w.aeA,
+        subPath: `/work-orders/${wo1Id}/start`,
+        token: "tok-m41-op-a",
+        payload: {},
+      });
+      assert.equal(startRes.status, 200);
+      assert.equal(
+        (startRes.json["data"] as { work_order: Record<string, unknown> }).work_order["status"],
+        "in_progress"
+      );
+
+      const completeRes = await sendSignedCommand({
+        app,
+        method: "POST",
+        aeId: w.aeA,
+        subPath: `/work-orders/${wo1Id}/complete`,
+        token: "tok-m41-op-a",
+        payload: { actual_cost_minor: "13500", completion_notes: "Filters & oil replaced." },
+      });
+      assert.equal(completeRes.status, 200);
+      assert.equal(
+        (completeRes.json["data"] as { work_order: Record<string, unknown> }).work_order["status"],
+        "completed"
+      );
+
+      // Owner reads detail -> sees exact AUD-09 cost_variance_minor = "1500"
+      const ownerDetail = await app.request(`/api/v1/entities/${w.aeA}/work-orders/${wo1Id}`, {
+        headers: { Authorization: "Bearer tok-m41-owner-a" },
+      });
+      assert.equal(ownerDetail.status, 200);
+      const ownerWo1 = ((await ownerDetail.json()) as { data: { work_order: Record<string, unknown> } }).data
+        .work_order;
+      assert.equal(ownerWo1["estimated_cost_minor"], "12000");
+      assert.equal(ownerWo1["actual_cost_minor"], "13500");
+      assert.equal(ownerWo1["cost_variance_minor"], "1500");
+
+      // Viewer reads detail -> cost fields redacted to null
+      const viewDetail = await app.request(`/api/v1/entities/${w.aeA}/work-orders/${wo1Id}`, {
+        headers: { Authorization: "Bearer tok-m41-view-a" },
+      });
+      assert.equal(viewDetail.status, 200);
+      const viewWo1 = ((await viewDetail.json()) as { data: { work_order: Record<string, unknown> } }).data
+        .work_order;
+      assert.equal(viewWo1["estimated_cost_minor"], null);
+      assert.equal(viewWo1["actual_cost_minor"], null);
+      assert.equal(viewWo1["cost_variance_minor"], null);
+
+      // 5. Completed row immutability: REST PATCH -> 409, SQL UPDATE & DELETE blocked
+      const patchFrozen = await sendSignedCommand({
+        app,
+        method: "PATCH",
+        aeId: w.aeA,
+        subPath: `/work-orders/${wo1Id}`,
+        token: "tok-m41-owner-a",
+        payload: { title: "Tamper" },
+      });
+      assert.equal(patchFrozen.status, 409);
+
+      await assert.rejects(
+        () => db.adminExec.query(`UPDATE public.work_orders SET title = 'Tamper' WHERE id = $1`, [wo1Id]),
+        /WORK_ORDER_FINALIZED_IMMUTABLE/
+      );
+      await assert.rejects(
+        () => db.adminExec.query(`DELETE FROM public.work_orders WHERE id = $1`, [wo1Id]),
+        /WORK_ORDER_DELETE_FORBIDDEN/
+      );
+
+      // 6. Cancel path: operator gets 403, admin gets 200 and freezes row
+      const createRes2 = await sendSignedCommand({
+        app,
+        method: "POST",
+        aeId: w.aeA,
+        subPath: "/work-orders",
+        token: "tok-m41-op-a",
+        payload: {
+          work_order_number: "WO-2026-002",
+          title: "Inspection To Cancel",
+          work_order_type: "inspection",
+          priority: "low",
+          scheduled_date: "2026-05-15",
+          currency_code: "SAR",
+          estimated_cost_minor: "5000",
+        },
+      });
+      assert.equal(createRes2.status, 201);
+      const wo2Id = String((createRes2.json["data"] as { work_order: Record<string, unknown> }).work_order["id"]);
+
+      const opCancel = await sendSignedCommand({
+        app,
+        method: "POST",
+        aeId: w.aeA,
+        subPath: `/work-orders/${wo2Id}/cancel`,
+        token: "tok-m41-op-a",
+        payload: { cancellation_reason: "Not needed" },
+      });
+      assert.equal(opCancel.status, 403);
+
+      const adminCancel = await sendSignedCommand({
+        app,
+        method: "POST",
+        aeId: w.aeA,
+        subPath: `/work-orders/${wo2Id}/cancel`,
+        token: "tok-m41-admin-a",
+        payload: { cancellation_reason: "Superseded by WO-2026-001" },
+      });
+      assert.equal(adminCancel.status, 200);
+      assert.equal(
+        (adminCancel.json["data"] as { work_order: Record<string, unknown> }).work_order["status"],
+        "cancelled"
+      );
+
+      // AE B cannot read AE A's work orders
+      const crossList = await app.request(`/api/v1/entities/${w.aeB}/work-orders`, {
+        headers: { Authorization: "Bearer tok-m41-owner-b" },
+      });
+      assert.equal(crossList.status, 200);
+      const crossBody = (await crossList.json()) as { data: { items: unknown[] } };
+      assert.equal(crossBody.data.items.length, 0);
+
+      // Accountant can read work orders with cost fields, but cannot create/cancel (403)
+      const acctList = await app.request(`/api/v1/entities/${w.aeA}/work-orders`, {
+        headers: { Authorization: "Bearer tok-m41-acct-a" },
+      });
+      assert.equal(acctList.status, 200);
+      const acctBody = (await acctList.json()) as {
+        data: { items: Record<string, unknown>[]; summary: Record<string, unknown> };
+      };
+      assert.equal(acctBody.data.items.length, 2);
+      assert.equal(acctBody.data.summary["open_count"], 0);
+      assert.equal(acctBody.data.summary["completed_count"], 1);
+      assert.equal(acctBody.data.summary["cancelled_count"], 1);
+      assert.equal(acctBody.data.summary["total_estimated_cost_minor"], "17000");
+      assert.equal(acctBody.data.summary["total_actual_cost_minor"], "13500");
+
+      const acctCreate = await sendSignedCommand({
+        app,
+        method: "POST",
+        aeId: w.aeA,
+        subPath: "/work-orders",
+        token: "tok-m41-acct-a",
+        payload: {
+          work_order_number: "WO-ACCT-DENY",
+          title: "Should 403",
+          scheduled_date: "2026-05-16",
+          currency_code: "SAR",
+        },
+      });
+      assert.equal(acctCreate.status, 403);
+
+      // 7. M56 dynamic snapshot includes work_orders with strict AE A/B isolation
+      const backupRes = await sendSignedCommand({
+        app,
+        method: "POST",
+        aeId: w.aeA,
+        subPath: "/backup-jobs",
+        token: "tok-m41-owner-a",
+        payload: { notes: "M41 E4 Snapshot" },
+      });
+      assert.equal(backupRes.status, 201);
+      const backupId = String(backupRes.json["resource_id"]);
+      const backupRows = await db.adminExec.query<{
+        iv_b64: string;
+        auth_tag_b64: string;
+        ciphertext_b64: string;
+      }>(
+        `SELECT iv_b64, auth_tag_b64, ciphertext_b64
+         FROM public.backup_jobs WHERE accounting_entity_id = $1 AND id = $2`,
+        [w.aeA, backupId]
+      );
+      assert.equal(backupRows.rows.length, 1);
+      const snapshot = decryptM56BackupRow(w.aeA, backupRows.rows[0]!);
+      const tables = snapshot["tables"] as Record<string, unknown[]>;
+      assert.ok(Array.isArray(tables["work_orders"]));
+      assert.equal(tables["work_orders"].length, 2);
+
+      // 8. All 5 reconciliation views remain 0
+      for (const view of [
+        "v_reconciliation_ar",
+        "v_reconciliation_ap",
+        "v_reconciliation_inventory",
+        "v_reconciliation_cash",
+        "v_reconciliation_fixed_assets",
+      ]) {
+        const rec = await db.adminExec.query<{ variance_minor: string }>(`SELECT variance_minor::text FROM public.${view}`);
+        for (const r of rec.rows) {
+          assert.equal(r.variance_minor, "0", `${view} must have 0 variance`);
+        }
+      }
+    } finally {
+      await db.close();
+    }
+  });
+
+  it("serializes concurrent complete vs cancel on 2 independent PostgreSQL clients (1 succeeds, 1 gets 409)", async (t) => {
+    if (!canRunTwoConnectionPgTests()) {
+      t.skip("NOT_VERIFIED — local PostgreSQL endpoint unavailable");
+      return;
+    }
+    const db = await createSharedIsolatedDb("e4_m41", "race", {
+      ensureRolesOnPglite: true,
+      maxPoolSize: 10,
+    });
+    try {
+      await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
+      const w = await seedM41World(db.adminExec);
+      const app = createMizanBackendApp({
+        tokenVerifier: w.tokenVerifier,
+        membershipStore: createPgMembershipStore(db.runner),
+        persistence: createPgPersistencePort(db.runner),
+      });
+
+      const createRes = await sendSignedCommand({
+        app,
+        method: "POST",
+        aeId: w.aeA,
+        subPath: "/work-orders",
+        token: "tok-m41-owner-a",
+        payload: {
+          work_order_number: "WO-RACE-001",
+          title: "Concurrency Race WO",
+          scheduled_date: "2026-05-20",
+          currency_code: "SAR",
+          estimated_cost_minor: "5000",
+        },
+      });
+      assert.equal(createRes.status, 201);
+      const woId = String((createRes.json["data"] as { work_order: Record<string, unknown> }).work_order["id"]);
+
+      const [rComplete, rCancel] = await Promise.all([
+        sendSignedCommand({
+          app,
+          method: "POST",
+          aeId: w.aeA,
+          subPath: `/work-orders/${woId}/complete`,
+          token: "tok-m41-owner-a",
+          payload: { actual_cost_minor: "5200", completion_notes: "Race complete" },
+        }),
+        sendSignedCommand({
+          app,
+          method: "POST",
+          aeId: w.aeA,
+          subPath: `/work-orders/${woId}/cancel`,
+          token: "tok-m41-admin-a",
+          payload: { cancellation_reason: "Race cancel" },
+        }),
+      ]);
+
+      const statuses = [rComplete.status, rCancel.status].sort();
+      assert.deepEqual(statuses, [200, 409]);
+    } finally {
+      await db.close();
+    }
+  });
+});
