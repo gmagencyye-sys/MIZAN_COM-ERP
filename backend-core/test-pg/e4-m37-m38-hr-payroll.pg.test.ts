@@ -10,7 +10,7 @@ describe("Wave E4 Slice 2 — M37 Employees + M38 Payroll / M28 PostgreSQL integ
     const db = await createIsolatedDb("m37_m38_migration");
     try {
       const first = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(first.length, 28);
+      assert.equal(first.length,  29);
       const rls = await db.adminExec.query<{ cnt: number }>(
         `SELECT count(*)::int AS cnt
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -55,7 +55,7 @@ describe("Wave E4 Slice 2 — M37 Employees + M38 Payroll / M28 PostgreSQL integ
       assert.ok(sql.includes("REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public.payroll_disbursement_allocations"));
 
       const second = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(second.length, 28);
+      assert.equal(second.length,  29);
       assert.ok(second.every((m) => m.newlyApplied === false));
     } finally {
       await db.close();

@@ -11,7 +11,7 @@ import {
 } from "../src/security/ai-privacy-sanitizer.js";
 import { buildSafeCsv, sanitizeCsvCell } from "../src/security/csv-sanitizer.js";
 import {
-  CANONICAL_PERMISSIONS_187,
+  CANONICAL_PERMISSIONS,
   hasPermission,
   projectSensitiveFields,
 } from "../src/security/permissions.js";
@@ -178,9 +178,9 @@ function createTestHarness() {
   return { app, aeAlphaId, aeBetaId, openPeriodId, closedPeriodId, cashAccId, revAccId, ownerPrincipalId, operatorPrincipalId };
 }
 
-describe("Security Guards, 187-RBAC, CSV Sanitizer, AI Privacy & Hono API Integration", () => {
-  it("enforces exactly 187 canonical RBAC permissions with Deny-by-Default and sensitive field projection", () => {
-    assert.equal(CANONICAL_PERMISSIONS_187.length, 187);
+describe("Security Guards, 257-RBAC, CSV Sanitizer, AI Privacy & Hono API Integration", () => {
+  it("enforces exactly 257 canonical RBAC permissions with Deny-by-Default and sensitive field projection", () => {
+    assert.equal(CANONICAL_PERMISSIONS.length, 257);
     assert.equal(hasPermission("owner", "journal_entry.post"), true);
     assert.equal(hasPermission("viewer", "journal_entry.post"), false);
     assert.equal(hasPermission("owner", "unknown.permission.key"), false);

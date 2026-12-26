@@ -97,11 +97,11 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
 
     // Apply all 26 forward-only migrations and verify idempotent re-run
     const firstRun = await runForwardOnlyMigrations(harness.adminExec);
-    assert.equal(firstRun.length, 28);
+    assert.equal(firstRun.length, 29);
     assert.ok(firstRun.every((m) => m.newlyApplied === true));
 
     const secondRun = await runForwardOnlyMigrations(harness.adminExec);
-    assert.equal(secondRun.length, 28);
+    assert.equal(secondRun.length, 29);
     assert.ok(secondRun.every((m) => m.newlyApplied === false));
 
     // Seed Principals, Workspaces, Accounting Entities A & B, Legal Entity, Site, Periods, CoA, Party, Warehouse, Item

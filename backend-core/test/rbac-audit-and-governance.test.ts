@@ -4,8 +4,10 @@ import { createMizanBackendApp } from "../src/http/app.js";
 import {
   ALL_ROLE_CODES,
   assertPermission,
-  CANONICAL_PERMISSIONS_187,
-  CORE_PERMISSIONS_184,
+  CANONICAL_PERMISSIONS,
+  CORE_PERMISSIONS,
+  E4_E5_EXPANSION_PERMISSIONS,
+  E4_E5_EXPANSION_ROLE_GRANTS,
   getRolePermissions,
   hasPermission,
   MEDIA_PROFILE_PERMISSIONS,
@@ -17,10 +19,10 @@ import {
 import type { MembershipStore, TokenVerifier } from "../src/security/trusted-context.js";
 
 /**
- * MIZAN ERP — Phase 2-B: Canonical 187-Permission RBAC & Governance Suite (OD-2026-12-13-05)
+ * MIZAN ERP — Phase 2-B: Canonical 257-Permission RBAC & Governance Suite (OD-2026-12-13-05)
  *
  * Verifies:
- *  1. Exact 187 canonical permissions (184 Core + 3 OD-2026-12-13-04 Media/Identity), zero duplicates,
+ *  1. Exact 257 canonical permissions (254 Core + 3 OD-2026-12-13-04 Media/Identity), zero duplicates,
  *     complete source/module/role catalog metadata.
  *  2. Deny-by-Default for unknown/spoofed permission keys across all 5 roles.
  *  3. Strict least-privilege matrix on all 11 restored CONF-06 keys (zero automatic privilege creep).
@@ -31,17 +33,17 @@ import type { MembershipStore, TokenVerifier } from "../src/security/trusted-con
  *     - Cross-tenant actors are DENIED with `404 NOT_FOUND_OR_FORBIDDEN`.
  */
 
-describe("Phase 2-B: Canonical 187-Permission RBAC, Least-Privilege & AI Fail-Closed Governance", () => {
+describe("Phase 2-B: Canonical 257-Permission RBAC, Least-Privilege & AI Fail-Closed Governance", () => {
   const allRoles: readonly RoleCode[] = ALL_ROLE_CODES;
 
-  it("enforces exact 187 canonical permissions (184 core + 3 media/identity) with zero duplicates and full metadata", () => {
-    assert.equal(CORE_PERMISSIONS_184.length, 184);
-    assert.equal(new Set(CORE_PERMISSIONS_184).size, 184);
+  it("enforces exact 257 canonical permissions (254 core + 3 media/identity) with zero duplicates and full metadata", () => {
+    assert.equal(CORE_PERMISSIONS.length, 254);
+    assert.equal(new Set(CORE_PERMISSIONS).size, 254);
     assert.equal(MEDIA_PROFILE_PERMISSIONS.length, 3);
-    assert.equal(CANONICAL_PERMISSIONS_187.length, 187);
-    assert.equal(new Set(CANONICAL_PERMISSIONS_187).size, 187);
-    assert.equal(RECOGNIZED_PERMISSION_SET.size, 187);
-    assert.equal(PERMISSION_CATALOG_METADATA.length, 187);
+    assert.equal(CANONICAL_PERMISSIONS.length, 257);
+    assert.equal(new Set(CANONICAL_PERMISSIONS).size, 257);
+    assert.equal(RECOGNIZED_PERMISSION_SET.size, 257);
+    assert.equal(PERMISSION_CATALOG_METADATA.length, 257);
 
     // Every catalog key must follow strict resource.action format and match role matrix
     for (const entry of PERMISSION_CATALOG_METADATA) {
@@ -57,9 +59,38 @@ describe("Phase 2-B: Canonical 187-Permission RBAC, Least-Privilege & AI Fail-Cl
       }
     }
 
-    // Owner holds all 187; Admin holds 185 (all except export.backup.restore & fiscal_period.lock)
-    assert.equal(getRolePermissions("owner").length, 187);
-    assert.equal(getRolePermissions("admin").length, 185);
+    // Owner holds all 257; Admin holds 185 (all except export.backup.restore & fiscal_period.lock)
+    assert.equal(getRolePermissions("owner").length, 257);
+    assert.equal(getRolePermissions("admin").length, 255);
+  });
+
+  it("enforces the exact PR #13 E4/E5 70-key expansion and 200 role grants", () => {
+    assert.equal(E4_E5_EXPANSION_PERMISSIONS.length, 70);
+    assert.equal(new Set(E4_E5_EXPANSION_PERMISSIONS).size, 70);
+    const counts = Object.fromEntries(allRoles.map((role) => [
+      role,
+      E4_E5_EXPANSION_PERMISSIONS.filter((key) => hasPermission(role, key)).length,
+    ]));
+    assert.deepEqual(counts, { owner: 70, admin: 70, accountant: 20, operator: 28, viewer: 12 });
+    let totalGrants = 0;
+    for (const key of E4_E5_EXPANSION_PERMISSIONS) {
+      const expected = E4_E5_EXPANSION_ROLE_GRANTS[key];
+      assert.ok(expected, `Missing explicit owner-approved grant row for ${key}`);
+      totalGrants += expected.length;
+      for (const role of allRoles) {
+        assert.equal(hasPermission(role, key), expected.includes(role), `PR #13 role mismatch for ${role} / ${key}`);
+      }
+    }
+    assert.equal(totalGrants, 200);
+    assert.equal(hasPermission("viewer", "payroll_run.read"), false);
+    assert.equal(hasPermission("viewer", "crm_lead.read"), false);
+    assert.equal(hasPermission("viewer", "crm_opportunity.read"), false);
+    assert.equal(hasPermission("operator", "e_invoice.read"), false);
+    assert.equal(hasPermission("viewer", "e_invoice.read"), false);
+    for (const action of ["read", "create", "update", "run"]) {
+      assert.equal(hasPermission("accountant", `custom_report.${action}`), true);
+    }
+    assert.equal(hasPermission("accountant", "custom_report.deactivate"), false);
   });
 
   it("enforces Deny-by-Default for unknown or spoofed permission keys across all 5 roles", () => {
@@ -97,7 +128,7 @@ describe("Phase 2-B: Canonical 187-Permission RBAC, Least-Privilege & AI Fail-Cl
     };
 
     for (const [key, allowed] of Object.entries(expectedMatrix)) {
-      assert.equal(CANONICAL_PERMISSIONS_187.includes(key), true, `Restored key ${key} must be in 187 catalog`);
+      assert.equal(CANONICAL_PERMISSIONS.includes(key), true, `Restored key ${key} must be in 257 catalog`);
       for (const role of allRoles) {
         const shouldAllow = allowed.includes(role);
         assert.equal(
@@ -110,7 +141,7 @@ describe("Phase 2-B: Canonical 187-Permission RBAC, Least-Privilege & AI Fail-Cl
   });
 
   it("enforces role privilege separation across core accounting, governance, and media keys", () => {
-    // Owner: full 187, including item price-tier management.
+    // Owner: full 257, including item price-tier management.
     assert.equal(hasPermission("owner", "item.price.manage"), true);
     assert.equal(hasPermission("owner", "fiscal_period.lock"), true);
     assert.equal(hasPermission("owner", "export.backup.restore"), true);

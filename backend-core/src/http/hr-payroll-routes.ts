@@ -185,7 +185,7 @@ export function registerHrPayrollRoutes(deps: {
   app.get("/api/v1/entities/:aeId/payroll-runs", async (c) => {
     const meta = buildMeta(c);
     const { ctx, hr } = await authEntity(c);
-    assertPermission(ctx.actor.role_code, "journal_entry.read");
+    assertPermission(ctx.actor.role_code, "payroll_run.read");
     assertPermission(ctx.actor.role_code, "report.cost_margin.read");
     const items = await hr.listPayrollRuns({ ctx });
     return c.json({ ok: true, data: { items }, meta }, 200);
@@ -195,7 +195,7 @@ export function registerHrPayrollRoutes(deps: {
     const meta = buildMeta(c);
     const runId = assertUuidParam(c.req.param("runId") ?? "", "runId");
     const { ctx, hr } = await authEntity(c);
-    assertPermission(ctx.actor.role_code, "journal_entry.read");
+    assertPermission(ctx.actor.role_code, "payroll_run.read");
     assertPermission(ctx.actor.role_code, "report.cost_margin.read");
     const run = await hr.getPayrollRun({ ctx, runId });
     if (!run) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Payroll run not found.");

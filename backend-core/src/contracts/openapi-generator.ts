@@ -92,7 +92,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       title: "MIZANCOM ERP360 Unified REST API (ADR-023)",
       version: "2.1.0-v1-core",
       description:
-        "Authoritative REST contract shared by Android (Cloud-Linked) and Web (React/TS Online-Only) over Node.js/Hono + PostgreSQL. Enforces 187 canonical RBAC permissions (OD-2026-12-13-05), pure financial Debit Notes (AP reduction without item_id), fail-closed Subledger-to-GL reconciliation, signed 64-bit integer minor-unit strings (never floats), and server-derived DocumentAttribution metadata (OD-2026-12-13-03).",
+        "Authoritative REST contract shared by Android (Cloud-Linked) and Web (React/TS Online-Only) over Node.js/Hono + PostgreSQL. Enforces the canonical 257-permission RBAC catalog (OD-2026-12-13-05), pure financial Debit Notes (AP reduction without item_id), fail-closed Subledger-to-GL reconciliation, signed 64-bit integer minor-unit strings (never floats), and server-derived DocumentAttribution metadata (OD-2026-12-13-03).",
     },
     servers: [{ url: "/api/v1", description: "Unified API v1 Base Path" }],
     security: [{ FirebaseBearerAuth: [] }],
@@ -694,7 +694,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       "/entities/{ae_id}/debit-notes": {
         post: {
           operationId: "postDebitNote",
-          summary: "Post pure financial Debit Note reducing AP (NO item_id permitted; atomic double-entry GL + AP subledger; enforces canonical M17 permission purchase_return.post within 187-key catalog)",
+          summary: "Post pure financial Debit Note reducing AP (NO item_id permitted; atomic double-entry GL + AP subledger; enforces canonical M17 permission purchase_return.post within the canonical permission catalog)",
           parameters: [aeIdParam, idempotencyHeaderParam],
           requestBody: {
             required: true,
@@ -739,10 +739,10 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       "/entities/{ae_id}/rbac/catalog": {
         get: {
           operationId: "getRbacCatalog",
-          summary: "Authoritative 187-permission RBAC catalog (OD-2026-12-13-05) and live role grants",
+          summary: "Authoritative 257-permission RBAC catalog (OD-2026-12-13-05) and live role grants",
           parameters: [aeIdParam],
           responses: {
-            "200": { description: "187-permission catalog and actor role permissions" },
+            "200": { description: "257-permission catalog and actor role permissions" },
             ...standardErrorResponses,
           },
         },
@@ -3416,7 +3416,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
               "description": "Payroll run list"
             },
             "403": {
-              "description": "Requires journal_entry.read and report.cost_margin.read"
+              "description": "Requires payroll_run.read and report.cost_margin.read"
             }
           }
         },
@@ -3508,7 +3508,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
               "description": "Payroll run and line detail"
             },
             "403": {
-              "description": "Requires journal_entry.read and report.cost_margin.read"
+              "description": "Requires payroll_run.read and report.cost_margin.read"
             },
             "404": {
               "description": "Payroll run not found"

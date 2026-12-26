@@ -343,7 +343,7 @@ describe("Wave E4 Slice 3 — PostgreSQL Full Vertical Closure: M39 Rental Lease
     const preDir = mkdtempSync(join(tmpdir(), "mizan-pre-0028-"));
     try {
       const allFiles = listMigrationFiles(DEFAULT_MIGRATIONS_DIR);
-      assert.equal(allFiles.length, 28);
+      assert.equal(allFiles.length, 29);
       for (const f of allFiles.filter((name) => name < "0028_")) {
         copyFileSync(join(DEFAULT_MIGRATIONS_DIR, f), join(preDir, f));
       }
@@ -416,7 +416,7 @@ describe("Wave E4 Slice 3 — PostgreSQL Full Vertical Closure: M39 Rental Lease
     const cleanDb = await createIsolatedDb("m39_mig_clean");
     try {
       const migs = await runForwardOnlyMigrations(cleanDb.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 28);
+      assert.equal(migs.length, 29);
       const rlsRes = await cleanDb.adminExec.query<{ cnt: number }>(
         `SELECT count(*)::int AS cnt
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -438,7 +438,7 @@ describe("Wave E4 Slice 3 — PostgreSQL Full Vertical Closure: M39 Rental Lease
     const db = await createIsolatedDb("m39_full");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 28);
+      assert.equal(migs.length, 29);
       const w = await seedM39World(db.adminExec);
 
       const app = createMizanBackendApp({
