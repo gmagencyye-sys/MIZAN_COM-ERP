@@ -4183,6 +4183,244 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           }
         }
       },
+      "/entities/{ae_id}/projects/assignable-employees": {
+        "get": {
+          "operationId": "listProjectAssignableEmployees",
+          "summary": "List active employees assignable to projects or time entries with minimal fields (M40)",
+          "parameters": [
+            { "name": "ae_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+          ],
+          "responses": {
+            "200": { "description": "Minimal active employee directory (id, employee_code, full_name, status)" },
+            "403": { "description": "Forbidden (requires project.create, project.update, time_entry.create, or time_entry.update)" }
+          }
+        }
+      },
+      "/entities/{ae_id}/projects": {
+        "get": {
+          "operationId": "listProjects",
+          "summary": "List projects with optional status, cost_center_id, party_link_id, and manager_employee_id filters (M40)",
+          "parameters": [
+            { "name": "ae_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "status", "in": "query", "required": false, "schema": { "type": "string", "enum": ["planned", "active", "on_hold", "completed", "cancelled"] } },
+            { "name": "cost_center_id", "in": "query", "required": false, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "party_link_id", "in": "query", "required": false, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "manager_employee_id", "in": "query", "required": false, "schema": { "type": "string", "format": "uuid" } }
+          ],
+          "responses": {
+            "200": { "description": "List of projects" }
+          }
+        },
+        "post": {
+          "operationId": "createProject",
+          "summary": "Create a project (default status planned) with BigInt budget_minor (M40)",
+          "parameters": [
+            { "name": "ae_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 8, "maxLength": 128 } },
+            { "name": "X-Request-Hash", "in": "header", "required": false, "schema": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateProjectCommand" } } }
+          },
+          "responses": {
+            "201": { "description": "Project created" },
+            "409": { "description": "Duplicate project_code or invalid reference" }
+          }
+        }
+      },
+      "/entities/{ae_id}/projects/{project_id}": {
+        "get": {
+          "operationId": "getProjectDetail",
+          "summary": "Get project details and BigInt hours/budget summary (cost fields redacted without report.cost_margin.read) (M40)",
+          "parameters": [
+            { "name": "ae_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "project_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+          ],
+          "responses": {
+            "200": { "description": "Project and summary" },
+            "404": { "description": "Project not found" }
+          }
+        },
+        "patch": {
+          "operationId": "updateProject",
+          "summary": "Update a non-terminal project (M40)",
+          "parameters": [
+            { "name": "ae_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "project_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 8, "maxLength": 128 } },
+            { "name": "X-Request-Hash", "in": "header", "required": false, "schema": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateProjectCommand" } } }
+          },
+          "responses": {
+            "200": { "description": "Project updated" },
+            "409": { "description": "Terminal status or currency locked by time entries" }
+          }
+        }
+      },
+      "/entities/{ae_id}/projects/{project_id}/status": {
+        "post": {
+          "operationId": "changeProjectStatus",
+          "summary": "Transition project status (requires project.complete or project.cancel for terminal states) (M40)",
+          "parameters": [
+            { "name": "ae_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "project_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 8, "maxLength": 128 } },
+            { "name": "X-Request-Hash", "in": "header", "required": false, "schema": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ChangeProjectStatusCommand" } } }
+          },
+          "responses": {
+            "200": { "description": "Project status transitioned" },
+            "409": { "description": "Invalid transition or pending draft/submitted time entries" }
+          }
+        }
+      },
+      "/entities/{ae_id}/projects/{project_id}/time-entries": {
+        "get": {
+          "operationId": "listProjectTimeEntries",
+          "summary": "List time entries for a project (rate/amount redacted without report.cost_margin.read) (M40)",
+          "parameters": [
+            { "name": "ae_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "project_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "employee_id", "in": "query", "required": false, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "status", "in": "query", "required": false, "schema": { "type": "string", "enum": ["draft", "submitted", "approved", "rejected"] } },
+            { "name": "billable", "in": "query", "required": false, "schema": { "type": "boolean" } },
+            { "name": "from_date", "in": "query", "required": false, "schema": { "type": "string", "format": "date" } },
+            { "name": "to_date", "in": "query", "required": false, "schema": { "type": "string", "format": "date" } }
+          ],
+          "responses": {
+            "200": { "description": "List of project time entries" }
+          }
+        },
+        "post": {
+          "operationId": "createTimeEntry",
+          "summary": "Create a draft time entry on an active project with AUD-09 BigInt amount calculation (M40)",
+          "parameters": [
+            { "name": "ae_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "project_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 8, "maxLength": 128 } },
+            { "name": "X-Request-Hash", "in": "header", "required": false, "schema": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateTimeEntryCommand" } } }
+          },
+          "responses": {
+            "201": { "description": "Draft time entry created" },
+            "409": { "description": "Project not active or employee inactive" }
+          }
+        }
+      },
+      "/entities/{ae_id}/time-entries": {
+        "get": {
+          "operationId": "listEntityTimeEntries",
+          "summary": "List time entries across an accounting entity with filters (M40)",
+          "parameters": [
+            { "name": "ae_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "project_id", "in": "query", "required": false, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "employee_id", "in": "query", "required": false, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "status", "in": "query", "required": false, "schema": { "type": "string", "enum": ["draft", "submitted", "approved", "rejected"] } },
+            { "name": "billable", "in": "query", "required": false, "schema": { "type": "boolean" } },
+            { "name": "from_date", "in": "query", "required": false, "schema": { "type": "string", "format": "date" } },
+            { "name": "to_date", "in": "query", "required": false, "schema": { "type": "string", "format": "date" } }
+          ],
+          "responses": {
+            "200": { "description": "List of time entries" }
+          }
+        }
+      },
+      "/entities/{ae_id}/projects/{project_id}/time-entries/{entry_id}": {
+        "patch": {
+          "operationId": "updateTimeEntry",
+          "summary": "Update a draft or rejected time entry and recompute AUD-09 BigInt amount (M40)",
+          "parameters": [
+            { "name": "ae_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "project_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "entry_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 8, "maxLength": 128 } },
+            { "name": "X-Request-Hash", "in": "header", "required": false, "schema": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateTimeEntryCommand" } } }
+          },
+          "responses": {
+            "200": { "description": "Time entry updated" },
+            "409": { "description": "Entry is submitted or approved" }
+          }
+        }
+      },
+      "/entities/{ae_id}/projects/{project_id}/time-entries/{entry_id}/submit": {
+        "post": {
+          "operationId": "submitTimeEntry",
+          "summary": "Submit a draft or rejected time entry for Maker/Checker approval (M40)",
+          "parameters": [
+            { "name": "ae_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "project_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "entry_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 8, "maxLength": 128 } },
+            { "name": "X-Request-Hash", "in": "header", "required": false, "schema": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SubmitTimeEntryCommand" } } }
+          },
+          "responses": {
+            "200": { "description": "Time entry submitted" },
+            "409": { "description": "Invalid time entry status" }
+          }
+        }
+      },
+      "/entities/{ae_id}/projects/{project_id}/time-entries/{entry_id}/approve": {
+        "post": {
+          "operationId": "approveTimeEntry",
+          "summary": "Approve a submitted time entry with strict Maker/Checker enforcement and DB freeze (M40)",
+          "parameters": [
+            { "name": "ae_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "project_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "entry_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 8, "maxLength": 128 } },
+            { "name": "X-Request-Hash", "in": "header", "required": false, "schema": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApproveTimeEntryCommand" } } }
+          },
+          "responses": {
+            "200": { "description": "Time entry approved and frozen" },
+            "403": { "description": "Forbidden or Maker/Checker self-approval rejected" },
+            "409": { "description": "Time entry is not submitted" }
+          }
+        }
+      },
+      "/entities/{ae_id}/projects/{project_id}/time-entries/{entry_id}/reject": {
+        "post": {
+          "operationId": "rejectTimeEntry",
+          "summary": "Reject a submitted time entry with mandatory rejection_reason and Maker/Checker check (M40)",
+          "parameters": [
+            { "name": "ae_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "project_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "entry_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 8, "maxLength": 128 } },
+            { "name": "X-Request-Hash", "in": "header", "required": false, "schema": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RejectTimeEntryCommand" } } }
+          },
+          "responses": {
+            "200": { "description": "Time entry rejected" },
+            "403": { "description": "Forbidden or Maker/Checker self-rejection rejected" },
+            "409": { "description": "Time entry is not submitted" }
+          }
+        }
+      },
     },
     components: {
       securitySchemes: {
@@ -5274,6 +5512,22 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
         AccrueRentalInstallmentCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/AccrueRentalInstallmentPayload" } } }] },
         CollectRentalInstallmentCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/CollectRentalInstallmentPayload" } } }] },
         WaiveRentalInstallmentCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/WaiveRentalInstallmentPayload" } } }] },
+        ProjectMinorString: { type: "string", pattern: "^(0|[1-9]\\d*)$" },
+        CreateProjectPayload: { type: "object", additionalProperties: false, required: ["project_code", "name", "currency_code"], properties: { project_code: { type: "string", minLength: 1, maxLength: 64 }, name: { type: "string", minLength: 1, maxLength: 200 }, currency_code: { type: "string", pattern: "^[A-Z]{3,10}$" }, budget_minor: { $ref: "#/components/schemas/ProjectMinorString" }, status: { type: "string", enum: ["planned", "active"] }, billing_type: { type: "string", enum: ["time_and_materials", "fixed_fee", "internal"] }, party_link_id: { type: ["string", "null"], format: "uuid" }, cost_center_id: { type: ["string", "null"], format: "uuid" }, manager_employee_id: { type: ["string", "null"], format: "uuid" }, description: { type: ["string", "null"] }, start_date: { type: ["string", "null"], format: "date" }, target_end_date: { type: ["string", "null"], format: "date" } } },
+        UpdateProjectPayload: { type: "object", additionalProperties: false, minProperties: 1, properties: { project_code: { type: "string", minLength: 1, maxLength: 64 }, name: { type: "string", minLength: 1, maxLength: 200 }, currency_code: { type: "string", pattern: "^[A-Z]{3,10}$" }, budget_minor: { $ref: "#/components/schemas/ProjectMinorString" }, billing_type: { type: "string", enum: ["time_and_materials", "fixed_fee", "internal"] }, party_link_id: { type: ["string", "null"], format: "uuid" }, cost_center_id: { type: ["string", "null"], format: "uuid" }, manager_employee_id: { type: ["string", "null"], format: "uuid" }, description: { type: ["string", "null"] }, start_date: { type: ["string", "null"], format: "date" }, target_end_date: { type: ["string", "null"], format: "date" } } },
+        ChangeProjectStatusPayload: { type: "object", additionalProperties: false, required: ["target_status"], properties: { target_status: { type: "string", enum: ["active", "on_hold", "completed", "cancelled"] }, actual_end_date: { type: ["string", "null"], format: "date" }, cancellation_reason: { type: ["string", "null"] } } },
+        CreateTimeEntryPayload: { type: "object", additionalProperties: false, required: ["employee_id", "work_date", "duration_minutes"], properties: { employee_id: { type: "string", format: "uuid" }, work_date: { type: "string", format: "date" }, duration_minutes: { type: "integer", minimum: 1, maximum: 44640 }, billable: { type: "boolean" }, hourly_rate_minor: { $ref: "#/components/schemas/ProjectMinorString" }, task_name: { type: ["string", "null"] }, description: { type: ["string", "null"] } } },
+        UpdateTimeEntryPayload: { type: "object", additionalProperties: false, minProperties: 1, properties: { employee_id: { type: "string", format: "uuid" }, work_date: { type: "string", format: "date" }, duration_minutes: { type: "integer", minimum: 1, maximum: 44640 }, billable: { type: "boolean" }, hourly_rate_minor: { $ref: "#/components/schemas/ProjectMinorString" }, task_name: { type: ["string", "null"] }, description: { type: ["string", "null"] } } },
+        EmptyTimeEntryActionPayload: { type: "object", additionalProperties: false, properties: {} },
+        RejectTimeEntryPayload: { type: "object", additionalProperties: false, required: ["rejection_reason"], properties: { rejection_reason: { type: "string", minLength: 1, maxLength: 500 } } },
+        CreateProjectCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/CreateProjectPayload" } } }] },
+        UpdateProjectCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/UpdateProjectPayload" } } }] },
+        ChangeProjectStatusCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/ChangeProjectStatusPayload" } } }] },
+        CreateTimeEntryCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/CreateTimeEntryPayload" } } }] },
+        UpdateTimeEntryCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/UpdateTimeEntryPayload" } } }] },
+        SubmitTimeEntryCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/EmptyTimeEntryActionPayload" } } }] },
+        ApproveTimeEntryCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/EmptyTimeEntryActionPayload" } } }] },
+        RejectTimeEntryCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/RejectTimeEntryPayload" } } }] },
       },
     },
   };

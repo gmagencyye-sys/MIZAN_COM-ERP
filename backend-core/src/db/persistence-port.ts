@@ -290,6 +290,7 @@ export interface MizanPersistencePort {
   readonly e4?: MizanE4PersistencePort;
   readonly hrPayroll?: MizanHrPayrollPersistencePort;
   readonly rentalLeases?: import("./rental-leases-port.js").MizanRentalLeasesPersistencePort;
+  readonly projectsTimeTracking?: import("./projects-time-port.js").MizanProjectsTimeTrackingPersistencePort;
   readonly universalFoundation?: UniversalFoundationPort;
 }
 

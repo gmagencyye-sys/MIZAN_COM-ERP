@@ -52,6 +52,7 @@ import { createPgE3PersistencePort } from "./pg-e3-repository.js";
 import { createPgE4PersistencePort } from "./pg-e4-repository.js";
 import { createPgHrPayrollPersistencePort } from "./pg-hr-payroll-repository.js";
 import { createPgRentalLeasesPersistencePort } from "./pg-rental-leases-repository.js";
+import { createPgProjectsTimeTrackingPersistencePort } from "./pg-projects-time-repository.js";
 import { createPgUniversalFoundationRepository } from "./pg-universal-foundation-repo.js";
 
 /**
@@ -2245,6 +2246,7 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
     e4: createPgE4PersistencePort(runner),
     hrPayroll: createPgHrPayrollPersistencePort(runner),
     rentalLeases: createPgRentalLeasesPersistencePort(runner),
+    projectsTimeTracking: createPgProjectsTimeTrackingPersistencePort(runner),
     universalFoundation: createPgUniversalFoundationRepository(runner),
   };
 }
