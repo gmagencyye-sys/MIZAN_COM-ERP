@@ -262,6 +262,10 @@ test("Wave E1 — Axis A: Universal 60-Module Catalog, SQL 0022 Semantic Parity 
     resolve(__dirname, "../src/db/migrations/0023_e1_registry_sync_and_e2_completion.sql"),
     "utf8"
   );
+  const sql0029 = readFileSync(
+    resolve(__dirname, "../src/db/migrations/0029_e4_e5_rbac_catalog_expansion.sql"),
+    "utf8"
+  );
   const tupleRegex =
     /^\s*\((\d+),\s*'([^']+)',\s*'([^']+)',\s*'([^']+)',\s*'([^']+)',\s*'([^']+)',\s*'([^']+)',\s*'([^']+)',\s*'(\[[^\]]*\])'::jsonb,\s*(true|false)\)[,;]?$/gm;
   const sqlModules: {
@@ -292,18 +296,81 @@ test("Wave E1 — Axis A: Universal 60-Module Catalog, SQL 0022 Semantic Parity 
   }
   assert.equal(sqlModules.length, 60, "0023 SQL seed must contain exact 60 module tuples");
 
+  // Migration 0023 is immutable historical truth; Migration 0029 is the forward-only overlay.
+  const post0029PermissionOverrides = new Map<string, { legacy: string; current: string }>([
+    ["M38", { legacy: "expense_claim.read", current: "payroll_run.read" }],
+    ["M40", { legacy: "entity.read", current: "project.read" }],
+    ["M41", { legacy: "entity.read", current: "work_order.read" }],
+    ["M42", { legacy: "item.read", current: "bom.read" }],
+    ["M43", { legacy: "item.read", current: "production_order.read" }],
+    ["M44", { legacy: "entity.read", current: "booking.read" }],
+    ["M46", { legacy: "party_identity.read", current: "crm_lead.read" }],
+    ["M50", { legacy: "approval.read", current: "approval_workflow.read" }],
+    ["M53", { legacy: "report.financial.read", current: "custom_report.read" }],
+    ["M54", { legacy: "tax_policy.read", current: "e_invoice.read" }],
+    ["M59", { legacy: "export.pdf", current: "print_layout.read" }],
+    ["M60", { legacy: "entity.read", current: "printer_profile.read" }],
+  ]);
+  assert.equal(post0029PermissionOverrides.size, 12, "0029 must explicitly overlay exactly 12 module permissions");
+  for (const [moduleCode, override] of post0029PermissionOverrides) {
+    assert.ok(
+      sql0029.includes(`WHEN '${moduleCode}' THEN '${override.current}'`),
+      `0029 must explicitly update ${moduleCode} to ${override.current}`
+    );
+  }
+  assert.ok(
+    sql0029.includes("WHERE module_code IN ('M38','M40','M41','M42','M43','M44','M46','M50','M53','M54','M59','M60')"),
+    "0029 must target exactly the 12 expected read-permission mappings"
+  );
+
+  const m48LabelOverride = {
+    legacy: { nameEn: "Roles & 187 Permissions", nameAr: "الأدوار والصلاحيات (187)" },
+    current: { nameEn: "Roles & Permissions", nameAr: "الأدوار والصلاحيات" },
+  } as const;
+  assert.ok(
+    sql0029.includes("SET name_en = 'Roles & Permissions',\n      name_ar = 'الأدوار والصلاحيات'"),
+    "0029 must explicitly rename M48 to the current permission-neutral label"
+  );
+  assert.ok(
+    sql0029.includes("AND name_en = 'Roles & 187 Permissions'\n    AND name_ar = 'الأدوار والصلاحيات (187)'"),
+    "0029 must guard the exact historical M48 label before updating it"
+  );
+
+  const closedPost0023 = new Set(["M07", "M08", "M09", "M11", "M13", "M14", "M35", "M36", "M37", "M38", "M39", "M56"]);
   for (const sqlMod of sqlModules) {
     const tsMod = getCrosswalkByFunctionalId(sqlMod.id);
     assert.ok(tsMod, `Missing TS definition for SQL module ${sqlMod.id}`);
     assert.equal(sqlMod.code, tsMod.module_code);
-    assert.equal(sqlMod.nameEn, tsMod.name_en);
-    assert.equal(sqlMod.nameAr, tsMod.name_ar);
+    if (sqlMod.code === "M48") {
+      assert.equal(sqlMod.nameEn, m48LabelOverride.legacy.nameEn, "0023 must retain the historical M48 English label");
+      assert.equal(sqlMod.nameAr, m48LabelOverride.legacy.nameAr, "0023 must retain the historical M48 Arabic label");
+      assert.equal(tsMod.name_en, m48LabelOverride.current.nameEn, "M48 TypeScript label must reflect the 0029 forward overlay");
+      assert.equal(tsMod.name_ar, m48LabelOverride.current.nameAr, "M48 TypeScript Arabic label must reflect the 0029 forward overlay");
+    } else {
+      assert.equal(sqlMod.nameEn, tsMod.name_en);
+      assert.equal(sqlMod.nameAr, tsMod.name_ar);
+    }
     assert.equal(sqlMod.wave, tsMod.execution_wave, `Wave mismatch for ${sqlMod.code}`);
     assert.equal(sqlMod.releaseTarget, tsMod.release_target);
     assert.equal(sqlMod.canonicalPath, tsMod.canonical_path);
-    assert.equal(sqlMod.perm, tsMod.required_read_permission);
+
+    const permissionOverride = post0029PermissionOverrides.get(sqlMod.code);
+    if (permissionOverride) {
+      assert.equal(
+        sqlMod.perm,
+        permissionOverride.legacy,
+        `0023 historical permission for ${sqlMod.code} must remain unchanged`
+      );
+      assert.equal(
+        tsMod.required_read_permission,
+        permissionOverride.current,
+        `Current ${sqlMod.code} permission must reflect the 0029 forward overlay`
+      );
+    } else {
+      assert.equal(sqlMod.perm, tsMod.required_read_permission);
+    }
+
     assert.deepEqual(sqlMod.deps, tsMod.dependencies);
-    const closedPost0023 = new Set(["M07", "M08", "M09", "M11", "M13", "M14", "M35", "M36", "M37", "M38", "M39", "M56"]);
     if (closedPost0023.has(tsMod.module_code)) {
       assert.equal(tsMod.is_implemented, true, `Post-0023 closed module ${tsMod.module_code} must be is_implemented=true`);
     } else {
