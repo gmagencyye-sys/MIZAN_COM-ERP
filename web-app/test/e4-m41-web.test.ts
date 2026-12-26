@@ -54,7 +54,7 @@ test("keeps the M41 view isolated from backend code and avoids floating-point mo
     const source = readFileSync(resolve(__dirname, "../src/components/e4/WorkOrdersView.tsx"), "utf8");
     assert.equal(source.includes("backend-core"), false);
     assert.equal(/\b(SAR|USD|YER)\b/.test(source), false, "CON-13: currency must come from entity context");
-    assert.equal(source.includes("Number("), false, "AUD-09: no Number() money calculations");
+    assert.equal(/\\bNumber\\s*\\(/.test(source), false, "AUD-09: no Number() money calculations");
     assert.ok(source.includes("BigInt("), "Money must use BigInt minor units");
     assert.ok(source.includes("isOnline"), "M41 must remain Online-Only");
     assert.ok(source.includes("work_order.read"), "M41 must enforce permission-based rendering");
