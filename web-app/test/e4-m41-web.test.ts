@@ -1,3 +1,4 @@
+import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -48,8 +49,8 @@ const tenantContext = {
   currencyScale: 2,
 };
 
-describe("Web App M41 Work Orders & Maintenance (Online-Only, BigInt, RBAC)", () => {
-  it("keeps the M41 view isolated from backend code and avoids floating-point money calculations", () => {
+
+test("keeps the M41 view isolated from backend code and avoids floating-point money calculations", () => {
     const source = readFileSync(resolve(__dirname, "../src/components/e4/WorkOrdersView.tsx"), "utf8");
     assert.equal(source.includes("backend-core"), false);
     assert.equal(/\b(SAR|USD|YER)\b/.test(source), false, "CON-13: currency must come from entity context");
@@ -59,7 +60,7 @@ describe("Web App M41 Work Orders & Maintenance (Online-Only, BigInt, RBAC)", ()
     assert.ok(source.includes("work_order.read"), "M41 must enforce permission-based rendering");
   });
 
-  it("renders the Arabic RTL workspace and hides it without work_order.read", () => {
+test("renders the Arabic RTL workspace and hides it without work_order.read", () => {
     const client = new MizanWebApiClient({
       baseUrl: "https://api.test.mizancom.example",
       windowOrigin: "https://app.test.mizancom.example",
@@ -92,7 +93,7 @@ describe("Web App M41 Work Orders & Maintenance (Online-Only, BigInt, RBAC)", ()
     assert.match(owner, /data-testid="m41-offline-banner"/);
   });
 
-  it("wraps M41 mutations in the central online command envelope with idempotency", async () => {
+test("wraps M41 mutations in the central online command envelope with idempotency", async () => {
     const requests: Array<{ url: string; method: string; body: string | null; hasIdem: boolean }> = [];
     const client = new MizanWebApiClient({
       baseUrl: "https://api.test.mizancom.example",
@@ -131,11 +132,10 @@ describe("Web App M41 Work Orders & Maintenance (Online-Only, BigInt, RBAC)", ()
     assert.equal(body.payload.estimated_cost_minor, "12000");
   });
 
-  it("marks M41 implemented with the canonical work_order.read permission", () => {
+test("marks M41 implemented with the canonical work_order.read permission", () => {
     const module = WEB_UNIVERSAL_60_MODULES.find((item) => item.code === "M41");
     assert.ok(module);
     assert.equal(module.isImplemented, true);
     assert.equal(module.canonicalPath, "/work-orders");
     assert.equal(module.requiredReadPermission, "work_order.read");
   });
-});
