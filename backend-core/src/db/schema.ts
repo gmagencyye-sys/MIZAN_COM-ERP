@@ -768,11 +768,68 @@ export const projects = pgTable(
       .references(() => accountingEntities.id),
     projectCode: text("project_code").notNull(),
     name: text("name").notNull(),
+    partyLinkId: uuid("party_link_id"),
+    costCenterId: uuid("cost_center_id"),
+    managerEmployeeId: uuid("manager_employee_id"),
     currencyCode: text("currency_code").notNull(),
     budgetMinor: bigint("budget_minor", { mode: "bigint" }).notNull().default(0n),
-    status: text("status").notNull().default("active"),
+    status: text("status").notNull().default("planned"),
+    billingType: text("billing_type").notNull().default("time_and_materials"),
+    description: text("description"),
+    startDate: date("start_date"),
+    targetEndDate: date("target_end_date"),
+    actualEndDate: date("actual_end_date"),
+    idempotencyKey: text("idempotency_key"),
+    createdByUserId: uuid("created_by_user_id").references(() => principals.id),
+    updatedByUserId: uuid("updated_by_user_id").references(() => principals.id),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    completedByUserId: uuid("completed_by_user_id").references(() => principals.id),
+    completedAtUtc: timestamp("completed_at_utc", { withTimezone: true }),
+    cancelledByUserId: uuid("cancelled_by_user_id").references(() => principals.id),
+    cancelledAtUtc: timestamp("cancelled_at_utc", { withTimezone: true }),
+    cancellationReason: text("cancellation_reason"),
   },
-  (t) => [unique("uq_project_code").on(t.accountingEntityId, t.projectCode)]
+  (t) => [
+    unique("uq_project_code").on(t.accountingEntityId, t.projectCode),
+    unique("uq_projects_ae_id").on(t.accountingEntityId, t.id),
+  ]
+);
+
+export const timeEntries = pgTable(
+  "time_entries",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id),
+    employeeId: uuid("employee_id").notNull(),
+    workDate: date("work_date").notNull(),
+    durationMinutes: integer("duration_minutes").notNull(),
+    billable: boolean("billable").notNull().default(true),
+    hourlyRateMinor: bigint("hourly_rate_minor", { mode: "bigint" }).notNull().default(0n),
+    currencyCode: text("currency_code").notNull(),
+    taskName: text("task_name"),
+    description: text("description"),
+    status: text("status").notNull().default("draft"),
+    computedAmountMinor: bigint("computed_amount_minor", { mode: "bigint" }).notNull().default(0n),
+    idempotencyKey: text("idempotency_key"),
+    createdByUserId: uuid("created_by_user_id").references(() => principals.id),
+    updatedByUserId: uuid("updated_by_user_id").references(() => principals.id),
+    submittedByUserId: uuid("submitted_by_user_id").references(() => principals.id),
+    submittedAtUtc: timestamp("submitted_at_utc", { withTimezone: true }),
+    approvedByUserId: uuid("approved_by_user_id").references(() => principals.id),
+    approvedAtUtc: timestamp("approved_at_utc", { withTimezone: true }),
+    rejectedByUserId: uuid("rejected_by_user_id").references(() => principals.id),
+    rejectedAtUtc: timestamp("rejected_at_utc", { withTimezone: true }),
+    rejectionReason: text("rejection_reason"),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("uq_time_entries_ae_id").on(t.accountingEntityId, t.id)]
 );
 
 export const bomHeaders = pgTable(
