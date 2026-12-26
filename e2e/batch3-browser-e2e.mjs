@@ -4254,7 +4254,7 @@ async function main() {
     const m41FixedAssetCode = "FA-M41-" + suffix;
     await checkerPage.getByTestId("fa-code-input").fill(m41FixedAssetCode);
     await checkerPage.getByTestId("fa-name-input").fill("M41 Generator Fixed Asset");
-    await checkerPage.getByTestId("fa-acq-date-input").fill("2026-04-03");
+    await checkerPage.getByTestId("fa-acq-date-input").fill("2026-05-03");
     await checkerPage.getByTestId("fa-cost-input").fill("120000");
     await checkerPage.getByTestId("fa-salvage-input").fill("0");
     await checkerPage.getByTestId("fa-life-input").fill("12");
@@ -4263,7 +4263,7 @@ async function main() {
     await waitBatch3Mutation(checkerPage, "/fixed-assets", 201, () =>
       checkerPage.getByTestId("create-fa-btn").click()
     );
-    await checkerPage.getByTestId("fa-cap-period-select").selectOption(aprilPeriodId);
+    await checkerPage.getByTestId("fa-cap-period-select").selectOption(mayPeriodId);
     await checkerPage.getByTestId("fa-cap-cash-select").selectOption(accountsDb.cshSarId);
     await waitBatch3Mutation(checkerPage, "/capitalize", 200, () =>
       checkerPage.getByTestId("capitalize-fa-" + m41FixedAssetCode).click()
@@ -4297,7 +4297,7 @@ async function main() {
     const m41WorkOrderNumber = "WO-M41-E2E-" + suffix;
     await checkerPage.getByTestId("m41-number-input").fill(m41WorkOrderNumber);
     await checkerPage.getByTestId("m41-title-input").fill("M41 Generator Preventive Maintenance");
-    await checkerPage.getByTestId("m41-date-input").fill("2026-04-20");
+    await checkerPage.getByTestId("m41-date-input").fill("2026-05-20");
     await checkerPage.getByTestId("m41-type-select").selectOption("preventive");
     await checkerPage.getByTestId("m41-estimated-cost-input").fill("12000");
     await checkerPage.getByTestId("m41-asset-select").selectOption(m41FixedAssetId);
