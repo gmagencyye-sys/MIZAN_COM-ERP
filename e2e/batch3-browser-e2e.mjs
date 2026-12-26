@@ -4244,6 +4244,39 @@ async function main() {
     assert.ok(m40PgProof.actions.includes("time_entry.approved"));
     console.log("E4_M40_PROJECTS_TIME_BROWSER_E2E=PASS (Chromium M40, AUD-09 BigInt, Maker/Checker, reload persistence, PG)");
 
+    // Create and capitalize a dedicated M32 fixed asset so M41 links to public.fixed_assets (not M39 rental_assets).
+    await clickNavTestId(checkerPage, "nav-assets");
+    await checkerPage.waitForSelector('[data-testid="fa-category-select"]');
+    await checkerPage.waitForFunction(
+      () => (document.querySelector('[data-testid="fa-category-select"]')?.options.length ?? 0) > 1
+    );
+    const m41FixedAssetCode = "FA-M41-" + suffix;
+    await checkerPage.getByTestId("fa-code-input").fill(m41FixedAssetCode);
+    await checkerPage.getByTestId("fa-name-input").fill("M41 Generator Fixed Asset");
+    await checkerPage.getByTestId("fa-acq-date-input").fill("2026-04-03");
+    await checkerPage.getByTestId("fa-cost-input").fill("120000");
+    await checkerPage.getByTestId("fa-salvage-input").fill("0");
+    await checkerPage.getByTestId("fa-life-input").fill("12");
+    await checkerPage.getByTestId("fa-source-type-select").selectOption("manual_cash");
+    await checkerPage.getByTestId("fa-source-id-input").fill("M41-SOURCE-" + suffix);
+    await waitBatch3Mutation(checkerPage, "/fixed-assets", 201, () =>
+      checkerPage.getByTestId("create-fa-btn").click()
+    );
+    await checkerPage.getByTestId("fa-cap-period-select").selectOption(aprilPeriodId);
+    await checkerPage.getByTestId("fa-cap-cash-select").selectOption(accountsDb.cshSarId);
+    await waitBatch3Mutation(checkerPage, "/capitalize", 200, () =>
+      checkerPage.getByTestId("capitalize-fa-" + m41FixedAssetCode).click()
+    );
+    const m41FixedAssetRow = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+      tx.query(
+        `SELECT id, status FROM public.fixed_assets WHERE accounting_entity_id = $1 AND asset_code = $2`,
+        [aeId, m41FixedAssetCode]
+      )
+    );
+    const m41FixedAssetId = m41FixedAssetRow.rows[0]?.id;
+    assert.ok(m41FixedAssetId, "M32 fixed asset must persist and return an id for M41 linkage");
+    assert.equal(m41FixedAssetRow.rows[0]?.status, "active");
+
     // --- E4 Slice 5: M41 Work Orders & Maintenance (Chromium -> REST -> PostgreSQL, M32/M37/M35/M40 links) ---
     await clickNavTestId(checkerPage, "nav-operations");
     await checkerPage.getByTestId("operations-tab-work-orders").click();
@@ -4257,7 +4290,7 @@ async function main() {
           has("m41-cost-center-select", ids.costCenter) &&
           has("m41-project-select", ids.project);
       },
-      { asset: m39AssetId, employee: hrEmployeeId, costCenter: e4CostCenterId, project: m40ProjectId }
+      { asset: m41FixedAssetId, employee: hrEmployeeId, costCenter: e4CostCenterId, project: m40ProjectId }
     );
 
     const m41WorkOrderNumber = "WO-M41-E2E-" + suffix;
@@ -4266,7 +4299,7 @@ async function main() {
     await checkerPage.getByTestId("m41-date-input").fill("2026-04-20");
     await checkerPage.getByTestId("m41-type-select").selectOption("preventive");
     await checkerPage.getByTestId("m41-estimated-cost-input").fill("12000");
-    await checkerPage.getByTestId("m41-asset-select").selectOption(m39AssetId);
+    await checkerPage.getByTestId("m41-asset-select").selectOption(m41FixedAssetId);
     await checkerPage.getByTestId("m41-employee-select").selectOption(hrEmployeeId);
     await checkerPage.getByTestId("m41-cost-center-select").selectOption(e4CostCenterId);
     await checkerPage.getByTestId("m41-project-select").selectOption(m40ProjectId);
@@ -4283,7 +4316,7 @@ async function main() {
     assert.ok(m41WorkOrderId, "M41 create must return the persisted work order id");
     assert.equal(m41CreateJson.data.work_order.status, "open");
     assert.equal(m41CreateJson.data.work_order.project_id, m40ProjectId);
-    assert.equal(m41CreateJson.data.work_order.fixed_asset_id, m39AssetId);
+    assert.equal(m41CreateJson.data.work_order.fixed_asset_id, m41FixedAssetId);
     assert.equal(m41CreateJson.data.work_order.assigned_employee_id, hrEmployeeId);
     assert.equal(m41CreateJson.data.work_order.cost_center_id, e4CostCenterId);
     await checkerPage.getByTestId("m41-work-order-" + m41WorkOrderNumber).waitFor();
@@ -4342,7 +4375,7 @@ async function main() {
     assert.equal(m41PgProof.workOrder?.estimated_cost_minor, "12000");
     assert.equal(m41PgProof.workOrder?.actual_cost_minor, "13500");
     assert.equal(m41PgProof.workOrder?.project_id, m40ProjectId);
-    assert.equal(m41PgProof.workOrder?.fixed_asset_id, m39AssetId);
+    assert.equal(m41PgProof.workOrder?.fixed_asset_id, m41FixedAssetId);
     assert.equal(m41PgProof.workOrder?.assigned_employee_id, hrEmployeeId);
     assert.equal(m41PgProof.workOrder?.cost_center_id, e4CostCenterId);
     assert.ok(m41PgProof.actions.includes("work_order.created"));
