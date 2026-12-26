@@ -4246,6 +4246,7 @@ async function main() {
 
     // Create and capitalize a dedicated M32 fixed asset so M41 links to public.fixed_assets (not M39 rental_assets).
     await clickNavTestId(checkerPage, "nav-assets");
+    await checkerPage.getByTestId("assets-tab-fixed").click();
     await checkerPage.waitForSelector('[data-testid="fa-category-select"]');
     await checkerPage.waitForFunction(
       () => (document.querySelector('[data-testid="fa-category-select"]')?.options.length ?? 0) > 1
