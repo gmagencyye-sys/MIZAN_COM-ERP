@@ -4343,8 +4343,8 @@ async function main() {
     ]);
     assert.equal((await m41StartResponse.json()).data.work_order.status, "in_progress");
 
-    await checkerPage.getByLabel("Actual cost in minor units").fill("13500");
-    await checkerPage.getByLabel("Completion notes").fill("Filters and oil replaced during M41 E2E.");
+    await checkerPage.getByTestId("m41-actual-cost-input-" + m41WorkOrderId).fill("13500");
+    await checkerPage.getByTestId("m41-completion-notes-input-" + m41WorkOrderId).fill("Filters and oil replaced during M41 E2E.");
     const [m41CompleteResponse] = await Promise.all([
       checkerPage.waitForResponse((response) =>
         response.request().method() === "POST" &&
