@@ -18,7 +18,7 @@ import { pathToFileURL } from "node:url";
  *     -> Real Vite Production Preview Server (web-app/dist)
  *     -> Real Firebase Auth Emulator (2 distinct volatile In-Memory ID Tokens)
  *     -> Real Node.js HTTP Server (node:http + Hono + strict CORS + Canonical Hash v1)
- *     -> Live PostgreSQL Database (Migrations 0001..0029 + 151 ENABLE/FORCE RLS tenant tables)
+ *     -> Live PostgreSQL Database (Migrations 0001..0030 + 151 ENABLE/FORCE RLS tenant tables)
  *     -> REST JSON Response -> Real Browser UI Assertions + Direct PostgreSQL Assertions
  *
  * Fails honestly with explicit "STATUS: BLOCKED" exit code 2 if Chromium/Playwright,
@@ -258,7 +258,7 @@ async function main() {
     const runner = pgRepo.createNodePgRunner(pool);
 
     const appliedMigrations = await pgMigrator.runForwardOnlyMigrations(adminExec, MIGRATIONS_DIR);
-    assert.equal(appliedMigrations.length, 29, "Expected all 29 forward-only migrations (0001..0029)");
+    assert.equal(appliedMigrations.length, 30, "Expected all 30 forward-only migrations (0001..0030)");
     assert.equal(appliedMigrations[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
     assert.equal(appliedMigrations[21]?.filename, "0022_e1_universal_foundation.sql");
     assert.equal(appliedMigrations[22]?.filename, "0023_e1_registry_sync_and_e2_completion.sql");
@@ -267,7 +267,7 @@ async function main() {
     assert.equal(appliedMigrations[25]?.filename, "0026_e4_m35_m36_cost_centers_and_budgets.sql");
     assert.equal(appliedMigrations[26]?.filename, "0027_e4_m37_m38_hr_employees_and_payroll.sql");
     assert.equal(appliedMigrations[27]?.filename, "0028_e4_m39_rental_leases_and_contracts.sql");
-    assert.equal(appliedMigrations[28]?.filename, "0029_e4_e5_rbac_catalog_expansion.sql");
+    assert.equal(appliedMigrations[29]?.filename, "0030_e4_m40_projects_and_time_tracking.sql");
 
     // Provision THREE distinct Firebase Auth Emulator users:
     //   Maker        = accountant (creates/submits Batch 3 docs, lacks approval.approve -> 403 RBAC proof)
@@ -4102,6 +4102,146 @@ async function main() {
     assert.equal(reloaded?.installment_status,"paid");
     assert.equal(reloaded?.amount,"100000");
     console.log("E4_M39_RENTAL_LEASES_BROWSER_E2E=PASS (Chromium M39/M28, PostgreSQL ledger/reconciliation, reload persistence)");
+
+    // --- E4 Slice 4: M40 Projects & Time Tracking (Chromium + Maker/Checker + AUD-09 + Reload + PG) ---
+    await clickNavTestId(checkerPage, "nav-operations");
+    await checkerPage.getByTestId("m40-projects-time-view").waitFor();
+
+    const m40ProjectCode = `PRJ-E2E-${suffix}`;
+    await checkerPage.getByTestId("m40-project-code-input").fill(m40ProjectCode);
+    await checkerPage.getByTestId("m40-project-name-input").fill("M40 E2E Consulting Project");
+    await checkerPage.getByTestId("m40-project-currency-select").selectOption("SAR");
+    await checkerPage.getByTestId("m40-project-budget-input").fill("100000");
+    const m40CcOptions = await checkerPage.getByTestId("m40-project-cost-center-select").locator("option").count();
+    if (m40CcOptions > 1) {
+      await checkerPage.getByTestId("m40-project-cost-center-select").selectOption({ index: 1 });
+    }
+    const [m40CreateProjResp] = await Promise.all([
+      checkerPage.waitForResponse(
+        (r) => r.request().method() === "POST" && r.url().endsWith(`/api/v1/entities/${aeId}/projects`) && r.status() === 201
+      ),
+      checkerPage.getByTestId("m40-create-project-submit").click(),
+    ]);
+    const m40CreateProjJson = await m40CreateProjResp.json();
+    const m40ProjectId = m40CreateProjJson.data.project.id;
+    assert.equal(m40CreateProjJson.data.project.status, "planned");
+
+    await checkerPage.getByTestId(`m40-project-row-${m40ProjectCode}`).waitFor();
+    await Promise.all([
+      checkerPage.waitForResponse(
+        (r) =>
+          r.request().method() === "POST" &&
+          r.url().endsWith(`/api/v1/entities/${aeId}/projects/${m40ProjectId}/status`) &&
+          r.status() === 200
+      ),
+      checkerPage.getByTestId("m40-project-activate-btn").click(),
+    ]);
+
+    const m40MakerCtx = await browser.newContext();
+    const m40MakerPage = await m40MakerCtx.newPage();
+    attachDiagnostics(m40MakerPage);
+    let m40EntryId = "";
+    try {
+      await m40MakerPage.goto(viteOrigin, { waitUntil: "networkidle" });
+      await signInAndSync(m40MakerPage, adminMakerEmail);
+      await clickNavTestId(m40MakerPage, "nav-operations");
+      await m40MakerPage.getByTestId("m40-projects-time-view").waitFor();
+      await m40MakerPage.getByTestId(`m40-project-row-${m40ProjectCode}`).click();
+      await m40MakerPage.getByTestId("m40-time-entry-form").waitFor();
+
+      await m40MakerPage.getByTestId("m40-time-work-date-input").fill("2026-04-15");
+      await m40MakerPage.getByTestId("m40-time-duration-input").fill("45");
+      await m40MakerPage.getByTestId("m40-time-rate-input").fill("10000");
+      await m40MakerPage.getByTestId("m40-time-task-input").fill("M40 E2E AUD-09 Fractional Task");
+      const [m40CreateEntryResp] = await Promise.all([
+        m40MakerPage.waitForResponse(
+          (r) =>
+            r.request().method() === "POST" &&
+            r.url().endsWith(`/api/v1/entities/${aeId}/projects/${m40ProjectId}/time-entries`) &&
+            r.status() === 201
+        ),
+        m40MakerPage.getByTestId("m40-time-entry-submit-btn").click(),
+      ]);
+      const m40CreateEntryJson = await m40CreateEntryResp.json();
+      m40EntryId = m40CreateEntryJson.data.entry.id;
+      assert.equal(m40CreateEntryJson.data.entry.computed_amount_minor, "7500");
+
+      await m40MakerPage.getByTestId(`m40-time-submit-btn-${m40EntryId}`).waitFor();
+      await Promise.all([
+        m40MakerPage.waitForResponse(
+          (r) =>
+            r.request().method() === "POST" &&
+            r.url().endsWith(`/api/v1/entities/${aeId}/projects/${m40ProjectId}/time-entries/${m40EntryId}/submit`) &&
+            r.status() === 200
+        ),
+        m40MakerPage.getByTestId(`m40-time-submit-btn-${m40EntryId}`).click(),
+      ]);
+
+      // Maker self-approval must be rejected with 403
+      await m40MakerPage.getByTestId(`m40-time-approve-btn-${m40EntryId}`).waitFor();
+      const [m40SelfApproveResp] = await Promise.all([
+        m40MakerPage.waitForResponse(
+          (r) =>
+            r.request().method() === "POST" &&
+            r.url().endsWith(`/api/v1/entities/${aeId}/projects/${m40ProjectId}/time-entries/${m40EntryId}/approve`)
+        ),
+        m40MakerPage.getByTestId(`m40-time-approve-btn-${m40EntryId}`).click(),
+      ]);
+      assert.equal(m40SelfApproveResp.status(), 403);
+      await m40MakerPage.getByTestId("m40-error-banner").waitFor();
+    } finally {
+      await m40MakerCtx.close();
+    }
+
+    // Checker approves the submitted time entry
+    await checkerPage.getByTestId("m40-refresh-btn").click();
+    await checkerPage.getByTestId(`m40-time-approve-btn-${m40EntryId}`).waitFor();
+    const [m40ApproveResp] = await Promise.all([
+      checkerPage.waitForResponse(
+        (r) =>
+          r.request().method() === "POST" &&
+          r.url().endsWith(`/api/v1/entities/${aeId}/projects/${m40ProjectId}/time-entries/${m40EntryId}/approve`) &&
+          r.status() === 200
+      ),
+      checkerPage.getByTestId(`m40-time-approve-btn-${m40EntryId}`).click(),
+    ]);
+    const m40ApproveJson = await m40ApproveResp.json();
+    assert.equal(m40ApproveJson.data.entry.status, "approved");
+
+    // Reload persistence check
+    await checkerPage.reload({ waitUntil: "networkidle" });
+    await signInAndSync(checkerPage, checkerEmail);
+    await clickNavTestId(checkerPage, "nav-operations");
+    await checkerPage.getByTestId(`m40-project-row-${m40ProjectCode}`).waitFor();
+    await checkerPage.getByTestId(`m40-project-row-${m40ProjectCode}`).click();
+    await checkerPage.getByTestId(`m40-time-entry-row-${m40EntryId}`).waitFor();
+    const m40SummaryCostText = await checkerPage.getByTestId("m40-summary-approved-cost").textContent();
+    assert.ok(m40SummaryCostText && m40SummaryCostText.includes("75.00"), `Expected 75.00 in summary, got ${m40SummaryCostText}`);
+
+    // Direct PostgreSQL proof for M40
+    const m40PgProof = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+      const proj = await tx.query(
+        `SELECT project_code, status, budget_minor::text, cost_center_id FROM public.projects WHERE accounting_entity_id = $1 AND id = $2::uuid`,
+        [aeId, m40ProjectId]
+      );
+      const entry = await tx.query(
+        `SELECT status, duration_minutes, hourly_rate_minor::text, computed_amount_minor::text FROM public.time_entries WHERE accounting_entity_id = $1 AND id = $2::uuid`,
+        [aeId, m40EntryId]
+      );
+      const audits = await tx.query(
+        `SELECT action FROM public.audit_logs WHERE accounting_entity_id = $1 AND entity_id IN ($2::uuid, $3::uuid)`,
+        [aeId, m40ProjectId, m40EntryId]
+      );
+      return { proj: proj.rows[0] ?? null, entry: entry.rows[0] ?? null, actions: audits.rows.map((r) => r.action) };
+    });
+    assert.equal(m40PgProof.proj?.status, "active");
+    assert.equal(m40PgProof.proj?.budget_minor, "100000");
+    assert.equal(m40PgProof.entry?.status, "approved");
+    assert.equal(m40PgProof.entry?.duration_minutes, 45);
+    assert.equal(m40PgProof.entry?.computed_amount_minor, "7500");
+    assert.ok(m40PgProof.actions.includes("project.created"));
+    assert.ok(m40PgProof.actions.includes("time_entry.approved"));
+    console.log("E4_M40_PROJECTS_TIME_BROWSER_E2E=PASS (Chromium M40, AUD-09 BigInt, Maker/Checker, reload persistence, PG)");
 
     // Direct PostgreSQL Zero-Variance, M03/M06/M45/M48/M55 & Audit Log Assertions
     const pgCheck = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
