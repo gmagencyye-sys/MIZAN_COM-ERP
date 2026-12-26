@@ -246,3 +246,13 @@ Code HEAD 949ba405911449c9873aaf7485a67692e71f3318; Run #364 (51758273286) compl
 - `M59` discrepancy remains verbatim: `فروقات_الوحدات!B63 = A4 Printing`; `فروقات_الوحدات!C63 = Post-V1.0 / V1.x`; Owner roadmap label = `A4 Printing & Stationery Layouts`.
 - `company-accounting` remains NOT_INSPECTED / NOT_TOUCHED. The historical `E1_E2_CLOSURE_EVIDENCE_MATRIX.md` is unchanged.
 - Next planned slice after PR #11 governance completion: **PR #12 — E4 Slice 3, M39 Asset & Property Rental Leases**.
+
+---
+
+## PR #13 — RBAC 257 Catalog and M38 Alignment (2026-12-26)
+
+Code HEAD 2e9447e663591285ea72fed7db4beeb691a1abf2; Run #400 (51882570525) = 10/10 SUCCESS. Canonical RBAC 257 = 254 Core + 3 Media/Identity; 70 new permission keys; 200 explicit grants (Owner 70, Admin 70, Accountant 20, Operator 28, Viewer 12). Migration 0029 makes 29 forward migrations and updates twelve module read mappings plus M48 label; M47/M49 unchanged, no new tables/RLS, migrations 0001..0028 immutable. M38 registry/REST/Web read gate now aligns on payroll_run.read; report.cost_margin.read remains for sensitive projections. M38 P2 CLOSED.
+
+Run #400: PG16/PG17 each 148/148 unit and 62/62 live PG; 151 FORCE RLS; zero FLOAT/REAL/DOUBLE; Web 118/118; Android APK/Robolectric and Room v8 check PASS; O2C/P2P/Batch3 Chromium, Firestore, Docker and Mobile/Tablet PASS. No new financial/inventory posting slice is claimed; existing reconciliations remain 0.00 and five protected zero assertions are unchanged.
+
+Findings: 0 P0 / 0 P1 in PR13. P2: descriptive Docker migration comment says 23 while runtime verifies 29; prior M39 Android maintenance/Web Online-Only parity remains open. Catalogue 47/60; vertical 46/60; M57 PARTIAL. ADR-023 FROZEN; ADR-024/025 ACCEPTED; TD-06, TD-07/CON-14, AUD-09 OPEN; C01–C09 NOT_VERIFIED. All M01–M60 mandatory V1.0 Universal.

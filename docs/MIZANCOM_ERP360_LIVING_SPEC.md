@@ -308,3 +308,13 @@ Run #364 (`51758273286`) completed 10/10 SUCCESS on exact code HEAD `949ba405911
 - RBAC: `fixed_asset.read` / `account.read` Owner/Admin/Accountant/Viewer; create/update, journal draft/post, cash receipt and payment post Owner/Admin/Accountant; `approval.approve` Owner/Admin; Operator has no M39 permissions. Canonical count remains 187.
 - Current totals: 28 migrations, 151 FORCE RLS, OpenAPI 251/327, catalogue 47/60 and vertical closure 46/60 with M57 PARTIAL. All 60 modules and C01–C09 remain V1.0 obligations.
 - Governance defaults remain `ADR-024/025 = DRAFT`, `TD-06 = OPEN`; Room v8 and `app/**` remain frozen pending explicit E5 unlock.
+
+---
+
+## PR #13 — RBAC 257 Catalog and M38 Alignment (2026-12-26)
+
+Code HEAD 2e9447e663591285ea72fed7db4beeb691a1abf2; Run #400 (51882570525) = 10/10 SUCCESS. Canonical RBAC 257 = 254 Core + 3 Media/Identity; 70 new permission keys; 200 explicit grants (Owner 70, Admin 70, Accountant 20, Operator 28, Viewer 12). Migration 0029 makes 29 forward migrations and updates twelve module read mappings plus M48 label; M47/M49 unchanged, no new tables/RLS, migrations 0001..0028 immutable. M38 registry/REST/Web read gate now aligns on payroll_run.read; report.cost_margin.read remains for sensitive projections. M38 P2 CLOSED.
+
+Run #400: PG16/PG17 each 148/148 unit and 62/62 live PG; 151 FORCE RLS; zero FLOAT/REAL/DOUBLE; Web 118/118; Android APK/Robolectric and Room v8 check PASS; O2C/P2P/Batch3 Chromium, Firestore, Docker and Mobile/Tablet PASS. No new financial/inventory posting slice is claimed; existing reconciliations remain 0.00 and five protected zero assertions are unchanged.
+
+Findings: 0 P0 / 0 P1 in PR13. P2: descriptive Docker migration comment says 23 while runtime verifies 29; prior M39 Android maintenance/Web Online-Only parity remains open. Catalogue 47/60; vertical 46/60; M57 PARTIAL. ADR-023 FROZEN; ADR-024/025 ACCEPTED; TD-06, TD-07/CON-14, AUD-09 OPEN; C01–C09 NOT_VERIFIED. All M01–M60 mandatory V1.0 Universal.
