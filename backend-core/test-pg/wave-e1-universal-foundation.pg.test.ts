@@ -77,7 +77,7 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (151 tables), Res
     db = await createIsolatedDb("wave_e1", "live", { ensureRolesOnPglite: true, poolMax: 10 });
 
     const firstRun = await runForwardOnlyMigrations(db.adminExec);
-    assert.equal(firstRun.length, 30, "All 30 forward-only migrations must execute cleanly");
+    assert.equal(firstRun.length, 31, "All 31 forward-only migrations must execute cleanly");
     assert.ok(firstRun.every((m) => m.newlyApplied === true));
 
     const secondRun = await runForwardOnlyMigrations(db.adminExec);

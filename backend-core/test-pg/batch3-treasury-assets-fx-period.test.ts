@@ -328,7 +328,7 @@ describe("Batch 3 Final V1.0 — Full PostgreSQL Integration & Accounting Integr
     const db = await createIsolatedDb("e2e");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length,  30, "Expected all 30 forward-only migrations");
+      assert.equal(migs.length,  31, "Expected all 31 forward-only migrations");
       assert.ok(migs[14]?.filename.startsWith("0015_") && migs[14]?.newlyApplied === true);
       assert.ok(migs[15]?.filename.startsWith("0016_") && migs[15]?.newlyApplied === true);
       assert.ok(migs[16]?.filename.startsWith("0017_") && migs[16]?.newlyApplied === true);
