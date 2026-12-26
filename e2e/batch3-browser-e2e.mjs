@@ -4322,7 +4322,7 @@ async function main() {
     assert.equal(m41CreateJson.data.work_order.cost_center_id, e4CostCenterId);
     await checkerPage.getByTestId("m41-work-order-" + m41WorkOrderNumber).waitFor();
 
-    await checkerPage.getByLabel("Employee to assign").selectOption(hrEmployeeId);
+    await checkerPage.getByTestId("m41-assign-employee-" + m41WorkOrderId).selectOption(hrEmployeeId);
     const [m41AssignResponse] = await Promise.all([
       checkerPage.waitForResponse((response) =>
         response.request().method() === "POST" &&
