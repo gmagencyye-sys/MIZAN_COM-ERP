@@ -4969,6 +4969,102 @@ export class MizanWebApiClient {
     );
   }
 
+  // E4 Slice 5 — M41 Work Orders & Maintenance
+  getWorkOrderLookupOptions(aeId: string) {
+    return this.requestJson<WorkOrderLookupOptions>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/work-orders/lookup-options`
+    );
+  }
+
+  listWorkOrders(
+    aeId: string,
+    filters?: {
+      readonly status?: WorkOrderStatus;
+      readonly priority?: WorkOrderPriority;
+      readonly work_order_type?: WorkOrderType;
+      readonly fixed_asset_id?: string;
+      readonly assigned_employee_id?: string;
+      readonly cost_center_id?: string;
+      readonly site_id?: string;
+      readonly project_id?: string;
+      readonly from_date?: string;
+      readonly to_date?: string;
+    }
+  ) {
+    const params = new URLSearchParams();
+    if (filters?.status) params.set("status", filters.status);
+    if (filters?.priority) params.set("priority", filters.priority);
+    if (filters?.work_order_type) params.set("work_order_type", filters.work_order_type);
+    if (filters?.fixed_asset_id) params.set("fixed_asset_id", filters.fixed_asset_id);
+    if (filters?.assigned_employee_id) params.set("assigned_employee_id", filters.assigned_employee_id);
+    if (filters?.cost_center_id) params.set("cost_center_id", filters.cost_center_id);
+    if (filters?.site_id) params.set("site_id", filters.site_id);
+    if (filters?.project_id) params.set("project_id", filters.project_id);
+    if (filters?.from_date) params.set("from_date", filters.from_date);
+    if (filters?.to_date) params.set("to_date", filters.to_date);
+    const qs = params.toString();
+    return this.requestJson<{ readonly items: readonly WorkOrderItem[]; readonly summary: WorkOrderSummary }>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/work-orders${qs ? `?${qs}` : ""}`
+    );
+  }
+
+  getWorkOrder(aeId: string, workOrderId: string) {
+    return this.requestJson<{ readonly work_order: WorkOrderItem }>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/work-orders/${encodeURIComponent(workOrderId)}`
+    );
+  }
+
+  createWorkOrder(aeId: string, payload: CreateWorkOrderPayload, idempotencyKey?: string) {
+    return this.requestJson<{ readonly work_order: WorkOrderItem }>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/work-orders`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  updateWorkOrder(aeId: string, workOrderId: string, payload: UpdateWorkOrderPayload, idempotencyKey?: string) {
+    return this.requestJson<{ readonly work_order: WorkOrderItem }>(
+      "PATCH",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/work-orders/${encodeURIComponent(workOrderId)}`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  assignWorkOrder(aeId: string, workOrderId: string, payload: AssignWorkOrderPayload, idempotencyKey?: string) {
+    return this.requestJson<{ readonly work_order: WorkOrderItem }>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/work-orders/${encodeURIComponent(workOrderId)}/assign`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  startWorkOrder(aeId: string, workOrderId: string, idempotencyKey?: string) {
+    return this.requestJson<{ readonly work_order: WorkOrderItem }>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/work-orders/${encodeURIComponent(workOrderId)}/start`,
+      { accountingEntityId: aeId, payload: {}, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  completeWorkOrder(aeId: string, workOrderId: string, payload: CompleteWorkOrderPayload, idempotencyKey?: string) {
+    return this.requestJson<{ readonly work_order: WorkOrderItem }>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/work-orders/${encodeURIComponent(workOrderId)}/complete`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  cancelWorkOrder(aeId: string, workOrderId: string, payload: CancelWorkOrderPayload, idempotencyKey?: string) {
+    return this.requestJson<{ readonly work_order: WorkOrderItem }>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/work-orders/${encodeURIComponent(workOrderId)}/cancel`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
   // E4 Slice 4 — M40 Projects & Time Tracking
   listProjectAssignableEmployees(aeId: string) {
     return this.requestJson<{ readonly items: readonly ProjectAssignableEmployeeItem[] }>(
@@ -6735,6 +6831,90 @@ export interface RentalInstallmentCollectResult {
   readonly installment_status: RentalInstallmentStatus;
 }
 
+
+export type WorkOrderStatus = "open" | "in_progress" | "completed" | "cancelled";
+export type WorkOrderPriority = "low" | "medium" | "high" | "critical";
+export type WorkOrderType = "preventive" | "corrective" | "inspection" | "calibration" | "general";
+
+export interface WorkOrderItem {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly project_id: string | null;
+  readonly work_order_number: string;
+  readonly title: string;
+  readonly work_order_type: WorkOrderType;
+  readonly priority: WorkOrderPriority;
+  readonly description: string | null;
+  readonly scheduled_date: string;
+  readonly currency_code: string;
+  readonly estimated_cost_minor: string | null;
+  readonly actual_cost_minor: string | null;
+  readonly cost_variance_minor: string | null;
+  readonly status: WorkOrderStatus;
+  readonly fixed_asset_id: string | null;
+  readonly assigned_employee_id: string | null;
+  readonly cost_center_id: string | null;
+  readonly site_id: string | null;
+  readonly completion_notes: string | null;
+  readonly cancellation_reason: string | null;
+  readonly created_at_utc: string;
+  readonly updated_at_utc: string;
+  readonly assigned_at_utc: string | null;
+  readonly started_at_utc: string | null;
+  readonly completed_at_utc: string | null;
+  readonly cancelled_at_utc: string | null;
+}
+
+export interface WorkOrderSummary {
+  readonly open_count: number;
+  readonly in_progress_count: number;
+  readonly completed_count: number;
+  readonly cancelled_count: number;
+  readonly total_estimated_cost_minor: string | null;
+  readonly total_actual_cost_minor: string | null;
+  readonly total_cost_variance_minor: string | null;
+}
+
+export interface WorkOrderLookupOptions {
+  readonly employees: readonly { readonly id: string; readonly employee_code: string; readonly full_name: string; readonly status: string }[];
+  readonly fixed_assets: readonly { readonly id: string; readonly asset_code: string; readonly name: string; readonly status: string }[];
+  readonly cost_centers: readonly { readonly id: string; readonly code: string; readonly name: string; readonly is_active: boolean }[];
+}
+
+export interface CreateWorkOrderPayload {
+  readonly work_order_number: string;
+  readonly title: string;
+  readonly work_order_type?: WorkOrderType;
+  readonly priority?: WorkOrderPriority;
+  readonly description?: string | null;
+  readonly scheduled_date: string;
+  readonly currency_code: string;
+  readonly estimated_cost_minor?: string;
+  readonly project_id?: string | null;
+  readonly fixed_asset_id?: string | null;
+  readonly assigned_employee_id?: string | null;
+  readonly cost_center_id?: string | null;
+  readonly site_id?: string | null;
+}
+
+export interface UpdateWorkOrderPayload {
+  readonly work_order_number?: string;
+  readonly title?: string;
+  readonly work_order_type?: WorkOrderType;
+  readonly priority?: WorkOrderPriority;
+  readonly description?: string | null;
+  readonly scheduled_date?: string;
+  readonly currency_code?: string;
+  readonly estimated_cost_minor?: string;
+  readonly project_id?: string | null;
+  readonly fixed_asset_id?: string | null;
+  readonly cost_center_id?: string | null;
+  readonly site_id?: string | null;
+}
+
+export interface AssignWorkOrderPayload { readonly employee_id: string; }
+export interface CompleteWorkOrderPayload { readonly actual_cost_minor: string; readonly completion_notes?: string | null; }
+export interface CancelWorkOrderPayload { readonly cancellation_reason: string; }
 
 export type ProjectStatus = "planned" | "active" | "on_hold" | "completed" | "cancelled";
 export type ProjectBillingType = "time_and_materials" | "fixed_fee" | "internal";
