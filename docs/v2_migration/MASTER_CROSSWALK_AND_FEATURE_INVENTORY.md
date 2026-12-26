@@ -3,14 +3,14 @@
 > **Controlling Owner release rule (2026-12-25):** every canonical module `M01–M60` across `E1–E5` is mandatory in `V1.0 Universal`. No module is outside V1.0. Historical `V1.1/V1.2/V2.0` phase labels describe technical sequencing only and do not waive the universal V1.0 obligation. Preserve canonical registry `execution_wave` values.
 
 
-- **تاريخ التحديث:** `2026-12-26` (PR #12 M39 — Run #393 10/10; PR #11 main push Run #390 10/10)
+- **تاريخ التحديث:** `2026-12-26` (PR #14 M40 — Run #405 10/10 على Code HEAD؛ Docs-head CI بانتظار التشغيل)
 - **المرجعية العليا:** [`ADR_023_DUAL_NATIVE_UNIFIED_ARCHITECTURE.md`](./ADR_023_DUAL_NATIVE_UNIFIED_ARCHITECTURE.md) + [`OWNER_CONFLICT_DECISION_TABLE.md`](./OWNER_CONFLICT_DECISION_TABLE.md) (`CON-01..CON-15`) + [`MIZAN_MASTER_SPEC_V2_0_UNIFIED.md`](../unified_spec/MIZAN_MASTER_SPEC_V2_0_UNIFIED.md)
 - **سجلات الحوكمة والأدلة المرتبطة:** [`MIZAN_REFERENCE_AUTHORITY_REGISTER.md`](../governance/MIZAN_REFERENCE_AUTHORITY_REGISTER.md) | [`MIZAN_REFERENCE_CONFLICT_REGISTER.md`](../governance/MIZAN_REFERENCE_CONFLICT_REGISTER.md) | [`PROJECT_MASTER_STATUS.md`](../PROJECT_MASTER_STATUS.md)
 - **القاعدة الحاكمة (`CON-03: ALL`):** حفظ جميع الميزات الموجودة في تطبيق Android (`63` جدول `Room v8`) وكافة الوحدات الـ `60` في مواصفة Codex (`v1.0.1`) وقدرات `Batch 5`، إلى جانب حفظ متطلبات الإثراء المستلهمة من الدراسات المرجعية (`2.745` و`دفترة 2.4.5`) دون نسخ كود أو واجهات، مع التزام إصدار موحّد `V1.0 Universal` لجميع الوحدات الـ60؛ ترتيب التنفيذ لا يؤجل أي وحدة عن هذا الالتزام.
 
 ---
 
-> > **Current controlling truth — PR #12 / 2026-12-26:** all 60 canonical modules remain mandatory V1.0 Universal across E1–E5 (2/17/16/17/8). Catalogue flags: **47 true / 13 false**; vertical closure **46/60**, excluding inherited partial M57. M35/M36, M37/M38 and M39 have vertical evidence in their E4 slices. PR #12 code HEAD `732e4cf959f4990effcf1fffcffb6edbf3afd2a9`, Run #393 (`51860151339`) = **10/10 SUCCESS**. PR #11 merge SHA `5d909e632426a18a5abc366d69b76a49b978cf4e`, push Run #390 = 10/10. Backend: **28 migrations** (`0001..0028`); OpenAPI 3.1.0 (**251 paths / 327 operations**); 187 permissions; **151 ENABLE+FORCE RLS** tables in temporary PG16/17 CI; zero FLOAT/REAL/DOUBLE. `ADR-024/025 = DRAFT`; `TD-06 = OPEN`; TD-07/CON-14 and AUD-09 remain mandatory. Web remains Online-Only; app/** and Room v8 frozen until explicit E5 unlock. M57 partial; M59 discrepancy preserved. C01–C09 NOT_VERIFIED; CI is not live/physical evidence.
+> **Current controlling truth — PR #14 / 2026-12-26:** all 60 canonical modules remain mandatory V1.0 Universal across E1–E5 (2/17/16/17/8). Catalogue flags: **48 true / 12 false**; vertical closure **47/60**, excluding inherited partial M57. M35/M36, M37/M38, M39 and M40 have E4 vertical evidence; M40 is closed only on Backend/PG/Web/Chromium, with Android M40 parity **OPEN (E5)**. PR #14 code HEAD `c66f2e2f69e07bcbe56898bd43e969a77b4d9821`, Run #405 (`51974318613`) = **10/10 SUCCESS**. PR #13 merge/main SHA `3935d8b1778f934d233f23d7ada2822b88d94204`, push Run #402 = 10/10. Candidate PR14 branch: **30 migrations** (`0001..0030`); OpenAPI 3.1.0 (**261 paths / 340 operations**); 257 permissions; **151 ENABLE+FORCE RLS** tables in temporary PG16/17 CI; zero FLOAT/REAL/DOUBLE. `ADR-024/025 = ACCEPTED`; `TD-06 = OPEN`; TD-07/CON-14 and Android AUD-09 remain OPEN. Web remains Online-Only; `app/**` and Room v8 frozen until explicit E5 unlock. M57 partial; M39 maintenance parity P2 OPEN; Drizzle composite-FK representation gap P2 disclosed; M59 discrepancy preserved. C01–C09 NOT_VERIFIED; CI is not live/physical evidence. `main` remains at 29 migrations until PR #14 merge.
 
 ---
 
@@ -370,3 +370,36 @@ Code HEAD 2e9447e663591285ea72fed7db4beeb691a1abf2; Run #400 (51882570525) = 10/
 Run #400: PG16/PG17 each 148/148 unit and 62/62 live PG; 151 FORCE RLS; zero FLOAT/REAL/DOUBLE; Web 118/118; Android APK/Robolectric and Room v8 check PASS; O2C/P2P/Batch3 Chromium, Firestore, Docker and Mobile/Tablet PASS. No new financial/inventory posting slice is claimed; existing reconciliations remain 0.00 and five protected zero assertions are unchanged.
 
 Findings: 0 P0 / 0 P1 in PR13. P2: descriptive Docker migration comment says 23 while runtime verifies 29; prior M39 Android maintenance/Web Online-Only parity remains open. Catalogue 47/60; vertical 46/60; M57 PARTIAL. ADR-023 FROZEN; ADR-024/025 ACCEPTED; TD-06, TD-07/CON-14, AUD-09 OPEN; C01–C09 NOT_VERIFIED. All M01–M60 mandatory V1.0 Universal.
+
+---
+
+## PR #14 — E4 Slice 4: M40 Projects & Time Tracking (2026-12-26)
+
+### 1. New E2E-working features
+- Web UI: `web-app/src/components/e4/ProjectsTimeView.tsx:411,480,756,778` — project lifecycle, assignable-employee picker, time-entry forms, BigInt summary and cost redaction.
+- Typed Web API: `web-app/src/api/mizanApiClient.ts:4980-5121`.
+- REST/OpenAPI: `backend-core/src/http/projects-time-routes.ts:145-454`; includes `GET /projects/assignable-employees`, projects, statuses, time entries and Maker/Checker actions.
+- PostgreSQL repository: `backend-core/src/db/pg-projects-time-repository.ts:224-326,347-415,611-692,725-838,982-1224`; tenant-scoped transactions, audit, idempotency, row locks and BigInt calculations.
+- Migration: `backend-core/src/db/migrations/0030_e4_m40_projects_and_time_tracking.sql:1-303`; fail-closed legacy checks, AE-composite FKs, pinned trigger search_path and approved-row immutability.
+- Tests: `backend-core/test-pg/e4-m40-projects-time.pg.test.ts:221-785`; `web-app/test/e4-m40-web.test.ts:12-47`; Chromium `e2e/batch3-browser-e2e.mjs:4109-4220`.
+- Registry M40 is implemented in both catalogs: `backend-core/src/contracts/universal-registry-schemas.ts:115`; `web-app/src/domain/modulesCatalog.ts:145`. M40 dependencies are M35 and M37. Catalog flags are now 48/60 true and 12/60 false.
+
+### 2. Closed accounting / inventory operations with reconciled effect
+- M40 adds project and time-management records only; it creates no automatic journal entries, cash postings, inventory movements or accounting transactions.
+- M40 tests assert the five reconciliation views remain exactly zero. Batch 3 browser/PG logs confirm 0.00 variance for AR/AP/INVENTORY/CASH/FIXED_ASSETS. No new accounting or inventory posting slice is claimed closed by PR #14.
+
+### 3. GitHub Actions 10 jobs and independent container evidence
+- Exact code HEAD: `c66f2e2f69e07bcbe56898bd43e969a77b4d9821`; PR #14 Run #405 (`51974318613`) = **10/10 SUCCESS**, completed `2026-12-26T16:23:54Z`.
+- PG16 and PG17 each: 151/151 backend unit tests; 65/65 live PostgreSQL tests; true TCP two-connection concurrency with independent PIDs; 30 migrations; 151 FORCE RLS; zero FLOAT/REAL/DOUBLE.
+- M40 PG proofs: CRUD; AUD-09 BigInt; Maker/Checker and 403 self-approval denial; approved-row SQL UPDATE/DELETE freeze; five-role RBAC; cost redaction; AE A/B isolation; M56 snapshot inclusion and AE isolation; 0.00 reconciliations.
+- Web: 121/121 tests, typecheck and production build PASS. Chromium marker: `E4_M40_PROJECTS_TIME_BROWSER_E2E=PASS` (45 minutes × 10,000 minor units = 7,500; Maker/Checker; reload and PostgreSQL persistence). O2C, P2P/Inventory, Batch3, Mobile/Tablet, Firestore, Docker and Android/Robolectric also PASS.
+- Room v8 checksum verified unchanged: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
+- These are GitHub Actions container/emulator tests, not C01–C09 physical/production verification; all C01–C09 remain NOT_VERIFIED.
+
+### 4. Findings and governance
+- **0 P0 proven; 0 open P1 in PR #14 scope.**
+- P2: Migration 0030 enforces AE-composite FKs in PostgreSQL, while Drizzle does not declare every corresponding composite relationship. Runtime PostgreSQL constraints were exercised and passed; retain this SQL/Drizzle representation gap as disclosed.
+- P2: M39 Android maintenance-log functionality still lacks a Web Online-Only CRUD/API counterpart.
+- Android M40 parity remains **OPEN (E5)**. PR #14 closes M40 only on Backend/PG/Web/Chromium; no Android source or Room v8 unlock is implied.
+- ADR-023 FROZEN; ADR-024/025 ACCEPTED; TD-06, TD-07/CON-14 and Android AUD-09 remain OPEN; M57 PARTIAL; C01–C09 NOT_VERIFIED. All M01–M60 remain mandatory V1.0 Universal.
+- M59 discrepancy preserved verbatim: `فروقات_الوحدات!B63 = A4 Printing`; `فروقات_الوحدات!C63 = Post-V1.0 / V1.x`; Owner label `A4 Printing & Stationery Layouts`.
