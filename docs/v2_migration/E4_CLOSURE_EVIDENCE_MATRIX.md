@@ -133,3 +133,43 @@ Operator has no M39 grants; Viewer remains read-only. Canonical permissions rema
 - 0 P0 / 0 P1. P2 Docker descriptive count 23 vs actual runtime 29; separate M39 Android/Web maintenance parity debt remains.
 - Catalogue 47/60; vertical 46/60; M57 PARTIAL/excluded. All 60 modules mandatory V1.0; ADR-023 FROZEN; ADR-024/025 ACCEPTED; TD-06/TD-07/CON-14/AUD-09 OPEN; C01–C09 NOT_VERIFIED.
 - PR #12 main base f9e8d34cf66355787620ebfd1b2890d6a0e142f4 and Run #395 10/10. RELEASE_READY #8082336931. This docs commit's CI is not recorded in Snapshot.
+
+---
+
+## PR #14 — E4 Slice 4 vertical closure evidence (M40 Projects & Time Tracking) — 2026-12-26
+
+- PR #14 branch `feat/pr14-e4-m40-projects-time-tracking`, base `main` SHA `3935d8b1778f934d233f23d7ada2822b88d94204`; exact code HEAD `c66f2e2f69e07bcbe56898bd43e969a77b4d9821`.
+- [Run #405 — 51974318613](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51974318613): **10/10 SUCCESS** on exact code HEAD, completed `2026-12-26T16:23:54Z`. PR remains Draft until documentation-head CI is also 10/10.
+- Migration `0030_e4_m40_projects_and_time_tracking.sql` is forward-only; adds no table, preserves **151 FORCE RLS**, enforces fail-closed historical integrity and AE-composite project/employee/currency/cost-center/party FKs. The immutability trigger pins `search_path = pg_catalog, pg_temp`.
+- Run #405 PG16 and PG17 each: **151/151 backend unit tests**, **65/65 live PostgreSQL tests**, true TCP two-connection concurrency with independent PIDs, **30 migrations**, **151 FORCE RLS**, **zero FLOAT/REAL/DOUBLE**.
+- Web PWA **121/121** tests; typecheck and production build PASS. Android APK + Unit/Robolectric PASS; Room v8 checksum exactly `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
+
+### E4 vertical closure — M40
+
+| Module | UI | Logic / REST / OpenAPI | PostgreSQL / Security | Financial effect / Audit | Chromium / CI |
+|---|---|---|---|---|---|
+| M40 Projects & Time Tracking | `web-app/src/components/e4/ProjectsTimeView.tsx:411,480,756,778`; AR/EN RTL; project lifecycle, time-entry form, budget/time summary | `backend-core/src/http/projects-time-routes.ts:145-454`; `GET /projects/assignable-employees`, projects, statuses, time entries and Maker/Checker; OpenAPI 3.1.0 | Migration 0030; AE-composite FKs, fail-closed prechecks, 151 FORCE RLS, idempotency + request hash, approved-entry UPDATE/DELETE freeze | BigInt/AUD-09 decimal strings; no journal/posting automation; audit on transitions; M56 dynamic backup includes `projects` + `time_entries`; all five reconciliation views remain zero | `e2e/batch3-browser-e2e.mjs:4109-4220`; `E4_M40_PROJECTS_TIME_BROWSER_E2E=PASS`; Maker self-approval 403 / Checker 200; reload and PG persistence |
+
+### M40 RBAC — canonical permissions (257; no #258)
+
+| Permission | Allowed roles | Purpose |
+|---|---|---|
+| `project.read` | Owner, Admin, Accountant, Operator, Viewer | Project list/detail; sensitive cost fields separately gated |
+| `project.create`, `project.update`, `project.complete`, `project.cancel` | Owner, Admin | Project lifecycle |
+| `time_entry.read` | Owner, Admin, Accountant, Operator, Viewer | Time-entry reads |
+| `time_entry.create`, `time_entry.update`, `time_entry.submit` | Owner, Admin, Operator | Operational time entry |
+| `time_entry.approve`, `time_entry.reject` | Owner, Admin | Maker/Checker controls |
+
+- Operator employee picker: `GET /api/v1/entities/:ae_id/projects/assignable-employees` (`projects-time-routes.ts:145-160`) returns active employees with minimal identity fields; it adds no permission key and exposes no compensation.
+- `report.cost_margin.read` controls sensitive project budget/cost/hourly-rate/computed-amount projections. Money and amounts serialize as canonical decimal-integer strings; arithmetic uses BigInt and the approved rounding engine.
+- The PG test `backend-core/test-pg/e4-m40-projects-time.pg.test.ts:257-704` covers CRUD, role matrix, cost redaction, AE A/B, M56 snapshot and the five reconciliations. Two-connection concurrency is in lines 705-785.
+
+### Findings, parity and remaining V1.0 obligations
+
+- Chromium confirms 45 minutes × 10,000 minor units = **7,500**; Maker self-approval returns 403; a distinct Checker approves (200); data remains after reload and is verified directly in PostgreSQL.
+- Batch 3 log explicitly records **0.00 AR/AP/INVENTORY/CASH/FIXED_ASSETS variance**. M40 creates no automatic journal entries, so no new accounting/inventory posting is claimed.
+- Catalogue is **48/60 true**, **12/60 false**: `M41, M42, M43, M44, M46, M47, M49, M50, M53, M54, M59, M60`. Vertical closure is **47/60**, excluding inherited `M57 = PARTIAL`. All M01–M60 remain mandatory V1.0 Universal.
+- **Android M40 parity = OPEN (E5)**; this PR closes M40 only for Backend/PG/Web/Chromium. No `app/**` or Room v8 change/unlock is authorized.
+- Findings: **0 P0 proven; 0 open P1 in PR #14 scope**. P2: Migration 0030 enforces AE-composite FKs in PostgreSQL, but Drizzle does not declare every corresponding composite relationship; retain this schema-representation parity disclosure. M39 Android maintenance-log still has no Web Online-Only CRUD/API counterpart.
+- `ADR-023 = FROZEN`; `ADR-024/025 = ACCEPTED`; `TD-06 = OPEN`; `TD-07/CON-14 = OPEN`; `AUD-09 Android alignment = OPEN (E5)`; `M57 = PARTIAL`; `C01–C09 = NOT_VERIFIED`. Historical E1/E2 evidence matrix remains unchanged.
+- Snapshot causality: Run #405 completed before the documentation commit; the documentation-head CI and later main-push CI are not recorded in `EXTERNAL_TRUTH_SNAPSHOT.json`.

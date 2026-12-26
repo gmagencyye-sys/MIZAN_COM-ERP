@@ -1,6 +1,6 @@
 # MIZANCOM ERP360 — Living Spec & Module Parity Reference
 
-> **آخر تحديث مرجعي — PR #12 (2026-12-26):** Code HEAD `732e4cf959f4990effcf1fffcffb6edbf3afd2a9` اجتاز Run #393 (`51860151339`) بنتيجة **10/10 SUCCESS**. M39 Asset & Property Rental Leases مغلق رأسياً في Web/REST/PostgreSQL مع M28 deposits/installments/collections. PR #11 main merge `5d909e632426a18a5abc366d69b76a49b978cf4e` تأكد بـ Run #390 (10/10). المرجع الحالي: 28 migrations، OpenAPI 3.1.0 (251 paths / 327 operations)، 151 FORCE RLS، 187 صلاحية، catalogue 47/13، vertical closure 46/60 مع M57 PARTIAL. `ADR-024/025 = DRAFT`; `TD-06 = OPEN`; C01–C09 NOT_VERIFIED.
+> **آخر تحديث مرجعي — PR #14 (2026-12-26):** Code HEAD `c66f2e2f69e07bcbe56898bd43e969a77b4d9821` اجتاز Run #405 (`51974318613`) بنتيجة **10/10 SUCCESS**. M40 مغلق رأسياً على Backend/PG/Web/Chromium؛ Android M40 parity يبقى OPEN (E5). المرجع الحالي لفرع PR14: 30 migrations، OpenAPI 3.1.0 (261 paths / 340 operations)، 151 FORCE RLS، 257 صلاحية، catalogue 48/12، vertical closure 47/60 مع M57 PARTIAL. `ADR-024/025 = ACCEPTED`; `TD-06 = OPEN`; `TD-07/CON-14 = OPEN`; `AUD-09 Android alignment = OPEN (E5)`; C01–C09 NOT_VERIFIED. `main` عند قاعدة PR14 يبقى عند 29 migrations حتى الدمج.
 
 ---
 
@@ -15,7 +15,7 @@
 ## 2. هرمية السلطة (`Normative Authority` vs `Empirical Evidence`)
 1. **قرار المالك الصريح** في المهمة الحالية (عند فتح قفل افتراضي ضمن نطاق محدد).
 2. **الدستور المعماري المجمّد (`Normative`):** `docs/v2_migration/ADR_023_DUAL_NATIVE_UNIFIED_ARCHITECTURE.md` وملاحق الأقفال (`CON-01..15`).
-3. **العقود البرمجية الحية (`Contract`):** `backend-core/src/security/permissions.ts` (`187`)، `backend-core/openapi/mizan-v2.openapi.json` (`3.1.0`, `228 paths / 296 operations`)، `backend-core/src/db/migrations/0001..0026*.sql`، `web-app/src/domain/modulesCatalog.ts` (`WEB_UNIVERSAL_60_MODULES`, 60; legacy manifest 33 entries)، `app/schemas/.../8.json`.
+3. **العقود البرمجية الحية (`Contract`):** `backend-core/src/security/permissions.ts` (`257` canonical permissions)، `backend-core/openapi/mizan-v2.openapi.json` (`3.1.0`, `261 paths / 340 operations` على Code HEAD PR14)، `backend-core/src/db/migrations/0001..0030*.sql` على فرع PR14 (و0001..0029 على `main` قبل الدمج)، `web-app/src/domain/modulesCatalog.ts` (`WEB_UNIVERSAL_60_MODULES`, 60; legacy manifest 33 entries)، `app/schemas/.../8.json` (Room v8 frozen).
 4. **الحقيقة الإمبيريقية الخارجية (`Empirical`):** `docs/EXTERNAL_TRUTH_SNAPSHOT.json` — المرجع المعتمد لنتائج CI (`Run 120..125`) ومصفوفة إغلاق E1/E2 (`docs/v2_migration/E1_E2_CLOSURE_EVIDENCE_MATRIX.md`) و`Neon Staging` و`Railway Staging` (`Run 82`).
 5. **سجل التنفيذ (`Append-Only`):** `MIZAN_EXECUTION_PROGRESS.md` (أثر تاريخي لا يتقدم على اللقطة الخارجية أو الشيفرة الحية).
 6. **مستندات قديمة تحتاج توحيداً لاحقاً (لا يُعتمد عليها كأرقام حية):** `README.md`، `metadata.json`، `v1.0.1/v1.0.2` (لا تُنسخ شاراتها التاريخية كدليل حالي).
@@ -48,7 +48,7 @@
 - **إغلاق `CON-13` الشامل عبر العملاء:** إزالة جميع القيم الافتراضية الصامتة (`.default(2)` و`.default(0)`) لـ `unit_scale` و`tax_rate_bps` في Zod schemas، وفرض اختيار المستخدم الحتمي في Web UI وAndroid ViewModel/Screen، مع تحقيق وضع الإخفاق الصارم `Fail-Closed` إذا غابت هذه القيم.
 - **محدد المعدل بالذاكرة وتوافق OpenAPI:** وسيط خادمي بالذاكرة (`rate-limiter.ts`) يعتمد على الـ IP مع دعم `trustProxy`؛ يحد المسارات الحساسة بـ 60 طلب/دقيقة للمصادقة والتأسيس والذكاء الاصطناعي وبـ 300 طلب/دقيقة للمزامنة، مع ترويسات `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` ورسائل خطأ `429 Too Many Requests`.
 - **أهداف اللمس للمحمول `≥ 44px` وحزمة CI `10/10`:** توسيع مهلة حارس أندرويد إلى 30 دقيقة وإضافة وظيفة `mobile-viewport-e2e` (مع فحص التبديل بين الوضعين الفاتح والداكن) ليصبح CI يختبر 10 فحوصات كاملة، مع ضبط كافة عناصر الإدخال والأزرار على الشاشات الأصغر من 1024px لتلبي معايير إمكانية الوصول `min-height: 44px`.
-- **تدقيق الصلاحيات `187` وقواعد Firestore:** التحقق من قفل الكتابة المالية في Firestore (`CON-10`) وتطابق مفاتيح الصلاحيات الـ 187 في `permissions.ts` دون تعديل على الملفات المحمية.
+- **تدقيق الصلاحيات `257` وقواعد Firestore:** التحقق من قفل الكتابة المالية في Firestore (`CON-10`) وتطابق مفاتيح الصلاحيات الـ 257 في `permissions.ts` دون تعديل على الملفات المحمية؛ لا توجد صلاحية #258.
 - **سجل المرشحين للتنظيف المستقبلي:** حصر وقفل 126 ملفاً في `docs/CLEANUP_CANDIDATES.md` كأرشيف للقراءة فقط دون حذف أو نقل.
 
 ---
@@ -98,7 +98,7 @@
 | `M37` | سجل الموظفين | `CODE_PRESENT` (Local `employees`) | `NOT_VERIFIED` | `BLOCKED` (إغلاق إلزامي ضمن V1.0 Universal) | `CODE_PRESENT` (`0009`) | `0009` | إغلاق إلزامي ضمن V1.0 Universal |
 | `M38` | مسيرات الرواتب | `CODE_PRESENT` (Local `payroll_*`) | `NOT_VERIFIED` | `BLOCKED` (إغلاق إلزامي ضمن V1.0 Universal) | `CODE_PRESENT` (`0009`) | `0009` | إغلاق إلزامي ضمن V1.0 Universal (حجب PII) |
 | `M39` | المشاريع | `NOT_VERIFIED` | `NOT_VERIFIED` | `BLOCKED` (إغلاق إلزامي ضمن V1.0 Universal) | `CODE_PRESENT` (`0009`) | `0009` | إغلاق إلزامي ضمن V1.0 Universal |
-| `M40` | تتبع الوقت | `NOT_VERIFIED` | `NOT_VERIFIED` | `BLOCKED` (إغلاق إلزامي ضمن V1.0 Universal) | `CODE_PRESENT` (`0009`) | `0009` | إغلاق إلزامي ضمن V1.0 Universal |
+| `M40` | المشاريع وسجل ساعات العمل | `OPEN (E5 parity)` | `INTEGRATION_VERIFIED` (`ProjectsTimeView.tsx:411,480,778`) | `TEST_VERIFIED` (`projects-time-routes.ts:145-454`; OpenAPI 3.1.0) | `CI_VERIFIED` (`0030`; PG16/17; 151 FORCE RLS) | PR14 Run #405 | Android M40 parity OPEN حتى E5؛ SQL/Drizzle composite-FK representation P2 |
 | `M41` | أوامر العمل | `NOT_VERIFIED` | `NOT_VERIFIED` | `BLOCKED` (إغلاق إلزامي ضمن V1.0 Universal) | `CODE_PRESENT` (`0009`) | `0009` | إغلاق إلزامي ضمن V1.0 Universal |
 | `M42` | التصنيع وBOM | `NOT_VERIFIED` | `NOT_VERIFIED` | `BLOCKED` (إغلاق إلزامي ضمن V1.0 Universal) | `CODE_PRESENT` (`0009`) | `0009` | إغلاق إلزامي ضمن V1.0 Universal |
 | `M43` | الحجوزات | `NOT_VERIFIED` | `NOT_VERIFIED` | `BLOCKED` (إغلاق إلزامي ضمن V1.0 Universal) | `CODE_PRESENT` (`0009`) | `0009` | إغلاق إلزامي ضمن V1.0 Universal |
@@ -318,3 +318,36 @@ Code HEAD 2e9447e663591285ea72fed7db4beeb691a1abf2; Run #400 (51882570525) = 10/
 Run #400: PG16/PG17 each 148/148 unit and 62/62 live PG; 151 FORCE RLS; zero FLOAT/REAL/DOUBLE; Web 118/118; Android APK/Robolectric and Room v8 check PASS; O2C/P2P/Batch3 Chromium, Firestore, Docker and Mobile/Tablet PASS. No new financial/inventory posting slice is claimed; existing reconciliations remain 0.00 and five protected zero assertions are unchanged.
 
 Findings: 0 P0 / 0 P1 in PR13. P2: descriptive Docker migration comment says 23 while runtime verifies 29; prior M39 Android maintenance/Web Online-Only parity remains open. Catalogue 47/60; vertical 46/60; M57 PARTIAL. ADR-023 FROZEN; ADR-024/025 ACCEPTED; TD-06, TD-07/CON-14, AUD-09 OPEN; C01–C09 NOT_VERIFIED. All M01–M60 mandatory V1.0 Universal.
+
+---
+
+## PR #14 — E4 Slice 4: M40 Projects & Time Tracking (2026-12-26)
+
+### 1. New E2E-working features
+- Web UI: `web-app/src/components/e4/ProjectsTimeView.tsx:411,480,756,778` — project lifecycle, assignable-employee picker, time-entry forms, BigInt summary and cost redaction.
+- Typed Web API: `web-app/src/api/mizanApiClient.ts:4980-5121`.
+- REST/OpenAPI: `backend-core/src/http/projects-time-routes.ts:145-454`; includes `GET /projects/assignable-employees`, projects, statuses, time entries and Maker/Checker actions.
+- PostgreSQL repository: `backend-core/src/db/pg-projects-time-repository.ts:224-326,347-415,611-692,725-838,982-1224`; tenant-scoped transactions, audit, idempotency, row locks and BigInt calculations.
+- Migration: `backend-core/src/db/migrations/0030_e4_m40_projects_and_time_tracking.sql:1-303`; fail-closed legacy checks, AE-composite FKs, pinned trigger search_path and approved-row immutability.
+- Tests: `backend-core/test-pg/e4-m40-projects-time.pg.test.ts:221-785`; `web-app/test/e4-m40-web.test.ts:12-47`; Chromium `e2e/batch3-browser-e2e.mjs:4109-4220`.
+- Registry M40 is implemented in both catalogs: `backend-core/src/contracts/universal-registry-schemas.ts:115`; `web-app/src/domain/modulesCatalog.ts:145`. M40 dependencies are M35 and M37. Catalog flags are now 48/60 true and 12/60 false.
+
+### 2. Closed accounting / inventory operations with reconciled effect
+- M40 adds project and time-management records only; it creates no automatic journal entries, cash postings, inventory movements or accounting transactions.
+- M40 tests assert the five reconciliation views remain exactly zero. Batch 3 browser/PG logs confirm 0.00 variance for AR/AP/INVENTORY/CASH/FIXED_ASSETS. No new accounting or inventory posting slice is claimed closed by PR #14.
+
+### 3. GitHub Actions 10 jobs and independent container evidence
+- Exact code HEAD: `c66f2e2f69e07bcbe56898bd43e969a77b4d9821`; PR #14 Run #405 (`51974318613`) = **10/10 SUCCESS**, completed `2026-12-26T16:23:54Z`.
+- PG16 and PG17 each: 151/151 backend unit tests; 65/65 live PostgreSQL tests; true TCP two-connection concurrency with independent PIDs; 30 migrations; 151 FORCE RLS; zero FLOAT/REAL/DOUBLE.
+- M40 PG proofs: CRUD; AUD-09 BigInt; Maker/Checker and 403 self-approval denial; approved-row SQL UPDATE/DELETE freeze; five-role RBAC; cost redaction; AE A/B isolation; M56 snapshot inclusion and AE isolation; 0.00 reconciliations.
+- Web: 121/121 tests, typecheck and production build PASS. Chromium marker: `E4_M40_PROJECTS_TIME_BROWSER_E2E=PASS` (45 minutes × 10,000 minor units = 7,500; Maker/Checker; reload and PostgreSQL persistence). O2C, P2P/Inventory, Batch3, Mobile/Tablet, Firestore, Docker and Android/Robolectric also PASS.
+- Room v8 checksum verified unchanged: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
+- These are GitHub Actions container/emulator tests, not C01–C09 physical/production verification; all C01–C09 remain NOT_VERIFIED.
+
+### 4. Findings and governance
+- **0 P0 proven; 0 open P1 in PR #14 scope.**
+- P2: Migration 0030 enforces AE-composite FKs in PostgreSQL, while Drizzle does not declare every corresponding composite relationship. Runtime PostgreSQL constraints were exercised and passed; retain this SQL/Drizzle representation gap as disclosed.
+- P2: M39 Android maintenance-log functionality still lacks a Web Online-Only CRUD/API counterpart.
+- Android M40 parity remains **OPEN (E5)**. PR #14 closes M40 only on Backend/PG/Web/Chromium; no Android source or Room v8 unlock is implied.
+- ADR-023 FROZEN; ADR-024/025 ACCEPTED; TD-06, TD-07/CON-14 and Android AUD-09 remain OPEN; M57 PARTIAL; C01–C09 NOT_VERIFIED. All M01–M60 remain mandatory V1.0 Universal.
+- M59 discrepancy preserved verbatim: `فروقات_الوحدات!B63 = A4 Printing`; `فروقات_الوحدات!C63 = Post-V1.0 / V1.x`; Owner label `A4 Printing & Stationery Layouts`.

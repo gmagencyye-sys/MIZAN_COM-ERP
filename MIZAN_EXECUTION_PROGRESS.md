@@ -1,7 +1,7 @@
 # MIZAN ERP — Master Execution Progress (`ADR-023`)
 
-**آخر تحديث:** 2026-12-26 (PR #12 — M39 vertical closure; Run #393 = 10/10 SUCCESS; PR #11 main push Run #390 = 10/10)  
-**المعمارية النشطة:** `ADR-023` مجمّد؛ `ADR-024/025 = DRAFT`؛ `TD-06 = OPEN`؛ Room v8 مجمّد؛ Web Online-Only بلا دفتر مالي محلي.
+**آخر تحديث:** 2026-12-26 (PR #14 — M40 Backend/PG/Web/Chromium code HEAD `c66f2e2f69e07bcbe56898bd43e969a77b4d9821`; Run #405 = 10/10 SUCCESS؛ وثائق الحوكمة بانتظار CI على رأسها).  
+**المعمارية النشطة:** `ADR-023 = FROZEN`؛ `ADR-024/025 = ACCEPTED`؛ `TD-06 = OPEN`؛ `TD-07/CON-14 = OPEN`؛ `AUD-09 Android alignment = OPEN (E5)`؛ Room v8 مجمّد؛ Web Online-Only بلا دفتر مالي محلي.
 **حالة بوابة الموجة الأولى (Gate Status):** **`WAVE 1 = ACCEPTED`** *(اعتماد رسمي من المالك استناداً إلى `INDEPENDENT GITHUB CI VERIFIED EVIDENCE` — Run `49174797018` على `gmagencyye-sys/MIZAN_COM-ERP` فقط)*  
 **حالة القسم (1) — توحيد الحوكمة والأدلة:** مكتمل قبل لمس أي سطر كود (مُدقّق بـ `Unified Diff` و`SHA-256` وثبات `0` تغييرات في الكود/الاختبارات/`8.json`).  
 **المرحلة التنفيذية الثانية (`B → D → E → H → I → J`):** مفتوحة للتنفيذ المتواصل بدءاً من **`Phase 2-B`** *(توضيح التسمية: تُميَّز تسمية `Phase 2-B` في أمر التنفيذ الموحّد عن تسمية `Batch 6` التاريخية في `MIZAN_UNIFIED_EXECUTION_PLAN.md` دون افتراض تطابقهما الحرفي)*.
@@ -3343,3 +3343,36 @@ PR #9 branch feat/pr9-v1-universal-constitution-alignment → main; base fd1edbe
 - ADR-023 FROZEN; ADR-024/025 ACCEPTED; TD-06 OPEN; TD-07/CON-14 OPEN; AUD-09 OPEN; C01–C09 NOT_VERIFIED. All M01–M60 mandatory V1.0 Universal.
 - PR #12 merge/main f9e8d34cf66355787620ebfd1b2890d6a0e142f4; Run #395 (51862133915) = 10/10. Run #400 completed before this docs commit; docs CI not recorded in Snapshot.
 - Commits: e3a4cf8eb1ede2659782e07fc0f1246480e46c40; 15b3c6ee6c801416b2ee764c11e32db3a9d4a74a; 7257f1019de424b375ff74ed42dd75a131600026; 8b8732d81a99ea39d35b1c75d76b8846418cacc4; 18215e22f392e8331c596bcad8fc7318d3f8a313; 2e9447e663591285ea72fed7db4beeb691a1abf2. RELEASE_READY comment #8082336931. PR remains Draft/Open pending docs-head CI and merge gates.
+
+---
+
+## PR #14 — E4 Slice 4: M40 Projects & Time Tracking (2026-12-26)
+
+### 1. New E2E-working features
+- Web UI: `web-app/src/components/e4/ProjectsTimeView.tsx:411,480,756,778` — project lifecycle, assignable-employee picker, time-entry forms, BigInt summary and cost redaction.
+- Typed Web API: `web-app/src/api/mizanApiClient.ts:4980-5121`.
+- REST/OpenAPI: `backend-core/src/http/projects-time-routes.ts:145-454`; includes `GET /projects/assignable-employees`, projects, statuses, time entries and Maker/Checker actions.
+- PostgreSQL repository: `backend-core/src/db/pg-projects-time-repository.ts:224-326,347-415,611-692,725-838,982-1224`; tenant-scoped transactions, audit, idempotency, row locks and BigInt calculations.
+- Migration: `backend-core/src/db/migrations/0030_e4_m40_projects_and_time_tracking.sql:1-303`; fail-closed legacy checks, AE-composite FKs, pinned trigger search_path and approved-row immutability.
+- Tests: `backend-core/test-pg/e4-m40-projects-time.pg.test.ts:221-785`; `web-app/test/e4-m40-web.test.ts:12-47`; Chromium `e2e/batch3-browser-e2e.mjs:4109-4220`.
+- Registry M40 is implemented in both catalogs: `backend-core/src/contracts/universal-registry-schemas.ts:115`; `web-app/src/domain/modulesCatalog.ts:145`. M40 dependencies are M35 and M37. Catalog flags are now 48/60 true and 12/60 false.
+
+### 2. Closed accounting / inventory operations with reconciled effect
+- M40 adds project and time-management records only; it creates no automatic journal entries, cash postings, inventory movements or accounting transactions.
+- M40 tests assert the five reconciliation views remain exactly zero. Batch 3 browser/PG logs confirm 0.00 variance for AR/AP/INVENTORY/CASH/FIXED_ASSETS. No new accounting or inventory posting slice is claimed closed by PR #14.
+
+### 3. GitHub Actions 10 jobs and independent container evidence
+- Exact code HEAD: `c66f2e2f69e07bcbe56898bd43e969a77b4d9821`; PR #14 Run #405 (`51974318613`) = **10/10 SUCCESS**, completed `2026-12-26T16:23:54Z`.
+- PG16 and PG17 each: 151/151 backend unit tests; 65/65 live PostgreSQL tests; true TCP two-connection concurrency with independent PIDs; 30 migrations; 151 FORCE RLS; zero FLOAT/REAL/DOUBLE.
+- M40 PG proofs: CRUD; AUD-09 BigInt; Maker/Checker and 403 self-approval denial; approved-row SQL UPDATE/DELETE freeze; five-role RBAC; cost redaction; AE A/B isolation; M56 snapshot inclusion and AE isolation; 0.00 reconciliations.
+- Web: 121/121 tests, typecheck and production build PASS. Chromium marker: `E4_M40_PROJECTS_TIME_BROWSER_E2E=PASS` (45 minutes × 10,000 minor units = 7,500; Maker/Checker; reload and PostgreSQL persistence). O2C, P2P/Inventory, Batch3, Mobile/Tablet, Firestore, Docker and Android/Robolectric also PASS.
+- Room v8 checksum verified unchanged: `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
+- These are GitHub Actions container/emulator tests, not C01–C09 physical/production verification; all C01–C09 remain NOT_VERIFIED.
+
+### 4. Findings and governance
+- **0 P0 proven; 0 open P1 in PR #14 scope.**
+- P2: Migration 0030 enforces AE-composite FKs in PostgreSQL, while Drizzle does not declare every corresponding composite relationship. Runtime PostgreSQL constraints were exercised and passed; retain this SQL/Drizzle representation gap as disclosed.
+- P2: M39 Android maintenance-log functionality still lacks a Web Online-Only CRUD/API counterpart.
+- Android M40 parity remains **OPEN (E5)**. PR #14 closes M40 only on Backend/PG/Web/Chromium; no Android source or Room v8 unlock is implied.
+- ADR-023 FROZEN; ADR-024/025 ACCEPTED; TD-06, TD-07/CON-14 and Android AUD-09 remain OPEN; M57 PARTIAL; C01–C09 NOT_VERIFIED. All M01–M60 remain mandatory V1.0 Universal.
+- M59 discrepancy preserved verbatim: `فروقات_الوحدات!B63 = A4 Printing`; `فروقات_الوحدات!C63 = Post-V1.0 / V1.x`; Owner label `A4 Printing & Stationery Layouts`.
