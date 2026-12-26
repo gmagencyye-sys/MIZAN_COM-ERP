@@ -223,7 +223,7 @@ test("Wave E1 — Axis A: Universal 60-Module Catalog, SQL 0022 Semantic Parity 
   assert.equal(m59.name_en, "A4 Printing & Stationery Layouts");
   assert.equal(m59.execution_wave, "E5");
   assert.equal(m59.canonical_path, "/printing/a4");
-  assert.equal(m59.required_read_permission, "export.pdf");
+  assert.equal(m59.required_read_permission, "print_layout.read");
   assert.deepEqual(m59.dependencies, ["M58"]);
   assert.equal(m59.is_implemented, false);
 
