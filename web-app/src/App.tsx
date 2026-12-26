@@ -87,6 +87,7 @@ import { BudgetsView } from "./components/e4/BudgetsView";
 import { EmployeesView } from "./components/e4/EmployeesView";
 import { PayrollRunsView } from "./components/e4/PayrollRunsView";
 import { RentalLeasesView } from "./components/e4/RentalLeasesView";
+import { ProjectsTimeView } from "./components/e4/ProjectsTimeView";
 
 export const App: React.FC = () => {
   const [locale, setLocale] = useState<LocaleCode>("ar");
@@ -94,6 +95,7 @@ export const App: React.FC = () => {
   const [activeSection, setActiveSection] = useState<WorkspaceSectionId>("overview");
   const [ledgerSubTab, setLedgerSubTab] = useState<"journal" | "coa" | "cost_centers" | "budgets" | "employees" | "payroll">("journal");
   const [assetsSubTab, setAssetsSubTab] = useState<"fixed_assets" | "rentals">("fixed_assets");
+  const [operationsSubTab, setOperationsSubTab] = useState<"projects" | "workbench">("projects");
   const [governanceSubTab, setGovernanceSubTab] = useState<"rbac" | "approvals">("rbac");
   const [commercialSubTab, setCommercialSubTab] = useState<"o2c" | "debit_note" | "parties" | "price_tiers" | "crm" | "recurring" | "e3_operations">("o2c");
   const [settingsSubTab, setSettingsSubTab] = useState<"general" | "studio" | "diagnostics">("general");
@@ -467,6 +469,10 @@ export const App: React.FC = () => {
     }
     if (subTab === "settings:general" || subTab === "settings:diagnostics") {
       setSettingsSubTab(subTab === "settings:diagnostics" ? "diagnostics" : "general");
+      return;
+    }
+    if (subTab === "operations:projects" || subTab === "operations:workbench") {
+      setOperationsSubTab(subTab === "operations:workbench" ? "workbench" : "projects");
       return;
     }
     if (subTab === "onboarding:wizard" || subTab === "onboarding:invitations") {
@@ -1560,27 +1566,66 @@ export const App: React.FC = () => {
       )}
 
       {activeSection === "operations" && (
-        <OperationalModuleView
-          locale={locale}
-          dict={dict}
-          section={activeSection}
-          isOnline={isOnline}
-          accountingEntityId={tenantContext.accountingEntityId}
-          apiClient={apiClient}
-          onLookupIdempotency={async (key) => {
-            try {
-              const res = await apiClient.checkIdempotencyKey(
-                tenantContext.accountingEntityId.trim(),
-                key
-              );
-              return res.ok
-                ? `HTTP ${res.status}: ${JSON.stringify(res.data)}`
-                : `HTTP ${res.status} ${res.errorCode}: ${res.errorMessage}`;
-            } catch (err) {
-              return err instanceof Error ? err.message : "Idempotency lookup error";
-            }
-          }}
-        />
+        <div className="space-y-6">
+          <div className="no-print flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+            <button
+              type="button"
+              data-testid="operations-tab-projects"
+              onClick={() => setOperationsSubTab("projects")}
+              className={`min-h-[44px] inline-flex items-center px-4 py-2 rounded-md text-sm font-semibold transition-colors ${
+                operationsSubTab === "projects"
+                  ? "bg-[#881C2D] text-white"
+                  : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+              }`}
+            >
+              {locale === "ar" ? "المشاريع وساعات العمل (M40)" : "Projects & Time Tracking (M40)"}
+            </button>
+            <button
+              type="button"
+              data-testid="operations-tab-workbench"
+              onClick={() => setOperationsSubTab("workbench")}
+              className={`min-h-[44px] inline-flex items-center px-4 py-2 rounded-md text-sm font-semibold transition-colors ${
+                operationsSubTab === "workbench"
+                  ? "bg-[#881C2D] text-white"
+                  : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+              }`}
+            >
+              {locale === "ar" ? "منصة العمليات الموحدة" : "Unified Operations Workbench"}
+            </button>
+          </div>
+          {operationsSubTab === "projects" ? (
+            <ProjectsTimeView
+              locale={locale}
+              dict={dict}
+              isOnline={isOnline}
+              tenantContext={tenantContext}
+              entityContext={entityContext}
+              apiClient={apiClient}
+            />
+          ) : (
+            <OperationalModuleView
+              locale={locale}
+              dict={dict}
+              section={activeSection}
+              isOnline={isOnline}
+              accountingEntityId={tenantContext.accountingEntityId}
+              apiClient={apiClient}
+              onLookupIdempotency={async (key) => {
+                try {
+                  const res = await apiClient.checkIdempotencyKey(
+                    tenantContext.accountingEntityId.trim(),
+                    key
+                  );
+                  return res.ok
+                    ? `HTTP ${res.status}: ${JSON.stringify(res.data)}`
+                    : `HTTP ${res.status} ${res.errorCode}: ${res.errorMessage}`;
+                } catch (err) {
+                  return err instanceof Error ? err.message : "Idempotency lookup error";
+                }
+              }}
+            />
+          )}
+        </div>
       )}
 
       {activeSection === "settings" && (

@@ -941,6 +941,22 @@ const DOMAIN_CODE_LABELS: Record<string, { readonly ar: string; readonly en: str
   collect: { ar: "استلام تأمين", en: "Deposit Collect" },
   refund: { ar: "رد تأمين", en: "Deposit Refund" },
   forfeit: { ar: "مصادرة تأمين", en: "Deposit Forfeit" },
+  planned: { ar: "مخطط", en: "Planned" },
+  completed: { ar: "مكتمل", en: "Completed" },
+  time_and_materials: { ar: "الوقت والمواد", en: "Time & Materials" },
+  fixed_fee: { ar: "رسوم ثابتة", en: "Fixed Fee" },
+  internal: { ar: "داخلي", en: "Internal" },
+  "project.created": { ar: "إنشاء مشروع", en: "Project Created" },
+  "project.updated": { ar: "تحديث مشروع", en: "Project Updated" },
+  "project.active": { ar: "تفعيل مشروع", en: "Project Activated" },
+  "project.on_hold": { ar: "إيقاف مشروع مؤقتاً", en: "Project Put On Hold" },
+  "project.completed": { ar: "إكمال مشروع", en: "Project Completed" },
+  "project.cancelled": { ar: "إلغاء مشروع", en: "Project Cancelled" },
+  "time_entry.created": { ar: "تسجيل ساعات عمل", en: "Time Entry Logged" },
+  "time_entry.updated": { ar: "تحديث ساعات عمل", en: "Time Entry Updated" },
+  "time_entry.submitted": { ar: "تقديم ساعات عمل", en: "Time Entry Submitted" },
+  "time_entry.approved": { ar: "اعتماد ساعات عمل", en: "Time Entry Approved" },
+  "time_entry.rejected": { ar: "رفض ساعات عمل", en: "Time Entry Rejected" },
 };
 
 /**

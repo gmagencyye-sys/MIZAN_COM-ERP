@@ -4969,6 +4969,177 @@ export class MizanWebApiClient {
     );
   }
 
+  // E4 Slice 4 — M40 Projects & Time Tracking
+  listProjectAssignableEmployees(aeId: string) {
+    return this.requestJson<{ readonly items: readonly ProjectAssignableEmployeeItem[] }>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/projects/assignable-employees`
+    );
+  }
+
+  listProjects(
+    aeId: string,
+    filters?: {
+      readonly status?: ProjectStatus;
+      readonly cost_center_id?: string;
+      readonly party_link_id?: string;
+      readonly manager_employee_id?: string;
+    }
+  ) {
+    const params = new URLSearchParams();
+    if (filters?.status) params.set("status", filters.status);
+    if (filters?.cost_center_id) params.set("cost_center_id", filters.cost_center_id);
+    if (filters?.party_link_id) params.set("party_link_id", filters.party_link_id);
+    if (filters?.manager_employee_id) params.set("manager_employee_id", filters.manager_employee_id);
+    const qs = params.toString();
+    return this.requestJson<{ readonly items: readonly ProjectItem[] }>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/projects${qs ? `?${qs}` : ""}`
+    );
+  }
+
+  getProjectDetail(aeId: string, projectId: string) {
+    return this.requestJson<ProjectDetailResponse>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/projects/${encodeURIComponent(projectId)}`
+    );
+  }
+
+  createProject(aeId: string, payload: CreateProjectPayload, idempotencyKey?: string) {
+    return this.requestJson<{ readonly project: ProjectItem }>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/projects`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  updateProject(aeId: string, projectId: string, payload: UpdateProjectPayload, idempotencyKey?: string) {
+    return this.requestJson<{ readonly project: ProjectItem }>(
+      "PATCH",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/projects/${encodeURIComponent(projectId)}`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  changeProjectStatus(
+    aeId: string,
+    projectId: string,
+    payload: ChangeProjectStatusPayload,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<{ readonly project: ProjectItem }>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/projects/${encodeURIComponent(projectId)}/status`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  listProjectTimeEntries(
+    aeId: string,
+    projectId: string,
+    filters?: {
+      readonly employee_id?: string;
+      readonly status?: TimeEntryStatus;
+      readonly billable?: boolean;
+      readonly from_date?: string;
+      readonly to_date?: string;
+    }
+  ) {
+    const params = new URLSearchParams();
+    if (filters?.employee_id) params.set("employee_id", filters.employee_id);
+    if (filters?.status) params.set("status", filters.status);
+    if (filters?.billable !== undefined) params.set("billable", String(filters.billable));
+    if (filters?.from_date) params.set("from_date", filters.from_date);
+    if (filters?.to_date) params.set("to_date", filters.to_date);
+    const qs = params.toString();
+    return this.requestJson<{ readonly items: readonly TimeEntryItem[] }>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/projects/${encodeURIComponent(projectId)}/time-entries${qs ? `?${qs}` : ""}`
+    );
+  }
+
+  listTimeEntries(
+    aeId: string,
+    filters?: {
+      readonly project_id?: string;
+      readonly employee_id?: string;
+      readonly status?: TimeEntryStatus;
+      readonly billable?: boolean;
+      readonly from_date?: string;
+      readonly to_date?: string;
+    }
+  ) {
+    const params = new URLSearchParams();
+    if (filters?.project_id) params.set("project_id", filters.project_id);
+    if (filters?.employee_id) params.set("employee_id", filters.employee_id);
+    if (filters?.status) params.set("status", filters.status);
+    if (filters?.billable !== undefined) params.set("billable", String(filters.billable));
+    if (filters?.from_date) params.set("from_date", filters.from_date);
+    if (filters?.to_date) params.set("to_date", filters.to_date);
+    const qs = params.toString();
+    return this.requestJson<{ readonly items: readonly TimeEntryItem[] }>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/time-entries${qs ? `?${qs}` : ""}`
+    );
+  }
+
+  createTimeEntry(
+    aeId: string,
+    projectId: string,
+    payload: CreateTimeEntryPayload,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<{ readonly entry: TimeEntryItem }>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/projects/${encodeURIComponent(projectId)}/time-entries`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  updateTimeEntry(
+    aeId: string,
+    projectId: string,
+    entryId: string,
+    payload: UpdateTimeEntryPayload,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<{ readonly entry: TimeEntryItem }>(
+      "PATCH",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/projects/${encodeURIComponent(projectId)}/time-entries/${encodeURIComponent(entryId)}`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  submitTimeEntry(aeId: string, projectId: string, entryId: string, idempotencyKey?: string) {
+    return this.requestJson<{ readonly entry: TimeEntryItem }>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/projects/${encodeURIComponent(projectId)}/time-entries/${encodeURIComponent(entryId)}/submit`,
+      { accountingEntityId: aeId, payload: {}, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  approveTimeEntry(aeId: string, projectId: string, entryId: string, idempotencyKey?: string) {
+    return this.requestJson<{ readonly entry: TimeEntryItem }>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/projects/${encodeURIComponent(projectId)}/time-entries/${encodeURIComponent(entryId)}/approve`,
+      { accountingEntityId: aeId, payload: {}, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  rejectTimeEntry(
+    aeId: string,
+    projectId: string,
+    entryId: string,
+    payload: { readonly rejection_reason: string },
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<{ readonly entry: TimeEntryItem }>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/projects/${encodeURIComponent(projectId)}/time-entries/${encodeURIComponent(entryId)}/reject`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
 }
 
 export type EntityProfileMode = "PERSONAL" | "SMALL_BUSINESS" | "ENTERPRISE";
@@ -6564,3 +6735,142 @@ export interface RentalInstallmentCollectResult {
   readonly installment_status: RentalInstallmentStatus;
 }
 
+
+export type ProjectStatus = "planned" | "active" | "on_hold" | "completed" | "cancelled";
+export type ProjectBillingType = "time_and_materials" | "fixed_fee" | "internal";
+export type TimeEntryStatus = "draft" | "submitted" | "approved" | "rejected";
+
+export interface ProjectAssignableEmployeeItem {
+  readonly id: string;
+  readonly employee_code: string;
+  readonly full_name: string;
+  readonly status: string;
+}
+
+export interface ProjectItem {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly project_code: string;
+  readonly name: string;
+  readonly party_link_id: string | null;
+  readonly cost_center_id: string | null;
+  readonly manager_employee_id: string | null;
+  readonly currency_code: string;
+  readonly budget_minor: string;
+  readonly status: ProjectStatus;
+  readonly billing_type: ProjectBillingType;
+  readonly description: string | null;
+  readonly start_date: string | null;
+  readonly target_end_date: string | null;
+  readonly actual_end_date: string | null;
+  readonly created_by_user_id: string | null;
+  readonly updated_by_user_id: string | null;
+  readonly created_at_utc: string;
+  readonly updated_at_utc: string;
+  readonly completed_by_user_id: string | null;
+  readonly completed_at_utc: string | null;
+  readonly cancelled_by_user_id: string | null;
+  readonly cancelled_at_utc: string | null;
+  readonly cancellation_reason: string | null;
+}
+
+export interface ProjectSummary {
+  readonly total_minutes: number;
+  readonly billable_minutes: number;
+  readonly non_billable_minutes: number;
+  readonly approved_minutes: number;
+  readonly draft_or_submitted_minutes: number;
+  readonly rejected_count: number;
+  readonly approved_cost_minor: string | null;
+  readonly approved_billable_minor: string | null;
+  readonly budget_remaining_minor: string | null;
+  readonly budget_overrun_minor: string | null;
+  readonly utilization_bps: string | null;
+}
+
+export interface ProjectDetailResponse {
+  readonly project: ProjectItem;
+  readonly summary: ProjectSummary;
+}
+
+export interface TimeEntryItem {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly project_id: string;
+  readonly employee_id: string;
+  readonly work_date: string;
+  readonly duration_minutes: number;
+  readonly billable: boolean;
+  readonly hourly_rate_minor: string | null;
+  readonly currency_code: string;
+  readonly task_name: string | null;
+  readonly description: string | null;
+  readonly status: TimeEntryStatus;
+  readonly computed_amount_minor: string | null;
+  readonly created_by_user_id: string | null;
+  readonly updated_by_user_id: string | null;
+  readonly submitted_by_user_id: string | null;
+  readonly submitted_at_utc: string | null;
+  readonly approved_by_user_id: string | null;
+  readonly approved_at_utc: string | null;
+  readonly rejected_by_user_id: string | null;
+  readonly rejected_at_utc: string | null;
+  readonly rejection_reason: string | null;
+  readonly created_at_utc: string;
+  readonly updated_at_utc: string;
+}
+
+export interface CreateProjectPayload {
+  readonly project_code: string;
+  readonly name: string;
+  readonly currency_code: string;
+  readonly budget_minor?: string;
+  readonly status?: "planned" | "active";
+  readonly billing_type?: ProjectBillingType;
+  readonly party_link_id?: string | null;
+  readonly cost_center_id?: string | null;
+  readonly manager_employee_id?: string | null;
+  readonly description?: string | null;
+  readonly start_date?: string | null;
+  readonly target_end_date?: string | null;
+}
+
+export interface UpdateProjectPayload {
+  readonly project_code?: string;
+  readonly name?: string;
+  readonly currency_code?: string;
+  readonly budget_minor?: string;
+  readonly billing_type?: ProjectBillingType;
+  readonly party_link_id?: string | null;
+  readonly cost_center_id?: string | null;
+  readonly manager_employee_id?: string | null;
+  readonly description?: string | null;
+  readonly start_date?: string | null;
+  readonly target_end_date?: string | null;
+}
+
+export interface ChangeProjectStatusPayload {
+  readonly target_status: "active" | "on_hold" | "completed" | "cancelled";
+  readonly actual_end_date?: string | null;
+  readonly cancellation_reason?: string | null;
+}
+
+export interface CreateTimeEntryPayload {
+  readonly employee_id: string;
+  readonly work_date: string;
+  readonly duration_minutes: number;
+  readonly billable?: boolean;
+  readonly hourly_rate_minor?: string;
+  readonly task_name?: string | null;
+  readonly description?: string | null;
+}
+
+export interface UpdateTimeEntryPayload {
+  readonly employee_id?: string;
+  readonly work_date?: string;
+  readonly duration_minutes?: number;
+  readonly billable?: boolean;
+  readonly hourly_rate_minor?: string;
+  readonly task_name?: string | null;
+  readonly description?: string | null;
+}
