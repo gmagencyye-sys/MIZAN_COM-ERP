@@ -12,7 +12,7 @@ import type {
   MembershipStore,
   TokenVerifier,
 } from "../src/security/trusted-context.js";
-import { CANONICAL_PERMISSIONS_187, hasPermission } from "../src/security/permissions.js";
+import { CANONICAL_PERMISSIONS, CORE_PERMISSIONS, hasPermission } from "../src/security/permissions.js";
 
 describe("Wave 2B — Barcodes, Batches, FEFO Preview & M51 Notifications Center HTTP Suite", () => {
   const workspaceId = randomUUID();
@@ -139,8 +139,9 @@ describe("Wave 2B — Barcodes, Batches, FEFO Preview & M51 Notifications Center
   const testItemId = randomUUID();
   const testWarehouseId = randomUUID();
 
-  it("verifies permissions catalog has 187 items and verifies item.barcode.manage and warehouse permissions", () => {
-    assert.equal(CANONICAL_PERMISSIONS_187.length, 187);
+  it("verifies permissions catalog has 257 items (254 Core) and verifies item.barcode.manage and warehouse permissions", () => {
+    assert.equal(CANONICAL_PERMISSIONS.length, 257);
+    assert.equal(CORE_PERMISSIONS.length, 254);
     assert.equal(hasPermission("owner", "item.barcode.manage"), true);
     assert.equal(hasPermission("admin", "item.barcode.manage"), true);
     assert.equal(hasPermission("operator", "item.barcode.manage"), false);

@@ -15,7 +15,8 @@ import {
   UniversalFoundationError,
 } from "../src/db/pg-universal-foundation-repo.js";
 import {
-  CANONICAL_PERMISSIONS_187,
+  CANONICAL_PERMISSIONS,
+  CORE_PERMISSIONS,
   CANONICAL_PERMISSION_SET,
   PERMISSION_CATALOG_METADATA,
 } from "../src/security/permissions.js";
@@ -247,9 +248,10 @@ test("Wave E1 — Axis A: Universal 60-Module Catalog, SQL 0022 Semantic Parity 
   assert.ok(deviceMeta, "device resource permissions must exist");
   assert.equal(deviceMeta.moduleCode, "M57");
 
-  // Check total permissions is strictly 187 with no #188
-  assert.equal(CANONICAL_PERMISSIONS_187.length, 187, "Must strictly have 187 permissions");
-  assert.ok(!CANONICAL_PERMISSIONS_187.includes("super.admin" as any), "Super Admin permission #188 does not exist");
+  // Check total permissions is exactly 257 (254 Core + 3 Media/Identity) with no #258
+  assert.equal(CANONICAL_PERMISSIONS.length, 257, "Must strictly have 257 permissions");
+  assert.equal(CORE_PERMISSIONS.length, 254, "Must strictly have 254 core permissions");
+  assert.ok(!CANONICAL_PERMISSIONS.includes("super.admin" as any), "Super Admin permission #258 does not exist");
 
   // Parse SQL 0023 universal_modules_registry tuples and assert exact 1:1 semantic parity with TS definitions
   const sql0022 = readFileSync(

@@ -73,7 +73,7 @@ describe("V1.0 Universal 60-Module Catalog Parity (E1..E5)", () => {
     }
   });
 
-  it("maps every single module's requiredReadPermission to a valid canonical 187-permission key", () => {
+  it("maps every single module's requiredReadPermission to a valid canonical 257-permission key", () => {
     for (const mod of FULL_60_MODULE_CATALOG) {
       assert.ok(
         CANONICAL_PERMISSION_SET.has(mod.requiredReadPermission),

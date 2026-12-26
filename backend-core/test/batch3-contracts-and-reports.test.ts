@@ -13,11 +13,12 @@ import {
   CreateTreasuryTransferPayloadSchema,
   DisposeFixedAssetPayloadSchema,
 } from "../src/contracts/batch3-schemas.js";
-import { CANONICAL_PERMISSIONS_187, hasPermission } from "../src/security/permissions.js";
+import { CANONICAL_PERMISSIONS, CORE_PERMISSIONS, hasPermission } from "../src/security/permissions.js";
 
 describe("Batch 3 Contracts, RBAC Separation & Safe CSV Export", () => {
-  it("keeps canonical RBAC catalog frozen at 187 keys and enforces Batch 3 role separation", () => {
-    assert.equal(CANONICAL_PERMISSIONS_187.length, 187);
+  it("keeps canonical RBAC catalog at 257 keys (254 Core) and enforces Batch 3 role separation", () => {
+    assert.equal(CANONICAL_PERMISSIONS.length, 257);
+    assert.equal(CORE_PERMISSIONS.length, 254);
 
     // Fiscal period lock: Owner only
     assert.equal(hasPermission("owner", "fiscal_period.lock"), true);

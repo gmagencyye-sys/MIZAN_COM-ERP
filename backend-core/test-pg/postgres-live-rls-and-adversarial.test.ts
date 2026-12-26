@@ -1166,7 +1166,7 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
     assert.equal(arRow.reconciled, false);
     assert.equal(reconAfterJson.data.overall_status, "UNRECONCILED_FAIL_CLOSED");
 
-    // 7. Verify Trial Balance, Audit Events, RBAC Catalog (187), and V1.0 Module Manifest (33)
+    // 7. Verify Trial Balance, Audit Events, RBAC Catalog (257), and V1.0 Module Manifest (33)
     const tbRes = await app.request(`/api/v1/entities/${aeA}/reports/trial-balance`, {
       method: "GET",
       headers: { Authorization: tokenOwnerA },
@@ -1189,7 +1189,7 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
     });
     assert.equal(rbacRes.status, 200);
     const rbacJson = (await rbacRes.json()) as { data: { canonical_count: number } };
-    assert.equal(rbacJson.data.canonical_count, 187);
+    assert.equal(rbacJson.data.canonical_count, 257);
 
     const modRes = await app.request(`/api/v1/entities/${aeA}/modules/v1-manifest`, {
       method: "GET",

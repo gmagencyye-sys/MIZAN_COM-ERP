@@ -17,7 +17,7 @@ import {
   type PgSessionRunner,
 } from "../src/db/pg-repository.js";
 import { createMizanBackendApp } from "../src/http/app.js";
-import { CANONICAL_PERMISSIONS_187 } from "../src/security/permissions.js";
+import { CANONICAL_PERMISSIONS, CORE_PERMISSIONS } from "../src/security/permissions.js";
 import type { TokenVerifier, VerifiedTokenClaims } from "../src/security/trusted-context.js";
 import { createIsolatedDb as createSharedIsolatedDb } from "./isolated-db.js";
 
@@ -71,7 +71,8 @@ async function reqJson(
 
 describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (PostgreSQL Suite)", () => {
   it("supports clean 0001..0019, legacy 0001..0016 -> 0017 -> 0018 -> 0019 cleanup, strict mizan_app grants, and 151 FORCE RLS tables", async () => {
-    assert.equal(CANONICAL_PERMISSIONS_187.length, 187, "Permission count must remain strictly 187");
+    assert.equal(CANONICAL_PERMISSIONS.length, 257, "Canonical permission count must remain strictly 257");
+    assert.equal(CORE_PERMISSIONS.length, 254, "Core permission count must remain strictly 254");
 
     const db = await createIsolatedDb("mig");
     const preDir17 = mkdtempSync(join(tmpdir(), "mizan-pre-0017-"));

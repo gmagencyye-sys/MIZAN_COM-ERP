@@ -145,7 +145,7 @@ describe("Wave E4 Slice 1 (M35 + M36) — Pure BigInt Variance Math, Zod Contrac
     );
   });
 
-  it("enforces least-privilege 187-permission RBAC matrix and full M35/M36 HTTP workflows", async () => {
+  it("enforces least-privilege 257-permission RBAC matrix and full M35/M36 HTTP workflows", async () => {
     const repo = createInMemoryCoreRepository();
     repo.baseCurrencyCodeByEntity.set(AE_A, { code: "SAR", minorUnitScale: 2 });
     repo.periods.set(PERIOD_A, {
