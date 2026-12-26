@@ -70,7 +70,7 @@ import {
 import { FULL_60_MODULE_CATALOG } from "../contracts/v2-enterprise-schemas.js";
 import {
   assertPermission,
-  CANONICAL_PERMISSIONS_187,
+  CANONICAL_PERMISSIONS,
   getRolePermissions,
   hasPermission,
   PERMISSION_CATALOG_METADATA,
@@ -1111,7 +1111,7 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
       {
         ok: true,
         data: {
-          canonical_count: CANONICAL_PERMISSIONS_187.length,
+          canonical_count: CANONICAL_PERMISSIONS.length,
           actor_role: ctx.actor.role_code,
           actor_permissions: getRolePermissions(ctx.actor.role_code),
           catalog: PERMISSION_CATALOG_METADATA,

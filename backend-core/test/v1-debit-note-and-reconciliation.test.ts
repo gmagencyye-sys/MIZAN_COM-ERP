@@ -202,14 +202,15 @@ describe("Phase D — Pure Financial Debit Note, 33 V1.0 Modules Manifest & Fail
     assert.equal(reconJson.data.overall_status, "UNRECONCILED_FAIL_CLOSED");
   });
 
-  it("P0-E: enforces exact canonical M17 permission (purchase_return.post) across all 5 roles within ratified 187-key catalog (NO permission #188)", async () => {
-    const { CANONICAL_PERMISSIONS_187, hasPermission } = await import("../src/security/permissions.js");
-    assert.equal(CANONICAL_PERMISSIONS_187.length, 187);
-    assert.equal(CANONICAL_PERMISSIONS_187.includes("purchase_return.post"), true);
+  it("P0-E: enforces exact canonical M17 permission (purchase_return.post) across all 5 roles within 257-key canonical catalog (254 Core + 3 Media/Identity)", async () => {
+    const { CANONICAL_PERMISSIONS, CORE_PERMISSIONS, hasPermission } = await import("../src/security/permissions.js");
+    assert.equal(CANONICAL_PERMISSIONS.length, 257);
+    assert.equal(CORE_PERMISSIONS.length, 254);
+    assert.equal(CANONICAL_PERMISSIONS.includes("purchase_return.post"), true);
     assert.equal(
-      CANONICAL_PERMISSIONS_187.some((k) => k.startsWith("debit_note.")),
+      CANONICAL_PERMISSIONS.some((k) => k.startsWith("debit_note.")),
       false,
-      "Must NOT introduce unauthorized permission #188 (debit_note.*)"
+      "Must NOT introduce unauthorized debit_note.* permissions"
     );
 
     // Role matrix expectation for canonical M17 purchase_return.post

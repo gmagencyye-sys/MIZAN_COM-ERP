@@ -67,7 +67,7 @@ const tenantContext = {
 const fullPayPermissions = [
   "entity.members.read", "entity.members.manage",
   "account.read",
-  "journal_entry.read", "report.cost_margin.read",
+  "payroll_run.read", "report.cost_margin.read",
   "sales_invoice.margin.read", "item.cost.read",
   "journal_draft.create", "journal_draft.update", "journal_draft.delete",
   "approval.approve", "approval.reject", "journal_entry.post", "payment.post",
@@ -121,8 +121,7 @@ test("E4 Web M38: payroll access follows REST read permissions and action permis
     locale: "ar", dict: getDictionary("ar"), isOnline: true, tenantContext, entityContext: viewerContext, apiClient,
   }));
   assert.equal(viewerHtml.includes('data-testid="payroll-runs-view"'), false);
-  assert.ok(viewerHtml.includes("journal_entry.read"));
-  assert.ok(viewerHtml.includes("report.cost_margin.read"));
+  assert.ok(viewerHtml.includes(getDictionary("ar").m38ReadPermissionRequired));
 
   const operatorContext = makeEntityContext("operator", ["expense_claim.read", "payment.post"]);
   const operatorHtml = renderToStaticMarkup(React.createElement(PayrollRunsView, {
@@ -139,7 +138,7 @@ test("E4 Web M37/M38: quick jump and universal catalog flags remain in sync (47 
   assert.equal(m37?.isImplemented, true);
   assert.equal(m38?.functional_module_id, 38);
   assert.equal(m38?.isImplemented, true);
-  assert.equal(m38?.requiredReadPermission, "expense_claim.read");
+  assert.equal(m38?.requiredReadPermission, "payroll_run.read");
   assert.equal(m57?.isImplemented, true);
   assert.equal(WEB_UNIVERSAL_60_MODULES.filter((item) => item.isImplemented).length, 47);
   assert.equal(WEB_UNIVERSAL_60_MODULES.filter((item) => !item.isImplemented).length, 13);

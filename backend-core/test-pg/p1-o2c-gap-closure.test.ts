@@ -309,7 +309,7 @@ describe("P1 V1.0 O2C Targeted Gap Closure", () => {
     const db = await createIsolatedDb("errors_neg");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 28);
+      assert.equal(migs.length, 29);
 
       const w = await seedGapWorld(db.adminExec);
       const diagnosticLogs: InternalErrorDiagnosticLog[] = [];

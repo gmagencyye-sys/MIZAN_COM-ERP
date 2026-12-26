@@ -3312,3 +3312,34 @@ PR #9 branch feat/pr9-v1-universal-constitution-alignment → main; base fd1edbe
 - PR #11 main confirmation: merge SHA `5d909e632426a18a5abc366d69b76a49b978cf4e`; push Run #390 (`51846869424`) = **10/10 SUCCESS**.
 - Universal scope remains all 60 modules E1–E5 plus ADR-024/025 (DRAFT), TD-06 (OPEN), TD-07/CON-14, AUD-09, M57 and C01–C09. CI does not certify live/physical gates.
 - Snapshot causality: records Run #393 completed before this docs commit; this documentation commit's own CI is intentionally not recorded.
+
+---
+
+## PR #13 — E4/E5 RBAC Catalog Expansion + M38 Read-Permission Alignment (2026-12-26)
+
+### 1. New E2E-working features
+- Canonical RBAC: 257 unique permissions = 254 Core + 3 Media/Identity; 70 new keys and 200 explicit grants (Owner 70, Admin 70, Accountant 20, Operator 28, Viewer 12). No suffix-based automatic read grants. Accountant M53 read/create/update/run; deactivate Owner/Admin only.
+- Sources: backend-core/src/security/permissions.ts:101-194,537-550,823-895; backend-core/test/rbac-audit-and-governance.test.ts:40-93.
+- M38 registry/API/Web read alignment: payroll_run.read; sensitive projections retain report.cost_margin.read. Sources: universal-registry-schemas.ts:113; hr-payroll-routes.ts:184-202; PayrollRunsView.tsx:57.
+- Migration 0029 aligns 12 approved module read keys and M48 label. M47/M49 unchanged; no tables/RLS. Historical SQL 0023 remains immutable; regression checks the 0029 overlay and M48 before/after labels.
+
+### 2. Closed accounting / inventory operations with reconciled effect
+- PR13 is RBAC/catalog alignment, not a new posting slice. **No new accounting/inventory operation is claimed closed by PR13.**
+- Existing Run #400 browser evidence: O2C 0.00; P2P/Inventory 0.00 AP/INVENTORY/CASH/GRNI; Batch 3 0.00 AR/AP/INVENTORY/CASH/FIXED_ASSETS. Regression gates only.
+- Five protected reconciliation zero assertions unchanged.
+
+### 3. GitHub Actions — 10 jobs / live evidence
+- Exact code HEAD 2e9447e663591285ea72fed7db4beeb691a1abf2; base f9e8d34cf66355787620ebfd1b2890d6a0e142f4; Run #400 (51882570525) completed 10/10 SUCCESS.
+- All jobs SUCCESS: Android Build/Robolectric/Room v8; Docker runtime/migrator; Mobile/Tablet; Web PWA; PG17; O2C; P2P/Inventory; Firestore; PG16; Batch 3.
+- PG16/17 each: unit 148/148; live PG 62/62; 29 migrations; zero FLOAT/REAL/DOUBLE; 151 FORCE RLS.
+- Web 118/118; typecheck/build PASS. Android APK and Unit/Robolectric PASS. Room v8 SHA-256 c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d and blob 6439c93eb940c02546814e89c3c41d78bbec1648 unchanged.
+- Container CI is distinct from C01–C09 physical/live gates (NOT_VERIFIED).
+
+### 4. Findings and governance
+- **0 P0 proven; 0 P1 proven in PR13 scope.**
+- Non-blocking P2: descriptive Docker migration comment still says 23 while runtime/build checks verify 29; left unchanged because Workflow changes remain only the two Owner-authorized literals (436, 463).
+- Global P2: Android M39 maintenance log has no Web Online-Only CRUD/API equivalent.
+- PR13 closes M38 catalogue/REST read P2. Catalogue 47/60; vertical 46/60; M57 PARTIAL/excluded.
+- ADR-023 FROZEN; ADR-024/025 ACCEPTED; TD-06 OPEN; TD-07/CON-14 OPEN; AUD-09 OPEN; C01–C09 NOT_VERIFIED. All M01–M60 mandatory V1.0 Universal.
+- PR #12 merge/main f9e8d34cf66355787620ebfd1b2890d6a0e142f4; Run #395 (51862133915) = 10/10. Run #400 completed before this docs commit; docs CI not recorded in Snapshot.
+- Commits: e3a4cf8eb1ede2659782e07fc0f1246480e46c40; 15b3c6ee6c801416b2ee764c11e32db3a9d4a74a; 7257f1019de424b375ff74ed42dd75a131600026; 8b8732d81a99ea39d35b1c75d76b8846418cacc4; 18215e22f392e8331c596bcad8fc7318d3f8a313; 2e9447e663591285ea72fed7db4beeb691a1abf2. RELEASE_READY comment #8082336931. PR remains Draft/Open pending docs-head CI and merge gates.

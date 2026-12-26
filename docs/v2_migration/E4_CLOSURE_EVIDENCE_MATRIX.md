@@ -119,3 +119,17 @@ Operator has no M39 grants; Viewer remains read-only. Canonical permissions rema
 - Findings in PR #12 scope: **0 P0 proven; 0 open P1**. Existing M38 catalogue/REST read-permission alignment remains separately OPEN.
 - Catalogue flags **47/60** true / **13/60** false; vertical closure **46/60** plus `M57 = PARTIAL` (excluded from closed count). All 60 modules and C01–C09 remain mandatory V1.0; C01–C09 NOT_VERIFIED.
 - Snapshot causality: Run #393 completed before the documentation commit; this docs commit's own CI is not recorded in `EXTERNAL_TRUTH_SNAPSHOT.json`.
+
+---
+
+## PR #13 — E4/E5 RBAC catalog alignment (non-vertical slice) — 2026-12-26
+
+- Code HEAD 2e9447e663591285ea72fed7db4beeb691a1abf2; Run #400 (51882570525) 10/10 SUCCESS. Commits: e3a4cf8eb1ede2659782e07fc0f1246480e46c40; 15b3c6ee6c801416b2ee764c11e32db3a9d4a74a; 7257f1019de424b375ff74ed42dd75a131600026; 8b8732d81a99ea39d35b1c75d76b8846418cacc4; 18215e22f392e8331c596bcad8fc7318d3f8a313; 2e9447e663591285ea72fed7db4beeb691a1abf2.
+- PG16/17 each 148/148 unit, 62/62 live PG, 29 migrations, 0 FLOAT/REAL/DOUBLE, 151 FORCE RLS. Web 118/118; Android APK/Robolectric/Room v8; O2C/P2P/Batch3 Chromium; Firestore/Docker/Mobile/Tablet PASS.
+- 257 permissions = 254 Core + 3 Media/Identity; 70 new keys / 200 grants (Owner 70/Admin 70/Accountant 20/Operator 28/Viewer 12).
+- Migration 0029 mappings: M38 payroll_run.read; M40 project.read; M41 work_order.read; M42 bom.read; M43 production_order.read; M44 booking.read; M46 crm_lead.read; M50 approval_workflow.read; M53 custom_report.read; M54 e_invoice.read; M59 print_layout.read; M60 printer_profile.read. M48 Roles & Permissions; M47/M49 unchanged; no new tables/RLS.
+- M38 registry/REST/Web read guard use payroll_run.read; sensitive fields still require report.cost_margin.read. M38 P2 closed. Regression preserves historical SQL 0023 and checks forward 0029 overlay, including all twelve values and M48 labels.
+- PR13 adds no posting/collection/inventory transaction. No new operation vertically closed. Existing O2C/Batch3 reconciliations 0.00 AR/AP/INVENTORY/CASH/FIXED_ASSETS; P2P 0.00 AP/INVENTORY/CASH/GRNI; five assertions unchanged.
+- 0 P0 / 0 P1. P2 Docker descriptive count 23 vs actual runtime 29; separate M39 Android/Web maintenance parity debt remains.
+- Catalogue 47/60; vertical 46/60; M57 PARTIAL/excluded. All 60 modules mandatory V1.0; ADR-023 FROZEN; ADR-024/025 ACCEPTED; TD-06/TD-07/CON-14/AUD-09 OPEN; C01–C09 NOT_VERIFIED.
+- PR #12 main base f9e8d34cf66355787620ebfd1b2890d6a0e142f4 and Run #395 10/10. RELEASE_READY #8082336931. This docs commit's CI is not recorded in Snapshot.

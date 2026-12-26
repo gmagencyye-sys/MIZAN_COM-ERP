@@ -203,8 +203,8 @@ test("2. Safe CSV serializer preserves valid negative numbers while neutralizing
   assert.ok(csv.includes(`"-450.00"`));
 });
 
-test("3. Every hasPerm(...) key across Batch 3 views belongs to 187 canonical permissions with zero forbidden storage or USD defaults", () => {
-  assert.equal(CANONICAL_PERMISSION_SET.size, 187);
+test("3. Every hasPerm(...) key across Batch 3 views belongs to 257 canonical permissions with zero forbidden storage or USD defaults", () => {
+  assert.equal(CANONICAL_PERMISSION_SET.size, 257);
 
   const files = fs
     .readdirSync(BATCH3_COMPONENTS_DIR)

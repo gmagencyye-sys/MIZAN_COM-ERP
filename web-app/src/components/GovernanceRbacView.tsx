@@ -159,7 +159,7 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
         </p>
       </div>
 
-      {/* Canonical 187-Permission Catalog */}
+      {/* Canonical 257-Permission Catalog */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
         <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="text-xs font-mono-tabular text-slate-700 dark:text-slate-300">
@@ -168,8 +168,8 @@ export const GovernanceRbacView: React.FC<GovernanceRbacViewProps> = ({
                 ? `${rbacCatalog.canonical_count} صلاحية (${rbacCatalog.core_count} أساسية + ${rbacCatalog.media_identity_count} وسائط وهوية)`
                 : `${rbacCatalog.canonical_count} total (${rbacCatalog.core_count} core + ${rbacCatalog.media_identity_count} media/identity)`
               : isAr
-                ? "187 صلاحية معيارية (يتطلب ربط الخادم للعرض الحي)"
-                : "187 canonical keys (connect backend to load live catalog)"}
+                ? "257 صلاحية معيارية (يتطلب ربط الخادم للعرض الحي)"
+                : "257 canonical permissions (connect backend to load live catalog)"}
           </div>
 
           <div className="relative w-full sm:w-auto">

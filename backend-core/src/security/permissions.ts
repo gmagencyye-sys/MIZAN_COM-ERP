@@ -1,13 +1,13 @@
 import { MizanApiError } from "../contracts/error-catalog.js";
 
 /**
- * MIZAN ERP — Canonical 187-Key RBAC Matrix & Sensitive Field Projection
+ * MIZAN ERP — Canonical 257-Key RBAC Matrix & Sensitive Field Projection
  *
  * Authority:
  *  - Historical baseline CON-04 (`173` keys) preserved in governance records.
  *  - Owner Decision OD-2026-12-13-04 (3 dedicated Media & Identity keys).
- *  - Owner Decision OD-2026-12-13-05 (CONF-06 RATIFIED): Canonical 187-key catalog
- *    = 184 Core ERP resource.action keys + 3 Media/Identity keys (removing the old `.slice(0, 173)` defect).
+ *  - Owner Decision OD-2026-12-13-05 (CONF-06 RATIFIED): 187-key baseline (184 Core + 3 Media/Identity)
+ *    Owner-approved PR #13 adds 70 Core ERP resource.action keys, bringing the catalog to 257 (254 Core + 3 Media/Identity).
  *
  * Security invariants:
  *  - Deny-by-Default across all 5 canonical roles: owner, admin, accountant, operator, viewer.
@@ -79,10 +79,26 @@ const CORE_RESOURCE_ACTIONS: readonly ResourceActionSpec[] = [
   { resource: "attachment", moduleCode: "M49", actions: ["read", "upload", "delete"] }, // 3
   { resource: "ai", moduleCode: "EXT-AI", actions: ["advisor.read", "scanner.extract"] }, // 2
   { resource: "device", moduleCode: "M57", actions: ["read", "register", "suspend", "revoke"] }, // 4
+  { resource: "payroll_run", moduleCode: "M38", actions: ["read"] }, // 1
+  { resource: "project", moduleCode: "M40", actions: ["read", "create", "update", "complete", "cancel"] }, // 5
+  { resource: "time_entry", moduleCode: "M40", actions: ["read", "create", "update", "submit", "approve", "reject"] }, // 6
+  { resource: "work_order", moduleCode: "M41", actions: ["read", "create", "update", "assign", "complete", "cancel"] }, // 6
+  { resource: "bom", moduleCode: "M42", actions: ["read", "create", "update", "deactivate"] }, // 4
+  { resource: "production_order", moduleCode: "M43", actions: ["read", "create", "update", "release", "complete", "cancel"] }, // 6
+  { resource: "booking_resource", moduleCode: "M44", actions: ["read", "create", "update", "deactivate"] }, // 4
+  { resource: "booking", moduleCode: "M44", actions: ["read", "create", "update", "check_in", "check_out", "cancel"] }, // 6
+  { resource: "crm_lead", moduleCode: "M46", actions: ["read", "create", "update", "convert"] }, // 4
+  { resource: "crm_opportunity", moduleCode: "M46", actions: ["read", "create", "update", "close"] }, // 4
+  { resource: "approval_workflow", moduleCode: "M50", actions: ["read", "create", "update", "activate", "deactivate"] }, // 5
+  { resource: "custom_report", moduleCode: "M53", actions: ["read", "create", "update", "run", "deactivate"] }, // 5
+  { resource: "e_invoice", moduleCode: "M54", actions: ["read", "submit", "configure", "cancel"] }, // 4
+  { resource: "print_layout", moduleCode: "M59", actions: ["read", "create", "update", "publish"] }, // 4
+  { resource: "printer_profile", moduleCode: "M60", actions: ["read", "create", "update", "deactivate"] }, // 4
+  { resource: "print_job", moduleCode: "M60", actions: ["read", "execute"] }, // 2
 ] as const;
 
-// Exact 184 Core ERP permissions across 46 resources (ZERO truncation!)
-export const CORE_PERMISSIONS_184: readonly string[] = Object.freeze(
+// Exact 254 Core ERP permissions across 62 resources (ZERO truncation!)
+export const CORE_PERMISSIONS: readonly string[] = Object.freeze(
   CORE_RESOURCE_ACTIONS.flatMap(({ resource, actions }) => actions.map((action) => `${resource}.${action}`))
 );
 
@@ -93,61 +109,586 @@ export const MEDIA_PROFILE_PERMISSIONS = [
   "media_asset.read",
 ] as const;
 
-// Ratified OD-2026-12-13-05 Canonical 187-Permission Catalog (184 Core + 3 Media/Identity)
-export const CANONICAL_PERMISSIONS_187: readonly string[] = Object.freeze([
-  ...CORE_PERMISSIONS_184,
+// Owner-approved PR #13 Canonical 257-Permission Catalog (254 Core + 3 Media/Identity)
+export const CANONICAL_PERMISSIONS: readonly string[] = Object.freeze([
+  ...CORE_PERMISSIONS,
   ...MEDIA_PROFILE_PERMISSIONS,
 ]);
 
-export const CANONICAL_PERMISSION_SET: ReadonlySet<string> = new Set<string>(CANONICAL_PERMISSIONS_187);
+export const CANONICAL_PERMISSION_SET: ReadonlySet<string> = new Set<string>(CANONICAL_PERMISSIONS);
 export const RECOGNIZED_PERMISSION_SET: ReadonlySet<string> = CANONICAL_PERMISSION_SET;
 
-if (CORE_PERMISSIONS_184.length !== 184) {
-  throw new Error(`RBAC_INVARIANT_VIOLATION: expected 184 core keys, found ${CORE_PERMISSIONS_184.length}`);
+export const E4_E5_EXPANSION_PERMISSIONS: readonly string[] = Object.freeze([
+  "payroll_run.read",
+  "project.read",
+  "project.create",
+  "project.update",
+  "project.complete",
+  "project.cancel",
+  "time_entry.read",
+  "time_entry.create",
+  "time_entry.update",
+  "time_entry.submit",
+  "time_entry.approve",
+  "time_entry.reject",
+  "work_order.read",
+  "work_order.create",
+  "work_order.update",
+  "work_order.assign",
+  "work_order.complete",
+  "work_order.cancel",
+  "bom.read",
+  "bom.create",
+  "bom.update",
+  "bom.deactivate",
+  "production_order.read",
+  "production_order.create",
+  "production_order.update",
+  "production_order.release",
+  "production_order.complete",
+  "production_order.cancel",
+  "booking_resource.read",
+  "booking_resource.create",
+  "booking_resource.update",
+  "booking_resource.deactivate",
+  "booking.read",
+  "booking.create",
+  "booking.update",
+  "booking.check_in",
+  "booking.check_out",
+  "booking.cancel",
+  "crm_lead.read",
+  "crm_lead.create",
+  "crm_lead.update",
+  "crm_lead.convert",
+  "crm_opportunity.read",
+  "crm_opportunity.create",
+  "crm_opportunity.update",
+  "crm_opportunity.close",
+  "approval_workflow.read",
+  "approval_workflow.create",
+  "approval_workflow.update",
+  "approval_workflow.activate",
+  "approval_workflow.deactivate",
+  "custom_report.read",
+  "custom_report.create",
+  "custom_report.update",
+  "custom_report.run",
+  "custom_report.deactivate",
+  "e_invoice.read",
+  "e_invoice.submit",
+  "e_invoice.configure",
+  "e_invoice.cancel",
+  "print_layout.read",
+  "print_layout.create",
+  "print_layout.update",
+  "print_layout.publish",
+  "printer_profile.read",
+  "printer_profile.create",
+  "printer_profile.update",
+  "printer_profile.deactivate",
+  "print_job.read",
+  "print_job.execute"
+]);
+
+export const E4_E5_EXPANSION_ROLE_GRANTS: Readonly<Record<string, readonly RoleCode[]>> = Object.freeze({
+  "payroll_run.read": [
+    "owner",
+    "admin",
+    "accountant"
+  ],
+  "project.read": [
+    "owner",
+    "admin",
+    "accountant",
+    "operator",
+    "viewer"
+  ],
+  "project.create": [
+    "owner",
+    "admin"
+  ],
+  "project.update": [
+    "owner",
+    "admin"
+  ],
+  "project.complete": [
+    "owner",
+    "admin"
+  ],
+  "project.cancel": [
+    "owner",
+    "admin"
+  ],
+  "time_entry.read": [
+    "owner",
+    "admin",
+    "accountant",
+    "operator",
+    "viewer"
+  ],
+  "time_entry.create": [
+    "owner",
+    "admin",
+    "operator"
+  ],
+  "time_entry.update": [
+    "owner",
+    "admin",
+    "operator"
+  ],
+  "time_entry.submit": [
+    "owner",
+    "admin",
+    "operator"
+  ],
+  "time_entry.approve": [
+    "owner",
+    "admin"
+  ],
+  "time_entry.reject": [
+    "owner",
+    "admin"
+  ],
+  "work_order.read": [
+    "owner",
+    "admin",
+    "accountant",
+    "operator",
+    "viewer"
+  ],
+  "work_order.create": [
+    "owner",
+    "admin",
+    "operator"
+  ],
+  "work_order.update": [
+    "owner",
+    "admin",
+    "operator"
+  ],
+  "work_order.assign": [
+    "owner",
+    "admin",
+    "operator"
+  ],
+  "work_order.complete": [
+    "owner",
+    "admin",
+    "operator"
+  ],
+  "work_order.cancel": [
+    "owner",
+    "admin"
+  ],
+  "bom.read": [
+    "owner",
+    "admin",
+    "accountant",
+    "operator",
+    "viewer"
+  ],
+  "bom.create": [
+    "owner",
+    "admin"
+  ],
+  "bom.update": [
+    "owner",
+    "admin"
+  ],
+  "bom.deactivate": [
+    "owner",
+    "admin"
+  ],
+  "production_order.read": [
+    "owner",
+    "admin",
+    "accountant",
+    "operator",
+    "viewer"
+  ],
+  "production_order.create": [
+    "owner",
+    "admin",
+    "operator"
+  ],
+  "production_order.update": [
+    "owner",
+    "admin",
+    "operator"
+  ],
+  "production_order.release": [
+    "owner",
+    "admin",
+    "operator"
+  ],
+  "production_order.complete": [
+    "owner",
+    "admin",
+    "operator"
+  ],
+  "production_order.cancel": [
+    "owner",
+    "admin"
+  ],
+  "booking_resource.read": [
+    "owner",
+    "admin",
+    "accountant",
+    "operator",
+    "viewer"
+  ],
+  "booking_resource.create": [
+    "owner",
+    "admin"
+  ],
+  "booking_resource.update": [
+    "owner",
+    "admin"
+  ],
+  "booking_resource.deactivate": [
+    "owner",
+    "admin"
+  ],
+  "booking.read": [
+    "owner",
+    "admin",
+    "accountant",
+    "operator",
+    "viewer"
+  ],
+  "booking.create": [
+    "owner",
+    "admin",
+    "operator"
+  ],
+  "booking.update": [
+    "owner",
+    "admin",
+    "operator"
+  ],
+  "booking.check_in": [
+    "owner",
+    "admin",
+    "operator"
+  ],
+  "booking.check_out": [
+    "owner",
+    "admin",
+    "operator"
+  ],
+  "booking.cancel": [
+    "owner",
+    "admin"
+  ],
+  "crm_lead.read": [
+    "owner",
+    "admin",
+    "accountant",
+    "operator"
+  ],
+  "crm_lead.create": [
+    "owner",
+    "admin"
+  ],
+  "crm_lead.update": [
+    "owner",
+    "admin"
+  ],
+  "crm_lead.convert": [
+    "owner",
+    "admin"
+  ],
+  "crm_opportunity.read": [
+    "owner",
+    "admin",
+    "accountant",
+    "operator"
+  ],
+  "crm_opportunity.create": [
+    "owner",
+    "admin"
+  ],
+  "crm_opportunity.update": [
+    "owner",
+    "admin"
+  ],
+  "crm_opportunity.close": [
+    "owner",
+    "admin"
+  ],
+  "approval_workflow.read": [
+    "owner",
+    "admin",
+    "accountant",
+    "viewer"
+  ],
+  "approval_workflow.create": [
+    "owner",
+    "admin"
+  ],
+  "approval_workflow.update": [
+    "owner",
+    "admin"
+  ],
+  "approval_workflow.activate": [
+    "owner",
+    "admin"
+  ],
+  "approval_workflow.deactivate": [
+    "owner",
+    "admin"
+  ],
+  "custom_report.read": [
+    "owner",
+    "admin",
+    "accountant",
+    "viewer"
+  ],
+  "custom_report.create": [
+    "owner",
+    "admin",
+    "accountant"
+  ],
+  "custom_report.update": [
+    "owner",
+    "admin",
+    "accountant"
+  ],
+  "custom_report.run": [
+    "owner",
+    "admin",
+    "accountant"
+  ],
+  "custom_report.deactivate": [
+    "owner",
+    "admin"
+  ],
+  "e_invoice.read": [
+    "owner",
+    "admin",
+    "accountant"
+  ],
+  "e_invoice.submit": [
+    "owner",
+    "admin",
+    "accountant"
+  ],
+  "e_invoice.configure": [
+    "owner",
+    "admin"
+  ],
+  "e_invoice.cancel": [
+    "owner",
+    "admin"
+  ],
+  "print_layout.read": [
+    "owner",
+    "admin",
+    "accountant",
+    "operator",
+    "viewer"
+  ],
+  "print_layout.create": [
+    "owner",
+    "admin"
+  ],
+  "print_layout.update": [
+    "owner",
+    "admin"
+  ],
+  "print_layout.publish": [
+    "owner",
+    "admin"
+  ],
+  "printer_profile.read": [
+    "owner",
+    "admin",
+    "accountant",
+    "operator",
+    "viewer"
+  ],
+  "printer_profile.create": [
+    "owner",
+    "admin"
+  ],
+  "printer_profile.update": [
+    "owner",
+    "admin"
+  ],
+  "printer_profile.deactivate": [
+    "owner",
+    "admin"
+  ],
+  "print_job.read": [
+    "owner",
+    "admin",
+    "accountant",
+    "operator",
+    "viewer"
+  ],
+  "print_job.execute": [
+    "owner",
+    "admin",
+    "operator"
+  ]
+});
+
+const E4_E5_EXPANSION_PERMISSION_SET: ReadonlySet<string> = new Set(E4_E5_EXPANSION_PERMISSIONS);
+
+
+if (CORE_PERMISSIONS.length !== 254) {
+  throw new Error(`RBAC_INVARIANT_VIOLATION: expected 254 core keys, found ${CORE_PERMISSIONS.length}`);
 }
-if (CANONICAL_PERMISSIONS_187.length !== 187 || CANONICAL_PERMISSION_SET.size !== 187) {
+if (CANONICAL_PERMISSIONS.length !== 257 || CANONICAL_PERMISSION_SET.size !== 257) {
   throw new Error(
-    `RBAC_INVARIANT_VIOLATION: expected 187 unique canonical keys, found ${CANONICAL_PERMISSIONS_187.length}/${CANONICAL_PERMISSION_SET.size}`
+    `RBAC_INVARIANT_VIOLATION: expected 257 unique canonical keys, found ${CANONICAL_PERMISSIONS.length}/${CANONICAL_PERMISSION_SET.size}`
   );
 }
 
-// Strict 5-Role Permission Matrix (Zero automatic privilege creep on restored 11 keys)
-const OWNER_PERMS = new Set<string>(CANONICAL_PERMISSIONS_187);
+// Strict 5-Role Permission Matrix with explicit allow-lists (PR #13)
+const OWNER_PERMS = new Set<string>(CANONICAL_PERMISSIONS);
 
 const ADMIN_PERMS = new Set<string>(
-  CANONICAL_PERMISSIONS_187.filter(
+  CANONICAL_PERMISSIONS.filter(
     (p) => p !== "export.backup.restore" && p !== "fiscal_period.lock"
   )
 );
 
 const ACCOUNTANT_PERMS = new Set<string>([
-  ...CORE_PERMISSIONS_184.filter(
-    (p) =>
-      (p.endsWith(".read") && !p.startsWith("device.")) ||
-      p.startsWith("journal_draft.") ||
-      p.startsWith("journal_entry.") ||
-      p.startsWith("exchange_rate.") ||
-      p.startsWith("sales_invoice.") ||
-      p.startsWith("sales_return.") ||
-      p.startsWith("supplier_invoice.") ||
-      p.startsWith("purchase_return.") ||
-      p.startsWith("cash_receipt.") ||
-      p.startsWith("payment.") ||
-      p.startsWith("treasury_transfer.") ||
-      p.startsWith("allocation.") ||
-      p.startsWith("bank_reconciliation.") ||
-      p.startsWith("fixed_asset.") ||
-      p.startsWith("depreciation.") ||
-      p.startsWith("expense_claim.") ||
-      p.startsWith("stock_adjustment.") ||
-      p.startsWith("stock_count.") ||
-      p === "fiscal_period.close" ||
-      p === "export.csv" ||
-      p === "export.pdf" ||
-      p === "attachment.upload" ||
-      p === "ai.advisor.read" ||
-      p === "ai.scanner.extract"
-  ),
+  "workspace.read",
+  "workspace.members.read",
+  "entity.read",
+  "entity.members.read",
+  "legal_entity.read",
+  "site.read",
+  "role.read",
+  "currency.read",
+  "exchange_rate.read",
+  "exchange_rate.append",
+  "account.read",
+  "journal.read",
+  "fiscal_period.read",
+  "fiscal_period.close",
+  "journal_draft.read",
+  "journal_draft.create",
+  "journal_draft.update",
+  "journal_draft.delete",
+  "journal_draft.validate",
+  "journal_draft.post",
+  "journal_entry.read",
+  "journal_entry.post",
+  "journal_entry.reverse",
+  "ledger.read",
+  "ledger.trial_balance.read",
+  "ledger.statement.read",
+  "audit_event.read",
+  "approval.read",
+  "party_identity.read",
+  "party_link.read",
+  "party_link.statement.read",
+  "uom.read",
+  "item.read",
+  "item.cost.read",
+  "warehouse.read",
+  "stock_movement.read",
+  "stock_reservation.read",
+  "stock_transfer.read",
+  "stock_count.read",
+  "stock_count.create",
+  "stock_count.record_line",
+  "stock_count.finalize",
+  "stock_count.post_variance",
+  "stock_adjustment.read",
+  "stock_adjustment.create",
+  "stock_adjustment.post",
+  "fifo_layer.read",
+  "fifo_layer.cost.read",
+  "tax_policy.read",
+  "sales_invoice.read",
+  "sales_invoice.create",
+  "sales_invoice.update",
+  "sales_invoice.post",
+  "sales_invoice.reverse",
+  "sales_invoice.print",
+  "sales_invoice.margin.read",
+  "sales_return.read",
+  "sales_return.create",
+  "sales_return.post",
+  "supplier_invoice.read",
+  "supplier_invoice.create",
+  "supplier_invoice.update",
+  "supplier_invoice.post",
+  "supplier_invoice.reverse",
+  "supplier_invoice.match",
+  "purchase_return.read",
+  "purchase_return.create",
+  "purchase_return.post",
+  "cash_account.read",
+  "bank_account.read",
+  "cash_receipt.read",
+  "cash_receipt.create",
+  "cash_receipt.post",
+  "cash_receipt.reverse",
+  "payment.read",
+  "payment.create",
+  "payment.post",
+  "payment.reverse",
+  "treasury_transfer.read",
+  "treasury_transfer.create",
+  "treasury_transfer.post",
+  "treasury_transfer.reverse",
+  "allocation.read",
+  "allocation.apply",
+  "allocation.unapply",
+  "bank_reconciliation.read",
+  "bank_reconciliation.import",
+  "bank_reconciliation.match",
+  "bank_reconciliation.finalize",
+  "fixed_asset.read",
+  "fixed_asset.create",
+  "fixed_asset.update",
+  "fixed_asset.capitalize",
+  "fixed_asset.dispose",
+  "depreciation.read",
+  "depreciation.preview",
+  "depreciation.post",
+  "depreciation.reverse",
+  "expense_claim.read",
+  "expense_claim.submit",
+  "expense_claim.approve",
+  "expense_claim.reimburse",
+  "report.financial.read",
+  "report.inventory.read",
+  "report.aging.read",
+  "report.tax.read",
+  "report.cost_margin.read",
+  "export.csv",
+  "export.pdf",
+  "attachment.read",
+  "attachment.upload",
+  "ai.advisor.read",
+  "ai.scanner.extract",
+  "payroll_run.read",
+  "project.read",
+  "time_entry.read",
+  "work_order.read",
+  "bom.read",
+  "production_order.read",
+  "booking_resource.read",
+  "booking.read",
+  "crm_lead.read",
+  "crm_opportunity.read",
+  "approval_workflow.read",
+  "custom_report.read",
+  "custom_report.create",
+  "custom_report.update",
+  "custom_report.run",
+  "e_invoice.read",
+  "e_invoice.submit",
+  "print_layout.read",
+  "printer_profile.read",
+  "print_job.read",
   "profile.avatar.write",
   "media_asset.read",
 ]);
@@ -182,18 +723,99 @@ const OPERATOR_PERMS = new Set<string>([
   "ai.scanner.extract",
   "profile.avatar.write",
   "media_asset.read",
+  "project.read",
+  "time_entry.read",
+  "time_entry.create",
+  "time_entry.update",
+  "time_entry.submit",
+  "work_order.read",
+  "work_order.create",
+  "work_order.update",
+  "work_order.assign",
+  "work_order.complete",
+  "bom.read",
+  "production_order.read",
+  "production_order.create",
+  "production_order.update",
+  "production_order.release",
+  "production_order.complete",
+  "booking_resource.read",
+  "booking.read",
+  "booking.create",
+  "booking.update",
+  "booking.check_in",
+  "booking.check_out",
+  "crm_lead.read",
+  "crm_opportunity.read",
+  "print_layout.read",
+  "printer_profile.read",
+  "print_job.read",
+  "print_job.execute",
 ]);
 
 const VIEWER_PERMS = new Set<string>([
-  ...CORE_PERMISSIONS_184.filter(
-    (p) =>
-      p.endsWith(".read") &&
-      !p.includes("cost") &&
-      !p.includes("margin") &&
-      !p.startsWith("audit_event.") &&
-      !p.startsWith("ai.") &&
-      !p.startsWith("device.")
-  ),
+  "workspace.read",
+  "workspace.members.read",
+  "entity.read",
+  "entity.members.read",
+  "legal_entity.read",
+  "site.read",
+  "role.read",
+  "currency.read",
+  "exchange_rate.read",
+  "account.read",
+  "journal.read",
+  "fiscal_period.read",
+  "journal_draft.read",
+  "journal_entry.read",
+  "ledger.read",
+  "ledger.trial_balance.read",
+  "ledger.statement.read",
+  "approval.read",
+  "party_identity.read",
+  "party_link.read",
+  "party_link.statement.read",
+  "uom.read",
+  "item.read",
+  "warehouse.read",
+  "stock_movement.read",
+  "stock_reservation.read",
+  "stock_transfer.read",
+  "stock_count.read",
+  "stock_adjustment.read",
+  "fifo_layer.read",
+  "tax_policy.read",
+  "sales_invoice.read",
+  "sales_return.read",
+  "supplier_invoice.read",
+  "purchase_return.read",
+  "cash_account.read",
+  "bank_account.read",
+  "cash_receipt.read",
+  "payment.read",
+  "treasury_transfer.read",
+  "allocation.read",
+  "bank_reconciliation.read",
+  "fixed_asset.read",
+  "depreciation.read",
+  "expense_claim.read",
+  "report.financial.read",
+  "report.inventory.read",
+  "report.aging.read",
+  "report.tax.read",
+  "attachment.read",
+  "project.read",
+  "time_entry.read",
+  "work_order.read",
+  "bom.read",
+  "production_order.read",
+  "booking_resource.read",
+  "booking.read",
+  "approval_workflow.read",
+  "custom_report.read",
+  "print_layout.read",
+  "printer_profile.read",
+  "print_job.read",
   "profile.avatar.write",
   "media_asset.read",
 ]);
@@ -212,7 +834,7 @@ export interface PermissionCatalogEntry {
   readonly action: string;
   readonly moduleCode: string;
   readonly category: "core" | "media_identity";
-  readonly authoritySource: "CON-04" | "OD-2026-12-13-04" | "OD-2026-12-13-05";
+  readonly authoritySource: "CON-04" | "OD-2026-12-13-04" | "OD-2026-12-13-05" | "OWNER_FULL_SLICE_DELEGATION_PR13";
   readonly allowedRoles: readonly RoleCode[];
 }
 
@@ -240,7 +862,7 @@ export const PERMISSION_CATALOG_METADATA: readonly PermissionCatalogEntry[] = Ob
         action,
         moduleCode,
         category: "core",
-        authoritySource: RESTORED_CONF06_KEYS.has(key) ? "OD-2026-12-13-05" : "CON-04",
+        authoritySource: E4_E5_EXPANSION_PERMISSION_SET.has(key) ? "OWNER_FULL_SLICE_DELEGATION_PR13" : RESTORED_CONF06_KEYS.has(key) ? "OD-2026-12-13-05" : "CON-04",
         allowedRoles: ALL_ROLE_CODES.filter((role) => ROLE_PERMISSION_MAP[role].has(key)),
       };
     })

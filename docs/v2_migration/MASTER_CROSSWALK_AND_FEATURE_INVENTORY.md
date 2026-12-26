@@ -360,3 +360,13 @@ M59 source discrepancy remains unchanged: `فروقات_الوحدات!B63 = A4 
 - Android parity: assets/contracts/installments/deposits/profitability have corresponding native Room surfaces; Android maintenance-log UI/Room workflow has no matching Web Online-Only CRUD workflow. Cloud Mode blocks local Room writes. Track as P2, not closed; it remains mandatory V1.0.
 - M39 RBAC: `fixed_asset.read` and `account.read` Owner/Admin/Accountant/Viewer; asset create/update, journal draft/post, cash receipt and payment post Owner/Admin/Accountant; `approval.approve` Owner/Admin; Operator has no M39 permissions.
 - Findings: 0 P0 proven / 0 open P1 in PR #12 scope. Existing M38 catalogue-vs-REST read-permission alignment remains separately OPEN. `ADR-024/025 = DRAFT`, `TD-06 = OPEN`; Room v8/app/** frozen until E5 unlock; C01–C09 NOT_VERIFIED.
+
+---
+
+## PR #13 — RBAC 257 Catalog and M38 Alignment (2026-12-26)
+
+Code HEAD 2e9447e663591285ea72fed7db4beeb691a1abf2; Run #400 (51882570525) = 10/10 SUCCESS. Canonical RBAC 257 = 254 Core + 3 Media/Identity; 70 new permission keys; 200 explicit grants (Owner 70, Admin 70, Accountant 20, Operator 28, Viewer 12). Migration 0029 makes 29 forward migrations and updates twelve module read mappings plus M48 label; M47/M49 unchanged, no new tables/RLS, migrations 0001..0028 immutable. M38 registry/REST/Web read gate now aligns on payroll_run.read; report.cost_margin.read remains for sensitive projections. M38 P2 CLOSED.
+
+Run #400: PG16/PG17 each 148/148 unit and 62/62 live PG; 151 FORCE RLS; zero FLOAT/REAL/DOUBLE; Web 118/118; Android APK/Robolectric and Room v8 check PASS; O2C/P2P/Batch3 Chromium, Firestore, Docker and Mobile/Tablet PASS. No new financial/inventory posting slice is claimed; existing reconciliations remain 0.00 and five protected zero assertions are unchanged.
+
+Findings: 0 P0 / 0 P1 in PR13. P2: descriptive Docker migration comment says 23 while runtime verifies 29; prior M39 Android maintenance/Web Online-Only parity remains open. Catalogue 47/60; vertical 46/60; M57 PARTIAL. ADR-023 FROZEN; ADR-024/025 ACCEPTED; TD-06, TD-07/CON-14, AUD-09 OPEN; C01–C09 NOT_VERIFIED. All M01–M60 mandatory V1.0 Universal.
