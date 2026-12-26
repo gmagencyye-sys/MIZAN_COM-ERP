@@ -261,7 +261,7 @@ CREATE OR REPLACE FUNCTION public.fn_guard_time_entry_immutability()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
-AS $
+AS $$
 BEGIN
   IF TG_OP = 'DELETE' THEN
     RAISE EXCEPTION 'TIME_ENTRY_DELETE_FORBIDDEN: time_entries rows cannot be deleted'
