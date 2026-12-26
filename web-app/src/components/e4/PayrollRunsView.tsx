@@ -54,7 +54,7 @@ export const PayrollRunsView: React.FC<PayrollRunsViewProps> = ({
   const aeId = tenantContext.accountingEntityId.trim();
   const permissions = useMemo(() => new Set(entityContext?.actor.permissions ?? []), [entityContext?.actor.permissions]);
   const hasPerm = useCallback((key: string) => (entityContext ? permissions.has(key) : false), [entityContext, permissions]);
-  const canRead = hasPerm("journal_entry.read") && hasPerm("report.cost_margin.read");
+  const canRead = hasPerm("payroll_run.read") && hasPerm("report.cost_margin.read");
   const canReadCompensation =
     hasPerm("sales_invoice.margin.read") && hasPerm("item.cost.read") && hasPerm("report.cost_margin.read");
   const canCreate = hasPerm("journal_draft.create");

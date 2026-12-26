@@ -1,13 +1,13 @@
 import { MizanApiError } from "../contracts/error-catalog.js";
 
 /**
- * MIZAN ERP — Canonical 187-Key RBAC Matrix & Sensitive Field Projection
+ * MIZAN ERP — Canonical 257-Key RBAC Matrix & Sensitive Field Projection
  *
  * Authority:
  *  - Historical baseline CON-04 (`173` keys) preserved in governance records.
  *  - Owner Decision OD-2026-12-13-04 (3 dedicated Media & Identity keys).
- *  - Owner Decision OD-2026-12-13-05 (CONF-06 RATIFIED): Canonical 187-key catalog
- *    = 184 Core ERP resource.action keys + 3 Media/Identity keys (removing the old `.slice(0, 173)` defect).
+ *  - Owner Decision OD-2026-12-13-05 (CONF-06 RATIFIED): 187-key baseline (184 Core + 3 Media/Identity)
+ *    Owner-approved PR #13 adds 70 Core ERP resource.action keys, bringing the catalog to 257 (254 Core + 3 Media/Identity).
  *
  * Security invariants:
  *  - Deny-by-Default across all 5 canonical roles: owner, admin, accountant, operator, viewer.

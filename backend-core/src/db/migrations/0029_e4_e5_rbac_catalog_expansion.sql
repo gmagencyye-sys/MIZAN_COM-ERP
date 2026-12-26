@@ -4,8 +4,6 @@
 -- Strictly additive: no table/schema/RLS changes; migrations 0001..0028 remain immutable.
 -- =============================================================================
 
-BEGIN;
-
 DO $$
 DECLARE
   v_expected INTEGER;
@@ -69,4 +67,3 @@ BEGIN
   END IF;
 END $$;
 
-COMMIT;
