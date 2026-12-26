@@ -213,7 +213,7 @@ REVOKE DELETE, TRUNCATE ON TABLE public.work_orders FROM PUBLIC, mizan_app, miza
 CREATE OR REPLACE FUNCTION public.fn_guard_work_order_immutability()
 RETURNS trigger
 LANGUAGE plpgsql
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
   IF TG_OP = 'DELETE' THEN
