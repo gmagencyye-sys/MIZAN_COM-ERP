@@ -192,7 +192,7 @@ test("Wave 2B: 1. SSR render of OnboardingWizardView, TeamInvitationsView, Barco
   }
 });
 
-test("Wave 2B: 2. Static Invariants: Zero float calculations, Zero persistent auth storage tokens, and 187 canonical RBAC parity", () => {
+test("Wave 2B: 2. Static Invariants: Zero float calculations, Zero persistent auth storage tokens, and 257 canonical RBAC parity", () => {
   const newComponentFiles = [
     path.resolve(__dirname, "../src/components/onboarding/OnboardingWizardView.tsx"),
     path.resolve(__dirname, "../src/components/onboarding/TeamInvitationsView.tsx"),
@@ -211,8 +211,8 @@ test("Wave 2B: 2. Static Invariants: Zero float calculations, Zero persistent au
     assert.ok(!code.includes("defaultCurrency = 'USD'"), `No hardcoded USD default in ${filePath}`);
   }
 
-  // Verify permission catalog remains frozen at 187 items
-  assert.equal(CANONICAL_PERMISSION_SET.size, 187);
+  // Verify permission catalog remains at the owner-approved 257 items
+  assert.equal(CANONICAL_PERMISSION_SET.size, 257);
   assert.ok(CANONICAL_PERMISSION_SET.has("item.barcode.manage"));
   assert.ok(CANONICAL_PERMISSION_SET.has("warehouse.read"));
 });

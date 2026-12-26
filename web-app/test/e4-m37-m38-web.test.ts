@@ -121,8 +121,7 @@ test("E4 Web M38: payroll access follows REST read permissions and action permis
     locale: "ar", dict: getDictionary("ar"), isOnline: true, tenantContext, entityContext: viewerContext, apiClient,
   }));
   assert.equal(viewerHtml.includes('data-testid="payroll-runs-view"'), false);
-  assert.ok(viewerHtml.includes("payroll_run.read"));
-  assert.ok(viewerHtml.includes("report.cost_margin.read"));
+  assert.ok(viewerHtml.includes(getDictionary("ar").m38ReadPermissionRequired));
 
   const operatorContext = makeEntityContext("operator", ["expense_claim.read", "payment.post"]);
   const operatorHtml = renderToStaticMarkup(React.createElement(PayrollRunsView, {

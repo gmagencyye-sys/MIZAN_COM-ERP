@@ -197,11 +197,11 @@ test("1. P2P & Inventory MizanWebApiClient POST/PUT envelopes carry schema_versi
   }
 });
 
-test("2. Every hasPerm(...) key in P2pInventoryWorkspaceView.tsx belongs strictly to the 187 canonical RBAC catalog", () => {
+test("2. Every hasPerm(...) key in P2pInventoryWorkspaceView.tsx belongs strictly to the 257 canonical RBAC catalog", () => {
   assert.equal(
     CANONICAL_PERMISSION_SET.size,
-    187,
-    `Expected exactly 187 canonical permissions, found ${CANONICAL_PERMISSION_SET.size}`
+    257,
+    `Expected exactly 257 canonical permissions, found ${CANONICAL_PERMISSION_SET.size}`
   );
 
   const viewSrc = fs.readFileSync(P2P_VIEW_PATH, "utf8");
