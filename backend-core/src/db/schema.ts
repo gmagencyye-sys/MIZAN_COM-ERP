@@ -1,3 +1,5 @@
+import { sql } from "drizzle-orm";
+
 import {
   bigint,
   boolean,
@@ -13,6 +15,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -1749,6 +1752,9 @@ export const workOrders = pgTable(
   (t) => [
     unique("uq_work_orders_ae_id").on(t.accountingEntityId, t.id),
     unique("uq_work_orders_ae_number").on(t.accountingEntityId, t.workOrderNumber),
+    uniqueIndex("uq_work_orders_ae_idempotency")
+      .on(t.accountingEntityId, t.idempotencyKey)
+      .where(sql`${t.idempotencyKey} IS NOT NULL`),
     index("idx_work_orders_ae_status_scheduled").on(t.accountingEntityId, t.status, t.scheduledDate),
     foreignKey({
       name: "fk_work_orders_ae_project",

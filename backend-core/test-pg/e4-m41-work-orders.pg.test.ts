@@ -346,7 +346,7 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
     }
   });
 
-  it("closes full M41 vertical: lifecycle, AUD-09 variance, SQL freeze, RBAC 5 roles, cost redaction, tenant isolation, M56 snapshot, and 0 reconciliations", async () => {
+  it("verifies M41 backend/REST/PostgreSQL slice: lifecycle, AUD-09 variance, SQL freeze, RBAC 5 roles, cost redaction, tenant isolation, M56 snapshot, and 0 reconciliations", async () => {
     const db = await createIsolatedDb("full_cycle");
     try {
       await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
@@ -624,6 +624,26 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
       assert.equal(
         (adminCancel.json["data"] as { work_order: Record<string, unknown> }).work_order["status"],
         "cancelled"
+      );
+
+      // Cancelled rows are immutable through REST and direct PostgreSQL writes.
+      const patchCancelled = await sendSignedCommand({
+        app,
+        method: "PATCH",
+        aeId: w.aeA,
+        subPath: `/work-orders/${wo2Id}`,
+        token: "tok-m41-owner-a",
+        payload: { title: "Tamper cancelled" },
+      });
+      assert.equal(patchCancelled.status, 409);
+
+      await assert.rejects(
+        () => db.adminExec.query("UPDATE public.work_orders SET title = 'Tamper cancelled' WHERE id = $1", [wo2Id]),
+        /WORK_ORDER_FINALIZED_IMMUTABLE/
+      );
+      await assert.rejects(
+        () => db.adminExec.query("DELETE FROM public.work_orders WHERE id = $1", [wo2Id]),
+        /WORK_ORDER_DELETE_FORBIDDEN/
       );
 
       // AE B cannot read AE A's work orders
