@@ -29,7 +29,7 @@ const PRIORITIES: readonly WorkOrderPriority[] = ["low", "medium", "high", "crit
 const STATUSES: readonly WorkOrderStatus[] = ["open", "in_progress", "completed", "cancelled"];
 
 function validMinor(value: string): boolean {
-  return /^(0|[1-9]\\d*)$/.test(value.trim());
+  return /^(0|[1-9]\d*)$/.test(value.trim());
 }
 
 function statusLabel(status: WorkOrderStatus, isAr: boolean): string {
