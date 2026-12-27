@@ -240,3 +240,42 @@ No new accounting journal or inventory posting operation is claimed closed by PR
 ### Causality
 
 Run #444 and Run #445 completed before this documentation commit. This documentation PR's CI and its later main-push CI are not pre-recorded here.
+
+
+---
+
+## E4 Slice 6 — PR #19: M42 Bill of Materials (BOM) — 2026-12-27
+
+| Evidence gate | Verified result |
+|---|---|
+| PR / code HEAD | [PR #19](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/19); 7 commits; HEAD `d390f4f8643497e34d9540554e4a45e0011eb093`; 50 files |
+| Merge | Squash SHA `27cbccdcd3e1e1032203d3983ceb1cb93c444c12`; verified as exact `main` HEAD |
+| PR CI | [Run #451 / 52139664805](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52139664805) — 10/10 SUCCESS |
+| Main-push CI | [Run #452 / 52147257005](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52147257005) — 10/10 SUCCESS on exact Merge SHA |
+| Audit v2.1 | PG16 71/71; PG17 71/71; Backend 162/162; Web 130/130; 32 migrations / zero float; OpenAPI zero drift; Room v8 checksum preserved; Batch 3 Chromium marker PASS |
+| Mutations | M2–M5 applied and killed; M1 (#15) not applied due to audit-script matcher and is not claimed killed |
+| Merge marker | `AUDIT_PASS_MERGED`, PR comment ID `8126703757` |
+
+### M42 vertical scope and evidence
+- **UI:** `web-app/src/components/e4/BomView.tsx`, Web Online-Only; typed API client; catalogue updated to 50/60.
+- **Backend:** Hono REST routes, Zod contracts, BIGINT decimal-string quantities, OpenAPI 3.1, idempotency and expected-version conflict handling.
+- **PostgreSQL:** additive Migration `0032_e4_m42_bom_hardening.sql`; tenant-scoped BOM headers/lines, fail-closed integrity checks, cycle prevention, immutability/freeze triggers and concurrency protections.
+- **Chromium:** Batch 3 proves create/update/deactivate/reload lifecycle, active M18 item lookup, audit trail, and zero accounting/inventory/production side effects.
+- **RBAC:** existing 257 canonical permissions only; `bom.read` available to five roles; `bom.create/update/deactivate` Owner/Admin only; no #258.
+- **RLS/schema:** no new table/RLS count increase; 151 FORCE RLS remains unchanged. Workflow modification is only the two migration-count literals 31→32.
+- **Room:** frozen v8 SHA-256 `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
+
+### Accounting / inventory result
+M42 adds BOM definitions only. It does not generate journals/postings, stock movements, FIFO valuation/consumption, cash transactions or production orders. No accounting/inventory operation is claimed newly closed. Reconciliation invariants AR/AP/INVENTORY/CASH/FIXED_ASSETS remain `0.00`.
+
+### Remaining P2 and platform boundaries
+1. M42 Web test gap: assert create/edit/deactivate controls are hidden for `bom.read`-only.
+2. M42 Web test gap: assert `BomView` error banner appears on failed save/deactivate.
+3. Android M42 parity = OPEN (E5).
+4. M41 P2 accounting policy: include/exclude open and cancelled work orders in total cost variance remains an Owner/accounting decision; Android M41 parity OPEN (E5).
+5. M39 P2: Android maintenance-log/expense capability has no Web Online-Only CRUD/API parity.
+6. M57 = PARTIAL; TD-06, TD-07, CON-14, AUD-09 (E5) = OPEN; C01–C09 = NOT_VERIFIED.
+7. ADR-023 FROZEN; ADR-024/025 ACCEPTED without unlocking `app/**` or Room v8. All 60 modules remain mandatory V1.0.
+
+### Snapshot causality
+Run #451 and exact main-push Run #452 completed before this evidence update. PR #20's own CI and subsequent main-push CI are intentionally absent from the snapshot.

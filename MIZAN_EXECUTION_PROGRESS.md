@@ -3444,3 +3444,26 @@ PR #9 branch feat/pr9-v1-universal-constitution-alignment → main; base fd1edbe
 - Preserve ADR-023 FROZEN; ADR-024/025 ACCEPTED without unlocking `app/**` or Room v8; TD-06 OPEN; TD-07/CON-14 OPEN; M57 PARTIAL; AUD-09 E5 OPEN; M39 maintenance parity P2 OPEN; C01–C09 NOT_VERIFIED. All M01–M60 remain mandatory V1.0.
 - Baseline remains 31 migrations (`0001..0031`), 151 FORCE RLS tables, 257 canonical permissions (no #258), catalogue flags 49/60 true and 11/60 false, and Room v8 SHA-256 `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
 - Snapshot causality: Run #444 and Run #445 completed before this documentation commit was authored. This documentation PR's CI and any subsequent main-push CI are intentionally not recorded in the snapshot.
+
+
+---
+
+## PR #19 — E4 Slice 6: M42 Bill of Materials — merged evidence (2026-12-27)
+
+### Exact GitHub state and merge proof
+- PR: [#19](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/19), Squash and merge; 7 commits, 50 changed files; exact code HEAD `d390f4f8643497e34d9540554e4a45e0011eb093`; base `5f540253a695f575432c3a843726694f58d45b7e`.
+- Merge SHA / verified main HEAD: `27cbccdcd3e1e1032203d3983ceb1cb93c444c12`.
+- PR-head Run #451 / `52139664805`: **10/10 SUCCESS** on exact code HEAD. Independent Audit v2.1 reports PG16 **71/71**, PG17 **71/71**, Backend **162/162**, Web **130/130**, 32 migrations / zero float, OpenAPI zero drift, Room v8 checksum preserved, and Chromium Batch 3 marker `E4_M42_BOM_BROWSER_E2E=PASS`.
+- Mutation disclosure: applied mutants M2–M5 were all killed: `STALE_BOM_VERSION`, `RBAC bom.create`, `cycle_guard`, and SQL 0032 freeze. Audit check #15 was M1 self-component mutation not applied because of the audit-script matcher; it is not claimed as a surviving mutant and M1 is not claimed killed. Owner accepted this distinction. Check #21's stale-description finding was resolved by the live PR title/body update; the live body was verified against all seven commits, exact HEAD, Run #451 and both open M42 P2 items before merge.
+- Exact main-push Run #452 / `52147257005`: **10/10 SUCCESS** on exact Merge SHA `27cbccdcd3e1e1032203d3983ceb1cb93c444c12`; all ten jobs completed successfully. `AUDIT_PASS_MERGED` posted on PR #19 (comment ID `8126703757`) only after this result.
+- Governance: 32 forward migrations (`0001..0032`); 151 FORCE RLS; 257 canonical permissions, no #258; catalogue flags **50/60 implemented, 10 remaining**; Room v8 SHA-256 remains `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`. Workflow exception was exactly two migration-count literals 31→32. No protected assets were modified.
+- Scope is **Backend / PostgreSQL / Web Online-Only / Chromium** only. M42 creates no journal entries/postings, stock movements, FIFO effects, cash effects, or production orders. The five reconciliation invariants remain AR/AP/INVENTORY/CASH/FIXED_ASSETS = `0.00`; no new accounting/inventory closure is claimed.
+
+### M42 open boundaries retained
+- Android M42 parity = **OPEN (E5)**; no `app/**` or Room v8 unlock.
+- P2 #1: add an isolated Web test proving create/edit/deactivate controls remain hidden for a `bom.read`-only role (production guards exist; backend RBAC is independently tested).
+- P2 #2: add an isolated `BomView` test proving the error banner appears after failed save/deactivate.
+- C01–C09 = **NOT_VERIFIED**; CI containers/emulators are not physical-device or production-live evidence.
+
+### Causality
+PR #451 completed before merge. Run #452 completed at `2026-12-27T17:52:02Z`, before this documentation snapshot. PR #20 documentation-head CI and its later main-push CI are intentionally not recorded here.
