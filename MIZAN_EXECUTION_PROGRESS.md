@@ -3467,3 +3467,17 @@ PR #9 branch feat/pr9-v1-universal-constitution-alignment → main; base fd1edbe
 
 ### Causality
 PR #451 completed before merge. Run #452 completed at `2026-12-27T17:52:02Z`, before this documentation snapshot. PR #20 documentation-head CI and its later main-push CI are intentionally not recorded here.
+
+
+---
+
+## Docs Closure — PR #21 W0-A and Staging sync (live evidence 2026-12-27T22:57:54.612Z)
+
+This is an append-only addendum. Prior execution history is retained without rewriting historical claims.
+
+- GitHub PR #21: CLOSED/MERGED; PR code HEAD `b02a269ab40485d21bbcf1f951388b8d9d8c3ad8`; merge/main SHA `f969a5527265f79aa7233641056f315503b266ab`; merged `2026-12-27T22:23:25Z`.
+- PR CI Run #456 (`52174121574`): 10/10 SUCCESS on exact PR HEAD; completed `2026-12-27T21:34:04Z`. Main push Run #457 (`52180686555`): 10/10 SUCCESS on exact merge SHA; completed `2026-12-27T22:27:57Z`.
+- Neon production: PostgreSQL 17.12; 33/33 migrations (`0001..0033`); 154 public tables; 151 FORCE RLS; 36 SECURITY DEFINER functions owned by `neondb_owner`; `pgcrypto` available but not installed. `mizan_app` is non-superuser and has no BYPASSRLS. Backup branch preserved; dry-run branch absent.
+- Railway `mizan-backend-staging`: Deployment `7a347f61-272f-46d7-8c2d-9f060e58e4bd` SUCCESS on `f969a5527265f79aa7233641056f315503b266ab`; service LIVE, 1/1 replicas; `/api/v1/health` HTTP 200 (269 ms); zero current error-level log rows. `valuesRedacted=true`, so actual app database role remains NOT_VERIFIED.
+- P0 OPEN for W0-B: Signed Identity Context / `app.*` GUC spoofing / audit actor and workspace-membership sync hardening. W0-A platform provisioning channel and M49 storage reclaim path remain OPEN. ADR-023 FROZEN; Room v8 unchanged; C01–C09 NOT_VERIFIED.
+- Causality: the two PR #21 CI runs above completed before this addendum was generated. This Docs PR's own CI and later main-push CI are NOT_RECORDED until they complete.
