@@ -258,15 +258,15 @@ async function seedM41World(adminExec: SqlExecutor) {
 }
 
 describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL + REST)", () => {
-  it("applies 32 migrations idempotently, updates M41 registry, preserves 151 FORCE RLS, and enforces Fail-Closed 0031 pre-checks", async () => {
+  it("applies 33 migrations idempotently, updates M41 registry, preserves 151 FORCE RLS, and enforces Fail-Closed 0031 pre-checks", async () => {
     const db = await createIsolatedDb("mig31");
     try {
       const allFiles = listMigrationFiles(DEFAULT_MIGRATIONS_DIR);
-      assert.equal(allFiles.length, 32);
+      assert.equal(allFiles.length, 33);
       const first = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(first.length, 32);
+      assert.equal(first.length, 33);
       const second = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(second.length, 32);
+      assert.equal(second.length, 33);
       assert.ok(second.every((m) => !m.newlyApplied));
 
       const rlsRes = await db.adminExec.query<{ cnt: string }>(

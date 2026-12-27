@@ -528,13 +528,13 @@ describe("M42 PostgreSQL / REST vertical contract", () => {
         db.adminExec,
         DEFAULT_MIGRATIONS_DIR
       );
-      assert.equal(applied.length, 32);
-      assert.equal(applied.filter((entry) => entry.newlyApplied).length, 32);
+      assert.equal(applied.length, 33);
+      assert.equal(applied.filter((entry) => entry.newlyApplied).length, 33);
       const replay = await runForwardOnlyMigrations(
         db.adminExec,
         DEFAULT_MIGRATIONS_DIR
       );
-      assert.equal(replay.length, 32);
+      assert.equal(replay.length, 33);
       assert.ok(replay.every((entry) => !entry.newlyApplied));
 
       const migration0032 = readFileSync(
@@ -1220,7 +1220,7 @@ describe("M42 PostgreSQL / REST vertical contract", () => {
       const priorMigrations = listMigrationFiles(DEFAULT_MIGRATIONS_DIR).filter(
         (filename) => filename !== "0032_e4_m42_bom_hardening.sql"
       );
-      assert.equal(priorMigrations.length, 31);
+      assert.equal(priorMigrations.length, 32);
       for (const filename of priorMigrations) {
         await execSql(
           readFileSync(resolve(DEFAULT_MIGRATIONS_DIR, filename), "utf8")

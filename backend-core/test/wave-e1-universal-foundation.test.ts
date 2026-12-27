@@ -660,7 +660,7 @@ test("Wave E1 — HTTP API Integration Routes, 4-Axis Flags, PII Redaction, Quot
   });
   assert.equal(disableCfgRes.status, 200);
 
-  // Toggle release flag ONLY on M01 via PUT /config (modules.m01.released = false)
+  // W0-A: release flags are platform-owned; the tenant write must be rejected
   const disableRelRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/config`, {
     method: "PUT",
     headers: {
@@ -676,9 +676,9 @@ test("Wave E1 — HTTP API Integration Routes, 4-Axis Flags, PII Redaction, Quot
       value_type: "boolean",
     }),
   });
-  assert.equal(disableRelRes.status, 200);
+  assert.equal(disableRelRes.status, 403);
 
-  // Toggle entitlement on M44 ONLY via PUT /modules/M44/entitlement (enabled stays true!)
+  // W0-A: entitlements are platform-owned; the tenant write must be rejected
   const entM44Res = await app.request(`/api/v1/entities/${TEST_AE_ID}/modules/M44/entitlement`, {
     method: "PUT",
     headers: {
@@ -688,7 +688,15 @@ test("Wave E1 — HTTP API Integration Routes, 4-Axis Flags, PII Redaction, Quot
     },
     body: JSON.stringify({ status: "DISABLED", notes: "Not subscribed" }),
   });
-  assert.equal(entM44Res.status, 200);
+  assert.equal(entM44Res.status, 403);
+
+  const cfgAfterReject = await app.request(`/api/v1/entities/${TEST_AE_ID}/config`, {
+    headers: { Authorization: "Bearer valid-owner-token" },
+  });
+  assert.equal(cfgAfterReject.status, 200);
+  const cfgKeys = ((await cfgAfterReject.json()) as any).data.map((c: any) => c.config_key);
+  assert.ok(!cfgKeys.includes("m01.released"), "rejected release flag must not be stored");
+  assert.ok(cfgKeys.includes("m10.enabled"), "legitimate tenant setting must persist");
 
   const catAfterRes = await app.request(`/api/v1/entities/${TEST_AE_ID}/modules/universal-catalog`, {
     headers: { Authorization: "Bearer valid-viewer-token" },
@@ -700,7 +708,7 @@ test("Wave E1 — HTTP API Integration Routes, 4-Axis Flags, PII Redaction, Quot
   const m44After = catAfterBody.data.modules.find((m: any) => m.module_code === "M44");
   const m48Viewer = catAfterBody.data.modules.find((m: any) => m.module_code === "M48");
   const m55Viewer = catAfterBody.data.modules.find((m: any) => m.module_code === "M55");
-  assert.equal(m01After.released, false);
+  assert.equal(m01After.released, true);
   assert.equal(m01After.enabled, true);
   assert.equal(m10After.enabled, false);
   assert.equal(m10After.entitled, true);

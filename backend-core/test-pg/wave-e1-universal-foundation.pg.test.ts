@@ -77,11 +77,11 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (151 tables), Res
     db = await createIsolatedDb("wave_e1", "live", { ensureRolesOnPglite: true, poolMax: 10 });
 
     const firstRun = await runForwardOnlyMigrations(db.adminExec);
-    assert.equal(firstRun.length, 32, "All 32 forward-only migrations must execute cleanly");
+    assert.equal(firstRun.length, 33, "All 33 forward-only migrations must execute cleanly");
     assert.ok(firstRun.every((m) => m.newlyApplied === true));
 
     const secondRun = await runForwardOnlyMigrations(db.adminExec);
-    assert.equal(secondRun.length, 32);
+    assert.equal(secondRun.length, 33);
     assert.ok(secondRun.every((m) => m.newlyApplied === false), "Migrations 0026-0029 re-run must be 100% idempotent");
 
     // Verify 151 FORCE RLS tables across public schema (144 + 2 in Migration 0026 + 3 in Migration 0027 + 2 in Migration 0028)
@@ -238,7 +238,46 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (151 tables), Res
       },
       body: JSON.stringify({ status: "DISABLED", notes: "Disabled in PG test" }),
     });
-    assert.equal(entRes.status, 200);
+    assert.equal(entRes.status, 403);
+
+    const releaseRes = await app1.request(`/api/v1/entities/${aeA}/config`, {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${tokenOwnerA}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": "pg-idem-cfg-release",
+      },
+      body: JSON.stringify({
+        scope_type: "ACCOUNTING_ENTITY",
+        config_namespace: "modules",
+        config_key: "m44.released",
+        config_value: true,
+        value_type: "boolean",
+      }),
+    });
+    assert.equal(releaseRes.status, 403);
+
+    const rejectedRows = await db.adminExec.query<{ e: number; c: number; a: number }>(
+      `SELECT
+         (SELECT count(*)::int FROM public.entity_module_entitlements WHERE accounting_entity_id = $1) AS e,
+         (SELECT count(*)::int FROM public.configuration_entries WHERE config_key = 'm44.released') AS c,
+         (SELECT count(*)::int FROM public.audit_logs
+           WHERE accounting_entity_id = $1 AND action = 'module_entitlement.update') AS a`,
+      [aeA]
+    );
+    assert.deepEqual(rejectedRows.rows[0], { e: 0, c: 0, a: 0 });
+
+    await assert.rejects(
+      () =>
+        withTenantAppTransaction(db.runner, aeA, (tx) =>
+          tx.query(
+            `INSERT INTO public.entity_module_entitlements (accounting_entity_id, module_code, status, configured_by_principal_id)
+             VALUES ($1, 'M44', 'ENABLED', $2)`,
+            [aeA, principalOwnerA]
+          )
+        ),
+      /permission denied|42501/i
+    );
 
     // 2. Axis B: Hierarchical Configuration + Secret Masking + PLATFORM 403
     const platReject = await app1.request(`/api/v1/entities/${aeA}/config`, {
@@ -600,7 +639,6 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (151 tables), Res
     );
     const actions = new Set(auditActionsRes.rows.map((r) => r.action));
     for (const expectedAction of [
-      "module_entitlement.update",
       "configuration.upsert",
       "quota.reserve",
       "quota.consume",
@@ -614,6 +652,7 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (151 tables), Res
     ]) {
       assert.ok(actions.has(expectedAction), `Missing audit_logs entry for '${expectedAction}'`);
     }
+    assert.ok(!actions.has("module_entitlement.update"), "rejected entitlement write must not be audited as success");
 
     // -----------------------------------------------------------------------
     // CROSS-TENANT FORCE RLS PROOF under mizan_app as Tenant B
@@ -693,6 +732,87 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (151 tables), Res
         withTenantAppTransaction(db.runner, aeA, (tx) => tx.query(`TRUNCATE TABLE public.declarative_rules`)),
       /permission denied/i
     );
+
+    // W0-A: platform keys and usage counters are protected from direct mizan_app SQL
+    for (const [statement, params] of [
+      [
+        `INSERT INTO public.configuration_entries (scope_type, accounting_entity_id, config_namespace, config_key, config_value, value_type)
+         VALUES ('ACCOUNTING_ENTITY', $1, 'MODULES', 'E4.Released', 'true'::jsonb, 'boolean')`,
+        [aeA],
+      ],
+      [
+        `INSERT INTO public.configuration_entries (scope_type, accounting_entity_id, config_namespace, config_key, config_value, value_type)
+         VALUES ('ACCOUNTING_ENTITY', $1, 'quotas', 'max_monthly_api_calls', '999'::jsonb, 'number')`,
+        [aeA],
+      ],
+      [
+        `INSERT INTO public.quota_usage_ledger (accounting_entity_id, resource_type, delta_amount, balance_after, operation_type, idempotency_key, actor_principal_id)
+         VALUES ($1, 'JOURNAL_ENTRY', -40, 0, 'CONSUME', 'w0a-negative', $2)`,
+        [aeA, principalOwnerA],
+      ],
+      [
+        `INSERT INTO public.quota_usage_ledger (accounting_entity_id, resource_type, delta_amount, balance_after, operation_type, idempotency_key, actor_principal_id)
+         VALUES ($1, 'JOURNAL_ENTRY', 1, 0, 'RESET', 'w0a-reset', $2)`,
+        [aeA, principalOwnerA],
+      ],
+      [`UPDATE public.quota_reservations SET status = 'ACTIVE' WHERE status <> 'ACTIVE'`, []],
+      [`UPDATE public.quota_reservations SET reserved_amount = 1`, []],
+      [`DELETE FROM public.quota_usage_ledger`, []],
+    ] as const) {
+      await assert.rejects(
+        () => withTenantAppTransaction(db.runner, aeA, (tx) => tx.query(statement, [...params]), principalOwnerA),
+        /permission denied|row-level security policy|QUOTA_/i
+      );
+    }
+
+    // W0-A: concurrent replay of one idempotency key yields exactly one ledger row
+    const replayBody = JSON.stringify({
+      resource_type: "JOURNAL_ENTRY",
+      delta_amount: "7",
+      idempotency_key: "pg-w0a-concurrent-1",
+    });
+    const replays = await Promise.all(
+      [1, 2, 3, 4, 5].map(() =>
+        app2.request(`/api/v1/entities/${aeA}/quotas/consume`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${tokenOwnerA}`,
+            "Content-Type": "application/json",
+            "Idempotency-Key": "pg-w0a-concurrent-1",
+          },
+          body: replayBody,
+        })
+      )
+    );
+    assert.deepEqual(replays.map((r) => r.status), [200, 200, 200, 200, 200]);
+    const replayRows = await db.adminExec.query<{ c: number; total: string }>(
+      `SELECT count(*) FILTER (WHERE idempotency_key = 'pg-w0a-concurrent-1')::int AS c, SUM(delta_amount)::text AS total
+       FROM public.quota_usage_ledger WHERE accounting_entity_id = $1 AND resource_type = 'JOURNAL_ENTRY'`,
+      [aeA]
+    );
+    assert.deepEqual(replayRows.rows[0], { c: 1, total: "47" });
+
+    // W0-A: forged balance_after and forged actor are rejected for direct mizan_app SQL
+    for (const [balance, actor, expected] of [
+      [999999, principalOwnerA, /QUOTA_BALANCE_MISMATCH/],
+      [48, principalOwnerB, /QUOTA_ACTOR_MISMATCH/],
+    ] as const) {
+      await assert.rejects(
+        () =>
+          withTenantAppTransaction(
+            db.runner,
+            aeA,
+            (tx) =>
+              tx.query(
+                `INSERT INTO public.quota_usage_ledger (accounting_entity_id, resource_type, delta_amount, balance_after, operation_type, idempotency_key, actor_principal_id)
+                 VALUES ($1, 'JOURNAL_ENTRY', 1, $2, 'CONSUME', 'w0a-forged', $3)`,
+                [aeA, balance, actor]
+              ),
+            principalOwnerA
+          ),
+        expected
+      );
+    }
 
     // M03 Named Journals & M06 Unified Parties live PostgreSQL + FORCE RLS proof
     const crJournalRes = await app2.request(`/api/v1/entities/${aeA}/journals`, {
