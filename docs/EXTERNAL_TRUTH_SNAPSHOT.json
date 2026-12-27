@@ -2,33 +2,33 @@
   "schema_version": "1.0",
   "project": "MIZANCOM ERP360",
   "snapshot_type": "EXTERNAL_TRUTH",
-  "generated_at_utc": "2026-12-27T04:13:41.537Z",
+  "generated_at_utc": "2026-12-27T17:53:00Z",
   "repository": {
     "name": "gmagencyye-sys/MIZAN_COM-ERP",
     "base_branch": "main",
-    "base_sha": "ab336cceeb874027c069793216af14fa76870cff",
-    "execution_branch": "docs/pr17-m41-vertical-closure",
-    "execution_base_sha": "ab336cceeb874027c069793216af14fa76870cff",
+    "base_sha": "27cbccdcd3e1e1032203d3983ceb1cb93c444c12",
+    "execution_branch": "docs/pr20-e4-m42-closure",
+    "execution_base_sha": "27cbccdcd3e1e1032203d3983ceb1cb93c444c12",
     "pull_request": {
-      "number": 17,
+      "number": 19,
       "state": "MERGED",
       "merged": true,
       "merge_method": "squash",
-      "merged_at": "2026-12-27T04:07:07Z",
-      "merge_sha": "ab336cceeb874027c069793216af14fa76870cff",
-      "pr_code_head": "4722e53da945285c7ac8727bb9398562fd004976",
-      "pr_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/17"
+      "merged_at": "2026-12-27T17:45:47Z",
+      "merge_sha": "27cbccdcd3e1e1032203d3983ceb1cb93c444c12",
+      "pr_code_head": "d390f4f8643497e34d9540554e4a45e0011eb093",
+      "pr_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/19"
     },
     "company_accounting": "NOT_INSPECTED_NOT_TOUCHED"
   },
   "baseline": {
-    "migrations": 31,
-    "migration_range": "0001..0031",
+    "migrations": 32,
+    "migration_range": "0001..0032",
     "force_rls_tables": 151,
     "canonical_permissions": 257,
     "permission_258": "ABSENT",
-    "catalog_implemented_true": 49,
-    "catalog_implemented_false": 11,
+    "catalog_implemented_true": 50,
+    "catalog_implemented_false": 10,
     "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
     "accounting_reconciliation": {
       "AR": "0.00",
@@ -86,14 +86,22 @@
     "AUD_09_E5": "OPEN",
     "C01_C09": "NOT_VERIFIED",
     "mandatory_modules": "M01-M60; all remain mandatory V1.0",
-    "accounting_cost_variance_semantics": "P2 OPEN — explicit accounting decision pending for inclusion of open and cancelled work orders"
+    "accounting_cost_variance_semantics": "P2 OPEN — explicit accounting decision pending for inclusion of open and cancelled work orders",
+    "android_M42_parity": "OPEN (E5)",
+    "M42_P2_OPEN": [
+      "Web unit test: bom.read-only role hides create/edit/deactivate controls",
+      "Web unit test: BomView error banner on failed save/deactivate"
+    ],
+    "M41_P2": "OPEN — accounting semantics for total cost variance including open and cancelled work orders require Owner/accounting decision",
+    "M39": "P2 OPEN — Android maintenance log/expense has no Web Online-Only CRUD/API parity"
   },
   "snapshot_causality": {
-    "rule": "Only record runs completed before snapshot generation; do not pre-record this documentation PR CI or its later main-push CI.",
-    "run_444_completed_before_snapshot": true,
-    "run_445_completed_before_snapshot": true,
-    "documentation_pr_ci": "NOT_RECORDED — starts after documentation commit",
-    "documentation_main_push_ci": "NOT_RECORDED — occurs after documentation merge"
+    "rule": "Only record runs completed before snapshot generation; never pre-record documentation-head or later main-push CI.",
+    "generated_at_utc": "2026-12-27T17:53:00Z",
+    "pr19_run_451_completed_before_snapshot": true,
+    "pr19_main_push_run_452_completed_before_snapshot": true,
+    "pr20_documentation_pr_ci": "NOT_RECORDED — starts after PR #20 documentation commit",
+    "pr20_main_push_ci": "NOT_RECORDED — occurs after PR #20 documentation merge"
   },
   "pr17": {
     "pr_ci": {
@@ -121,6 +129,57 @@
     "accounting_posting_closure": "NONE_CLAIMED",
     "open_p2": [
       "Total cost variance semantics including open and cancelled work orders require an explicit accounting decision."
+    ]
+  },
+  "pr19": {
+    "pr_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/19",
+    "code_head": "d390f4f8643497e34d9540554e4a45e0011eb093",
+    "commits": 7,
+    "changed_files": 50,
+    "pr_ci": {
+      "number": 451,
+      "id": 52139664805,
+      "head_sha": "d390f4f8643497e34d9540554e4a45e0011eb093",
+      "conclusion": "success",
+      "jobs": "10/10",
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52139664805"
+    },
+    "audit_v2_1": {
+      "pg16": "71/71",
+      "pg17": "71/71",
+      "backend": "162/162",
+      "web": "130/130",
+      "migrations": 32,
+      "float_types": 0,
+      "openapi": "ZERO_DRIFT",
+      "chromium": "E4_M42_BOM_BROWSER_E2E=PASS",
+      "mutations": {
+        "M1": "NOT_APPLIED — audit-script matcher; not claimed killed",
+        "M2": "KILLED",
+        "M3": "KILLED",
+        "M4": "KILLED",
+        "M5": "KILLED"
+      }
+    },
+    "merge_sha": "27cbccdcd3e1e1032203d3983ceb1cb93c444c12",
+    "main_push_ci": {
+      "number": 452,
+      "id": 52147257005,
+      "event": "push",
+      "head_sha": "27cbccdcd3e1e1032203d3983ceb1cb93c444c12",
+      "conclusion": "success",
+      "jobs": "10/10",
+      "completed_at": "2026-12-27T17:52:02Z",
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52147257005"
+    },
+    "audit_pass_merged_comment_id": 8126703757,
+    "scope": "Backend/PostgreSQL/Web Online-Only/Chromium",
+    "accounting_posting_closure": "NONE_CLAIMED",
+    "open_items": [
+      "Android M42 parity OPEN (E5)",
+      "M42 P2: bom.read-only controls visibility test",
+      "M42 P2: BomView failed save/deactivate error-banner test",
+      "C01-C09 NOT_VERIFIED"
     ]
   }
 }

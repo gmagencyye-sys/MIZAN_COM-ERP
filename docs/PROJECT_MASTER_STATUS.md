@@ -314,3 +314,44 @@ Findings: 0 P0 / 0 P1 in PR13. P2: descriptive Docker migration comment says 23 
 - **P2 OPEN:** accounting semantics for total cost variance when open and cancelled work orders are included remain pending an explicit Owner/accounting decision. Currency-safe grouping does not resolve this policy question.
 - No accounting journal or inventory posting closure is claimed. AR/AP/INVENTORY/CASH/FIXED_ASSETS remain `0.00` reconciliation invariants.
 - Android M41 parity remains OPEN (E5); C01–C09 remain NOT_VERIFIED. PR #17's GitHub CI is not physical-device or production-live proof.
+
+
+---
+
+## PR #19 — M42 Bill of Materials: E4 Slice 6 vertical closure (2026-12-27)
+
+**Merge:** [PR #19](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/19), Squash SHA `27cbccdcd3e1e1032203d3983ceb1cb93c444c12`.  
+**PR code HEAD:** `d390f4f8643497e34d9540554e4a45e0011eb093`; 7 commits; 50 files.  
+**PR CI:** [Run #451](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52139664805) — 10/10 SUCCESS on exact code HEAD.  
+**Main-push CI:** [Run #452](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52147257005) — 10/10 SUCCESS on exact Merge SHA; all ten jobs completed successfully. `AUDIT_PASS_MERGED` comment ID `8126703757`.
+
+### M42 delivered vertical scope
+- Web Online-Only BOM UI: `web-app/src/components/e4/BomView.tsx`; typed API client and catalog sync.
+- Backend REST/Hono + Zod/BigInt contracts/OpenAPI; PostgreSQL persistence and concurrency/freeze controls.
+- Forward-only Migration `0032_e4_m42_bom_hardening.sql`; pinned trigger `search_path = pg_catalog, pg_temp`; tenant-safe integrity and immutability checks.
+- Chromium Batch 3 verifies BOM create/update/deactivate/reload freeze, active M18 item lookup, audit trail, and zero accounting/inventory/production effects.
+- Quantities are BIGINT decimal strings; no money/cost fields are introduced by M42.
+
+### Governance and quantitative baseline
+- **32** forward migrations (`0001..0032`); **151** FORCE RLS tables; **257** canonical permissions; permission #258 absent.
+- Catalogue flags: **50/60 implemented**, **10/60 remaining**. This is a catalogue count, not a blanket assertion that every remaining module is vertically closed or that inherited M57 is complete.
+- Room v8 SHA-256 remains `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`; no Android source/schema unlock.
+- Migration-count workflow exception is limited to two literals 31→32. No protected assets were modified.
+
+### Accounting / inventory boundary
+M42 is structural BOM master data only. It does not create journals, postings, inventory movements, FIFO valuation/consumption, cash transactions or production orders. No new accounting/inventory closure is claimed. Existing AR/AP/INVENTORY/CASH/FIXED_ASSETS reconciliation invariants remain `0.00`.
+
+### Open obligations — not closed by PR #19
+- Android M42 parity: **OPEN (E5)**.
+- M42 P2: (1) isolated Web test for hiding create/edit/deactivate controls for `bom.read`-only; (2) isolated `BomView` error-banner test for failed save/deactivate.
+- M41 P2: accounting decision still required for total cost-variance semantics including open and cancelled work orders; Android M41 parity OPEN (E5).
+- M39: P2 OPEN — Android maintenance-log/expense parity still lacks a Web Online-Only CRUD/API counterpart.
+- M57 = PARTIAL; TD-06 = OPEN; TD-07 / CON-14 = OPEN; AUD-09 (E5) = OPEN; C01–C09 = NOT_VERIFIED.
+- ADR-023 FROZEN; ADR-024/025 ACCEPTED. No acceptance here unlocks `app/**` or Room v8 before explicit E5 Owner unlock.
+- All M01–M60 remain mandatory V1.0 Universal scope; no deferral or omission.
+
+### Independent audit qualification
+Audit v2.1: PG16 71/71, PG17 71/71, Backend 162/162, Web 130/130, SQL audit 32 migrations / zero float, OpenAPI zero drift, Chromium marker PASS. Four applied mutants M2–M5 were killed. M1 check #15 was not applied due to audit-script matching and is not claimed as a killed mutant. This limitation is disclosed, not silently promoted to a pass.
+
+### CI causality
+Run #451 and main-push Run #452 both completed before this documentation commit. PR #20's own CI and its later main-push CI are not recorded in the external snapshot.
