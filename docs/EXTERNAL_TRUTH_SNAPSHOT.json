@@ -2,28 +2,28 @@
   "schema_version": "1.0",
   "project": "MIZANCOM ERP360",
   "snapshot_type": "EXTERNAL_TRUTH",
-  "generated_at_utc": "2026-12-27T17:53:00Z",
+  "generated_at_utc": "2026-12-27T22:57:54.612Z",
   "repository": {
     "name": "gmagencyye-sys/MIZAN_COM-ERP",
     "base_branch": "main",
-    "base_sha": "27cbccdcd3e1e1032203d3983ceb1cb93c444c12",
-    "execution_branch": "docs/pr20-e4-m42-closure",
-    "execution_base_sha": "27cbccdcd3e1e1032203d3983ceb1cb93c444c12",
+    "base_sha": "f969a5527265f79aa7233641056f315503b266ab",
+    "execution_branch": "docs/w0a-and-staging-sync-closure",
+    "execution_base_sha": "f969a5527265f79aa7233641056f315503b266ab",
     "pull_request": {
-      "number": 19,
+      "number": 21,
       "state": "MERGED",
       "merged": true,
       "merge_method": "squash",
-      "merged_at": "2026-12-27T17:45:47Z",
-      "merge_sha": "27cbccdcd3e1e1032203d3983ceb1cb93c444c12",
-      "pr_code_head": "d390f4f8643497e34d9540554e4a45e0011eb093",
-      "pr_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/19"
+      "merged_at": "2026-12-27T22:23:25Z",
+      "merge_sha": "f969a5527265f79aa7233641056f315503b266ab",
+      "pr_code_head": "b02a269ab40485d21bbcf1f951388b8d9d8c3ad8",
+      "pr_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/21"
     },
     "company_accounting": "NOT_INSPECTED_NOT_TOUCHED"
   },
   "baseline": {
-    "migrations": 32,
-    "migration_range": "0001..0032",
+    "migrations": 33,
+    "migration_range": "0001..0033",
     "force_rls_tables": 151,
     "canonical_permissions": 257,
     "permission_258": "ABSENT",
@@ -36,7 +36,9 @@
       "INVENTORY": "0.00",
       "CASH": "0.00",
       "FIXED_ASSETS": "0.00"
-    }
+    },
+    "public_tables": 154,
+    "room_v8_git_blob_sha": "6439c93eb940c02546814e89c3c41d78bbec1648"
   },
   "pr15": {
     "pr_ci": {
@@ -93,15 +95,20 @@
       "Web unit test: BomView error banner on failed save/deactivate"
     ],
     "M41_P2": "OPEN — accounting semantics for total cost variance including open and cancelled work orders require Owner/accounting decision",
-    "M39": "P2 OPEN — Android maintenance log/expense has no Web Online-Only CRUD/API parity"
+    "M39": "P2 OPEN — Android maintenance log/expense has no Web Online-Only CRUD/API parity",
+    "signed_identity_context": "P0 OPEN — production blocker deferred to W0-B: mizan_app can spoof app.* GUC context; fn_append_audit_log actor verification and fn_wave2a_sync_workspace_membership hardening remain open.",
+    "platform_entitlement_provisioning": "OPEN — dedicated platform administration channel for entitlements and quota provisioning is absent.",
+    "m49_storage_reclaim": "OPEN — trusted recovery/reclaim path for used_storage_bytes remains undefined.",
+    "railway_database_identity": "NOT_VERIFIED — Railway valuesRedacted=true; Neon mizan_app exists and has rolbypassrls=false.",
+    "room_v8": "FROZEN — unchanged; no app/** or Room v8 modification."
   },
   "snapshot_causality": {
-    "rule": "Only record runs completed before snapshot generation; never pre-record documentation-head or later main-push CI.",
-    "generated_at_utc": "2026-12-27T17:53:00Z",
-    "pr19_run_451_completed_before_snapshot": true,
-    "pr19_main_push_run_452_completed_before_snapshot": true,
-    "pr20_documentation_pr_ci": "NOT_RECORDED — starts after PR #20 documentation commit",
-    "pr20_main_push_ci": "NOT_RECORDED — occurs after PR #20 documentation merge"
+    "rule": "Only record runs completed before snapshot generation; never pre-record this Docs PR CI or any later main-push CI.",
+    "generated_at_utc": "2026-12-27T22:57:54.612Z",
+    "pr21_run_456_completed_before_snapshot": true,
+    "pr21_main_push_run_457_completed_before_snapshot": true,
+    "docs_closure_pr_ci": "NOT_RECORDED — starts after the Docs PR commit.",
+    "docs_closure_main_push_ci": "NOT_RECORDED — occurs only after a future merge."
   },
   "pr17": {
     "pr_ci": {
@@ -181,5 +188,96 @@
       "M42 P2: BomView failed save/deactivate error-banner test",
       "C01-C09 NOT_VERIFIED"
     ]
-  }
+  },
+  "pr21": {
+    "code_head": "b02a269ab40485d21bbcf1f951388b8d9d8c3ad8",
+    "merge_sha": "f969a5527265f79aa7233641056f315503b266ab",
+    "merged_at": "2026-12-27T22:23:25Z",
+    "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/21",
+    "pr_ci": {
+      "run_number": 456,
+      "run_id": 52174121574,
+      "head_sha": "b02a269ab40485d21bbcf1f951388b8d9d8c3ad8",
+      "conclusion": "success",
+      "jobs": "10/10",
+      "completed_at": "2026-12-27T21:34:04Z",
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52174121574"
+    },
+    "main_push_ci": {
+      "run_number": 457,
+      "run_id": 52180686555,
+      "event": "push",
+      "head_sha": "f969a5527265f79aa7233641056f315503b266ab",
+      "conclusion": "success",
+      "jobs": "10/10",
+      "started_at": "2026-12-27T22:23:28Z",
+      "completed_at": "2026-12-27T22:27:57Z",
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52180686555"
+    }
+  },
+  "staging_sync": {
+    "verified_at_utc": "2026-12-27T22:57:54.612Z",
+    "neon": {
+      "project": "mizan-erp-staging",
+      "branch": "production",
+      "branch_id": "br-holy-butterfly-bhr1b4pv",
+      "postgres_version": "17.12",
+      "migrations": 33,
+      "distinct_migrations": 33,
+      "latest_migration": "0033_w0a_platform_owned_controls.sql",
+      "valid_sha256": 33,
+      "invalid_sha256": 0,
+      "migrations_0022_0033_main_hash_match": "12/12",
+      "public_tables": 154,
+      "force_rls_tables": 151,
+      "security_definer_functions": 36,
+      "security_definer_owners": [
+        "neondb_owner"
+      ],
+      "mizan_app": {
+        "rolcanlogin": true,
+        "rolsuper": false,
+        "rolbypassrls": false
+      },
+      "pgcrypto": {
+        "available": true,
+        "installed": false
+      },
+      "backup_branch": {
+        "name": "backup-pre-sync-0021-20261228",
+        "id": "br-aged-bird-bhwnwyua",
+        "present": true
+      },
+      "dryrun_branch": {
+        "id": "br-restless-queen-bhvnwjpk",
+        "present": false
+      }
+    },
+    "railway": {
+      "project": "MIZAN ERP Staging",
+      "environment": "production",
+      "service": "mizan-backend-staging",
+      "deployment_id": "7a347f61-272f-46d7-8c2d-9f060e58e4bd",
+      "status": "SUCCESS",
+      "commit_sha": "f969a5527265f79aa7233641056f315503b266ab",
+      "service_state": "live",
+      "replicas": "1/1",
+      "health": {
+        "path": "/api/v1/health",
+        "status": 200,
+        "latency_ms": 269,
+        "verified": true
+      },
+      "error_log_count": 0,
+      "values_redacted": true,
+      "application_database_identity": "NOT_VERIFIED"
+    }
+  },
+  "open_blockers": [
+    "P0 OPEN (W0-B): Signed Identity Context; mizan_app app.* GUC spoofing; harden fn_append_audit_log actor verification and fn_wave2a_sync_workspace_membership.",
+    "Railway application database role identity: NOT_VERIFIED (Railway valuesRedacted=true); Neon mizan_app role exists with rolbypassrls=false.",
+    "W0-A operational dependency OPEN: no dedicated platform administration/provisioning channel for entitlements and quota limits.",
+    "M49 dependency OPEN: trusted used_storage_bytes storage-reclaim/recovery path.",
+    "C01-C09 = NOT_VERIFIED; ADR-023 = FROZEN; Room v8 frozen and unchanged."
+  ]
 }

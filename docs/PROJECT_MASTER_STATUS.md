@@ -355,3 +355,39 @@ Audit v2.1: PG16 71/71, PG17 71/71, Backend 162/162, Web 130/130, SQL audit 32 m
 
 ### CI causality
 Run #451 and main-push Run #452 both completed before this documentation commit. PR #20's own CI and its later main-push CI are not recorded in the external snapshot.
+
+
+---
+
+## PR #21 (W0-A) and Staging synchronization — live evidence addendum (2026-12-27T22:57:54.612Z)
+
+> Append-only record. Historical entries above are retained unchanged. This addendum was assembled from live GitHub, Neon and Railway connector reads at the timestamp above.
+
+### GitHub — PR #21 closure
+- PR [#21](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/21) is **CLOSED / MERGED** (Squash); code HEAD `b02a269ab40485d21bbcf1f951388b8d9d8c3ad8`; merge SHA and then-current `main` HEAD: `f969a5527265f79aa7233641056f315503b266ab`; merged at `2026-12-27T22:23:25Z`.
+- PR HEAD CI [Run #456](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52174121574): **10/10 SUCCESS**, exact PR HEAD; all ten jobs completed by `2026-12-27T21:34:04Z`.
+- Post-merge `main` push CI [Run #457](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52180686555): **10/10 SUCCESS** on exact merge SHA; started `2026-12-27T22:23:28Z`, all ten jobs completed by `2026-12-27T22:27:57Z`.
+- `main` contains **33** forward migration files (`0001..0033`). Room v8 `app/schemas/com.example.data.local.MizanDatabase/8.json` remains SHA-256 `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`, Git blob `6439c93eb940c02546814e89c3c41d78bbec1648`; PR #21 changed-file listing contains no Room v8 schema file.
+
+### Neon — live Staging database
+- Project `mizan-erp-staging`, branch `production` (`br-holy-butterfly-bhr1b4pv`), PostgreSQL `17.12`.
+- `public.schema_migrations`: **33 rows / 33 distinct filenames**, latest `0033_w0a_platform_owned_controls.sql`; **33 valid SHA-256 / 0 invalid**. Migration files `0022..0033` matched main source hashes **12/12**.
+- Public tables: **154**; RLS enabled: **151**; FORCE RLS: **151**. SECURITY DEFINER functions: **36**, owner `neondb_owner`.
+- `mizan_app`: login role, `rolsuper=false`, `rolbypassrls=false`. `pgcrypto`: available in PostgreSQL, **not installed**.
+- Backup branch `backup-pre-sync-0021-20261228` (`br-aged-bird-bhwnwyua`) exists. Temporary dry-run branch `br-restless-queen-bhvnwjpk` is absent.
+
+### Railway — live Staging service
+- Project `MIZAN ERP Staging`, environment `production`, service `mizan-backend-staging`: live/online, **1/1** replicas.
+- Deployment `7a347f61-272f-46d7-8c2d-9f060e58e4bd`: **SUCCESS**, commit `f969a5527265f79aa7233641056f315503b266ab`.
+- Railway verifier `e636763b-a6ca-4f81-9014-9f27696a6827`: `GET /api/v1/health` **HTTP 200**, 269 ms. Current query of service `level=error` logs returned **0 rows**.
+- Railway variable values are redacted (`valuesRedacted=true`). Therefore the actual PostgreSQL login identity used by the application is **NOT_VERIFIED**. Neon confirms that role `mizan_app` exists and does not have BYPASSRLS; this does not prove Railway is using it.
+
+### Governance and remaining blockers
+- **P0 OPEN — deferred to W0-B:** Signed Identity Context. `mizan_app` can spoof `app.*` GUC context; `fn_append_audit_log` actor verification and `fn_wave2a_sync_workspace_membership` hardening remain required.
+- W0-A operational dependency remains OPEN: no dedicated platform administration/provisioning channel for entitlements and quotas.
+- M49 dependency remains OPEN: trusted `used_storage_bytes` reclaim/recovery path.
+- `ADR-023 = FROZEN`; `C01–C09 = NOT_VERIFIED`; Room v8 remains frozen and unchanged. GitHub Actions containers do not prove C01–C09.
+- No claim is made that W0-B is implemented, nor that Railway's database role identity has been established.
+
+### Causality
+- Snapshot generated at `2026-12-27T22:57:54.612Z`, after PR #21 Run #456 and main-push Run #457 completed. This Docs Closure PR's CI and any subsequent main-push CI are intentionally not recorded here.
