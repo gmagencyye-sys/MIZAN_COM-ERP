@@ -236,7 +236,7 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
     const ok = await mutation(async () => {
       if (action === "assign") return apiClient.assignWorkOrder(aeId, item.id, { employee_id: assignEmployee });
       if (action === "start") return apiClient.startWorkOrder(aeId, item.id);
-      if (action === "complete") return apiClient.completeWorkOrder(aeId, item.id, { actual_cost_minor: canReadCosts ? actualMinor.trim() : "0", completion_notes: completionNotes.trim() || null });
+      if (action === "complete") return apiClient.completeWorkOrder(aeId, item.id, { actual_cost_minor: actualMinor.trim(), completion_notes: completionNotes.trim() || null });
       return apiClient.cancelWorkOrder(aeId, item.id, { cancellation_reason: cancelReason.trim() });
     }, action === "complete" ? (isAr ? "تم إكمال أمر العمل." : "Work order completed.") : action === "cancel" ? (isAr ? "تم إلغاء أمر العمل." : "Work order cancelled.") : action === "start" ? (isAr ? "بدأ تنفيذ أمر العمل." : "Work order started.") : (isAr ? "تم إسناد أمر العمل." : "Work order assigned."));
     if (ok) { setActualMinor("0"); setCompletionNotes(""); setCancelReason(""); }
