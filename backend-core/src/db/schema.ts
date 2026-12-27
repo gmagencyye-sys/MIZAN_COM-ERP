@@ -852,8 +852,67 @@ export const bomHeaders = pgTable(
     outputQtyScaled: bigint("output_qty_scaled", { mode: "bigint" }).notNull(),
     unitScale: smallint("unit_scale").notNull().default(2),
     isActive: boolean("is_active").notNull().default(true),
+    versionNumber: integer("version_number").notNull().default(1),
+    supersedesBomHeaderId: uuid("supersedes_bom_header_id"),
+    effectiveFrom: date("effective_from"),
+    effectiveTo: date("effective_to"),
+    notes: text("notes"),
+    deactivationReason: text("deactivation_reason"),
+    deactivatedByUserId: uuid("deactivated_by_user_id").references(() => principals.id),
+    deactivatedAtUtc: timestamp("deactivated_at_utc", { withTimezone: true }),
+    idempotencyKey: text("idempotency_key"),
+    createdByUserId: uuid("created_by_user_id").references(() => principals.id),
+    updatedByUserId: uuid("updated_by_user_id").references(() => principals.id),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [unique("uq_bom_code").on(t.accountingEntityId, t.bomCode)]
+  (t) => [
+    unique("uq_bom_code").on(t.accountingEntityId, t.bomCode),
+    unique("uq_bom_headers_ae_id").on(t.accountingEntityId, t.id),
+    uniqueIndex("uq_bom_headers_ae_idempotency")
+      .on(t.accountingEntityId, t.idempotencyKey)
+      .where(sql`${t.idempotencyKey} IS NOT NULL`),
+    foreignKey({
+      name: "fk_bom_headers_ae_finished_item",
+      columns: [t.accountingEntityId, t.finishedItemId],
+      foreignColumns: [items.accountingEntityId, items.id],
+    }),
+    foreignKey({
+      name: "fk_bom_headers_ae_supersedes",
+      columns: [t.accountingEntityId, t.supersedesBomHeaderId],
+      foreignColumns: [t.accountingEntityId, t.id],
+    }),
+  ]
+);
+
+export const bomLines = pgTable(
+  "bom_lines",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    bomHeaderId: uuid("bom_header_id").notNull(),
+    componentItemId: uuid("component_item_id").notNull(),
+    lineNo: integer("line_no").notNull(),
+    requiredQtyScaled: bigint("required_qty_scaled", { mode: "bigint" }).notNull(),
+    unitScale: smallint("unit_scale").notNull().default(2),
+  },
+  (t) => [
+    unique("uq_bom_lines_ae_id").on(t.accountingEntityId, t.id),
+    unique("uq_bom_lines_ae_component").on(t.accountingEntityId, t.bomHeaderId, t.componentItemId),
+    unique("uq_bom_lines_ae_line_no").on(t.accountingEntityId, t.bomHeaderId, t.lineNo),
+    foreignKey({
+      name: "fk_bom_lines_ae_header",
+      columns: [t.accountingEntityId, t.bomHeaderId],
+      foreignColumns: [bomHeaders.accountingEntityId, bomHeaders.id],
+    }),
+    foreignKey({
+      name: "fk_bom_lines_ae_component_item",
+      columns: [t.accountingEntityId, t.componentItemId],
+      foreignColumns: [items.accountingEntityId, items.id],
+    }),
+  ]
 );
 
 export const crmLeads = pgTable(
