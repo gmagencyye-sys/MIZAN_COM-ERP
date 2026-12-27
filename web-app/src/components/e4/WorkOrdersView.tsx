@@ -224,8 +224,9 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
     if (ok) setEditingId("");
   };
 
-  const handleAction = async (item: WorkOrderItem, action: "assign" | "start" | "complete" | "cancel") => {
-    if (action === "complete" && !validMinor(actualMinor)) {
+  const handleAction = async (item: WorkOrderItem, action: "assign" | "start" | "complete" | "cancel", actualCostOverride?: string) => {
+    const completionCostMinor = actualCostOverride ?? actualMinor;
+    if (action === "complete" && !validMinor(completionCostMinor)) {
       setError(isAr ? "التكلفة الفعلية يجب أن تكون عدداً صحيحاً غير سالب." : "Actual cost must be a non-negative integer minor-unit string.");
       return;
     }
@@ -236,7 +237,7 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
     const ok = await mutation(async () => {
       if (action === "assign") return apiClient.assignWorkOrder(aeId, item.id, { employee_id: assignEmployee });
       if (action === "start") return apiClient.startWorkOrder(aeId, item.id);
-      if (action === "complete") return apiClient.completeWorkOrder(aeId, item.id, { actual_cost_minor: actualMinor.trim(), completion_notes: completionNotes.trim() || null });
+      if (action === "complete") return apiClient.completeWorkOrder(aeId, item.id, { actual_cost_minor: completionCostMinor.trim(), completion_notes: completionNotes.trim() || null });
       return apiClient.cancelWorkOrder(aeId, item.id, { cancellation_reason: cancelReason.trim() });
     }, action === "complete" ? (isAr ? "تم إكمال أمر العمل." : "Work order completed.") : action === "cancel" ? (isAr ? "تم إلغاء أمر العمل." : "Work order cancelled.") : action === "start" ? (isAr ? "بدأ تنفيذ أمر العمل." : "Work order started.") : (isAr ? "تم إسناد أمر العمل." : "Work order assigned."));
     if (ok) { setActualMinor("0"); setCompletionNotes(""); setCancelReason(""); }
@@ -340,7 +341,7 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
                   {canUpdate && <button type="button" onClick={() => { setEditingId(item.id); setEditTitle(item.title); setEditDescription(item.description ?? ""); setEditDate(item.scheduled_date); setEditPriority(item.priority); }} data-testid={`m41-edit-btn-${item.id}`} className="rounded border px-3 py-2 text-xs">{isAr ? "تعديل" : "Edit"}</button>}
                   {canAssign && lookup.employees.length > 0 && <><select aria-label={isAr ? "الموظف للإسناد" : "Employee to assign"} data-testid={`m41-assign-employee-${item.id}`} value={assignEmployee} onChange={(e) => setAssignEmployee(e.target.value)} className="rounded border bg-transparent p-2 text-xs">{lookup.employees.map((value) => <option key={value.id} value={value.id}>{value.employee_code} — {value.full_name}</option>)}</select><button type="button" disabled={saving || !assignEmployee} onClick={() => void handleAction(item, "assign")} data-testid={`m41-assign-btn-${item.id}`} className="rounded border px-3 py-2 text-xs">{isAr ? "إسناد" : "Assign"}</button></>}
                   {canUpdate && item.status === "open" && <button type="button" disabled={saving} onClick={() => void handleAction(item, "start")} data-testid={`m41-start-btn-${item.id}`} className="inline-flex items-center gap-1 rounded border px-3 py-2 text-xs"><Play className="h-3 w-3" />{isAr ? "بدء التنفيذ" : "Start"}</button>}
-                  {canComplete && <><input aria-label={isAr ? "التكلفة الفعلية بالوحدات الصغرى" : "Actual cost in minor units"} data-testid={`m41-actual-cost-input-${item.id}`} inputMode="numeric" value={actualMinor} onChange={(e) => setActualMinor(e.target.value)} className="w-36 rounded border bg-transparent p-2 text-xs" /><input aria-label={isAr ? "ملاحظات الإكمال" : "Completion notes"} data-testid={`m41-completion-notes-input-${item.id}`} value={completionNotes} onChange={(e) => setCompletionNotes(e.target.value)} placeholder={isAr ? "ملاحظات الإكمال" : "Completion notes"} className="min-w-36 rounded border bg-transparent p-2 text-xs" /><button type="button" disabled={saving} onClick={() => void handleAction(item, "complete")} data-testid={`m41-complete-btn-${item.id}`} className="rounded border px-3 py-2 text-xs">{isAr ? "إكمال" : "Complete"}</button></>}
+                  {canComplete && <><input aria-label={isAr ? "التكلفة الفعلية بالوحدات الصغرى" : "Actual cost in minor units"} data-testid={`m41-actual-cost-input-${item.id}`} name="actual_cost_minor" inputMode="numeric" value={actualMinor} onChange={(e) => setActualMinor(e.target.value)} className="w-36 rounded border bg-transparent p-2 text-xs" /><input aria-label={isAr ? "ملاحظات الإكمال" : "Completion notes"} data-testid={`m41-completion-notes-input-${item.id}`} value={completionNotes} onChange={(e) => setCompletionNotes(e.target.value)} placeholder={isAr ? "ملاحظات الإكمال" : "Completion notes"} className="min-w-36 rounded border bg-transparent p-2 text-xs" /><button type="button" disabled={saving} onClick={(event) => void handleAction(item, "complete", event.currentTarget.closest("article")?.querySelector<HTMLInputElement>('input[name="actual_cost_minor"]')?.value)} data-testid={`m41-complete-btn-${item.id}`} className="rounded border px-3 py-2 text-xs">{isAr ? "إكمال" : "Complete"}</button></>}
                   {canCancel && <><input aria-label={isAr ? "سبب الإلغاء" : "Cancellation reason"} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder={isAr ? "سبب الإلغاء" : "Cancellation reason"} className="min-w-36 rounded border bg-transparent p-2 text-xs" /><button type="button" disabled={saving} onClick={() => void handleAction(item, "cancel")} data-testid={`m41-cancel-btn-${item.id}`} className="rounded border border-red-300 px-3 py-2 text-xs text-red-700">{isAr ? "إلغاء الأمر" : "Cancel"}</button></>}
                 </div>
               )}
