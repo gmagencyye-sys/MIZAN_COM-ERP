@@ -4969,17 +4969,102 @@ export class MizanWebApiClient {
     );
   }
 
-  // E4 Slice 6 — M42 BOM (quantities stay canonical BIGINT strings)
-  getBomLookupOptions(aeId: string) { return this.requestJson<BomLookupOptions>("GET", \`/api/v1/entities/\${encodeURIComponent(aeId)}/boms/lookup-options\`); }
-  listBoms(aeId: string, filters?: { readonly is_active?: boolean; readonly finished_item_id?: string; readonly search?: string }) {
-    const p = new URLSearchParams(); if (filters?.is_active !== undefined) p.set("is_active",String(filters.is_active));
-    if (filters?.finished_item_id) p.set("finished_item_id",filters.finished_item_id); if (filters?.search) p.set("search",filters.search);
-    const qs=p.toString(); return this.requestJson<{readonly items: readonly BomItem[]}>("GET",\`/api/v1/entities/\${encodeURIComponent(aeId)}/boms\${qs?\`?\${qs}\`:""}\`);
+  // E4 Slice 6 — M42 BOM. Quantities remain canonical BIGINT decimal strings.
+  getBomLookupOptions(aeId: string) {
+    return this.requestJson<BomLookupOptions>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/boms/lookup-options`
+    );
   }
-  getBom(aeId: string, id: string) { return this.requestJson<{readonly bom: BomItem}>("GET",\`/api/v1/entities/\${encodeURIComponent(aeId)}/boms/\${encodeURIComponent(id)}\`); }
-  createBom(aeId: string,payload:CreateBomPayload,idempotencyKey?:string) { return this.requestJson<{readonly bom:BomItem}>("POST",\`/api/v1/entities/\${encodeURIComponent(aeId)}/boms\`,{accountingEntityId:aeId,payload,idempotencyKey,wrapCommandEnvelope:true}); }
-  updateBom(aeId:string,id:string,payload:UpdateBomPayload,idempotencyKey?:string) { return this.requestJson<{readonly bom:BomItem}>("PATCH",\`/api/v1/entities/\${encodeURIComponent(aeId)}/boms/\${encodeURIComponent(id)}\`,{accountingEntityId:aeId,payload,idempotencyKey,wrapCommandEnvelope:true}); }
-  deactivateBom(aeId:string,id:string,deactivation_reason:string,idempotencyKey?:string) { return this.requestJson<{readonly bom:BomItem}>("POST",\`/api/v1/entities/\${encodeURIComponent(aeId)}/boms/\${encodeURIComponent(id)}/deactivate\`,{accountingEntityId:aeId,payload:{deactivation_reason},idempotencyKey,wrapCommandEnvelope:true}); }
+
+  listBoms(
+    aeId: string,
+    filters?: {
+      readonly is_active?: boolean;
+      readonly finished_item_id?: string;
+      readonly search?: string;
+    }
+  ) {
+    const params = new URLSearchParams();
+    if (filters?.is_active !== undefined) {
+      params.set("is_active", String(filters.is_active));
+    }
+    if (filters?.finished_item_id) {
+      params.set("finished_item_id", filters.finished_item_id);
+    }
+    if (filters?.search) {
+      params.set("search", filters.search);
+    }
+    const query = params.toString();
+    return this.requestJson<{ readonly items: readonly BomItem[] }>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/boms${query ? `?${query}` : ""}`
+    );
+  }
+
+  getBom(aeId: string, bomId: string) {
+    return this.requestJson<{ readonly bom: BomItem }>(
+      "GET",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/boms/${encodeURIComponent(bomId)}`
+    );
+  }
+
+  createBom(
+    aeId: string,
+    payload: CreateBomPayload,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<{ readonly bom: BomItem }>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/boms`,
+      {
+        accountingEntityId: aeId,
+        payload,
+        idempotencyKey,
+        wrapCommandEnvelope: true,
+      }
+    );
+  }
+
+  updateBom(
+    aeId: string,
+    bomId: string,
+    payload: UpdateBomPayload,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<{ readonly bom: BomItem }>(
+      "PATCH",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/boms/${encodeURIComponent(bomId)}`,
+      {
+        accountingEntityId: aeId,
+        payload,
+        idempotencyKey,
+        wrapCommandEnvelope: true,
+      }
+    );
+  }
+
+  deactivateBom(
+    aeId: string,
+    bomId: string,
+    deactivationReason: string,
+    expectedUpdatedAtUtc: string,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<{ readonly bom: BomItem }>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/boms/${encodeURIComponent(bomId)}/deactivate`,
+      {
+        accountingEntityId: aeId,
+        payload: {
+          deactivation_reason: deactivationReason,
+          expected_updated_at_utc: expectedUpdatedAtUtc,
+        },
+        idempotencyKey,
+        wrapCommandEnvelope: true,
+      }
+    );
+  }
 
   // E4 Slice 5 — M41 Work Orders & Maintenance
   getWorkOrderLookupOptions(aeId: string) {
@@ -6844,11 +6929,70 @@ export interface RentalInstallmentCollectResult {
 }
 
 
-export interface BomLineItem { readonly component_item_id:string; readonly line_no:number; readonly required_qty_scaled:string; readonly unit_scale:number; }
-export interface BomItem { readonly id:string; readonly accounting_entity_id:string; readonly bom_code:string; readonly finished_item_id:string; readonly output_qty_scaled:string; readonly unit_scale:number; readonly is_active:boolean; readonly version_number:number; readonly supersedes_bom_header_id:string|null; readonly effective_from:string|null; readonly effective_to:string|null; readonly notes:string|null; readonly deactivation_reason:string|null; readonly deactivated_at_utc:string|null; readonly created_at_utc:string; readonly updated_at_utc:string; readonly lines:readonly BomLineItem[]; }
-export interface BomLookupOptions { readonly items:readonly {readonly id:string;readonly sku:string;readonly name:string;readonly uom_id:string}[]; readonly boms:readonly {readonly id:string;readonly bom_code:string;readonly version_number:number;readonly finished_item_id:string}[]; }
-export interface CreateBomPayload { readonly bom_code:string;readonly finished_item_id:string;readonly output_qty_scaled:string;readonly unit_scale:number;readonly supersedes_bom_header_id?:string|null;readonly effective_from?:string|null;readonly effective_to?:string|null;readonly notes?:string|null;readonly lines:readonly BomLineItem[]; }
-export interface UpdateBomPayload { readonly bom_code?:string;readonly output_qty_scaled?:string;readonly unit_scale?:number;readonly effective_from?:string|null;readonly effective_to?:string|null;readonly notes?:string|null;readonly lines?:readonly BomLineItem[]; }
+export interface BomLineItem {
+  readonly component_item_id: string;
+  readonly line_no: number;
+  readonly required_qty_scaled: string;
+  readonly unit_scale: number;
+}
+
+export interface BomItem {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly bom_code: string;
+  readonly finished_item_id: string;
+  readonly output_qty_scaled: string;
+  readonly unit_scale: number;
+  readonly is_active: boolean;
+  readonly version_number: number;
+  readonly supersedes_bom_header_id: string | null;
+  readonly effective_from: string | null;
+  readonly effective_to: string | null;
+  readonly notes: string | null;
+  readonly deactivation_reason: string | null;
+  readonly deactivated_at_utc: string | null;
+  readonly created_at_utc: string;
+  readonly updated_at_utc: string;
+  readonly lines: readonly BomLineItem[];
+}
+
+export interface BomLookupOptions {
+  readonly items: readonly {
+    readonly id: string;
+    readonly sku: string;
+    readonly name: string;
+    readonly uom_id: string;
+  }[];
+  readonly boms: readonly {
+    readonly id: string;
+    readonly bom_code: string;
+    readonly version_number: number;
+    readonly finished_item_id: string;
+  }[];
+}
+
+export interface CreateBomPayload {
+  readonly bom_code: string;
+  readonly finished_item_id: string;
+  readonly output_qty_scaled: string;
+  readonly unit_scale: number;
+  readonly supersedes_bom_header_id?: string | null;
+  readonly effective_from?: string | null;
+  readonly effective_to?: string | null;
+  readonly notes?: string | null;
+  readonly lines: readonly BomLineItem[];
+}
+
+export interface UpdateBomPayload {
+  readonly bom_code?: string;
+  readonly output_qty_scaled?: string;
+  readonly unit_scale?: number;
+  readonly effective_from?: string | null;
+  readonly effective_to?: string | null;
+  readonly notes?: string | null;
+  readonly lines?: readonly BomLineItem[];
+  readonly expected_updated_at_utc: string;
+}
 
 export type WorkOrderStatus = "open" | "in_progress" | "completed" | "cancelled";
 export type WorkOrderPriority = "low" | "medium" | "high" | "critical";

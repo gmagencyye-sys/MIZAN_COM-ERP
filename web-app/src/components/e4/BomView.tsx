@@ -1,34 +1,640 @@
-import React,{useCallback,useEffect,useMemo,useState}from"react";
-import type{BomItem,BomLookupOptions,CreateBomPayload,EntityContextData,MizanWebApiClient}from"../../api/mizanApiClient";
-import type{ActiveTenantContext}from"../../domain/onlineOnlyGuard";
-import type{Dictionary,LocaleCode}from"../../domain/i18n";
-interface Props{readonly locale:LocaleCode;readonly dict:Dictionary;readonly isOnline:boolean;readonly tenantContext:ActiveTenantContext;readonly entityContext?:EntityContextData|null;readonly apiClient:MizanWebApiClient;}
-const valid=(s:string)=>{try{const n=BigInt(s);return/^(0|[1-9]\d*)$/.test(s)&&n>0n&&n<=9223372036854775807n}catch{return false}};
-const empty=()=>({component_item_id:"",line_no:1,required_qty_scaled:"1",unit_scale:0});
-export const BomView:React.FC<Props>=({locale,dict:_dict,isOnline,tenantContext,entityContext,apiClient})=>{
- const ar=locale==="ar",ae=tenantContext.accountingEntityId.trim(),perms=useMemo(()=>new Set(entityContext?.actor.permissions??[]),[entityContext?.actor.permissions]);
- const read=perms.has("bom.read"),create=perms.has("bom.create"),update=perms.has("bom.update"),deactivatePerm=perms.has("bom.deactivate");
- const [rows,setRows]=useState<readonly BomItem[]>([]),[lookup,setLookup]=useState<BomLookupOptions>({items:[],boms:[]}),[search,setSearch]=useState(""),[active,setActive]=useState("all");
- const [code,setCode]=useState(""),[finished,setFinished]=useState(""),[qty,setQty]=useState("1"),[scale,setScale]=useState(0),[notes,setNotes]=useState(""),[supersedes,setSupersedes]=useState(""),[lines,setLines]=useState([empty()]);
- const [editing,setEditing]=useState(""),[deactivateId,setDeactivateId]=useState(""),[reason,setReason]=useState(""),[loading,setLoading]=useState(false),[saving,setSaving]=useState(false),[error,setError]=useState<string|null>(null),[notice,setNotice]=useState<string|null>(null);
- const refresh=useCallback(async()=>{if(!ae||!isOnline||!read)return;setLoading(true);setError(null);try{const r=await apiClient.listBoms(ae,{is_active:active==="all"?undefined:active==="active",search:search||undefined});setRows(r.items);if(create||update)setLookup(await apiClient.getBomLookupOptions(ae));}catch(e){setError(e instanceof Error?e.message:"BOM_LOAD_FAILED")}finally{setLoading(false)}},[ae,isOnline,read,active,search,apiClient,create,update]);
- useEffect(()=>{void refresh()},[refresh]);
- if(!read)return null;
- const reset=()=>{setEditing("");setCode("");setFinished("");setQty("1");setScale(0);setNotes("");setSupersedes("");setLines([empty()])};
- const save=async(e:React.FormEvent)=>{e.preventDefault();if(!isOnline||!valid(qty)||lines.some(l=>!valid(l.required_qty_scaled))||!finished||lines.some(l=>!l.component_item_id)){setError(ar?"تحقق من الاتصال والأصناف والكميات":"Check online status, items and positive BIGINT quantities");return}setSaving(true);setError(null);try{const normalized=lines.map((l,i)=>({...l,line_no:i+1}));if(editing){await apiClient.updateBom(ae,editing,{bom_code:code,output_qty_scaled:qty,unit_scale:scale,notes,lines:normalized})}else{const p:CreateBomPayload={bom_code:code,finished_item_id:finished,output_qty_scaled:qty,unit_scale:scale,notes,supersedes_bom_header_id:supersedes||null,lines:normalized};await apiClient.createBom(ae,p)}reset();setNotice(ar?"تم الحفظ":"Saved");await refresh()}catch(e){setError(e instanceof Error?e.message:"BOM_SAVE_FAILED")}finally{setSaving(false)}};
- const edit=(b:BomItem)=>{setEditing(b.id);setCode(b.bom_code);setFinished(b.finished_item_id);setQty(b.output_qty_scaled);setScale(b.unit_scale);setNotes(b.notes??"");setLines(b.lines.map(x=>({...x})))};
- const deactivate=async()=>{if(reason.trim().length<3)return;setSaving(true);try{await apiClient.deactivateBom(ae,deactivateId,reason.trim());setDeactivateId("");setReason("");setNotice(ar?"تم التعطيل والتجميد":"Deactivated and frozen");await refresh()}catch(e){setError(e instanceof Error?e.message:"BOM_DEACTIVATE_FAILED")}finally{setSaving(false)}};
- return <section data-testid="m42-bom-view" dir={ar?"rtl":"ltr"} className="space-y-4">
- <header className="flex items-center justify-between"><div><h2 className="text-xl font-bold">{ar?"قوائم مكونات التصنيع":"Bill of Materials"}</h2><p className="text-xs text-slate-500">M42 · {ar?"دون أثر مخزني أو محاسبي":"No inventory or accounting side effects"}</p></div><button data-testid="m42-refresh" type="button" disabled={!isOnline||loading} onClick={()=>void refresh()} className="rounded border px-3 py-2">{ar?"تحديث":"Refresh"}</button></header>
- {!isOnline&&<p data-testid="m42-offline" className="rounded border p-3 text-sm">{ar?"الوحدة تتطلب اتصالاً مباشراً.":"Online connection required."}</p>}{error&&<p role="alert" data-testid="m42-error" className="text-sm text-red-700">{error}</p>}{notice&&<p role="status" data-testid="m42-notice">{notice}</p>}
- <div className="flex gap-2"><input data-testid="m42-search" value={search} onChange={e=>setSearch(e.target.value)} placeholder={ar?"بحث":"Search"} className="rounded border p-2"/><select data-testid="m42-active-filter" value={active} onChange={e=>setActive(e.target.value)} className="rounded border p-2"><option value="all">{ar?"الكل":"All"}</option><option value="active">{ar?"نشطة":"Active"}</option><option value="inactive">{ar?"معطلة":"Inactive"}</option></select></div>
- <div className="space-y-2">{rows.map(b=><article key={b.id} data-testid={\`m42-bom-\${b.id}\`} className="rounded border p-3"><div className="flex justify-between gap-2"><strong>{b.bom_code} · v{b.version_number}</strong><div className="flex gap-2">{b.is_active&&update&&<button data-testid={\`m42-edit-\${b.id}\`} onClick={()=>edit(b)} className="rounded border px-2">{ar?"تعديل":"Edit"}</button>}{b.is_active&&deactivatePerm&&<button data-testid={\`m42-deactivate-\${b.id}\`} onClick={()=>setDeactivateId(b.id)} className="rounded border px-2">{ar?"تعطيل":"Deactivate"}</button>}</div></div><p className="text-xs">{b.is_active?(ar?"نشطة":"Active"):(ar?"معطلة":"Inactive")} · {b.output_qty_scaled}</p><ul className="list-disc pl-5 text-sm">{b.lines.map(l=><li key={l.line_no}>{lookup.items.find(i=>i.id===l.component_item_id)?.sku??l.component_item_id}: {l.required_qty_scaled}</li>)}</ul>{b.deactivation_reason&&<p className="text-xs text-slate-500">{b.deactivation_reason}</p>}</article>)}</div>
- {(create||update)&&<form onSubmit={save} className="rounded border p-4 space-y-3"><h3 className="font-semibold">{editing?(ar?"تعديل BOM":"Edit BOM"):(ar?"إنشاء BOM / إصدار جديد":"Create BOM / New version")}</h3><div className="grid gap-2 sm:grid-cols-2"><label className="text-xs">{ar?"رمز BOM":"BOM code"}<input required data-testid="m42-code" value={code} onChange={e=>setCode(e.target.value)} className="block w-full rounded border p-2"/></label><label className="text-xs">{ar?"الصنف النهائي":"Finished item"}<select required disabled={!!editing} data-testid="m42-finished-item" value={finished} onChange={e=>setFinished(e.target.value)} className="block w-full rounded border p-2"><option value="">{ar?"اختر":"Select"}</option>{lookup.items.map(i=><option key={i.id} value={i.id}>{i.sku} — {i.name}</option>)}</select></label><label className="text-xs">{ar?"كمية الناتج BIGINT":"Output quantity BIGINT"}<input required inputMode="numeric" data-testid="m42-output-qty" value={qty} onChange={e=>setQty(e.target.value)} className="block w-full rounded border p-2"/></label><label className="text-xs">{ar?"مقياس الوحدة":"Unit scale"}<select data-testid="m42-unit-scale" value={scale} onChange={e=>setScale(Number.parseInt(e.target.value,10))} className="block w-full rounded border p-2">{[0,1,2,3,4,5,6].map(n=><option key={n}>{n}</option>)}</select></label></div>
- {!editing&&<label className="block text-xs">{ar?"الإصدار السابق":"Supersedes"}<select data-testid="m42-supersedes" value={supersedes} onChange={e=>setSupersedes(e.target.value)} className="block w-full rounded border p-2"><option value="">{ar?"إصدار أول":"Initial version"}</option>{lookup.boms.filter(x=>x.finished_item_id===finished).map(x=><option key={x.id} value={x.id}>{x.bom_code} v{x.version_number}</option>)}</select></label>}
- <label className="block text-xs">{ar?"ملاحظات":"Notes"}<textarea data-testid="m42-notes" value={notes} onChange={e=>setNotes(e.target.value)} className="block w-full rounded border p-2"/></label>
- <div className="space-y-2"><div className="flex justify-between"><strong>{ar?"المكونات":"Components"}</strong><button type="button" data-testid="m42-add-line" onClick={()=>setLines(v=>[...v,{...empty(),line_no:v.length+1}])} className="rounded border px-2">{ar?"إضافة":"Add"}</button></div>{lines.map((l,i)=><div key={i} className="grid gap-2 sm:grid-cols-[2fr_1fr_auto]"><select required data-testid={\`m42-component-\${i}\`} value={l.component_item_id} onChange={e=>setLines(v=>v.map((x,j)=>i===j?{...x,component_item_id:e.target.value}:x))} className="rounded border p-2"><option value="">{ar?"مكون":"Component"}</option>{lookup.items.map(x=><option key={x.id} value={x.id}>{x.sku} — {x.name}</option>)}</select><input required inputMode="numeric" data-testid={\`m42-component-qty-\${i}\`} value={l.required_qty_scaled} onChange={e=>setLines(v=>v.map((x,j)=>i===j?{...x,required_qty_scaled:e.target.value}:x))} className="rounded border p-2"/><button type="button" data-testid={\`m42-remove-line-\${i}\`} disabled={lines.length===1} onClick={()=>setLines(v=>v.filter((_,j)=>i!==j).map((x,j)=>({...x,line_no:j+1})))} className="rounded border px-2">{ar?"حذف":"Remove"}</button></div>)}</div>
- <div className="flex gap-2"><button type="submit" data-testid="m42-save" disabled={saving||!isOnline||(!editing&&!create)} className="rounded bg-[#881C2D] px-4 py-2 text-white">{ar?"حفظ":"Save"}</button>{editing&&<button type="button" data-testid="m42-cancel-edit" onClick={reset} className="rounded border px-4 py-2">{ar?"إلغاء":"Cancel"}</button>}</div></form>}
- {deactivateId&&<div role="dialog" aria-modal="true" className="rounded border p-4 space-y-2"><label>{ar?"سبب التعطيل":"Deactivation reason"}<textarea data-testid="m42-deactivation-reason" value={reason} onChange={e=>setReason(e.target.value)} className="block w-full rounded border p-2"/></label><button type="button" data-testid="m42-confirm-deactivate" disabled={saving||reason.trim().length<3} onClick={()=>void deactivate()} className="rounded bg-[#881C2D] px-3 py-2 text-white">{ar?"تأكيد":"Confirm"}</button><button type="button" onClick={()=>setDeactivateId("")} className="rounded border px-3 py-2">{ar?"إلغاء":"Cancel"}</button></div>}
- {loading&&<p className="text-xs">{ar?"جارٍ التحميل":"Loading"}</p>}
- </section>;
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import type {
+  BomItem,
+  BomLineItem,
+  BomLookupOptions,
+  CreateBomPayload,
+  EntityContextData,
+  MizanWebApiClient,
+} from "../../api/mizanApiClient";
+import type { ActiveTenantContext } from "../../domain/onlineOnlyGuard";
+import type { Dictionary, LocaleCode } from "../../domain/i18n";
+
+interface Props {
+  readonly locale: LocaleCode;
+  readonly dict: Dictionary;
+  readonly isOnline: boolean;
+  readonly tenantContext: ActiveTenantContext;
+  readonly entityContext?: EntityContextData | null;
+  readonly apiClient: MizanWebApiClient;
+}
+
+const INT64_MAX = 9223372036854775807n;
+
+function isPositiveInt64(value: string): boolean {
+  if (!/^(0|[1-9]\d*)$/.test(value)) return false;
+  try {
+    const quantity = BigInt(value);
+    return quantity > 0n && quantity <= INT64_MAX;
+  } catch {
+    return false;
+  }
+}
+
+function emptyLine(): BomLineItem {
+  return {
+    component_item_id: "",
+    line_no: 1,
+    required_qty_scaled: "1",
+    unit_scale: 0,
+  };
+}
+
+export const BomView: React.FC<Props> = ({
+  locale,
+  dict: _dict,
+  isOnline,
+  tenantContext,
+  entityContext,
+  apiClient,
+}) => {
+  const isArabic = locale === "ar";
+  const aeId = tenantContext.accountingEntityId.trim();
+  const permissions = useMemo(
+    () => new Set(entityContext?.actor.permissions ?? []),
+    [entityContext?.actor.permissions]
+  );
+  const canRead = permissions.has("bom.read");
+  const canCreate = permissions.has("bom.create");
+  const canUpdate = permissions.has("bom.update");
+  const canDeactivate = permissions.has("bom.deactivate");
+
+  const [rows, setRows] = useState<readonly BomItem[]>([]);
+  const [lookup, setLookup] = useState<BomLookupOptions>({
+    items: [],
+    boms: [],
+  });
+  const [search, setSearch] = useState("");
+  const [activeFilter, setActiveFilter] = useState("all");
+  const [code, setCode] = useState("");
+  const [finishedItemId, setFinishedItemId] = useState("");
+  const [outputQuantity, setOutputQuantity] = useState("1");
+  const [unitScale, setUnitScale] = useState(0);
+  const [notes, setNotes] = useState("");
+  const [supersedesBomId, setSupersedesBomId] = useState("");
+  const [lines, setLines] = useState<BomLineItem[]>([emptyLine()]);
+  const [editingBomId, setEditingBomId] = useState("");
+  const [editingUpdatedAtUtc, setEditingUpdatedAtUtc] = useState("");
+  const [deactivatingBomId, setDeactivatingBomId] = useState("");
+  const [deactivationReason, setDeactivationReason] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    if (!aeId || !isOnline || !canRead) return;
+
+    setLoading(true);
+    setError(null);
+    try {
+      const filters = {
+        ...(activeFilter !== "all"
+          ? { is_active: activeFilter === "active" }
+          : {}),
+        ...(search.trim() ? { search: search.trim() } : {}),
+      };
+      const result = await apiClient.listBoms(aeId, filters);
+      setRows(result.items);
+      if (canCreate || canUpdate) {
+        const options = await apiClient.getBomLookupOptions(aeId);
+        setLookup(options);
+      }
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "BOM_LOAD_FAILED"
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [
+    aeId,
+    isOnline,
+    canRead,
+    activeFilter,
+    search,
+    apiClient,
+    canCreate,
+    canUpdate,
+  ]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  if (!canRead) return null;
+
+  const resetForm = () => {
+    setEditingBomId("");
+    setEditingUpdatedAtUtc("");
+    setCode("");
+    setFinishedItemId("");
+    setOutputQuantity("1");
+    setUnitScale(0);
+    setNotes("");
+    setSupersedesBomId("");
+    setLines([emptyLine()]);
+  };
+
+  const save = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const hasMissingComponent = lines.some(
+      (line) => !line.component_item_id
+    );
+    const hasInvalidQuantity = lines.some(
+      (line) => !isPositiveInt64(line.required_qty_scaled)
+    );
+    if (
+      !isOnline ||
+      !isPositiveInt64(outputQuantity) ||
+      hasInvalidQuantity ||
+      !finishedItemId ||
+      hasMissingComponent ||
+      !code.trim()
+    ) {
+      setError(
+        isArabic
+          ? "تحقق من الاتصال والأصناف والكميات الموجبة."
+          : "Check the connection, items, and positive BIGINT quantities."
+      );
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    try {
+      const normalizedLines = lines.map((line, index) => ({
+        ...line,
+        line_no: index + 1,
+        unit_scale: unitScale,
+      }));
+
+      if (editingBomId) {
+        await apiClient.updateBom(aeId, editingBomId, {
+          bom_code: code.trim(),
+          output_qty_scaled: outputQuantity,
+          unit_scale: unitScale,
+          notes,
+          lines: normalizedLines,
+          expected_updated_at_utc: editingUpdatedAtUtc,
+        });
+      } else {
+        const payload: CreateBomPayload = {
+          bom_code: code.trim(),
+          finished_item_id: finishedItemId,
+          output_qty_scaled: outputQuantity,
+          unit_scale: unitScale,
+          notes,
+          supersedes_bom_header_id: supersedesBomId || null,
+          lines: normalizedLines,
+        };
+        await apiClient.createBom(aeId, payload);
+      }
+
+      resetForm();
+      setNotice(isArabic ? "تم الحفظ." : "Saved.");
+      await refresh();
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "BOM_SAVE_FAILED"
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const edit = (bom: BomItem) => {
+    setEditingBomId(bom.id);
+    setEditingUpdatedAtUtc(bom.updated_at_utc);
+    setCode(bom.bom_code);
+    setFinishedItemId(bom.finished_item_id);
+    setOutputQuantity(bom.output_qty_scaled);
+    setUnitScale(bom.unit_scale);
+    setNotes(bom.notes ?? "");
+    setLines(bom.lines.map((line) => ({ ...line })));
+  };
+
+  const deactivate = async () => {
+    if (!deactivationReason.trim() || deactivationReason.trim().length < 3) {
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    try {
+      const selectedBom = rows.find((bom) => bom.id === deactivatingBomId);
+      if (!selectedBom) {
+        throw new Error("BOM_NOT_FOUND_FOR_DEACTIVATION");
+      }
+      await apiClient.deactivateBom(
+        aeId,
+        deactivatingBomId,
+        deactivationReason.trim(),
+        selectedBom.updated_at_utc
+      );
+      setDeactivatingBomId("");
+      setDeactivationReason("");
+      setNotice(
+        isArabic ? "تم التعطيل والتجميد." : "Deactivated and frozen."
+      );
+      await refresh();
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "BOM_DEACTIVATE_FAILED"
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const addLine = () => {
+    setLines((current) => [
+      ...current,
+      { ...emptyLine(), line_no: current.length + 1 },
+    ]);
+  };
+
+  const updateLine = (
+    index: number,
+    changes: Partial<BomLineItem>
+  ) => {
+    setLines((current) =>
+      current.map((line, lineIndex) =>
+        lineIndex === index ? { ...line, ...changes } : line
+      )
+    );
+  };
+
+  const removeLine = (index: number) => {
+    setLines((current) =>
+      current
+        .filter((_, lineIndex) => lineIndex !== index)
+        .map((line, lineIndex) => ({
+          ...line,
+          line_no: lineIndex + 1,
+        }))
+    );
+  };
+
+  const text = (arabic: string, english: string) =>
+    isArabic ? arabic : english;
+
+  return (
+    <section
+      data-testid="m42-bom-view"
+      dir={isArabic ? "rtl" : "ltr"}
+      className="space-y-4"
+    >
+      <header className="flex items-center justify-between">
+        <div>
+          <h2 className="text-xl font-bold">
+            {text("قوائم مكونات التصنيع", "Bill of Materials")}
+          </h2>
+          <p className="text-xs text-slate-500">
+            M42 ·{" "}
+            {text(
+              "دون أثر مخزني أو محاسبي",
+              "No inventory or accounting side effects"
+            )}
+          </p>
+        </div>
+        <button
+          data-testid="m42-refresh"
+          type="button"
+          disabled={!isOnline || loading}
+          onClick={() => void refresh()}
+          className="rounded border px-3 py-2"
+        >
+          {text("تحديث", "Refresh")}
+        </button>
+      </header>
+
+      {!isOnline && (
+        <p
+          data-testid="m42-offline"
+          className="rounded border p-3 text-sm"
+        >
+          {text(
+            "الوحدة تتطلب اتصالاً مباشراً.",
+            "Online connection required."
+          )}
+        </p>
+      )}
+      {error && (
+        <p role="alert" data-testid="m42-error" className="text-sm text-red-700">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p role="status" data-testid="m42-notice">
+          {notice}
+        </p>
+      )}
+
+      <div className="flex gap-2">
+        <input
+          data-testid="m42-search"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder={text("بحث", "Search")}
+          className="rounded border p-2"
+        />
+        <select
+          data-testid="m42-active-filter"
+          value={activeFilter}
+          onChange={(event) => setActiveFilter(event.target.value)}
+          className="rounded border p-2"
+        >
+          <option value="all">{text("الكل", "All")}</option>
+          <option value="active">{text("نشطة", "Active")}</option>
+          <option value="inactive">{text("معطلة", "Inactive")}</option>
+        </select>
+      </div>
+
+      <div className="space-y-2">
+        {rows.map((bom) => (
+          <article
+            key={bom.id}
+            data-testid={`m42-bom-${bom.id}`}
+            className="rounded border p-3"
+          >
+            <div className="flex justify-between gap-2">
+              <strong>
+                {bom.bom_code} · v{bom.version_number}
+              </strong>
+              <div className="flex gap-2">
+                {bom.is_active && canUpdate && (
+                  <button
+                    data-testid={`m42-edit-${bom.id}`}
+                    onClick={() => edit(bom)}
+                    className="rounded border px-2"
+                  >
+                    {text("تعديل", "Edit")}
+                  </button>
+                )}
+                {bom.is_active && canDeactivate && (
+                  <button
+                    data-testid={`m42-deactivate-${bom.id}`}
+                    onClick={() => setDeactivatingBomId(bom.id)}
+                    className="rounded border px-2"
+                  >
+                    {text("تعطيل", "Deactivate")}
+                  </button>
+                )}
+              </div>
+            </div>
+            <p className="text-xs">
+              {bom.is_active
+                ? text("نشطة", "Active")
+                : text("معطلة", "Inactive")}{" "}
+              · {bom.output_qty_scaled}
+            </p>
+            <ul className="list-disc pl-5 text-sm">
+              {bom.lines.map((line) => (
+                <li key={line.line_no}>
+                  {lookup.items.find(
+                    (item) => item.id === line.component_item_id
+                  )?.sku ?? line.component_item_id}
+                  : {line.required_qty_scaled}
+                </li>
+              ))}
+            </ul>
+            {bom.deactivation_reason && (
+              <p className="text-xs text-slate-500">
+                {bom.deactivation_reason}
+              </p>
+            )}
+          </article>
+        ))}
+      </div>
+
+      {(canCreate || canUpdate) && (
+        <form onSubmit={save} className="space-y-3 rounded border p-4">
+          <h3 className="font-semibold">
+            {editingBomId
+              ? text("تعديل BOM", "Edit BOM")
+              : text("إنشاء BOM / إصدار جديد", "Create BOM / New version")}
+          </h3>
+
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="text-xs">
+              {text("رمز BOM", "BOM code")}
+              <input
+                required
+                data-testid="m42-code"
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+                className="block w-full rounded border p-2"
+              />
+            </label>
+
+            <label className="text-xs">
+              {text("الصنف النهائي", "Finished item")}
+              <select
+                required
+                disabled={Boolean(editingBomId)}
+                data-testid="m42-finished-item"
+                value={finishedItemId}
+                onChange={(event) => setFinishedItemId(event.target.value)}
+                className="block w-full rounded border p-2"
+              >
+                <option value="">{text("اختر", "Select")}</option>
+                {lookup.items.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.sku} — {item.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="text-xs">
+              {text("كمية الناتج BIGINT", "Output quantity BIGINT")}
+              <input
+                required
+                inputMode="numeric"
+                data-testid="m42-output-qty"
+                value={outputQuantity}
+                onChange={(event) => setOutputQuantity(event.target.value)}
+                className="block w-full rounded border p-2"
+              />
+            </label>
+
+            <label className="text-xs">
+              {text("مقياس الوحدة", "Unit scale")}
+              <select
+                data-testid="m42-unit-scale"
+                value={unitScale}
+                onChange={(event) =>
+                  setUnitScale(Number.parseInt(event.target.value, 10))
+                }
+                className="block w-full rounded border p-2"
+              >
+                {[0, 1, 2, 3, 4, 5, 6].map((scale) => (
+                  <option key={scale} value={scale}>
+                    {scale}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          {!editingBomId && (
+            <label className="block text-xs">
+              {text("الإصدار السابق", "Supersedes")}
+              <select
+                data-testid="m42-supersedes"
+                value={supersedesBomId}
+                onChange={(event) => setSupersedesBomId(event.target.value)}
+                className="block w-full rounded border p-2"
+              >
+                <option value="">{text("إصدار أول", "Initial version")}</option>
+                {lookup.boms
+                  .filter((bom) => bom.finished_item_id === finishedItemId)
+                  .map((bom) => (
+                    <option key={bom.id} value={bom.id}>
+                      {bom.bom_code} v{bom.version_number}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
+
+          <label className="block text-xs">
+            {text("ملاحظات", "Notes")}
+            <textarea
+              data-testid="m42-notes"
+              value={notes}
+              onChange={(event) => setNotes(event.target.value)}
+              className="block w-full rounded border p-2"
+            />
+          </label>
+
+          <div className="space-y-2">
+            <div className="flex justify-between">
+              <strong>{text("المكونات", "Components")}</strong>
+              <button
+                type="button"
+                data-testid="m42-add-line"
+                onClick={addLine}
+                className="rounded border px-2"
+              >
+                {text("إضافة", "Add")}
+              </button>
+            </div>
+
+            {lines.map((line, index) => (
+              <div
+                key={index}
+                className="grid gap-2 sm:grid-cols-[2fr_1fr_auto]"
+              >
+                <select
+                  required
+                  data-testid={`m42-component-${index}`}
+                  value={line.component_item_id}
+                  onChange={(event) =>
+                    updateLine(index, {
+                      component_item_id: event.target.value,
+                    })
+                  }
+                  className="rounded border p-2"
+                >
+                  <option value="">{text("مكون", "Component")}</option>
+                  {lookup.items.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.sku} — {item.name}
+                    </option>
+                  ))}
+                </select>
+
+                <input
+                  required
+                  inputMode="numeric"
+                  data-testid={`m42-component-qty-${index}`}
+                  value={line.required_qty_scaled}
+                  onChange={(event) =>
+                    updateLine(index, {
+                      required_qty_scaled: event.target.value,
+                    })
+                  }
+                  className="rounded border p-2"
+                />
+
+                <button
+                  type="button"
+                  data-testid={`m42-remove-line-${index}`}
+                  disabled={lines.length === 1}
+                  onClick={() => removeLine(index)}
+                  className="rounded border px-2"
+                >
+                  {text("حذف", "Remove")}
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              data-testid="m42-save"
+              disabled={
+                saving || !isOnline || (!editingBomId && !canCreate)
+              }
+              className="rounded bg-[#881C2D] px-4 py-2 text-white"
+            >
+              {text("حفظ", "Save")}
+            </button>
+            {editingBomId && (
+              <button
+                type="button"
+                data-testid="m42-cancel-edit"
+                onClick={resetForm}
+                className="rounded border px-4 py-2"
+              >
+                {text("إلغاء", "Cancel")}
+              </button>
+            )}
+          </div>
+        </form>
+      )}
+
+      {deactivatingBomId && (
+        <div role="dialog" aria-modal="true" className="space-y-2 rounded border p-4">
+          <label>
+            {text("سبب التعطيل", "Deactivation reason")}
+            <textarea
+              data-testid="m42-deactivation-reason"
+              value={deactivationReason}
+              onChange={(event) => setDeactivationReason(event.target.value)}
+              className="block w-full rounded border p-2"
+            />
+          </label>
+          <button
+            type="button"
+            data-testid="m42-confirm-deactivate"
+            disabled={saving || deactivationReason.trim().length < 3}
+            onClick={() => void deactivate()}
+            className="rounded bg-[#881C2D] px-3 py-2 text-white"
+          >
+            {text("تأكيد", "Confirm")}
+          </button>
+          <button
+            type="button"
+            onClick={() => setDeactivatingBomId("")}
+            className="rounded border px-3 py-2"
+          >
+            {text("إلغاء", "Cancel")}
+          </button>
+        </div>
+      )}
+
+      {loading && (
+        <p className="text-xs">{text("جارٍ التحميل", "Loading")}</p>
+      )}
+    </section>
+  );
 };
