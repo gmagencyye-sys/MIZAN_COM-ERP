@@ -4416,14 +4416,16 @@ async function main() {
     assert.ok(m41PgProof.actions.includes("work_order.completed"));
 
     // Reload the browser and reopen M41 to prove durable completed state and immutable UI controls.
-    await checkerPage.reload();
+    await checkerPage.reload({ waitUntil: "networkidle" });
+    await signInAndSync(checkerPage, checkerEmail);
+    await clickNavTestId(checkerPage, "nav-operations");
     await checkerPage.getByTestId("operations-tab-work-orders").click();
     const m41ReloadedCard = checkerPage.getByTestId("m41-work-order-" + m41WorkOrderNumber);
     await m41ReloadedCard.waitFor();
     assert.equal(await m41ReloadedCard.getByTestId("m41-status-" + m41WorkOrderId).getAttribute("data-status"), "completed");
     const m41ReloadedText = await m41ReloadedCard.innerText();
-    assert.match(m41ReloadedText, /135(?:\\.00)?/, "M41 actual cost must remain visible after reload");
-    assert.match(m41ReloadedText, /15(?:\\.00)?/, "M41 variance must remain visible after reload");
+    assert.match(m41ReloadedText, /135(?:\.00)?/, "M41 actual cost must remain visible after reload");
+    assert.match(m41ReloadedText, /15(?:\.00)?/, "M41 variance must remain visible after reload");
     assert.equal(await m41ReloadedCard.getByTestId("m41-edit-btn-" + m41WorkOrderId).count(), 0, "Completed row must hide Edit after reload");
     assert.equal(await m41ReloadedCard.getByTestId("m41-complete-btn-" + m41WorkOrderId).count(), 0, "Completed row must hide Complete after reload");
     assert.equal(await m41ReloadedCard.getByTestId("m41-cancel-btn-" + m41WorkOrderId).count(), 0, "Completed row must hide Cancel after reload");
