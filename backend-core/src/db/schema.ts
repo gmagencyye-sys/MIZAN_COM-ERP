@@ -1,7 +1,11 @@
+import { sql } from "drizzle-orm";
+
 import {
   bigint,
   boolean,
   date,
+  foreignKey,
+  index,
   integer,
   jsonb,
   numeric,
@@ -11,6 +15,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -526,7 +531,10 @@ export const fixedAssets = pgTable(
       .references(() => principals.id),
     createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [unique("uq_fa_code").on(t.accountingEntityId, t.assetCode)]
+  (t) => [
+    unique("uq_fixed_assets_ae_id").on(t.accountingEntityId, t.id),
+    unique("uq_fa_code").on(t.accountingEntityId, t.assetCode),
+  ]
 );
 
 export const expenses = pgTable(
@@ -1677,5 +1685,106 @@ export const payrollDisbursementAllocations = pgTable(
       t.disbursementId,
       t.payrollLineId
     ),
+  ]
+);
+
+// --- Sites (Migration 0001) & Wave E4 Slice 5: M41 Work Orders & Maintenance (Migration 0009 + 0031) ---
+
+export const sites = pgTable(
+  "sites",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    code: text("code").notNull(),
+    displayName: text("display_name").notNull(),
+    parentSiteId: uuid("parent_site_id"),
+    isMain: boolean("is_main").notNull().default(false),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("uq_sites_ae_id").on(t.accountingEntityId, t.id),
+    unique("uq_sites_ae_code").on(t.accountingEntityId, t.code),
+  ]
+);
+
+export const workOrders = pgTable(
+  "work_orders",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    projectId: uuid("project_id"),
+    workOrderNumber: text("work_order_number").notNull(),
+    title: text("title").notNull(),
+    scheduledDate: date("scheduled_date").notNull(),
+    estimatedCostMinor: bigint("estimated_cost_minor", { mode: "bigint" }).notNull().default(0n),
+    currencyCode: text("currency_code").notNull(),
+    status: text("status").notNull().default("open"),
+    workOrderType: text("work_order_type").notNull().default("corrective"),
+    priority: text("priority").notNull().default("medium"),
+    description: text("description"),
+    fixedAssetId: uuid("fixed_asset_id"),
+    assignedEmployeeId: uuid("assigned_employee_id"),
+    costCenterId: uuid("cost_center_id"),
+    siteId: uuid("site_id"),
+    actualCostMinor: bigint("actual_cost_minor", { mode: "bigint" }).notNull().default(0n),
+    completionNotes: text("completion_notes"),
+    cancellationReason: text("cancellation_reason"),
+    idempotencyKey: text("idempotency_key"),
+    createdByUserId: uuid("created_by_user_id").references(() => principals.id),
+    updatedByUserId: uuid("updated_by_user_id").references(() => principals.id),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    assignedByUserId: uuid("assigned_by_user_id").references(() => principals.id),
+    assignedAtUtc: timestamp("assigned_at_utc", { withTimezone: true }),
+    startedByUserId: uuid("started_by_user_id").references(() => principals.id),
+    startedAtUtc: timestamp("started_at_utc", { withTimezone: true }),
+    completedByUserId: uuid("completed_by_user_id").references(() => principals.id),
+    completedAtUtc: timestamp("completed_at_utc", { withTimezone: true }),
+    cancelledByUserId: uuid("cancelled_by_user_id").references(() => principals.id),
+    cancelledAtUtc: timestamp("cancelled_at_utc", { withTimezone: true }),
+  },
+  (t) => [
+    unique("uq_work_orders_ae_id").on(t.accountingEntityId, t.id),
+    unique("uq_work_orders_ae_number").on(t.accountingEntityId, t.workOrderNumber),
+    uniqueIndex("uq_work_orders_ae_idempotency")
+      .on(t.accountingEntityId, t.idempotencyKey)
+      .where(sql`${t.idempotencyKey} IS NOT NULL`),
+    index("idx_work_orders_ae_status_scheduled").on(t.accountingEntityId, t.status, t.scheduledDate),
+    foreignKey({
+      name: "fk_work_orders_ae_project",
+      columns: [t.accountingEntityId, t.projectId],
+      foreignColumns: [projects.accountingEntityId, projects.id],
+    }),
+    foreignKey({
+      name: "fk_work_orders_ae_fixed_asset",
+      columns: [t.accountingEntityId, t.fixedAssetId],
+      foreignColumns: [fixedAssets.accountingEntityId, fixedAssets.id],
+    }),
+    foreignKey({
+      name: "fk_work_orders_ae_assigned_employee",
+      columns: [t.accountingEntityId, t.assignedEmployeeId],
+      foreignColumns: [employees.accountingEntityId, employees.id],
+    }),
+    foreignKey({
+      name: "fk_work_orders_ae_cost_center",
+      columns: [t.accountingEntityId, t.costCenterId],
+      foreignColumns: [costCenters.accountingEntityId, costCenters.id],
+    }),
+    foreignKey({
+      name: "fk_work_orders_ae_site",
+      columns: [t.accountingEntityId, t.siteId],
+      foreignColumns: [sites.accountingEntityId, sites.id],
+    }),
+    foreignKey({
+      name: "fk_work_orders_ae_currency",
+      columns: [t.accountingEntityId, t.currencyCode],
+      foreignColumns: [currencies.accountingEntityId, currencies.code],
+    }),
   ]
 );

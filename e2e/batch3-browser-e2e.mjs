@@ -18,7 +18,7 @@ import { pathToFileURL } from "node:url";
  *     -> Real Vite Production Preview Server (web-app/dist)
  *     -> Real Firebase Auth Emulator (2 distinct volatile In-Memory ID Tokens)
  *     -> Real Node.js HTTP Server (node:http + Hono + strict CORS + Canonical Hash v1)
- *     -> Live PostgreSQL Database (Migrations 0001..0030 + 151 ENABLE/FORCE RLS tenant tables)
+ *     -> Live PostgreSQL Database (Migrations 0001..0031 + 151 ENABLE/FORCE RLS tenant tables)
  *     -> REST JSON Response -> Real Browser UI Assertions + Direct PostgreSQL Assertions
  *
  * Fails honestly with explicit "STATUS: BLOCKED" exit code 2 if Chromium/Playwright,
@@ -258,7 +258,7 @@ async function main() {
     const runner = pgRepo.createNodePgRunner(pool);
 
     const appliedMigrations = await pgMigrator.runForwardOnlyMigrations(adminExec, MIGRATIONS_DIR);
-    assert.equal(appliedMigrations.length, 30, "Expected all 30 forward-only migrations (0001..0030)");
+    assert.equal(appliedMigrations.length, 31, "Expected all 31 forward-only migrations (0001..0031)");
     assert.equal(appliedMigrations[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
     assert.equal(appliedMigrations[21]?.filename, "0022_e1_universal_foundation.sql");
     assert.equal(appliedMigrations[22]?.filename, "0023_e1_registry_sync_and_e2_completion.sql");
@@ -268,6 +268,7 @@ async function main() {
     assert.equal(appliedMigrations[26]?.filename, "0027_e4_m37_m38_hr_employees_and_payroll.sql");
     assert.equal(appliedMigrations[27]?.filename, "0028_e4_m39_rental_leases_and_contracts.sql");
     assert.equal(appliedMigrations[29]?.filename, "0030_e4_m40_projects_and_time_tracking.sql");
+    assert.equal(appliedMigrations[30]?.filename, "0031_e4_m41_work_orders_maintenance.sql");
 
     // Provision THREE distinct Firebase Auth Emulator users:
     //   Maker        = accountant (creates/submits Batch 3 docs, lacks approval.approve -> 403 RBAC proof)
@@ -408,6 +409,9 @@ async function main() {
 
     const e3RunDate = new Date().toISOString().slice(0, 10);
     const e3RunMonth = e3RunDate.slice(0, 7);
+    const e3RunPeriodId =
+      e3RunMonth === "2026-04" ? aprilPeriodId :
+      e3RunMonth === "2026-05" ? mayPeriodId : randomUUID();
     if (e3RunMonth !== "2026-04" && e3RunMonth !== "2026-05") {
       const [runYear, runMonth] = e3RunMonth.split("-").map(Number);
       const runMonthStart = e3RunMonth + "-01";
@@ -415,7 +419,21 @@ async function main() {
       await adminExec.query(
         `INSERT INTO public.fiscal_periods (id, accounting_entity_id, code, name, start_date, end_date, status)
          VALUES ($1, $2, $3, $3, $4::date, $5::date, 'open')`,
-        [randomUUID(), aeId, e3RunMonth, runMonthStart, runMonthEnd]
+        [e3RunPeriodId, aeId, e3RunMonth, runMonthStart, runMonthEnd]
+      );
+    }
+    // M41 runs after the fixed April/May close scenarios, so it must use a still-open period.
+    const m41PeriodId =
+      e3RunMonth === "2026-04" || e3RunMonth === "2026-05" ? randomUUID() : e3RunPeriodId;
+    const m41PeriodStartDate =
+      e3RunMonth === "2026-04" || e3RunMonth === "2026-05" ? "2026-06-01" : e3RunMonth + "-01";
+    const m41WorkOrderDate =
+      e3RunMonth === "2026-04" || e3RunMonth === "2026-05" ? "2026-06-20" : e3RunDate;
+    if (e3RunMonth === "2026-04" || e3RunMonth === "2026-05") {
+      await adminExec.query(
+        `INSERT INTO public.fiscal_periods (id, accounting_entity_id, code, name, start_date, end_date, status)
+         VALUES ($1, $2, '2026-06', 'June 2026 (M41 E2E)', '2026-06-01', '2026-06-30', 'open')`,
+        [m41PeriodId, aeId]
       );
     }
 
@@ -4242,6 +4260,161 @@ async function main() {
     assert.ok(m40PgProof.actions.includes("project.created"));
     assert.ok(m40PgProof.actions.includes("time_entry.approved"));
     console.log("E4_M40_PROJECTS_TIME_BROWSER_E2E=PASS (Chromium M40, AUD-09 BigInt, Maker/Checker, reload persistence, PG)");
+
+    // Create and capitalize a dedicated M32 fixed asset so M41 links to public.fixed_assets (not M39 rental_assets).
+    await clickNavTestId(checkerPage, "nav-assets");
+    await checkerPage.getByTestId("assets-tab-fixed").click();
+    await checkerPage.waitForSelector('[data-testid="fa-category-select"]');
+    await checkerPage.waitForFunction(
+      () => (document.querySelector('[data-testid="fa-category-select"]')?.options.length ?? 0) > 1
+    );
+    const m41FixedAssetCode = "FA-M41-" + suffix;
+    await checkerPage.getByTestId("fa-code-input").fill(m41FixedAssetCode);
+    await checkerPage.getByTestId("fa-name-input").fill("M41 Generator Fixed Asset");
+    await checkerPage.getByTestId("fa-acq-date-input").fill(m41PeriodStartDate);
+    await checkerPage.getByTestId("fa-cost-input").fill("120000");
+    await checkerPage.getByTestId("fa-salvage-input").fill("0");
+    await checkerPage.getByTestId("fa-life-input").fill("12");
+    await checkerPage.getByTestId("fa-source-type-select").selectOption("manual_cash");
+    await checkerPage.getByTestId("fa-source-id-input").fill("M41-SOURCE-" + suffix);
+    await waitBatch3Mutation(checkerPage, "/fixed-assets", 201, () =>
+      checkerPage.getByTestId("create-fa-btn").click()
+    );
+    await checkerPage.getByTestId("fa-cap-period-select").selectOption(m41PeriodId);
+    await checkerPage.getByTestId("fa-cap-cash-select").selectOption(accountsDb.cshSarId);
+    await waitBatch3Mutation(checkerPage, "/capitalize", 200, () =>
+      checkerPage.getByTestId("capitalize-fa-" + m41FixedAssetCode).click()
+    );
+    const m41FixedAssetRow = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+      tx.query(
+        `SELECT id, status FROM public.fixed_assets WHERE accounting_entity_id = $1 AND asset_code = $2`,
+        [aeId, m41FixedAssetCode]
+      )
+    );
+    const m41FixedAssetId = m41FixedAssetRow.rows[0]?.id;
+    assert.ok(m41FixedAssetId, "M32 fixed asset must persist and return an id for M41 linkage");
+    assert.equal(m41FixedAssetRow.rows[0]?.status, "active");
+
+    // --- E4 Slice 5: M41 Work Orders & Maintenance (Chromium -> REST -> PostgreSQL, M32/M37/M35/M40 links) ---
+    await clickNavTestId(checkerPage, "nav-operations");
+    await checkerPage.getByTestId("operations-tab-work-orders").click();
+    await checkerPage.getByTestId("m41-work-orders-view").waitFor();
+    await checkerPage.waitForFunction(
+      (ids) => {
+        const has = (testId, id) => Array.from(document.querySelector('[data-testid="' + testId + '"]')?.options ?? [])
+          .some((option) => option.value === id);
+        return has("m41-asset-select", ids.asset) &&
+          has("m41-employee-select", ids.employee) &&
+          has("m41-cost-center-select", ids.costCenter) &&
+          has("m41-project-select", ids.project);
+      },
+      { asset: m41FixedAssetId, employee: hrEmployeeId, costCenter: e4CostCenterId, project: m40ProjectId }
+    );
+
+    const m41WorkOrderNumber = "WO-M41-E2E-" + suffix;
+    await checkerPage.getByTestId("m41-number-input").fill(m41WorkOrderNumber);
+    await checkerPage.getByTestId("m41-title-input").fill("M41 Generator Preventive Maintenance");
+    await checkerPage.getByTestId("m41-date-input").fill(m41WorkOrderDate);
+    await checkerPage.getByTestId("m41-type-select").selectOption("preventive");
+    await checkerPage.getByTestId("m41-estimated-cost-input").fill("12000");
+    await checkerPage.getByTestId("m41-asset-select").selectOption(m41FixedAssetId);
+    await checkerPage.getByTestId("m41-employee-select").selectOption(hrEmployeeId);
+    await checkerPage.getByTestId("m41-cost-center-select").selectOption(e4CostCenterId);
+    await checkerPage.getByTestId("m41-project-select").selectOption(m40ProjectId);
+    const [m41CreateResponse] = await Promise.all([
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/api/v1/entities/" + aeId + "/work-orders")
+      ),
+      checkerPage.getByTestId("m41-create-submit").click(),
+    ]);
+    const m41CreateBody = await m41CreateResponse.text();
+    assert.equal(
+      m41CreateResponse.status(),
+      201,
+      `M41 create must return HTTP 201; received ${m41CreateResponse.status()}: ${m41CreateBody}`
+    );
+    const m41CreateJson = JSON.parse(m41CreateBody);
+    const m41WorkOrderId = m41CreateJson?.data?.work_order?.id;
+    assert.ok(m41WorkOrderId, "M41 create must return the persisted work order id");
+    assert.equal(m41CreateJson.data.work_order.status, "open");
+    assert.equal(m41CreateJson.data.work_order.project_id, m40ProjectId);
+    assert.equal(m41CreateJson.data.work_order.fixed_asset_id, m41FixedAssetId);
+    assert.equal(m41CreateJson.data.work_order.assigned_employee_id, hrEmployeeId);
+    assert.equal(m41CreateJson.data.work_order.cost_center_id, e4CostCenterId);
+    await checkerPage.getByTestId("m41-work-order-" + m41WorkOrderNumber).waitFor();
+
+    await checkerPage.getByTestId("m41-assign-employee-" + m41WorkOrderId).selectOption(hrEmployeeId);
+    const [m41AssignResponse] = await Promise.all([
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41WorkOrderId + "/assign") &&
+        response.status() === 200
+      ),
+      checkerPage.getByTestId("m41-assign-btn-" + m41WorkOrderId).click(),
+    ]);
+    assert.equal((await m41AssignResponse.json()).data.work_order.assigned_employee_id, hrEmployeeId);
+
+    const [m41StartResponse] = await Promise.all([
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41WorkOrderId + "/start") &&
+        response.status() === 200
+      ),
+      checkerPage.getByTestId("m41-start-btn-" + m41WorkOrderId).click(),
+    ]);
+    assert.equal((await m41StartResponse.json()).data.work_order.status, "in_progress");
+
+    const m41ActualCostInput = checkerPage.getByTestId("m41-actual-cost-input-" + m41WorkOrderId);
+    await m41ActualCostInput.fill("13500");
+    assert.equal(await m41ActualCostInput.inputValue(), "13500", "M41 actual-cost input must retain the entered minor-unit value");
+    await checkerPage.getByTestId("m41-completion-notes-input-" + m41WorkOrderId).fill("Filters and oil replaced during M41 E2E.");
+    const [m41CompleteRequest, m41CompleteResponse] = await Promise.all([
+      checkerPage.waitForRequest((request) =>
+        request.method() === "POST" &&
+        request.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41WorkOrderId + "/complete")
+      ),
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41WorkOrderId + "/complete") &&
+        response.status() === 200
+      ),
+      checkerPage.getByTestId("m41-complete-btn-" + m41WorkOrderId).click(),
+    ]).then(([request, response]) => [request, response]);
+    const m41CompleteRequestBody = m41CompleteRequest.postData() ?? "";
+    assert.match(m41CompleteRequestBody, /13500/, "M41 completion REST payload must carry the entered actual minor-unit value");
+    const m41CompleteJson = await m41CompleteResponse.json();
+    assert.equal(m41CompleteJson.data.work_order.status, "completed");
+    assert.equal(m41CompleteJson.data.work_order.actual_cost_minor, "13500");
+    assert.equal(m41CompleteJson.data.work_order.cost_variance_minor, "1500");
+
+    const m41PgProof = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+      const row = await tx.query(
+        `SELECT status, estimated_cost_minor::text, actual_cost_minor::text,
+                project_id, fixed_asset_id, assigned_employee_id, cost_center_id
+         FROM public.work_orders
+         WHERE accounting_entity_id = $1 AND id = $2::uuid`,
+        [aeId, m41WorkOrderId]
+      );
+      const audits = await tx.query(
+        `SELECT action FROM public.audit_logs
+         WHERE accounting_entity_id = $1 AND entity_table = 'work_orders' AND entity_id = $2::uuid`,
+        [aeId, m41WorkOrderId]
+      );
+      return { workOrder: row.rows[0] ?? null, actions: audits.rows.map((row) => row.action) };
+    });
+    assert.equal(m41PgProof.workOrder?.status, "completed");
+    assert.equal(m41PgProof.workOrder?.estimated_cost_minor, "12000");
+    assert.equal(m41PgProof.workOrder?.actual_cost_minor, "13500");
+    assert.equal(m41PgProof.workOrder?.project_id, m40ProjectId);
+    assert.equal(m41PgProof.workOrder?.fixed_asset_id, m41FixedAssetId);
+    assert.equal(m41PgProof.workOrder?.assigned_employee_id, hrEmployeeId);
+    assert.equal(m41PgProof.workOrder?.cost_center_id, e4CostCenterId);
+    assert.ok(m41PgProof.actions.includes("work_order.created"));
+    assert.ok(m41PgProof.actions.includes("work_order.assigned"));
+    assert.ok(m41PgProof.actions.includes("work_order.started"));
+    assert.ok(m41PgProof.actions.includes("work_order.completed"));
+    console.log("E4_M41_WORK_ORDERS_BROWSER_E2E=PASS (Chromium M41, M32 asset, M37 employee, M35 cost center, M40 project, AUD-09 BigInt variance, PostgreSQL persistence)");
 
     // Direct PostgreSQL Zero-Variance, M03/M06/M45/M48/M55 & Audit Log Assertions
     const pgCheck = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {

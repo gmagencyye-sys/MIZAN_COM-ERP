@@ -24,6 +24,7 @@ import { registerE4Routes } from "./e4-routes.js";
 import { registerHrPayrollRoutes } from "./hr-payroll-routes.js";
 import { registerRentalLeasesRoutes } from "./rental-leases-routes.js";
 import { registerProjectsTimeTrackingRoutes } from "./projects-time-routes.js";
+import { registerWorkOrdersRoutes } from "./work-orders-routes.js";
 import { registerUniversalFoundationRoutes } from "./universal-foundation-routes.js";
 import { createInMemoryRateLimitMiddleware, type RateLimiterConfig } from "./rate-limiter.js";
 import {
@@ -1342,6 +1343,17 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
 
   // --- Wave E4 Slice 4: M40 Projects & Time Tracking ---
   registerProjectsTimeTrackingRoutes({
+    app,
+    tokenVerifier: deps.tokenVerifier,
+    membershipStore: deps.membershipStore,
+    persistence,
+    clock,
+    buildMeta,
+    requireIdempotencyKeyHeader,
+  });
+
+  // --- Wave E4 Slice 5: M41 Work Orders & Maintenance ---
+  registerWorkOrdersRoutes({
     app,
     tokenVerifier: deps.tokenVerifier,
     membershipStore: deps.membershipStore,
