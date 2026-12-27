@@ -41,6 +41,19 @@ export class UniversalFoundationError extends Error {
   }
 }
 
+/** W0-A: no trusted platform provisioning channel exists, so tenant writes fail closed. */
+function entitlementWriteForbidden(): UniversalFoundationError {
+  return new UniversalFoundationError(403, "FORBIDDEN", "Module entitlements are platform-owned.");
+}
+
+/** Mirrors public.fn_is_platform_owned_config (Migration 0033). */
+function assertTenantWritableConfig(namespace: string, key: string): void {
+  const normalized = `${namespace}.${key}`.toLowerCase().replace(/\s/g, "");
+  if (/^(modules\.(m\d{2}|e\d+)\.released|quotas\.max_monthly_api_calls)$/.test(normalized)) {
+    throw new UniversalFoundationError(403, "FORBIDDEN", "This configuration key is platform-owned.");
+  }
+}
+
 export interface UniversalAuditContext {
   readonly principalId: string;
   readonly actorName: string;
@@ -901,7 +914,7 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
           ),
           entitled: entitlementMap.has(row.module_code)
             ? Boolean(entitlementMap.get(row.module_code))
-            : true,
+            : row.is_implemented,
           authorized: actorRolePermissions.has(row.required_read_permission),
           released:
             modReleasedOverride.get(row.module_code) ??
@@ -929,53 +942,8 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
       });
     },
 
-    async setModuleEntitlement(
-      accountingEntityId,
-      moduleCode,
-      payload,
-      actorPrincipalId,
-      auditCtx
-    ) {
-      if (!/^M(0[1-9]|[1-5][0-9]|60)$/.test(moduleCode)) {
-        throw new UniversalFoundationError(422, "VALIDATION_FAILED", `Invalid module_code '${moduleCode}'.`);
-      }
-      return withUniversalTx({ accountingEntityId, principalId: actorPrincipalId }, async (tx) => {
-        const res = await tx.query<{
-          id: string;
-          accounting_entity_id: string;
-          module_code: string;
-          status: "ENABLED" | "DISABLED" | "SUSPENDED";
-          updated_at_utc: unknown;
-        }>(
-          `INSERT INTO public.entity_module_entitlements (
-             accounting_entity_id, module_code, status, configured_by_principal_id, notes
-           ) VALUES ($1, $2, $3, $4, $5)
-           ON CONFLICT (accounting_entity_id, module_code) DO UPDATE SET
-             status = EXCLUDED.status,
-             configured_by_principal_id = EXCLUDED.configured_by_principal_id,
-             notes = EXCLUDED.notes,
-             updated_at_utc = now()
-           RETURNING id, accounting_entity_id, module_code, status, updated_at_utc`,
-          [accountingEntityId, moduleCode, payload.status, actorPrincipalId, payload.notes ?? null]
-        );
-        const row = res.rows[0]!;
-        await appendUniversalAudit(tx, {
-          accountingEntityId,
-          actorPrincipalId,
-          auditCtx,
-          action: "module_entitlement.update",
-          entityTable: "entity_module_entitlements",
-          entityId: row.id,
-          documentNumber: row.module_code,
-          summary: `Module ${row.module_code} entitlement set to ${row.status}`,
-        });
-        return {
-          accounting_entity_id: row.accounting_entity_id,
-          module_code: row.module_code,
-          status: row.status,
-          updated_at_utc: toIsoString(row.updated_at_utc),
-        };
-      });
+    async setModuleEntitlement() {
+      throw entitlementWriteForbidden();
     },
 
     async putConfiguration(accountingEntityId, workspaceId, payload, actorPrincipalId, auditCtx) {
@@ -989,6 +957,7 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
       if (payload.scope_type === "SITE" && !payload.site_id) {
         throw new UniversalFoundationError(422, "VALIDATION_FAILED", "site_id is required when scope_type = SITE.");
       }
+      assertTenantWritableConfig(payload.config_namespace, payload.config_key);
       validateConfigValueType(payload);
 
       return withUniversalTx(
@@ -1185,6 +1154,7 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
 
     async reserveQuota(accountingEntityId, payload, actorPrincipalId, auditCtx) {
       return withUniversalTx({ accountingEntityId, principalId: actorPrincipalId }, async (tx) => {
+        await ensureAndLockEntityQuotaRow(tx, accountingEntityId);
         const existingRes = await tx.query<{
           id: string;
           accounting_entity_id: string;
@@ -1286,6 +1256,7 @@ export function createPgUniversalFoundationRepository(runner: PgSessionRunner): 
 
     async consumeQuota(accountingEntityId, payload, actorPrincipalId, auditCtx) {
       return withUniversalTx({ accountingEntityId, principalId: actorPrincipalId }, async (tx) => {
+        await ensureAndLockEntityQuotaRow(tx, accountingEntityId);
         const existingRes = await tx.query<{
           resource_type: QuotaResourceType;
           delta_amount: string;
@@ -2279,7 +2250,7 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
         this.configEntries.get(`platform:modules:${def.execution_wave.toLowerCase()}.released`);
       const enabled =
         modCfg && typeof modCfg.config_value === "boolean" ? modCfg.config_value : true;
-      const entitled = ent ? ent.status === "ENABLED" : true;
+      const entitled = ent ? ent.status === "ENABLED" : def.is_implemented;
       const authorized = actorRolePermissions.has(def.required_read_permission);
       const released =
         modRelCfg && typeof modRelCfg.config_value === "boolean"
@@ -2322,25 +2293,8 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     };
   }
 
-  async setModuleEntitlement(
-    accountingEntityId: string,
-    moduleCode: string,
-    payload: UpdateModuleEntitlementPayload
-  ): Promise<ModuleEntitlementUpdateResult> {
-    if (!/^M(0[1-9]|[1-5][0-9]|60)$/.test(moduleCode)) {
-      throw new UniversalFoundationError(422, "VALIDATION_FAILED", `Invalid module_code '${moduleCode}'.`);
-    }
-    const now = new Date().toISOString();
-    this.moduleEntitlements.set(`${accountingEntityId}:${moduleCode}`, {
-      status: payload.status,
-      updatedAt: now,
-    });
-    return {
-      accounting_entity_id: accountingEntityId,
-      module_code: moduleCode,
-      status: payload.status,
-      updated_at_utc: now,
-    };
+  async setModuleEntitlement(): Promise<ModuleEntitlementUpdateResult> {
+    throw entitlementWriteForbidden();
   }
 
   async putConfiguration(
@@ -2349,6 +2303,7 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     payload: PutConfigurationEntryPayload,
     actorPrincipalId: string
   ): Promise<ConfigurationEntryResponse> {
+    assertTenantWritableConfig(payload.config_namespace, payload.config_key);
     if (payload.scope_type === ("PLATFORM" as any)) {
       throw new UniversalFoundationError(
         403,

@@ -97,11 +97,11 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
 
     // Apply all 26 forward-only migrations and verify idempotent re-run
     const firstRun = await runForwardOnlyMigrations(harness.adminExec);
-    assert.equal(firstRun.length, 32);
+    assert.equal(firstRun.length, 33);
     assert.ok(firstRun.every((m) => m.newlyApplied === true));
 
     const secondRun = await runForwardOnlyMigrations(harness.adminExec);
-    assert.equal(secondRun.length, 32);
+    assert.equal(secondRun.length, 33);
     assert.ok(secondRun.every((m) => m.newlyApplied === false));
 
     // Seed Principals, Workspaces, Accounting Entities A & B, Legal Entity, Site, Periods, CoA, Party, Warehouse, Item
@@ -1231,14 +1231,15 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
     }
 
     // 2. Insert Tenant A CON-12 entity_quotas & V2.0 project & crm_lead as mizan_app under Tenant A context
+    // Test fixture only (NOT a platform provisioning channel)
+    await harness.adminExec.query(
+      `INSERT INTO public.entity_quotas (
+         accounting_entity_id, plan_code, max_users, max_sites, max_monthly_journal_entries,
+         max_storage_bytes, billing_cycle_start, billing_cycle_end
+       ) VALUES ($1, 'ENTERPRISE_GLOBAL', 50, 10, 100000, 10737418240, '2026-01-01', '2026-12-31')`,
+      [aeA]
+    );
     await withTenantAppTransaction(harness.runner, aeA, async (tx) => {
-      await tx.query(
-        `INSERT INTO public.entity_quotas (
-           accounting_entity_id, plan_code, max_users, max_sites, max_monthly_journal_entries,
-           max_storage_bytes, billing_cycle_start, billing_cycle_end
-         ) VALUES ($1, 'ENTERPRISE_GLOBAL', 50, 10, 100000, 10737418240, '2026-01-01', '2026-12-31')`,
-        [aeA]
-      );
       await tx.query(
         `INSERT INTO public.projects (accounting_entity_id, project_code, name, currency_code, budget_minor)
          VALUES ($1, 'PRJ-001', 'ERP Cloud Rollout', 'USD', 5000000)`,
@@ -1250,6 +1251,30 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
         [aeA, principalA]
       );
     });
+
+    for (const statement of [
+      `UPDATE public.entity_quotas SET max_users = 999`,
+      `UPDATE public.entity_quotas SET plan_code = 'ENTERPRISE'`,
+      `DELETE FROM public.entity_quotas`,
+    ]) {
+      await assert.rejects(
+        () => withTenantAppTransaction(harness.runner, aeA, (tx) => tx.query(statement)),
+        /permission denied|42501/i
+      );
+    }
+    await assert.rejects(
+      () =>
+        withTenantAppTransaction(harness.runner, aeB, (tx) =>
+          tx.query(
+            `INSERT INTO public.entity_quotas (
+               accounting_entity_id, plan_code, max_users, max_sites, max_monthly_journal_entries,
+               max_storage_bytes, billing_cycle_start, billing_cycle_end
+             ) VALUES ($1, 'ENTERPRISE_GLOBAL', 50, 10, 100000, 10737418240, '2026-01-01', '2026-12-31')`,
+            [aeB]
+          )
+        ),
+      /row-level security policy|42501/i
+    );
 
     // 3. Cross-tenant isolation: Tenant B sees 0 rows in entity_quotas, projects, and crm_leads under FORCE RLS
     const tenantBCheck = await withTenantAppTransaction(harness.runner, aeB, async (tx) => {
