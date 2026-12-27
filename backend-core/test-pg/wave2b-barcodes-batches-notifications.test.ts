@@ -189,7 +189,7 @@ describe("Wave 2B — Multi-Barcodes, Batches/FEFO & M51 Notifications (PostgreS
 
       // 2. Apply Migration 0020 on top of seeded 0019 state
       const up20Res = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(up20Res.length, 33);
+      assert.equal(up20Res.length, 35);
       assert.ok(up20Res.slice(0, 19).every((r) => r.newlyApplied === false));
       assert.equal(up20Res[19]?.filename, "0020_wave2b_contract_alignment.sql");
       assert.equal(up20Res[19]?.newlyApplied, true);

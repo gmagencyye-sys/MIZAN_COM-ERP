@@ -312,7 +312,7 @@ describe("P1 V1.0 O2C — Complete End-to-End Operational Delivery, Security & C
       assert.ok(preRes.every((r) => r.newlyApplied === true));
 
       const upRes = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(upRes.length, 33);
+      assert.equal(upRes.length, 35);
       assert.ok(upRes.slice(0, 12).every((r) => r.newlyApplied === false));
       assert.equal(upRes[12]!.filename, "0013_o2c_operational_cycle.sql");
       assert.equal(upRes[12]!.newlyApplied, true);
