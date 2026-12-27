@@ -4324,12 +4324,17 @@ async function main() {
     const [m41CreateResponse] = await Promise.all([
       checkerPage.waitForResponse((response) =>
         response.request().method() === "POST" &&
-        response.url().endsWith("/api/v1/entities/" + aeId + "/work-orders") &&
-        response.status() === 201
+        response.url().endsWith("/api/v1/entities/" + aeId + "/work-orders")
       ),
       checkerPage.getByTestId("m41-create-submit").click(),
     ]);
-    const m41CreateJson = await m41CreateResponse.json();
+    const m41CreateBody = await m41CreateResponse.text();
+    assert.equal(
+      m41CreateResponse.status(),
+      201,
+      `M41 create must return HTTP 201; received ${m41CreateResponse.status()}: ${m41CreateBody}`
+    );
+    const m41CreateJson = JSON.parse(m41CreateBody);
     const m41WorkOrderId = m41CreateJson?.data?.work_order?.id;
     assert.ok(m41WorkOrderId, "M41 create must return the persisted work order id");
     assert.equal(m41CreateJson.data.work_order.status, "open");
