@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, it } from "node:test";
 import { computeCanonicalRequestHash } from "../src/contracts/canonical-hash.js";
+import { WorkOrderSummarySchema } from "../src/contracts/work-orders-schemas.js";
 import {
   DEFAULT_MIGRATIONS_DIR,
   listMigrationFiles,
@@ -428,6 +429,17 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
         assert.equal(crossRes.status, 422, `Expected 422 for ${crossPayload.work_order_number}`);
       }
 
+      // Snapshot financial, inventory-movement and M28 cash-payment tables before the M41 lifecycle.
+      // Names are confirmed in backend-core/src/db/schema.ts: journal_entries, postings,
+      // item_batch_movements and payments (M28 Cash Receipts & Payments).
+      const sideEffectsBeforeResult = await db.adminExec.query<{ journal_entries: string; postings: string; item_batch_movements: string; payments: string; }>(`SELECT
+        (SELECT count(*)::text FROM public.journal_entries) AS journal_entries,
+        (SELECT count(*)::text FROM public.postings) AS postings,
+        (SELECT count(*)::text FROM public.item_batch_movements) AS item_batch_movements,
+        (SELECT count(*)::text FROM public.payments) AS payments`);
+      const sideEffectsBefore = sideEffectsBeforeResult.rows[0];
+      assert.ok(sideEffectsBefore, "Before counts must be captured before M41 starts");
+
       // 3. Operator creates WO-001 (cost fields redacted to null for operator!)
       const createIdem = `idem-create-${randomUUID()}`;
       const createPayload = {
@@ -550,6 +562,17 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
       assert.equal(ownerWo1["estimated_cost_minor"], "12000");
       assert.equal(ownerWo1["actual_cost_minor"], "13500");
       assert.equal(ownerWo1["cost_variance_minor"], "1500");
+
+      // M41 lifecycle must not create accounting, inventory movement or M28 cash payment rows.
+      const sideEffectsAfterResult = await db.adminExec.query<{ journal_entries: string; postings: string; item_batch_movements: string; payments: string; }>(`SELECT
+        (SELECT count(*)::text FROM public.journal_entries) AS journal_entries,
+        (SELECT count(*)::text FROM public.postings) AS postings,
+        (SELECT count(*)::text FROM public.item_batch_movements) AS item_batch_movements,
+        (SELECT count(*)::text FROM public.payments) AS payments`);
+      const sideEffectsAfter = sideEffectsAfterResult.rows[0];
+      assert.ok(sideEffectsAfter, "After counts must be captured after M41 completion");
+      assert.deepEqual(sideEffectsAfter, sideEffectsBefore, "M41 must create zero journal, posting, inventory-movement or M28 payment rows");
+      for (const table of ["journal_entries", "postings", "item_batch_movements", "payments"] as const) assert.equal(BigInt(sideEffectsAfter[table]) - BigInt(sideEffectsBefore[table]), 0n, `${table} Before/After delta must be 0`);
 
       // Viewer reads detail -> cost fields redacted to null
       const viewDetail = await app.request(`/api/v1/entities/${w.aeA}/work-orders/${wo1Id}`, {
@@ -723,6 +746,63 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
           assert.equal(r.variance_minor, "0", `${view} must have 0 variance`);
         }
       }
+
+      // 9. Summary totals never add minor units across currencies (SAR + USD)
+      const readSummary = async (token: string, query: string) => {
+        const res = await app.request(`/api/v1/entities/${w.aeA}/work-orders?${query}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        assert.equal(res.status, 200);
+        return WorkOrderSummarySchema.parse(((await res.json()) as { data: { summary: unknown } }).data.summary);
+      };
+      const createCalibration = async (number: string, currency: string, estimated: string) => {
+        const res = await sendSignedCommand({
+          app,
+          method: "POST",
+          aeId: w.aeA,
+          subPath: "/work-orders",
+          token: "tok-m41-owner-a",
+          payload: {
+            work_order_number: number,
+            title: `Calibration ${currency}`,
+            work_order_type: "calibration",
+            scheduled_date: "2026-05-25",
+            currency_code: currency,
+            estimated_cost_minor: estimated,
+          },
+        });
+        assert.equal(res.status, 201);
+      };
+
+      const empty = await readSummary("tok-m41-owner-a", "work_order_type=calibration");
+      assert.equal(empty.cost_currency_code, null);
+      assert.deepEqual(empty.totals_by_currency, []);
+      assert.equal(empty.total_estimated_cost_minor, "0");
+
+      await createCalibration("WO-CUR-SAR", "SAR", "9007199254740993");
+      const single = await readSummary("tok-m41-owner-a", "work_order_type=calibration");
+      assert.equal(single.cost_currency_code, "SAR");
+      assert.equal(single.totals_by_currency.length, 1);
+      assert.equal(single.total_estimated_cost_minor, "9007199254740993");
+      assert.equal(single.total_cost_variance_minor, "-9007199254740993");
+
+      await createCalibration("WO-CUR-USD", "USD", "2500");
+      const mixed = await readSummary("tok-m41-owner-a", "work_order_type=calibration");
+      assert.equal(mixed.cost_currency_code, null);
+      assert.equal(mixed.total_estimated_cost_minor, null);
+      assert.equal(mixed.total_actual_cost_minor, null);
+      assert.equal(mixed.total_cost_variance_minor, null);
+      assert.deepEqual(mixed.totals_by_currency, [
+        { currency_code: "SAR", total_estimated_cost_minor: "9007199254740993", total_actual_cost_minor: "0", total_cost_variance_minor: "-9007199254740993" },
+        { currency_code: "USD", total_estimated_cost_minor: "2500", total_actual_cost_minor: "0", total_cost_variance_minor: "-2500" },
+      ]);
+
+      const redacted = await readSummary("tok-m41-view-a", "work_order_type=calibration");
+      assert.equal(redacted.total_estimated_cost_minor, null);
+      assert.deepEqual(redacted.totals_by_currency, [
+        { currency_code: "SAR", total_estimated_cost_minor: null, total_actual_cost_minor: null, total_cost_variance_minor: null },
+        { currency_code: "USD", total_estimated_cost_minor: null, total_actual_cost_minor: null, total_cost_variance_minor: null },
+      ]);
     } finally {
       await db.close();
     }

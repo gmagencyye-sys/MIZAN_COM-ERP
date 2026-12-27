@@ -139,6 +139,34 @@ export const CancelWorkOrderPayloadSchema = z
   })
   .strict();
 
+const CostTotalMinorSchema = z.string().regex(/^-?(0|[1-9]\d*)$/).nullable();
+
+/** Cost totals for one currency. Minor units of different currencies are never added together. */
+export const WorkOrderCurrencyTotalsSchema = z
+  .object({
+    currency_code: z.string().regex(/^[A-Z]{3,10}$/),
+    total_estimated_cost_minor: CostTotalMinorSchema,
+    total_actual_cost_minor: CostTotalMinorSchema,
+    total_cost_variance_minor: CostTotalMinorSchema,
+  })
+  .strict();
+
+export const WorkOrderSummarySchema = z
+  .object({
+    open_count: z.number().int().nonnegative(),
+    in_progress_count: z.number().int().nonnegative(),
+    completed_count: z.number().int().nonnegative(),
+    cancelled_count: z.number().int().nonnegative(),
+    cost_currency_code: z.string().regex(/^[A-Z]{3,10}$/).nullable(),
+    totals_by_currency: z.array(WorkOrderCurrencyTotalsSchema),
+    total_estimated_cost_minor: CostTotalMinorSchema,
+    total_actual_cost_minor: CostTotalMinorSchema,
+    total_cost_variance_minor: CostTotalMinorSchema,
+  })
+  .strict();
+
+export type WorkOrderCurrencyTotals = z.infer<typeof WorkOrderCurrencyTotalsSchema>;
+export type WorkOrderSummary = z.infer<typeof WorkOrderSummarySchema>;
 export type WorkOrderType = z.infer<typeof WorkOrderTypeSchema>;
 export type WorkOrderPriority = z.infer<typeof WorkOrderPrioritySchema>;
 export type WorkOrderStatus = z.infer<typeof WorkOrderStatusSchema>;

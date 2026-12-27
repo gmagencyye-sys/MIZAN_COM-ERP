@@ -8,6 +8,7 @@ import type {
   WorkOrderItem,
   WorkOrderPriority,
   WorkOrderStatus,
+  WorkOrderSummary,
   WorkOrderType,
 } from "../../api/mizanApiClient";
 import { formatMinorBigInt } from "../../domain/monetary";
@@ -66,6 +67,43 @@ function money(value: string | null, currency: string, scale: number | null): st
   }
 }
 
+const COST_CARDS = [
+  ["total_estimated_cost_minor", "m41-cost-estimated-total", "التكلفة التقديرية", "Estimated cost"],
+  ["total_actual_cost_minor", "m41-cost-actual-total", "التكلفة الفعلية", "Actual cost"],
+  ["total_cost_variance_minor", "m41-cost-variance-total", "انحراف التكلفة", "Cost variance"],
+] as const;
+
+export const WorkOrderCostSummaryCards: React.FC<{
+  summary: WorkOrderSummary | null;
+  canReadCosts: boolean;
+  isAr: boolean;
+  currencyScale: (code: string) => number | null;
+}> = ({ summary, canReadCosts, isAr, currencyScale }) => {
+  const totals = summary?.totals_by_currency ?? [];
+  const singleCode = summary?.cost_currency_code ?? "";
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3" data-testid="m41-cost-summary">
+      {COST_CARDS.map(([key, testId, ar, en]) => (
+        <div key={key} data-testid={testId} className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
+          <div className="text-xs text-slate-500">{isAr ? ar : en}</div>
+          <div className="text-lg font-bold text-slate-900 dark:text-slate-100">
+            {!canReadCosts ? (isAr ? "محجوب" : "Restricted") : totals.length > 1 ? (
+              totals.map((entry) => {
+                const scale = currencyScale(entry.currency_code);
+                return (
+                  <div key={entry.currency_code} data-testid={`${testId}-${entry.currency_code}`}>
+                    {scale === null ? `${entry.currency_code} ` : ""}{money(entry[key], entry.currency_code, scale)}
+                  </div>
+                );
+              })
+            ) : money(summary?.[key] ?? null, singleCode, currencyScale(singleCode))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+};
+
 export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
   locale,
   dict: _dict,
@@ -90,10 +128,12 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
   const defaultCurrency = entityContext?.base_currency?.code ?? currencies.find((item) => item.is_base)?.code ?? currencies[0]?.code ?? "";
 
   const [items, setItems] = useState<readonly WorkOrderItem[]>([]);
-  const [summary, setSummary] = useState<{ open_count: number; in_progress_count: number; completed_count: number; cancelled_count: number; total_estimated_cost_minor: string | null; total_actual_cost_minor: string | null; total_cost_variance_minor: string | null } | null>(null);
+  const [summary, setSummary] = useState<WorkOrderSummary | null>(null);
   const [lookup, setLookup] = useState<{ employees: readonly { id: string; employee_code: string; full_name: string; status: string }[]; fixed_assets: readonly { id: string; asset_code: string; name: string; status: string }[]; cost_centers: readonly { id: string; code: string; name: string; is_active: boolean }[] }>({ employees: [], fixed_assets: [], cost_centers: [] });
   const [projects, setProjects] = useState<readonly ProjectItem[]>([]);
   const [filterStatus, setFilterStatus] = useState<"" | WorkOrderStatus>("");
+  const [filterType, setFilterType] = useState<"" | WorkOrderType>("");
+  const [filterPriority, setFilterPriority] = useState<"" | WorkOrderPriority>("");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -132,7 +172,12 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
     if (!aeId || !isOnline || !canRead) return;
     setLoading(true);
     setError(null);
-    const result = await apiClient.listWorkOrders(aeId, filterStatus ? { status: filterStatus } : undefined);
+    const filters = {
+      ...(filterStatus ? { status: filterStatus } : {}),
+      ...(filterType ? { work_order_type: filterType } : {}),
+      ...(filterPriority ? { priority: filterPriority } : {}),
+    };
+    const result = await apiClient.listWorkOrders(aeId, Object.keys(filters).length > 0 ? filters : undefined);
     setLoading(false);
     if (!result.ok || !result.data) {
       setError(result.errorMessage ?? (isAr ? "تعذر تحميل أوامر العمل." : "Unable to load work orders."));
@@ -140,7 +185,7 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
     }
     setItems(result.data.items);
     setSummary(result.data.summary);
-  }, [aeId, apiClient, canRead, filterStatus, isAr, isOnline]);
+  }, [aeId, apiClient, canRead, filterPriority, filterStatus, filterType, isAr, isOnline]);
 
   const loadReferences = useCallback(async () => {
     if (!aeId || !isOnline) return;
@@ -267,6 +312,8 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
       {error && <div data-testid="m41-error-banner" role="alert" className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">{error}</div>}
       {notice && <div data-testid="m41-notice-banner" role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">{notice}</div>}
 
+      <WorkOrderCostSummaryCards summary={summary} canReadCosts={canReadCosts} isAr={isAr} currencyScale={currencyScale} />
+
       {summary && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3" data-testid="m41-summary">
           {([["open_count", "مفتوحة", "Open"], ["in_progress_count", "قيد التنفيذ", "In Progress"], ["completed_count", "مكتملة", "Completed"], ["cancelled_count", "ملغاة", "Cancelled"]] as const).map(([key, ar, en]) => (
@@ -286,15 +333,15 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
             <label className="text-xs space-y-1"><span>{isAr ? "العنوان" : "Title"}</span><input required maxLength={200} data-testid="m41-title-input" value={title} onChange={(e) => setTitle(e.target.value)} className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-transparent p-2 text-sm" /></label>
             <label className="text-xs space-y-1"><span>{isAr ? "تاريخ الجدولة" : "Scheduled date"}</span><input required type="date" data-testid="m41-date-input" value={scheduledDate} onChange={(e) => setScheduledDate(e.target.value)} className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-transparent p-2 text-sm" /></label>
             <label className="text-xs space-y-1"><span>{isAr ? "نوع العمل" : "Work type"}</span><select data-testid="m41-type-select" value={workType} onChange={(e) => setWorkType(e.target.value as WorkOrderType)} className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-transparent p-2 text-sm">{TYPES.map((value) => <option key={value} value={value}>{codeLabel(value, isAr)}</option>)}</select></label>
-            <label className="text-xs space-y-1"><span>{isAr ? "الأولوية" : "Priority"}</span><select value={priority} onChange={(e) => setPriority(e.target.value as WorkOrderPriority)} className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-transparent p-2 text-sm">{PRIORITIES.map((value) => <option key={value} value={value}>{codeLabel(value, isAr)}</option>)}</select></label>
-            <label className="text-xs space-y-1"><span>{isAr ? "العملة" : "Currency"}</span><select required value={currency} onChange={(e) => setCurrency(e.target.value)} className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-transparent p-2 text-sm"><option value="">{isAr ? "اختر العملة" : "Select currency"}</option>{currencies.map((item) => <option key={item.code} value={item.code}>{item.code} — {item.name}</option>)}</select></label>
+            <label className="text-xs space-y-1"><span>{isAr ? "الأولوية" : "Priority"}</span><select data-testid="m41-priority-select" value={priority} onChange={(e) => setPriority(e.target.value as WorkOrderPriority)} className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-transparent p-2 text-sm">{PRIORITIES.map((value) => <option key={value} value={value}>{codeLabel(value, isAr)}</option>)}</select></label>
+            <label className="text-xs space-y-1"><span>{isAr ? "العملة" : "Currency"}</span><select required data-testid="m41-currency-select" value={currency} onChange={(e) => setCurrency(e.target.value)} className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-transparent p-2 text-sm"><option value="">{isAr ? "اختر العملة" : "Select currency"}</option>{currencies.map((item) => <option key={item.code} value={item.code}>{item.code} — {item.name}</option>)}</select></label>
             {canReadCosts && <label className="text-xs space-y-1"><span>{isAr ? "التكلفة التقديرية (وحدات صغرى)" : "Estimated cost (minor units)"}</span><input inputMode="numeric" data-testid="m41-estimated-cost-input" value={estimatedMinor} onChange={(e) => setEstimatedMinor(e.target.value)} className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-transparent p-2 text-sm" /></label>}
             <label className="text-xs space-y-1"><span>{isAr ? "الأصل الثابت (M32)" : "Fixed asset (M32)"}</span><select data-testid="m41-asset-select" value={assetId} onChange={(e) => setAssetId(e.target.value)} className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-transparent p-2 text-sm"><option value="">{isAr ? "بدون ربط" : "No link"}</option>{lookup.fixed_assets.map((item) => <option key={item.id} value={item.id}>{item.asset_code} — {item.name}</option>)}</select></label>
             <label className="text-xs space-y-1"><span>{isAr ? "الموظف المسؤول (M37)" : "Assigned employee (M37)"}</span><select data-testid="m41-employee-select" value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-transparent p-2 text-sm"><option value="">{isAr ? "بدون إسناد" : "Unassigned"}</option>{lookup.employees.map((item) => <option key={item.id} value={item.id}>{item.employee_code} — {item.full_name}</option>)}</select></label>
             <label className="text-xs space-y-1"><span>{isAr ? "مركز التكلفة (M35)" : "Cost center (M35)"}</span><select data-testid="m41-cost-center-select" value={costCenterId} onChange={(e) => setCostCenterId(e.target.value)} className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-transparent p-2 text-sm"><option value="">{isAr ? "بدون ربط" : "No link"}</option>{lookup.cost_centers.map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}</option>)}</select></label>
             <label className="text-xs space-y-1"><span>{isAr ? "المشروع (M40)" : "Project (M40)"}</span><select data-testid="m41-project-select" value={projectId} onChange={(e) => setProjectId(e.target.value)} className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-transparent p-2 text-sm"><option value="">{isAr ? "بدون ربط" : "No link"}</option>{projects.map((item) => <option key={item.id} value={item.id}>{item.project_code} — {item.name}</option>)}</select></label>
-            <label className="text-xs space-y-1"><span>{isAr ? "الموقع" : "Site"}</span><select value={siteId} onChange={(e) => setSiteId(e.target.value)} className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-transparent p-2 text-sm"><option value="">{isAr ? "بدون تحديد" : "No site"}</option>{(entityContext?.sites ?? []).filter((item) => item.is_active).map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}</option>)}</select></label>
-            <label className="text-xs space-y-1 md:col-span-3"><span>{isAr ? "الوصف" : "Description"}</span><textarea maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} rows={2} className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-transparent p-2 text-sm" /></label>
+            <label className="text-xs space-y-1"><span>{isAr ? "الموقع" : "Site"}</span><select data-testid="m41-site-select" value={siteId} onChange={(e) => setSiteId(e.target.value)} className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-transparent p-2 text-sm"><option value="">{isAr ? "بدون تحديد" : "No site"}</option>{(entityContext?.sites ?? []).filter((item) => item.is_active).map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}</option>)}</select></label>
+            <label className="text-xs space-y-1 md:col-span-3"><span>{isAr ? "الوصف" : "Description"}</span><textarea data-testid="m41-description-input" maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} rows={2} className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-transparent p-2 text-sm" /></label>
           </div>
           <button type="submit" data-testid="m41-create-submit" disabled={saving || !isOnline} className="rounded-md bg-[#881C2D] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving ? (isAr ? "جارٍ الحفظ…" : "Saving…") : (isAr ? "إنشاء أمر العمل" : "Create work order")}</button>
         </form>
@@ -302,6 +349,8 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
 
       <div className="flex flex-wrap items-center gap-3">
         <label className="text-xs flex items-center gap-2"><span>{isAr ? "تصفية الحالة" : "Status filter"}</span><select data-testid="m41-status-filter" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value as "" | WorkOrderStatus)} className="rounded-md border border-slate-300 dark:border-slate-700 bg-transparent p-2 text-sm"><option value="">{isAr ? "الكل" : "All"}</option>{STATUSES.map((value) => <option key={value} value={value}>{statusLabel(value, isAr)}</option>)}</select></label>
+        <label className="text-xs flex items-center gap-2"><span>{isAr ? "تصفية النوع" : "Type filter"}</span><select data-testid="m41-type-filter" value={filterType} onChange={(e) => setFilterType(e.target.value as "" | WorkOrderType)} className="rounded-md border border-slate-300 dark:border-slate-700 bg-transparent p-2 text-sm"><option value="">{isAr ? "كل الأنواع" : "All types"}</option>{TYPES.map((value) => <option key={value} value={value}>{codeLabel(value, isAr)}</option>)}</select></label>
+        <label className="text-xs flex items-center gap-2"><span>{isAr ? "تصفية الأولوية" : "Priority filter"}</span><select data-testid="m41-priority-filter" value={filterPriority} onChange={(e) => setFilterPriority(e.target.value as "" | WorkOrderPriority)} className="rounded-md border border-slate-300 dark:border-slate-700 bg-transparent p-2 text-sm"><option value="">{isAr ? "كل الأولويات" : "All priorities"}</option>{PRIORITIES.map((value) => <option key={value} value={value}>{codeLabel(value, isAr)}</option>)}</select></label>
         <span className="text-xs text-slate-500">{loading ? (isAr ? "جارٍ التحميل…" : "Loading…") : (isAr ? `عدد الأوامر: ${items.length}` : `Work orders: ${items.length}`)}</span>
       </div>
 
@@ -317,7 +366,7 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
             <article key={item.id} data-testid={`m41-work-order-${item.work_order_number}`} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div><div className="text-xs font-semibold text-[#881C2D]">{item.work_order_number}</div><h3 className="font-bold text-slate-900 dark:text-slate-100">{item.title}</h3><p className="text-xs text-slate-500">{item.scheduled_date} · {codeLabel(item.work_order_type, isAr)} · {codeLabel(item.priority, isAr)}</p></div>
-                <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-3 py-1 text-xs font-semibold">{statusLabel(item.status, isAr)}</span>
+                <span data-testid={`m41-status-${item.id}`} data-status={item.status} className="rounded-full bg-slate-100 dark:bg-slate-800 px-3 py-1 text-xs font-semibold">{statusLabel(item.status, isAr)}</span>
               </div>
               {item.description && <p className="text-sm text-slate-600 dark:text-slate-300">{item.description}</p>}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs text-slate-600 dark:text-slate-300">
@@ -326,13 +375,13 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
                 <div>{isAr ? "مركز التكلفة" : "Cost center"}: {center ? `${center.code} — ${center.name}` : "—"}</div>
                 <div>{isAr ? "المشروع" : "Project"}: {project ? `${project.project_code} — ${project.name}` : (item.project_id ?? "—")}</div>
               </div>
-              {canReadCosts && <div className="flex flex-wrap gap-4 border-t border-slate-100 dark:border-slate-800 pt-2 text-xs"><span>{isAr ? "تقديري" : "Estimated"}: {money(item.estimated_cost_minor, item.currency_code, currencyScale(item.currency_code))}</span><span>{isAr ? "فعلي" : "Actual"}: {money(item.actual_cost_minor, item.currency_code, currencyScale(item.currency_code))}</span><span>{isAr ? "الانحراف" : "Variance"}: {money(item.cost_variance_minor, item.currency_code, currencyScale(item.currency_code))}</span></div>}
+              {canReadCosts && <div className="flex flex-wrap gap-4 border-t border-slate-100 dark:border-slate-800 pt-2 text-xs"><span data-testid={`m41-estimated-cost-${item.id}`}>{isAr ? "تقديري" : "Estimated"}: {money(item.estimated_cost_minor, item.currency_code, currencyScale(item.currency_code))}</span><span data-testid={`m41-actual-cost-${item.id}`}>{isAr ? "فعلي" : "Actual"}: {money(item.actual_cost_minor, item.currency_code, currencyScale(item.currency_code))}</span><span data-testid={`m41-cost-variance-${item.id}`}>{isAr ? "الانحراف" : "Variance"}: {money(item.cost_variance_minor, item.currency_code, currencyScale(item.currency_code))}</span></div>}
               {editingId === item.id && (
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-2 rounded-lg bg-slate-50 dark:bg-slate-950 p-3">
-                  <input aria-label={isAr ? "العنوان" : "Title"} value={editTitle} onChange={(e) => setEditTitle(e.target.value)} className="rounded border bg-transparent p-2 text-sm" />
-                  <input aria-label={isAr ? "التاريخ" : "Date"} type="date" value={editDate} onChange={(e) => setEditDate(e.target.value)} className="rounded border bg-transparent p-2 text-sm" />
-                  <select aria-label={isAr ? "الأولوية" : "Priority"} value={editPriority} onChange={(e) => setEditPriority(e.target.value as WorkOrderPriority)} className="rounded border bg-transparent p-2 text-sm">{PRIORITIES.map((value) => <option key={value} value={value}>{codeLabel(value, isAr)}</option>)}</select>
-                  <input aria-label={isAr ? "الوصف" : "Description"} value={editDescription} onChange={(e) => setEditDescription(e.target.value)} className="rounded border bg-transparent p-2 text-sm" />
+                  <input data-testid={`m41-edit-title-${item.id}`} aria-label={isAr ? "العنوان" : "Title"} value={editTitle} onChange={(e) => setEditTitle(e.target.value)} className="rounded border bg-transparent p-2 text-sm" />
+                  <input data-testid={`m41-edit-date-${item.id}`} aria-label={isAr ? "التاريخ" : "Date"} type="date" value={editDate} onChange={(e) => setEditDate(e.target.value)} className="rounded border bg-transparent p-2 text-sm" />
+                  <select data-testid={`m41-edit-priority-${item.id}`} aria-label={isAr ? "الأولوية" : "Priority"} value={editPriority} onChange={(e) => setEditPriority(e.target.value as WorkOrderPriority)} className="rounded border bg-transparent p-2 text-sm">{PRIORITIES.map((value) => <option key={value} value={value}>{codeLabel(value, isAr)}</option>)}</select>
+                  <input data-testid={`m41-edit-description-${item.id}`} aria-label={isAr ? "الوصف" : "Description"} value={editDescription} onChange={(e) => setEditDescription(e.target.value)} className="rounded border bg-transparent p-2 text-sm" />
                   <button type="button" disabled={saving} onClick={() => void handleEdit(item)} className="rounded bg-[#881C2D] px-3 py-2 text-xs font-semibold text-white">{isAr ? "حفظ التعديل" : "Save changes"}</button>
                   <button type="button" onClick={() => setEditingId("")} className="rounded border px-3 py-2 text-xs">{isAr ? "إلغاء" : "Close"}</button>
                 </div>
@@ -343,7 +392,7 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
                   {canAssign && lookup.employees.length > 0 && <><select aria-label={isAr ? "الموظف للإسناد" : "Employee to assign"} data-testid={`m41-assign-employee-${item.id}`} value={assignEmployee} onChange={(e) => setAssignEmployee(e.target.value)} className="rounded border bg-transparent p-2 text-xs">{lookup.employees.map((value) => <option key={value.id} value={value.id}>{value.employee_code} — {value.full_name}</option>)}</select><button type="button" disabled={saving || !assignEmployee} onClick={() => void handleAction(item, "assign")} data-testid={`m41-assign-btn-${item.id}`} className="rounded border px-3 py-2 text-xs">{isAr ? "إسناد" : "Assign"}</button></>}
                   {canUpdate && item.status === "open" && <button type="button" disabled={saving} onClick={() => void handleAction(item, "start")} data-testid={`m41-start-btn-${item.id}`} className="inline-flex items-center gap-1 rounded border px-3 py-2 text-xs"><Play className="h-3 w-3" />{isAr ? "بدء التنفيذ" : "Start"}</button>}
                   {canComplete && <><input aria-label={isAr ? "التكلفة الفعلية بالوحدات الصغرى" : "Actual cost in minor units"} data-testid={`m41-actual-cost-input-${item.id}`} name="actual_cost_minor" inputMode="numeric" value={actualMinor} onChange={(e) => setActualMinor(e.target.value)} className="w-36 rounded border bg-transparent p-2 text-xs" /><input aria-label={isAr ? "ملاحظات الإكمال" : "Completion notes"} data-testid={`m41-completion-notes-input-${item.id}`} value={completionNotes} onChange={(e) => setCompletionNotes(e.target.value)} placeholder={isAr ? "ملاحظات الإكمال" : "Completion notes"} className="min-w-36 rounded border bg-transparent p-2 text-xs" /><button type="button" disabled={saving} onClick={() => void handleAction(item, "complete")} data-testid={`m41-complete-btn-${item.id}`} className="rounded border px-3 py-2 text-xs">{isAr ? "إكمال" : "Complete"}</button></>}
-                  {canCancel && <><input aria-label={isAr ? "سبب الإلغاء" : "Cancellation reason"} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder={isAr ? "سبب الإلغاء" : "Cancellation reason"} className="min-w-36 rounded border bg-transparent p-2 text-xs" /><button type="button" disabled={saving} onClick={() => void handleAction(item, "cancel")} data-testid={`m41-cancel-btn-${item.id}`} className="rounded border border-red-300 px-3 py-2 text-xs text-red-700">{isAr ? "إلغاء الأمر" : "Cancel"}</button></>}
+                  {canCancel && <><input data-testid={`m41-cancel-reason-${item.id}`} aria-label={isAr ? "سبب الإلغاء" : "Cancellation reason"} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder={isAr ? "سبب الإلغاء" : "Cancellation reason"} className="min-w-36 rounded border bg-transparent p-2 text-xs" /><button type="button" disabled={saving} onClick={() => void handleAction(item, "cancel")} data-testid={`m41-cancel-btn-${item.id}`} className="rounded border border-red-300 px-3 py-2 text-xs text-red-700">{isAr ? "إلغاء الأمر" : "Cancel"}</button></>}
                 </div>
               )}
               {item.completion_notes && <p className="text-xs text-slate-500">{isAr ? "ملاحظات الإكمال:" : "Completion:"} {item.completion_notes}</p>}

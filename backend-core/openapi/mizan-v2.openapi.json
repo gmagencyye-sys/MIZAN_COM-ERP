@@ -25889,7 +25889,135 @@
         ],
         "responses": {
           "200": {
-            "description": "Work orders list and summary (cost fields redacted to null without report.cost_margin.read)"
+            "description": "Work orders list and summary (cost fields redacted to null without report.cost_margin.read; minor units are never summed across currencies)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "items",
+                        "summary"
+                      ],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        "summary": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "open_count",
+                            "in_progress_count",
+                            "completed_count",
+                            "cancelled_count",
+                            "cost_currency_code",
+                            "totals_by_currency",
+                            "total_estimated_cost_minor",
+                            "total_actual_cost_minor",
+                            "total_cost_variance_minor"
+                          ],
+                          "properties": {
+                            "open_count": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "in_progress_count": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "completed_count": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "cancelled_count": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "cost_currency_code": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "pattern": "^[A-Z]{3,10}$"
+                            },
+                            "totals_by_currency": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "currency_code",
+                                  "total_estimated_cost_minor",
+                                  "total_actual_cost_minor",
+                                  "total_cost_variance_minor"
+                                ],
+                                "properties": {
+                                  "currency_code": {
+                                    "type": "string",
+                                    "pattern": "^[A-Z]{3,10}$"
+                                  },
+                                  "total_estimated_cost_minor": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ],
+                                    "pattern": "^-?(0|[1-9]\\d*)$"
+                                  },
+                                  "total_actual_cost_minor": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ],
+                                    "pattern": "^-?(0|[1-9]\\d*)$"
+                                  },
+                                  "total_cost_variance_minor": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ],
+                                    "pattern": "^-?(0|[1-9]\\d*)$"
+                                  }
+                                }
+                              }
+                            },
+                            "total_estimated_cost_minor": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "pattern": "^-?(0|[1-9]\\d*)$"
+                            },
+                            "total_actual_cost_minor": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "pattern": "^-?(0|[1-9]\\d*)$"
+                            },
+                            "total_cost_variance_minor": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "pattern": "^-?(0|[1-9]\\d*)$"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "403": {
             "description": "Forbidden"
