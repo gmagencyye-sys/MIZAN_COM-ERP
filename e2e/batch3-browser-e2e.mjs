@@ -409,6 +409,9 @@ async function main() {
 
     const e3RunDate = new Date().toISOString().slice(0, 10);
     const e3RunMonth = e3RunDate.slice(0, 7);
+    const e3RunPeriodId =
+      e3RunMonth === "2026-04" ? aprilPeriodId :
+      e3RunMonth === "2026-05" ? mayPeriodId : randomUUID();
     if (e3RunMonth !== "2026-04" && e3RunMonth !== "2026-05") {
       const [runYear, runMonth] = e3RunMonth.split("-").map(Number);
       const runMonthStart = e3RunMonth + "-01";
@@ -416,7 +419,21 @@ async function main() {
       await adminExec.query(
         `INSERT INTO public.fiscal_periods (id, accounting_entity_id, code, name, start_date, end_date, status)
          VALUES ($1, $2, $3, $3, $4::date, $5::date, 'open')`,
-        [randomUUID(), aeId, e3RunMonth, runMonthStart, runMonthEnd]
+        [e3RunPeriodId, aeId, e3RunMonth, runMonthStart, runMonthEnd]
+      );
+    }
+    // M41 runs after the fixed April/May close scenarios, so it must use a still-open period.
+    const m41PeriodId =
+      e3RunMonth === "2026-04" || e3RunMonth === "2026-05" ? randomUUID() : e3RunPeriodId;
+    const m41PeriodStartDate =
+      e3RunMonth === "2026-04" || e3RunMonth === "2026-05" ? "2026-06-01" : e3RunMonth + "-01";
+    const m41WorkOrderDate =
+      e3RunMonth === "2026-04" || e3RunMonth === "2026-05" ? "2026-06-20" : e3RunDate;
+    if (e3RunMonth === "2026-04" || e3RunMonth === "2026-05") {
+      await adminExec.query(
+        `INSERT INTO public.fiscal_periods (id, accounting_entity_id, code, name, start_date, end_date, status)
+         VALUES ($1, $2, '2026-06', 'June 2026 (M41 E2E)', '2026-06-01', '2026-06-30', 'open')`,
+        [m41PeriodId, aeId]
       );
     }
 
@@ -4254,7 +4271,7 @@ async function main() {
     const m41FixedAssetCode = "FA-M41-" + suffix;
     await checkerPage.getByTestId("fa-code-input").fill(m41FixedAssetCode);
     await checkerPage.getByTestId("fa-name-input").fill("M41 Generator Fixed Asset");
-    await checkerPage.getByTestId("fa-acq-date-input").fill("2026-05-03");
+    await checkerPage.getByTestId("fa-acq-date-input").fill(m41PeriodStartDate);
     await checkerPage.getByTestId("fa-cost-input").fill("120000");
     await checkerPage.getByTestId("fa-salvage-input").fill("0");
     await checkerPage.getByTestId("fa-life-input").fill("12");
@@ -4263,7 +4280,7 @@ async function main() {
     await waitBatch3Mutation(checkerPage, "/fixed-assets", 201, () =>
       checkerPage.getByTestId("create-fa-btn").click()
     );
-    await checkerPage.getByTestId("fa-cap-period-select").selectOption(mayPeriodId);
+    await checkerPage.getByTestId("fa-cap-period-select").selectOption(m41PeriodId);
     await checkerPage.getByTestId("fa-cap-cash-select").selectOption(accountsDb.cshSarId);
     await waitBatch3Mutation(checkerPage, "/capitalize", 200, () =>
       checkerPage.getByTestId("capitalize-fa-" + m41FixedAssetCode).click()
@@ -4297,7 +4314,7 @@ async function main() {
     const m41WorkOrderNumber = "WO-M41-E2E-" + suffix;
     await checkerPage.getByTestId("m41-number-input").fill(m41WorkOrderNumber);
     await checkerPage.getByTestId("m41-title-input").fill("M41 Generator Preventive Maintenance");
-    await checkerPage.getByTestId("m41-date-input").fill("2026-05-20");
+    await checkerPage.getByTestId("m41-date-input").fill(m41WorkOrderDate);
     await checkerPage.getByTestId("m41-type-select").selectOption("preventive");
     await checkerPage.getByTestId("m41-estimated-cost-input").fill("12000");
     await checkerPage.getByTestId("m41-asset-select").selectOption(m41FixedAssetId);
