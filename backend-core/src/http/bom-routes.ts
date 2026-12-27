@@ -71,7 +71,13 @@ async function parseBomCommand<TPayload extends z.ZodType>(params: {
     });
   }
 
-  if (parsed.data.execution_mode !== "CLOUD_LINKED_ONLINE_CENTRAL") {
+  const envelope = parsed.data as {
+    readonly command_id: string;
+    readonly execution_mode: string;
+    readonly payload: z.infer<TPayload>;
+  };
+
+  if (envelope.execution_mode !== "CLOUD_LINKED_ONLINE_CENTRAL") {
     throw new MizanApiError("CONFLICT", "M42 BOM is online-only.", {
       conflict_reason: "OFFLINE_DRAFT_FORBIDDEN",
     });
@@ -81,7 +87,7 @@ async function parseBomCommand<TPayload extends z.ZodType>(params: {
     method,
     path,
     accountingEntityId,
-    payload: parsed.data.payload,
+    payload: envelope.payload,
   });
   const suppliedHash = context.req.header("X-Request-Hash");
   if (
@@ -98,8 +104,8 @@ async function parseBomCommand<TPayload extends z.ZodType>(params: {
   return {
     idempotencyKey,
     requestHash,
-    payload: parsed.data.payload,
-    commandId: parsed.data.command_id,
+    payload: envelope.payload,
+    commandId: envelope.command_id,
   };
 }
 

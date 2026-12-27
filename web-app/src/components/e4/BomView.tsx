@@ -100,10 +100,16 @@ export const BomView: React.FC<Props> = ({
         ...(search.trim() ? { search: search.trim() } : {}),
       };
       const result = await apiClient.listBoms(aeId, filters);
-      setRows(result.items);
+      if (!result.ok || !result.data) {
+        throw new Error(result.errorMessage ?? "BOM_LOAD_FAILED");
+      }
+      setRows(result.data.items);
       if (canCreate || canUpdate) {
         const options = await apiClient.getBomLookupOptions(aeId);
-        setLookup(options);
+        if (!options.ok || !options.data) {
+          throw new Error(options.errorMessage ?? "BOM_LOOKUP_FAILED");
+        }
+        setLookup(options.data);
       }
     } catch (cause) {
       setError(
@@ -175,7 +181,7 @@ export const BomView: React.FC<Props> = ({
       }));
 
       if (editingBomId) {
-        await apiClient.updateBom(aeId, editingBomId, {
+        const updated = await apiClient.updateBom(aeId, editingBomId, {
           bom_code: code.trim(),
           output_qty_scaled: outputQuantity,
           unit_scale: unitScale,
@@ -183,6 +189,9 @@ export const BomView: React.FC<Props> = ({
           lines: normalizedLines,
           expected_updated_at_utc: editingUpdatedAtUtc,
         });
+        if (!updated.ok) {
+          throw new Error(updated.errorMessage ?? "BOM_SAVE_FAILED");
+        }
       } else {
         const payload: CreateBomPayload = {
           bom_code: code.trim(),
@@ -193,7 +202,10 @@ export const BomView: React.FC<Props> = ({
           supersedes_bom_header_id: supersedesBomId || null,
           lines: normalizedLines,
         };
-        await apiClient.createBom(aeId, payload);
+        const created = await apiClient.createBom(aeId, payload);
+        if (!created.ok) {
+          throw new Error(created.errorMessage ?? "BOM_SAVE_FAILED");
+        }
       }
 
       resetForm();
@@ -231,12 +243,15 @@ export const BomView: React.FC<Props> = ({
       if (!selectedBom) {
         throw new Error("BOM_NOT_FOUND_FOR_DEACTIVATION");
       }
-      await apiClient.deactivateBom(
+      const deactivated = await apiClient.deactivateBom(
         aeId,
         deactivatingBomId,
         deactivationReason.trim(),
         selectedBom.updated_at_utc
       );
+      if (!deactivated.ok) {
+        throw new Error(deactivated.errorMessage ?? "BOM_DEACTIVATE_FAILED");
+      }
       setDeactivatingBomId("");
       setDeactivationReason("");
       setNotice(

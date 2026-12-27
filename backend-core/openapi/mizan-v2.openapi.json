@@ -26745,7 +26745,7 @@
     "schemas": {
       "BomQuantity": {
         "type": "string",
-        "pattern": "^(0|[1-9]\\\\d*)$",
+        "pattern": "^(0|[1-9]\\d*)$",
         "description": "Positive signed BIGINT decimal string; never JSON number."
       },
       "BomLinePayload": {
@@ -26844,6 +26844,9 @@
       "UpdateBomPayload": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "expected_updated_at_utc"
+        ],
         "minProperties": 2,
         "properties": {
           "bom_code": {
@@ -26892,10 +26895,7 @@
             "minLength": 10,
             "maxLength": 64
           }
-        },
-        "required": [
-          "expected_updated_at_utc"
-        ]
+        }
       },
       "DeactivateBomPayload": {
         "type": "object",
