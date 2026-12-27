@@ -4365,16 +4365,24 @@ async function main() {
     ]);
     assert.equal((await m41StartResponse.json()).data.work_order.status, "in_progress");
 
-    await checkerPage.getByTestId("m41-actual-cost-input-" + m41WorkOrderId).fill("13500");
+    const m41ActualCostInput = checkerPage.getByTestId("m41-actual-cost-input-" + m41WorkOrderId);
+    await m41ActualCostInput.fill("13500");
+    assert.equal(await m41ActualCostInput.inputValue(), "13500", "M41 actual-cost input must retain the entered minor-unit value");
     await checkerPage.getByTestId("m41-completion-notes-input-" + m41WorkOrderId).fill("Filters and oil replaced during M41 E2E.");
-    const [m41CompleteResponse] = await Promise.all([
+    const [m41CompleteRequest, m41CompleteResponse] = await Promise.all([
+      checkerPage.waitForRequest((request) =>
+        request.method() === "POST" &&
+        request.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41WorkOrderId + "/complete")
+      ),
       checkerPage.waitForResponse((response) =>
         response.request().method() === "POST" &&
         response.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41WorkOrderId + "/complete") &&
         response.status() === 200
       ),
       checkerPage.getByTestId("m41-complete-btn-" + m41WorkOrderId).click(),
-    ]);
+    ]).then(([request, response]) => [request, response]);
+    const m41CompleteRequestBody = m41CompleteRequest.postData() ?? "";
+    assert.match(m41CompleteRequestBody, /13500/, "M41 completion REST payload must carry the entered actual minor-unit value");
     const m41CompleteJson = await m41CompleteResponse.json();
     assert.equal(m41CompleteJson.data.work_order.status, "completed");
     assert.equal(m41CompleteJson.data.work_order.actual_cost_minor, "13500");
