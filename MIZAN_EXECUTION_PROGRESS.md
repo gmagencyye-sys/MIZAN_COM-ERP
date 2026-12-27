@@ -3405,3 +3405,42 @@ PR #9 branch feat/pr9-v1-universal-constitution-alignment → main; base fd1edbe
 - Owner decision: `SET search_path = pg_catalog, pg_temp` in `0031_e4_m41_work_orders_maintenance.sql` is accepted as intentional security hardening compatible with `sql:audit`; do not revert it.
 - Open obligations: Android M41 parity = **OPEN (E5)**; M39 maintenance parity = **P2 OPEN**; M57 = **PARTIAL**; TD-06 = **OPEN**; TD-07 / CON-14 = **OPEN**; AUD-09 (E5) = **OPEN**; C01–C09 = **NOT_VERIFIED**. All M01–M60 remain mandatory V1.0.
 - Snapshot causality: Run #437 and Run #438 both completed before this documentation snapshot was generated. This documentation PR's own CI and any subsequent main-push CI are intentionally **not recorded** in this snapshot.
+
+
+---
+
+## PR #17 — M41 Work Orders & Maintenance: follow-up hardening and currency-safe cost summary
+
+**Evidence generated:** 2026-12-27T04:13:41.537Z (UTC)  
+**Merged PR:** [#17](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/17)  
+**Merge SHA:** `ab336cceeb874027c069793216af14fa76870cff` (squash; exact `main` HEAD)  
+**PR CI:** [Run #444](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52045840053) — `10/10 SUCCESS` on PR HEAD `4722e53da945285c7ac8727bb9398562fd004976`.  
+**Main-push CI:** [Run #445](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52054643466) — `10/10 SUCCESS` on exact merge SHA `ab336cceeb874027c069793216af14fa76870cff`; completed `2026-12-27T04:11:37Z`. All ten jobs completed successfully.  
+**Merge marker:** `AUDIT_PASS_MERGED` posted on PR #17 (comment ID `8111585400`) after exact main-push verification.
+
+### 1. New E2E-working features
+
+- Currency-safe M41 work-order summary: backend aggregates estimated and actual minor units in per-currency BigInt buckets; mixed currencies do not produce a misleading single-currency sum. See `backend-core/src/db/pg-work-orders-repository.ts:330-373` and response contract `backend-core/src/contracts/work-orders-schemas.ts:145-168`.
+- Web cost cards render the `totals_by_currency` breakdown using each currency's scale, and use `cost_currency_code` only for a genuine single-currency total. See `web-app/src/components/e4/WorkOrdersView.tsx:70-95`.
+- Cost visibility remains permission-gated; cost summary fields are redacted to null when `report.cost_margin.read` is absent (PR #17 audit evidence and schema contract).
+- Reload persistence / UI freeze assertions were added to Chromium M41 E2E; PR #17's Run #444 and the post-merge Run #445 each passed all ten workflow jobs. The PR #17 change set also retains the existing type/priority filters, cost cards, and no-side-effect assertions.
+
+### 2. Accounting / inventory effects
+
+- No accounting journal, inventory posting, or M28 side-effect operation is newly claimed closed by PR #17.
+- Reconciliation invariants remain AR/AP/INVENTORY/CASH/FIXED_ASSETS = `0.00`; this is an unchanged invariant, not a new posting-closure claim.
+- **Open P2:** the business definition of total cost variance across open and cancelled work orders still requires an explicit accounting decision. Do not treat this question as resolved by the currency-safe aggregation change.
+
+### 3. GitHub Actions evidence
+
+- PR HEAD `4722e53da945285c7ac8727bb9398562fd004976`: Run #444, `10/10 SUCCESS`.
+- Exact squash merge `ab336cceeb874027c069793216af14fa76870cff` on `main`: push Run #445, `10/10 SUCCESS`; all ten jobs completed successfully, including Chromium O2C, P2P/Inventory, Batch 3, Mobile/Tablet, backend live PostgreSQL 16 and 17, backend runtime, Web Online-Only, Firestore rules, and Android Room v8 freeze checks.
+- GitHub Actions containers/emulators are not C01–C09 physical-device or production-live evidence. C01–C09 remain `NOT_VERIFIED`.
+
+### 4. Findings and governance
+
+- **0 P0 proven** in PR #17 scope. The disclosed total-cost-variance semantics question remains P2 OPEN.
+- M41 scope delivered here is Backend / PostgreSQL / Web Online-Only / Chromium; Android M41 parity remains OPEN (E5).
+- Preserve ADR-023 FROZEN; ADR-024/025 ACCEPTED without unlocking `app/**` or Room v8; TD-06 OPEN; TD-07/CON-14 OPEN; M57 PARTIAL; AUD-09 E5 OPEN; M39 maintenance parity P2 OPEN; C01–C09 NOT_VERIFIED. All M01–M60 remain mandatory V1.0.
+- Baseline remains 31 migrations (`0001..0031`), 151 FORCE RLS tables, 257 canonical permissions (no #258), catalogue flags 49/60 true and 11/60 false, and Room v8 SHA-256 `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
+- Snapshot causality: Run #444 and Run #445 completed before this documentation commit was authored. This documentation PR's CI and any subsequent main-push CI are intentionally not recorded in the snapshot.

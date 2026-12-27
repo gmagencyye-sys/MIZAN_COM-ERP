@@ -303,3 +303,14 @@ Findings: 0 P0 / 0 P1 in PR13. P2: descriptive Docker migration comment says 23 
 - Android M40 parity remains **OPEN (E5)**. PR #14 closes M40 only on Backend/PG/Web/Chromium; no Android source or Room v8 unlock is implied.
 - ADR-023 FROZEN; ADR-024/025 ACCEPTED; TD-06, TD-07/CON-14 and Android AUD-09 remain OPEN; M57 PARTIAL; C01–C09 NOT_VERIFIED. All M01–M60 remain mandatory V1.0 Universal.
 - M59 discrepancy preserved verbatim: `فروقات_الوحدات!B63 = A4 Printing`; `فروقات_الوحدات!C63 = Post-V1.0 / V1.x`; Owner label `A4 Printing & Stationery Layouts`.
+
+
+## M41 — PR #17 follow-up hardening and currency-safe cost summary
+
+- PR #17 merged by squash at `ab336cceeb874027c069793216af14fa76870cff`; exact `main` push Run #445 completed `10/10 SUCCESS` on that SHA. PR-head Run #444 also completed `10/10 SUCCESS`.
+- Backend groups work-order estimated/actual minor-unit totals by `currency_code` using BigInt; it never adds minor units from different currencies. The response exposes `cost_currency_code` for a single-currency result and `totals_by_currency` for the breakdown. Source: `backend-core/src/db/pg-work-orders-repository.ts:330-373`; contract: `backend-core/src/contracts/work-orders-schemas.ts:145-168`.
+- Web cost cards display each currency bucket with its own currency scale: `web-app/src/components/e4/WorkOrdersView.tsx:70-95`. Cost data remains permission-redacted without `report.cost_margin.read`.
+- Chromium reload/freeze assertions and the previously added type/priority filters and cost cards are included in the merged M41 follow-up. See PR #17 and Run #444 / Run #445 evidence.
+- **P2 OPEN:** accounting semantics for total cost variance when open and cancelled work orders are included remain pending an explicit Owner/accounting decision. Currency-safe grouping does not resolve this policy question.
+- No accounting journal or inventory posting closure is claimed. AR/AP/INVENTORY/CASH/FIXED_ASSETS remain `0.00` reconciliation invariants.
+- Android M41 parity remains OPEN (E5); C01–C09 remain NOT_VERIFIED. PR #17's GitHub CI is not physical-device or production-live proof.

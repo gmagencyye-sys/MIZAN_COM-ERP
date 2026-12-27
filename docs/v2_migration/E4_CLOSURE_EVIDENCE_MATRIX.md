@@ -207,3 +207,36 @@ No new accounting or inventory posting operation is claimed closed by this slice
 ### Causality
 
 Run #437 and Run #438 completed before this evidence-matrix update was authored. CI for this documentation PR and any later main push are not pre-recorded here.
+
+
+## E4 — M41 PR #17: currency-safe summary and UI/E2E follow-up evidence
+
+| Gate | Evidence |
+|---|---|
+| PR | [#17](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/17), merged by squash |
+| Merge SHA / main HEAD | `ab336cceeb874027c069793216af14fa76870cff` |
+| PR-head CI | Run #444 / `52045840053`; PR HEAD `4722e53da945285c7ac8727bb9398562fd004976`; 10/10 SUCCESS |
+| Main-push CI | Run #445 / `52054643466`; exact merge SHA; 10/10 SUCCESS; completed `2026-12-27T04:11:37Z` |
+| Merge audit marker | `AUDIT_PASS_MERGED`, PR comment ID `8111585400` |
+| Currency-safe aggregation | `backend-core/src/db/pg-work-orders-repository.ts:330-373`; contract `backend-core/src/contracts/work-orders-schemas.ts:145-168` |
+| Web currency cards | `web-app/src/components/e4/WorkOrdersView.tsx:70-95` |
+
+### M41 vertical evidence boundary
+
+PR #17 hardens the delivered Backend / PostgreSQL / Web Online-Only / Chromium slice. Cost totals are calculated per currency using BigInt; a mixed-currency result is represented as currency buckets rather than an invalid cross-currency scalar. Web cards format each bucket using its own currency code/scale, and cost visibility remains permission-redacted.
+
+The PR-head and exact main-push workflow runs both passed 10/10. These are CI container/emulator results; they do not establish C01–C09 physical-device or production-live gates. Android M41 parity remains OPEN (E5).
+
+### Accounting boundary and open P2
+
+No new accounting journal or inventory posting operation is claimed closed by PR #17. Reconciliation invariants remain AR/AP/INVENTORY/CASH/FIXED_ASSETS = `0.00`. **P2 remains OPEN:** total cost variance semantics where open and cancelled work orders are included require an explicit accounting decision. Currency-safe grouping is not a resolution of that policy question.
+
+### Governance
+
+- M39 maintenance parity = P2 OPEN; M57 = PARTIAL; TD-06 = OPEN; TD-07 / CON-14 = OPEN; AUD-09 (E5) = OPEN.
+- ADR-023 FROZEN; ADR-024 / ADR-025 ACCEPTED; no E5 unlock of `app/**` or Room v8 is implied.
+- C01–C09 = NOT_VERIFIED; all M01–M60 remain mandatory V1.0 Universal obligations.
+
+### Causality
+
+Run #444 and Run #445 completed before this documentation commit. This documentation PR's CI and its later main-push CI are not pre-recorded here.

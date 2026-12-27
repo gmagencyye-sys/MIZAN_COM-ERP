@@ -2,22 +2,22 @@
   "schema_version": "1.0",
   "project": "MIZANCOM ERP360",
   "snapshot_type": "EXTERNAL_TRUTH",
-  "generated_at_utc": "2026-12-27T01:27:26.525Z",
+  "generated_at_utc": "2026-12-27T04:13:41.537Z",
   "repository": {
     "name": "gmagencyye-sys/MIZAN_COM-ERP",
     "base_branch": "main",
-    "base_sha": "873c26104ed145db4fc822b6c6d4957d688b8d06",
-    "execution_branch": "docs/pr15-m41-governance-closure",
-    "execution_base_sha": "873c26104ed145db4fc822b6c6d4957d688b8d06",
+    "base_sha": "ab336cceeb874027c069793216af14fa76870cff",
+    "execution_branch": "docs/pr17-m41-vertical-closure",
+    "execution_base_sha": "ab336cceeb874027c069793216af14fa76870cff",
     "pull_request": {
-      "number": 15,
+      "number": 17,
       "state": "MERGED",
       "merged": true,
       "merge_method": "squash",
-      "merged_at": "2026-12-27T01:17:46Z",
-      "merge_sha": "873c26104ed145db4fc822b6c6d4957d688b8d06",
-      "pr_code_head": "083b4e56a39588d3e7fbd02523bf24c8643dfc46",
-      "pr_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/15"
+      "merged_at": "2026-12-27T04:07:07Z",
+      "merge_sha": "ab336cceeb874027c069793216af14fa76870cff",
+      "pr_code_head": "4722e53da945285c7ac8727bb9398562fd004976",
+      "pr_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/17"
     },
     "company_accounting": "NOT_INSPECTED_NOT_TOUCHED"
   },
@@ -85,13 +85,42 @@
     "TD_07_CON_14": "OPEN",
     "AUD_09_E5": "OPEN",
     "C01_C09": "NOT_VERIFIED",
-    "mandatory_modules": "M01-M60; all remain mandatory V1.0"
+    "mandatory_modules": "M01-M60; all remain mandatory V1.0",
+    "accounting_cost_variance_semantics": "P2 OPEN — explicit accounting decision pending for inclusion of open and cancelled work orders"
   },
   "snapshot_causality": {
     "rule": "Only record runs completed before snapshot generation; do not pre-record this documentation PR CI or its later main-push CI.",
-    "run_437_completed_before_snapshot": true,
-    "run_438_completed_before_snapshot": true,
+    "run_444_completed_before_snapshot": true,
+    "run_445_completed_before_snapshot": true,
     "documentation_pr_ci": "NOT_RECORDED — starts after documentation commit",
     "documentation_main_push_ci": "NOT_RECORDED — occurs after documentation merge"
+  },
+  "pr17": {
+    "pr_ci": {
+      "number": 444,
+      "id": 52045840053,
+      "head_sha": "4722e53da945285c7ac8727bb9398562fd004976",
+      "conclusion": "success",
+      "jobs": "10/10",
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52045840053"
+    },
+    "main_push_ci": {
+      "number": 445,
+      "id": 52054643466,
+      "event": "push",
+      "head_sha": "ab336cceeb874027c069793216af14fa76870cff",
+      "conclusion": "success",
+      "jobs": "10/10",
+      "started_at": "2026-12-27T04:07:10Z",
+      "completed_at": "2026-12-27T04:11:37Z",
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52054643466"
+    },
+    "audit_pass_merged_comment_id": 8111585400,
+    "scope": "Backend/PostgreSQL/Web Online-Only/Chromium",
+    "currency_summary": "BigInt totals grouped by currency_code; totals_by_currency; no cross-currency minor-unit addition",
+    "accounting_posting_closure": "NONE_CLAIMED",
+    "open_p2": [
+      "Total cost variance semantics including open and cancelled work orders require an explicit accounting decision."
+    ]
   }
 }
