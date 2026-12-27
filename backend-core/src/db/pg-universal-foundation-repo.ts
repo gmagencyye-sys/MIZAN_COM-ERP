@@ -2303,6 +2303,7 @@ export class InMemoryUniversalFoundationPort implements UniversalFoundationPort 
     payload: PutConfigurationEntryPayload,
     actorPrincipalId: string
   ): Promise<ConfigurationEntryResponse> {
+    assertTenantWritableConfig(payload.config_namespace, payload.config_key);
     if (payload.scope_type === ("PLATFORM" as any)) {
       throw new UniversalFoundationError(
         403,
