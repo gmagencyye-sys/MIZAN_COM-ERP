@@ -814,6 +814,58 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (151 tables), Res
       );
     }
 
+    // W0-A: reservation state machine and limits, enforced for direct mizan_app SQL
+    const asTenant = (statement: string, params: unknown[] = []) =>
+      withTenantAppTransaction(db.runner, aeA, (tx) => tx.query(statement, params), principalOwnerA);
+    const insertRsv = `INSERT INTO public.quota_reservations
+         (accounting_entity_id, resource_type, reserved_amount, status, idempotency_key, actor_principal_id, expires_at_utc)
+       VALUES ($1, 'JOURNAL_ENTRY', $2::bigint, 'ACTIVE', $3, $4, now() + interval '1 hour')`;
+    await asTenant(insertRsv, [aeA, "1", "w0a-rsv", principalOwnerA]);
+    const onRsv = (set: string) => `UPDATE public.quota_reservations SET ${set} WHERE idempotency_key = 'w0a-rsv'`;
+    for (const set of [
+      "status = 'ACTIVE'",
+      "status = 'EXPIRED'",
+      "status = 'CONSUMED'",
+      "status = 'CONSUMED', consumed_at_utc = now() - interval '1 day'",
+      "status = 'RELEASED', released_at_utc = now() + interval '1 day'",
+      "status = 'RELEASED', released_at_utc = now(), consumed_at_utc = now()",
+      "reserved_amount = 999",
+      "expires_at_utc = now() + interval '9 days'",
+    ]) {
+      await assert.rejects(() => asTenant(onRsv(set)), /permission denied|QUOTA_/);
+    }
+    await asTenant(onRsv("status = 'RELEASED', released_at_utc = now()"));
+    await assert.rejects(
+      () => asTenant(onRsv("status = 'CONSUMED', consumed_at_utc = now()")),
+      /QUOTA_RESERVATION_IS_FINAL/
+    );
+    await assert.rejects(
+      () => asTenant(insertRsv, [aeA, "999999999", "w0a-rsv-over", principalOwnerA]),
+      /QUOTA_LIMIT_EXCEEDED/
+    );
+    await assert.rejects(
+      () =>
+        asTenant(
+          `INSERT INTO public.quota_usage_ledger (accounting_entity_id, resource_type, delta_amount, balance_after, operation_type, idempotency_key, actor_principal_id)
+           VALUES ($1, 'JOURNAL_ENTRY', 999999999, 1000000046, 'CONSUME', 'w0a-over', $2)`,
+          [aeA, principalOwnerA]
+        ),
+      /QUOTA_(LIMIT_EXCEEDED|BALANCE_MISMATCH)/
+    );
+
+    // W0-A: legacy entitlement rows keep their meaning (historical tenant-written fixtures)
+    await db.adminExec.query(
+      `INSERT INTO public.entity_module_entitlements (accounting_entity_id, module_code, status, configured_by_principal_id)
+       VALUES ($1, 'M46', 'ENABLED', $2), ($1, 'M10', 'DISABLED', $2)`,
+      [aeA, principalOwnerA]
+    );
+    const legacyCat = await app2.request(`/api/v1/entities/${aeA}/modules/universal-catalog`, {
+      headers: { Authorization: `Bearer ${tokenOwnerA}` },
+    });
+    const legacyModules = ((await legacyCat.json()) as any).data.modules as any[];
+    assert.equal(legacyModules.find((x) => x.module_code === "M46").entitled, true);
+    assert.equal(legacyModules.find((x) => x.module_code === "M10").entitled, false);
+
     // M03 Named Journals & M06 Unified Parties live PostgreSQL + FORCE RLS proof
     const crJournalRes = await app2.request(`/api/v1/entities/${aeA}/journals`, {
       method: "POST",
