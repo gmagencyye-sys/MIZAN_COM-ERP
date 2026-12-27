@@ -2,204 +2,96 @@
   "schema_version": "1.0",
   "project": "MIZANCOM ERP360",
   "snapshot_type": "EXTERNAL_TRUTH",
-  "generated_at_utc": "2026-12-26T16:32:28.246Z",
+  "generated_at_utc": "2026-12-27T01:27:26.525Z",
   "repository": {
     "name": "gmagencyye-sys/MIZAN_COM-ERP",
     "base_branch": "main",
-    "base_sha": "3935d8b1778f934d233f23d7ada2822b88d94204",
-    "execution_branch": "feat/pr14-e4-m40-projects-time-tracking",
-    "execution_head": "c66f2e2f69e07bcbe56898bd43e969a77b4d9821",
+    "base_sha": "873c26104ed145db4fc822b6c6d4957d688b8d06",
+    "execution_branch": "docs/pr15-m41-governance-closure",
+    "execution_base_sha": "873c26104ed145db4fc822b6c6d4957d688b8d06",
     "pull_request": {
-      "number": 14,
-      "state": "OPEN",
-      "draft": true,
-      "merged": false,
-      "base_sha": "3935d8b1778f934d233f23d7ada2822b88d94204",
-      "head_sha": "c66f2e2f69e07bcbe56898bd43e969a77b4d9821"
+      "number": 15,
+      "state": "MERGED",
+      "merged": true,
+      "merge_method": "squash",
+      "merged_at": "2026-12-27T01:17:46Z",
+      "merge_sha": "873c26104ed145db4fc822b6c6d4957d688b8d06",
+      "pr_code_head": "083b4e56a39588d3e7fbd02523bf24c8643dfc46",
+      "pr_url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/15"
     },
-    "protected_scope": "UNCHANGED — no protected asset in PR14 diff",
     "company_accounting": "NOT_INSPECTED_NOT_TOUCHED"
   },
   "baseline": {
-    "pr13_merge_sha": "3935d8b1778f934d233f23d7ada2822b88d94204",
-    "pr13_main_push_run": {
-      "number": 402,
-      "id": 51884578131,
-      "event": "push",
+    "migrations": 31,
+    "migration_range": "0001..0031",
+    "force_rls_tables": 151,
+    "canonical_permissions": 257,
+    "permission_258": "ABSENT",
+    "catalog_implemented_true": 49,
+    "catalog_implemented_false": 11,
+    "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
+    "accounting_reconciliation": {
+      "AR": "0.00",
+      "AP": "0.00",
+      "INVENTORY": "0.00",
+      "CASH": "0.00",
+      "FIXED_ASSETS": "0.00"
+    }
+  },
+  "pr15": {
+    "pr_ci": {
+      "number": 437,
+      "id": 52035591145,
+      "head_sha": "083b4e56a39588d3e7fbd02523bf24c8643dfc46",
       "conclusion": "success",
       "jobs": "10/10",
-      "head_sha": "3935d8b1778f934d233f23d7ada2822b88d94204",
-      "completed_at": "2026-12-26T02:38:42Z"
-    }
-  },
-  "pr14": {
-    "commits": [
-      "5a500085a922b8517b0884ddc4a427bba09eed11",
-      "1d80e9d4c3fc2c065debbc9a15840741e49b7b4b",
-      "5d61c04784ef7508324965dce28bc51e97c18bdb",
-      "b7acd98c37712ed3e1651f5c59fb94486ee359f4",
-      "83aebec0ea7f40fbaf2f7b5e43684865e8227d46",
-      "c66f2e2f69e07bcbe56898bd43e969a77b4d9821"
-    ],
-    "release_ready_comment_id": 8097714067,
-    "surgical_repairs": {
-      "budget": "2/2 exhausted",
-      "commits": [
-        "83aebec0ea7f40fbaf2f7b5e43684865e8227d46",
-        "c66f2e2f69e07bcbe56898bd43e969a77b4d9821"
-      ],
-      "scope": "Migration 0030 only; pinned trigger search_path and restored valid AS $$ delimiter"
+      "completed_at": "2026-12-27T01:10:36Z",
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52035591145"
     },
-    "code_run": {
-      "number": 405,
-      "id": 51974318613,
-      "event": "pull_request",
+    "main_push_ci": {
+      "number": 438,
+      "id": 52036977054,
+      "event": "push",
+      "head_sha": "873c26104ed145db4fc822b6c6d4957d688b8d06",
       "conclusion": "success",
-      "jobs_total": 10,
-      "jobs_success": 10,
-      "jobs_failure": 0,
-      "head_sha": "c66f2e2f69e07bcbe56898bd43e969a77b4d9821",
-      "completed_at": "2026-12-26T16:23:54Z",
-      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/51974318613"
+      "jobs": "10/10",
+      "started_at": "2026-12-27T01:17:48Z",
+      "completed_at": "2026-12-27T01:23:23Z",
+      "url": "https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52036977054"
     },
-    "verification": {
-      "postgresql16": {
-        "unit_tests": "151/151",
-        "live_pg_tests": "65/65",
-        "tcp_two_connection": "PASS"
-      },
-      "postgresql17": {
-        "unit_tests": "151/151",
-        "live_pg_tests": "65/65",
-        "tcp_two_connection": "PASS"
-      },
-      "web": {
-        "tests": "121/121",
-        "typecheck": "PASS",
-        "production_build": "PASS"
-      },
-      "chromium": {
-        "m40": "E4_M40_PROJECTS_TIME_BROWSER_E2E=PASS",
-        "o2c": "PASS",
-        "p2p_inventory": "PASS",
-        "batch3": "PASS",
-        "reconciliation": "0.00 AR/AP/INVENTORY/CASH/FIXED_ASSETS"
-      },
-      "android": {
-        "debug_apk": "PASS",
-        "unit_robolectric": "PASS",
-        "room_v8_freeze": "PASS"
-      },
-      "other": [
-        "Docker PASS",
-        "Firestore PASS",
-        "Mobile/Tablet PASS"
-      ]
-    },
-    "scope": {
-      "migration": "0030_e4_m40_projects_and_time_tracking.sql",
-      "migrations_candidate_head": 30,
-      "force_rls_tables": 151,
-      "canonical_permissions": 257,
-      "float_real_double_money_types": 0,
-      "openapi": "3.1.0; 261 paths / 340 operations",
-      "catalog_implemented_true": 48,
-      "catalog_implemented_false": 12,
-      "catalog_false_modules": [
-        "M41",
-        "M42",
-        "M43",
-        "M44",
-        "M46",
-        "M47",
-        "M49",
-        "M50",
-        "M53",
-        "M54",
-        "M59",
-        "M60"
-      ],
-      "vertical_closure": "47/60",
-      "m40_vertical": "Backend/PG/Web/Chromium CLOSED",
-      "m40_android_parity": "OPEN — E5",
-      "m57": "PARTIAL"
-    }
-  },
-  "current_project_reality": {
-    "main_at_pr14_base": {
-      "sha": "3935d8b1778f934d233f23d7ada2822b88d94204",
-      "migrations": 29,
-      "range": "0001..0029",
-      "force_rls_tables": 151,
-      "canonical_permissions": 257
-    },
-    "pr14_code_candidate": {
-      "sha": "c66f2e2f69e07bcbe56898bd43e969a77b4d9821",
-      "migration": "0030_e4_m40_projects_and_time_tracking.sql",
-      "migrations": 30,
-      "range": "0001..0030",
-      "force_rls_tables": 151,
-      "canonical_permissions": 257,
-      "openapi_paths": 261,
-      "openapi_operations": 340,
-      "zero_float_money_types": true,
-      "room_v8_sha256": "c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d",
-      "room_v8_blob": "6439c93eb940c02546814e89c3c41d78bbec1648"
-    },
-    "catalog_flags": {
-      "implemented_true": 48,
-      "implemented_false": 12,
-      "vertical_closure": "47/60",
-      "partial_module": "M57"
-    },
-    "universal_scope": {
-      "mandatory_modules": 60,
-      "range": "M01-M60",
-      "waves": {
-        "E1": 2,
-        "E2": 17,
-        "E3": 16,
-        "E4": 17,
-        "E5": 8
-      },
-      "deferred_or_excluded": 0
-    }
-  },
-  "findings": {
-    "proven_p0": 0,
-    "open_p1_in_pr_scope": 0,
-    "p2": [
-      "Drizzle schema representation does not declare every AE-composite FK enforced by Migration 0030; PostgreSQL constraints are present and passed PG16/17, but SQL/Drizzle relationship parity remains open.",
-      "Global parity debt: Android M39 maintenance-log workflow has no matching Web Online-Only CRUD/API equivalent.",
-      "Historical Docker descriptive migration-count comment remains stale; runtime and container checks verify 30 migrations."
+    "audit_pass_merged_comment_id": 8108589656,
+    "scope": "Backend/PostgreSQL/Web Online-Only/Chromium",
+    "accounting_posting_closure": "NONE_CLAIMED",
+    "follow_up_open": [
+      "work-order type filter",
+      "priority filter",
+      "cost summary cards with null redaction",
+      "Chromium page.reload and UI-freeze proof",
+      "Before/After counts proving no journal/inventory/M28 side effects"
     ]
   },
-  "owner_governance": {
+  "owner_decisions": {
+    "migration_0031_search_path": "SET search_path = pg_catalog, pg_temp",
+    "rationale": "Intentional security hardening; accepted as compatible with sql:audit; do not revert"
+  },
+  "governance": {
     "ADR_023": "FROZEN",
     "ADR_024": "ACCEPTED",
     "ADR_025": "ACCEPTED",
+    "android_M41_parity": "OPEN (E5)",
+    "M39_maintenance_parity": "P2 OPEN",
+    "M57": "PARTIAL",
     "TD_06": "OPEN",
     "TD_07_CON_14": "OPEN",
-    "AUD_09": "OPEN — Android alignment remains an E5 obligation",
-    "M57": "PARTIAL",
-    "M39_maintenance_parity": "P2 OPEN",
-    "M40_android_parity": "OPEN — E5",
+    "AUD_09_E5": "OPEN",
     "C01_C09": "NOT_VERIFIED",
-    "V1_0": "UNIVERSAL — all 60 modules remain mandatory",
-    "M59_discrepancy": "فروقات_الوحدات!B63 = A4 Printing; فروقات_الوحدات!C63 = Post-V1.0 / V1.x; Owner roadmap = A4 Printing & Stationery Layouts."
+    "mandatory_modules": "M01-M60; all remain mandatory V1.0"
   },
   "snapshot_causality": {
-    "rule": "Only record CI runs completed before the documentation commit. Do not record the docs-head CI or later main-push CI in this snapshot.",
-    "docs_commit_parent_sha": "c66f2e2f69e07bcbe56898bd43e969a77b4d9821",
-    "recorded_run": {
-      "number": 405,
-      "id": 51974318613,
-      "tested_sha": "c66f2e2f69e07bcbe56898bd43e969a77b4d9821",
-      "conclusion": "success",
-      "completed_at": "2026-12-26T16:23:54Z",
-      "completed_before_documentation_commit": true
-    },
-    "docs_commit_ci": "NOT_RECORDED — starts after this documentation commit",
-    "main_push_merge_ci": "NOT_RECORDED — no PR14 merge exists at snapshot time"
+    "rule": "Only record runs completed before snapshot generation; do not pre-record this documentation PR CI or its later main-push CI.",
+    "run_437_completed_before_snapshot": true,
+    "run_438_completed_before_snapshot": true,
+    "documentation_pr_ci": "NOT_RECORDED — starts after documentation commit",
+    "documentation_main_push_ci": "NOT_RECORDED — occurs after documentation merge"
   }
 }

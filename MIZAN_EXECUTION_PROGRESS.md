@@ -3376,3 +3376,32 @@ PR #9 branch feat/pr9-v1-universal-constitution-alignment → main; base fd1edbe
 - Android M40 parity remains **OPEN (E5)**. PR #14 closes M40 only on Backend/PG/Web/Chromium; no Android source or Room v8 unlock is implied.
 - ADR-023 FROZEN; ADR-024/025 ACCEPTED; TD-06, TD-07/CON-14 and Android AUD-09 remain OPEN; M57 PARTIAL; C01–C09 NOT_VERIFIED. All M01–M60 remain mandatory V1.0 Universal.
 - M59 discrepancy preserved verbatim: `فروقات_الوحدات!B63 = A4 Printing`; `فروقات_الوحدات!C63 = Post-V1.0 / V1.x`; Owner label `A4 Printing & Stationery Layouts`.
+
+
+---
+
+## PR #15 — E4 Slice 5: M41 Work Orders & Maintenance — 2026-12-27
+
+### 1. New E2E-working features (Backend / PostgreSQL / Web / Chromium)
+- PR #15 was **Squash and merge** into `main` at `2026-12-27T01:17:46Z`; Merge SHA: `873c26104ed145db4fc822b6c6d4957d688b8d06`.
+- Exact PR code HEAD: `083b4e56a39588d3e7fbd02523bf24c8643dfc46`; Chromium and CI evidence is scoped to the PR code HEAD and the post-merge main SHA below.
+- M41 delivery scope recorded as **Backend / PostgreSQL / Web Online-Only / Chromium**. It does **not** close Android M41 parity.
+- Work-order lifecycle REST/UI coverage includes lookup options, list/detail, create, update, assign, start, complete and cancel; cost-sensitive projections remain permission-redacted. PostgreSQL protections include tenant-scoped composite relationships, immutable lifecycle safeguards and idempotency/concurrency controls.
+- The immediate follow-up hardening remains OPEN and is not represented as completed by PR #15: type and priority filters; cost summary cards with null redaction; Chromium `page.reload()` plus UI-freeze proof; and Before/After database row counts proving no journal, inventory or M28 side effects.
+
+### 2. Closed accounting / inventory operations with reconciled effect
+- PR #15 is a work-order operational slice; **no new accounting journal, cash, inventory movement or M28 posting operation is claimed closed**.
+- Existing reconciliation invariants remain required and unchanged: AR / AP / INVENTORY / CASH / FIXED_ASSETS = `0.00`. The CI assertions are regression evidence, not a new accounting closure claim.
+
+### 3. GitHub Actions — 10 jobs and live evidence
+- PR CI Run **#437** (`52035591145`): **10/10 SUCCESS** on exact PR code HEAD `083b4e56a39588d3e7fbd02523bf24c8643dfc46`; completed `2026-12-27T01:10:36Z`. [Run #437](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52035591145)
+- Main Push CI Run **#438** (`52036977054`): **10/10 SUCCESS** on exact Merge SHA `873c26104ed145db4fc822b6c6d4957d688b8d06`; started `2026-12-27T01:17:48Z`, completed `2026-12-27T01:23:23Z`. All ten jobs completed successfully. [Run #438](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52036977054)
+- `AUDIT_PASS_MERGED` was posted on PR #15 as comment ID `8108589656` after the exact main-push 10/10 result.
+- CI containers/emulators do not establish physical/live production gates; `C01–C09 = NOT_VERIFIED`.
+
+### 4. Findings and governance
+- **0 P0 proven** by the PR #15 merge evidence. Android M41 parity and the explicitly listed follow-up hardening remain open; do not infer global project closure.
+- Live main baseline at Merge SHA: **31** forward migrations (`0001..0031`); **151** FORCE RLS tables; **257** canonical permissions (no `#258`); catalogue `is_implemented=true` **49/60**, with **11/60** false; Room v8 `8.json` SHA-256 remains `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
+- Owner decision: `SET search_path = pg_catalog, pg_temp` in `0031_e4_m41_work_orders_maintenance.sql` is accepted as intentional security hardening compatible with `sql:audit`; do not revert it.
+- Open obligations: Android M41 parity = **OPEN (E5)**; M39 maintenance parity = **P2 OPEN**; M57 = **PARTIAL**; TD-06 = **OPEN**; TD-07 / CON-14 = **OPEN**; AUD-09 (E5) = **OPEN**; C01–C09 = **NOT_VERIFIED**. All M01–M60 remain mandatory V1.0.
+- Snapshot causality: Run #437 and Run #438 both completed before this documentation snapshot was generated. This documentation PR's own CI and any subsequent main-push CI are intentionally **not recorded** in this snapshot.

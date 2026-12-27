@@ -8,20 +8,20 @@
 
 ---
 
-## Current verified repository state — PR #14 / 2026-12-26
 
-- PR #13 merged into `main` at `3935d8b1778f934d233f23d7ada2822b88d94204`; confirming main-push Run #402 (`51884578131`) completed 10/10 SUCCESS on that exact SHA.
-- PR #14 remains OPEN + Draft on `feat/pr14-e4-m40-projects-time-tracking`, base `3935d8b1778f934d233f23d7ada2822b88d94204`; exact tested code HEAD `c66f2e2f69e07bcbe56898bd43e969a77b4d9821`. Run #405 (`51974318613`) completed **10/10 SUCCESS**; `RELEASE_READY` comment #8097714067 was posted after independent audit.
-- Candidate PR14 branch totals: **30 forward migrations** (`0001..0030`); **151 ENABLE + FORCE RLS**; **257 canonical permissions**; **261 OpenAPI 3.1.0 paths / 340 operations**; zero FLOAT/REAL/DOUBLE money types. `main` at the PR14 base remains at 29 migrations until merge.
-- Run #405: PG16 and PG17 each **151/151 backend unit + 65/65 live PG**; Web **121/121**, typecheck/build PASS; Android APK + Unit/Robolectric PASS; Batch 3 Chromium M40 PASS; O2C, P2P/Inventory, Mobile/Tablet, Firestore and Docker PASS.
-- M40 Chromium proof: `e2e/batch3-browser-e2e.mjs:4109-4220`; 45 minutes × 10,000 minor units = 7,500; distinct Maker/Checker; self-approval 403; Checker approval 200; reload and PostgreSQL persistence. Five reconciliation variances remain **0.00**.
-- Catalogue **48/60** flags true; **12/60 false** (`M41, M42, M43, M44, M46, M47, M49, M50, M53, M54, M59, M60`); vertical closure **47/60**, excluding **M57 PARTIAL**. M40 closure here is **Backend/PG/Web/Chromium**; **Android M40 parity = OPEN (E5)**.
-- Room v8 remains frozen; SHA-256 `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`; Git blob `6439c93eb940c02546814e89c3c41d78bbec1648`.
-- Findings in PR #14 scope: **0 P0 proven / 0 open P1**. P2: Drizzle does not declare every AE-composite FK represented in SQL Migration 0030 (the PostgreSQL composite constraints are enforced and passed tests); M39 Android maintenance-log has no Web Online-Only CRUD/API equivalent.
-- Governance: `ADR-023 = FROZEN`; `ADR-024/025 = ACCEPTED`; `TD-06 = OPEN`; `TD-07/CON-14 = OPEN`; `AUD-09 Android alignment = OPEN (E5)`; `M57 = PARTIAL`; `C01–C09 = NOT_VERIFIED`. CI does not prove production Cloud SQL, physical Android/device, or printer gates. All M01–M60 remain mandatory V1.0 Universal.
-- Snapshot causality: Run #405 completed before this documentation commit; this docs-head CI and any later main-push CI are intentionally not recorded.
+## Current verified repository state — PR #15 / 2026-12-27 (authoritative addendum)
+
+> This live GitHub state supersedes the older PR #14 "current" status block below. Historical sections and prior wave evidence are retained, not rewritten as if they had been contemporaneous with this update.
+
+- PR #14 M40 is merged; main subsequently advanced through PR #15. PR #15 M41 was Squash and merged at `2026-12-27T01:17:46Z`, Merge SHA `873c26104ed145db4fc822b6c6d4957d688b8d06`. PR #14 historical merge SHA: `8e1f73938209c418a666c78e3a6f8588d92e1bcc`.
+- PR #15 exact code HEAD `083b4e56a39588d3e7fbd02523bf24c8643dfc46`; Run #437 (`52035591145`) = 10/10 SUCCESS. Main Push Run #438 (`52036977054`) = 10/10 SUCCESS on exact Merge SHA; `01:17:48Z–01:23:23Z`. `AUDIT_PASS_MERGED` comment #8108589656.
+- Main baseline: **31 migrations** (`0001..0031`), **151 FORCE RLS** tables, **257 canonical permissions** (zero `#258`), **49/60** `is_implemented=true` (**11/60** false). Room v8 SHA-256 remains `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
+- M41 delivery evidence covers **Backend / PostgreSQL / Web Online-Only / Chromium** only. Immediate follow-up hardening remains open: type/priority filters, cost summary cards with null redaction, reload/UI-freeze Chromium proof, and Before/After counts for journal/inventory/M28 side effects. No accounting/inventory posting closure is claimed by M41; five reconciliation invariants remain 0.00.
+- Owner decision: Migration 0031 trigger uses `SET search_path = pg_catalog, pg_temp` as intentional security hardening compatible with `sql:audit`. Preserve this decision.
+- Open: Android M41 parity **OPEN (E5)**; M39 maintenance parity **P2 OPEN**; M57 **PARTIAL**; TD-06 **OPEN**; TD-07/CON-14 **OPEN**; AUD-09 (E5) **OPEN**; C01–C09 **NOT_VERIFIED**. All 60 modules remain mandatory V1.0. CI does not prove physical or production gates.
 
 ---
+
 ## Historical verified repository state — PR #12 / 2026-12-26 (superseded by PR #14)
 
 - PR #11 merged into `main` at `5d909e632426a18a5abc366d69b76a49b978cf4e`; confirming push Run #390 (`51846869424`) completed 10/10 SUCCESS on that exact SHA.

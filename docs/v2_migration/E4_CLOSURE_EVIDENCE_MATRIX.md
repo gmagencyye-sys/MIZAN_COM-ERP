@@ -173,3 +173,37 @@ Operator has no M39 grants; Viewer remains read-only. Canonical permissions rema
 - Findings: **0 P0 proven; 0 open P1 in PR #14 scope**. P2: Migration 0030 enforces AE-composite FKs in PostgreSQL, but Drizzle does not declare every corresponding composite relationship; retain this schema-representation parity disclosure. M39 Android maintenance-log still has no Web Online-Only CRUD/API counterpart.
 - `ADR-023 = FROZEN`; `ADR-024/025 = ACCEPTED`; `TD-06 = OPEN`; `TD-07/CON-14 = OPEN`; `AUD-09 Android alignment = OPEN (E5)`; `M57 = PARTIAL`; `C01–C09 = NOT_VERIFIED`. Historical E1/E2 evidence matrix remains unchanged.
 - Snapshot causality: Run #405 completed before the documentation commit; the documentation-head CI and later main-push CI are not recorded in `EXTERNAL_TRUTH_SNAPSHOT.json`.
+
+
+---
+
+## E4 Slice 5 — PR #15 M41 Work Orders & Maintenance — 2026-12-27
+
+| Evidence item | Verified result |
+|---|---|
+| PR / merge | PR #15 Squash and merge, `2026-12-27T01:17:46Z`; Merge SHA `873c26104ed145db4fc822b6c6d4957d688b8d06` |
+| PR code HEAD / CI | `083b4e56a39588d3e7fbd02523bf24c8643dfc46`; Run #437 / `52035591145`; 10/10 SUCCESS; completed `01:10:36Z` |
+| Main push CI | Run #438 / `52036977054`; exact Merge SHA; 10/10 SUCCESS; `01:17:48Z–01:23:23Z` |
+| Merge audit marker | `AUDIT_PASS_MERGED`, PR comment ID `8108589656` |
+| Main baseline | 31 migrations (`0001..0031`); 151 FORCE RLS; 257 canonical permissions; 49/60 implemented flags; Room v8 SHA-256 unchanged |
+| Owner SQL decision | Migration 0031 `SET search_path = pg_catalog, pg_temp` accepted as intentional security hardening compatible with `sql:audit` |
+
+### M41 vertical evidence boundary
+
+M41 is recorded as delivered across **Backend / PostgreSQL / Web Online-Only / Chromium**. This is not Android parity closure and is not a claim that all M41 follow-up UI/negative-side-effect hardening is complete.
+
+Immediate follow-up scope remains open: (1) type and priority filters; (2) cost summary cards with null redaction; (3) Chromium `page.reload()` and UI-freeze proof; (4) Before/After row counts proving no journal, inventory or M28 side effects.
+
+No new accounting or inventory posting operation is claimed closed by this slice. Reconciliation invariants remain AR/AP/INVENTORY/CASH/FIXED_ASSETS = `0.00`.
+
+### Open parity and governance obligations
+
+- Android M41 parity = **OPEN (E5)**.
+- M39 maintenance parity = **P2 OPEN**.
+- M57 = **PARTIAL**; TD-06 = **OPEN**; TD-07 / CON-14 = **OPEN**; AUD-09 (E5) = **OPEN**.
+- C01–C09 = **NOT_VERIFIED**; GitHub CI is not physical-device or production-live evidence.
+- All M01–M60 remain mandatory V1.0 Universal obligations; no module is dropped or deferred.
+
+### Causality
+
+Run #437 and Run #438 completed before this evidence-matrix update was authored. CI for this documentation PR and any later main push are not pre-recorded here.
