@@ -84,7 +84,7 @@ test("renders the Arabic RTL workspace and hides it without work_order.read", ()
       dict: getDictionary("ar"),
       isOnline: false,
       tenantContext,
-      entityContext: makeEntityContext(["work_order.read", "work_order.create", "report.cost_margin.read"]),
+      entityContext: makeEntityContext(["work_order.read", "work_order.create"]),
       apiClient: client,
     }));
     assert.match(owner, /dir="rtl"/);
@@ -93,7 +93,7 @@ test("renders the Arabic RTL workspace and hides it without work_order.read", ()
     assert.match(owner, /data-testid="m41-offline-banner"/);
     for (const id of ["m41-type-filter", "m41-priority-filter", "m41-status-filter", "m41-priority-select", "m41-currency-select", "m41-site-select", "m41-description-input"]) assert.ok(owner.includes(`data-testid="${id}"`), `Missing stable M41 test id: ${id}`);
     for (const id of ["m41-cost-estimated-total", "m41-cost-actual-total", "m41-cost-variance-total"]) assert.ok(owner.includes(`data-testid="${id}"`), `Missing cost summary card: ${id}`);
-    assert.match(owner, />Restricted</);
+    assert.match(owner, />محجوب</);
     assert.match(owner, /m41-cost-summary/);
   });
 
