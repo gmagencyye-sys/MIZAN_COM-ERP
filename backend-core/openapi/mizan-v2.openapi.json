@@ -26429,6 +26429,309 @@
           }
         }
       }
+    },
+    "/entities/{aeId}/boms/lookup-options": {
+      "get": {
+        "operationId": "getBomLookupOptions",
+        "summary": "List active M18 items and existing BOM versions without cost or price fields (M42)",
+        "parameters": [
+          {
+            "name": "aeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Minimal safe lookup options"
+          },
+          "403": {
+            "description": "Owner/Admin only"
+          }
+        }
+      }
+    },
+    "/entities/{aeId}/boms": {
+      "get": {
+        "operationId": "listBoms",
+        "summary": "List BOM headers and component lines (M42)",
+        "parameters": [
+          {
+            "name": "aeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "is_active",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "finished_item_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "BOM list; quantities are canonical BIGINT decimal strings"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createBom",
+        "summary": "Create BOM structure and optional superseding version (M42; no stock or accounting effects)",
+        "parameters": [
+          {
+            "name": "aeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBomCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Idempotent replay"
+          },
+          "201": {
+            "description": "BOM created"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Idempotency or frozen BOM conflict"
+          },
+          "422": {
+            "description": "Invalid quantities, self-reference, or BOM cycle"
+          }
+        }
+      }
+    },
+    "/entities/{aeId}/boms/{bomId}": {
+      "get": {
+        "operationId": "getBom",
+        "summary": "Get BOM header and component lines (M42)",
+        "parameters": [
+          {
+            "name": "aeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "bomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "BOM detail"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateBom",
+        "summary": "Update active, unused BOM; SQL freezes inactive or production-referenced versions (M42)",
+        "parameters": [
+          {
+            "name": "aeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "bomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBomCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "BOM updated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Frozen or in-use BOM"
+          },
+          "422": {
+            "description": "Invalid BOM structure"
+          }
+        }
+      }
+    },
+    "/entities/{aeId}/boms/{bomId}/deactivate": {
+      "post": {
+        "operationId": "deactivateBom",
+        "summary": "Deactivate and freeze a BOM version with a mandatory reason (M42)",
+        "parameters": [
+          {
+            "name": "aeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "bomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeactivateBomCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "BOM deactivated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Already inactive or referenced by production"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -26440,6 +26743,243 @@
       }
     },
     "schemas": {
+      "BomQuantity": {
+        "type": "string",
+        "pattern": "^(0|[1-9]\\d*)$",
+        "description": "Positive signed BIGINT decimal string; never JSON number."
+      },
+      "BomLinePayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "component_item_id",
+          "line_no",
+          "required_qty_scaled",
+          "unit_scale"
+        ],
+        "properties": {
+          "component_item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "line_no": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "required_qty_scaled": {
+            "$ref": "#/components/schemas/BomQuantity"
+          },
+          "unit_scale": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6
+          }
+        }
+      },
+      "CreateBomPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "bom_code",
+          "finished_item_id",
+          "output_qty_scaled",
+          "unit_scale",
+          "lines"
+        ],
+        "properties": {
+          "bom_code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "finished_item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "output_qty_scaled": {
+            "$ref": "#/components/schemas/BomQuantity"
+          },
+          "unit_scale": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6
+          },
+          "supersedes_bom_header_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "effective_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "effective_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000
+          },
+          "lines": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/BomLinePayload"
+            }
+          }
+        }
+      },
+      "UpdateBomPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expected_updated_at_utc"
+        ],
+        "minProperties": 2,
+        "properties": {
+          "bom_code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "output_qty_scaled": {
+            "$ref": "#/components/schemas/BomQuantity"
+          },
+          "unit_scale": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6
+          },
+          "effective_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "effective_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000
+          },
+          "lines": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/BomLinePayload"
+            }
+          },
+          "expected_updated_at_utc": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 64
+          }
+        }
+      },
+      "DeactivateBomPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "deactivation_reason",
+          "expected_updated_at_utc"
+        ],
+        "properties": {
+          "deactivation_reason": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          },
+          "expected_updated_at_utc": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 64
+          }
+        }
+      },
+      "CreateBomCommand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "execution_mode": {
+                "type": "string",
+                "enum": [
+                  "CLOUD_LINKED_ONLINE_CENTRAL"
+                ]
+              },
+              "payload": {
+                "$ref": "#/components/schemas/CreateBomPayload"
+              }
+            }
+          }
+        ]
+      },
+      "UpdateBomCommand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "execution_mode": {
+                "type": "string",
+                "enum": [
+                  "CLOUD_LINKED_ONLINE_CENTRAL"
+                ]
+              },
+              "payload": {
+                "$ref": "#/components/schemas/UpdateBomPayload"
+              }
+            }
+          }
+        ]
+      },
+      "DeactivateBomCommand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "execution_mode": {
+                "type": "string",
+                "enum": [
+                  "CLOUD_LINKED_ONLINE_CENTRAL"
+                ]
+              },
+              "payload": {
+                "$ref": "#/components/schemas/DeactivateBomPayload"
+              }
+            }
+          }
+        ]
+      },
       "CommandEnvelope": {
         "type": "object",
         "additionalProperties": false,

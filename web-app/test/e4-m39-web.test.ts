@@ -124,13 +124,13 @@ test("E4 Web M39: RentalLeasesView enforces RBAC gating, AR RTL layout, and ADR-
   assert.equal(operatorHtml.includes('data-testid="rental-leases-view"'), false);
 });
 
-test("E4 Web M39: catalog parity (49 true / 11 false), quick jump, CON-13, and typed API envelope client", async () => {
+test("E4 Web M39: catalog parity (50 true / 10 false), quick jump, CON-13, and typed API envelope client", async () => {
   const m39 = WEB_UNIVERSAL_60_MODULES.find((item) => item.code === "M39");
   assert.equal(m39?.functional_module_id, 39);
   assert.equal(m39?.isImplemented, true);
   assert.equal(m39?.requiredReadPermission, "fixed_asset.read");
-  assert.equal(WEB_UNIVERSAL_60_MODULES.filter((item) => item.isImplemented).length, 49);
-  assert.equal(WEB_UNIVERSAL_60_MODULES.filter((item) => !item.isImplemented).length, 11);
+  assert.equal(WEB_UNIVERSAL_60_MODULES.filter((item) => item.isImplemented).length, 50);
+  assert.equal(WEB_UNIVERSAL_60_MODULES.filter((item) => !item.isImplemented).length, 10);
   assert.ok(searchQuickJumpItems("rental").some((item) => item.key === "assets-rentals"));
   assert.ok(searchQuickJumpItems("إيجار").some((item) => item.key === "assets-rentals"));
 

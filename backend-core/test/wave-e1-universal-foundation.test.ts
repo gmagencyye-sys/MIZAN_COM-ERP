@@ -336,7 +336,7 @@ test("Wave E1 — Axis A: Universal 60-Module Catalog, SQL 0022 Semantic Parity 
     "0029 must guard the exact historical M48 label before updating it"
   );
 
-  const closedPost0023 = new Set(["M07", "M08", "M09", "M11", "M13", "M14", "M35", "M36", "M37", "M38", "M39", "M40", "M41", "M56"]);
+  const closedPost0023 = new Set(["M07", "M08", "M09", "M11", "M13", "M14", "M35", "M36", "M37", "M38", "M39", "M40", "M41", "M42", "M56"]);
   for (const sqlMod of sqlModules) {
     const tsMod = getCrosswalkByFunctionalId(sqlMod.id);
     assert.ok(tsMod, `Missing TS definition for SQL module ${sqlMod.id}`);

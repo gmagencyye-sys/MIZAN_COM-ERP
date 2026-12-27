@@ -25,6 +25,7 @@ import { registerHrPayrollRoutes } from "./hr-payroll-routes.js";
 import { registerRentalLeasesRoutes } from "./rental-leases-routes.js";
 import { registerProjectsTimeTrackingRoutes } from "./projects-time-routes.js";
 import { registerWorkOrdersRoutes } from "./work-orders-routes.js";
+import { registerBomRoutes } from "./bom-routes.js";
 import { registerUniversalFoundationRoutes } from "./universal-foundation-routes.js";
 import { createInMemoryRateLimitMiddleware, type RateLimiterConfig } from "./rate-limiter.js";
 import {
@@ -1359,6 +1360,16 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
     membershipStore: deps.membershipStore,
     persistence,
     clock,
+    buildMeta,
+    requireIdempotencyKeyHeader,
+  });
+
+  // --- Wave E4 Slice 6: M42 Bill of Materials ---
+  registerBomRoutes({
+    app,
+    tokenVerifier: deps.tokenVerifier,
+    membershipStore: deps.membershipStore,
+    persistence,
     buildMeta,
     requireIdempotencyKeyHeader,
   });

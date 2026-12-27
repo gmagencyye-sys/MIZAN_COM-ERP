@@ -124,6 +124,16 @@ describe("Web App 60-Module Catalog Parity (V1.0 Universal)", () => {
   it("matches universal-registry-schemas.ts 100% across all 60 modules M01..M60 including numeric functional_module_id", () => {
     const backendModules = parseBackendUniversalCatalog();
     assertUniversalCatalogParity(backendModules, WEB_UNIVERSAL_60_MODULES);
+    assert.equal(
+      WEB_UNIVERSAL_60_MODULES.filter((module) => module.isImplemented).length,
+      50,
+      "M42 brings the universal Web catalogue to 50 implemented modules."
+    );
+    assert.equal(
+      WEB_UNIVERSAL_60_MODULES.filter((module) => !module.isImplemented).length,
+      10,
+      "Exactly ten modules remain unimplemented in the catalogue."
+    );
 
     const waveCounts = {
       E1: WEB_UNIVERSAL_60_MODULES.filter((m) => m.executionWave === "E1").length,
@@ -134,7 +144,7 @@ describe("Web App 60-Module Catalog Parity (V1.0 Universal)", () => {
     };
     assert.deepEqual(waveCounts, { E1: 2, E2: 17, E3: 16, E4: 17, E5: 8 });
 
-    for (const code of ["M37", "M38", "M39", "M40"]) {
+    for (const code of ["M37", "M38", "M39", "M40", "M41", "M42"]) {
       const module = WEB_UNIVERSAL_60_MODULES.find((m) => m.code === code);
       assert.equal(module?.functional_module_id, Number(code.slice(1)));
       assert.equal(module?.isImplemented, true);

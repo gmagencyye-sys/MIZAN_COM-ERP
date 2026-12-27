@@ -292,6 +292,7 @@ export interface MizanPersistencePort {
   readonly rentalLeases?: import("./rental-leases-port.js").MizanRentalLeasesPersistencePort;
   readonly projectsTimeTracking?: import("./projects-time-port.js").MizanProjectsTimeTrackingPersistencePort;
   readonly workOrders?: import("./work-orders-port.js").MizanWorkOrdersPersistencePort;
+  readonly bom?: import("./bom-port.js").MizanBomPersistencePort;
   readonly universalFoundation?: UniversalFoundationPort;
 }
 
