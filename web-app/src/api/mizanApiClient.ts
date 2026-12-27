@@ -6870,6 +6870,15 @@ export interface WorkOrderSummary {
   readonly in_progress_count: number;
   readonly completed_count: number;
   readonly cancelled_count: number;
+  readonly cost_currency_code: string | null;
+  readonly totals_by_currency: readonly WorkOrderCurrencyTotals[];
+  readonly total_estimated_cost_minor: string | null;
+  readonly total_actual_cost_minor: string | null;
+  readonly total_cost_variance_minor: string | null;
+}
+
+export interface WorkOrderCurrencyTotals {
+  readonly currency_code: string;
   readonly total_estimated_cost_minor: string | null;
   readonly total_actual_cost_minor: string | null;
   readonly total_cost_variance_minor: string | null;

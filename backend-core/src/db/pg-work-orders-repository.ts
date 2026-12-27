@@ -327,8 +327,8 @@ export function createPgWorkOrdersPersistencePort(
         let inProgressCount = 0;
         let completedCount = 0;
         let cancelledCount = 0;
-        let totalEst = 0n;
-        let totalAct = 0n;
+        // Minor units are only additive within one currency, so totals are kept per currency_code.
+        const costByCurrency = new Map<string, { estimated: bigint; actual: bigint }>();
 
         const items = res.rows.map((row) => {
           if (row.status === "open") openCount++;
@@ -336,29 +336,43 @@ export function createPgWorkOrdersPersistencePort(
           else if (row.status === "completed") completedCount++;
           else if (row.status === "cancelled") cancelledCount++;
 
+          const bucket = costByCurrency.get(row.currency_code) ?? { estimated: 0n, actual: 0n };
           if (options.includeCostMargin) {
-            totalEst = assertInt64Range(
-              totalEst + parseBigIntMinorString(String(row.estimated_cost_minor), "estimated_cost_minor")
+            bucket.estimated = assertInt64Range(
+              bucket.estimated + parseBigIntMinorString(String(row.estimated_cost_minor), "estimated_cost_minor")
             );
-            totalAct = assertInt64Range(
-              totalAct + parseBigIntMinorString(String(row.actual_cost_minor), "actual_cost_minor")
+            bucket.actual = assertInt64Range(
+              bucket.actual + parseBigIntMinorString(String(row.actual_cost_minor), "actual_cost_minor")
             );
           }
+          costByCurrency.set(row.currency_code, bucket);
           return mapWorkOrderRow(row, options.includeCostMargin);
         });
 
-        const totalVar = options.includeCostMargin
-          ? computeWorkOrderCostVarianceMinor(totalAct, totalEst)
-          : null;
+        const totalsByCurrency = [...costByCurrency.entries()]
+          .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+          .map(([currencyCode, bucket]) => ({
+            currency_code: currencyCode,
+            total_estimated_cost_minor: options.includeCostMargin ? bucket.estimated.toString() : null,
+            total_actual_cost_minor: options.includeCostMargin ? bucket.actual.toString() : null,
+            total_cost_variance_minor: options.includeCostMargin
+              ? computeWorkOrderCostVarianceMinor(bucket.actual, bucket.estimated).toString()
+              : null,
+          }));
+        const singleCurrency = totalsByCurrency.length === 1 ? totalsByCurrency[0] : undefined;
+        // Zero orders -> "0"; mixed currencies -> null. Both stay null without cost permission.
+        const emptyTotal = totalsByCurrency.length === 0 && options.includeCostMargin ? "0" : null;
 
         const summary: WorkOrderSummary = {
           open_count: openCount,
           in_progress_count: inProgressCount,
           completed_count: completedCount,
           cancelled_count: cancelledCount,
-          total_estimated_cost_minor: options.includeCostMargin ? totalEst.toString() : null,
-          total_actual_cost_minor: options.includeCostMargin ? totalAct.toString() : null,
-          total_cost_variance_minor: totalVar !== null ? totalVar.toString() : null,
+          cost_currency_code: singleCurrency?.currency_code ?? null,
+          totals_by_currency: totalsByCurrency,
+          total_estimated_cost_minor: singleCurrency ? singleCurrency.total_estimated_cost_minor : emptyTotal,
+          total_actual_cost_minor: singleCurrency ? singleCurrency.total_actual_cost_minor : emptyTotal,
+          total_cost_variance_minor: singleCurrency ? singleCurrency.total_cost_variance_minor : emptyTotal,
         };
 
         return { items, summary };

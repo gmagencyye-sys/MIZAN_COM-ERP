@@ -8,6 +8,7 @@ import type {
   WorkOrderItem,
   WorkOrderPriority,
   WorkOrderStatus,
+  WorkOrderSummary,
   WorkOrderType,
 } from "../../api/mizanApiClient";
 import { formatMinorBigInt } from "../../domain/monetary";
@@ -66,6 +67,43 @@ function money(value: string | null, currency: string, scale: number | null): st
   }
 }
 
+const COST_CARDS = [
+  ["total_estimated_cost_minor", "m41-cost-estimated-total", "التكلفة التقديرية", "Estimated cost"],
+  ["total_actual_cost_minor", "m41-cost-actual-total", "التكلفة الفعلية", "Actual cost"],
+  ["total_cost_variance_minor", "m41-cost-variance-total", "انحراف التكلفة", "Cost variance"],
+] as const;
+
+export const WorkOrderCostSummaryCards: React.FC<{
+  summary: WorkOrderSummary | null;
+  canReadCosts: boolean;
+  isAr: boolean;
+  currencyScale: (code: string) => number | null;
+}> = ({ summary, canReadCosts, isAr, currencyScale }) => {
+  const totals = summary?.totals_by_currency ?? [];
+  const singleCode = summary?.cost_currency_code ?? "";
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3" data-testid="m41-cost-summary">
+      {COST_CARDS.map(([key, testId, ar, en]) => (
+        <div key={key} data-testid={testId} className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
+          <div className="text-xs text-slate-500">{isAr ? ar : en}</div>
+          <div className="text-lg font-bold text-slate-900 dark:text-slate-100">
+            {!canReadCosts ? (isAr ? "محجوب" : "Restricted") : totals.length > 1 ? (
+              totals.map((entry) => {
+                const scale = currencyScale(entry.currency_code);
+                return (
+                  <div key={entry.currency_code} data-testid={`${testId}-${entry.currency_code}`}>
+                    {scale === null ? `${entry.currency_code} ` : ""}{money(entry[key], entry.currency_code, scale)}
+                  </div>
+                );
+              })
+            ) : money(summary?.[key] ?? null, singleCode, currencyScale(singleCode))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+};
+
 export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
   locale,
   dict: _dict,
@@ -90,7 +128,7 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
   const defaultCurrency = entityContext?.base_currency?.code ?? currencies.find((item) => item.is_base)?.code ?? currencies[0]?.code ?? "";
 
   const [items, setItems] = useState<readonly WorkOrderItem[]>([]);
-  const [summary, setSummary] = useState<{ open_count: number; in_progress_count: number; completed_count: number; cancelled_count: number; total_estimated_cost_minor: string | null; total_actual_cost_minor: string | null; total_cost_variance_minor: string | null } | null>(null);
+  const [summary, setSummary] = useState<WorkOrderSummary | null>(null);
   const [lookup, setLookup] = useState<{ employees: readonly { id: string; employee_code: string; full_name: string; status: string }[]; fixed_assets: readonly { id: string; asset_code: string; name: string; status: string }[]; cost_centers: readonly { id: string; code: string; name: string; is_active: boolean }[] }>({ employees: [], fixed_assets: [], cost_centers: [] });
   const [projects, setProjects] = useState<readonly ProjectItem[]>([]);
   const [filterStatus, setFilterStatus] = useState<"" | WorkOrderStatus>("");
@@ -274,20 +312,7 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
       {error && <div data-testid="m41-error-banner" role="alert" className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">{error}</div>}
       {notice && <div data-testid="m41-notice-banner" role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">{notice}</div>}
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3" data-testid="m41-cost-summary">
-        {([
-          ["total_estimated_cost_minor", "m41-cost-estimated-total", "التكلفة التقديرية", "Estimated cost"],
-          ["total_actual_cost_minor", "m41-cost-actual-total", "التكلفة الفعلية", "Actual cost"],
-          ["total_cost_variance_minor", "m41-cost-variance-total", "انحراف التكلفة", "Cost variance"],
-        ] as const).map(([key, testId, ar, en]) => (
-          <div key={key} data-testid={testId} className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
-            <div className="text-xs text-slate-500">{isAr ? ar : en}</div>
-            <div className="text-lg font-bold text-slate-900 dark:text-slate-100">
-              {canReadCosts ? money(summary?.[key] ?? null, defaultCurrency, currencyScale(defaultCurrency)) : (isAr ? "محجوب" : "Restricted")}
-            </div>
-          </div>
-        ))}
-      </div>
+      <WorkOrderCostSummaryCards summary={summary} canReadCosts={canReadCosts} isAr={isAr} currencyScale={currencyScale} />
 
       {summary && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3" data-testid="m41-summary">

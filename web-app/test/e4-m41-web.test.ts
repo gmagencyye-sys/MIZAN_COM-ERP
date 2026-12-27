@@ -5,8 +5,8 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MizanWebApiClient, type EntityContextData } from "../src/api/mizanApiClient";
-import { WorkOrdersView } from "../src/components/e4/WorkOrdersView";
+import { MizanWebApiClient, type EntityContextData, type WorkOrderSummary } from "../src/api/mizanApiClient";
+import { WorkOrderCostSummaryCards, WorkOrdersView } from "../src/components/e4/WorkOrdersView";
 import { getDictionary } from "../src/domain/i18n";
 import { WEB_UNIVERSAL_60_MODULES } from "../src/domain/modulesCatalog";
 import { createEmptyTenantContext } from "../src/domain/onlineOnlyGuard";
@@ -160,9 +160,33 @@ test("renders BigInt cost summary totals and an explicit restricted state withou
   const source = readFileSync(resolve(__dirname, "../src/components/e4/WorkOrdersView.tsx"), "utf8");
   for (const field of ["total_estimated_cost_minor", "total_actual_cost_minor", "total_cost_variance_minor"]) assert.ok(source.includes(field));
   assert.ok(source.includes("formatMinorBigInt(BigInt(value)"));
-  assert.ok(source.includes("canReadCosts ? money(summary?.[key]"));
+  assert.ok(source.includes("!canReadCosts ?"));
   assert.equal(/\bNumber\s*\(/.test(source), false);
   const viewer = renderToStaticMarkup(React.createElement(WorkOrdersView, { locale: "en", dict: getDictionary("en"), isOnline: false, tenantContext, entityContext: makeEntityContext(["work_order.read"]), apiClient: new MizanWebApiClient({ baseUrl: "https://api.test.mizancom.example", windowOrigin: "https://app.test.mizancom.example", allowedOrigins: ["https://api.test.mizancom.example"], bearerToken: "test-token", isOnline: () => false, fetchImpl: async () => new Response("{}", { status: 200 }) }) }));
   assert.match(viewer, /data-testid="m41-cost-estimated-total"/);
   assert.match(viewer, />Restricted</);
+});
+
+test("formats cost totals per summary currency and never falls back to the entity default currency", () => {
+  const scales: Record<string, number> = { SAR: 2, KWD: 3 };
+  const counts = { open_count: 2, in_progress_count: 0, completed_count: 0, cancelled_count: 0 };
+  const render = (summary: WorkOrderSummary, canReadCosts = true) =>
+    renderToStaticMarkup(React.createElement(WorkOrderCostSummaryCards, { summary, canReadCosts, isAr: false, currencyScale: (code: string) => scales[code] ?? null }));
+  const entry = (currency_code: string, estimated: string) => ({ currency_code, total_estimated_cost_minor: estimated, total_actual_cost_minor: "0", total_cost_variance_minor: `-${estimated}` });
+
+  const single = render({ ...counts, ...entry("KWD", "12345"), cost_currency_code: "KWD", totals_by_currency: [entry("KWD", "12345")] });
+  assert.match(single, /12\.345/, "single currency must use its own scale");
+  assert.match(single, /KWD/);
+  assert.equal(single.includes("SAR"), false);
+
+  const mixedSummary: WorkOrderSummary = { ...counts, cost_currency_code: null, total_estimated_cost_minor: null, total_actual_cost_minor: null, total_cost_variance_minor: null, totals_by_currency: [entry("KWD", "12345"), entry("SAR", "12000")] };
+  const mixed = render(mixedSummary);
+  assert.match(mixed, /data-testid="m41-cost-estimated-total-KWD"/);
+  assert.match(mixed, /data-testid="m41-cost-estimated-total-SAR"/);
+  assert.match(mixed, /12\.345/);
+  assert.match(mixed, /120\.00/);
+
+  const restricted = render(mixedSummary, false);
+  assert.match(restricted, />Restricted</);
+  assert.equal(restricted.includes("120.00"), false);
 });

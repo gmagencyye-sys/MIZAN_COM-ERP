@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, it } from "node:test";
 import { computeCanonicalRequestHash } from "../src/contracts/canonical-hash.js";
+import { WorkOrderSummarySchema } from "../src/contracts/work-orders-schemas.js";
 import {
   DEFAULT_MIGRATIONS_DIR,
   listMigrationFiles,
@@ -745,6 +746,63 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
           assert.equal(r.variance_minor, "0", `${view} must have 0 variance`);
         }
       }
+
+      // 9. Summary totals never add minor units across currencies (SAR + USD)
+      const readSummary = async (token: string, query: string) => {
+        const res = await app.request(`/api/v1/entities/${w.aeA}/work-orders?${query}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        assert.equal(res.status, 200);
+        return WorkOrderSummarySchema.parse(((await res.json()) as { data: { summary: unknown } }).data.summary);
+      };
+      const createCalibration = async (number: string, currency: string, estimated: string) => {
+        const res = await sendSignedCommand({
+          app,
+          method: "POST",
+          aeId: w.aeA,
+          subPath: "/work-orders",
+          token: "tok-m41-owner-a",
+          payload: {
+            work_order_number: number,
+            title: `Calibration ${currency}`,
+            work_order_type: "calibration",
+            scheduled_date: "2026-05-25",
+            currency_code: currency,
+            estimated_cost_minor: estimated,
+          },
+        });
+        assert.equal(res.status, 201);
+      };
+
+      const empty = await readSummary("tok-m41-owner-a", "work_order_type=calibration");
+      assert.equal(empty.cost_currency_code, null);
+      assert.deepEqual(empty.totals_by_currency, []);
+      assert.equal(empty.total_estimated_cost_minor, "0");
+
+      await createCalibration("WO-CUR-SAR", "SAR", "9007199254740993");
+      const single = await readSummary("tok-m41-owner-a", "work_order_type=calibration");
+      assert.equal(single.cost_currency_code, "SAR");
+      assert.equal(single.totals_by_currency.length, 1);
+      assert.equal(single.total_estimated_cost_minor, "9007199254740993");
+      assert.equal(single.total_cost_variance_minor, "-9007199254740993");
+
+      await createCalibration("WO-CUR-USD", "USD", "2500");
+      const mixed = await readSummary("tok-m41-owner-a", "work_order_type=calibration");
+      assert.equal(mixed.cost_currency_code, null);
+      assert.equal(mixed.total_estimated_cost_minor, null);
+      assert.equal(mixed.total_actual_cost_minor, null);
+      assert.equal(mixed.total_cost_variance_minor, null);
+      assert.deepEqual(mixed.totals_by_currency, [
+        { currency_code: "SAR", total_estimated_cost_minor: "9007199254740993", total_actual_cost_minor: "0", total_cost_variance_minor: "-9007199254740993" },
+        { currency_code: "USD", total_estimated_cost_minor: "2500", total_actual_cost_minor: "0", total_cost_variance_minor: "-2500" },
+      ]);
+
+      const redacted = await readSummary("tok-m41-view-a", "work_order_type=calibration");
+      assert.equal(redacted.total_estimated_cost_minor, null);
+      assert.deepEqual(redacted.totals_by_currency, [
+        { currency_code: "SAR", total_estimated_cost_minor: null, total_actual_cost_minor: null, total_cost_variance_minor: null },
+        { currency_code: "USD", total_estimated_cost_minor: null, total_actual_cost_minor: null, total_cost_variance_minor: null },
+      ]);
     } finally {
       await db.close();
     }

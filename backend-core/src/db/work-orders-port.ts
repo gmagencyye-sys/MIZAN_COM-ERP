@@ -3,6 +3,7 @@ import type {
   UpdateWorkOrderPayload,
   WorkOrderPriority,
   WorkOrderStatus,
+  WorkOrderSummary,
   WorkOrderType,
 } from "../contracts/work-orders-schemas.js";
 import type { TrustedRequestContext } from "../security/trusted-context.js";
@@ -69,15 +70,7 @@ export interface WorkOrderRecord {
   readonly cancelled_at_utc: string | null;
 }
 
-export interface WorkOrderSummary {
-  readonly open_count: number;
-  readonly in_progress_count: number;
-  readonly completed_count: number;
-  readonly cancelled_count: number;
-  readonly total_estimated_cost_minor: string | null;
-  readonly total_actual_cost_minor: string | null;
-  readonly total_cost_variance_minor: string | null;
-}
+export type { WorkOrderSummary };
 
 export interface WorkOrderListFilters {
   readonly status?: WorkOrderStatus | undefined;
