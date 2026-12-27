@@ -337,7 +337,7 @@ describe("Batch 3 Final V1.0 — Full PostgreSQL Integration & Accounting Integr
       assert.ok(migs[19]?.filename.startsWith("0020_") && migs[19]?.newlyApplied === true);
 
       const secondRun = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(secondRun.length,  33);
+      assert.equal(secondRun.length, 35);
       assert.equal(secondRun.filter((m) => m.newlyApplied).length, 0);
 
       const w = await seedBatch3World(db.adminExec);
