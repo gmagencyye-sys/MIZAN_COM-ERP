@@ -91,6 +91,10 @@ test("renders the Arabic RTL workspace and hides it without work_order.read", ()
     assert.match(owner, /data-testid="m41-work-orders-view"/);
     assert.match(owner, /data-testid="m41-create-work-order-form"/);
     assert.match(owner, /data-testid="m41-offline-banner"/);
+    for (const id of ["m41-type-filter", "m41-priority-filter", "m41-status-filter", "m41-priority-select", "m41-currency-select", "m41-site-select", "m41-description-input"]) assert.ok(owner.includes(`data-testid="${id}"`), `Missing stable M41 test id: ${id}`);
+    for (const id of ["m41-cost-estimated-total", "m41-cost-actual-total", "m41-cost-variance-total"]) assert.ok(owner.includes(`data-testid="${id}"`), `Missing cost summary card: ${id}`);
+    assert.match(owner, />Restricted</);
+    assert.match(owner, /m41-cost-summary/);
   });
 
 test("wraps M41 mutations in the central online command envelope with idempotency", async () => {
@@ -139,3 +143,26 @@ test("marks M41 implemented with the canonical work_order.read permission", () =
     assert.equal(module.canonicalPath, "/work-orders");
     assert.equal(module.requiredReadPermission, "work_order.read");
   });
+
+
+test("passes M41 status, work-order type and priority filters to the list endpoint", async () => {
+  let requestedUrl = "";
+  const client = new MizanWebApiClient({ baseUrl: "https://api.test.mizancom.example", windowOrigin: "https://app.test.mizancom.example", allowedOrigins: ["https://api.test.mizancom.example"], bearerToken: "test-token", isOnline: () => true, fetchImpl: async (input) => { requestedUrl = String(input); return new Response(JSON.stringify({ ok: true, data: { items: [], summary: { open_count: 0, in_progress_count: 0, completed_count: 0, cancelled_count: 0, total_estimated_cost_minor: "12000", total_actual_cost_minor: "13500", total_cost_variance_minor: "1500" } } }), { status: 200 }); } });
+  const result = await client.listWorkOrders(AE_ID, { status: "completed", work_order_type: "preventive", priority: "high" });
+  assert.equal(result.ok, true);
+  const url = new URL(requestedUrl);
+  assert.equal(url.searchParams.get("status"), "completed");
+  assert.equal(url.searchParams.get("work_order_type"), "preventive");
+  assert.equal(url.searchParams.get("priority"), "high");
+});
+
+test("renders BigInt cost summary totals and an explicit restricted state without cost permission", () => {
+  const source = readFileSync(resolve(__dirname, "../src/components/e4/WorkOrdersView.tsx"), "utf8");
+  for (const field of ["total_estimated_cost_minor", "total_actual_cost_minor", "total_cost_variance_minor"]) assert.ok(source.includes(field));
+  assert.ok(source.includes("formatMinorBigInt(BigInt(value)"));
+  assert.ok(source.includes("canReadCosts ? money(summary?.[key]"));
+  assert.equal(/\\bNumber\\s*\\(/.test(source), false);
+  const viewer = renderToStaticMarkup(React.createElement(WorkOrdersView, { locale: "en", dict: getDictionary("en"), isOnline: false, tenantContext, entityContext: makeEntityContext(["work_order.read"]), apiClient: new MizanWebApiClient({ baseUrl: "https://api.test.mizancom.example", windowOrigin: "https://app.test.mizancom.example", allowedOrigins: ["https://api.test.mizancom.example"], bearerToken: "test-token", isOnline: () => false, fetchImpl: async () => new Response("{}", { status: 200 }) }) }));
+  assert.match(viewer, /data-testid="m41-cost-estimated-total"/);
+  assert.match(viewer, />Restricted</);
+});

@@ -428,6 +428,17 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
         assert.equal(crossRes.status, 422, `Expected 422 for ${crossPayload.work_order_number}`);
       }
 
+      // Snapshot financial, inventory-movement and M28 cash-payment tables before the M41 lifecycle.
+      // Names are confirmed in backend-core/src/db/schema.ts: journal_entries, postings,
+      // item_batch_movements and payments (M28 Cash Receipts & Payments).
+      const sideEffectsBeforeResult = await db.adminExec.query<{ journal_entries: string; postings: string; item_batch_movements: string; payments: string; }>(`SELECT
+        (SELECT count(*)::text FROM public.journal_entries) AS journal_entries,
+        (SELECT count(*)::text FROM public.postings) AS postings,
+        (SELECT count(*)::text FROM public.item_batch_movements) AS item_batch_movements,
+        (SELECT count(*)::text FROM public.payments) AS payments`);
+      const sideEffectsBefore = sideEffectsBeforeResult.rows[0];
+      assert.ok(sideEffectsBefore, "Before counts must be captured before M41 starts");
+
       // 3. Operator creates WO-001 (cost fields redacted to null for operator!)
       const createIdem = `idem-create-${randomUUID()}`;
       const createPayload = {
@@ -550,6 +561,17 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
       assert.equal(ownerWo1["estimated_cost_minor"], "12000");
       assert.equal(ownerWo1["actual_cost_minor"], "13500");
       assert.equal(ownerWo1["cost_variance_minor"], "1500");
+
+      // M41 lifecycle must not create accounting, inventory movement or M28 cash payment rows.
+      const sideEffectsAfterResult = await db.adminExec.query<{ journal_entries: string; postings: string; item_batch_movements: string; payments: string; }>(`SELECT
+        (SELECT count(*)::text FROM public.journal_entries) AS journal_entries,
+        (SELECT count(*)::text FROM public.postings) AS postings,
+        (SELECT count(*)::text FROM public.item_batch_movements) AS item_batch_movements,
+        (SELECT count(*)::text FROM public.payments) AS payments`);
+      const sideEffectsAfter = sideEffectsAfterResult.rows[0];
+      assert.ok(sideEffectsAfter, "After counts must be captured after M41 completion");
+      assert.deepEqual(sideEffectsAfter, sideEffectsBefore, "M41 must create zero journal, posting, inventory-movement or M28 payment rows");
+      for (const table of ["journal_entries", "postings", "item_batch_movements", "payments"] as const) assert.equal(BigInt(sideEffectsAfter[table]) - BigInt(sideEffectsBefore[table]), 0n, `${table} Before/After delta must be 0`);
 
       // Viewer reads detail -> cost fields redacted to null
       const viewDetail = await app.request(`/api/v1/entities/${w.aeA}/work-orders/${wo1Id}`, {
