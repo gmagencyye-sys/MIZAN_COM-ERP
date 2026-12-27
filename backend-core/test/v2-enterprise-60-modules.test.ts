@@ -62,7 +62,7 @@ describe("V1.0 Universal 60-Module Catalog Parity (E1..E5)", () => {
     assert.equal(m60?.nameEn, "Thermal Printing 80mm & Hardware");
     assert.equal(FOUNDATIONAL_PLATFORM_CAPABILITIES.length, 2);
 
-    // Honest is_implemented: M35/M36 (PR #10), M37/M38 (PR #11), M39 (PR #12), and M40 (PR #14) are closed. M41 (PR #15) is delivered only for the Backend/PG/Web/Chromium slice; Android M41 remains OPEN for E5. M42 (PR #19) is delivered only for Backend/PG/Web/Chromium; Android M42 parity remains OPEN for E5. M57 remains PARTIAL.
+    // Honest is_implemented: M35/M36 (PR #10), M37/M38 (PR #11), M39 (PR #12), and M40 (PR #14) are closed. M41 (PR #15) is delivered only for the Backend/PG/Web/Chromium slice; Android M41 remains OPEN for E5. M42 (PR #19) is delivered for Backend/PG/Web/Chromium; Android M42 parity remains OPEN for E5. M57 remains PARTIAL.
     for (const code of ["M35", "M36", "M37", "M38", "M39", "M40", "M41", "M42"]) {
       const mod = FULL_60_MODULE_CATALOG.find((m) => m.code === code);
       assert.equal(mod?.isImplemented, true, `Closed E4 module ${code} must be isImplemented=true`);

@@ -258,7 +258,7 @@ async function main() {
     const runner = pgRepo.createNodePgRunner(pool);
 
     const appliedMigrations = await pgMigrator.runForwardOnlyMigrations(adminExec, MIGRATIONS_DIR);
-    assert.equal(appliedMigrations.length, 31, "Expected all 31 forward-only migrations (0001..0031)");
+    assert.equal(appliedMigrations.length, 32, "Expected all 32 forward-only migrations (0001..0032)");
     assert.equal(appliedMigrations[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
     assert.equal(appliedMigrations[21]?.filename, "0022_e1_universal_foundation.sql");
     assert.equal(appliedMigrations[22]?.filename, "0023_e1_registry_sync_and_e2_completion.sql");
@@ -269,6 +269,7 @@ async function main() {
     assert.equal(appliedMigrations[27]?.filename, "0028_e4_m39_rental_leases_and_contracts.sql");
     assert.equal(appliedMigrations[29]?.filename, "0030_e4_m40_projects_and_time_tracking.sql");
     assert.equal(appliedMigrations[30]?.filename, "0031_e4_m41_work_orders_maintenance.sql");
+    assert.equal(appliedMigrations[31]?.filename, "0032_e4_m42_bom_hardening.sql");
 
     // Provision THREE distinct Firebase Auth Emulator users:
     //   Maker        = accountant (creates/submits Batch 3 docs, lacks approval.approve -> 403 RBAC proof)
@@ -4432,6 +4433,99 @@ async function main() {
     assert.equal(await m41ReloadedCard.getByTestId("m41-actual-cost-input-" + m41WorkOrderId).count(), 0, "Completed row must hide actual-cost input after reload");
     console.log("E4_M41_RELOAD_FREEZE=PASS (completed state and costs survive reload; edit/complete/cancel controls absent)");
     console.log("E4_M41_WORK_ORDERS_BROWSER_E2E=PASS (Chromium M41, M32 asset, M37 employee, M35 cost center, M40 project, AUD-09 BigInt variance, PostgreSQL persistence)");
+
+    // --- E4 Slice 6: M42 BOM (active M18 items; structural-only; no inventory/accounting effects) ---
+    const m42ComponentA = await signedApiRequest(checkerAuth.idToken, "POST", "/items", {
+      sku: "BOM-COMP-A-" + suffix, name: "M42 Component A", item_type: "service", uom_id: uomId,
+      valuation_method: "fifo", default_unit_price_minor: "0", revenue_account_id: revAccId,
+    });
+    const m42ComponentB = await signedApiRequest(checkerAuth.idToken, "POST", "/items", {
+      sku: "BOM-COMP-B-" + suffix, name: "M42 Component B", item_type: "service", uom_id: uomId,
+      valuation_method: "fifo", default_unit_price_minor: "0", revenue_account_id: revAccId,
+    });
+    assert.equal(m42ComponentA.status, 201);
+    assert.equal(m42ComponentB.status, 201);
+    const m42ComponentAId = m42ComponentA.json.resource_id;
+    const m42ComponentBId = m42ComponentB.json.resource_id;
+    const m42BomCode = "BOM-M42-" + suffix;
+    const m42Before = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+      const q = await tx.query(`SELECT
+        (SELECT count(*)::text FROM public.journal_entries WHERE accounting_entity_id=$1) AS journal_entries,
+        (SELECT count(*)::text FROM public.postings WHERE accounting_entity_id=$1) AS postings,
+        (SELECT count(*)::text FROM public.item_batch_movements WHERE accounting_entity_id=$1) AS item_batch_movements,
+        (SELECT count(*)::text FROM public.payments WHERE accounting_entity_id=$1) AS payments,
+        (SELECT count(*)::text FROM public.production_orders WHERE accounting_entity_id=$1) AS production_orders`, [aeId]);
+      return q.rows[0];
+    });
+    await clickNavTestId(checkerPage, "nav-operations");
+    await checkerPage.getByTestId("operations-tab-boms").click();
+    await checkerPage.getByTestId("m42-bom-view").waitFor();
+    await checkerPage.getByTestId("m42-code").fill(m42BomCode);
+    await checkerPage.getByTestId("m42-finished-item").selectOption(svcItemId);
+    await checkerPage.getByTestId("m42-output-qty").fill("1000");
+    await checkerPage.getByTestId("m42-unit-scale").selectOption("2");
+    await checkerPage.getByTestId("m42-component-0").selectOption(m42ComponentAId);
+    await checkerPage.getByTestId("m42-component-qty-0").fill("500");
+    await checkerPage.getByTestId("m42-add-line").click();
+    await checkerPage.getByTestId("m42-component-1").selectOption(m42ComponentBId);
+    await checkerPage.getByTestId("m42-component-qty-1").fill("250");
+    const [m42CreateResponse] = await Promise.all([
+      checkerPage.waitForResponse(r => r.request().method()==="POST" && r.url().endsWith("/api/v1/entities/"+aeId+"/boms")),
+      checkerPage.getByTestId("m42-save").click(),
+    ]);
+    const m42CreateBody = await m42CreateResponse.text();
+    assert.equal(m42CreateResponse.status(),201,`M42 create must return 201: ${m42CreateBody}`);
+    const m42CreateJson = JSON.parse(m42CreateBody);
+    const m42BomId = m42CreateJson?.data?.bom?.id;
+    assert.ok(m42BomId,"M42 create must persist a BOM id");
+    assert.equal(m42CreateJson.data.bom.lines.length,2);
+    await checkerPage.getByTestId("m42-edit-"+m42BomId).click();
+    await checkerPage.getByTestId("m42-component-0").waitFor();
+    await checkerPage.getByTestId("m42-component-qty-0").fill("600");
+    const [m42UpdateResponse] = await Promise.all([
+      checkerPage.waitForResponse(r => r.request().method()==="PATCH" && r.url().endsWith("/api/v1/entities/"+aeId+"/boms/"+m42BomId)),
+      checkerPage.getByTestId("m42-save").click(),
+    ]);
+    assert.equal(m42UpdateResponse.status(),200,"M42 component update must persist through REST");
+    const m42UpdateJson=await m42UpdateResponse.json();
+    assert.equal(m42UpdateJson.data.bom.lines[0].required_qty_scaled,"600");
+    await checkerPage.getByTestId("m42-deactivate-"+m42BomId).click();
+    await checkerPage.getByTestId("m42-deactivation-reason").fill("Superseded by approved BOM revision.");
+    const [m42DeactivateResponse] = await Promise.all([
+      checkerPage.waitForResponse(r => r.request().method()==="POST" && r.url().endsWith("/api/v1/entities/"+aeId+"/boms/"+m42BomId+"/deactivate")),
+      checkerPage.getByTestId("m42-confirm-deactivate").click(),
+    ]);
+    assert.equal(m42DeactivateResponse.status(),200,"M42 deactivation must persist through REST");
+    const m42PgProof = await pgRepo.withTenantAppTransaction(runner, aeId, async tx => {
+      const h=await tx.query("SELECT id,bom_code,is_active,version_number,deactivation_reason FROM public.bom_headers WHERE accounting_entity_id=$1 AND id=$2::uuid",[aeId,m42BomId]);
+      const l=await tx.query("SELECT component_item_id,line_no,required_qty_scaled::text FROM public.bom_lines WHERE accounting_entity_id=$1 AND bom_header_id=$2::uuid ORDER BY line_no",[aeId,m42BomId]);
+      const a=await tx.query("SELECT action FROM public.audit_logs WHERE accounting_entity_id=$1 AND entity_table='bom_headers' AND entity_id=$2::uuid ORDER BY created_at_utc",[aeId,m42BomId]);
+      const q=await tx.query(`SELECT
+        (SELECT count(*)::text FROM public.journal_entries WHERE accounting_entity_id=$1) AS journal_entries,
+        (SELECT count(*)::text FROM public.postings WHERE accounting_entity_id=$1) AS postings,
+        (SELECT count(*)::text FROM public.item_batch_movements WHERE accounting_entity_id=$1) AS item_batch_movements,
+        (SELECT count(*)::text FROM public.payments WHERE accounting_entity_id=$1) AS payments,
+        (SELECT count(*)::text FROM public.production_orders WHERE accounting_entity_id=$1) AS production_orders`,[aeId]);
+      return {header:h.rows[0],lines:l.rows,audits:a.rows.map(x=>x.action),effects:q.rows[0]};
+    });
+    assert.equal(m42PgProof.header?.is_active,false);
+    assert.equal(m42PgProof.header?.deactivation_reason,"Superseded by approved BOM revision.");
+    assert.equal(m42PgProof.lines.length,2);
+    assert.equal(m42PgProof.lines[0]?.required_qty_scaled,"600");
+    assert.ok(m42PgProof.audits.includes("bom.create"));
+    assert.ok(m42PgProof.audits.includes("bom.update"));
+    assert.ok(m42PgProof.audits.includes("bom.deactivate"));
+    for(const key of ["journal_entries","postings","item_batch_movements","payments","production_orders"]) assert.equal(m42PgProof.effects?.[key],m42Before[key],`M42 must not change ${key}`);
+    await checkerPage.reload({waitUntil:"networkidle"});
+    await signInAndSync(checkerPage,checkerEmail);
+    await clickNavTestId(checkerPage,"nav-operations");
+    await checkerPage.getByTestId("operations-tab-boms").click();
+    const m42Reloaded=checkerPage.getByTestId("m42-bom-"+m42BomId);
+    await m42Reloaded.waitFor();
+    assert.match(await m42Reloaded.innerText(),/Inactive|معطلة/);
+    assert.equal(await checkerPage.getByTestId("m42-edit-"+m42BomId).count(),0,"Inactive BOM must hide edit controls after reload");
+    assert.equal(await checkerPage.getByTestId("m42-deactivate-"+m42BomId).count(),0,"Inactive BOM must hide deactivate controls after reload");
+    console.log("E4_M42_BOM_BROWSER_E2E=PASS (Chromium create/update/deactivate/reload, active M18 items, audit trail, zero accounting/inventory/production effects)");
 
     // Direct PostgreSQL Zero-Variance, M03/M06/M45/M48/M55 & Audit Log Assertions
     const pgCheck = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
