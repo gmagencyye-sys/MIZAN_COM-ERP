@@ -22,7 +22,7 @@ REVOKE ALL ON mizan_auth.signing_keys FROM PUBLIC, mizan_app, mizan_internal;
 
 -- Verifies the exact transmitted text, then parses it. Returns NULL on any fault.
 CREATE FUNCTION mizan_auth.fn_verify_envelope(p_payload TEXT, p_sig TEXT)
-RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY DEFINER PARALLEL RESTRICTED
+RETURNS JSONB LANGUAGE plpgsql STABLE PARALLEL RESTRICTED SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   k RECORD;
@@ -65,7 +65,7 @@ END $$;
 REVOKE ALL ON FUNCTION mizan_auth.fn_verify_envelope(TEXT, TEXT) FROM PUBLIC, mizan_app, mizan_internal;
 
 CREATE FUNCTION public.fn_ctx_claims()
-RETURNS JSONB LANGUAGE sql STABLE SECURITY DEFINER PARALLEL RESTRICTED
+RETURNS JSONB LANGUAGE sql STABLE PARALLEL RESTRICTED SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp AS $$
   SELECT mizan_auth.fn_verify_envelope(current_setting('app.ctx', true), current_setting('app.ctx_sig', true));
 $$;
@@ -83,7 +83,7 @@ LANGUAGE sql STABLE PARALLEL RESTRICTED SET search_path = pg_catalog, pg_temp AS
   SELECT (public.fn_ctx_claims()->>'ws')::uuid;
 $$;
 -- Under BOOTSTRAP the runtime roles get NULL (no table access through RLS).
--- Approved SECURITY DEFINER functions run as their owner and see the value.
+-- Approved definer functions run as their owner and see the value.
 CREATE OR REPLACE FUNCTION public.fn_current_firebase_uid() RETURNS TEXT
 LANGUAGE sql STABLE PARALLEL RESTRICTED SET search_path = pg_catalog, pg_temp AS $$
   SELECT CASE WHEN c->>'scope' = 'BOOTSTRAP' AND current_user IN ('mizan_app', 'mizan_internal')
@@ -100,7 +100,7 @@ $$;
 -- Narrow lookups (owner-approved). Each takes a signed BOOTSTRAP envelope as an
 -- argument, so no context is installed, and returns only the signer's own rows.
 CREATE FUNCTION mizan_auth.fn_bootstrap_sub(p_payload TEXT, p_sig TEXT)
-RETURNS TEXT LANGUAGE plpgsql STABLE SECURITY DEFINER PARALLEL RESTRICTED
+RETURNS TEXT LANGUAGE plpgsql STABLE PARALLEL RESTRICTED SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp AS $$
 DECLARE c JSONB := mizan_auth.fn_verify_envelope(p_payload, p_sig);
 BEGIN
@@ -113,7 +113,7 @@ REVOKE ALL ON FUNCTION mizan_auth.fn_bootstrap_sub(TEXT, TEXT) FROM PUBLIC, miza
 
 CREATE FUNCTION public.fn_ctx_resolve_principal(p_payload TEXT, p_sig TEXT)
 RETURNS TABLE (id UUID, username TEXT, display_name TEXT, status TEXT)
-LANGUAGE sql SECURITY DEFINER PARALLEL RESTRICTED SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql PARALLEL RESTRICTED SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT p.id, p.username::text, p.display_name::text, p.status::text
     FROM public.principals p
    WHERE p.firebase_uid = mizan_auth.fn_bootstrap_sub(p_payload, p_sig);
@@ -122,7 +122,7 @@ $$;
 -- FOR SHARE (owner-approved instead of FOR KEY SHARE): blocks a concurrent status change.
 CREATE FUNCTION public.fn_ctx_resolve_entity(p_payload TEXT, p_sig TEXT, p_ae_id UUID)
 RETURNS TABLE (principal_id UUID, workspace_id UUID, role_code TEXT, principal_status TEXT, membership_status TEXT)
-LANGUAGE sql SECURITY DEFINER PARALLEL RESTRICTED SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql PARALLEL RESTRICTED SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT p.id, ae.workspace_id, m.role_code::text, p.status::text, m.status::text
     FROM public.principals p
     JOIN public.accounting_entity_memberships m ON m.principal_id = p.id AND m.accounting_entity_id = p_ae_id
@@ -133,7 +133,7 @@ $$;
 
 CREATE FUNCTION public.fn_ctx_resolve_device(p_payload TEXT, p_sig TEXT, p_device_id UUID)
 RETURNS TABLE (id UUID, accounting_entity_id UUID, status TEXT)
-LANGUAGE sql STABLE SECURITY DEFINER PARALLEL RESTRICTED SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql STABLE PARALLEL RESTRICTED SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT d.id, d.accounting_entity_id, d.status::text
     FROM public.registered_devices d
    WHERE d.id = p_device_id AND d.user_uid = mizan_auth.fn_bootstrap_sub(p_payload, p_sig);
@@ -141,7 +141,7 @@ $$;
 
 CREATE FUNCTION public.fn_ctx_onboarding_idempotency(p_payload TEXT, p_sig TEXT, p_key TEXT)
 RETURNS TABLE (request_hash TEXT, request_hash_version INT, response_body JSONB)
-LANGUAGE sql STABLE SECURITY DEFINER PARALLEL RESTRICTED SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql STABLE PARALLEL RESTRICTED SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT r.request_hash::text, r.request_hash_version::int, r.response_body::jsonb
     FROM public.onboarding_idempotency_records r
    WHERE r.firebase_uid = mizan_auth.fn_bootstrap_sub(p_payload, p_sig) AND r.idempotency_key = p_key;

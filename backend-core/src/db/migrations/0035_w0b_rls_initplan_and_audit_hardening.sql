@@ -503,7 +503,7 @@ CREATE OR REPLACE FUNCTION public.fn_append_audit_log(p_ae_id uuid, p_site_id uu
  RETURNS uuid
  LANGUAGE plpgsql
  SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'pg_temp'
+ SET search_path = pg_catalog, pg_temp
 AS $function$
 DECLARE
   v_ctx_ae UUID;
@@ -568,7 +568,7 @@ CREATE OR REPLACE FUNCTION public.fn_wave2a_sync_workspace_membership(p_ae_id uu
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'pg_temp'
+ SET search_path = pg_catalog, pg_temp
 AS $function$
 DECLARE
   v_ctx_ae UUID;
