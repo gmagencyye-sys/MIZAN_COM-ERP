@@ -694,6 +694,18 @@ describe("Wave E4 Slice 3 — PostgreSQL Full Vertical Closure: M39 Rental Lease
       assert.equal(maintenanceRls.rows[0]?.rls, true);
       assert.equal(maintenanceRls.rows[0]?.force_rls, true);
 
+      // Keep one non-terminal maintenance record to prove the API rechecks the parent contract lifecycle.
+      const pendingMaintenanceCreate = await sendSignedCommand({
+        app, method: "POST", aeId: w.aeA,
+        subPath: `/rental-contracts/${contractId}/maintenance-records`,
+        token: "tok-m39-admin-a",
+        payload: { ...maintenancePayload, record_code: "MNT-LSE-2026-101-02", title: "Unfinished maintenance" },
+        idemKey: `idem-m39-pending-maintenance-${randomUUID()}`,
+      });
+      assert.equal(pendingMaintenanceCreate.status, 201);
+      const pendingMaintenanceId = String((pendingMaintenanceCreate.json["data"] as Record<string, unknown>)["id"]);
+      assert.ok(pendingMaintenanceId);
+
 
 
       // Double-lease attempt MUST fail with 409
