@@ -631,6 +631,19 @@ describe("Wave E4 Slice 3 — PostgreSQL Full Vertical Closure: M39 Rental Lease
       });
       assert.ok([200, 201].includes(maintenanceReplay.status));
       assert.equal(String((maintenanceReplay.json["data"] as Record<string, unknown>)["id"]), maintenanceId);
+      let maintenanceIdentityMutationRejected = false;
+      try {
+        await db.adminExec.query(
+          `UPDATE public.rental_maintenance_records
+           SET record_code = 'MNT-IDENTITY-MUST-NOT-CHANGE'
+           WHERE accounting_entity_id = $1 AND id = $2::uuid`,
+          [w.aeA, maintenanceId]
+        );
+      } catch (err) {
+        maintenanceIdentityMutationRejected = String(err).includes("RENTAL_MAINTENANCE_IDENTITY_IMMUTABLE");
+      }
+      assert.equal(maintenanceIdentityMutationRejected, true);
+
 
       const maintenanceRead = await app.request(
         `/api/v1/entities/${w.aeA}/rental-contracts/${contractId}/maintenance-records`,

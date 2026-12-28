@@ -121,10 +121,13 @@ describe("PostgreSQL Forward-Only Migrations & Drizzle Schema Static Security Au
       assert.match(combinedSql, new RegExp(name));
     }
     assert.match(drizzleSchema, /foreignColumns: \[projects\.accountingEntityId, projects\.id\]/);
+    assert.match(drizzleSchema, /unique\("accounting_entity_party_links_accounting_entity_id_id_key"\)/);
+    assert.match(drizzleSchema, /unique\("ledger_accounts_accounting_entity_id_id_key"\)/);
     assert.match(drizzleSchema, /export const rentalMaintenanceRecords = pgTable/);
     assert.match(combinedSql, /CREATE TABLE public\.rental_maintenance_records/);
     assert.match(combinedSql, /FORCE ROW LEVEL SECURITY/);
     assert.match(combinedSql, /RENTAL_MAINTENANCE_FINALIZED/);
+    assert.match(combinedSql, /RENTAL_MAINTENANCE_IDENTITY_IMMUTABLE/);
   });
 
   it("includes Owner Decision 3 mandatory server attribution columns in core financial tables", () => {
