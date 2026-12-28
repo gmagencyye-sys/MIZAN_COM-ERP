@@ -107,7 +107,7 @@ LANGUAGE sql STABLE PARALLEL RESTRICTED SET search_path = pg_catalog, pg_temp AS
 $$;
 CREATE OR REPLACE FUNCTION public.fn_current_verified_email() RETURNS TEXT
 LANGUAGE sql STABLE PARALLEL RESTRICTED SET search_path = pg_catalog, pg_temp AS $$
-  SELECT CASE WHEN c->>'scope' = 'BOOTSTRAP' AND current_user IN ('mizan_app', 'mizan_internal')
+  SELECT CASE WHEN c->>'scope' IN ('BOOTSTRAP', 'ENTITY_BOOTSTRAP') AND current_user IN ('mizan_app', 'mizan_internal')
               THEN NULL ELSE NULLIF(lower(trim(c->>'email')), '') END
   FROM (SELECT public.fn_ctx_claims() AS c) s;
 $$;

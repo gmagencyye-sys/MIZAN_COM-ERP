@@ -13,7 +13,7 @@ import {
   FirebaseIdTokenVerifier,
 } from "../src/security/firebase-jwt-verifier.js";
 import { createDirectTestDbHarness, type IsolatedDb } from "./isolated-db.js";
-import { loadDbContextKey, signForTransaction } from "../src/security/db-context.js";
+import { loadDbContextKey, signDbContext, signForTransaction } from "../src/security/db-context.js";
 
 /**
  * MIZAN ERP — Batch 4 Live PostgreSQL RLS, Accounting & Adversarial Integration Suite
@@ -240,6 +240,15 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
 
   it("W0-B signed identity matrix: active membership, no membership, suspended/revoked state, tampering, replay, legacy GUC spoofing and notification denial", async () => {
     const key = loadDbContextKey(process.env);
+    const keyStatus = await harness.runner.withTransaction(async (tx) => {
+      await tx.query("SET LOCAL ROLE mizan_app");
+      return tx.query(
+        "SELECT mizan_auth.fn_assert_signing_key($1,$2) AS matches, mizan_auth.fn_assert_signing_key($1,$3) AS mismatch",
+        [key.kid, key.key, Buffer.alloc(32)]
+      );
+    });
+    assert.equal(keyStatus.rows[0]?.matches, true, "Runtime role can verify the exact active key");
+    assert.equal(keyStatus.rows[0]?.mismatch, false, "Key mismatch must return false without exposing key material");
     const resolveEntity = async (uid: string) => harness.runner.withTransaction(async (tx) => {
       await tx.query("SET LOCAL ROLE mizan_app");
       const boot = await signForTransaction(tx, key, { sub: uid, scope: "BOOTSTRAP" });
@@ -322,6 +331,22 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
       await tx.query("SELECT set_config('app.ctx_sig',$1,true)", ["0".repeat(64)]);
       const forged = await tx.query("SELECT public.fn_ctx_claims() AS claims");
       assert.equal(forged.rows[0]?.claims, null);
+
+      const timing = await tx.query<{ pid: number; txs: string; now: string }>(
+        `SELECT pg_backend_pid() AS pid,
+                (extract(epoch FROM transaction_timestamp()) * 1000000)::bigint::text AS txs,
+                floor(extract(epoch FROM clock_timestamp()))::bigint::text AS now`
+      );
+      const clock = timing.rows[0]!;
+      const claims = { sub: "fb-owner-a", scope: "ENTITY" as const, principal: principalA, ae: aeA, ws: wsA };
+      const expired = signDbContext(key, claims, { pid: clock.pid, txs: clock.txs }, Number(clock.now) - 120);
+      await tx.query("SELECT set_config('app.ctx',$1,true), set_config('app.ctx_sig',$2,true)", [expired.payload, expired.sig]);
+      const expiredClaims = await tx.query("SELECT public.fn_ctx_claims() AS claims");
+      assert.equal(expiredClaims.rows[0]?.claims, null, "Expired envelope must fail closed");
+      const wrongPid = signDbContext(key, claims, { pid: clock.pid + 1, txs: clock.txs }, Number(clock.now));
+      await tx.query("SELECT set_config('app.ctx',$1,true), set_config('app.ctx_sig',$2,true)", [wrongPid.payload, wrongPid.sig]);
+      const wrongBackend = await tx.query("SELECT public.fn_ctx_claims() AS claims");
+      assert.equal(wrongBackend.rows[0]?.claims, null, "Envelope signed for another backend PID must fail closed");
     });
 
     // A valid envelope cannot be replayed in another transaction/backend.
