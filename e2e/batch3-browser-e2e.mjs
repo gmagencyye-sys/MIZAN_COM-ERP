@@ -281,7 +281,8 @@ async function main() {
         return pgRepo.withTenantAppTransaction(runner, aeId, ...args);
       });
     };
-    assert.equal(appliedMigrations.length, 35, "Expected all 35 forward-only migrations (0001..0035)");
+    assert.equal(appliedMigrations.length, 36, "Expected all 36 forward-only migrations (0001..0036)");
+    assert.equal(appliedMigrations[35]?.filename, "0036_e4_m39_rental_maintenance_records.sql");
     assert.equal(appliedMigrations[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
     assert.equal(appliedMigrations[21]?.filename, "0022_e1_universal_foundation.sql");
     assert.equal(appliedMigrations[22]?.filename, "0023_e1_registry_sync_and_e2_completion.sql");
@@ -4000,6 +4001,96 @@ async function main() {
       checkerPage.click('[data-testid="rental-contract-activate"]')
     ]);
     await checkerPage.waitForFunction(()=>document.querySelector('[data-testid="rental-contract-status-badge"]')?.getAttribute("data-status")==="active");
+
+
+    // M39 P2 — Online-only maintenance record CRUD/status/reload + BigInt minor amount + audit proof.
+    await checkerPage.getByTestId("rental-maintenance-section").waitFor();
+    const m39MaintenanceCode = "MNT-E2E-" + suffix;
+    await checkerPage.getByTestId("rental-maintenance-record-code").fill(m39MaintenanceCode);
+    await checkerPage.getByTestId("rental-maintenance-title").fill("Scheduled HVAC service");
+    await checkerPage.getByTestId("rental-maintenance-date").fill("2027-07-10");
+    await checkerPage.getByTestId("rental-maintenance-vendor").fill("E2E maintenance vendor");
+    await checkerPage.getByTestId("rental-maintenance-expense").fill("125.00");
+    const [m39MaintenanceCreateResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" &&
+        r.url().endsWith("/api/v1/entities/" + aeId + "/rental-contracts/" + m39ContractId + "/maintenance-records")),
+      checkerPage.getByTestId("rental-maintenance-create-submit").click(),
+    ]);
+    assert.equal(m39MaintenanceCreateResponse.status(), 201);
+    const m39MaintenanceId = (await m39MaintenanceCreateResponse.json())?.data?.id;
+    assert.ok(m39MaintenanceId);
+    await checkerPage.getByTestId("rental-maintenance-row-" + m39MaintenanceId).waitFor();
+
+    await checkerPage.getByTestId("rental-maintenance-expense-edit-" + m39MaintenanceId).fill("150.00");
+    const [m39MaintenanceUpdateResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "PATCH" &&
+        r.url().endsWith("/api/v1/entities/" + aeId + "/rental-contracts/" + m39ContractId + "/maintenance-records/" + m39MaintenanceId)),
+      checkerPage.getByTestId("rental-maintenance-update-" + m39MaintenanceId).click(),
+    ]);
+    assert.equal(m39MaintenanceUpdateResponse.status(), 200);
+
+    await checkerPage.getByTestId("rental-maintenance-edit-" + m39MaintenanceId).click();
+    await checkerPage.getByTestId("rental-maintenance-edit-title-" + m39MaintenanceId).fill("Scheduled HVAC service (revised)");
+    const [m39MaintenanceEditResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "PATCH" &&
+        r.url().endsWith("/api/v1/entities/" + aeId + "/rental-contracts/" + m39ContractId + "/maintenance-records/" + m39MaintenanceId)),
+      checkerPage.getByTestId("rental-maintenance-edit-save-" + m39MaintenanceId).click(),
+    ]);
+    assert.equal(m39MaintenanceEditResponse.status(), 200);
+    assert.equal((await m39MaintenanceEditResponse.json())?.data?.title, "Scheduled HVAC service (revised)");
+
+    const [m39MaintenanceStartResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "PATCH" &&
+        r.url().endsWith("/api/v1/entities/" + aeId + "/rental-contracts/" + m39ContractId + "/maintenance-records/" + m39MaintenanceId)),
+      checkerPage.getByTestId("rental-maintenance-start-" + m39MaintenanceId).click(),
+    ]);
+    assert.equal(m39MaintenanceStartResponse.status(), 200);
+    const [m39MaintenanceCompleteResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "PATCH" &&
+        r.url().endsWith("/api/v1/entities/" + aeId + "/rental-contracts/" + m39ContractId + "/maintenance-records/" + m39MaintenanceId)),
+      checkerPage.getByTestId("rental-maintenance-complete-" + m39MaintenanceId).click(),
+    ]);
+    assert.equal(m39MaintenanceCompleteResponse.status(), 200);
+    await checkerPage.getByTestId("rental-maintenance-row-" + m39MaintenanceId).waitFor();
+    assert.equal(await checkerPage.getByTestId("rental-maintenance-update-" + m39MaintenanceId).count(), 0,
+      "Completed maintenance records must not expose edit controls");
+
+    const m39MaintenancePgProof = await asOwner(aeId, async (tx) => {
+      const record = await tx.query(
+        "SELECT status, expense_amount_minor::text AS expense, currency_code FROM public.rental_maintenance_records WHERE accounting_entity_id=$1 AND id=$2::uuid",
+        [aeId, m39MaintenanceId]
+      );
+      const audit = await tx.query(
+        "SELECT count(*)::int AS count FROM public.audit_logs WHERE accounting_entity_id=$1 AND entity_table='rental_maintenance_records' AND entity_id=$2::uuid",
+        [aeId, m39MaintenanceId]
+      );
+      return { record: record.rows[0] ?? null, auditCount: audit.rows[0]?.count ?? 0 };
+    });
+    assert.equal(m39MaintenancePgProof.record?.status, "completed");
+    assert.equal(m39MaintenancePgProof.record?.expense, "15000");
+    assert.equal(m39MaintenancePgProof.record?.currency_code, "SAR");
+    assert.ok(m39MaintenancePgProof.auditCount >= 3);
+
+    await checkerPage.reload({ waitUntil: "networkidle" });
+    if (await checkerPage.locator('[data-testid="auth-email-input"]').count()) {
+      await signInAndSync(checkerPage, checkerEmail);
+      await clickNavTestId(checkerPage, "nav-rentals");
+    } else {
+      await syncPageToTab(checkerPage, "nav-rentals");
+    }
+    await checkerPage.waitForSelector('[data-testid="rental-leases-view"]');
+    await checkerPage.click('[data-testid="rental-subtab-contracts"]');
+    await checkerPage.getByTestId("rental-contract-row-" + m39ContractId).click();
+    await checkerPage.getByTestId("rental-maintenance-row-" + m39MaintenanceId).waitFor();
+    await checkerPage.waitForFunction((id) => {
+      const row = document.querySelector('[data-testid="rental-maintenance-row-' + id + '"]');
+      const expense = row?.querySelector("[data-expense-minor]");
+      return expense?.getAttribute("data-expense-minor") === "15000" &&
+        expense.textContent?.includes("150.00 SAR") && row?.getAttribute("data-status") === "completed";
+    }, m39MaintenanceId);
+    console.log("M39_RENTAL_MAINTENANCE_BROWSER_E2E=PASS (CRUD, lifecycle, RLS/audit, minor-unit persistence, reload)");
+
+
 
     const installmentRows=await asOwner(aeId,async(tx)=>{
       const q=await tx.query("SELECT id,due_date::text,amount_due_minor::text,amount_collected_minor::text,status,journal_entry_id FROM public.rental_installments WHERE accounting_entity_id=$1 AND rental_contract_id=$2::uuid ORDER BY installment_no",[aeId,m39ContractId]);

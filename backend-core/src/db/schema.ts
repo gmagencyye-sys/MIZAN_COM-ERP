@@ -91,6 +91,27 @@ export const accountingEntities = pgTable(
   (t) => [unique("uq_ae_workspace_id").on(t.workspaceId, t.id)]
 );
 
+export const workspacePartyIdentities = pgTable(
+  "workspace_party_identities",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull(),
+    displayName: text("display_name").notNull(),
+    taxIdentifier: text("tax_identifier"),
+    phone: text("phone"),
+    email: text("email"),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("workspace_party_identities_workspace_id_id_key").on(t.workspaceId, t.id),
+    foreignKey({
+      name: "workspace_party_identities_workspace_id_fkey",
+      columns: [t.workspaceId],
+      foreignColumns: [workspaces.id],
+    }),
+  ]
+);
+
 export const currencies = pgTable(
   "currencies",
   {
@@ -161,7 +182,10 @@ export const ledgerAccounts = pgTable(
     version: bigint("version", { mode: "bigint" }).notNull().default(1n),
     createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [unique("uq_acc_code").on(t.accountingEntityId, t.code)]
+  (t) => [
+    unique("uq_acc_code").on(t.accountingEntityId, t.code),
+    unique("ledger_accounts_accounting_entity_id_id_key").on(t.accountingEntityId, t.id),
+  ]
 );
 
 export const fiscalPeriods = pgTable(
@@ -747,6 +771,50 @@ export const rentalDepositTransactions = pgTable(
   ]
 );
 
+export const rentalMaintenanceRecords = pgTable(
+  "rental_maintenance_records",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id").notNull().references(() => accountingEntities.id),
+    rentalContractId: uuid("rental_contract_id").notNull(),
+    recordCode: text("record_code").notNull(),
+    maintenanceType: text("maintenance_type").notNull(),
+    status: text("status").notNull().default("planned"),
+    title: text("title").notNull(),
+    maintenanceDate: date("maintenance_date").notNull(),
+    description: text("description"),
+    vendorName: text("vendor_name"),
+    expenseAmountMinor: bigint("expense_amount_minor", { mode: "bigint" }).notNull().default(0n),
+    currencyCode: text("currency_code").notNull(),
+    completionNotes: text("completion_notes"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    createdByUserId: uuid("created_by_user_id").notNull().references(() => principals.id),
+    updatedByUserId: uuid("updated_by_user_id").notNull().references(() => principals.id),
+    completedByUserId: uuid("completed_by_user_id").references(() => principals.id),
+    completedAtUtc: timestamp("completed_at_utc", { withTimezone: true }),
+    cancelledByUserId: uuid("cancelled_by_user_id").references(() => principals.id),
+    cancelledAtUtc: timestamp("cancelled_at_utc", { withTimezone: true }),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("uq_rental_maintenance_ae_id").on(t.accountingEntityId, t.id),
+    unique("uq_rental_maintenance_ae_record_code").on(t.accountingEntityId, t.recordCode),
+    unique("uq_rental_maintenance_ae_idempotency").on(t.accountingEntityId, t.idempotencyKey),
+    index("idx_rental_maintenance_ae_contract_date").on(t.accountingEntityId, t.rentalContractId, t.maintenanceDate.desc(), t.createdAtUtc.desc()),
+    foreignKey({
+      name: "fk_rental_maintenance_ae_contract",
+      columns: [t.accountingEntityId, t.rentalContractId],
+      foreignColumns: [rentalContracts.accountingEntityId, rentalContracts.id],
+    }),
+    foreignKey({
+      name: "fk_rental_maintenance_ae_currency",
+      columns: [t.accountingEntityId, t.currencyCode],
+      foreignColumns: [currencies.accountingEntityId, currencies.code],
+    }),
+  ]
+);
+
 export const entityQuotas = pgTable(
   "entity_quotas",
   {
@@ -765,79 +833,6 @@ export const entityQuotas = pgTable(
     updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [unique("uq_entity_quotas_ae").on(t.accountingEntityId)]
-);
-
-export const projects = pgTable(
-  "projects",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    accountingEntityId: uuid("accounting_entity_id")
-      .notNull()
-      .references(() => accountingEntities.id),
-    projectCode: text("project_code").notNull(),
-    name: text("name").notNull(),
-    partyLinkId: uuid("party_link_id"),
-    costCenterId: uuid("cost_center_id"),
-    managerEmployeeId: uuid("manager_employee_id"),
-    currencyCode: text("currency_code").notNull(),
-    budgetMinor: bigint("budget_minor", { mode: "bigint" }).notNull().default(0n),
-    status: text("status").notNull().default("planned"),
-    billingType: text("billing_type").notNull().default("time_and_materials"),
-    description: text("description"),
-    startDate: date("start_date"),
-    targetEndDate: date("target_end_date"),
-    actualEndDate: date("actual_end_date"),
-    idempotencyKey: text("idempotency_key"),
-    createdByUserId: uuid("created_by_user_id").references(() => principals.id),
-    updatedByUserId: uuid("updated_by_user_id").references(() => principals.id),
-    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
-    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
-    completedByUserId: uuid("completed_by_user_id").references(() => principals.id),
-    completedAtUtc: timestamp("completed_at_utc", { withTimezone: true }),
-    cancelledByUserId: uuid("cancelled_by_user_id").references(() => principals.id),
-    cancelledAtUtc: timestamp("cancelled_at_utc", { withTimezone: true }),
-    cancellationReason: text("cancellation_reason"),
-  },
-  (t) => [
-    unique("uq_project_code").on(t.accountingEntityId, t.projectCode),
-    unique("uq_projects_ae_id").on(t.accountingEntityId, t.id),
-  ]
-);
-
-export const timeEntries = pgTable(
-  "time_entries",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    accountingEntityId: uuid("accounting_entity_id")
-      .notNull()
-      .references(() => accountingEntities.id),
-    projectId: uuid("project_id")
-      .notNull()
-      .references(() => projects.id),
-    employeeId: uuid("employee_id").notNull(),
-    workDate: date("work_date").notNull(),
-    durationMinutes: integer("duration_minutes").notNull(),
-    billable: boolean("billable").notNull().default(true),
-    hourlyRateMinor: bigint("hourly_rate_minor", { mode: "bigint" }).notNull().default(0n),
-    currencyCode: text("currency_code").notNull(),
-    taskName: text("task_name"),
-    description: text("description"),
-    status: text("status").notNull().default("draft"),
-    computedAmountMinor: bigint("computed_amount_minor", { mode: "bigint" }).notNull().default(0n),
-    idempotencyKey: text("idempotency_key"),
-    createdByUserId: uuid("created_by_user_id").references(() => principals.id),
-    updatedByUserId: uuid("updated_by_user_id").references(() => principals.id),
-    submittedByUserId: uuid("submitted_by_user_id").references(() => principals.id),
-    submittedAtUtc: timestamp("submitted_at_utc", { withTimezone: true }),
-    approvedByUserId: uuid("approved_by_user_id").references(() => principals.id),
-    approvedAtUtc: timestamp("approved_at_utc", { withTimezone: true }),
-    rejectedByUserId: uuid("rejected_by_user_id").references(() => principals.id),
-    rejectedAtUtc: timestamp("rejected_at_utc", { withTimezone: true }),
-    rejectionReason: text("rejection_reason"),
-    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
-    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [unique("uq_time_entries_ae_id").on(t.accountingEntityId, t.id)]
 );
 
 export const bomHeaders = pgTable(
@@ -1629,6 +1624,155 @@ export const employees = pgTable(
   (t) => [
     unique("uq_employees_ae_id").on(t.accountingEntityId, t.id),
     unique("uq_employees_ae_code").on(t.accountingEntityId, t.employeeCode),
+  ]
+);
+
+export const accountingEntityPartyLinks = pgTable(
+  "accounting_entity_party_links",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id").notNull(),
+    workspacePartyId: uuid("workspace_party_id").notNull(),
+    partyKind: text("party_kind").notNull(),
+    code: text("code").notNull(),
+    creditLimitMinor: bigint("credit_limit_minor", { mode: "bigint" }).notNull().default(0n),
+    currencyCode: text("currency_code").notNull(),
+    controlAccountId: uuid("control_account_id").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    version: bigint("version", { mode: "bigint" }).notNull().default(1n),
+  },
+  (t) => [
+    unique("accounting_entity_party_links_accounting_entity_id_id_key").on(t.accountingEntityId, t.id),
+    unique("accounting_entity_party_links_accounting_entity_id_workspace_pa").on(t.accountingEntityId, t.workspacePartyId),
+    unique("accounting_entity_party_links_accounting_entity_id_code_key").on(t.accountingEntityId, t.code),
+    foreignKey({
+      name: "accounting_entity_party_links_accounting_entity_id_fkey",
+      columns: [t.accountingEntityId],
+      foreignColumns: [accountingEntities.id],
+    }),
+    foreignKey({
+      name: "accounting_entity_party_links_workspace_party_id_fkey",
+      columns: [t.workspacePartyId],
+      foreignColumns: [workspacePartyIdentities.id],
+    }),
+    foreignKey({
+      name: "accounting_entity_party_links_accounting_entity_id_currency_cod",
+      columns: [t.accountingEntityId, t.currencyCode],
+      foreignColumns: [currencies.accountingEntityId, currencies.code],
+    }),
+    foreignKey({
+      name: "accounting_entity_party_links_accounting_entity_id_control_acco",
+      columns: [t.accountingEntityId, t.controlAccountId],
+      foreignColumns: [ledgerAccounts.accountingEntityId, ledgerAccounts.id],
+    }),
+  ]
+);
+
+export const projects = pgTable(
+  "projects",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    projectCode: text("project_code").notNull(),
+    name: text("name").notNull(),
+    partyLinkId: uuid("party_link_id"),
+    costCenterId: uuid("cost_center_id"),
+    managerEmployeeId: uuid("manager_employee_id"),
+    currencyCode: text("currency_code").notNull(),
+    budgetMinor: bigint("budget_minor", { mode: "bigint" }).notNull().default(0n),
+    status: text("status").notNull().default("planned"),
+    billingType: text("billing_type").notNull().default("time_and_materials"),
+    description: text("description"),
+    startDate: date("start_date"),
+    targetEndDate: date("target_end_date"),
+    actualEndDate: date("actual_end_date"),
+    idempotencyKey: text("idempotency_key"),
+    createdByUserId: uuid("created_by_user_id").references(() => principals.id),
+    updatedByUserId: uuid("updated_by_user_id").references(() => principals.id),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    completedByUserId: uuid("completed_by_user_id").references(() => principals.id),
+    completedAtUtc: timestamp("completed_at_utc", { withTimezone: true }),
+    cancelledByUserId: uuid("cancelled_by_user_id").references(() => principals.id),
+    cancelledAtUtc: timestamp("cancelled_at_utc", { withTimezone: true }),
+    cancellationReason: text("cancellation_reason"),
+  },
+  (t) => [
+    unique("uq_project_code").on(t.accountingEntityId, t.projectCode),
+    unique("uq_projects_ae_id").on(t.accountingEntityId, t.id),
+    foreignKey({
+      name: "fk_projects_ae_cost_center",
+      columns: [t.accountingEntityId, t.costCenterId],
+      foreignColumns: [costCenters.accountingEntityId, costCenters.id],
+    }),
+    foreignKey({
+      name: "fk_projects_ae_party_link",
+      columns: [t.accountingEntityId, t.partyLinkId],
+      foreignColumns: [accountingEntityPartyLinks.accountingEntityId, accountingEntityPartyLinks.id],
+    }),
+    foreignKey({
+      name: "fk_projects_ae_manager_employee",
+      columns: [t.accountingEntityId, t.managerEmployeeId],
+      foreignColumns: [employees.accountingEntityId, employees.id],
+    }),
+    foreignKey({
+      name: "fk_projects_ae_currency",
+      columns: [t.accountingEntityId, t.currencyCode],
+      foreignColumns: [currencies.accountingEntityId, currencies.code],
+    }),
+  ]
+);
+
+export const timeEntries = pgTable(
+  "time_entries",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    projectId: uuid("project_id").notNull(),
+    employeeId: uuid("employee_id").notNull(),
+    workDate: date("work_date").notNull(),
+    durationMinutes: integer("duration_minutes").notNull(),
+    billable: boolean("billable").notNull().default(true),
+    hourlyRateMinor: bigint("hourly_rate_minor", { mode: "bigint" }).notNull().default(0n),
+    currencyCode: text("currency_code").notNull(),
+    taskName: text("task_name"),
+    description: text("description"),
+    status: text("status").notNull().default("draft"),
+    computedAmountMinor: bigint("computed_amount_minor", { mode: "bigint" }).notNull().default(0n),
+    idempotencyKey: text("idempotency_key"),
+    createdByUserId: uuid("created_by_user_id").references(() => principals.id),
+    updatedByUserId: uuid("updated_by_user_id").references(() => principals.id),
+    submittedByUserId: uuid("submitted_by_user_id").references(() => principals.id),
+    submittedAtUtc: timestamp("submitted_at_utc", { withTimezone: true }),
+    approvedByUserId: uuid("approved_by_user_id").references(() => principals.id),
+    approvedAtUtc: timestamp("approved_at_utc", { withTimezone: true }),
+    rejectedByUserId: uuid("rejected_by_user_id").references(() => principals.id),
+    rejectedAtUtc: timestamp("rejected_at_utc", { withTimezone: true }),
+    rejectionReason: text("rejection_reason"),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("uq_time_entries_ae_id").on(t.accountingEntityId, t.id),
+    foreignKey({
+      name: "fk_time_entries_ae_project",
+      columns: [t.accountingEntityId, t.projectId],
+      foreignColumns: [projects.accountingEntityId, projects.id],
+    }),
+    foreignKey({
+      name: "fk_time_entries_ae_employee",
+      columns: [t.accountingEntityId, t.employeeId],
+      foreignColumns: [employees.accountingEntityId, employees.id],
+    }),
+    foreignKey({
+      name: "fk_time_entries_ae_currency",
+      columns: [t.accountingEntityId, t.currencyCode],
+      foreignColumns: [currencies.accountingEntityId, currencies.code],
+    }),
   ]
 );
 

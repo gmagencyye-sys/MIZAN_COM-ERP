@@ -21,7 +21,7 @@ function createMapTokenVerifier(claimsMap: Record<string, VerifiedTokenClaims>):
   };
 }
 
-describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (151 tables), Restart-Persistence & Audit Trail", () => {
+describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (152 tables), Restart-Persistence & Audit Trail", () => {
   let db: IsolatedDb;
 
   const principalOwnerA = randomUUID();
@@ -77,21 +77,21 @@ describe("Wave E1/E2 — Live PostgreSQL Repository, FORCE RLS (151 tables), Res
     db = await createIsolatedDb("wave_e1", "live", { ensureRolesOnPglite: true, poolMax: 10 });
 
     const firstRun = await runForwardOnlyMigrations(db.adminExec);
-    assert.equal(firstRun.length, 35, "All 35 forward-only migrations must execute cleanly");
+    assert.equal(firstRun.length, 36, "All 35 forward-only migrations must execute cleanly");
     assert.ok(firstRun.every((m) => m.newlyApplied === true));
 
     const secondRun = await runForwardOnlyMigrations(db.adminExec);
-    assert.equal(secondRun.length, 35);
+    assert.equal(secondRun.length, 36);
     assert.ok(secondRun.every((m) => m.newlyApplied === false), "Migrations 0026-0029 re-run must be 100% idempotent");
 
-    // Verify 151 FORCE RLS tables across public schema (144 + 2 in Migration 0026 + 3 in Migration 0027 + 2 in Migration 0028)
+    // Verify 152 FORCE RLS tables across public schema (144 + 2 in Migration 0026 + 3 in Migration 0027 + 2 in Migration 0028)
     const rlsRes = await db.adminExec.query<{ cnt: number }>(
       `SELECT count(*)::int AS cnt
        FROM pg_class c
        JOIN pg_namespace n ON n.oid = c.relnamespace
        WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true AND c.relforcerowsecurity = true`
     );
-    assert.equal(rlsRes.rows[0]?.cnt, 151, "FORCE RLS table count must equal 151 after Migration 0028");
+    assert.equal(rlsRes.rows[0]?.cnt, 152, "FORCE RLS table count must equal 152 after Migration 0036");
 
     for (const tbl of ["analytical_dimensions", "budgets"]) {
       const check = await db.adminExec.query<{ ok: boolean }>(

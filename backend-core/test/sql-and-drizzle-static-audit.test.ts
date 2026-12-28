@@ -19,7 +19,8 @@ describe("PostgreSQL Forward-Only Migrations & Drizzle Schema Static Security Au
   const drizzleSchema = readFileSync(schemaPath, "utf8");
 
   it("contains zero FLOAT / REAL / DOUBLE PRECISION columns in SQL migrations and Drizzle schema", () => {
-    assert.equal(sqlFiles.length, 35);
+    assert.equal(sqlFiles.length, 36);
+    assert.ok(sqlFiles.includes("0036_e4_m39_rental_maintenance_records.sql"));
     assert.ok(sqlFiles.includes("0024_e3_commercial_financial_integrity.sql"));
     assert.ok(sqlFiles.includes("0025_m07_m14_m13_e3_final_closure.sql"));
     assert.ok(sqlFiles.includes("0026_e4_m35_m36_cost_centers_and_budgets.sql"));
@@ -104,6 +105,43 @@ describe("PostgreSQL Forward-Only Migrations & Drizzle Schema Static Security Au
     assert.match(combinedSql, /DEFERRABLE INITIALLY DEFERRED/);
     assert.match(combinedSql, /EXCLUDE USING gist/);
     assert.match(combinedSql, /WITH\s*\(\s*security_invoker\s*=\s*true\s*\)/);
+  });
+
+  it("mirrors all seven M40 AE-composite foreign keys exactly in Drizzle and SQL, and includes M39 maintenance safeguards", () => {
+    const compositeForeignKeys = [
+      { name: "fk_projects_ae_cost_center", table: "projects", source: "cost_center_id", sourceField: "costCenterId", targetTable: "cost_centers", target: "costCenters", targetField: "id", targetSql: "id" },
+      { name: "fk_projects_ae_party_link", table: "projects", source: "party_link_id", sourceField: "partyLinkId", targetTable: "accounting_entity_party_links", target: "accountingEntityPartyLinks", targetField: "id", targetSql: "id" },
+      { name: "fk_projects_ae_manager_employee", table: "projects", source: "manager_employee_id", sourceField: "managerEmployeeId", targetTable: "employees", target: "employees", targetField: "id", targetSql: "id" },
+      { name: "fk_projects_ae_currency", table: "projects", source: "currency_code", sourceField: "currencyCode", targetTable: "currencies", target: "currencies", targetField: "code", targetSql: "code" },
+      { name: "fk_time_entries_ae_project", table: "time_entries", source: "project_id", sourceField: "projectId", targetTable: "projects", target: "projects", targetField: "id", targetSql: "id" },
+      { name: "fk_time_entries_ae_employee", table: "time_entries", source: "employee_id", sourceField: "employeeId", targetTable: "employees", target: "employees", targetField: "id", targetSql: "id" },
+      { name: "fk_time_entries_ae_currency", table: "time_entries", source: "currency_code", sourceField: "currencyCode", targetTable: "currencies", target: "currencies", targetField: "code", targetSql: "code" },
+    ] as const;
+
+    for (const fk of compositeForeignKeys) {
+      const drizzleFk = new RegExp(
+        'name: "' + fk.name + '",\\s+columns: \\[t\\.accountingEntityId, t\\.' + fk.sourceField +
+        '\\],\\s+foreignColumns: \\[' + fk.target + '\\.accountingEntityId, ' + fk.target +
+        '\\.' + fk.targetField + '\\]'
+      );
+      assert.match(drizzleSchema, drizzleFk, fk.name + " must map the exact AE/source/target columns in Drizzle");
+
+      const sqlFk = new RegExp(
+        'ALTER TABLE public\\.' + fk.table + '[\\s\\S]*?ADD CONSTRAINT ' + fk.name +
+        '\\s+FOREIGN KEY \\(accounting_entity_id, ' + fk.source +
+        '\\)\\s+REFERENCES public\\.' + fk.targetTable +
+        ' \\(accounting_entity_id, ' + fk.targetSql + '\\)'
+      );
+      assert.match(sqlWithoutComments, sqlFk, fk.name + " must match the exact composite SQL constraint");
+    }
+
+    assert.match(drizzleSchema, /unique\("accounting_entity_party_links_accounting_entity_id_id_key"\)/);
+    assert.match(drizzleSchema, /unique\("ledger_accounts_accounting_entity_id_id_key"\)/);
+    assert.match(drizzleSchema, /export const rentalMaintenanceRecords = pgTable/);
+    assert.match(combinedSql, /CREATE TABLE public\.rental_maintenance_records/);
+    assert.match(combinedSql, /FORCE ROW LEVEL SECURITY/);
+    assert.match(combinedSql, /RENTAL_MAINTENANCE_FINALIZED/);
+    assert.match(combinedSql, /RENTAL_MAINTENANCE_IDENTITY_IMMUTABLE/);
   });
 
   it("includes Owner Decision 3 mandatory server attribution columns in core financial tables", () => {

@@ -279,3 +279,50 @@ M42 adds BOM definitions only. It does not generate journals/postings, stock mov
 
 ### Snapshot causality
 Run #451 and exact main-push Run #452 completed before this evidence update. PR #20's own CI and subsequent main-push CI are intentionally absent from the snapshot.
+
+---
+
+## PR #26 — M32–M34 evidence baseline + M39/M40 implementation (IN PROGRESS)
+
+- Base: main 9daae42ca354bf899399f746cbeba619d86e70d6. Branch: feat/pr26-e4-m39-m40-evidence-parity.
+- Programming scope: M39 + M40 only. M32–M42 rows here record existing evidence and do not expand PR programming scope.
+- Ownership: ChatGPT code/tests/docs/CI/merge exception approved by Owner; on 2026-12-29 the Owner stopped ChatGPT and transferred the remaining work to Claude.
+- CI: PENDING. No vertical closure is claimed until exact PR HEAD 10/10, squash merge, and exact main push 10/10.
+
+### Existing Batch 3 evidence — M32, M33, M34
+
+| Module | Android Cloud evidence | Backend / Web evidence | Interpretation |
+|---|---|---|---|
+| M32 Fixed Assets | Batch3CloudScreen.kt:141-181,217-233; Batch3ExpensesAssetsSection.kt:480-610; MizanBackendRestClient.kt:2668-2757 | batch3-routes.ts:673-834; FixedAssetsView.tsx:58+; batch3-browser-e2e.mjs:4366+ | Cloud code exists on both platforms; full module-level parity/closure is not inferred. |
+| M33 Depreciation Runs | Batch3ExpensesAssetsSection.kt:543-610; MizanBackendRestClient.kt:2759-2805 | batch3-routes.ts:836-925; FixedAssetsView.tsx:47-76,125-180; batch3-browser-e2e.mjs:2505+ | Cloud code exists on both platforms; complete behavior equivalence remains unverified. |
+| M34 Operational Expenses | Batch3ExpensesAssetsSection.kt:49-479; MizanBackendRestClient.kt:2597-2665 | batch3-routes.ts:541-668; ExpenseClaimsView.tsx:62+ | Existing Cloud paths only; no new M34 effect is claimed in PR #26. |
+
+### M39 — maintenance records and associated operational expenses
+
+| Gate | Code evidence | CI state |
+|---|---|---|
+| Web | RentalMaintenanceRecordsSection.tsx:27-220; mounted inside RentalLeasesView selected-contract panel | Pending |
+| REST/Zod/OpenAPI | rental-leases-routes.ts:269-320; rental-leases-schemas.ts; openapi-generator.ts | Pending |
+| PostgreSQL | Migration 0036_e4_m39_rental_maintenance_records.sql:1-87; BIGINT minor units; AE+contract/currency FKs; FORCE RLS; mizan_app grants; terminal-state trigger | Pending PG16/17 |
+| Persistence/audit | pg-rental-leases-repository.ts:919-1108; idempotency, active-contract requirement, tenant transaction and audit events | Pending |
+| Tests | e4-m39-rental-leases.pg.test.ts; batch3-browser-e2e.mjs — create/update/lifecycle/isolation/audit/reload | Pending |
+
+Maintenance expenses are operational records only. This PR intentionally creates no journal, cash or inventory posting; no reconciliation closure is claimed.
+
+### M40 — seven Drizzle AE-composite FKs
+
+- Schema names: fk_projects_ae_cost_center, fk_projects_ae_party_link, fk_projects_ae_manager_employee, fk_projects_ae_currency, fk_time_entries_ae_project, fk_time_entries_ae_employee, fk_time_entries_ae_currency.
+- Implementation: backend-core/src/db/schema.ts:1680-1760. Structural assertion: backend-core/test/sql-and-drizzle-static-audit.test.ts.
+- No migration 0001..0035 changed; no new M40 migration. PostgreSQL 16/17 proof pending.
+
+### PR #26 protected boundaries
+
+- The only Workflow edits permitted by the Owner exception are the exact EXPECTED_COUNT and ACTUAL_COUNT comparison literals (35→36) in .github/workflows/mizan-ci-postgres-and-android.yml. No other Workflow line is authorized.
+- app/**, Room v8 8.json, permissions.ts, firestore.rules, onlineOnlyGuard.ts, migrations 0001..0035 and docs/EXTERNAL_TRUTH_SNAPSHOT.json are not changed.
+- Canonical permissions remain 257; permission #258 is absent.
+- Android gaps remain mandatory V1.0 obligations and are not marked matched/closed under the app/** and Room v8 freeze.
+
+### M39 follow-up hardening — rental contract lifecycle guard
+
+- Maintenance PATCH locks the parent rental contract and rejects changes unless its status is `active` (`409 RENTAL_CONTRACT_NOT_ACTIVE`).
+- PostgreSQL regression coverage creates a non-terminal maintenance record, terminates its rental contract, verifies PATCH rejection, and confirms the stored status and BIGINT minor-unit amount remain unchanged.

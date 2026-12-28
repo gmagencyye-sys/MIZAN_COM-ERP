@@ -35,6 +35,7 @@ import { formatDomainCodeLabel, type Dictionary, type LocaleCode } from "../../d
 import { formatMinorBigInt } from "../../domain/monetary";
 import type { ActiveTenantContext } from "../../domain/onlineOnlyGuard";
 import { EmptyOrErrorState } from "../ui/EmptyOrErrorState";
+import { RentalMaintenanceRecordsSection } from "./RentalMaintenanceRecordsSection";
 
 interface RentalLeasesViewProps {
   readonly locale: LocaleCode;
@@ -1516,6 +1517,19 @@ export const RentalLeasesView: React.FC<RentalLeasesViewProps> = ({
                       </p>
                     </div>
                   </div>
+
+                  <RentalMaintenanceRecordsSection
+                    locale={locale}
+                    apiClient={apiClient}
+                    accountingEntityId={aeId}
+                    contractId={selectedContract.id}
+                    currencyCode={selectedContract.currency_code}
+                    currencyScale={currencies.find((currency) => currency.code === selectedContract.currency_code)?.minor_unit_scale ?? null}
+                    canRead={canRead}
+                    canManage={canUpdateAsset && selectedContract.status === "active"}
+                    isOnline={isOnline}
+                    isActiveContract={selectedContract.status === "active"}
+                  />
 
                   {/* Security Deposit Collect & Settle via M28 */}
                   {selectedContract.status === "active" && (

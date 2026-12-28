@@ -915,6 +915,215 @@ export function createPgRentalLeasesPersistencePort(runner: PgSessionRunner): Mi
       }
     },
 
+
+    async listRentalMaintenanceRecords({ ctx, contractId }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const contract = await tx.query<{ id: string }>(
+            `SELECT id FROM public.rental_contracts WHERE accounting_entity_id = $1 AND id = $2`,
+            [aeId, contractId]
+          );
+          if (!contract.rows[0]) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Rental contract not found.");
+          const result = await tx.query<Record<string, unknown>>(
+            `SELECT id, accounting_entity_id, rental_contract_id, record_code, maintenance_type, status,
+                    title, maintenance_date::text, description, vendor_name, expense_amount_minor::text,
+                    currency_code, completion_notes, created_by_user_id, updated_by_user_id,
+                    completed_by_user_id, completed_at_utc, cancelled_by_user_id, cancelled_at_utc,
+                    created_at_utc, updated_at_utc
+             FROM public.rental_maintenance_records
+             WHERE accounting_entity_id = $1 AND rental_contract_id = $2
+             ORDER BY maintenance_date DESC, created_at_utc DESC, id ASC`,
+            [aeId, contractId]
+          );
+          return result.rows.map((row) => ({
+            ...row,
+            maintenance_date: normalizeDate(row["maintenance_date"]),
+            expense_amount_minor: String(row["expense_amount_minor"]),
+            completed_at_utc: normalizeIsoTs(row["completed_at_utc"]),
+            cancelled_at_utc: normalizeIsoTs(row["cancelled_at_utc"]),
+            created_at_utc: normalizeIsoTs(row["created_at_utc"]),
+            updated_at_utc: normalizeIsoTs(row["updated_at_utc"]),
+          }));
+        }, ctx.actor.user_id);
+      } catch (err) {
+        handleRentalPgError(err);
+      }
+    },
+
+    async createRentalMaintenanceRecord({ ctx, contractId, commandId, idempotencyKey, requestHash, payload, nowUtcIso, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+          const contractRes = await tx.query<{ status: string; currency_code: string; contract_number: string }>(
+            `SELECT status, currency_code, contract_number FROM public.rental_contracts
+             WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
+            [aeId, contractId]
+          );
+          const contract = contractRes.rows[0];
+          if (!contract) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Rental contract not found.");
+          if (contract.status !== "active") {
+            throw conflict("Maintenance records can only be added to an active rental contract.", "RENTAL_CONTRACT_NOT_ACTIVE");
+          }
+          await verifyCurrencyInTx(tx, aeId, contract.currency_code);
+          const id = randomUUID();
+          await tx.query(
+            `INSERT INTO public.rental_maintenance_records (
+               id, accounting_entity_id, rental_contract_id, record_code, maintenance_type, status,
+               title, maintenance_date, description, vendor_name, expense_amount_minor, currency_code,
+               idempotency_key, created_by_user_id, updated_by_user_id, created_at_utc, updated_at_utc
+             ) VALUES ($1,$2,$3,$4,$5,'planned',$6,$7::date,$8,$9,$10::bigint,$11,$12,$13,$13,$14,$14)`,
+            [
+              id, aeId, contractId, payload.record_code, payload.maintenance_type,
+              payload.title, payload.maintenance_date, payload.description ?? null,
+              payload.vendor_name ?? null, payload.expense_amount_minor ?? "0",
+              contract.currency_code, idempotencyKey, ctx.actor.user_id, nowUtcIso,
+            ]
+          );
+          await appendAudit(tx, {
+            aeId, siteId: ctx.entity.site_id, actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name, actorRole: ctx.actor.role_code,
+            action: "rental_maintenance.create", entityTable: "rental_maintenance_records", entityId: id,
+            documentNumber: payload.record_code,
+            summary: `Created maintenance record ${payload.record_code} for rental contract ${contract.contract_number}; operational expense ${payload.expense_amount_minor ?? "0"} ${contract.currency_code}; no financial posting`,
+            requestId: meta.request_id,
+          });
+          const data = {
+            id, accounting_entity_id: aeId, rental_contract_id: contractId,
+            record_code: payload.record_code, maintenance_type: payload.maintenance_type,
+            status: "planned", title: payload.title, maintenance_date: payload.maintenance_date,
+            description: payload.description ?? null, vendor_name: payload.vendor_name ?? null,
+            expense_amount_minor: payload.expense_amount_minor ?? "0",
+            currency_code: contract.currency_code, completion_notes: null,
+            created_by_user_id: ctx.actor.user_id, updated_by_user_id: ctx.actor.user_id,
+            completed_by_user_id: null, completed_at_utc: null, cancelled_by_user_id: null,
+            cancelled_at_utc: null, created_at_utc: nowUtcIso, updated_at_utc: nowUtcIso,
+          };
+          const body = {
+            ok: true as const, command_id: commandId, resource_id: id, result_version: 1,
+            operation_state: "CLOUD_POSTED" as const, data, meta,
+          };
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, id, body, ctx.actor.user_id);
+          return { statusCode: 201 as const, body };
+        }, ctx.actor.user_id);
+      } catch (err) {
+        handleRentalPgError(err);
+      }
+    },
+
+    async updateRentalMaintenanceRecord({ ctx, contractId, recordId, commandId, idempotencyKey, requestHash, payload, nowUtcIso, meta }) {
+      const aeId = ctx.entity.accounting_entity_id;
+      try {
+        return await withTenantAppTransaction(runner, aeId, async (tx) => {
+          const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (replay) return replay;
+          const contractRes = await tx.query<{ status: string }>(
+            `SELECT status FROM public.rental_contracts
+             WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
+            [aeId, contractId]
+          );
+          const contract = contractRes.rows[0];
+          if (!contract) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Rental contract not found.");
+          if (contract.status !== "active") {
+            throw conflict(
+              "Maintenance records can only be changed while the rental contract is active.",
+              "RENTAL_CONTRACT_NOT_ACTIVE"
+            );
+          }
+          const currentRes = await tx.query<Record<string, unknown>>(
+            `SELECT * FROM public.rental_maintenance_records
+             WHERE accounting_entity_id = $1 AND rental_contract_id = $2 AND id = $3 FOR UPDATE`,
+            [aeId, contractId, recordId]
+          );
+          const current = currentRes.rows[0];
+          if (!current) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Rental maintenance record not found.");
+          const currentStatus = String(current["status"]);
+          if (currentStatus === "completed" || currentStatus === "cancelled") {
+            throw conflict("Completed or cancelled maintenance records are immutable.", "RENTAL_MAINTENANCE_FINALIZED");
+          }
+          const nextStatus = payload.status ?? currentStatus;
+          const validTransition =
+            nextStatus === currentStatus ||
+            (currentStatus === "planned" && (nextStatus === "in_progress" || nextStatus === "cancelled")) ||
+            (currentStatus === "in_progress" && (nextStatus === "completed" || nextStatus === "cancelled"));
+          if (!validTransition) {
+            throw conflict(`Invalid maintenance transition ${currentStatus} -> ${nextStatus}.`, "RENTAL_MAINTENANCE_TRANSITION_INVALID");
+          }
+          const sets: string[] = [];
+          const values: unknown[] = [aeId, contractId, recordId];
+          const add = (column: string, value: unknown) => {
+            values.push(value);
+            sets.push(`${column} = $${values.length}`);
+          };
+          if (payload.maintenance_type !== undefined) add("maintenance_type", payload.maintenance_type);
+          if (payload.title !== undefined) add("title", payload.title);
+          if (payload.maintenance_date !== undefined) add("maintenance_date", payload.maintenance_date);
+          if (payload.description !== undefined) add("description", payload.description);
+          if (payload.vendor_name !== undefined) add("vendor_name", payload.vendor_name);
+          if (payload.expense_amount_minor !== undefined) add("expense_amount_minor", payload.expense_amount_minor);
+          if (payload.completion_notes !== undefined) add("completion_notes", payload.completion_notes);
+          if (payload.status !== undefined) add("status", payload.status);
+          add("updated_by_user_id", ctx.actor.user_id);
+          add("updated_at_utc", nowUtcIso);
+          if (nextStatus === "completed" && currentStatus !== "completed") {
+            add("completed_by_user_id", ctx.actor.user_id);
+            add("completed_at_utc", nowUtcIso);
+          }
+          if (nextStatus === "cancelled" && currentStatus !== "cancelled") {
+            add("cancelled_by_user_id", ctx.actor.user_id);
+            add("cancelled_at_utc", nowUtcIso);
+          }
+          await tx.query(
+            `UPDATE public.rental_maintenance_records SET ${sets.join(", ")}
+             WHERE accounting_entity_id = $1 AND rental_contract_id = $2 AND id = $3`,
+            values
+          );
+          const afterRes = await tx.query<Record<string, unknown>>(
+            `SELECT id, accounting_entity_id, rental_contract_id, record_code, maintenance_type, status,
+                    title, maintenance_date::text, description, vendor_name, expense_amount_minor::text,
+                    currency_code, completion_notes, created_by_user_id, updated_by_user_id,
+                    completed_by_user_id, completed_at_utc, cancelled_by_user_id, cancelled_at_utc,
+                    created_at_utc, updated_at_utc
+             FROM public.rental_maintenance_records
+             WHERE accounting_entity_id = $1 AND rental_contract_id = $2 AND id = $3`,
+            [aeId, contractId, recordId]
+          );
+          const row = afterRes.rows[0]!;
+          const action = payload.status !== undefined && payload.status !== currentStatus
+            ? "rental_maintenance.status_change"
+            : "rental_maintenance.update";
+          const changedFields = Object.keys(payload).sort().join(", ");
+          await appendAudit(tx, {
+            aeId, siteId: ctx.entity.site_id, actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name, actorRole: ctx.actor.role_code,
+            action, entityTable: "rental_maintenance_records", entityId: recordId,
+            documentNumber: String(row["record_code"]),
+            summary: `Updated maintenance record ${String(row["record_code"])}; status ${currentStatus} -> ${String(row["status"])}; operational expense ${String(current["expense_amount_minor"])} -> ${String(row["expense_amount_minor"])} ${String(row["currency_code"])}; submitted fields: ${changedFields}; no financial posting`,
+            requestId: meta.request_id,
+          });
+          const data = {
+            ...row,
+            maintenance_date: normalizeDate(row["maintenance_date"]),
+            expense_amount_minor: String(row["expense_amount_minor"]),
+            completed_at_utc: normalizeIsoTs(row["completed_at_utc"]),
+            cancelled_at_utc: normalizeIsoTs(row["cancelled_at_utc"]),
+            created_at_utc: normalizeIsoTs(row["created_at_utc"]),
+            updated_at_utc: normalizeIsoTs(row["updated_at_utc"]),
+          };
+          const body = {
+            ok: true as const, command_id: commandId, resource_id: recordId, result_version: 2,
+            operation_state: "CLOUD_POSTED" as const, data, meta,
+          };
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, recordId, body, ctx.actor.user_id);
+          return { statusCode: 200 as const, body };
+        }, ctx.actor.user_id);
+      } catch (err) {
+        handleRentalPgError(err);
+      }
+    },
+
     async listRentalContracts({ ctx, status, expiringWithinDays, overdueOnly }) {
       const aeId = ctx.entity.accounting_entity_id;
       try {

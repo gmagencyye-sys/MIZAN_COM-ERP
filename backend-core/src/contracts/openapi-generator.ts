@@ -4120,6 +4120,65 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           }
         }
       },
+      "/entities/{ae_id}/rental-contracts/{contract_id}/maintenance-records": {
+        "get": {
+          "operationId": "listRentalMaintenanceRecords",
+          "summary": "List tenant-scoped maintenance history and operational expense records for a rental contract (M39)",
+          "parameters": [
+            { "name": "ae_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "contract_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+          ],
+          "responses": {
+            "200": { "description": "Maintenance records and operational expense amounts" },
+            "403": { "description": "Missing fixed_asset.read permission" },
+            "404": { "description": "Rental contract not found in this accounting entity" }
+          }
+        },
+        "post": {
+          "operationId": "createRentalMaintenanceRecord",
+          "summary": "Create an operational maintenance record without automatically posting accounting entries (M39)",
+          "parameters": [
+            { "name": "ae_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "contract_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 8, "maxLength": 128 } },
+            { "name": "X-Request-Hash", "in": "header", "required": false, "schema": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateRentalMaintenanceRecordCommand" } } }
+          },
+          "responses": {
+            "201": { "description": "Operational maintenance record created" },
+            "403": { "description": "Missing fixed_asset.update permission" },
+            "409": { "description": "Rental contract is not active or idempotency conflict" },
+            "422": { "description": "Maintenance record validation failed" }
+          }
+        }
+      },
+      "/entities/{ae_id}/rental-contracts/{contract_id}/maintenance-records/{record_id}": {
+        "patch": {
+          "operationId": "updateRentalMaintenanceRecord",
+          "summary": "Update a non-terminal maintenance record or advance its lifecycle (M39)",
+          "parameters": [
+            { "name": "ae_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "contract_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "record_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+            { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 8, "maxLength": 128 } },
+            { "name": "X-Request-Hash", "in": "header", "required": false, "schema": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateRentalMaintenanceRecordCommand" } } }
+          },
+          "responses": {
+            "200": { "description": "Maintenance record updated" },
+            "403": { "description": "Missing fixed_asset.update permission" },
+            "404": { "description": "Maintenance record not found in this accounting entity" },
+            "409": { "description": "Invalid transition or finalized maintenance record" },
+            "422": { "description": "Maintenance record validation failed" }
+          }
+        }
+      },
       "/entities/{ae_id}/rental-contracts/{contract_id}/installments/{installment_id}/accrue": {
         "post": {
           "operationId": "accrueRentalInstallment",
@@ -5715,6 +5774,63 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
         RentalMinorString: { type: "string", pattern: "^\\d+$", description: "Non-negative BIGINT minor-unit string." },
         RentalPositiveMinorString: { type: "string", pattern: "^[1-9]\\d*$", description: "Positive BIGINT minor-unit string." },
         RentalFxRate: { type: "string", pattern: "^\\d{1,12}(\\.\\d{1,6})?$", description: "Positive NUMERIC(18,6) direct quote." },
+        RentalMaintenanceRecordItem: {
+          type: "object",
+          additionalProperties: false,
+          required: ["id","accounting_entity_id","rental_contract_id","record_code","maintenance_type","status","title","maintenance_date","expense_amount_minor","currency_code","created_at_utc","updated_at_utc"],
+          properties: {
+            id: { type: "string", format: "uuid" },
+            accounting_entity_id: { type: "string", format: "uuid" },
+            rental_contract_id: { type: "string", format: "uuid" },
+            record_code: { type: "string" },
+            maintenance_type: { type: "string", enum: ["preventive","corrective","inspection","repair","other"] },
+            status: { type: "string", enum: ["planned","in_progress","completed","cancelled"] },
+            title: { type: "string" },
+            maintenance_date: { type: "string", format: "date" },
+            description: { type: ["string","null"] },
+            vendor_name: { type: ["string","null"] },
+            expense_amount_minor: { $ref: "#/components/schemas/RentalMinorString" },
+            currency_code: { type: "string" },
+            completion_notes: { type: ["string","null"] },
+            created_by_user_id: { type: "string", format: "uuid" },
+            updated_by_user_id: { type: "string", format: "uuid" },
+            completed_by_user_id: { type: ["string","null"], format: "uuid" },
+            completed_at_utc: { type: ["string","null"], format: "date-time" },
+            cancelled_by_user_id: { type: ["string","null"], format: "uuid" },
+            cancelled_at_utc: { type: ["string","null"], format: "date-time" },
+            created_at_utc: { type: "string", format: "date-time" },
+            updated_at_utc: { type: "string", format: "date-time" }
+          }
+        },
+        CreateRentalMaintenanceRecordPayload: {
+          type: "object",
+          additionalProperties: false,
+          required: ["record_code","maintenance_type","title","maintenance_date"],
+          properties: {
+            record_code: { type: "string", minLength: 1, maxLength: 80 },
+            maintenance_type: { type: "string", enum: ["preventive","corrective","inspection","repair","other"] },
+            title: { type: "string", minLength: 2, maxLength: 180 },
+            maintenance_date: { type: "string", format: "date" },
+            description: { type: ["string","null"], maxLength: 2000 },
+            vendor_name: { type: ["string","null"], maxLength: 180 },
+            expense_amount_minor: { $ref: "#/components/schemas/RentalMinorString" }
+          }
+        },
+        UpdateRentalMaintenanceRecordPayload: {
+          type: "object",
+          additionalProperties: false,
+          minProperties: 1,
+          properties: {
+            maintenance_type: { type: "string", enum: ["preventive","corrective","inspection","repair","other"] },
+            title: { type: "string", minLength: 2, maxLength: 180 },
+            maintenance_date: { type: "string", format: "date" },
+            description: { type: ["string","null"], maxLength: 2000 },
+            vendor_name: { type: ["string","null"], maxLength: 180 },
+            expense_amount_minor: { $ref: "#/components/schemas/RentalMinorString" },
+            completion_notes: { type: ["string","null"], maxLength: 2000 },
+            status: { type: "string", enum: ["planned","in_progress","completed","cancelled"] }
+          }
+        },
         CreateRentalAssetPayload: { type: "object", additionalProperties: false, required: ["asset_code", "name", "asset_category", "currency_code", "standard_rate_minor"], properties: { asset_code: { type: "string", minLength: 1, maxLength: 64 }, name: { type: "string", minLength: 1, maxLength: 160 }, asset_category: { type: "string", minLength: 1, maxLength: 80 }, currency_code: { type: "string", pattern: "^[A-Z]{3,10}$" }, standard_rate_minor: { $ref: "#/components/schemas/RentalMinorString" }, description: { type: ["string", "null"] }, location: { type: ["string", "null"] }, cost_center_id: { type: ["string", "null"], format: "uuid" }, fixed_asset_id: { type: ["string", "null"], format: "uuid" } } },
         UpdateRentalAssetPayload: { type: "object", additionalProperties: false, minProperties: 1, properties: { name: { type: "string" }, asset_category: { type: "string" }, currency_code: { type: "string", pattern: "^[A-Z]{3,10}$" }, standard_rate_minor: { $ref: "#/components/schemas/RentalMinorString" }, description: { type: ["string", "null"] }, location: { type: ["string", "null"] }, cost_center_id: { type: ["string", "null"], format: "uuid" }, fixed_asset_id: { type: ["string", "null"], format: "uuid" } } },
         ChangeRentalAssetStatusPayload: { type: "object", additionalProperties: false, required: ["status"], properties: { status: { type: "string", enum: ["available", "maintenance", "retired"] }, reason: { type: "string" } } },
@@ -5729,6 +5845,8 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
         AccrueRentalInstallmentPayload: { type: "object", additionalProperties: false, required: ["fiscal_period_id", "accrual_date", "exchange_rate"], properties: { fiscal_period_id: { type: "string", format: "uuid" }, accrual_date: { type: "string", format: "date" }, exchange_rate: { $ref: "#/components/schemas/RentalFxRate" }, notes: { type: ["string", "null"] } } },
         CollectRentalInstallmentPayload: { type: "object", additionalProperties: false, required: ["fiscal_period_id", "receipt_date", "amount_minor", "exchange_rate", "payment_source_type"], properties: { fiscal_period_id: { type: "string", format: "uuid" }, receipt_date: { type: "string", format: "date" }, amount_minor: { $ref: "#/components/schemas/RentalPositiveMinorString" }, exchange_rate: { $ref: "#/components/schemas/RentalFxRate" }, payment_source_type: { type: "string", enum: ["cash", "bank"] }, cash_account_id: { type: ["string", "null"], format: "uuid" }, bank_account_id: { type: ["string", "null"], format: "uuid" }, reference: { type: ["string", "null"] }, notes: { type: ["string", "null"] } } },
         WaiveRentalInstallmentPayload: { type: "object", additionalProperties: false, required: ["reason"], properties: { reason: { type: "string" } } },
+        CreateRentalMaintenanceRecordCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/CreateRentalMaintenanceRecordPayload" } } }] },
+        UpdateRentalMaintenanceRecordCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/UpdateRentalMaintenanceRecordPayload" } } }] },
         CreateRentalAssetCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/CreateRentalAssetPayload" } } }] },
         UpdateRentalAssetCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/UpdateRentalAssetPayload" } } }] },
         ChangeRentalAssetStatusCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/ChangeRentalAssetStatusPayload" } } }] },
