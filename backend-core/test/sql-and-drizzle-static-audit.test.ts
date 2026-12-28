@@ -19,7 +19,8 @@ describe("PostgreSQL Forward-Only Migrations & Drizzle Schema Static Security Au
   const drizzleSchema = readFileSync(schemaPath, "utf8");
 
   it("contains zero FLOAT / REAL / DOUBLE PRECISION columns in SQL migrations and Drizzle schema", () => {
-    assert.equal(sqlFiles.length, 35);
+    assert.equal(sqlFiles.length, 36);
+    assert.ok(sqlFiles.includes("0036_e4_m39_rental_maintenance_records.sql"));
     assert.ok(sqlFiles.includes("0024_e3_commercial_financial_integrity.sql"));
     assert.ok(sqlFiles.includes("0025_m07_m14_m13_e3_final_closure.sql"));
     assert.ok(sqlFiles.includes("0026_e4_m35_m36_cost_centers_and_budgets.sql"));
@@ -104,6 +105,26 @@ describe("PostgreSQL Forward-Only Migrations & Drizzle Schema Static Security Au
     assert.match(combinedSql, /DEFERRABLE INITIALLY DEFERRED/);
     assert.match(combinedSql, /EXCLUDE USING gist/);
     assert.match(combinedSql, /WITH\s*\(\s*security_invoker\s*=\s*true\s*\)/);
+  });
+
+  it("mirrors M40 AE-composite foreign keys in Drizzle and includes M39 maintenance safeguards", () => {
+    for (const name of [
+      "fk_projects_ae_cost_center",
+      "fk_projects_ae_party_link",
+      "fk_projects_ae_manager_employee",
+      "fk_projects_ae_currency",
+      "fk_time_entries_ae_project",
+      "fk_time_entries_ae_employee",
+      "fk_time_entries_ae_currency",
+    ]) {
+      assert.match(drizzleSchema, new RegExp('name: "' + name + '"'));
+      assert.match(combinedSql, new RegExp(name));
+    }
+    assert.match(drizzleSchema, /foreignColumns: \[projects\.accountingEntityId, projects\.id\]/);
+    assert.match(drizzleSchema, /export const rentalMaintenanceRecords = pgTable/);
+    assert.match(combinedSql, /CREATE TABLE public\.rental_maintenance_records/);
+    assert.match(combinedSql, /FORCE ROW LEVEL SECURITY/);
+    assert.match(combinedSql, /RENTAL_MAINTENANCE_FINALIZED/);
   });
 
   it("includes Owner Decision 3 mandatory server attribution columns in core financial tables", () => {

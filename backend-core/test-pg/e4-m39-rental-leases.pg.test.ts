@@ -343,7 +343,7 @@ describe("Wave E4 Slice 3 — PostgreSQL Full Vertical Closure: M39 Rental Lease
     const preDir = mkdtempSync(join(tmpdir(), "mizan-pre-0028-"));
     try {
       const allFiles = listMigrationFiles(DEFAULT_MIGRATIONS_DIR);
-      assert.equal(allFiles.length, 35);
+      assert.equal(allFiles.length, 36);
       for (const f of allFiles.filter((name) => name < "0028_")) {
         copyFileSync(join(DEFAULT_MIGRATIONS_DIR, f), join(preDir, f));
       }
@@ -412,18 +412,18 @@ describe("Wave E4 Slice 3 — PostgreSQL Full Vertical Closure: M39 Rental Lease
       await db.close();
     }
 
-    // Now verify clean 0001..0028 migration & 151 FORCE RLS tables
+    // Now verify the complete migration set and 152 FORCE RLS tables
     const cleanDb = await createIsolatedDb("m39_mig_clean");
     try {
       const migs = await runForwardOnlyMigrations(cleanDb.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 35);
+      assert.equal(migs.length, 36);
       const rlsRes = await cleanDb.adminExec.query<{ cnt: number }>(
         `SELECT count(*)::int AS cnt
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'public' AND c.relkind = 'r'
            AND c.relrowsecurity = true AND c.relforcerowsecurity = true`
       );
-      assert.equal(rlsRes.rows[0]?.cnt, 151);
+      assert.equal(rlsRes.rows[0]?.cnt, 152);
       const colRes = await cleanDb.adminExec.query<{ column_default: string | null }>(
         `SELECT column_default FROM information_schema.columns
          WHERE table_schema = 'public' AND table_name = 'rental_contracts' AND column_name = 'status'`
@@ -438,7 +438,7 @@ describe("Wave E4 Slice 3 — PostgreSQL Full Vertical Closure: M39 Rental Lease
     const db = await createIsolatedDb("m39_full");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 35);
+      assert.equal(migs.length, 36);
       const w = await seedM39World(db.adminExec);
 
       const app = createMizanBackendApp({
