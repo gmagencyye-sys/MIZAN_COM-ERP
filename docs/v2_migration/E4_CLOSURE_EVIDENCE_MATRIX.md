@@ -286,7 +286,7 @@ Run #451 and exact main-push Run #452 completed before this evidence update. PR 
 
 - Base: main 9daae42ca354bf899399f746cbeba619d86e70d6. Branch: feat/pr26-e4-m39-m40-evidence-parity.
 - Programming scope: M39 + M40 only. M32–M42 rows here record existing evidence and do not expand PR programming scope.
-- Ownership: ChatGPT code/tests/docs/CI/merge exception approved by Owner.
+- Ownership: ChatGPT code/tests/docs/CI/merge exception approved by Owner; on 2026-12-29 the Owner stopped ChatGPT and transferred the remaining work to Claude.
 - CI: PENDING. No vertical closure is claimed until exact PR HEAD 10/10, squash merge, and exact main push 10/10.
 
 ### Existing Batch 3 evidence — M32, M33, M34

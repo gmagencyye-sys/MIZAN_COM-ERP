@@ -4010,7 +4010,7 @@ async function main() {
     await checkerPage.getByTestId("rental-maintenance-title").fill("Scheduled HVAC service");
     await checkerPage.getByTestId("rental-maintenance-date").fill("2027-07-10");
     await checkerPage.getByTestId("rental-maintenance-vendor").fill("E2E maintenance vendor");
-    await checkerPage.getByTestId("rental-maintenance-expense").fill("12500");
+    await checkerPage.getByTestId("rental-maintenance-expense").fill("125.00");
     const [m39MaintenanceCreateResponse] = await Promise.all([
       checkerPage.waitForResponse((r) => r.request().method() === "POST" &&
         r.url().endsWith("/api/v1/entities/" + aeId + "/rental-contracts/" + m39ContractId + "/maintenance-records")),
@@ -4021,13 +4021,23 @@ async function main() {
     assert.ok(m39MaintenanceId);
     await checkerPage.getByTestId("rental-maintenance-row-" + m39MaintenanceId).waitFor();
 
-    await checkerPage.getByTestId("rental-maintenance-expense-edit-" + m39MaintenanceId).fill("15000");
+    await checkerPage.getByTestId("rental-maintenance-expense-edit-" + m39MaintenanceId).fill("150.00");
     const [m39MaintenanceUpdateResponse] = await Promise.all([
       checkerPage.waitForResponse((r) => r.request().method() === "PATCH" &&
         r.url().endsWith("/api/v1/entities/" + aeId + "/rental-contracts/" + m39ContractId + "/maintenance-records/" + m39MaintenanceId)),
       checkerPage.getByTestId("rental-maintenance-update-" + m39MaintenanceId).click(),
     ]);
     assert.equal(m39MaintenanceUpdateResponse.status(), 200);
+
+    await checkerPage.getByTestId("rental-maintenance-edit-" + m39MaintenanceId).click();
+    await checkerPage.getByTestId("rental-maintenance-edit-title-" + m39MaintenanceId).fill("Scheduled HVAC service (revised)");
+    const [m39MaintenanceEditResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "PATCH" &&
+        r.url().endsWith("/api/v1/entities/" + aeId + "/rental-contracts/" + m39ContractId + "/maintenance-records/" + m39MaintenanceId)),
+      checkerPage.getByTestId("rental-maintenance-edit-save-" + m39MaintenanceId).click(),
+    ]);
+    assert.equal(m39MaintenanceEditResponse.status(), 200);
+    assert.equal((await m39MaintenanceEditResponse.json())?.data?.title, "Scheduled HVAC service (revised)");
 
     const [m39MaintenanceStartResponse] = await Promise.all([
       checkerPage.waitForResponse((r) => r.request().method() === "PATCH" &&

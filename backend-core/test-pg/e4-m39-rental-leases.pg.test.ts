@@ -708,6 +708,28 @@ describe("Wave E4 Slice 3 — PostgreSQL Full Vertical Closure: M39 Rental Lease
 
 
 
+      // Illegal shortcut planned -> completed is rejected; cancellation is terminal.
+      const cancelCreate = await sendSignedCommand({
+        app, method: "POST", aeId: w.aeA,
+        subPath: `/rental-contracts/${contractId}/maintenance-records`,
+        token: "tok-m39-admin-a",
+        payload: { ...maintenancePayload, record_code: "MNT-LSE-2026-101-03", title: "To be cancelled" },
+        idemKey: `idem-m39-cancel-maintenance-${randomUUID()}`,
+      });
+      assert.equal(cancelCreate.status, 201);
+      const cancelPath = `/rental-contracts/${contractId}/maintenance-records/${String((cancelCreate.json["data"] as Record<string, unknown>)["id"])}`;
+      const patchCancelled = (payload: Record<string, unknown>) =>
+        sendSignedCommand({ app, method: "PATCH", aeId: w.aeA, subPath: cancelPath, token: "tok-m39-admin-a", payload });
+      assert.equal((await patchCancelled({ status: "completed" })).status, 409);
+      assert.equal((await patchCancelled({ status: "cancelled" })).status, 200);
+      assert.equal((await patchCancelled({ title: "Rewrite after cancel" })).status, 409);
+      const expenseAudit = await db.adminExec.query<{ cnt: number }>(
+        `SELECT count(*)::int AS cnt FROM public.audit_logs
+         WHERE accounting_entity_id = $1 AND entity_id = $2::uuid AND summary LIKE '%12500 -> 15000 USD%'`,
+        [w.aeA, maintenanceId]
+      );
+      assert.equal(expenseAudit.rows[0]?.cnt, 1);
+
       // Double-lease attempt MUST fail with 409
       const dupActRes = await sendSignedCommand({
         app,

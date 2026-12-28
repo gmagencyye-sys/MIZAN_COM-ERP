@@ -1094,12 +1094,13 @@ export function createPgRentalLeasesPersistencePort(runner: PgSessionRunner): Mi
           const action = payload.status !== undefined && payload.status !== currentStatus
             ? "rental_maintenance.status_change"
             : "rental_maintenance.update";
+          const changedFields = Object.keys(payload).sort().join(", ");
           await appendAudit(tx, {
             aeId, siteId: ctx.entity.site_id, actorUserId: ctx.actor.user_id,
             actorName: ctx.actor.display_name, actorRole: ctx.actor.role_code,
             action, entityTable: "rental_maintenance_records", entityId: recordId,
             documentNumber: String(row["record_code"]),
-            summary: `Updated maintenance record ${String(row["record_code"])}; status ${currentStatus} -> ${String(row["status"])}; operational expense ${String(row["expense_amount_minor"])} ${String(row["currency_code"])}; no financial posting`,
+            summary: `Updated maintenance record ${String(row["record_code"])}; status ${currentStatus} -> ${String(row["status"])}; operational expense ${String(current["expense_amount_minor"])} -> ${String(row["expense_amount_minor"])} ${String(row["currency_code"])}; submitted fields: ${changedFields}; no financial posting`,
             requestId: meta.request_id,
           });
           const data = {
