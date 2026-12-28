@@ -1,6 +1,7 @@
 import { installDbContext, loadDbContextKey } from "../src/security/db-context.js";
 import { randomBytes } from "node:crypto";
 import { Client, Pool, type PoolClient } from "pg";
+import { hardenPostgresConnectionString } from "../src/db/pg-connection-url.js";
 import { PGlite } from "@electric-sql/pglite";
 import { btree_gist } from "@electric-sql/pglite/contrib/btree_gist";
 import {
@@ -48,7 +49,7 @@ function withTestKey(runner: PgSessionRunner, admin: SqlExecutor, pool: Pool): P
           ORDER BY (m.role_code = 'owner') DESC, p.id LIMIT 1`;
     // own connection: the caller already holds a pool slot, borrowing another can deadlock
     const { connectionString } = (pool as unknown as { options: { connectionString: string } }).options;
-    const client = new Client({ connectionString });
+    const client = new Client({ connectionString: hardenPostgresConnectionString(connectionString) });
     await client.connect();
     try {
       return (await client.query<{ firebase_uid: string }>(sql, [value])).rows[0]?.firebase_uid;
@@ -204,7 +205,7 @@ export async function createIsolatedDb(
     const liveMaintClients = new Set<PoolClient>();
     const livePoolClients = new Set<PoolClient>();
 
-    const maintPool = new Pool({ connectionString: maintUrl.toString(), max: 2 });
+    const maintPool = new Pool({ connectionString: hardenPostgresConnectionString(maintUrl.toString()), max: 2 });
     maintPool.on("connect", (c) => liveMaintClients.add(c));
     maintPool.on("remove", (c) => liveMaintClients.delete(c));
     maintPool.on("error", (err) => {
@@ -219,7 +220,7 @@ export async function createIsolatedDb(
 
     parsed.pathname = `/${tempDbName}`;
     const pool = new Pool({
-      connectionString: parsed.toString(),
+      connectionString: hardenPostgresConnectionString(parsed.toString()),
       max: options?.maxPoolSize ?? 10,
     });
     pool.on("connect", (c) => livePoolClients.add(c));
@@ -352,7 +353,7 @@ export async function createDirectTestDbHarness(): Promise<IsolatedDb> {
     let isClosing = false;
     const unexpectedPoolErrors: Error[] = [];
     const liveClients = new Set<PoolClient>();
-    const pool = new Pool({ connectionString: validatedUrl, max: 10 });
+    const pool = new Pool({ connectionString: hardenPostgresConnectionString(validatedUrl), max: 10 });
     pool.on("connect", (c) => liveClients.add(c));
     pool.on("remove", (c) => liveClients.delete(c));
     pool.on("error", (err) => {

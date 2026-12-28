@@ -11,6 +11,7 @@ import {
   createPgPersistencePort,
 } from "../db/pg-repository.js";
 import { assertSafeRuntimeRole } from "../db/runtime-role-check.js";
+import { hardenPostgresConnectionString } from "../db/pg-connection-url.js";
 import {
   createFirebaseAdminTokenRevocationChecker,
   FirebaseIdTokenVerifier,
@@ -224,7 +225,7 @@ export function createProductionMizanRuntime(
   }
 
   const pool = new Pool({
-    connectionString: config.databaseUrl,
+    connectionString: hardenPostgresConnectionString(config.databaseUrl, { strictEnv: isStrictEnv }),
     max: config.pgPoolMax,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,

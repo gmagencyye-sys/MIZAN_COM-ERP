@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
+import { hardenPostgresConnectionString } from "../src/db/pg-connection-url.js";
 import { describe, it } from "node:test";
 import { DEFAULT_MIGRATIONS_DIR, runForwardOnlyMigrations, type SqlExecutor } from "../src/db/pg-migrator.js";
 import { createIsolatedDb, type IsolatedDb } from "./isolated-db.js";
@@ -78,7 +79,7 @@ describe("W0-B — runtime-role guard, SECURITY DEFINER ownership, and key provi
       // 1. Safe mizan_app login role: no privileged direct or transitive memberships.
       await admin.query("ALTER ROLE mizan_app LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '" + safePassword + "'");
       await admin.query("GRANT CONNECT ON DATABASE " + new URL(baseUrl).pathname.slice(1) + " TO mizan_app");
-      appClient = new Client({ connectionString: connectionUrl(baseUrl, "mizan_app", safePassword) });
+      appClient = new Client({ connectionString: hardenPostgresConnectionString(connectionUrl(baseUrl, "mizan_app", safePassword)) });
       await appClient.connect();
       const safeIdentity = await appClient.query("SELECT session_user, current_user");
       assert.equal(safeIdentity.rows[0]?.session_user, "mizan_app");
@@ -90,7 +91,7 @@ describe("W0-B — runtime-role guard, SECURITY DEFINER ownership, and key provi
       // 2. Direct BYPASSRLS must fail.
       const directPasswordSql = directPassword;
       await admin.query("CREATE ROLE " + directRole + " LOGIN NOSUPERUSER BYPASSRLS PASSWORD '" + directPasswordSql + "'");
-      directClient = new Client({ connectionString: connectionUrl(baseUrl, directRole, directPassword) });
+      directClient = new Client({ connectionString: hardenPostgresConnectionString(connectionUrl(baseUrl, directRole, directPassword)) });
       await directClient.connect();
       await assert.rejects(() => assertSafeRuntimeRole(clientExecutor(directClient!) as never), /UNSAFE_DATABASE_ROLE/);
       await directClient.end();
@@ -100,7 +101,7 @@ describe("W0-B — runtime-role guard, SECURITY DEFINER ownership, and key provi
       await admin.query("CREATE ROLE " + groupRole + " NOLOGIN NOSUPERUSER BYPASSRLS");
       await admin.query("CREATE ROLE " + indirectRole + " LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS PASSWORD '" + indirectPassword + "'");
       await admin.query("GRANT " + groupRole + " TO " + indirectRole);
-      indirectClient = new Client({ connectionString: connectionUrl(baseUrl, indirectRole, indirectPassword) });
+      indirectClient = new Client({ connectionString: hardenPostgresConnectionString(connectionUrl(baseUrl, indirectRole, indirectPassword)) });
       await indirectClient.connect();
       await assert.rejects(() => assertSafeRuntimeRole(clientExecutor(indirectClient!) as never), /UNSAFE_DATABASE_ROLE/);
       await indirectClient.end();
@@ -200,7 +201,7 @@ describe("W0-B — runtime-role guard, SECURITY DEFINER ownership, and key provi
       // Use a real TCP session authenticated as mizan_app, not SET ROLE from postgres.
       await admin.query("GRANT CONNECT ON DATABASE " + new URL(baseUrl).pathname.slice(1) + " TO mizan_app");
       await admin.query("GRANT USAGE ON SCHEMA public, mizan_auth TO mizan_app");
-      appClient = new Client({ connectionString: connectionUrl(baseUrl, "mizan_app", safePassword) });
+      appClient = new Client({ connectionString: hardenPostgresConnectionString(connectionUrl(baseUrl, "mizan_app", safePassword)) });
       await appClient.connect();
       const appSql = clientExecutor(appClient);
 
@@ -275,7 +276,7 @@ describe("W0-B — runtime-role guard, SECURITY DEFINER ownership, and key provi
       assert.ok(policyRoles.rows[0]?.roles?.includes("mizan_internal"));
       assert.ok(!policyRoles.rows[0]?.roles?.includes(restrictedOwner));
 
-      appClient = new Client({ connectionString: connectionUrl(baseUrl, "mizan_app", safePassword) });
+      appClient = new Client({ connectionString: hardenPostgresConnectionString(connectionUrl(baseUrl, "mizan_app", safePassword)) });
       await appClient.connect();
       await appClient.query("BEGIN");
       await installDbContext(clientExecutor(appClient), key, {

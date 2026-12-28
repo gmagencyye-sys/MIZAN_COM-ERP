@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { Pool } from "pg";
+import { hardenPostgresConnectionString } from "../src/db/pg-connection-url.js";
 
 /** Provision a W0-B signing key without printing its value. */
 async function main(): Promise<void> {
@@ -18,7 +19,7 @@ async function main(): Promise<void> {
   await mkdir(dirname(target), { recursive: true, mode: 0o700 });
   await chmod(dirname(target), 0o700);
   let fileCreated = false;
-  const pool = new Pool({ connectionString: databaseUrl, max: 1, connectionTimeoutMillis: 10_000 });
+  const pool = new Pool({ connectionString: hardenPostgresConnectionString(databaseUrl), max: 1, connectionTimeoutMillis: 10_000 });
   try {
     await writeFile(
       target,

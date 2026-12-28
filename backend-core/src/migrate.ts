@@ -1,4 +1,5 @@
 import { Pool } from "pg";
+import { hardenPostgresConnectionString } from "./db/pg-connection-url.js";
 import {
   DEFAULT_MIGRATIONS_DIR,
   runForwardOnlyMigrations,
@@ -53,7 +54,7 @@ async function main(): Promise<void> {
   }
 
   const pool = new Pool({
-    connectionString: rawUrl,
+    connectionString: hardenPostgresConnectionString(rawUrl),
     max: 1,
     connectionTimeoutMillis: 15_000,
     idleTimeoutMillis: 10_000,
