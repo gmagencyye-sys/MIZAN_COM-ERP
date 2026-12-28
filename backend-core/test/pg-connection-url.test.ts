@@ -58,9 +58,9 @@ describe("PostgreSQL TLS connection URL policy", () => {
     const client = new Client({ connectionString: hardenPostgresConnectionString(external("?sslmode=require&channel_binding=require"), { strictEnv: true }) });
     try {
       await new Promise<void>((resolve) => setImmediate(resolve));
-      const ssl = (client as unknown as { connectionParameters: { ssl?: boolean | { rejectUnauthorized?: boolean } } }).connectionParameters.ssl;
-      // pg-connection-string may represent verify-full as boolean true; Node TLS defaults still verify CA and hostname.
-      assert.ok(ssl === true || (typeof ssl === "object" && ssl?.rejectUnauthorized === true));
+      const ssl = (client as unknown as { connectionParameters: { ssl?: boolean | { rejectUnauthorized?: boolean; checkServerIdentity?: unknown } } }).connectionParameters.ssl;
+      // pg-connection-string 2.14.1 represents verify-full as {}. Node TLS defaults reject unauthorized certificates and verify hostnames.
+      assert.ok(ssl === true || (typeof ssl === "object" && ssl !== null && ssl.rejectUnauthorized !== false && ssl.checkServerIdentity === undefined));
       assert.equal(warnings.length, 0, warnings.map((warning) => warning.message).join("\n"));
     } finally {
       process.off("warning", onWarning);
