@@ -3117,7 +3117,10 @@ async function main() {
       () => Array.from(document.querySelectorAll('[role="alert"]')).some((alert) =>
         (alert.textContent ?? "").includes("BUDGET_EXCEEDED")
       )
-    );
+    ).catch(async (e) => {
+      console.log("E4_BUDGET_ALERT_DIAG", JSON.stringify(await checkerPage.locator('[role="alert"],[role="status"]').allInnerTexts()));
+      throw e;
+    });
 
     // Reload browser and confirm M35 Cost Center Summary & M36 Live Variance persistence
     await checkerPage.reload({ waitUntil: "networkidle" });

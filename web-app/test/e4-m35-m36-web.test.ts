@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -10,6 +13,8 @@ import { createEmptyTenantContext } from "../src/domain/onlineOnlyGuard";
 import { searchQuickJumpItems, WEB_UNIVERSAL_60_MODULES } from "../src/domain/modulesCatalog";
 import { CostCentersView } from "../src/components/e4/CostCentersView";
 import { BudgetsView, formatUtilizationPctFromBps } from "../src/components/e4/BudgetsView";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 function makeEntityContext(
   roleCode: "owner" | "admin" | "accountant" | "operator" | "viewer",
@@ -135,4 +140,19 @@ test("E4 Web 3: CostCentersView & BudgetsView render AR/EN and respect RBAC perm
     })
   );
   assert.ok(adminBudHtml.includes('data-testid="budget-create-form"'));
+});
+
+
+test("journal posting errors containing 200 render as alerts, not successful status messages", () => {
+  const source = readFileSync(resolve(__dirname, "../src/components/JournalLedgerView.tsx"), "utf8");
+  assert.ok(source.includes("setSubmitIsError(!/^HTTP 2\\d\\d /.test(result));"));
+  assert.ok(source.includes('role={submitIsError ? "alert" : "status"}'));
+
+  const errorMessage =
+    "HTTP 409 BUDGET_EXCEEDED: account 10000000-2000-4000-8000-000000000001 exceeds budget by 200.00 SAR";
+  assert.ok(/POSTED|201|200/i.test(errorMessage), "the previous heuristic misclassified this error");
+  assert.equal(!/^HTTP 2\d\d /.test(errorMessage), true);
+
+  const successMessage = 'HTTP 201 POSTED: {"resource_id":"10000000-2000-4000-8000-000000000001"}';
+  assert.equal(!/^HTTP 2\d\d /.test(successMessage), false);
 });
