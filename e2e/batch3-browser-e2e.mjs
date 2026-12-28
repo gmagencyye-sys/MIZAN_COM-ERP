@@ -4546,6 +4546,86 @@ async function main() {
     assert.equal(await m41ReloadedCard.getByTestId("m41-cancel-btn-" + m41WorkOrderId).count(), 0, "Completed row must hide Cancel after reload");
     assert.equal(await m41ReloadedCard.getByTestId("m41-actual-cost-input-" + m41WorkOrderId).count(), 0, "Completed row must hide actual-cost input after reload");
     console.log("E4_M41_RELOAD_FREEZE=PASS (completed state and costs survive reload; edit/complete/cancel controls absent)");
+
+    // Owner cost semantics: only completed work orders enter official variance.
+    const m41OpenFixture = await signedApiRequest(checkerAuth.idToken, "POST", "/work-orders", {
+      work_order_number: "WO-M41-OPEN-" + suffix,
+      title: "M41 open indicative fixture",
+      work_order_type: "calibration",
+      scheduled_date: m41WorkOrderDate,
+      currency_code: "SAR",
+      estimated_cost_minor: "1000",
+    });
+    assert.equal(m41OpenFixture.status, 201);
+    const m41ProgressFixture = await signedApiRequest(checkerAuth.idToken, "POST", "/work-orders", {
+      work_order_number: "WO-M41-PROGRESS-" + suffix,
+      title: "M41 in-progress indicative fixture",
+      work_order_type: "calibration",
+      scheduled_date: m41WorkOrderDate,
+      currency_code: "SAR",
+      estimated_cost_minor: "2500",
+    });
+    assert.equal(m41ProgressFixture.status, 201);
+    const m41ProgressId = m41ProgressFixture.json?.data?.work_order?.id;
+    assert.ok(m41ProgressId);
+    const m41StartFixture = await signedApiRequest(
+      checkerAuth.idToken, "POST", "/work-orders/" + m41ProgressId + "/start", {}
+    );
+    assert.equal(m41StartFixture.status, 200);
+
+    const m41CancelledFixture = await signedApiRequest(checkerAuth.idToken, "POST", "/work-orders", {
+      work_order_number: "WO-M41-CANCELLED-" + suffix,
+      title: "M41 cancelled incurred-spend fixture",
+      work_order_type: "calibration",
+      scheduled_date: m41WorkOrderDate,
+      currency_code: "SAR",
+      estimated_cost_minor: "2000",
+    });
+    assert.equal(m41CancelledFixture.status, 201);
+    const m41CancelledId = m41CancelledFixture.json?.data?.work_order?.id;
+    assert.ok(m41CancelledId);
+    await asOwner(aeId, async (tx) => tx.query(
+      `UPDATE public.work_orders SET actual_cost_minor = 750
+       WHERE accounting_entity_id = $1 AND id = $2::uuid`,
+      [aeId, m41CancelledId]
+    ));
+    const m41CancelFixture = await signedApiRequest(
+      checkerAuth.idToken, "POST", "/work-orders/" + m41CancelledId + "/cancel",
+      { cancellation_reason: "Cancelled after partial work spend." }
+    );
+    assert.equal(m41CancelFixture.status, 200);
+
+    const [m41SummaryResponse] = await Promise.all([
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "GET" &&
+        response.url().includes("/api/v1/entities/" + aeId + "/work-orders")
+      ),
+      checkerPage.getByTestId("m41-refresh-btn").click(),
+    ]);
+    assert.equal(m41SummaryResponse.status(), 200);
+    const m41Summary = (await m41SummaryResponse.json()).data.summary;
+    assert.deepEqual(m41Summary.totals_by_currency, [{
+      currency_code: "SAR",
+      total_estimated_cost_minor: "12000",
+      total_actual_cost_minor: "13500",
+      total_cost_variance_minor: "1500",
+    }]);
+    assert.deepEqual(m41Summary.ongoing_totals_by_currency, [{
+      currency_code: "SAR",
+      open_count: 1,
+      in_progress_count: 1,
+      total_estimated_cost_minor: "3500",
+      total_actual_cost_minor: "0",
+      indicative_cost_variance_minor: "-3500",
+    }]);
+    assert.deepEqual(m41Summary.cancelled_actuals_by_currency, [{
+      currency_code: "SAR",
+      cancelled_count: 1,
+      actual_spent_minor: "750",
+    }]);
+    await checkerPage.getByTestId("m41-ongoing-cost-summary").waitFor();
+    await checkerPage.getByTestId("m41-cancelled-actuals-summary").waitFor();
+    console.log("E4_M41_STATUS_COST_SEMANTICS_BROWSER_E2E=PASS (completed-only official variance; ongoing indicative; cancelled incurred spend separate)");
     console.log("E4_M41_WORK_ORDERS_BROWSER_E2E=PASS (Chromium M41, M32 asset, M37 employee, M35 cost center, M40 project, AUD-09 BigInt variance, PostgreSQL persistence)");
 
     // --- E4 Slice 6: M42 BOM (active M18 items; structural-only; no inventory/accounting effects) ---
@@ -4583,6 +4663,17 @@ async function main() {
     await checkerPage.getByTestId("m42-add-line").click();
     await checkerPage.getByTestId("m42-component-1").selectOption(m42ComponentBId);
     await checkerPage.getByTestId("m42-component-qty-1").fill("250");
+    const m42CreatePath = "**/api/v1/entities/" + aeId + "/boms";
+    await checkerPage.route(m42CreatePath, async (route) => route.fulfill({
+      status: 422,
+      contentType: "application/json",
+      body: JSON.stringify({ ok: false, error: { code: "VALIDATION_FAILED", message: "Injected M42 save failure." } }),
+    }));
+    await checkerPage.getByTestId("m42-save").click();
+    await checkerPage.getByTestId("m42-error").waitFor();
+    assert.ok((await checkerPage.getByTestId("m42-error").innerText()).length > 0, "M42 failed save must show an error banner");
+    await checkerPage.unroute(m42CreatePath);
+    console.log("M42_ERROR_BANNER_SAVE_BROWSER_E2E=PASS");
     const [m42CreateResponse] = await Promise.all([
       checkerPage.waitForResponse(r => r.request().method()==="POST" && r.url().endsWith("/api/v1/entities/"+aeId+"/boms")),
       checkerPage.getByTestId("m42-save").click(),
@@ -4603,8 +4694,30 @@ async function main() {
     assert.equal(m42UpdateResponse.status(),200,"M42 component update must persist through REST");
     const m42UpdateJson=await m42UpdateResponse.json();
     assert.equal(m42UpdateJson.data.bom.lines[0].required_qty_scaled,"600");
+    // The accountant Maker has bom.read only: rows are visible, but all write actions stay hidden.
+    await clickNavTestId(makerPage, "nav-operations");
+    await makerPage.getByTestId("operations-tab-boms").click();
+    await makerPage.getByTestId("m42-bom-view").waitFor();
+    await makerPage.getByTestId("m42-bom-" + m42BomId).waitFor();
+    assert.equal(await makerPage.getByTestId("m42-edit-" + m42BomId).count(), 0, "bom.read-only must not render edit");
+    assert.equal(await makerPage.getByTestId("m42-deactivate-" + m42BomId).count(), 0, "bom.read-only must not render deactivate");
+    assert.equal(await makerPage.getByTestId("m42-code").count(), 0, "bom.read-only must not render create/edit form");
+    assert.equal(await makerPage.getByTestId("m42-save").count(), 0, "bom.read-only must not render save");
+    console.log("M42_READ_ONLY_RBAC_BROWSER_E2E=PASS");
+
     await checkerPage.getByTestId("m42-deactivate-"+m42BomId).click();
     await checkerPage.getByTestId("m42-deactivation-reason").fill("Superseded by approved BOM revision.");
+    const m42DeactivatePath = "**/api/v1/entities/" + aeId + "/boms/" + m42BomId + "/deactivate";
+    await checkerPage.route(m42DeactivatePath, async (route) => route.fulfill({
+      status: 409,
+      contentType: "application/json",
+      body: JSON.stringify({ ok: false, error: { code: "CONFLICT", message: "Injected M42 deactivate conflict." } }),
+    }));
+    await checkerPage.getByTestId("m42-confirm-deactivate").click();
+    await checkerPage.getByTestId("m42-error").waitFor();
+    assert.ok((await checkerPage.getByTestId("m42-error").innerText()).length > 0, "M42 failed deactivate must show an error banner");
+    await checkerPage.unroute(m42DeactivatePath);
+    console.log("M42_ERROR_BANNER_DEACTIVATE_BROWSER_E2E=PASS");
     const [m42DeactivateResponse] = await Promise.all([
       checkerPage.waitForResponse(r => r.request().method()==="POST" && r.url().endsWith("/api/v1/entities/"+aeId+"/boms/"+m42BomId+"/deactivate")),
       checkerPage.getByTestId("m42-confirm-deactivate").click(),
