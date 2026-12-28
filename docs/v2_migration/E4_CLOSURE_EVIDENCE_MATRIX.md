@@ -303,7 +303,7 @@ Run #451 and exact main-push Run #452 completed before this evidence update. PR 
 |---|---|---|
 | Web | RentalMaintenanceRecordsSection.tsx:27-220; mounted inside RentalLeasesView selected-contract panel | Pending |
 | REST/Zod/OpenAPI | rental-leases-routes.ts:269-320; rental-leases-schemas.ts; openapi-generator.ts | Pending |
-| PostgreSQL | Migration 0036_e4_m39_rental_maintenance_records.sql:1-77; BIGINT minor units; AE+contract/currency FKs; FORCE RLS; mizan_app grants; terminal-state trigger | Pending PG16/17 |
+| PostgreSQL | Migration 0036_e4_m39_rental_maintenance_records.sql:1-87; BIGINT minor units; AE+contract/currency FKs; FORCE RLS; mizan_app grants; terminal-state trigger | Pending PG16/17 |
 | Persistence/audit | pg-rental-leases-repository.ts:919-1108; idempotency, active-contract requirement, tenant transaction and audit events | Pending |
 | Tests | e4-m39-rental-leases.pg.test.ts; batch3-browser-e2e.mjs — create/update/lifecycle/isolation/audit/reload | Pending |
 

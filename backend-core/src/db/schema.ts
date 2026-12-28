@@ -801,7 +801,7 @@ export const rentalMaintenanceRecords = pgTable(
     unique("uq_rental_maintenance_ae_id").on(t.accountingEntityId, t.id),
     unique("uq_rental_maintenance_ae_record_code").on(t.accountingEntityId, t.recordCode),
     unique("uq_rental_maintenance_ae_idempotency").on(t.accountingEntityId, t.idempotencyKey),
-    index("idx_rental_maintenance_ae_contract_date").on(t.accountingEntityId, t.rentalContractId, t.maintenanceDate),
+    index("idx_rental_maintenance_ae_contract_date").on(t.accountingEntityId, t.rentalContractId, t.maintenanceDate.desc(), t.createdAtUtc.desc()),
     foreignKey({
       name: "fk_rental_maintenance_ae_contract",
       columns: [t.accountingEntityId, t.rentalContractId],

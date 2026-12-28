@@ -8,6 +8,7 @@ import type {
   UpdateRentalMaintenanceRecordPayload,
 } from "../../api/mizanApiClient";
 import type { LocaleCode } from "../../domain/i18n";
+import { formatMinorBigInt } from "../../domain/monetary";
 
 interface RentalMaintenanceRecordsSectionProps {
   readonly locale: LocaleCode;
@@ -15,6 +16,7 @@ interface RentalMaintenanceRecordsSectionProps {
   readonly accountingEntityId: string;
   readonly contractId: string;
   readonly currencyCode: string;
+  readonly currencyScale: number | null;
   readonly canRead: boolean;
   readonly canManage: boolean;
   readonly isOnline: boolean;
@@ -24,8 +26,24 @@ interface RentalMaintenanceRecordsSectionProps {
 const TYPES: readonly RentalMaintenanceType[] = ["preventive", "corrective", "inspection", "repair", "other"];
 const label = (locale: LocaleCode, en: string, ar: string) => locale === "ar" ? ar : en;
 
+function formatMaintenanceExpense(
+  amountMinor: string,
+  currencyScale: number | null,
+  currencyCode: string,
+  locale: LocaleCode
+): string {
+  if (currencyScale === null) {
+    return label(locale, amountMinor + " minor units " + currencyCode, amountMinor + " وحدة صغرى " + currencyCode);
+  }
+  try {
+    return formatMinorBigInt(amountMinor, currencyScale, currencyCode);
+  } catch {
+    return label(locale, amountMinor + " minor units " + currencyCode, amountMinor + " وحدة صغرى " + currencyCode);
+  }
+}
+
 export const RentalMaintenanceRecordsSection: React.FC<RentalMaintenanceRecordsSectionProps> = ({
-  locale, apiClient, accountingEntityId, contractId, currencyCode, canRead, canManage, isOnline, isActiveContract,
+  locale, apiClient, accountingEntityId, contractId, currencyCode, currencyScale, canRead, canManage, isOnline, isActiveContract,
 }) => {
   const [items, setItems] = useState<readonly RentalMaintenanceRecord[]>([]);
   const [loading, setLoading] = useState(false);
@@ -196,7 +214,7 @@ export const RentalMaintenanceRecordsSection: React.FC<RentalMaintenanceRecordsS
                     {item.description && <p className="text-slate-500">{item.description}</p>}
                     {item.completion_notes && <p className="text-slate-500">{item.completion_notes}</p>}
                   </div>
-                  <p className="font-semibold tabular-nums">{item.expense_amount_minor} {item.currency_code}</p>
+                  <p data-testid={"rental-maintenance-expense-display-" + item.id} data-expense-minor={item.expense_amount_minor} className="font-semibold tabular-nums">{formatMaintenanceExpense(item.expense_amount_minor, currencyScale, item.currency_code, locale)}</p>
                 </div>
                 {canManage && !terminal && (
                   <div className="flex flex-wrap items-center gap-2">

@@ -1524,6 +1524,7 @@ export const RentalLeasesView: React.FC<RentalLeasesViewProps> = ({
                     accountingEntityId={aeId}
                     contractId={selectedContract.id}
                     currencyCode={selectedContract.currency_code}
+                    currencyScale={currencies.find((currency) => currency.code === selectedContract.currency_code)?.minor_unit_scale ?? null}
                     canRead={canRead}
                     canManage={canUpdateAsset && selectedContract.status === "active"}
                     isOnline={isOnline}
