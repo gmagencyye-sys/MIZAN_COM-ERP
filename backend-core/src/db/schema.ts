@@ -102,7 +102,7 @@ export const workspacePartyIdentities = pgTable(
     email: text("email"),
     createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [unique("uq_workspace_party_identities_workspace_id").on(t.workspaceId, t.id)]
+  (t) => [unique("workspace_party_identities_workspace_id_id_key").on(t.workspaceId, t.id)]
 );
 
 export const currencies = pgTable(
@@ -175,7 +175,10 @@ export const ledgerAccounts = pgTable(
     version: bigint("version", { mode: "bigint" }).notNull().default(1n),
     createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [unique("uq_acc_code").on(t.accountingEntityId, t.code)]
+  (t) => [
+    unique("uq_acc_code").on(t.accountingEntityId, t.code),
+    unique("ledger_accounts_accounting_entity_id_id_key").on(t.accountingEntityId, t.id),
+  ]
 );
 
 export const fiscalPeriods = pgTable(
@@ -1622,7 +1625,7 @@ export const accountingEntityPartyLinks = pgTable(
   {
     id: uuid("id").defaultRandom().primaryKey(),
     accountingEntityId: uuid("accounting_entity_id").notNull().references(() => accountingEntities.id),
-    workspacePartyId: uuid("workspace_party_id").notNull().references(() => workspacePartyIdentities.id),
+    workspacePartyId: uuid("workspace_party_id").notNull(),
     partyKind: text("party_kind").notNull(),
     code: text("code").notNull(),
     creditLimitMinor: bigint("credit_limit_minor", { mode: "bigint" }).notNull().default(0n),
@@ -1632,9 +1635,14 @@ export const accountingEntityPartyLinks = pgTable(
     version: bigint("version", { mode: "bigint" }).notNull().default(1n),
   },
   (t) => [
-    unique("uq_accounting_entity_party_links_ae_id").on(t.accountingEntityId, t.id),
-    unique("uq_accounting_entity_party_links_ae_workspace_party").on(t.accountingEntityId, t.workspacePartyId),
-    unique("uq_accounting_entity_party_links_ae_code").on(t.accountingEntityId, t.code),
+    unique("accounting_entity_party_links_accounting_entity_id_id_key").on(t.accountingEntityId, t.id),
+    unique("accounting_entity_party_links_accounting_entity_id_workspace_party_id_key").on(t.accountingEntityId, t.workspacePartyId),
+    unique("accounting_entity_party_links_accounting_entity_id_code_key").on(t.accountingEntityId, t.code),
+    foreignKey({
+      name: "accounting_entity_party_links_workspace_party_id_fkey",
+      columns: [t.workspacePartyId],
+      foreignColumns: [workspacePartyIdentities.id],
+    }),
     foreignKey({
       name: "fk_accounting_entity_party_links_ae_currency",
       columns: [t.accountingEntityId, t.currencyCode],
