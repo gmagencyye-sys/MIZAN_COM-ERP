@@ -219,15 +219,15 @@ async function seedM40World(adminExec: SqlExecutor) {
 }
 
 describe("PR #14 — Wave E4 Slice 4: M40 Projects & Time Tracking (PostgreSQL + REST)", () => {
-  it("applies 30 migrations idempotently, updates M40 registry, and enforces Fail-Closed 0030 pre-checks", async () => {
+  it("applies the complete 36-migration chain idempotently, updates M40 registry, and enforces Fail-Closed 0030 pre-checks", async () => {
     const db = await createIsolatedDb("mig30");
     try {
       const allFiles = listMigrationFiles(DEFAULT_MIGRATIONS_DIR);
-      assert.equal(allFiles.length, 35);
+      assert.equal(allFiles.length, 36);
       const first = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(first.length, 35);
+      assert.equal(first.length, 36);
       const second = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(second.length, 35);
+      assert.equal(second.length, 36);
       assert.ok(second.every((m) => !m.newlyApplied));
 
       const regRes = await db.adminExec.query<{
