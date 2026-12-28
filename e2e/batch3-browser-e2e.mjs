@@ -3114,7 +3114,9 @@ async function main() {
     const e4OverBudJson = await e4OverBudRes.json();
     assert.equal(e4OverBudJson?.error?.details?.conflict_reason, "BUDGET_EXCEEDED", "Over-budget JE must fail 409 BUDGET_EXCEEDED");
     await checkerPage.waitForFunction(
-      () => (document.querySelector('[role="alert"]')?.textContent ?? "").includes("BUDGET_EXCEEDED")
+      () => Array.from(document.querySelectorAll('[role="alert"]')).some((alert) =>
+        (alert.textContent ?? "").includes("BUDGET_EXCEEDED")
+      )
     );
 
     // Reload browser and confirm M35 Cost Center Summary & M36 Live Variance persistence
