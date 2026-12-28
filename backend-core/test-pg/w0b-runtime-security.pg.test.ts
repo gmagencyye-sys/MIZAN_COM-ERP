@@ -114,6 +114,8 @@ describe("W0-B — runtime-role guard, SECURITY DEFINER ownership, and key provi
         await admin.query("GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO " + role);
         await admin.query("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO " + role);
         await admin.query("GRANT SELECT ON ALL TABLES IN SCHEMA mizan_auth TO " + role);
+        // Definer owners also need EXECUTE on the identity/context helper functions they call.
+        await admin.query("GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public, mizan_auth TO " + role);
       }
 
       const functionSpecs = [
