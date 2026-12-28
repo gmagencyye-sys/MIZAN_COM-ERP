@@ -375,6 +375,9 @@ export function createPgOnboardingPersistencePort(runner: PgSessionRunner): Miza
               actorName,
             ]
           );
+          // Re-sign after the row exists: PostgreSQL now permits only the narrow
+          // ENTITY_BOOTSTRAP transition while this principal's membership is absent.
+          await tx.query("SELECT set_config('app.accounting_entity_id', $1, true)", [aeId]);
 
           let legalEntityId: string | null = null;
           if (payload.legal_name) {
@@ -408,6 +411,8 @@ export function createPgOnboardingPersistencePort(runner: PgSessionRunner): Miza
              ) VALUES ($1, $2, 'owner', 'active')`,
             [aeId, principalId]
           );
+          // Membership is now active; replace the one-time bootstrap scope with ENTITY.
+          await tx.query("SELECT set_config('app.accounting_entity_id', $1, true)", [aeId]);
 
           await tx.query(
             `INSERT INTO public.currencies (

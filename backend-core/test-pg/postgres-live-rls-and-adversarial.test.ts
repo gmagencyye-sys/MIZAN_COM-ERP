@@ -13,6 +13,7 @@ import {
   FirebaseIdTokenVerifier,
 } from "../src/security/firebase-jwt-verifier.js";
 import { createDirectTestDbHarness, type IsolatedDb } from "./isolated-db.js";
+import { loadDbContextKey, signForTransaction } from "../src/security/db-context.js";
 
 /**
  * MIZAN ERP — Batch 4 Live PostgreSQL RLS, Accounting & Adversarial Integration Suite
@@ -235,6 +236,125 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
 
   after(async () => {
     await harness.close();
+  });
+
+  it("W0-B signed identity matrix: active membership, no membership, suspended/revoked state, tampering, replay, legacy GUC spoofing and notification denial", async () => {
+    const key = loadDbContextKey(process.env);
+    const resolveEntity = async (uid: string) => harness.runner.withTransaction(async (tx) => {
+      await tx.query("SET LOCAL ROLE mizan_app");
+      const boot = await signForTransaction(tx, key, { sub: uid, scope: "BOOTSTRAP" });
+      return tx.query(
+        "SELECT principal_id, workspace_id, role_code FROM public.fn_ctx_resolve_entity($1,$2,$3)",
+        [boot.payload, boot.sig, aeA]
+      );
+    });
+    const active = await resolveEntity("fb-owner-a");
+    assert.equal(active.rows.length, 1);
+    assert.equal(active.rows[0]?.principal_id, principalA);
+
+    const noMemberId = randomUUID();
+    await harness.adminExec.query(
+      `INSERT INTO public.principals (id, firebase_uid, username, display_name, email, status)
+       VALUES ($1, $2, $3, 'No Membership', $4, 'active')`,
+      [noMemberId, "fb-no-entity-membership", `no_member_${noMemberId.slice(0, 8)}`, `no-member-${noMemberId.slice(0, 8)}@mizan.test`]
+    );
+    const noMembership = await resolveEntity("fb-no-entity-membership");
+    assert.equal(noMembership.rows.length, 0, "A principal without entity membership must not resolve ENTITY");
+
+    const viewerMembership = await harness.adminExec.query<{ id: string }>(
+      "SELECT id FROM public.accounting_entity_memberships WHERE accounting_entity_id=$1 AND principal_id=$2",
+      [aeA, principalViewerA]
+    );
+    assert.ok(viewerMembership.rows[0]?.id);
+    await harness.adminExec.query(
+      "UPDATE public.accounting_entity_memberships SET status='suspended' WHERE id=$1",
+      [viewerMembership.rows[0]!.id]
+    );
+    try {
+      const suspendedMembership = await resolveEntity("fb-viewer-a");
+      assert.equal(suspendedMembership.rows.length, 0, "Suspended entity membership must not resolve");
+      await harness.runner.withTransaction(async (tx) => {
+        await tx.query("SET LOCAL ROLE mizan_app");
+        const signed = await signForTransaction(tx, key, {
+          sub: "fb-viewer-a", scope: "ENTITY", principal: principalViewerA, ae: aeA, ws: wsA,
+        });
+        await tx.query("SELECT set_config('app.ctx',$1,true), set_config('app.ctx_sig',$2,true)", [signed.payload, signed.sig]);
+        const rejected = await tx.query("SELECT public.fn_ctx_claims() AS claims");
+        assert.equal(rejected.rows[0]?.claims, null, "Signed ENTITY claims must be rejected after membership suspension");
+      });
+    } finally {
+      await harness.adminExec.query(
+        "UPDATE public.accounting_entity_memberships SET status='active' WHERE id=$1",
+        [viewerMembership.rows[0]!.id]
+      );
+    }
+
+    await harness.adminExec.query("UPDATE public.principals SET status='suspended' WHERE id=$1", [principalViewerA]);
+    try {
+      const suspendedPrincipal = await resolveEntity("fb-viewer-a");
+      assert.equal(suspendedPrincipal.rows.length, 0, "Suspended principal must not resolve ENTITY");
+    } finally {
+      await harness.adminExec.query("UPDATE public.principals SET status='active' WHERE id=$1", [principalViewerA]);
+    }
+
+    // An ENTITY_BOOTSTRAP envelope cannot be used for an existing entity or a member.
+    await harness.runner.withTransaction(async (tx) => {
+      await tx.query("SET LOCAL ROLE mizan_app");
+      const bootstrapScope = await signForTransaction(tx, key, {
+        sub: "fb-owner-a", scope: "ENTITY_BOOTSTRAP", principal: principalA, ae: aeA, ws: wsA,
+      });
+      await tx.query("SELECT set_config('app.ctx',$1,true), set_config('app.ctx_sig',$2,true)", [bootstrapScope.payload, bootstrapScope.sig]);
+      const rejected = await tx.query("SELECT public.fn_ctx_claims() AS claims");
+      assert.equal(rejected.rows[0]?.claims, null, "Bootstrap scope must expire as soon as an entity membership exists");
+    });
+
+    // Legacy GUCs cannot override the signed principal; a tampered signature fails closed.
+    await harness.runner.withTransaction(async (tx) => {
+      await tx.query("SET LOCAL ROLE mizan_app");
+      const signed = await signForTransaction(tx, key, {
+        sub: "fb-owner-a", scope: "ENTITY", principal: principalA, ae: aeA, ws: wsA,
+      });
+      await tx.query("SELECT set_config('app.ctx',$1,true), set_config('app.ctx_sig',$2,true)", [signed.payload, signed.sig]);
+      await tx.query("SELECT set_config('app.principal_id',$1,true), set_config('app.accounting_entity_id',$2,true)", [principalB, aeB]);
+      const current = await tx.query("SELECT public.fn_current_principal_id()::text AS principal_id, public.fn_current_ae_id()::text AS ae_id");
+      assert.equal(current.rows[0]?.principal_id, principalA);
+      assert.equal(current.rows[0]?.ae_id, aeA);
+      await tx.query("SELECT set_config('app.ctx_sig',$1,true)", ["0".repeat(64)]);
+      const forged = await tx.query("SELECT public.fn_ctx_claims() AS claims");
+      assert.equal(forged.rows[0]?.claims, null);
+    });
+
+    // A valid envelope cannot be replayed in another transaction/backend.
+    const replayEnvelope = await harness.runner.withTransaction(async (tx) => {
+      await tx.query("SET LOCAL ROLE mizan_app");
+      return signForTransaction(tx, key, {
+        sub: "fb-owner-a", scope: "ENTITY", principal: principalA, ae: aeA, ws: wsA,
+      });
+    });
+    await harness.runner.withTransaction(async (tx) => {
+      await tx.query("SET LOCAL ROLE mizan_app");
+      await tx.query("SELECT set_config('app.ctx',$1,true), set_config('app.ctx_sig',$2,true)", [replayEnvelope.payload, replayEnvelope.sig]);
+      const replayed = await tx.query("SELECT public.fn_ctx_claims() AS claims");
+      assert.equal(replayed.rows[0]?.claims, null);
+    });
+
+    // A viewer cannot use the definer notification function to alert another member.
+    const targetMembership = await harness.adminExec.query<{ id: string }>(
+      "SELECT id FROM public.accounting_entity_memberships WHERE accounting_entity_id=$1 AND principal_id=$2",
+      [aeA, principalOperatorA]
+    );
+    assert.ok(targetMembership.rows[0]?.id);
+    await harness.runner.withTransaction(async (tx) => {
+      await tx.query("SET LOCAL ROLE mizan_app");
+      const signed = await signForTransaction(tx, key, {
+        sub: "fb-viewer-a", scope: "ENTITY", principal: principalViewerA, ae: aeA, ws: wsA,
+      });
+      await tx.query("SELECT set_config('app.ctx',$1,true), set_config('app.ctx_sig',$2,true)", [signed.payload, signed.sig]);
+      await assert.rejects(
+        () => tx.query("SELECT public.fn_w0b_emit_member_security_alert($1,$2,clock_timestamp())", [aeA, targetMembership.rows[0]!.id]),
+        /MEMBER_ALERT_REQUIRES_OWNER_OR_ADMIN/
+      );
+    });
   });
 
   it("verifies live 3 NOBYPASSRLS roles and ENABLE + FORCE ROW LEVEL SECURITY across all tenant and identity/workspace tables", async () => {

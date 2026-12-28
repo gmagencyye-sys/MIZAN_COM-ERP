@@ -18,6 +18,7 @@ import {
 import { createLocalFilesystemPrivateMediaStorage } from "../security/media-validator.js";
 import { createServerAiGateway } from "../security/server-ai-gateway.js";
 import type { TokenVerifier } from "../security/trusted-context.js";
+import { loadDbContextKey } from "../security/db-context.js";
 import { createMizanBackendApp } from "./app.js";
 
 /**
@@ -170,6 +171,8 @@ export interface MizanNodeServerRuntime {
 }
 
 export interface ProductionMizanRuntimeOverrides {
+  /** Test-only escape hatch; production and staging reject it. */
+  readonly skipDbContextKeyCheck?: boolean;
   readonly tokenVerifier?: TokenVerifier;
   readonly revocationChecker?: TokenRevocationChecker;
   readonly adminAuth?: any;
@@ -190,9 +193,13 @@ export function createProductionMizanRuntime(
   overrides?: ProductionMizanRuntimeOverrides
 ): MizanNodeServerRuntime {
   const config = parseMizanRuntimeConfig(env);
+  const dbContextKey = loadDbContextKey({ ...env });
 
   const isStrictEnv = config.appEnv === "production" || config.appEnv === "staging";
   if (isStrictEnv) {
+    if (overrides?.skipDbContextKeyCheck === true) {
+      throw new Error("DB_CONTEXT_KEY_CHECK_BYPASS_FORBIDDEN in production and staging.");
+    }
     if (env["FIREBASE_AUTH_EMULATOR_HOST"]) {
       throw new Error(
         "FIREBASE_AUTH_EMULATOR_HOST is strictly forbidden in production and staging environments."
@@ -274,6 +281,16 @@ export function createProductionMizanRuntime(
       if (started) {
         const addr = server.address() as AddressInfo;
         return { host: addr.address, port: addr.port };
+      }
+      if (overrides?.skipDbContextKeyCheck !== true) {
+        // Do not bind the HTTP port until PostgreSQL confirms this exact active key.
+        const keyCheck = await pool.query<{ matches: boolean }>(
+          "SELECT mizan_auth.fn_assert_signing_key($1, $2) AS matches",
+          [dbContextKey.kid, dbContextKey.key]
+        );
+        if (keyCheck.rows[0]?.matches !== true) {
+          throw new Error("DB_CONTEXT_SIGNING_KEY_MISMATCH: runtime key is absent, inactive, or differs from PostgreSQL.");
+        }
       }
       await new Promise<void>((resolve, reject) => {
         const onError = (err: Error) => {

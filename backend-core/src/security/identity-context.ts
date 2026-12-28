@@ -38,12 +38,21 @@ export function bindIdentity(tx: SqlExecutor): SqlExecutor {
           { ...base, scope: "ENTITY", principal: m.principal_id, ae: hint.ae, ws: m.workspace_id });
       }
     }
-    const p = (await tx.query<{ id: string }>(
-      "SELECT id FROM public.fn_ctx_resolve_principal($1,$2)", [boot.payload, boot.sig])).rows[0];
-    if (!p) return installDbContext(tx, key, { ...base, scope: "BOOTSTRAP" });
-    // onboarding only: a new entity has no membership yet, its workspace was set first
+    const p = (await tx.query<{ id: string; status: string }>(
+      "SELECT id, status FROM public.fn_ctx_resolve_principal($1,$2)", [boot.payload, boot.sig])).rows[0];
+    if (!p || p.status !== "active") return installDbContext(tx, key, { ...base, scope: "BOOTSTRAP" });
+    // The bootstrap scope is only issued after PostgreSQL proves this is a new
+    // entity created by an active workspace owner in the current transaction.
     if (hint.ae && hint.ws) {
-      return installDbContext(tx, key, { ...base, scope: "ENTITY", principal: p.id, ae: hint.ae, ws: hint.ws });
+      const allowed = (await tx.query<{ allowed: boolean }>(
+        "SELECT mizan_auth.fn_ctx_entity_bootstrap_allowed($1,$2,$3,$4) AS allowed",
+        [boot.payload, boot.sig, hint.ae, hint.ws]
+      )).rows[0]?.allowed === true;
+      if (allowed) {
+        return installDbContext(tx, key, {
+          ...base, scope: "ENTITY_BOOTSTRAP", principal: p.id, ae: hint.ae, ws: hint.ws,
+        });
+      }
     }
     return installDbContext(tx, key, { ...base, scope: "PRINCIPAL", principal: p.id, ws: hint.ws ?? null });
   }

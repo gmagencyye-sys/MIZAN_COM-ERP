@@ -14,6 +14,7 @@ export type DbContextClaims = { readonly sub: string; readonly email?: string | 
   | { readonly scope: "BOOTSTRAP" }
   | { readonly scope: "PRINCIPAL"; readonly principal: string; readonly ws?: string | null }
   | { readonly scope: "ENTITY"; readonly principal: string; readonly ae: string; readonly ws: string }
+  | { readonly scope: "ENTITY_BOOTSTRAP"; readonly principal: string; readonly ae: string; readonly ws: string }
 );
 
 export interface SignedDbContext {

@@ -21,43 +21,58 @@ CREATE TABLE mizan_auth.signing_keys (
 REVOKE ALL ON mizan_auth.signing_keys FROM PUBLIC, mizan_app, mizan_internal;
 
 -- Verifies the exact transmitted text, then parses it. Returns NULL on any fault.
-CREATE FUNCTION mizan_auth.fn_verify_envelope(p_payload TEXT, p_sig TEXT)
+CREATE OR REPLACE FUNCTION mizan_auth.fn_verify_envelope(p_payload TEXT, p_sig TEXT)
 RETURNS JSONB LANGUAGE plpgsql STABLE PARALLEL RESTRICTED SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp AS $$
-DECLARE
-  k RECORD;
-  c JSONB;
-  v_now NUMERIC;
+DECLARE k RECORD; c JSONB; v_now NUMERIC;
 BEGIN
-  IF p_payload IS NULL OR p_sig IS NULL OR length(p_payload) > 4096 OR p_sig !~ '^[0-9a-f]{64}$' THEN
-    RETURN NULL;
-  END IF;
+  IF p_payload IS NULL OR p_sig IS NULL OR length(p_payload) > 4096 OR p_sig !~ '^[0-9a-f]{64}$' THEN RETURN NULL; END IF;
   FOR k IN SELECT s.kid, s.key FROM mizan_auth.signing_keys s
             WHERE clock_timestamp() >= s.not_before AND clock_timestamp() < s.not_after
   LOOP
-    -- digest-of-both comparison avoids a byte-position timing signal
     IF mizan_auth.digest(mizan_auth.hmac(convert_to(p_payload, 'UTF8'), k.key, 'sha256'), 'sha256')
        = mizan_auth.digest(decode(p_sig, 'hex'), 'sha256') THEN
-      c := p_payload::jsonb;
-      v_now := extract(epoch FROM clock_timestamp());
-      IF c->>'v' = '1'
-         AND c->>'kid' = k.kid
-         AND (c->>'pid')::int = pg_backend_pid()
-         AND (c->>'txs')::numeric = extract(epoch FROM transaction_timestamp()) * 1000000
-         AND (c->>'exp')::numeric > v_now
-         AND (c->>'exp')::numeric - (c->>'iat')::numeric BETWEEN 1 AND 60
-         AND (c->>'iat')::numeric <= v_now + 5
-         AND NULLIF(c->>'sub', '') IS NOT NULL
-         AND (CASE c->>'scope'
-               WHEN 'BOOTSTRAP' THEN (c->>'principal') IS NULL AND (c->>'ae') IS NULL AND (c->>'ws') IS NULL
-               WHEN 'PRINCIPAL' THEN (c->>'principal') IS NOT NULL AND (c->>'ae') IS NULL
-               WHEN 'ENTITY' THEN (c->>'principal') IS NOT NULL AND (c->>'ae') IS NOT NULL AND (c->>'ws') IS NOT NULL
-               ELSE false
-             END)
-      THEN
+      BEGIN
+        c := p_payload::jsonb; v_now := extract(epoch FROM clock_timestamp());
+        IF c->>'v' IS DISTINCT FROM '1' OR c->>'kid' IS DISTINCT FROM k.kid
+           OR NOT (c ? 'pid') OR NOT (c ? 'txs') OR NOT (c ? 'iat') OR NOT (c ? 'exp')
+           OR (c->>'pid')::int <> pg_backend_pid()
+           OR (c->>'txs')::numeric <> extract(epoch FROM transaction_timestamp()) * 1000000
+           OR (c->>'exp')::numeric <= v_now
+           OR (c->>'exp')::numeric - (c->>'iat')::numeric NOT BETWEEN 1 AND 60
+           OR (c->>'iat')::numeric > v_now + 5 OR NULLIF(c->>'sub', '') IS NULL THEN RETURN NULL; END IF;
+        IF NOT CASE c->>'scope'
+          WHEN 'BOOTSTRAP' THEN c->>'principal' IS NULL AND c->>'ae' IS NULL AND c->>'ws' IS NULL
+          WHEN 'PRINCIPAL' THEN c->>'principal' IS NOT NULL AND c->>'ae' IS NULL
+            AND EXISTS (SELECT 1 FROM public.principals p WHERE p.id=(c->>'principal')::uuid AND p.firebase_uid=c->>'sub' AND p.status='active')
+          WHEN 'ENTITY' THEN c->>'principal' IS NOT NULL AND c->>'ae' IS NOT NULL AND c->>'ws' IS NOT NULL
+            AND EXISTS (
+              SELECT 1 FROM public.principals p
+              JOIN public.accounting_entity_memberships m ON m.principal_id=p.id
+              JOIN public.accounting_entities ae ON ae.id=m.accounting_entity_id
+              JOIN public.workspaces w ON w.id=ae.workspace_id
+              WHERE p.id=(c->>'principal')::uuid AND p.firebase_uid=c->>'sub' AND p.status='active'
+                AND m.accounting_entity_id=(c->>'ae')::uuid AND m.status='active'
+                AND ae.id=(c->>'ae')::uuid AND ae.workspace_id=(c->>'ws')::uuid
+                AND ae.status='active' AND w.status='active'
+            )
+          WHEN 'ENTITY_BOOTSTRAP' THEN c->>'principal' IS NOT NULL AND c->>'ae' IS NOT NULL AND c->>'ws' IS NOT NULL
+            AND EXISTS (
+              SELECT 1 FROM public.principals p
+              JOIN public.workspaces w ON w.id=(c->>'ws')::uuid
+              JOIN public.workspace_memberships wm ON wm.workspace_id=w.id AND wm.principal_id=p.id
+              JOIN public.accounting_entities ae ON ae.id=(c->>'ae')::uuid AND ae.workspace_id=w.id
+              WHERE p.id=(c->>'principal')::uuid AND p.firebase_uid=c->>'sub' AND p.status='active'
+                AND w.status='active' AND wm.membership_status='active'
+                AND wm.role_code IN ('owner','admin','workspace_admin')
+                AND ae.status='active' AND ae.created_by_user_id=p.id
+                AND NOT EXISTS (SELECT 1 FROM public.accounting_entity_memberships em WHERE em.accounting_entity_id=ae.id)
+            )
+          ELSE false
+        END THEN RETURN NULL; END IF;
         RETURN c;
-      END IF;
-      RETURN NULL;
+      EXCEPTION WHEN OTHERS THEN RETURN NULL;
+      END;
     END IF;
   END LOOP;
   RETURN NULL;
@@ -86,7 +101,7 @@ $$;
 -- Approved definer functions run as their owner and see the value.
 CREATE OR REPLACE FUNCTION public.fn_current_firebase_uid() RETURNS TEXT
 LANGUAGE sql STABLE PARALLEL RESTRICTED SET search_path = pg_catalog, pg_temp AS $$
-  SELECT CASE WHEN c->>'scope' = 'BOOTSTRAP' AND current_user IN ('mizan_app', 'mizan_internal')
+  SELECT CASE WHEN c->>'scope' IN ('BOOTSTRAP', 'ENTITY_BOOTSTRAP') AND current_user IN ('mizan_app', 'mizan_internal')
               THEN NULL ELSE c->>'sub' END
   FROM (SELECT public.fn_ctx_claims() AS c) s;
 $$;
@@ -111,25 +126,46 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION mizan_auth.fn_bootstrap_sub(TEXT, TEXT) FROM PUBLIC, mizan_app, mizan_internal;
 
-CREATE FUNCTION public.fn_ctx_resolve_principal(p_payload TEXT, p_sig TEXT)
+CREATE OR REPLACE FUNCTION public.fn_ctx_resolve_principal(p_payload TEXT, p_sig TEXT)
 RETURNS TABLE (id UUID, username TEXT, display_name TEXT, status TEXT)
 LANGUAGE sql PARALLEL RESTRICTED SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT p.id, p.username::text, p.display_name::text, p.status::text
     FROM public.principals p
-   WHERE p.firebase_uid = mizan_auth.fn_bootstrap_sub(p_payload, p_sig);
+   WHERE p.firebase_uid = mizan_auth.fn_bootstrap_sub(p_payload, p_sig)
+     AND p.status = 'active';
 $$;
 
+
 -- FOR SHARE (owner-approved instead of FOR KEY SHARE): blocks a concurrent status change.
-CREATE FUNCTION public.fn_ctx_resolve_entity(p_payload TEXT, p_sig TEXT, p_ae_id UUID)
+CREATE OR REPLACE FUNCTION public.fn_ctx_resolve_entity(p_payload TEXT, p_sig TEXT, p_ae_id UUID)
 RETURNS TABLE (principal_id UUID, workspace_id UUID, role_code TEXT, principal_status TEXT, membership_status TEXT)
 LANGUAGE sql PARALLEL RESTRICTED SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT p.id, ae.workspace_id, m.role_code::text, p.status::text, m.status::text
     FROM public.principals p
     JOIN public.accounting_entity_memberships m ON m.principal_id = p.id AND m.accounting_entity_id = p_ae_id
     JOIN public.accounting_entities ae ON ae.id = m.accounting_entity_id
+    JOIN public.workspaces w ON w.id = ae.workspace_id AND w.status = 'active'
    WHERE p.firebase_uid = mizan_auth.fn_bootstrap_sub(p_payload, p_sig)
-     FOR SHARE OF p, m;
+     AND p.status = 'active' AND m.status = 'active' AND ae.status = 'active'
+     FOR SHARE OF p, m, ae;
 $$;
+
+CREATE FUNCTION mizan_auth.fn_ctx_entity_bootstrap_allowed(p_payload TEXT, p_sig TEXT, p_ae_id UUID, p_workspace_id UUID)
+RETURNS BOOLEAN LANGUAGE sql STABLE PARALLEL RESTRICTED SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.principals p
+    JOIN public.workspaces w ON w.id = p_workspace_id
+    JOIN public.workspace_memberships wm ON wm.workspace_id = w.id AND wm.principal_id = p.id
+    JOIN public.accounting_entities ae ON ae.id = p_ae_id AND ae.workspace_id = w.id
+    WHERE p.firebase_uid = mizan_auth.fn_bootstrap_sub(p_payload, p_sig)
+      AND p.status = 'active' AND w.status = 'active' AND wm.membership_status = 'active'
+      AND wm.role_code IN ('owner','admin','workspace_admin')
+      AND ae.status = 'active' AND ae.created_by_user_id = p.id
+      AND NOT EXISTS (SELECT 1 FROM public.accounting_entity_memberships em WHERE em.accounting_entity_id = ae.id)
+  );
+$$;
+
 
 CREATE FUNCTION public.fn_ctx_resolve_device(p_payload TEXT, p_sig TEXT, p_device_id UUID)
 RETURNS TABLE (id UUID, accounting_entity_id UUID, status TEXT)
@@ -241,3 +277,18 @@ BEGIN
 END;
 $function$;
 
+
+CREATE FUNCTION mizan_auth.fn_assert_signing_key(p_kid TEXT, p_key BYTEA)
+RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT 1 FROM mizan_auth.signing_keys s
+    WHERE s.kid=p_kid AND s.key=p_key
+      AND clock_timestamp() >= s.not_before AND clock_timestamp() < s.not_after);
+$$;
+REVOKE ALL ON FUNCTION mizan_auth.fn_ctx_entity_bootstrap_allowed(TEXT,TEXT,UUID,UUID) FROM PUBLIC;
+REVOKE ALL ON FUNCTION mizan_auth.fn_assert_signing_key(TEXT,BYTEA) FROM PUBLIC;
+GRANT USAGE ON SCHEMA mizan_auth TO mizan_app, mizan_internal;
+GRANT EXECUTE ON FUNCTION mizan_auth.fn_ctx_entity_bootstrap_allowed(TEXT,TEXT,UUID,UUID) TO mizan_app, mizan_internal;
+GRANT EXECUTE ON FUNCTION mizan_auth.fn_assert_signing_key(TEXT,BYTEA) TO mizan_app, mizan_internal;
+GRANT EXECUTE ON FUNCTION public.fn_ctx_resolve_principal(TEXT,TEXT) TO mizan_app, mizan_internal;
+GRANT EXECUTE ON FUNCTION public.fn_ctx_resolve_entity(TEXT,TEXT,UUID) TO mizan_app, mizan_internal;
