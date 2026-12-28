@@ -41,7 +41,7 @@ BEGIN
            OR (c->>'exp')::numeric <= v_now
            OR (c->>'exp')::numeric - (c->>'iat')::numeric NOT BETWEEN 1 AND 60
            OR (c->>'iat')::numeric > v_now + 5 OR NULLIF(c->>'sub', '') IS NULL THEN RETURN NULL; END IF;
-        IF NOT CASE c->>'scope'
+        IF (CASE c->>'scope'
           WHEN 'BOOTSTRAP' THEN c->>'principal' IS NULL AND c->>'ae' IS NULL AND c->>'ws' IS NULL
           WHEN 'PRINCIPAL' THEN c->>'principal' IS NOT NULL AND c->>'ae' IS NULL
             AND EXISTS (SELECT 1 FROM public.principals p WHERE p.id=(c->>'principal')::uuid AND p.firebase_uid=c->>'sub' AND p.status='active')
@@ -69,7 +69,7 @@ BEGIN
                 AND NOT EXISTS (SELECT 1 FROM public.accounting_entity_memberships em WHERE em.accounting_entity_id=ae.id)
             )
           ELSE false
-        END THEN RETURN NULL; END IF;
+        END) IS NOT TRUE THEN RETURN NULL; END IF;
         RETURN c;
       EXCEPTION WHEN OTHERS THEN RETURN NULL;
       END;
