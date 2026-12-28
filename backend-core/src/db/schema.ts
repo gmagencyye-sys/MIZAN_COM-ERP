@@ -1636,7 +1636,7 @@ export const accountingEntityPartyLinks = pgTable(
   },
   (t) => [
     unique("accounting_entity_party_links_accounting_entity_id_id_key").on(t.accountingEntityId, t.id),
-    unique("accounting_entity_party_links_accounting_entity_id_workspace_party_id_key").on(t.accountingEntityId, t.workspacePartyId),
+    unique("accounting_entity_party_links_accounting_entity_id_workspace_pa").on(t.accountingEntityId, t.workspacePartyId),
     unique("accounting_entity_party_links_accounting_entity_id_code_key").on(t.accountingEntityId, t.code),
     foreignKey({
       name: "accounting_entity_party_links_workspace_party_id_fkey",
@@ -1644,12 +1644,12 @@ export const accountingEntityPartyLinks = pgTable(
       foreignColumns: [workspacePartyIdentities.id],
     }),
     foreignKey({
-      name: "fk_accounting_entity_party_links_ae_currency",
+      name: "accounting_entity_party_links_accounting_entity_id_currency_cod",
       columns: [t.accountingEntityId, t.currencyCode],
       foreignColumns: [currencies.accountingEntityId, currencies.code],
     }),
     foreignKey({
-      name: "fk_accounting_entity_party_links_ae_control_account",
+      name: "accounting_entity_party_links_accounting_entity_id_control_acco",
       columns: [t.accountingEntityId, t.controlAccountId],
       foreignColumns: [ledgerAccounts.accountingEntityId, ledgerAccounts.id],
     }),
