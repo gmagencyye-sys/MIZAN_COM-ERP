@@ -95,14 +95,21 @@ export const workspacePartyIdentities = pgTable(
   "workspace_party_identities",
   {
     id: uuid("id").defaultRandom().primaryKey(),
-    workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id),
+    workspaceId: uuid("workspace_id").notNull(),
     displayName: text("display_name").notNull(),
     taxIdentifier: text("tax_identifier"),
     phone: text("phone"),
     email: text("email"),
     createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [unique("workspace_party_identities_workspace_id_id_key").on(t.workspaceId, t.id)]
+  (t) => [
+    unique("workspace_party_identities_workspace_id_id_key").on(t.workspaceId, t.id),
+    foreignKey({
+      name: "workspace_party_identities_workspace_id_fkey",
+      columns: [t.workspaceId],
+      foreignColumns: [workspaces.id],
+    }),
+  ]
 );
 
 export const currencies = pgTable(
@@ -1624,7 +1631,7 @@ export const accountingEntityPartyLinks = pgTable(
   "accounting_entity_party_links",
   {
     id: uuid("id").defaultRandom().primaryKey(),
-    accountingEntityId: uuid("accounting_entity_id").notNull().references(() => accountingEntities.id),
+    accountingEntityId: uuid("accounting_entity_id").notNull(),
     workspacePartyId: uuid("workspace_party_id").notNull(),
     partyKind: text("party_kind").notNull(),
     code: text("code").notNull(),
@@ -1638,6 +1645,11 @@ export const accountingEntityPartyLinks = pgTable(
     unique("accounting_entity_party_links_accounting_entity_id_id_key").on(t.accountingEntityId, t.id),
     unique("accounting_entity_party_links_accounting_entity_id_workspace_pa").on(t.accountingEntityId, t.workspacePartyId),
     unique("accounting_entity_party_links_accounting_entity_id_code_key").on(t.accountingEntityId, t.code),
+    foreignKey({
+      name: "accounting_entity_party_links_accounting_entity_id_fkey",
+      columns: [t.accountingEntityId],
+      foreignColumns: [accountingEntities.id],
+    }),
     foreignKey({
       name: "accounting_entity_party_links_workspace_party_id_fkey",
       columns: [t.workspacePartyId],
