@@ -266,6 +266,8 @@ describe("SEC-02: Fail-Closed Firebase ID Token Revocation & Production Safety S
       FIREBASE_PROJECT_ID: "mizan-erp-prod",
       ALLOWED_CORS_ORIGINS: "https://erp.mizan.example",
       PRIVATE_MEDIA_STORAGE_DIR: "/var/lib/mizan/private-media",
+      MIZAN_DB_CONTEXT_KEY: "b".repeat(64),
+      MIZAN_DB_CONTEXT_KEY_ID: "test-sec02-key",
       FIREBASE_AUTH_EMULATOR_HOST: "127.0.0.1:9099",
     };
 
@@ -284,6 +286,8 @@ describe("SEC-02: Fail-Closed Firebase ID Token Revocation & Production Safety S
       FIREBASE_PROJECT_ID: "mizan-erp-staging",
       ALLOWED_CORS_ORIGINS: "https://staging.mizan.example",
       PRIVATE_MEDIA_STORAGE_DIR: "/var/lib/mizan/private-media",
+      MIZAN_DB_CONTEXT_KEY: "b".repeat(64),
+      MIZAN_DB_CONTEXT_KEY_ID: "test-sec02-key",
       FIREBASE_AUTH_EMULATOR_HOST: "127.0.0.1:9099",
     };
 
@@ -302,6 +306,8 @@ describe("SEC-02: Fail-Closed Firebase ID Token Revocation & Production Safety S
       FIREBASE_PROJECT_ID: "mizan-erp-test",
       ALLOWED_CORS_ORIGINS: "https://test.mizan.example",
       PRIVATE_MEDIA_STORAGE_DIR: "/tmp/mizan-test",
+      MIZAN_DB_CONTEXT_KEY: "b".repeat(64),
+      MIZAN_DB_CONTEXT_KEY_ID: "test-sec02-key",
       FIREBASE_AUTH_EMULATOR_HOST: "127.0.0.1:9099",
     };
 
@@ -320,6 +326,8 @@ describe("SEC-02: Fail-Closed Firebase ID Token Revocation & Production Safety S
       FIREBASE_PROJECT_ID: "mizan-erp-prod",
       ALLOWED_CORS_ORIGINS: "https://erp.mizan.example",
       PRIVATE_MEDIA_STORAGE_DIR: "/var/lib/mizan/private-media",
+      MIZAN_DB_CONTEXT_KEY: "b".repeat(64),
+      MIZAN_DB_CONTEXT_KEY_ID: "test-sec02-key",
     };
     const stagingEnv = { ...prodEnv, MIZAN_APP_ENV: "staging" };
     const dummyVerifier = { verifyIdToken: async () => ({}) } as any;
@@ -343,6 +351,8 @@ describe("SEC-02: Fail-Closed Firebase ID Token Revocation & Production Safety S
       FIREBASE_PROJECT_ID: "mizan-erp-prod",
       ALLOWED_CORS_ORIGINS: "https://erp.mizan.example",
       PRIVATE_MEDIA_STORAGE_DIR: "/var/lib/mizan/private-media",
+      MIZAN_DB_CONTEXT_KEY: "b".repeat(64),
+      MIZAN_DB_CONTEXT_KEY_ID: "test-sec02-key",
     };
     const stagingEnv = { ...prodEnv, MIZAN_APP_ENV: "staging" };
     const dummyChecker = { isTokenRevoked: async () => false } as any;

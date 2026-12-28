@@ -39,7 +39,7 @@ describe("Phase C: Fail-Closed Runtime Configuration (parseMizanRuntimeConfig)",
     assert.throws(() => createProductionMizanRuntime({ ...validProdEnv, MIZAN_DB_CONTEXT_KEY: "not-hex", MIZAN_DB_CONTEXT_KEY_ID: "key-1" }), /MIZAN_DB_CONTEXT_KEY/);
     assert.throws(() => createProductionMizanRuntime({
       ...validProdEnv, MIZAN_DB_CONTEXT_KEY: "a".repeat(64), MIZAN_DB_CONTEXT_KEY_ID: "key-1",
-    }, { skipDbContextKeyCheck: true }), /forbidden/);
+    }, { skipDbContextKeyCheck: true }), /FORBIDDEN/i);
   });
 
   it("parses valid production configuration and keeps cloud AI fail-closed by default", () => {
