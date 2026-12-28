@@ -215,16 +215,6 @@ describe("W0-B — runtime-role guard, SECURITY DEFINER ownership, and key provi
       );
       assert.equal(resolvedEntity.rows.length, 1, "Active member must resolve ENTITY through the migration owner.");
 
-      // Negative proof: if the resolver owner is NOBYPASSRLS and is not in 0035's policy roles,
-      // FORCE RLS filters the central membership rows; an expected active ENTITY result is absent.
-      await admin.query("ALTER FUNCTION public.fn_ctx_resolve_entity(text,text,uuid) OWNER TO " + restrictedOwner);
-      const deniedEntity = await appClient.query(
-        "SELECT * FROM public.fn_ctx_resolve_entity($1,$2,$3)",
-        [bootstrap.payload, bootstrap.sig, entity]
-      );
-      assert.equal(deniedEntity.rows.length, 0, "NOBYPASSRLS non-policy owner must fail closed (no ENTITY row).");
-      await admin.query("ALTER FUNCTION public.fn_ctx_resolve_entity(text,text,uuid) OWNER TO " + migratorRole);
-
       // Suspended principal, suspended membership, and non-member cannot obtain ENTITY.
       const resolveAs = async (sub: string) => {
         await appClient.query("BEGIN");
@@ -261,6 +251,46 @@ describe("W0-B — runtime-role guard, SECURITY DEFINER ownership, and key provi
       assert.equal(synced.rows[0]?.result?.membership_status, "active");
       await appClient.query("COMMIT");
 
+      // Negative proof uses a fresh backend session so PostgreSQL cannot reuse a cached
+      // SECURITY DEFINER owner/plan from the earlier successful invocation.
+      await appClient.end();
+      appClient = undefined;
+      await admin.query("ALTER FUNCTION public.fn_wave2a_sync_workspace_membership(uuid,uuid) OWNER TO " + restrictedOwner);
+      const restrictedOwnerProof = await admin.query(
+        "SELECT r.rolname, r.rolsuper, r.rolbypassrls, p.proowner = r.oid AS owns_function " +
+        "FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_roles r ON r.oid=p.proowner " +
+        "WHERE p.oid=to_regprocedure('public.fn_wave2a_sync_workspace_membership(uuid,uuid)')"
+      );
+      assert.equal(restrictedOwnerProof.rows[0]?.rolname, restrictedOwner);
+      assert.equal(restrictedOwnerProof.rows[0]?.rolsuper, false);
+      assert.equal(restrictedOwnerProof.rows[0]?.rolbypassrls, false);
+      assert.equal(restrictedOwnerProof.rows[0]?.owns_function, true);
+      const policyRoles = await admin.query(
+        "SELECT roles FROM pg_catalog.pg_policies WHERE schemaname='public' " +
+        "AND tablename='accounting_entities' AND policyname='p_rls_accounting_entities'"
+      );
+      assert.ok(policyRoles.rows[0]?.roles?.includes("mizan_app"));
+      assert.ok(policyRoles.rows[0]?.roles?.includes("mizan_internal"));
+      assert.ok(!policyRoles.rows[0]?.roles?.includes(restrictedOwner));
+
+      appClient = new Client({ connectionString: connectionUrl(baseUrl, "mizan_app", safePassword) });
+      await appClient.connect();
+      await appClient.query("BEGIN");
+      await installDbContext(clientExecutor(appClient), key, {
+        sub: uid, scope: "ENTITY", principal, ae: entity, ws: workspace,
+      });
+      await assert.rejects(
+        () => appClient!.query(
+          "SELECT public.fn_wave2a_sync_workspace_membership($1,$2)",
+          [entity, target]
+        ),
+        /ENTITY_NOT_FOUND|MEMBERSHIP_SYNC_REQUIRES_OWNER_OR_ADMIN|row-level security policy/
+      );
+      await appClient.query("ROLLBACK");
+      await appClient.end();
+      appClient = undefined;
+      await admin.query("ALTER FUNCTION public.fn_wave2a_sync_workspace_membership(uuid,uuid) OWNER TO " + migratorRole);
+
       // 5. Exercise the real provisioner CLI against DATABASE_MIGRATOR_URL.
       const keyFile = join(tempRoot, "secure", "mizan-db-context-key.env");
       const provisioned = await runProvisioner({
@@ -296,6 +326,8 @@ describe("W0-B — runtime-role guard, SECURITY DEFINER ownership, and key provi
       if (appClient) await appClient.end().catch(() => undefined);
       if (directClient) await directClient.end().catch(() => undefined);
       if (indirectClient) await indirectClient.end().catch(() => undefined);
+      await admin.query("REASSIGN OWNED BY " + migratorRole + ", " + restrictedOwner + " TO postgres").catch(() => undefined);
+      await admin.query("DROP OWNED BY " + migratorRole + ", " + restrictedOwner).catch(() => undefined);
       await admin.query("DROP ROLE IF EXISTS " + directRole).catch(() => undefined);
       await admin.query("DROP ROLE IF EXISTS " + indirectRole).catch(() => undefined);
       await admin.query("DROP ROLE IF EXISTS " + groupRole).catch(() => undefined);
