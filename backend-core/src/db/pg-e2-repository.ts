@@ -86,7 +86,7 @@ async function lookupIdempotencyInTx(
     `SELECT request_hash,
             request_hash_version,
             actor_principal_id,
-            NULLIF(current_setting('app.principal_id', true), '') AS session_principal_id,
+            (public.fn_current_principal_id())::text AS session_principal_id,
             response_body
      FROM public.idempotency_records
      WHERE accounting_entity_id = $1 AND idempotency_key = $2
@@ -123,7 +123,7 @@ async function saveIdempotencyInTx(
     `INSERT INTO public.idempotency_records (
        accounting_entity_id, idempotency_key, request_hash, request_hash_version,
        state, resource_id, actor_principal_id, response_digest, response_body
-     ) VALUES ($1,$2,$3,$4,'committed',$5,COALESCE($6::uuid, NULLIF(current_setting('app.principal_id', true), '')::uuid),$7,$8::jsonb)`,
+     ) VALUES ($1,$2,$3,$4,'committed',$5,COALESCE($6::uuid, (public.fn_current_principal_id())::text::uuid),$7,$8::jsonb)`,
     [
       aeId,
       idempotencyKey,

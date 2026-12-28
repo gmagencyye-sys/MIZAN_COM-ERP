@@ -13,6 +13,27 @@ import {
   type PgSessionRunner,
 } from "../src/db/pg-repository.js";
 
+// temporary per-process signing key, generated at run time
+const testKid = `test-${randomBytes(6).toString("hex")}`;
+const testKey = randomBytes(32).toString("hex");
+process.env["MIZAN_DB_CONTEXT_KEY"] = testKey;
+process.env["MIZAN_DB_CONTEXT_KEY_ID"] = testKid;
+
+function withTestKey(runner: PgSessionRunner, admin: SqlExecutor): PgSessionRunner {
+  let ready: Promise<unknown> | undefined;
+  return {
+    ...runner,
+    async withTransaction<T>(fn: (client: SqlExecutor) => Promise<T>): Promise<T> {
+      ready ??= admin.query(
+        "INSERT INTO mizan_auth.signing_keys (kid,key,not_after) VALUES ($1,decode($2,'hex'),now()+interval '1 day') ON CONFLICT (kid) DO NOTHING",
+        [testKid, testKey]
+      );
+      await ready;
+      return runner.withTransaction(fn);
+    },
+  };
+}
+
 /**
  * Shared PostgreSQL / PGlite Test Harness (`test-pg/`)
  *
@@ -181,7 +202,7 @@ export async function createIsolatedDb(
       serverVersionNum: ver.rows[0]?.num ?? 0,
       pool,
       adminExec,
-      runner,
+      runner: withTestKey(runner, adminExec),
       async close() {
         isClosing = true;
         await drainPoolAndWaitSockets(pool, livePoolClients, 4000);
@@ -309,7 +330,7 @@ export async function createDirectTestDbHarness(): Promise<IsolatedDb> {
       serverVersionNum: ver.rows[0]?.num ?? 0,
       pool,
       adminExec,
-      runner,
+      runner: withTestKey(runner, adminExec),
       async close() {
         isClosing = true;
         await drainPoolAndWaitSockets(pool, liveClients, 4000);

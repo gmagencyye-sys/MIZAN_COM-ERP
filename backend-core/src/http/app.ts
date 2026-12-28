@@ -1,3 +1,4 @@
+import { runWithIdentity } from "../security/identity-context.js";
 import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import type { Context } from "hono";
@@ -240,6 +241,7 @@ export function createMizanBackendApp(deps: MizanBackendDeps): Hono {
     ...(deps.rateLimitConfig ? { config: deps.rateLimitConfig } : {}),
     buildMeta,
   });
+  app.use("/api/v1/*", (_c, next) => runWithIdentity(next));
   app.use("/api/v1/*", rateLimiter.middleware);
 
   const emitDiagnostic = (params: {

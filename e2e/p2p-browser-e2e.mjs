@@ -252,6 +252,14 @@ async function main() {
         await pool.query(sql);
       },
     };
+    {
+      const { randomBytes } = await import("node:crypto");
+      const key = randomBytes(32);
+      process.env.MIZAN_DB_CONTEXT_KEY = key.toString("hex");
+      process.env.MIZAN_DB_CONTEXT_KEY_ID = "e2e-" + randomBytes(6).toString("hex");
+      await pool.query("INSERT INTO mizan_auth.signing_keys (kid,key,not_after) VALUES ($1,$2,now()+interval '1 hour')",
+        [process.env.MIZAN_DB_CONTEXT_KEY_ID, key]);
+    }
     const runner = pgRepo.createNodePgRunner(pool);
 
     const appliedMigrations = await pgMigrator.runForwardOnlyMigrations(adminExec, MIGRATIONS_DIR);

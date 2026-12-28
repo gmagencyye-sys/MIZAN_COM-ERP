@@ -1,3 +1,4 @@
+import { setVerifiedIdentity } from "./identity-context.js";
 import type { ActorSnapshot, EntityIdentitySnapshot } from "../contracts/attribution.js";
 import { MizanApiError } from "../contracts/error-catalog.js";
 import type { RoleCode } from "./permissions.js";
@@ -112,6 +113,7 @@ async function verifyNonAnonymousBearerToken(
     );
   }
 
+  setVerifiedIdentity(claims);
   return claims;
 }
 
