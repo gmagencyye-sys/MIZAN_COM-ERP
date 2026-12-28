@@ -1,3 +1,4 @@
+import { signTestSession } from "./isolated-db.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { describe, it } from "node:test";
@@ -328,7 +329,7 @@ describe("Batch 3 Final V1.0 — Full PostgreSQL Integration & Accounting Integr
     const db = await createIsolatedDb("e2e");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length,  33, "Expected all 33 forward-only migrations");
+      assert.equal(migs.length,  35, "Expected all 35 forward-only migrations");
       assert.ok(migs[14]?.filename.startsWith("0015_") && migs[14]?.newlyApplied === true);
       assert.ok(migs[15]?.filename.startsWith("0016_") && migs[15]?.newlyApplied === true);
       assert.ok(migs[16]?.filename.startsWith("0017_") && migs[16]?.newlyApplied === true);
@@ -337,7 +338,7 @@ describe("Batch 3 Final V1.0 — Full PostgreSQL Integration & Accounting Integr
       assert.ok(migs[19]?.filename.startsWith("0020_") && migs[19]?.newlyApplied === true);
 
       const secondRun = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(secondRun.length,  33);
+      assert.equal(secondRun.length, 35);
       assert.equal(secondRun.filter((m) => m.newlyApplied).length, 0);
 
       const w = await seedBatch3World(db.adminExec);
@@ -1091,13 +1092,13 @@ describe("Batch 3 Final V1.0 — Full PostgreSQL Integration & Accounting Integr
         // Transaction 1 locks period1 FOR UPDATE and closes it
         await c1.query("BEGIN");
         await c1.query("SET LOCAL ROLE mizan_app");
-        await c1.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
+        await signTestSession(db, c1, w.aeA);
         await c1.query(`SELECT status FROM public.fiscal_periods WHERE id = $1 FOR UPDATE`, [w.period1Id]);
 
         // Transaction 2 tries to post a JE into period1 while c1 holds FOR UPDATE -> MUST block until c1 updates/commits, then fail PERIOD_CLOSED!
         await c2.query("BEGIN");
         await c2.query("SET LOCAL ROLE mizan_app");
-        await c2.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
+        await signTestSession(db, c2, w.aeA);
         const jeId = randomUUID();
         const tx2Promise = c2.query(
           `INSERT INTO public.journal_entries (

@@ -1,3 +1,4 @@
+import { bindIdentity } from "../security/identity-context.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
@@ -94,7 +95,7 @@ export function createNodePgRunner(pool: Pool): PgSessionRunner {
       };
       try {
         await client.query("BEGIN");
-        const result = await fn(adapter);
+        const result = await fn(bindIdentity(adapter));
         await client.query("COMMIT");
         return result;
       } catch (err) {
@@ -122,7 +123,7 @@ export function createSingleExecutorPgRunner(executor: SqlExecutor): PgSessionRu
       const run = txChain.then(async () => {
         await executor.query("BEGIN");
         try {
-          const result = await fn(executor);
+          const result = await fn(bindIdentity(executor));
           await executor.query("COMMIT");
           return result;
         } catch (err) {

@@ -258,7 +258,30 @@ async function main() {
     const runner = pgRepo.createNodePgRunner(pool);
 
     const appliedMigrations = await pgMigrator.runForwardOnlyMigrations(adminExec, MIGRATIONS_DIR);
-    assert.equal(appliedMigrations.length, 33, "Expected all 33 forward-only migrations (0001..0033)");
+    {
+      const { randomBytes } = await import("node:crypto");
+      const key = randomBytes(32);
+      process.env.MIZAN_DB_CONTEXT_KEY = key.toString("hex");
+      process.env.MIZAN_DB_CONTEXT_KEY_ID = "e2e-" + randomBytes(6).toString("hex");
+      await pool.query("INSERT INTO mizan_auth.signing_keys (kid,key,not_after) VALUES ($1,$2,now()+interval '1 hour')",
+        [process.env.MIZAN_DB_CONTEXT_KEY_ID, key]);
+    }
+
+    // verification reads run as the entity's real active owner
+    const w0bIdentity = await import(pathToFileURL(join(BACKEND_DIST, "security", "identity-context.js")).href);
+    const asOwner = async (aeId, ...args) => {
+      const owner = await pool.query(
+        `SELECT p.firebase_uid FROM public.accounting_entity_memberships m
+           JOIN public.principals p ON p.id = m.principal_id
+          WHERE m.accounting_entity_id = $1 AND m.role_code = 'owner'
+            AND m.status = 'active' AND p.status = 'active' LIMIT 1`, [aeId]);
+      assert.ok(owner.rows[0], "no active owner for entity");
+      return w0bIdentity.runWithIdentity(() => {
+        w0bIdentity.setVerifiedIdentity({ firebaseUid: owner.rows[0].firebase_uid });
+        return pgRepo.withTenantAppTransaction(runner, aeId, ...args);
+      });
+    };
+    assert.equal(appliedMigrations.length, 35, "Expected all 35 forward-only migrations (0001..0035)");
     assert.equal(appliedMigrations[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
     assert.equal(appliedMigrations[21]?.filename, "0022_e1_universal_foundation.sql");
     assert.equal(appliedMigrations[22]?.filename, "0023_e1_registry_sync_and_e2_completion.sql");
@@ -997,7 +1020,7 @@ async function main() {
       checkerPage.click('[data-testid="create-bank-btn"]')
     );
 
-    const accountsDb = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const accountsDb = await asOwner(aeId, async (tx) => {
       const ca = await tx.query(`SELECT id FROM public.cash_accounts WHERE accounting_entity_id = $1 AND code = 'CSH-SAR'`, [aeId]);
       const bs = await tx.query(`SELECT id FROM public.bank_accounts WHERE accounting_entity_id = $1 AND code = 'BNK-SAR'`, [aeId]);
       const be = await tx.query(`SELECT id FROM public.bank_accounts WHERE accounting_entity_id = $1 AND code = 'BNK-EUR'`, [aeId]);
@@ -1168,7 +1191,7 @@ async function main() {
     ]);
     assert.equal((await e3ResolveAfterReload.json())?.data?.tier?.tier_code, e3TierCode, "Price Tier resolve must still work after reload");
 
-    const e3Persisted = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const e3Persisted = await asOwner(aeId, async (tx) => {
       const lead = await tx.query(
         `SELECT id, lead_code, contact_name FROM public.crm_leads WHERE accounting_entity_id = $1 AND id = $2::uuid`,
         [aeId, e3LeadId]
@@ -1273,7 +1296,7 @@ async function main() {
     assert.ok([200, 201].includes(e3ToleranceRes.status), "E3 P2P matching tolerances must be configured");
 
     // Opening inventory is a balanced GL journal plus the canonical stock movement, FIFO layer and warehouse balance.
-    const e3Opening = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const e3Opening = await asOwner(aeId, async (tx) => {
       const openingJeId = randomUUID();
       const seq = await tx.query(
         "SELECT public.fn_allocate_document_sequence($1::uuid, 'GLOBAL', 'JE_ENTRY_NUM')::text AS seq",
@@ -1404,7 +1427,7 @@ async function main() {
     const e3ConvertBody = await e3ConvertResponse.json();
     const e3SalesOrderId = e3ConvertBody.resource_id ?? e3ConvertBody.data?.id;
     assert.ok(e3SalesOrderId, "M07 conversion must return the M08 sales-order ID");
-    const e3QuotationProof = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const e3QuotationProof = await asOwner(aeId, async (tx) => {
       const quote = await tx.query(
         `SELECT status, current_revision_no, grand_total_minor::text AS total
          FROM public.quotations WHERE accounting_entity_id = $1 AND id = $2::uuid`,
@@ -1460,7 +1483,7 @@ async function main() {
       is_active: true,
     });
     assert.equal(e3PosJournalRes.status, 201, "M09 must have a real active journal before checkout");
-    const e3PosPrerequisites = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const e3PosPrerequisites = await asOwner(aeId, async (tx) => {
       const journals = await tx.query(
         `SELECT id, code, is_active FROM public.journals
          WHERE accounting_entity_id = $1 AND code = $2 AND is_active = true`,
@@ -1531,7 +1554,7 @@ async function main() {
     ]);
     assert.equal(e3SessionCloseResponse.status(), 200, "M09 close must return 200");
 
-    const e3PosProof = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const e3PosProof = await asOwner(aeId, async (tx) => {
       const session = await tx.query(
         `SELECT status, opening_float_minor::text AS opening_float_minor,
                 closing_counted_minor::text AS closing_counted_minor, variance_minor::text AS variance_minor
@@ -1589,7 +1612,7 @@ async function main() {
     await checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes("/sales-orders") && r.status() === 200);
     await checkerPage.waitForSelector('[data-testid="e3-select-row-' + e3SalesOrderId + '"]');
     await checkerPage.click('[data-testid="e3-select-row-' + e3SalesOrderId + '"]');
-    const e3SourceLine = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const e3SourceLine = await asOwner(aeId, async (tx) => {
       const line = await tx.query(
         `SELECT id, warehouse_id, qty_ordered_scaled::text AS qty_ordered_scaled
          FROM public.sales_order_lines WHERE accounting_entity_id = $1 AND sales_order_id = $2::uuid
@@ -1617,7 +1640,7 @@ async function main() {
     const e3DeliveryBody = await e3DeliveryResponse.json();
     const e3DeliveryId = e3DeliveryBody.resource_id ?? e3DeliveryBody.data?.id;
     assert.ok(e3DeliveryId, "M11 delivery must return a delivery ID");
-    const e3DeliveryProof = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const e3DeliveryProof = await asOwner(aeId, async (tx) => {
       const delivery = await tx.query(
         `SELECT id, status, journal_entry_id FROM public.sales_deliveries
          WHERE accounting_entity_id = $1 AND id = $2::uuid`,
@@ -1754,7 +1777,7 @@ async function main() {
     assert.ok(e3M14Responses.some((r) => r.method === "POST" && r.path.endsWith("/approve") && r.status === 200), "M14 supplier invoice must be approved");
     assert.ok(e3M14Responses.some((r) => r.method === "POST" && r.path.endsWith("/post") && r.status === 200), "M14 supplier invoice must post");
 
-    const e3M14Proof = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const e3M14Proof = await asOwner(aeId, async (tx) => {
       const po = await tx.query(
         `SELECT status FROM public.purchase_orders WHERE accounting_entity_id = $1 AND id = $2::uuid`,
         [aeId, e3PurchaseOrderId]
@@ -1893,7 +1916,7 @@ async function main() {
     assert.equal(m13RunDueBody?.data?.claimed, 1, "M13 run-due must claim the one scheduled template");
     const m13Generated = m13RunDueBody?.data?.results?.find((row) => row.status === "created");
     assert.ok(m13Generated?.document_id, "M13 run-due must create a real sales invoice draft");
-    const m13GeneratedDraft = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const m13GeneratedDraft = await asOwner(aeId, async (tx) => {
       const template = await tx.query(
         "SELECT id, document_payload->>'party_id' AS payload_party_id, document_payload->>'currency_code' AS payload_currency FROM public.recurring_templates WHERE accounting_entity_id = $1 AND template_code = $2",
         [aeId, m13TemplateCode]
@@ -1957,7 +1980,7 @@ async function main() {
     await syncPageToTab(makerPage, "nav-commercial");
     await makerPage.click('[data-testid="commercial-tab-recurring"]');
     await makerPage.waitForSelector('[data-testid="m13-recurring-workspace"]');
-    const m13Persisted = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const m13Persisted = await asOwner(aeId, async (tx) => {
       const template = await tx.query(
         "SELECT id, template_code, amount_minor::text AS amount_minor, cadence, document_payload->>'party_id' AS payload_party_id FROM public.recurring_templates WHERE accounting_entity_id = $1 AND template_code = $2",
         [aeId, m13TemplateCode]
@@ -2022,7 +2045,7 @@ async function main() {
     assert.ok(m56JobId, "M56 backup create must return a job ID");
     await checkerPage.waitForSelector('[data-testid="m56-backup-detail"]');
     await checkerPage.waitForSelector('[data-testid="m56-verify-restore"]');
-    const m56Created = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const m56Created = await asOwner(aeId, async (tx) => {
       const job = await tx.query(
         "SELECT id, status, encryption_alg, checksum_sha256, sha256_hex, iv_b64, auth_tag_b64, ciphertext_b64, verification_status FROM public.backup_jobs WHERE accounting_entity_id = $1 AND id = $2::uuid",
         [aeId, m56JobId]
@@ -2064,7 +2087,7 @@ async function main() {
     await checkerPage.waitForSelector('[data-testid="e3-operational-workspace"]');
     await checkerPage.click('[data-testid="e3-tab-M56"]');
     await checkerPage.waitForSelector('[data-testid="m56-backup-detail"]');
-    const m56Verified = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const m56Verified = await asOwner(aeId, async (tx) => {
       const job = await tx.query(
         "SELECT status, verification_status, verified_at_utc, checksum_sha256, encryption_alg FROM public.backup_jobs WHERE accounting_entity_id = $1 AND id = $2::uuid",
         [aeId, m56JobId]
@@ -2166,7 +2189,7 @@ async function main() {
       makerPage.click('[data-testid="submit-transfer-btn"]')
     );
 
-    const revTargetTransfer = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const revTargetTransfer = await asOwner(aeId, (tx) =>
       tx.query(
         `SELECT document_number FROM public.treasury_transfers
          WHERE accounting_entity_id = $1 AND reference = 'REV-SLIP-01' LIMIT 1`,
@@ -2220,7 +2243,7 @@ async function main() {
       makerPage.click('[data-testid="create-expense-btn"]')
     );
 
-    const expDb = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const expDb = await asOwner(aeId, (tx) =>
       tx.query(
         `SELECT id, document_number, duplicate_warning_flag
          FROM public.expenses
@@ -2300,7 +2323,7 @@ async function main() {
       makerPage.click('[data-testid="create-recon-session-btn"]')
     );
 
-    const reconDb = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const reconDb = await asOwner(aeId, (tx) =>
       tx.query(
         `SELECT id, document_number FROM public.bank_reconciliation_sessions
          WHERE accounting_entity_id = $1 ORDER BY created_at_utc DESC LIMIT 1`,
@@ -2483,7 +2506,7 @@ async function main() {
       makerPage.click('[data-testid="create-depr-run-btn"]')
     );
 
-    const deprDb = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const deprDb = await asOwner(aeId, (tx) =>
       tx.query(
         `SELECT id, document_number FROM public.depreciation_runs
          WHERE accounting_entity_id = $1 AND fiscal_period_id = $2 LIMIT 1`,
@@ -2538,7 +2561,7 @@ async function main() {
       makerPage.click('[data-testid="submit-fx-proposal-btn"]')
     );
 
-    const fxProp1Db = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const fxProp1Db = await asOwner(aeId, (tx) =>
       tx.query(
         `SELECT document_number FROM public.exchange_rate_proposals
          WHERE accounting_entity_id = $1 ORDER BY proposed_at_utc DESC LIMIT 1`,
@@ -2559,7 +2582,7 @@ async function main() {
       makerPage.click('[data-testid="create-fx-reval-btn"]')
     );
 
-    const fxBatch1Db = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const fxBatch1Db = await asOwner(aeId, (tx) =>
       tx.query(
         `SELECT id, document_number, total_gain_loss_base_minor::text AS gl_minor
          FROM public.fx_revaluation_batches WHERE accounting_entity_id = $1 AND fiscal_period_id = $2 LIMIT 1`,
@@ -2683,7 +2706,7 @@ async function main() {
       makerPage.click('[data-testid="dispose-fa-FA-SRV-01"]')
     );
 
-    const fa1Row = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const fa1Row = await asOwner(aeId, (tx) =>
       tx.query(`SELECT id, status FROM public.fixed_assets WHERE accounting_entity_id = $1 AND asset_code = 'FA-SRV-01'`, [aeId])
     );
     assert.equal(fa1Row.rows[0].status, "disposed");
@@ -2707,7 +2730,7 @@ async function main() {
       makerPage.click('[data-testid="submit-fx-proposal-btn"]')
     );
 
-    const fxProp2Db = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const fxProp2Db = await asOwner(aeId, (tx) =>
       tx.query(
         `SELECT id, document_number FROM public.exchange_rate_proposals
          WHERE accounting_entity_id = $1 ORDER BY proposed_at_utc DESC LIMIT 1`,
@@ -2772,7 +2795,7 @@ async function main() {
       `Expected conflict_reason=SELF_APPROVAL_FORBIDDEN, got ${JSON.stringify(m45SelfApproveRes.json)}`
     );
 
-    const m45PendingCheck = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const m45PendingCheck = await asOwner(aeId, async (tx) => {
       const appRes = await tx.query(
         `SELECT status, maker_user_id, checker_user_id
          FROM public.approval_instances
@@ -2829,7 +2852,7 @@ async function main() {
       makerPage.click('[data-testid="create-fx-reval-btn"]')
     );
 
-    const fxBatch2Db = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const fxBatch2Db = await asOwner(aeId, (tx) =>
       tx.query(
         `SELECT document_number FROM public.fx_revaluation_batches
          WHERE accounting_entity_id = $1 AND fiscal_period_id = $2 LIMIT 1`,
@@ -3143,7 +3166,7 @@ async function main() {
     const hrEmployeeBody = await hrEmployeeResponse.json();
     const hrEmployeeId = hrEmployeeBody?.data?.id;
     assert.ok(hrEmployeeId, "M37 employee creation must return the authoritative employee id");
-    const hrEmployeePg = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const hrEmployeePg = await asOwner(aeId, async (tx) => {
       const row = await tx.query(
         `SELECT id, employee_code, full_name, currency_code, base_salary_minor::text,
                 allowances_minor::text, deductions_minor::text, cost_center_id, status
@@ -3166,7 +3189,7 @@ async function main() {
     await signInAndSync(checkerPage, checkerEmail);
     await clickNavTestId(checkerPage, "nav-employees");
     await checkerPage.waitForSelector('[data-testid="employee-row-' + hrEmployeeCode + '"]');
-    const hrEmployeeAfterReload = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const hrEmployeeAfterReload = await asOwner(aeId, async (tx) => {
       const row = await tx.query(
         `SELECT id, employee_code, cost_center_id, base_salary_minor::text, status
          FROM public.employees
@@ -3207,7 +3230,7 @@ async function main() {
     const hrPayrollCreateBody = await hrPayrollCreateResponse.json();
     const hrPayrollRunId = hrPayrollCreateBody?.data?.id;
     assert.ok(hrPayrollRunId, "M38 payroll creation must return the authoritative payroll run id");
-    const hrPayrollSeed = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const hrPayrollSeed = await asOwner(aeId, async (tx) => {
       const run = await tx.query(
         `SELECT id, run_code, fiscal_period_id, currency_code, exchange_rate::text,
                 gross_total_minor::text, deductions_total_minor::text, net_total_minor::text,
@@ -3283,7 +3306,7 @@ async function main() {
     await checkerPage.waitForFunction(
       () => document.querySelector('[data-testid="payroll-disbursement-status"]')?.getAttribute("data-status") === "unpaid"
     );
-    const hrPostedPg = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const hrPostedPg = await asOwner(aeId, async (tx) => {
       const run = await tx.query(
         `SELECT id, status, journal_entry_id, created_by_user_id, approved_by_user_id, posted_by_user_id
          FROM public.payroll_runs WHERE accounting_entity_id = $1 AND id = $2::uuid`,
@@ -3344,7 +3367,7 @@ async function main() {
     await checkerPage.waitForFunction(
       () => document.querySelector('[data-testid="payroll-disbursement-status"]')?.getAttribute("data-status") === "partially_paid"
     );
-    const hrPartialPg = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const hrPartialPg = await asOwner(aeId, async (tx) => {
       const run = await tx.query(
         `SELECT status, COALESCE((SELECT SUM(a.allocated_minor)
                                    FROM public.payroll_disbursement_allocations a
@@ -3394,7 +3417,7 @@ async function main() {
       () => document.querySelector('[data-testid="payroll-disbursement-status"]')?.getAttribute("data-status") === "paid"
     );
 
-    const hrPayrollFinalPg = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const hrPayrollFinalPg = await asOwner(aeId, async (tx) => {
       const run = await tx.query(
         `SELECT id, run_code, fiscal_period_id, status, journal_entry_id, created_by_user_id,
                 approved_by_user_id, posted_by_user_id, gross_total_minor::text,
@@ -3891,7 +3914,7 @@ async function main() {
     const m39Suffix = randomBytes(4).toString("hex").toUpperCase();
     const m39AssetCode = "M39-E2E-ASSET-" + m39Suffix;
     const m39ContractNo = "M39-E2E-LEASE-" + m39Suffix;
-    const m39Tenant = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const m39Tenant = await asOwner(aeId, async (tx) => {
       const q = await tx.query(
         "SELECT id, party_kind FROM public.accounting_entity_party_links " +
         "WHERE accounting_entity_id=$1 AND code='UP-E2E-01' LIMIT 1",
@@ -3925,7 +3948,7 @@ async function main() {
     const m39AssetId=(await assetRes.json())?.data?.id;
     assert.ok(m39AssetId);
     await checkerPage.getByTestId("rental-asset-row-"+m39AssetId).waitFor();
-    const assetPg=await pgRepo.withTenantAppTransaction(runner,aeId,async(tx)=>{
+    const assetPg=await asOwner(aeId,async(tx)=>{
       const q=await tx.query("SELECT asset_code,status,cost_center_id FROM public.rental_assets WHERE accounting_entity_id=$1 AND id=$2::uuid",[aeId,m39AssetId]);
       return q.rows[0]??null;
     });
@@ -3978,7 +4001,7 @@ async function main() {
     ]);
     await checkerPage.waitForFunction(()=>document.querySelector('[data-testid="rental-contract-status-badge"]')?.getAttribute("data-status")==="active");
 
-    const installmentRows=await pgRepo.withTenantAppTransaction(runner,aeId,async(tx)=>{
+    const installmentRows=await asOwner(aeId,async(tx)=>{
       const q=await tx.query("SELECT id,due_date::text,amount_due_minor::text,amount_collected_minor::text,status,journal_entry_id FROM public.rental_installments WHERE accounting_entity_id=$1 AND rental_contract_id=$2::uuid ORDER BY installment_no",[aeId,m39ContractId]);
       return q.rows;
     });
@@ -4052,7 +4075,7 @@ async function main() {
     ]);
     await checkerPage.waitForFunction(()=>document.querySelector('[data-testid="rental-contract-status-badge"]')?.getAttribute("data-status")==="terminated");
 
-    const pgProof=await pgRepo.withTenantAppTransaction(runner,aeId,async(tx)=>{
+    const pgProof=await asOwner(aeId,async(tx)=>{
       const asset=await tx.query("SELECT asset_code,status,cost_center_id FROM public.rental_assets WHERE accounting_entity_id=$1 AND id=$2::uuid",[aeId,m39AssetId]);
       const contract=await tx.query("SELECT status,rental_asset_id,party_link_id,cost_center_id,rental_receivable_account_id,rental_revenue_account_id,security_deposit_liability_account_id FROM public.rental_contracts WHERE accounting_entity_id=$1 AND id=$2::uuid",[aeId,m39ContractId]);
       const inst=await tx.query("SELECT status,amount_due_minor::text,amount_collected_minor::text,journal_entry_id FROM public.rental_installments WHERE accounting_entity_id=$1 AND id=$2::uuid",[aeId,m39InstallmentId]);
@@ -4112,7 +4135,7 @@ async function main() {
     await checkerPage.getByTestId("rental-asset-row-"+m39AssetId).waitFor();
     await checkerPage.getByTestId("rental-asset-status-select-"+m39AssetId).waitFor();
     assert.equal(await checkerPage.getByTestId("rental-asset-status-select-"+m39AssetId).inputValue(),"available");
-    const reloaded=await pgRepo.withTenantAppTransaction(runner,aeId,async(tx)=>{
+    const reloaded=await asOwner(aeId,async(tx)=>{
       const q=await tx.query("SELECT a.status AS asset_status,c.status AS contract_status,i.status AS installment_status,i.amount_collected_minor::text AS amount FROM public.rental_assets a JOIN public.rental_contracts c ON c.accounting_entity_id=a.accounting_entity_id AND c.rental_asset_id=a.id JOIN public.rental_installments i ON i.accounting_entity_id=c.accounting_entity_id AND i.rental_contract_id=c.id WHERE a.accounting_entity_id=$1 AND a.id=$2::uuid AND c.id=$3::uuid AND i.id=$4::uuid",[aeId,m39AssetId,m39ContractId,m39InstallmentId]);
       return q.rows[0]??null;
     });
@@ -4238,7 +4261,7 @@ async function main() {
     assert.ok(m40SummaryCostText && m40SummaryCostText.includes("75.00"), `Expected 75.00 in summary, got ${m40SummaryCostText}`);
 
     // Direct PostgreSQL proof for M40
-    const m40PgProof = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const m40PgProof = await asOwner(aeId, async (tx) => {
       const proj = await tx.query(
         `SELECT project_code, status, budget_minor::text, cost_center_id FROM public.projects WHERE accounting_entity_id = $1 AND id = $2::uuid`,
         [aeId, m40ProjectId]
@@ -4286,7 +4309,7 @@ async function main() {
     await waitBatch3Mutation(checkerPage, "/capitalize", 200, () =>
       checkerPage.getByTestId("capitalize-fa-" + m41FixedAssetCode).click()
     );
-    const m41FixedAssetRow = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const m41FixedAssetRow = await asOwner(aeId, (tx) =>
       tx.query(
         `SELECT id, status FROM public.fixed_assets WHERE accounting_entity_id = $1 AND asset_code = $2`,
         [aeId, m41FixedAssetCode]
@@ -4389,7 +4412,7 @@ async function main() {
     assert.equal(m41CompleteJson.data.work_order.actual_cost_minor, "13500");
     assert.equal(m41CompleteJson.data.work_order.cost_variance_minor, "1500");
 
-    const m41PgProof = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const m41PgProof = await asOwner(aeId, async (tx) => {
       const row = await tx.query(
         `SELECT status, estimated_cost_minor::text, actual_cost_minor::text,
                 project_id, fixed_asset_id, assigned_employee_id, cost_center_id
@@ -4448,7 +4471,7 @@ async function main() {
     const m42ComponentAId = m42ComponentA.json.resource_id;
     const m42ComponentBId = m42ComponentB.json.resource_id;
     const m42BomCode = "BOM-M42-" + suffix;
-    const m42Before = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const m42Before = await asOwner(aeId, async (tx) => {
       const q = await tx.query(`SELECT
         (SELECT count(*)::text FROM public.journal_entries WHERE accounting_entity_id=$1) AS journal_entries,
         (SELECT count(*)::text FROM public.postings WHERE accounting_entity_id=$1) AS postings,
@@ -4496,7 +4519,7 @@ async function main() {
       checkerPage.getByTestId("m42-confirm-deactivate").click(),
     ]);
     assert.equal(m42DeactivateResponse.status(),200,"M42 deactivation must persist through REST");
-    const m42PgProof = await pgRepo.withTenantAppTransaction(runner, aeId, async tx => {
+    const m42PgProof = await asOwner(aeId, async tx => {
       const h=await tx.query("SELECT id,bom_code,is_active,version_number,deactivation_reason FROM public.bom_headers WHERE accounting_entity_id=$1 AND id=$2::uuid",[aeId,m42BomId]);
       const l=await tx.query("SELECT component_item_id,line_no,required_qty_scaled::text FROM public.bom_lines WHERE accounting_entity_id=$1 AND bom_header_id=$2::uuid ORDER BY line_no",[aeId,m42BomId]);
       const a=await tx.query("SELECT action FROM public.audit_logs WHERE accounting_entity_id=$1 AND entity_table='bom_headers' AND entity_id=$2::uuid ORDER BY created_at_utc",[aeId,m42BomId]);
@@ -4528,7 +4551,7 @@ async function main() {
     console.log("E4_M42_BOM_BROWSER_E2E=PASS (Chromium create/update/deactivate/reload, active M18 items, audit trail, zero accounting/inventory/production effects)");
 
     // Direct PostgreSQL Zero-Variance, M03/M06/M45/M48/M55 & Audit Log Assertions
-    const pgCheck = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const pgCheck = await asOwner(aeId, async (tx) => {
       const ar = await tx.query(`SELECT variance_minor::text FROM public.v_reconciliation_ap WHERE accounting_entity_id = $1`, [aeId]);
       const recAr = await tx.query(`SELECT variance_minor::text FROM public.v_reconciliation_ar WHERE accounting_entity_id = $1`, [aeId]);
       const inv = await tx.query(`SELECT variance_minor::text FROM public.v_reconciliation_inventory WHERE accounting_entity_id = $1`, [aeId]);

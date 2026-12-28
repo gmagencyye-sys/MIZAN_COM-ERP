@@ -528,13 +528,13 @@ describe("M42 PostgreSQL / REST vertical contract", () => {
         db.adminExec,
         DEFAULT_MIGRATIONS_DIR
       );
-      assert.equal(applied.length, 33);
-      assert.equal(applied.filter((entry) => entry.newlyApplied).length, 33);
+      assert.equal(applied.length, 35);
+      assert.equal(applied.filter((entry) => entry.newlyApplied).length, 35);
       const replay = await runForwardOnlyMigrations(
         db.adminExec,
         DEFAULT_MIGRATIONS_DIR
       );
-      assert.equal(replay.length, 33);
+      assert.equal(replay.length, 35);
       assert.ok(replay.every((entry) => !entry.newlyApplied));
 
       const migration0032 = readFileSync(
@@ -1218,7 +1218,7 @@ describe("M42 PostgreSQL / REST vertical contract", () => {
       const execSql = db.adminExec.exec;
       if (!execSql) throw new Error("SqlExecutor.exec is required");
       const priorMigrations = listMigrationFiles(DEFAULT_MIGRATIONS_DIR).filter(
-        (filename) => filename !== "0032_e4_m42_bom_hardening.sql"
+        (filename) => filename !== "0032_e4_m42_bom_hardening.sql" && filename < "0034"
       );
       assert.equal(priorMigrations.length, 32);
       for (const filename of priorMigrations) {

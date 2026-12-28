@@ -17,6 +17,7 @@ import {
 } from "../src/db/pg-repository.js";
 import { createPgWave2bPersistencePort } from "../src/db/pg-wave2b-repository.js";
 import { createMizanBackendApp } from "../src/http/app.js";
+import { runWithIdentity, setVerifiedIdentity } from "../src/security/identity-context.js";
 import type { TokenVerifier, VerifiedTokenClaims } from "../src/security/trusted-context.js";
 import { createIsolatedDb as createSharedIsolatedDb } from "./isolated-db.js";
 
@@ -93,7 +94,7 @@ describe("Wave 2B — Multi-Barcodes, Batches/FEFO & M51 Notifications (PostgreS
     const preDir20 = mkdtempSync(join(tmpdir(), "mizan-pre-0020-"));
     try {
       const allFiles = listMigrationFiles(DEFAULT_MIGRATIONS_DIR);
-      assert.equal(allFiles.length, 33);
+      assert.equal(allFiles.length, 35);
       const pre0020Files = allFiles.filter((f) => f < "0020_");
       assert.equal(pre0020Files.length, 19);
       for (const f of pre0020Files) {
@@ -189,14 +190,14 @@ describe("Wave 2B — Multi-Barcodes, Batches/FEFO & M51 Notifications (PostgreS
 
       // 2. Apply Migration 0020 on top of seeded 0019 state
       const up20Res = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(up20Res.length, 33);
+      assert.equal(up20Res.length, 35);
       assert.ok(up20Res.slice(0, 19).every((r) => r.newlyApplied === false));
       assert.equal(up20Res[19]?.filename, "0020_wave2b_contract_alignment.sql");
       assert.equal(up20Res[19]?.newlyApplied, true);
 
       // 3. Idempotent re-run
       const idempRes = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(idempRes.length, 33);
+      assert.equal(idempRes.length, 35);
       assert.ok(idempRes.every((r) => r.newlyApplied === false));
 
       // Verify pre-0020 data normalization
@@ -283,7 +284,7 @@ describe("Wave 2B — Multi-Barcodes, Batches/FEFO & M51 Notifications (PostgreS
     const db = await createIsolatedDb("e2e");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 33);
+      assert.equal(migs.length, 35);
 
       const tokOwnerA = "tok_w2b_owner_a";
       const tokOperatorA = "tok_w2b_operator_a";
@@ -945,13 +946,17 @@ describe("Wave 2B — Multi-Barcodes, Batches/FEFO & M51 Notifications (PostgreS
 
       // Dedupe isolation check: duplicate emission with same dedupe_key returns null
       const wave2bPgPort = createPgWave2bPersistencePort(db.runner);
-      const secDup = await wave2bPgPort.emitSecurityAlert({
-        accountingEntityId: aeA,
-        principalId: opPrincipalId,
-        title: "Security Alert: Role Policy Change",
-        body: "Duplicate attempt",
-        dedupeKey: alertDedupeKey,
-        nowUtcIso: "2026-03-16T09:05:00.000Z",
+      // W0-B: a direct port call needs a verified identity; the operator emits for itself
+      const secDup = await runWithIdentity(() => {
+        setVerifiedIdentity({ firebaseUid: "uid-w2b-operator-a" });
+        return wave2bPgPort.emitSecurityAlert({
+          accountingEntityId: aeA,
+          principalId: opPrincipalId,
+          title: "Security Alert: Role Policy Change",
+          body: "Duplicate attempt",
+          dedupeKey: alertDedupeKey,
+          nowUtcIso: "2026-03-16T09:05:00.000Z",
+        });
       });
       assert.equal(secDup, null);
 

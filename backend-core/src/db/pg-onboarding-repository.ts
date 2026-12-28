@@ -375,6 +375,9 @@ export function createPgOnboardingPersistencePort(runner: PgSessionRunner): Miza
               actorName,
             ]
           );
+          // Re-sign after the row exists: PostgreSQL now permits only the narrow
+          // ENTITY_BOOTSTRAP transition while this principal's membership is absent.
+          await tx.query("SELECT set_config('app.accounting_entity_id', $1, true)", [aeId]);
 
           let legalEntityId: string | null = null;
           if (payload.legal_name) {
@@ -408,6 +411,8 @@ export function createPgOnboardingPersistencePort(runner: PgSessionRunner): Miza
              ) VALUES ($1, $2, 'owner', 'active')`,
             [aeId, principalId]
           );
+          // Membership is now active; replace the one-time bootstrap scope with ENTITY.
+          await tx.query("SELECT set_config('app.accounting_entity_id', $1, true)", [aeId]);
 
           await tx.query(
             `INSERT INTO public.currencies (
@@ -1169,7 +1174,7 @@ export function createPgOnboardingPersistencePort(runner: PgSessionRunner): Miza
       }
     },
 
-    async updateMember({ ctx, membershipId, payload, meta }) {
+    async updateMember({ ctx, membershipId, payload, nowUtcIso, meta }) {
       const aeId = ctx.entity.accounting_entity_id;
       try {
         return await withTenantAppTransaction(
@@ -1228,6 +1233,13 @@ export function createPgOnboardingPersistencePort(runner: PgSessionRunner): Miza
               [aeId, updated.principal_id]
             );
 
+            // same transaction: the change and its alert commit or roll back together
+            await tx.query("SELECT public.fn_w0b_emit_member_security_alert($1, $2, $3)", [
+              aeId,
+              updated.id,
+              nowUtcIso,
+            ]);
+
             await tx.query(
               `SELECT public.fn_append_audit_log($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
               [
@@ -1247,6 +1259,7 @@ export function createPgOnboardingPersistencePort(runner: PgSessionRunner): Miza
 
             return {
               statusCode: 200,
+              securityAlertEmitted: true,
               body: {
                 ok: true,
                 data: {

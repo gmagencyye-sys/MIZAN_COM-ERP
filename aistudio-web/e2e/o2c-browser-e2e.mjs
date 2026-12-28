@@ -256,6 +256,29 @@ async function main() {
     const runner = pgRepo.createNodePgRunner(pool);
 
     const appliedMigrations = await pgMigrator.runForwardOnlyMigrations(adminExec, MIGRATIONS_DIR);
+    {
+      const { randomBytes } = await import("node:crypto");
+      const key = randomBytes(32);
+      process.env.MIZAN_DB_CONTEXT_KEY = key.toString("hex");
+      process.env.MIZAN_DB_CONTEXT_KEY_ID = "e2e-" + randomBytes(6).toString("hex");
+      await pool.query("INSERT INTO mizan_auth.signing_keys (kid,key,not_after) VALUES ($1,$2,now()+interval '1 hour')",
+        [process.env.MIZAN_DB_CONTEXT_KEY_ID, key]);
+    }
+
+    // verification reads run as the entity's real active owner
+    const w0bIdentity = await import(pathToFileURL(join(BACKEND_DIST, "security", "identity-context.js")).href);
+    const asOwner = async (aeId, ...args) => {
+      const owner = await pool.query(
+        `SELECT p.firebase_uid FROM public.accounting_entity_memberships m
+           JOIN public.principals p ON p.id = m.principal_id
+          WHERE m.accounting_entity_id = $1 AND m.role_code = 'owner'
+            AND m.status = 'active' AND p.status = 'active' LIMIT 1`, [aeId]);
+      assert.ok(owner.rows[0], "no active owner for entity");
+      return w0bIdentity.runWithIdentity(() => {
+        w0bIdentity.setVerifiedIdentity({ firebaseUid: owner.rows[0].firebase_uid });
+        return pgRepo.withTenantAppTransaction(runner, aeId, ...args);
+      });
+    };
     assert.equal(appliedMigrations.length, 13, "Expected all 13 forward-only migrations (0001..0013)");
 
     // Provision real Firebase Auth Emulator user
@@ -510,7 +533,7 @@ async function main() {
     await page.waitForSelector('[data-testid="o2c-feedback-success"]');
 
     // Seed opening inventory in PG for UI-created item & warehouse: 6.00 units (600) @ 2000 minor = 12000 minor
-    const itemWhRes = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const itemWhRes = await asOwner(aeId, async (tx) => {
       const itRow = await tx.query(`SELECT id FROM public.items WHERE accounting_entity_id = $1 AND sku = 'E2E-SKU-01'`, [aeId]);
       const whRow = await tx.query(`SELECT id FROM public.warehouses WHERE accounting_entity_id = $1 AND code = 'WH-E2E-01'`, [aeId]);
       const stockItemId = itRow.rows[0].id;
@@ -576,7 +599,7 @@ async function main() {
     await waitApiMutation("/sales-invoices", 201, () => page.click('[data-testid="inv-submit-btn"]'));
     await page.waitForSelector('[data-testid="o2c-feedback-success"]');
 
-    const inv1Rows = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const inv1Rows = await asOwner(aeId, (tx) =>
       tx.query(`SELECT id, document_number FROM public.sales_invoices WHERE accounting_entity_id = $1 ORDER BY created_at_utc ASC`, [aeId])
     );
     assert.equal(inv1Rows.rows.length, 1);
@@ -611,7 +634,7 @@ async function main() {
     assert.ok(inv1DetailText && !inv1DetailText.includes("JE: —"), "Posted invoice must display live GL Journal Entry ID");
 
     // Verify PG stock deducted to 400 (600 - 200)
-    const stockAfterInv1 = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const stockAfterInv1 = await asOwner(aeId, (tx) =>
       tx.query(`SELECT on_hand_qty_scaled::text AS qty FROM public.warehouse_stock WHERE accounting_entity_id = $1`, [aeId])
     );
     assert.equal(stockAfterInv1.rows[0].qty, "400");
@@ -628,7 +651,7 @@ async function main() {
       await waitApiMutation("/sales-returns", 201, () => page.click('[data-testid="ret-submit-btn"]'));
       await page.waitForSelector('[data-testid="o2c-feedback-success"]');
 
-      const retRows = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+      const retRows = await asOwner(aeId, (tx) =>
         tx.query(`SELECT document_number FROM public.sales_returns WHERE accounting_entity_id = $1 ORDER BY created_at_utc ASC`, [aeId])
       );
       const retDoc = retRows.rows[expectDocIndex].document_number;
@@ -652,7 +675,7 @@ async function main() {
     await page.fill('[data-testid="ret-reason-input"]', "Illegal over return");
     await waitApiMutation("/sales-returns", 409, () => page.click('[data-testid="ret-submit-btn"]'));
     await page.waitForSelector('[data-testid="o2c-feedback-error"]');
-    const retCountAfterReject = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const retCountAfterReject = await asOwner(aeId, (tx) =>
       tx.query(`SELECT count(*)::int AS cnt FROM public.sales_returns WHERE accounting_entity_id = $1`, [aeId])
     );
     assert.equal(retCountAfterReject.rows[0].cnt, 2, "Rejected over-return must create 0 DB rows");
@@ -671,7 +694,7 @@ async function main() {
       await waitApiMutation("/sales-invoices", 201, () => page.click('[data-testid="inv-submit-btn"]'));
       await page.waitForSelector('[data-testid="o2c-feedback-success"]');
 
-      const rows = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+      const rows = await asOwner(aeId, (tx) =>
         tx.query(`SELECT id, document_number FROM public.sales_invoices WHERE accounting_entity_id = $1 ORDER BY created_at_utc ASC`, [aeId])
       );
       const doc = rows.rows[expectIndex].document_number;
@@ -694,7 +717,7 @@ async function main() {
     await waitApiMutation("/cash-receipts", 201, () => page.click('[data-testid="rcpt-submit-btn"]'));
     await page.waitForSelector('[data-testid="o2c-feedback-success"]');
 
-    const rcptRows = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const rcptRows = await asOwner(aeId, (tx) =>
       tx.query(`SELECT id, document_number FROM public.cash_receipts WHERE accounting_entity_id = $1 ORDER BY created_at_utc ASC`, [aeId])
     );
     const rcpt = rcptRows.rows[0];
@@ -712,7 +735,7 @@ async function main() {
     await waitApiMutation("/payment-allocations", 409, () => page.click('[data-testid="alloc-submit-btn"]'));
     await page.waitForSelector('[data-testid="o2c-feedback-error"]');
 
-    const allocCountAfterOver = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const allocCountAfterOver = await asOwner(aeId, (tx) =>
       tx.query(`SELECT count(*)::int AS cnt FROM public.invoice_payment_allocations WHERE accounting_entity_id = $1`, [aeId])
     );
     assert.equal(allocCountAfterOver.rows[0].cnt, 0, "Over-allocation rejection must commit 0 rows");
@@ -743,7 +766,7 @@ async function main() {
     await assertReconciliationInBrowser();
 
     // Direct PostgreSQL ledger & diagnostic hygiene verification
-    const pgRecon = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const pgRecon = await asOwner(aeId, async (tx) => {
       const ar = await tx.query(`SELECT subledger_balance_minor::text, gl_control_balance_minor::text, variance_minor::text FROM public.v_reconciliation_ar WHERE accounting_entity_id = $1`, [aeId]);
       const inv = await tx.query(`SELECT subledger_balance_minor::text, gl_control_balance_minor::text, variance_minor::text FROM public.v_reconciliation_inventory WHERE accounting_entity_id = $1`, [aeId]);
       const cash = await tx.query(`SELECT subledger_balance_minor::text, gl_control_balance_minor::text, variance_minor::text FROM public.v_reconciliation_cash WHERE accounting_entity_id = $1`, [aeId]);

@@ -255,7 +255,30 @@ async function main() {
     const runner = pgRepo.createNodePgRunner(pool);
 
     const appliedMigrations = await pgMigrator.runForwardOnlyMigrations(adminExec, MIGRATIONS_DIR);
-    assert.equal(appliedMigrations.length, 33, "Expected all 33 forward-only migrations (0001..0033)");
+    {
+      const { randomBytes } = await import("node:crypto");
+      const key = randomBytes(32);
+      process.env.MIZAN_DB_CONTEXT_KEY = key.toString("hex");
+      process.env.MIZAN_DB_CONTEXT_KEY_ID = "e2e-" + randomBytes(6).toString("hex");
+      await pool.query("INSERT INTO mizan_auth.signing_keys (kid,key,not_after) VALUES ($1,$2,now()+interval '1 hour')",
+        [process.env.MIZAN_DB_CONTEXT_KEY_ID, key]);
+    }
+
+    // verification reads run as the entity's real active owner
+    const w0bIdentity = await import(pathToFileURL(join(BACKEND_DIST, "security", "identity-context.js")).href);
+    const asOwner = async (aeId, ...args) => {
+      const owner = await pool.query(
+        `SELECT p.firebase_uid FROM public.accounting_entity_memberships m
+           JOIN public.principals p ON p.id = m.principal_id
+          WHERE m.accounting_entity_id = $1 AND m.role_code = 'owner'
+            AND m.status = 'active' AND p.status = 'active' LIMIT 1`, [aeId]);
+      assert.ok(owner.rows[0], "no active owner for entity");
+      return w0bIdentity.runWithIdentity(() => {
+        w0bIdentity.setVerifiedIdentity({ firebaseUid: owner.rows[0].firebase_uid });
+        return pgRepo.withTenantAppTransaction(runner, aeId, ...args);
+      });
+    };
+    assert.equal(appliedMigrations.length, 35, "Expected all 35 forward-only migrations (0001..0035)");
     assert.equal(appliedMigrations[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
     assert.equal(appliedMigrations[21]?.filename, "0022_e1_universal_foundation.sql");
     assert.equal(appliedMigrations[22]?.filename, "0023_e1_registry_sync_and_e2_completion.sql");
@@ -784,7 +807,7 @@ async function main() {
     await waitApiMutation(makerPage, "/suppliers", 201, () =>
       makerPage.click('[data-testid="p2p-sup-submit"]')
     );
-    const dupTaxRow = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const dupTaxRow = await asOwner(aeId, (tx) =>
       tx.query(
         `SELECT id, duplicate_tax_review_flag FROM public.accounting_entity_party_links WHERE accounting_entity_id = $1 AND code = 'SUP-P2P-DUP'`,
         [aeId]
@@ -792,7 +815,7 @@ async function main() {
     );
     assert.equal(dupTaxRow.rows[0]?.duplicate_tax_review_flag, true, "Duplicate tax number must raise review flag");
 
-    const sup1Row = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const sup1Row = await asOwner(aeId, (tx) =>
       tx.query(
         `SELECT id FROM public.accounting_entity_party_links WHERE accounting_entity_id = $1 AND code = 'SUP-P2P-01'`,
         [aeId]
@@ -823,7 +846,7 @@ async function main() {
       makerPage.click('[data-testid="p2p-remit-submit"]')
     );
 
-    const remitReqDb = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const remitReqDb = await asOwner(aeId, (tx) =>
       tx.query(`SELECT id FROM public.supplier_remittance_change_requests WHERE accounting_entity_id = $1 ORDER BY requested_at_utc DESC LIMIT 1`, [aeId])
     );
     const remitReqId = remitReqDb.rows[0].id;
@@ -847,7 +870,7 @@ async function main() {
       makerPage.click('[data-testid="p2p-gr-submit"]')
     );
 
-    const gr1Db = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const gr1Db = await asOwner(aeId, (tx) =>
       tx.query(
         `SELECT gr.id, gr.document_number, grl.id AS line_id
          FROM public.goods_receipts gr
@@ -886,7 +909,7 @@ async function main() {
     assert.match(gr1PostedStatus, /^posted$/i);
 
     // Verify PG stock = 800 for SKU-FIFO in WH-MAIN
-    const fifoStockAfterGr1 = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const fifoStockAfterGr1 = await asOwner(aeId, (tx) =>
       tx.query(
         `SELECT on_hand_qty_scaled::text AS qty FROM public.warehouse_stock WHERE accounting_entity_id = $1 AND warehouse_id = $2 AND item_id = $3`,
         [aeId, whMainId, itemFifoId]
@@ -946,7 +969,7 @@ async function main() {
     await waitApiMutation(makerPage, "/goods-receipts", 201, () =>
       makerPage.click('[data-testid="p2p-gr-submit"]')
     );
-    const gr2Db = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const gr2Db = await asOwner(aeId, (tx) =>
       tx.query(
         `SELECT gr.id, gr.document_number, grl.id AS line_id
          FROM public.goods_receipts gr
@@ -1002,7 +1025,7 @@ async function main() {
     await checkerPage.click('[data-testid="p2p-inv-post-SUP-REF-PPV"]');
     await confirmP2pPost(checkerPage, "/supplier-invoices/");
 
-    const inv1Db = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const inv1Db = await asOwner(aeId, (tx) =>
       tx.query(`SELECT id FROM public.supplier_invoices WHERE accounting_entity_id = $1 AND supplier_reference = 'SUP-REF-001'`, [aeId])
     );
     const inv1Id = inv1Db.rows[0].id;
@@ -1019,7 +1042,7 @@ async function main() {
     await waitApiMutation(makerPage, "/purchase-returns", 201, () =>
       makerPage.click('[data-testid="p2p-pr-submit"]')
     );
-    const prDb = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const prDb = await asOwner(aeId, (tx) =>
       tx.query(`SELECT document_number FROM public.purchase_returns WHERE accounting_entity_id = $1 ORDER BY created_at_utc DESC LIMIT 1`, [aeId])
     );
     const prDoc = prDb.rows[0].document_number;
@@ -1053,7 +1076,7 @@ async function main() {
     );
 
     // Supplier Debit Note (price variance 1000 minor, zero stock movement)
-    const movCountBeforeDn = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const movCountBeforeDn = await asOwner(aeId, (tx) =>
       tx.query(`SELECT count(*)::int AS cnt FROM public.stock_movements WHERE accounting_entity_id = $1`, [aeId])
     );
     await makerPage.selectOption('[data-testid="p2p-sdn-supplier"]', sup1Id);
@@ -1066,7 +1089,7 @@ async function main() {
     await waitApiMutation(makerPage, "/supplier-debit-notes", 201, () =>
       makerPage.click('[data-testid="p2p-sdn-submit"]')
     );
-    const movCountAfterDn = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const movCountAfterDn = await asOwner(aeId, (tx) =>
       tx.query(`SELECT count(*)::int AS cnt FROM public.stock_movements WHERE accounting_entity_id = $1`, [aeId])
     );
     assert.equal(movCountAfterDn.rows[0].cnt, movCountBeforeDn.rows[0].cnt, "Supplier Debit Note must create ZERO stock movements");
@@ -1082,7 +1105,7 @@ async function main() {
     await waitApiMutation(makerPage, "/payments", 201, () =>
       makerPage.click('[data-testid="p2p-pay-submit"]')
     );
-    const payDb = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const payDb = await asOwner(aeId, (tx) =>
       tx.query(`SELECT id, document_number FROM public.payments WHERE accounting_entity_id = $1 ORDER BY created_at_utc DESC LIMIT 1`, [aeId])
     );
     const payId = payDb.rows[0].id;
@@ -1142,7 +1165,7 @@ async function main() {
     await waitApiMutation(makerPage, "/transfers", 201, () =>
       makerPage.click('[data-testid="p2p-trn-submit"]')
     );
-    const trDb = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const trDb = await asOwner(aeId, (tx) =>
       tx.query(`SELECT document_number FROM public.stock_transfers WHERE accounting_entity_id = $1 ORDER BY created_at_utc DESC LIMIT 1`, [aeId])
     );
     const trDoc = trDb.rows[0].document_number;
@@ -1188,7 +1211,7 @@ async function main() {
     await waitApiMutation(makerPage, "/transfers", 201, () =>
       makerPage.click('[data-testid="p2p-trn-submit"]')
     );
-    const trCancelDb = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const trCancelDb = await asOwner(aeId, (tx) =>
       tx.query(`SELECT document_number FROM public.stock_transfers WHERE accounting_entity_id = $1 ORDER BY created_at_utc DESC LIMIT 1`, [aeId])
     );
     const trCancelDoc = trCancelDb.rows[0].document_number;
@@ -1207,7 +1230,7 @@ async function main() {
     await waitApiMutation(makerPage, "/counts", 201, () =>
       makerPage.click('[data-testid="p2p-cnt-submit"]')
     );
-    const cntDb = await pgRepo.withTenantAppTransaction(runner, aeId, (tx) =>
+    const cntDb = await asOwner(aeId, (tx) =>
       tx.query(`SELECT document_number FROM public.stock_counts WHERE accounting_entity_id = $1 ORDER BY created_at_utc DESC LIMIT 1`, [aeId])
     );
     const cntDoc = cntDb.rows[0].document_number;
@@ -1284,7 +1307,7 @@ async function main() {
     await assertReconciliationInBrowser(checkerPage);
 
     // Direct PostgreSQL Zero-Variance & Integrity Verification
-    const pgRecon = await pgRepo.withTenantAppTransaction(runner, aeId, async (tx) => {
+    const pgRecon = await asOwner(aeId, async (tx) => {
       const ap = await tx.query(`SELECT subledger_minor::text, gl_minor::text, variance_minor::text FROM public.v_reconciliation_ap WHERE accounting_entity_id = $1`, [aeId]);
       const inv = await tx.query(`SELECT subledger_minor::text, gl_minor::text, variance_minor::text FROM public.v_reconciliation_inventory WHERE accounting_entity_id = $1`, [aeId]);
       const cash = await tx.query(`SELECT subledger_minor::text, gl_minor::text, variance_minor::text FROM public.v_reconciliation_cash WHERE accounting_entity_id = $1`, [aeId]);

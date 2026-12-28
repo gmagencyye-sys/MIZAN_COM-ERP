@@ -34,6 +34,17 @@ describe("Phase C: Fail-Closed Runtime Configuration (parseMizanRuntimeConfig)",
     MAX_REQUEST_BODY_BYTES: "2097152",
   };
 
+  it("rejects missing or malformed W0-B signing key material before constructing the runtime", () => {
+    assert.throws(() => createProductionMizanRuntime({ ...validProdEnv, MIZAN_DB_CONTEXT_KEY_ID: "missing-key" }), /MIZAN_DB_CONTEXT_KEY/);
+    assert.throws(() => createProductionMizanRuntime({ ...validProdEnv, MIZAN_DB_CONTEXT_KEY: "not-hex", MIZAN_DB_CONTEXT_KEY_ID: "key-1" }), /MIZAN_DB_CONTEXT_KEY/);
+    assert.throws(() => createProductionMizanRuntime({
+      ...validProdEnv, MIZAN_DB_CONTEXT_KEY: "a".repeat(64), MIZAN_DB_CONTEXT_KEY_ID: "key-1",
+    }, { skipDbContextKeyCheck: true }), /FORBIDDEN/i);
+    assert.throws(() => createProductionMizanRuntime({
+      ...validProdEnv, MIZAN_DB_CONTEXT_KEY: "a".repeat(64), MIZAN_DB_CONTEXT_KEY_ID: "key-1",
+    }, { skipRuntimeRoleCheck: true }), /RUNTIME_ROLE_CHECK_BYPASS_FORBIDDEN/);
+  });
+
   it("parses valid production configuration and keeps cloud AI fail-closed by default", () => {
     const cfg = parseMizanRuntimeConfig(validProdEnv);
     assert.equal(cfg.appEnv, "production");
@@ -172,7 +183,9 @@ describe("Phase C: Real Node.js HTTP Server (Health, CORS Preflight, 413 Body Li
       ALLOWED_CORS_ORIGINS: "https://erp.mizan.example",
       PRIVATE_MEDIA_STORAGE_DIR: tempDir,
       MAX_REQUEST_BODY_BYTES: "2048",
-    });
+      MIZAN_DB_CONTEXT_KEY: "a".repeat(64),
+      MIZAN_DB_CONTEXT_KEY_ID: "test-runtime-key",
+    }, { skipDbContextKeyCheck: true, skipRuntimeRoleCheck: true });
 
     const { host, port } = await runtime.start();
     const baseUrl = `http://${host}:${port}`;

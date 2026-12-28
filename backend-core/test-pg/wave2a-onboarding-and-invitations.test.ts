@@ -1,3 +1,4 @@
+import { signTestBootstrap } from "./isolated-db.js";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -79,7 +80,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
     const preDir18 = mkdtempSync(join(tmpdir(), "mizan-pre-0018-"));
     try {
       const allFiles = listMigrationFiles(DEFAULT_MIGRATIONS_DIR);
-      assert.equal(allFiles.length, 33);
+      assert.equal(allFiles.length, 35);
       const pre0017Files = allFiles.filter((f) => f < "0017_");
       const pre0018Files = allFiles.filter((f) => f < "0018_");
       assert.equal(pre0017Files.length, 16);
@@ -130,7 +131,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
 
       // Upgrade 0017 -> 0026 (expires legacy 0008 placeholder invite, applies 0018..0026)
       const up18Res = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(up18Res.length, 33);
+      assert.equal(up18Res.length, 35);
       assert.ok(up18Res.slice(0, 17).every((r) => r.newlyApplied === false));
       assert.equal(up18Res[17]?.filename, "0018_wave2a_invitation_legacy_cleanup.sql");
       assert.equal(up18Res[17]?.newlyApplied, true);
@@ -147,7 +148,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
 
       // Idempotent re-run
       const idempRes = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(idempRes.length, 33);
+      assert.equal(idempRes.length, 35);
       assert.ok(idempRes.every((r) => r.newlyApplied === false));
 
       // Verify legacy invitation is preserved historically but cleanly EXPIRED so it never leaks as actionable
@@ -174,8 +175,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
       // Legacy expired invitation does NOT appear in /me/workspaces pending_invitations
       const legacyInviteeRes = await db.runner.withTransaction(async (tx) => {
         await tx.query("SET LOCAL ROLE mizan_app");
-        await tx.query("SELECT set_config('app.firebase_uid', 'uid-legacy-mixed', true)");
-        await tx.query("SELECT set_config('app.verified_email', 'mixed.case@mizan.test', true)");
+        await signTestBootstrap(db, tx, "uid-legacy-mixed", "mixed.case@mizan.test");
         return tx.query<{ payload: { pending_invitations: unknown[] } }>(
           "SELECT public.fn_wave2a_list_user_workspaces_and_invites('uid-legacy-mixed', 'mixed.case@mizan.test') AS payload"
         );
@@ -246,7 +246,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
     const db = await createIsolatedDb("e2e");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 33);
+      assert.equal(migs.length, 35);
 
       const tokOwnerA = "tok_owner_a_verified_12345";
       const tokInviteeUnverified = "tok_invitee_unverified_123";
@@ -857,7 +857,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
     const db = await createIsolatedDb("first_invoice");
     try {
       const migs = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(migs.length, 33);
+      assert.equal(migs.length, 35);
 
       const tokFounder = "tok_founder_first_invoice_123";
       const app = createMizanBackendApp({

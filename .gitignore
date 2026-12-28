@@ -46,3 +46,6 @@ app/src/debug/google-services.json
 tools/firestore-rules/node_modules/
 
 
+
+# Locally provisioned W0-B signing key material (never commit)
+.secrets/

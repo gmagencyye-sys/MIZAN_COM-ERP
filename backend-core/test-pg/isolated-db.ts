@@ -1,17 +1,88 @@
+import { installDbContext, loadDbContextKey } from "../src/security/db-context.js";
 import { randomBytes } from "node:crypto";
-import { Pool, type PoolClient } from "pg";
+import { Client, Pool, type PoolClient } from "pg";
 import { PGlite } from "@electric-sql/pglite";
 import { btree_gist } from "@electric-sql/pglite/contrib/btree_gist";
 import {
   isTwoConnectionPgTestEnabled,
   validateAllowedTestDatabaseUrl,
 } from "../src/config/test-db-allowlist.js";
+import { hasIdentityScope, runWithIdentity, setVerifiedIdentity } from "../src/security/identity-context.js";
 import type { SqlExecutor } from "../src/db/pg-migrator.js";
 import {
   createNodePgRunner,
   createSingleExecutorPgRunner,
   type PgSessionRunner,
 } from "../src/db/pg-repository.js";
+
+// temporary per-process signing key, generated at run time
+const testKid = `test-${randomBytes(6).toString("hex")}`;
+const testKey = randomBytes(32).toString("hex");
+process.env["MIZAN_DB_CONTEXT_KEY"] = testKey;
+process.env["MIZAN_DB_CONTEXT_KEY_ID"] = testKid;
+
+const GUC = /^SELECT set_config\('app\.(accounting_entity_id|principal_id|firebase_uid)', \$1, true\)$/;
+
+function withTestKey(runner: PgSessionRunner, admin: SqlExecutor, pool: Pool): PgSessionRunner {
+  let installed = false;
+
+  // upgrade-path tests start before 0034, so the table may not exist yet
+  async function ensureKey(): Promise<void> {
+    if (installed) return;
+    const t = await admin.query<{ ok: boolean }>("SELECT to_regclass('mizan_auth.signing_keys') IS NOT NULL AS ok");
+    if (!t.rows[0]?.ok) return;
+    await admin.query(
+      "INSERT INTO mizan_auth.signing_keys (kid,key,not_after) VALUES ($1,decode($2,'hex'),now()+interval '1 day') ON CONFLICT (kid) DO NOTHING",
+      [testKid, testKey]
+    );
+    installed = true;
+  }
+
+  async function uidFor(guc: string, value: string): Promise<string | undefined> {
+    if (guc === "firebase_uid") return value;
+    const sql = guc === "principal_id"
+      ? "SELECT firebase_uid FROM public.principals WHERE id::text = $1 AND status = 'active'"
+      : `SELECT p.firebase_uid FROM public.accounting_entity_memberships m
+           JOIN public.principals p ON p.id = m.principal_id
+          WHERE m.accounting_entity_id::text = $1 AND m.status = 'active' AND p.status = 'active'
+          ORDER BY (m.role_code = 'owner') DESC, p.id LIMIT 1`;
+    // own connection: the caller already holds a pool slot, borrowing another can deadlock
+    const { connectionString } = (pool as unknown as { options: { connectionString: string } }).options;
+    const client = new Client({ connectionString });
+    await client.connect();
+    try {
+      return (await client.query<{ firebase_uid: string }>(sql, [value])).rows[0]?.firebase_uid;
+    } finally {
+      await client.end();
+    }
+  }
+
+  return {
+    ...runner,
+    async withTransaction<T>(fn: (client: SqlExecutor) => Promise<T>): Promise<T> {
+      await ensureKey();
+      // HTTP requests own their identity scope: never inject into them
+      if (hasIdentityScope()) return runner.withTransaction(fn);
+      return runWithIdentity(() => {
+        let bound = false;
+        return runner.withTransaction((tx) => fn({
+          ...tx,
+          async query<Row = Record<string, unknown>>(text: string, params?: readonly unknown[]) {
+            const guc = GUC.exec(text.trim())?.[1];
+            if (guc && !bound) {
+              const uid = await uidFor(guc, String(params?.[0] ?? ""));
+              if (uid) {
+                setVerifiedIdentity({ firebaseUid: uid });
+                bound = true;
+              }
+            }
+            return tx.query<Row>(text, params);
+          },
+        }));
+      });
+    },
+  };
+}
 
 /**
  * Shared PostgreSQL / PGlite Test Harness (`test-pg/`)
@@ -181,7 +252,7 @@ export async function createIsolatedDb(
       serverVersionNum: ver.rows[0]?.num ?? 0,
       pool,
       adminExec,
-      runner,
+      runner: withTestKey(runner, adminExec, pool),
       async close() {
         isClosing = true;
         await drainPoolAndWaitSockets(pool, livePoolClients, 4000);
@@ -309,7 +380,7 @@ export async function createDirectTestDbHarness(): Promise<IsolatedDb> {
       serverVersionNum: ver.rows[0]?.num ?? 0,
       pool,
       adminExec,
-      runner,
+      runner: withTestKey(runner, adminExec, pool),
       async close() {
         isClosing = true;
         await drainPoolAndWaitSockets(pool, liveClients, 4000);
@@ -332,4 +403,31 @@ export async function createDirectTestDbHarness(): Promise<IsolatedDb> {
   }
 
   return createIsolatedDb("direct");
+}
+
+async function installKey(db: IsolatedDb): Promise<void> {
+  await db.adminExec.query(
+    "INSERT INTO mizan_auth.signing_keys (kid,key,not_after) VALUES ($1,decode($2,'hex'),now()+interval '1 day') ON CONFLICT (kid) DO NOTHING",
+    [testKid, testKey]
+  );
+}
+
+/** Signs a raw test connection as the entity's real active member. */
+export async function signTestSession(db: IsolatedDb, conn: unknown, aeId: string): Promise<void> {
+  await installKey(db);
+  const m = (await db.adminExec.query<{ sub: string; principal: string; ws: string }>(
+    `SELECT p.firebase_uid AS sub, p.id AS principal, e.workspace_id AS ws
+       FROM public.accounting_entity_memberships x
+       JOIN public.principals p ON p.id = x.principal_id AND p.status = 'active'
+       JOIN public.accounting_entities e ON e.id = x.accounting_entity_id
+      WHERE x.accounting_entity_id = $1 AND x.status = 'active'
+      ORDER BY (x.role_code = 'owner') DESC, p.id LIMIT 1`, [aeId])).rows[0];
+  if (!m) throw new Error("signTestSession: no active member");
+  await installDbContext(conn as SqlExecutor, loadDbContextKey(process.env),
+    { sub: m.sub, email: null, scope: "ENTITY", principal: m.principal, ae: aeId, ws: m.ws });
+}
+
+export async function signTestBootstrap(db: IsolatedDb, tx: SqlExecutor, sub: string, email: string): Promise<void> {
+  await installKey(db);
+  await installDbContext(tx, loadDbContextKey(process.env), { sub, email, scope: "BOOTSTRAP" });
 }

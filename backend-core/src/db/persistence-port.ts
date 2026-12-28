@@ -155,6 +155,8 @@ export interface BackendCoreRepository {
 export interface CommandExecutionResult {
   readonly statusCode: 200 | 201;
   readonly body: Record<string, unknown>;
+  /** set when the port already wrote the member security alert in its own transaction */
+  readonly securityAlertEmitted?: boolean;
 }
 
 export interface MizanPersistencePort {
