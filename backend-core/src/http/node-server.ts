@@ -10,6 +10,7 @@ import {
   createPgMembershipStore,
   createPgPersistencePort,
 } from "../db/pg-repository.js";
+import { assertSafeRuntimeRole } from "../db/runtime-role-check.js";
 import {
   createFirebaseAdminTokenRevocationChecker,
   FirebaseIdTokenVerifier,
@@ -173,6 +174,8 @@ export interface MizanNodeServerRuntime {
 export interface ProductionMizanRuntimeOverrides {
   /** Test-only escape hatch; production and staging reject it. */
   readonly skipDbContextKeyCheck?: boolean;
+  /** Test-only escape hatch; production and staging reject it. */
+  readonly skipRuntimeRoleCheck?: boolean;
   readonly tokenVerifier?: TokenVerifier;
   readonly revocationChecker?: TokenRevocationChecker;
   readonly adminAuth?: any;
@@ -199,6 +202,9 @@ export function createProductionMizanRuntime(
   if (isStrictEnv) {
     if (overrides?.skipDbContextKeyCheck === true) {
       throw new Error("DB_CONTEXT_KEY_CHECK_BYPASS_FORBIDDEN in production and staging.");
+    }
+    if (overrides?.skipRuntimeRoleCheck === true) {
+      throw new Error("RUNTIME_ROLE_CHECK_BYPASS_FORBIDDEN in production and staging.");
     }
     if (env["FIREBASE_AUTH_EMULATOR_HOST"]) {
       throw new Error(
@@ -291,6 +297,10 @@ export function createProductionMizanRuntime(
         if (keyCheck.rows[0]?.matches !== true) {
           throw new Error("DB_CONTEXT_SIGNING_KEY_MISMATCH: runtime key is absent, inactive, or differs from PostgreSQL.");
         }
+      }
+      // Strict environments always enforce this check; only non-strict test/dev runtimes may skip it.
+      if (isStrictEnv || overrides?.skipRuntimeRoleCheck !== true) {
+        await assertSafeRuntimeRole(runner);
       }
       await new Promise<void>((resolve, reject) => {
         const onError = (err: Error) => {

@@ -40,6 +40,9 @@ describe("Phase C: Fail-Closed Runtime Configuration (parseMizanRuntimeConfig)",
     assert.throws(() => createProductionMizanRuntime({
       ...validProdEnv, MIZAN_DB_CONTEXT_KEY: "a".repeat(64), MIZAN_DB_CONTEXT_KEY_ID: "key-1",
     }, { skipDbContextKeyCheck: true }), /FORBIDDEN/i);
+    assert.throws(() => createProductionMizanRuntime({
+      ...validProdEnv, MIZAN_DB_CONTEXT_KEY: "a".repeat(64), MIZAN_DB_CONTEXT_KEY_ID: "key-1",
+    }, { skipRuntimeRoleCheck: true }), /RUNTIME_ROLE_CHECK_BYPASS_FORBIDDEN/);
   });
 
   it("parses valid production configuration and keeps cloud AI fail-closed by default", () => {
@@ -182,7 +185,7 @@ describe("Phase C: Real Node.js HTTP Server (Health, CORS Preflight, 413 Body Li
       MAX_REQUEST_BODY_BYTES: "2048",
       MIZAN_DB_CONTEXT_KEY: "a".repeat(64),
       MIZAN_DB_CONTEXT_KEY_ID: "test-runtime-key",
-    }, { skipDbContextKeyCheck: true });
+    }, { skipDbContextKeyCheck: true, skipRuntimeRoleCheck: true });
 
     const { host, port } = await runtime.start();
     const baseUrl = `http://${host}:${port}`;
