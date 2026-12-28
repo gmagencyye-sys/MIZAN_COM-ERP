@@ -321,3 +321,8 @@ Maintenance expenses are operational records only. This PR intentionally creates
 - app/**, Room v8 8.json, permissions.ts, firestore.rules, onlineOnlyGuard.ts, migrations 0001..0035 and docs/EXTERNAL_TRUTH_SNAPSHOT.json are not changed.
 - Canonical permissions remain 257; permission #258 is absent.
 - Android gaps remain mandatory V1.0 obligations and are not marked matched/closed under the app/** and Room v8 freeze.
+
+### M39 follow-up hardening — rental contract lifecycle guard
+
+- Maintenance PATCH locks the parent rental contract and rejects changes unless its status is `active` (`409 RENTAL_CONTRACT_NOT_ACTIVE`).
+- PostgreSQL regression coverage creates a non-terminal maintenance record, terminates its rental contract, verifies PATCH rejection, and confirms the stored status and BIGINT minor-unit amount remain unchanged.
