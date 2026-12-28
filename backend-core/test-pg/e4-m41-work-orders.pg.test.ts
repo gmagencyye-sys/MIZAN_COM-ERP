@@ -689,8 +689,12 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
       assert.equal(acctBody.data.summary["open_count"], 0);
       assert.equal(acctBody.data.summary["completed_count"], 1);
       assert.equal(acctBody.data.summary["cancelled_count"], 1);
-      assert.equal(acctBody.data.summary["total_estimated_cost_minor"], "17000");
+      assert.equal(acctBody.data.summary["total_estimated_cost_minor"], "12000");
       assert.equal(acctBody.data.summary["total_actual_cost_minor"], "13500");
+      assert.equal(acctBody.data.summary["total_cost_variance_minor"], "1500");
+      assert.deepEqual(acctBody.data.summary["cancelled_actuals_by_currency"], [
+        { currency_code: "SAR", cancelled_count: 1, actual_spent_minor: "0" },
+      ]);
 
       const acctCreate = await sendSignedCommand({
         app,
@@ -747,7 +751,7 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
         }
       }
 
-      // 9. Summary totals never add minor units across currencies (SAR + USD)
+      // 9. M41 decision: official variance is completed-only; ongoing and cancelled spend stay separate.
       const readSummary = async (token: string, query: string) => {
         const res = await app.request(`/api/v1/entities/${w.aeA}/work-orders?${query}`, {
           headers: { Authorization: `Bearer ${token}` },
@@ -772,36 +776,90 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
           },
         });
         assert.equal(res.status, 201);
+        return String((res.json["data"] as { work_order: { id: string } }).work_order.id);
+      };
+      const completeCalibration = async (id: string, actual: string) => {
+        const res = await sendSignedCommand({
+          app,
+          method: "POST",
+          aeId: w.aeA,
+          subPath: `/work-orders/${id}/complete`,
+          token: "tok-m41-owner-a",
+          payload: { actual_cost_minor: actual, completion_notes: "Completed cost variance fixture." },
+        });
+        assert.equal(res.status, 200);
+      };
+      const startCalibration = async (id: string) => {
+        const res = await sendSignedCommand({
+          app,
+          method: "POST",
+          aeId: w.aeA,
+          subPath: `/work-orders/${id}/start`,
+          token: "tok-m41-owner-a",
+          payload: {},
+        });
+        assert.equal(res.status, 200);
+      };
+      const cancelCalibration = async (id: string) => {
+        const res = await sendSignedCommand({
+          app,
+          method: "POST",
+          aeId: w.aeA,
+          subPath: `/work-orders/${id}/cancel`,
+          token: "tok-m41-owner-a",
+          payload: { cancellation_reason: "Cancelled after incurred spend." },
+        });
+        assert.equal(res.status, 200);
       };
 
       const empty = await readSummary("tok-m41-owner-a", "work_order_type=calibration");
       assert.equal(empty.cost_currency_code, null);
       assert.deepEqual(empty.totals_by_currency, []);
+      assert.deepEqual(empty.ongoing_totals_by_currency, []);
+      assert.deepEqual(empty.cancelled_actuals_by_currency, []);
       assert.equal(empty.total_estimated_cost_minor, "0");
 
-      await createCalibration("WO-CUR-SAR", "SAR", "9007199254740993");
-      const single = await readSummary("tok-m41-owner-a", "work_order_type=calibration");
-      assert.equal(single.cost_currency_code, "SAR");
-      assert.equal(single.totals_by_currency.length, 1);
-      assert.equal(single.total_estimated_cost_minor, "9007199254740993");
-      assert.equal(single.total_cost_variance_minor, "-9007199254740993");
+      const completedSarId = await createCalibration("WO-CUR-SAR-COMPLETE", "SAR", "9007199254740993");
+      await completeCalibration(completedSarId, "9007199254741993");
+      await createCalibration("WO-CUR-SAR-OPEN", "SAR", "1000");
+      const inProgressUsdId = await createCalibration("WO-CUR-USD-PROGRESS", "USD", "2500");
+      await startCalibration(inProgressUsdId);
+      const cancelledSarId = await createCalibration("WO-CUR-SAR-CANCELLED", "SAR", "2000");
+      await db.adminExec.query(
+        `UPDATE public.work_orders
+         SET actual_cost_minor = $1::bigint
+         WHERE accounting_entity_id = $2 AND id = $3::uuid`,
+        ["750", w.aeA, cancelledSarId]
+      );
+      await cancelCalibration(cancelledSarId);
 
-      await createCalibration("WO-CUR-USD", "USD", "2500");
       const mixed = await readSummary("tok-m41-owner-a", "work_order_type=calibration");
-      assert.equal(mixed.cost_currency_code, null);
-      assert.equal(mixed.total_estimated_cost_minor, null);
-      assert.equal(mixed.total_actual_cost_minor, null);
-      assert.equal(mixed.total_cost_variance_minor, null);
+      assert.equal(mixed.cost_currency_code, "SAR");
+      assert.equal(mixed.total_estimated_cost_minor, "9007199254740993");
+      assert.equal(mixed.total_actual_cost_minor, "9007199254741993");
+      assert.equal(mixed.total_cost_variance_minor, "1000");
       assert.deepEqual(mixed.totals_by_currency, [
-        { currency_code: "SAR", total_estimated_cost_minor: "9007199254740993", total_actual_cost_minor: "0", total_cost_variance_minor: "-9007199254740993" },
-        { currency_code: "USD", total_estimated_cost_minor: "2500", total_actual_cost_minor: "0", total_cost_variance_minor: "-2500" },
+        { currency_code: "SAR", total_estimated_cost_minor: "9007199254740993", total_actual_cost_minor: "9007199254741993", total_cost_variance_minor: "1000" },
+      ]);
+      assert.deepEqual(mixed.ongoing_totals_by_currency, [
+        { currency_code: "SAR", open_count: 1, in_progress_count: 0, total_estimated_cost_minor: "1000", total_actual_cost_minor: "0", indicative_cost_variance_minor: "-1000" },
+        { currency_code: "USD", open_count: 0, in_progress_count: 1, total_estimated_cost_minor: "2500", total_actual_cost_minor: "0", indicative_cost_variance_minor: "-2500" },
+      ]);
+      assert.deepEqual(mixed.cancelled_actuals_by_currency, [
+        { currency_code: "SAR", cancelled_count: 1, actual_spent_minor: "750" },
       ]);
 
       const redacted = await readSummary("tok-m41-view-a", "work_order_type=calibration");
       assert.equal(redacted.total_estimated_cost_minor, null);
       assert.deepEqual(redacted.totals_by_currency, [
         { currency_code: "SAR", total_estimated_cost_minor: null, total_actual_cost_minor: null, total_cost_variance_minor: null },
-        { currency_code: "USD", total_estimated_cost_minor: null, total_actual_cost_minor: null, total_cost_variance_minor: null },
+      ]);
+      assert.deepEqual(redacted.ongoing_totals_by_currency, [
+        { currency_code: "SAR", open_count: 1, in_progress_count: 0, total_estimated_cost_minor: null, total_actual_cost_minor: null, indicative_cost_variance_minor: null },
+        { currency_code: "USD", open_count: 0, in_progress_count: 1, total_estimated_cost_minor: null, total_actual_cost_minor: null, indicative_cost_variance_minor: null },
+      ]);
+      assert.deepEqual(redacted.cancelled_actuals_by_currency, [
+        { currency_code: "SAR", cancelled_count: 1, actual_spent_minor: null },
       ]);
     } finally {
       await db.close();
