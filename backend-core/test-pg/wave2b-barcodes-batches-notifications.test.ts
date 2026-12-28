@@ -17,6 +17,7 @@ import {
 } from "../src/db/pg-repository.js";
 import { createPgWave2bPersistencePort } from "../src/db/pg-wave2b-repository.js";
 import { createMizanBackendApp } from "../src/http/app.js";
+import { runWithIdentity, setVerifiedIdentity } from "../src/security/identity-context.js";
 import type { TokenVerifier, VerifiedTokenClaims } from "../src/security/trusted-context.js";
 import { createIsolatedDb as createSharedIsolatedDb } from "./isolated-db.js";
 
@@ -945,13 +946,17 @@ describe("Wave 2B — Multi-Barcodes, Batches/FEFO & M51 Notifications (PostgreS
 
       // Dedupe isolation check: duplicate emission with same dedupe_key returns null
       const wave2bPgPort = createPgWave2bPersistencePort(db.runner);
-      const secDup = await wave2bPgPort.emitSecurityAlert({
-        accountingEntityId: aeA,
-        principalId: opPrincipalId,
-        title: "Security Alert: Role Policy Change",
-        body: "Duplicate attempt",
-        dedupeKey: alertDedupeKey,
-        nowUtcIso: "2026-03-16T09:05:00.000Z",
+      // W0-B: a direct port call needs a verified identity; the operator emits for itself
+      const secDup = await runWithIdentity(() => {
+        setVerifiedIdentity({ firebaseUid: "uid-w2b-operator-a" });
+        return wave2bPgPort.emitSecurityAlert({
+          accountingEntityId: aeA,
+          principalId: opPrincipalId,
+          title: "Security Alert: Role Policy Change",
+          body: "Duplicate attempt",
+          dedupeKey: alertDedupeKey,
+          nowUtcIso: "2026-03-16T09:05:00.000Z",
+        });
       });
       assert.equal(secDup, null);
 

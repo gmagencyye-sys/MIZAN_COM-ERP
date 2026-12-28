@@ -317,7 +317,7 @@ export function registerOnboardingRoutes(deps: {
       nowUtcIso: clock.nowUtcIso(),
       meta,
     });
-    if (result.statusCode === 200 && persistence.wave2b) {
+    if (result.statusCode === 200 && !result.securityAlertEmitted && persistence.wave2b) {
       const data = (
         result.body as {
           data?: {

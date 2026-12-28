@@ -678,3 +678,56 @@ BEGIN
   );
 END;
 $function$;
+
+-- Membership-change alert for another principal, without impersonating them.
+-- Fixed text; role/status are read from the row. The owner must bypass RLS, like
+-- the other definer functions of W0-B; mizan_app gets no wider notifications policy.
+CREATE FUNCTION public.fn_w0b_emit_member_security_alert(p_ae_id uuid, p_membership_id uuid, p_created_at timestamptz)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path = pg_catalog, pg_temp
+AS $function$
+DECLARE
+  v_actor UUID := public.fn_current_principal_id();
+  m RECORD;
+BEGIN
+  IF v_actor IS NULL OR public.fn_current_ae_id() IS DISTINCT FROM p_ae_id THEN
+    RAISE EXCEPTION 'TENANT_CONTEXT_MISMATCH' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT principal_id, role_code, status, updated_at_utc INTO m
+    FROM public.accounting_entity_memberships
+   WHERE id = p_membership_id AND accounting_entity_id = p_ae_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'MEMBER_ALERT_TARGET_NOT_FOUND' USING ERRCODE = '42501';
+  END IF;
+
+  IF m.principal_id <> v_actor AND NOT EXISTS (
+    SELECT 1 FROM public.accounting_entity_memberships a
+     WHERE a.accounting_entity_id = p_ae_id AND a.principal_id = v_actor
+       AND a.status = 'active' AND a.role_code IN ('owner', 'admin')
+  ) THEN
+    RAISE EXCEPTION 'MEMBER_ALERT_REQUIRES_OWNER_OR_ADMIN' USING ERRCODE = '42501';
+  END IF;
+
+  INSERT INTO public.notifications (
+    id, principal_id, accounting_entity_id, category, severity,
+    title, body, dedupe_key, status, metadata_json, created_at_utc
+  ) VALUES (
+    gen_random_uuid(), m.principal_id, p_ae_id, 'SECURITY_ALERT', 'CRITICAL',
+    'Security Alert: Membership Role or Status Changed',
+    format('Your membership role or status was modified (role: %s, status: %s).', m.role_code, m.status),
+    format('member_sec_%s_%s_%s_%s', p_membership_id, m.role_code, m.status,
+           to_char(m.updated_at_utc AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
+    'unread',
+    jsonb_build_object('event', 'member.role_or_status_updated', 'membership_id', p_membership_id,
+                       'role_code', m.role_code, 'status', m.status, 'actor_principal_id', v_actor),
+    p_created_at
+  )
+  ON CONFLICT (principal_id, dedupe_key) DO NOTHING;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.fn_w0b_emit_member_security_alert(uuid, uuid, timestamptz) FROM PUBLIC, mizan_internal;
+GRANT EXECUTE ON FUNCTION public.fn_w0b_emit_member_security_alert(uuid, uuid, timestamptz) TO mizan_app;
