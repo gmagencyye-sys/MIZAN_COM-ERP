@@ -18,6 +18,8 @@ import {
   UpdateDraftRentalContractPayloadSchema,
   UpdateRentalAssetPayloadSchema,
   WaiveRentalInstallmentPayloadSchema,
+  CreateRentalMaintenanceRecordPayloadSchema,
+  UpdateRentalMaintenanceRecordPayloadSchema,
 } from "../contracts/rental-leases-schemas.js";
 import type { MizanPersistencePort } from "../db/persistence-port.js";
 import type { MizanRentalLeasesPersistencePort } from "../db/rental-leases-port.js";
@@ -261,6 +263,60 @@ export function registerRentalLeasesRoutes(deps: {
       overdueOnly,
     });
     return c.json({ ok: true, data: { items }, meta }, 200);
+  });
+
+
+  // --- Contract maintenance log and operational expenses (M39 P2) ---
+  app.get("/api/v1/entities/:aeId/rental-contracts/:contractId/maintenance-records", async (c) => {
+    const meta = buildMeta(c);
+    const contractId = assertUuidParam(c.req.param("contractId") ?? "", "contractId");
+    const { ctx, rentals } = await authEntity(c);
+    assertPermission(ctx.actor.role_code, "fixed_asset.read");
+    const items = await rentals.listRentalMaintenanceRecords({ ctx, contractId });
+    return c.json({ ok: true, data: { items }, meta }, 200);
+  });
+
+  app.post("/api/v1/entities/:aeId/rental-contracts/:contractId/maintenance-records", async (c) => {
+    const meta = buildMeta(c);
+    const contractId = assertUuidParam(c.req.param("contractId") ?? "", "contractId");
+    const { aeId, ctx, rentals } = await authEntity(c);
+    assertPermission(ctx.actor.role_code, "fixed_asset.update");
+    const cmd = await parseRentalCommand({
+      c,
+      schema: CreateRentalMaintenanceRecordPayloadSchema,
+      method: "POST",
+      path: \`/api/v1/entities/\${aeId}/rental-contracts/\${contractId}/maintenance-records\`,
+      aeId,
+      label: "create rental maintenance record",
+      requireIdempotencyKeyHeader,
+    });
+    const result = await rentals.createRentalMaintenanceRecord({
+      ctx, contractId, commandId: cmd.commandId, idempotencyKey: cmd.idempotencyKey,
+      requestHash: cmd.requestHash, payload: cmd.payload, nowUtcIso: clock.nowUtcIso(), meta,
+    });
+    return c.json(result.body, result.statusCode);
+  });
+
+  app.patch("/api/v1/entities/:aeId/rental-contracts/:contractId/maintenance-records/:recordId", async (c) => {
+    const meta = buildMeta(c);
+    const contractId = assertUuidParam(c.req.param("contractId") ?? "", "contractId");
+    const recordId = assertUuidParam(c.req.param("recordId") ?? "", "recordId");
+    const { aeId, ctx, rentals } = await authEntity(c);
+    assertPermission(ctx.actor.role_code, "fixed_asset.update");
+    const cmd = await parseRentalCommand({
+      c,
+      schema: UpdateRentalMaintenanceRecordPayloadSchema,
+      method: "PATCH",
+      path: \`/api/v1/entities/\${aeId}/rental-contracts/\${contractId}/maintenance-records/\${recordId}\`,
+      aeId,
+      label: "update rental maintenance record",
+      requireIdempotencyKeyHeader,
+    });
+    const result = await rentals.updateRentalMaintenanceRecord({
+      ctx, contractId, recordId, commandId: cmd.commandId, idempotencyKey: cmd.idempotencyKey,
+      requestHash: cmd.requestHash, payload: cmd.payload, nowUtcIso: clock.nowUtcIso(), meta,
+    });
+    return c.json(result.body, result.statusCode);
   });
 
   app.get("/api/v1/entities/:aeId/rental-contracts/:contractId", async (c) => {

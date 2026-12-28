@@ -23,6 +23,35 @@ export const BillingFrequencySchema = z.enum(["monthly", "quarterly", "semiannua
 export const RentalContractStatusSchema = z.enum(["draft", "active", "closed", "terminated"]);
 export const RentalInstallmentStatusSchema = z.enum(["due", "partial", "paid", "waived"]);
 
+export const RentalMaintenanceTypeSchema = z.enum(["preventive", "corrective", "inspection", "repair", "other"]);
+export const RentalMaintenanceStatusSchema = z.enum(["planned", "in_progress", "completed", "cancelled"]);
+
+export const CreateRentalMaintenanceRecordPayloadSchema = z.strictObject({
+  record_code: z.string().trim().min(1).max(80),
+  maintenance_type: RentalMaintenanceTypeSchema,
+  title: z.string().trim().min(2).max(180),
+  maintenance_date: IsoDateSchema,
+  description: z.string().trim().max(2000).nullable().optional(),
+  vendor_name: z.string().trim().max(180).nullable().optional(),
+  expense_amount_minor: NonNegativeRentalMinorSchema.optional().default("0"),
+});
+
+export const UpdateRentalMaintenanceRecordPayloadSchema = z
+  .strictObject({
+    maintenance_type: RentalMaintenanceTypeSchema.optional(),
+    title: z.string().trim().min(2).max(180).optional(),
+    maintenance_date: IsoDateSchema.optional(),
+    description: z.string().trim().max(2000).nullable().optional(),
+    vendor_name: z.string().trim().max(180).nullable().optional(),
+    expense_amount_minor: NonNegativeRentalMinorSchema.optional(),
+    completion_notes: z.string().trim().max(2000).nullable().optional(),
+    status: RentalMaintenanceStatusSchema.optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, {
+    message: "At least one maintenance record field must be provided.",
+  });
+
+
 export const CreateRentalAssetPayloadSchema = z.strictObject({
   asset_code: z.string().trim().min(1).max(64),
   name: z.string().trim().min(1).max(160),
@@ -332,6 +361,8 @@ export type TerminateRentalContractPayload = z.infer<typeof TerminateRentalContr
 export type AccrueRentalInstallmentPayload = z.infer<typeof AccrueRentalInstallmentPayloadSchema>;
 export type CollectRentalInstallmentPayload = z.infer<typeof CollectRentalInstallmentPayloadSchema>;
 export type WaiveRentalInstallmentPayload = z.infer<typeof WaiveRentalInstallmentPayloadSchema>;
+export type CreateRentalMaintenanceRecordPayload = z.infer<typeof CreateRentalMaintenanceRecordPayloadSchema>;
+export type UpdateRentalMaintenanceRecordPayload = z.infer<typeof UpdateRentalMaintenanceRecordPayloadSchema>;
 
 // =============================================================================
 // Deterministic Rental Installment Schedule Generator (Pure Integer / UTC Date)

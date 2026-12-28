@@ -4844,6 +4844,40 @@ export class MizanWebApiClient {
     );
   }
 
+  listRentalMaintenanceRecords(aeId: string, contractId: string) {
+    return this.requestJson<{ readonly items: readonly RentalMaintenanceRecord[] }>(
+      "GET",
+      \`/api/v1/entities/\${encodeURIComponent(aeId)}/rental-contracts/\${encodeURIComponent(contractId)}/maintenance-records\`
+    );
+  }
+
+  createRentalMaintenanceRecord(
+    aeId: string,
+    contractId: string,
+    payload: CreateRentalMaintenanceRecordPayload,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<RentalMaintenanceRecord>(
+      "POST",
+      \`/api/v1/entities/\${encodeURIComponent(aeId)}/rental-contracts/\${encodeURIComponent(contractId)}/maintenance-records\`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
+  updateRentalMaintenanceRecord(
+    aeId: string,
+    contractId: string,
+    recordId: string,
+    payload: UpdateRentalMaintenanceRecordPayload,
+    idempotencyKey?: string
+  ) {
+    return this.requestJson<RentalMaintenanceRecord>(
+      "PATCH",
+      \`/api/v1/entities/\${encodeURIComponent(aeId)}/rental-contracts/\${encodeURIComponent(contractId)}/maintenance-records/\${encodeURIComponent(recordId)}\`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
   getRentalContract(aeId: string, contractId: string) {
     return this.requestJson<RentalContractDetail>(
       "GET",
@@ -6738,6 +6772,54 @@ export interface RentalContractSummary {
   readonly closed_at_utc: string | null;
   readonly terminated_at_utc: string | null;
   readonly termination_reason: string | null;
+}
+
+export type RentalMaintenanceType = "preventive" | "corrective" | "inspection" | "repair" | "other";
+export type RentalMaintenanceStatus = "planned" | "in_progress" | "completed" | "cancelled";
+
+export interface RentalMaintenanceRecord {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly rental_contract_id: string;
+  readonly record_code: string;
+  readonly maintenance_type: RentalMaintenanceType;
+  readonly status: RentalMaintenanceStatus;
+  readonly title: string;
+  readonly maintenance_date: string;
+  readonly description: string | null;
+  readonly vendor_name: string | null;
+  readonly expense_amount_minor: string;
+  readonly currency_code: string;
+  readonly completion_notes: string | null;
+  readonly created_by_user_id: string;
+  readonly updated_by_user_id: string;
+  readonly completed_by_user_id: string | null;
+  readonly completed_at_utc: string | null;
+  readonly cancelled_by_user_id: string | null;
+  readonly cancelled_at_utc: string | null;
+  readonly created_at_utc: string;
+  readonly updated_at_utc: string;
+}
+
+export interface CreateRentalMaintenanceRecordPayload {
+  readonly record_code: string;
+  readonly maintenance_type: RentalMaintenanceType;
+  readonly title: string;
+  readonly maintenance_date: string;
+  readonly description?: string | null;
+  readonly vendor_name?: string | null;
+  readonly expense_amount_minor?: string;
+}
+
+export interface UpdateRentalMaintenanceRecordPayload {
+  readonly maintenance_type?: RentalMaintenanceType;
+  readonly title?: string;
+  readonly maintenance_date?: string;
+  readonly description?: string | null;
+  readonly vendor_name?: string | null;
+  readonly expense_amount_minor?: string;
+  readonly completion_notes?: string | null;
+  readonly status?: RentalMaintenanceStatus;
 }
 
 export interface RentalInstallmentItem {

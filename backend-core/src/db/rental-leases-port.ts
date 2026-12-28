@@ -13,6 +13,8 @@ import type {
   UpdateDraftRentalContractPayload,
   UpdateRentalAssetPayload,
   WaiveRentalInstallmentPayload,
+  CreateRentalMaintenanceRecordPayload,
+  UpdateRentalMaintenanceRecordPayload,
 } from "../contracts/rental-leases-schemas.js";
 import type { TrustedRequestContext } from "../security/trusted-context.js";
 import type { CommandExecutionResult } from "./persistence-port.js";
@@ -46,6 +48,21 @@ export interface MizanRentalLeasesPersistencePort {
   ): Promise<CommandExecutionResult>;
   changeRentalAssetStatus(
     params: RentalCommandBase<ChangeRentalAssetStatusPayload> & { readonly assetId: string }
+  ): Promise<CommandExecutionResult>;
+
+
+  listRentalMaintenanceRecords(params: {
+    readonly ctx: TrustedRequestContext;
+    readonly contractId: string;
+  }): Promise<readonly Record<string, unknown>[]>;
+  createRentalMaintenanceRecord(
+    params: RentalCommandBase<CreateRentalMaintenanceRecordPayload> & { readonly contractId: string }
+  ): Promise<CommandExecutionResult>;
+  updateRentalMaintenanceRecord(
+    params: RentalCommandBase<UpdateRentalMaintenanceRecordPayload> & {
+      readonly contractId: string;
+      readonly recordId: string;
+    }
   ): Promise<CommandExecutionResult>;
 
   listRentalContracts(params: {
