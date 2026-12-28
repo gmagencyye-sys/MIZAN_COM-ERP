@@ -1,3 +1,4 @@
+import { signTestBootstrap } from "./isolated-db.js";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -174,8 +175,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
       // Legacy expired invitation does NOT appear in /me/workspaces pending_invitations
       const legacyInviteeRes = await db.runner.withTransaction(async (tx) => {
         await tx.query("SET LOCAL ROLE mizan_app");
-        await tx.query("SELECT set_config('app.firebase_uid', 'uid-legacy-mixed', true)");
-        await tx.query("SELECT set_config('app.verified_email', 'mixed.case@mizan.test', true)");
+        await signTestBootstrap(db, tx, "uid-legacy-mixed", "mixed.case@mizan.test");
         return tx.query<{ payload: { pending_invitations: unknown[] } }>(
           "SELECT public.fn_wave2a_list_user_workspaces_and_invites('uid-legacy-mixed', 'mixed.case@mizan.test') AS payload"
         );

@@ -1,3 +1,4 @@
+import { installDbContext, loadDbContextKey } from "../src/security/db-context.js";
 import { randomBytes } from "node:crypto";
 import { Client, Pool, type PoolClient } from "pg";
 import { PGlite } from "@electric-sql/pglite";
@@ -402,4 +403,31 @@ export async function createDirectTestDbHarness(): Promise<IsolatedDb> {
   }
 
   return createIsolatedDb("direct");
+}
+
+async function installKey(db: IsolatedDb): Promise<void> {
+  await db.adminExec.query(
+    "INSERT INTO mizan_auth.signing_keys (kid,key,not_after) VALUES ($1,decode($2,'hex'),now()+interval '1 day') ON CONFLICT (kid) DO NOTHING",
+    [testKid, testKey]
+  );
+}
+
+/** Signs a raw test connection as the entity's real active member. */
+export async function signTestSession(db: IsolatedDb, conn: unknown, aeId: string): Promise<void> {
+  await installKey(db);
+  const m = (await db.adminExec.query<{ sub: string; principal: string; ws: string }>(
+    `SELECT p.firebase_uid AS sub, p.id AS principal, e.workspace_id AS ws
+       FROM public.accounting_entity_memberships x
+       JOIN public.principals p ON p.id = x.principal_id AND p.status = 'active'
+       JOIN public.accounting_entities e ON e.id = x.accounting_entity_id
+      WHERE x.accounting_entity_id = $1 AND x.status = 'active'
+      ORDER BY (x.role_code = 'owner') DESC, p.id LIMIT 1`, [aeId])).rows[0];
+  if (!m) throw new Error("signTestSession: no active member");
+  await installDbContext(conn as SqlExecutor, loadDbContextKey(process.env),
+    { sub: m.sub, email: null, scope: "ENTITY", principal: m.principal, ae: aeId, ws: m.ws });
+}
+
+export async function signTestBootstrap(db: IsolatedDb, tx: SqlExecutor, sub: string, email: string): Promise<void> {
+  await installKey(db);
+  await installDbContext(tx, loadDbContextKey(process.env), { sub, email, scope: "BOOTSTRAP" });
 }

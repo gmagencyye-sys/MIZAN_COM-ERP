@@ -370,7 +370,7 @@ describe("Batch 2 V1.0 — P2P & Inventory End-to-End PostgreSQL + Concurrency S
     try {
       // 1. Clean upgrade 0001..0020 + idempotent re-run
       const firstRun = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(firstRun.length, 33, "Expected all 33 forward-only migrations to apply cleanly");
+      assert.equal(firstRun.length, 35, "Expected all 35 forward-only migrations to apply cleanly");
       assert.equal(firstRun.filter((m) => m.newlyApplied).length, 35);
       assert.ok(firstRun.some((m) => m.filename === "0014_p2p_and_inventory_operational_cycle.sql" && m.newlyApplied));
 

@@ -1,3 +1,4 @@
+import { signTestSession } from "./isolated-db.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -1332,13 +1333,13 @@ describe("Execution 0011 — P0-A Child-Line Integrity Guard (sales_invoice_line
         await connPoster.query("BEGIN");
         await connPoster.query("SET LOCAL statement_timeout = '10s'");
         await connPoster.query("SET LOCAL ROLE mizan_app");
-        await connPoster.query("SELECT set_config('app.accounting_entity_id', $1, true)", [t.aeId]);
+        await signTestSession(db, connPoster, t.aeId);
         await connPoster.query(`UPDATE public.sales_invoices SET status = 'posted' WHERE id = $1`, [raceSinv1]);
 
         await connWriter.query("BEGIN");
         await connWriter.query("SET LOCAL statement_timeout = '10s'");
         await connWriter.query("SET LOCAL ROLE mizan_app");
-        await connWriter.query("SELECT set_config('app.accounting_entity_id', $1, true)", [t.aeId]);
+        await signTestSession(db, connWriter, t.aeId);
 
         const racingInsert = connWriter.query(
           `INSERT INTO public.sales_invoice_lines (
@@ -1385,7 +1386,7 @@ describe("Execution 0011 — P0-A Child-Line Integrity Guard (sales_invoice_line
         await connWriter.query("BEGIN");
         await connWriter.query("SET LOCAL statement_timeout = '10s'");
         await connWriter.query("SET LOCAL ROLE mizan_app");
-        await connWriter.query("SELECT set_config('app.accounting_entity_id', $1, true)", [t.aeId]);
+        await signTestSession(db, connWriter, t.aeId);
         await connWriter.query(
           `INSERT INTO public.sales_invoice_lines (
              accounting_entity_id, sales_invoice_id, line_no, description,
@@ -1397,7 +1398,7 @@ describe("Execution 0011 — P0-A Child-Line Integrity Guard (sales_invoice_line
         await connPoster.query("BEGIN");
         await connPoster.query("SET LOCAL statement_timeout = '10s'");
         await connPoster.query("SET LOCAL ROLE mizan_app");
-        await connPoster.query("SELECT set_config('app.accounting_entity_id', $1, true)", [t.aeId]);
+        await signTestSession(db, connPoster, t.aeId);
 
         const racingPost = connPoster.query(`UPDATE public.sales_invoices SET status = 'posted' WHERE id = $1`, [raceSinv2]);
         inFlightQueries.push(racingPost);
@@ -1436,13 +1437,13 @@ describe("Execution 0011 — P0-A Child-Line Integrity Guard (sales_invoice_line
         await connPoster.query("BEGIN");
         await connPoster.query("SET LOCAL statement_timeout = '10s'");
         await connPoster.query("SET LOCAL ROLE mizan_app");
-        await connPoster.query("SELECT set_config('app.accounting_entity_id', $1, true)", [t.aeId]);
+        await signTestSession(db, connPoster, t.aeId);
         await connPoster.query(`UPDATE public.payments SET status = 'posted' WHERE id = $1`, [racePay]);
 
         await connWriter.query("BEGIN");
         await connWriter.query("SET LOCAL statement_timeout = '10s'");
         await connWriter.query("SET LOCAL ROLE mizan_app");
-        await connWriter.query("SELECT set_config('app.accounting_entity_id', $1, true)", [t.aeId]);
+        await signTestSession(db, connWriter, t.aeId);
 
         const racingPayLine = connWriter.query(
           `INSERT INTO public.voucher_lines (
