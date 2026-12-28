@@ -1019,6 +1019,19 @@ export function createPgRentalLeasesPersistencePort(runner: PgSessionRunner): Mi
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
           const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
+          const contractRes = await tx.query<{ status: string }>(
+            `SELECT status FROM public.rental_contracts
+             WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
+            [aeId, contractId]
+          );
+          const contract = contractRes.rows[0];
+          if (!contract) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Rental contract not found.");
+          if (contract.status !== "active") {
+            throw conflict(
+              "Maintenance records can only be changed while the rental contract is active.",
+              "RENTAL_CONTRACT_NOT_ACTIVE"
+            );
+          }
           const currentRes = await tx.query<Record<string, unknown>>(
             `SELECT * FROM public.rental_maintenance_records
              WHERE accounting_entity_id = $1 AND rental_contract_id = $2 AND id = $3 FOR UPDATE`,
