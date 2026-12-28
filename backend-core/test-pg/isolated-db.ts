@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { Pool, type PoolClient } from "pg";
+import { Client, Pool, type PoolClient } from "pg";
 import { PGlite } from "@electric-sql/pglite";
 import { btree_gist } from "@electric-sql/pglite/contrib/btree_gist";
 import {
@@ -22,7 +22,7 @@ process.env["MIZAN_DB_CONTEXT_KEY_ID"] = testKid;
 
 const GUC = /^SELECT set_config\('app\.(accounting_entity_id|principal_id|firebase_uid)', \$1, true\)$/;
 
-function withTestKey(runner: PgSessionRunner, admin: SqlExecutor): PgSessionRunner {
+function withTestKey(runner: PgSessionRunner, admin: SqlExecutor, pool: Pool): PgSessionRunner {
   let installed = false;
 
   // upgrade-path tests start before 0034, so the table may not exist yet
@@ -45,7 +45,15 @@ function withTestKey(runner: PgSessionRunner, admin: SqlExecutor): PgSessionRunn
            JOIN public.principals p ON p.id = m.principal_id
           WHERE m.accounting_entity_id::text = $1 AND m.status = 'active' AND p.status = 'active'
           ORDER BY (m.role_code = 'owner') DESC, p.id LIMIT 1`;
-    return (await admin.query<{ firebase_uid: string }>(sql, [value])).rows[0]?.firebase_uid;
+    // own connection: the caller already holds a pool slot, borrowing another can deadlock
+    const { connectionString } = (pool as unknown as { options: { connectionString: string } }).options;
+    const client = new Client({ connectionString });
+    await client.connect();
+    try {
+      return (await client.query<{ firebase_uid: string }>(sql, [value])).rows[0]?.firebase_uid;
+    } finally {
+      await client.end();
+    }
   }
 
   return {
@@ -243,7 +251,7 @@ export async function createIsolatedDb(
       serverVersionNum: ver.rows[0]?.num ?? 0,
       pool,
       adminExec,
-      runner: withTestKey(runner, adminExec),
+      runner: withTestKey(runner, adminExec, pool),
       async close() {
         isClosing = true;
         await drainPoolAndWaitSockets(pool, livePoolClients, 4000);
@@ -371,7 +379,7 @@ export async function createDirectTestDbHarness(): Promise<IsolatedDb> {
       serverVersionNum: ver.rows[0]?.num ?? 0,
       pool,
       adminExec,
-      runner: withTestKey(runner, adminExec),
+      runner: withTestKey(runner, adminExec, pool),
       async close() {
         isClosing = true;
         await drainPoolAndWaitSockets(pool, liveClients, 4000);
