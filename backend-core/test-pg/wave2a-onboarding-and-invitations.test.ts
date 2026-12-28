@@ -71,7 +71,7 @@ async function reqJson(
 }
 
 describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (PostgreSQL Suite)", () => {
-  it("supports clean 0001..0019, legacy 0001..0016 -> 0017 -> 0018 -> 0019 cleanup, strict mizan_app grants, and 151 FORCE RLS tables", async () => {
+  it("supports clean 0001..0019, legacy 0001..0016 -> 0017 -> 0018 -> 0019 cleanup, strict mizan_app grants, and 152 FORCE RLS tables", async () => {
     assert.equal(CANONICAL_PERMISSIONS.length, 257, "Canonical permission count must remain strictly 257");
     assert.equal(CORE_PERMISSIONS.length, 254, "Core permission count must remain strictly 254");
 
@@ -206,7 +206,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
         assert.equal(privRes.rows[0]?.app_can_exec, true, `mizan_app MUST execute ${sig}`);
       }
 
-      // Verify ENABLE + FORCE RLS on workspace_invitations & onboarding_idempotency_records and total 151 FORCE RLS tables
+      // Verify ENABLE + FORCE RLS on workspace_invitations & onboarding_idempotency_records and total 152 FORCE RLS tables
       const rlsRows = await db.adminExec.query<{ relname: string; relrowsecurity: boolean; relforcerowsecurity: boolean }>(
         `SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
          FROM pg_class c
@@ -227,7 +227,7 @@ describe("Wave 2A — Self-Registration, 3-Mode Onboarding & Team Invitations (P
          JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true AND c.relforcerowsecurity = true`
       );
-      assert.equal(rlsCount.rows[0]?.cnt, 151, "FORCE RLS table count must equal 151 after Migration 0028");
+      assert.equal(rlsCount.rows[0]?.cnt, 152, "FORCE RLS table count must equal 152 after the complete migration chain");
 
       const floats = await db.adminExec.query(
         `SELECT table_name, column_name FROM information_schema.columns

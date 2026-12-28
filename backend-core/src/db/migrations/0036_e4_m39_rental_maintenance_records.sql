@@ -52,6 +52,7 @@ GRANT SELECT, INSERT, UPDATE ON TABLE public.rental_maintenance_records TO mizan
 CREATE OR REPLACE FUNCTION public.fn_guard_rental_maintenance_records()
 RETURNS trigger
 LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
   IF TG_OP = 'DELETE' THEN
