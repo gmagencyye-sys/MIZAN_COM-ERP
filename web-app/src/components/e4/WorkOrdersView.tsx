@@ -80,27 +80,78 @@ export const WorkOrderCostSummaryCards: React.FC<{
   currencyScale: (code: string) => number | null;
 }> = ({ summary, canReadCosts, isAr, currencyScale }) => {
   const totals = summary?.totals_by_currency ?? [];
+  const ongoing = summary?.ongoing_totals_by_currency ?? [];
+  const cancelled = (summary?.cancelled_actuals_by_currency ?? []).filter(
+    (entry) => entry.actual_spent_minor === null || entry.actual_spent_minor !== "0"
+  );
   const singleCode = summary?.cost_currency_code ?? "";
+  const restricted = isAr ? "محجوب" : "Restricted";
+  const amount = (value: string | null, currency: string) =>
+    canReadCosts ? money(value, currency, currencyScale(currency)) : restricted;
+
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3" data-testid="m41-cost-summary">
-      {COST_CARDS.map(([key, testId, ar, en]) => (
-        <div key={key} data-testid={testId} className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
-          <div className="text-xs text-slate-500">{isAr ? ar : en}</div>
-          <div className="text-lg font-bold text-slate-900 dark:text-slate-100">
-            {!canReadCosts ? (isAr ? "محجوب" : "Restricted") : totals.length > 1 ? (
-              totals.map((entry) => {
-                const scale = currencyScale(entry.currency_code);
-                return (
-                  <div key={entry.currency_code} data-testid={`${testId}-${entry.currency_code}`}>
-                    {scale === null ? `${entry.currency_code} ` : ""}{money(entry[key], entry.currency_code, scale)}
-                  </div>
-                );
-              })
-            ) : money(summary?.[key] ?? null, singleCode, currencyScale(singleCode))}
-          </div>
+    <>
+      <section className="space-y-2" data-testid="m41-cost-summary">
+        <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
+          {isAr ? "إجمالي الانحراف الرسمي — أوامر العمل المكتملة/المغلقة فقط" : "Official cost variance — completed/closed work orders only"}
+        </h3>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {COST_CARDS.map(([key, testId, ar, en]) => (
+            <div key={key} data-testid={testId} className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
+              <div className="text-xs text-slate-500">{isAr ? ar : en}</div>
+              <div className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                {!canReadCosts ? restricted : totals.length > 1 ? (
+                  totals.map((entry) => {
+                    const scale = currencyScale(entry.currency_code);
+                    return (
+                      <div key={entry.currency_code} data-testid={`${testId}-${entry.currency_code}`}>
+                        {scale === null ? `${entry.currency_code} ` : ""}{money(entry[key], entry.currency_code, scale)}
+                      </div>
+                    );
+                  })
+                ) : money(summary?.[key] ?? null, singleCode, currencyScale(singleCode))}
+              </div>
+            </div>
+          ))}
         </div>
-      ))}
-    </div>
+      </section>
+
+      {ongoing.length > 0 && (
+        <section className="space-y-2" data-testid="m41-ongoing-cost-summary">
+          <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
+            {isAr ? "تكاليف جارية استرشادية — خارج إجمالي الانحراف الرسمي" : "Ongoing indicative costs — excluded from official variance"}
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {ongoing.map((entry) => (
+              <article key={entry.currency_code} data-testid={`m41-ongoing-${entry.currency_code}`} className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-1">
+                <h4 className="text-sm font-semibold">{entry.currency_code}</h4>
+                <p className="text-xs text-slate-500">{isAr ? "مفتوحة" : "Open"}: {entry.open_count} · {isAr ? "قيد التنفيذ" : "In progress"}: {entry.in_progress_count}</p>
+                <p className="text-xs">{isAr ? "تقديري" : "Estimated"}: {amount(entry.total_estimated_cost_minor, entry.currency_code)}</p>
+                <p className="text-xs">{isAr ? "فعلي" : "Actual"}: {amount(entry.total_actual_cost_minor, entry.currency_code)}</p>
+                <p className="text-xs font-semibold" data-testid={`m41-ongoing-variance-${entry.currency_code}`}>{isAr ? "انحراف استرشادي" : "Indicative variance"}: {amount(entry.indicative_cost_variance_minor, entry.currency_code)}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {cancelled.length > 0 && (
+        <section className="space-y-2" data-testid="m41-cancelled-actuals-summary">
+          <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
+            {isAr ? "مصروف فعلي لأوامر ملغاة — مستبعد من الانحراف الرسمي" : "Actual spend on cancelled work orders — excluded from official variance"}
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {cancelled.map((entry) => (
+              <article key={entry.currency_code} data-testid={`m41-cancelled-${entry.currency_code}`} className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
+                <h4 className="text-sm font-semibold">{entry.currency_code}</h4>
+                <p className="text-xs text-slate-500">{isAr ? "عدد الأوامر الملغاة" : "Cancelled work orders"}: {entry.cancelled_count}</p>
+                <p className="text-xs font-semibold" data-testid={`m41-cancelled-actual-${entry.currency_code}`}>{isAr ? "المصروف الفعلي" : "Actual spend"}: {amount(entry.actual_spent_minor, entry.currency_code)}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+    </>
   );
 };
 

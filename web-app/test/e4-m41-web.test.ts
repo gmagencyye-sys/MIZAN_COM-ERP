@@ -190,3 +190,38 @@ test("formats cost totals per summary currency and never falls back to the entit
   assert.match(restricted, />Restricted</);
   assert.equal(restricted.includes("120.00"), false);
 });
+
+test("separates completed official variance from ongoing indicative and cancelled actual spend", () => {
+  const scales: Record<string, number> = { SAR: 2, USD: 2 };
+  const summary: WorkOrderSummary = {
+    open_count: 1,
+    in_progress_count: 1,
+    completed_count: 1,
+    cancelled_count: 1,
+    cost_currency_code: "SAR",
+    totals_by_currency: [{ currency_code: "SAR", total_estimated_cost_minor: "9007199254740993", total_actual_cost_minor: "9007199254741993", total_cost_variance_minor: "1000" }],
+    ongoing_totals_by_currency: [
+      { currency_code: "SAR", open_count: 1, in_progress_count: 0, total_estimated_cost_minor: "1000", total_actual_cost_minor: "0", indicative_cost_variance_minor: "-1000" },
+      { currency_code: "USD", open_count: 0, in_progress_count: 1, total_estimated_cost_minor: "2500", total_actual_cost_minor: "0", indicative_cost_variance_minor: "-2500" },
+    ],
+    cancelled_actuals_by_currency: [{ currency_code: "SAR", cancelled_count: 1, actual_spent_minor: "750" }],
+    total_estimated_cost_minor: "9007199254740993",
+    total_actual_cost_minor: "9007199254741993",
+    total_cost_variance_minor: "1000",
+  };
+  const render = (canReadCosts: boolean) => renderToStaticMarkup(React.createElement(WorkOrderCostSummaryCards, {
+    summary, canReadCosts, isAr: false, currencyScale: (code: string) => scales[code] ?? null,
+  }));
+  const visible = render(true);
+  assert.match(visible, /completed\/closed work orders only/i);
+  assert.match(visible, /m41-ongoing-cost-summary/);
+  assert.match(visible, /m41-ongoing-SAR/);
+  assert.match(visible, /m41-ongoing-USD/);
+  assert.match(visible, /m41-cancelled-actuals-summary/);
+  assert.match(visible, /7\.50/);
+
+  const restricted = render(false);
+  assert.match(restricted, />Restricted</);
+  assert.equal(restricted.includes("7.50"), false);
+  assert.equal(restricted.includes("0.00"), false);
+});
