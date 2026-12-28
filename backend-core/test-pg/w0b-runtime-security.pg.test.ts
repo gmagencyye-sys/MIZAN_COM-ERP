@@ -201,7 +201,7 @@ describe("W0-B — runtime-role guard, SECURITY DEFINER ownership, and key provi
       // Use a real TCP session authenticated as mizan_app, not SET ROLE from postgres.
       await admin.query("GRANT CONNECT ON DATABASE " + new URL(baseUrl).pathname.slice(1) + " TO mizan_app");
       await admin.query("GRANT USAGE ON SCHEMA public, mizan_auth TO mizan_app");
-      appClient = new Client({ connectionString: connectionUrl(baseUrl, "mizan_app", safePassword) });
+      appClient = new Client({ connectionString: hardenPostgresConnectionString(connectionUrl(baseUrl, "mizan_app", safePassword)) });
       await appClient.connect();
       const appSql = clientExecutor(appClient);
 
@@ -276,7 +276,7 @@ describe("W0-B — runtime-role guard, SECURITY DEFINER ownership, and key provi
       assert.ok(policyRoles.rows[0]?.roles?.includes("mizan_internal"));
       assert.ok(!policyRoles.rows[0]?.roles?.includes(restrictedOwner));
 
-      appClient = new Client({ connectionString: connectionUrl(baseUrl, "mizan_app", safePassword) });
+      appClient = new Client({ connectionString: hardenPostgresConnectionString(connectionUrl(baseUrl, "mizan_app", safePassword)) });
       await appClient.connect();
       await appClient.query("BEGIN");
       await installDbContext(clientExecutor(appClient), key, {
