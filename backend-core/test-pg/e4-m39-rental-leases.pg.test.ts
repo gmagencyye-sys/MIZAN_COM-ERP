@@ -338,7 +338,7 @@ async function seedM39World(adminExec: SqlExecutor) {
 }
 
 describe("Wave E4 Slice 3 — PostgreSQL Full Vertical Closure: M39 Rental Leases, Deposits, FX & M28 Collections", () => {
-  it("Migration 0028 applies with 151 FORCE RLS tables, append-only triggers, and fails closed if legacy duplicate active leases exist", async () => {
+  it("Forward migration chain remains fail-closed on legacy duplicate active leases and 0036 yields 152 FORCE RLS tables", async () => {
     const db = await createIsolatedDb("m39_mig_fail_closed");
     const preDir = mkdtempSync(join(tmpdir(), "mizan-pre-0028-"));
     try {
@@ -605,15 +605,32 @@ describe("Wave E4 Slice 3 — PostgreSQL Full Vertical Closure: M39 Rental Lease
         vendor_name: "Approved vendor",
         expense_amount_minor: "12500",
       };
+      const maintenanceIdemKey = `idem-m39-maintenance-${randomUUID()}`;
+      const deniedMaintenanceCreate = await sendSignedCommand({
+        app, method: "POST", aeId: w.aeA,
+        subPath: `/rental-contracts/${contractId}/maintenance-records`,
+        token: "tok-m39-view-a", payload: maintenancePayload,
+        idemKey: `idem-m39-maintenance-denied-${randomUUID()}`,
+      });
+      assert.equal(deniedMaintenanceCreate.status, 403);
+
       const maintenanceCreate = await sendSignedCommand({
         app, method: "POST", aeId: w.aeA,
         subPath: `/rental-contracts/${contractId}/maintenance-records`,
         token: "tok-m39-admin-a", payload: maintenancePayload,
-        idemKey: `idem-m39-maintenance-${randomUUID()}`,
+        idemKey: maintenanceIdemKey,
       });
       assert.equal(maintenanceCreate.status, 201);
       const maintenanceId = String((maintenanceCreate.json["data"] as Record<string, unknown>)["id"]);
       assert.ok(maintenanceId);
+      const maintenanceReplay = await sendSignedCommand({
+        app, method: "POST", aeId: w.aeA,
+        subPath: `/rental-contracts/${contractId}/maintenance-records`,
+        token: "tok-m39-admin-a", payload: maintenancePayload,
+        idemKey: maintenanceIdemKey,
+      });
+      assert.ok([200, 201].includes(maintenanceReplay.status));
+      assert.equal(String((maintenanceReplay.json["data"] as Record<string, unknown>)["id"]), maintenanceId);
 
       const maintenanceRead = await app.request(
         `/api/v1/entities/${w.aeA}/rental-contracts/${contractId}/maintenance-records`,
