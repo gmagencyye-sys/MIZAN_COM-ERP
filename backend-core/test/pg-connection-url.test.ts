@@ -25,11 +25,14 @@ describe("PostgreSQL TLS connection URL policy", () => {
     assert.throws(() => hardenPostgresConnectionString("postgresql://user:secret@localhost:5432/mizan", { strictEnv: true }), /^Error: UNSAFE_DATABASE_SSL_MODE$/);
   });
 
-  it("rejects uselibpqcompat enabled or ambiguous values and duplicate policy parameters", () => {
+  it("rejects uselibpqcompat, raw ssl overrides, host overrides, and duplicate policy parameters", () => {
     for (const value of ["true", "TRUE", "1", "yes", "on", "unexpected"]) {
       assert.throws(() => hardenPostgresConnectionString(external(`?sslmode=verify-full&uselibpqcompat=${value}`), { strictEnv: true }), /^Error: UNSAFE_DATABASE_SSL_MODE$/);
     }
     assert.throws(() => hardenPostgresConnectionString(external("?sslmode=require&SSLMODE=verify-full"), { strictEnv: true }), /^Error: UNSAFE_DATABASE_SSL_MODE$/);
+    assert.throws(() => hardenPostgresConnectionString(external("?sslmode=verify-full&ssl=false"), { strictEnv: true }), /^Error: UNSAFE_DATABASE_SSL_MODE$/);
+    assert.throws(() => hardenPostgresConnectionString("postgresql://u:p@localhost:5432/mizan?host=db.example.test"), /^Error: UNSAFE_DATABASE_SSL_MODE$/);
+    assert.throws(() => hardenPostgresConnectionString(external("?sslmode=verify-full&hostaddr=127.0.0.1"), { strictEnv: true }), /^Error: UNSAFE_DATABASE_SSL_MODE$/);
     assert.throws(() => hardenPostgresConnectionString(external("?sslmode=verify-full&uselibpqcompat=false&USELIBPQCOMPAT=0"), { strictEnv: true }), /^Error: UNSAFE_DATABASE_SSL_MODE$/);
   });
 

@@ -60,6 +60,10 @@ export function hardenPostgresConnectionString(
     return unsafe();
   }
 
+  // These parser-supported overrides can supersede the URL authority or TLS mode.
+  // Require a single auditable source of truth: URL hostname + sslmode.
+  if (keyNames.has("ssl") || keyNames.has("host") || keyNames.has("hostaddr")) return unsafe();
+
   const compatKey = keyNames.get("uselibpqcompat");
   if (compatKey !== undefined) {
     const compatValue = (url.searchParams.get(compatKey) ?? "").toLowerCase();
