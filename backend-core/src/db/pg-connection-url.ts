@@ -22,8 +22,9 @@ function normalizedHostname(hostname: string): string {
 }
 
 function strictEnvironment(): boolean {
-  const appEnv = (process.env["MIZAN_APP_ENV"] ?? process.env["NODE_ENV"] ?? "").toLowerCase();
-  return appEnv === "staging" || appEnv === "production";
+  const appEnv = [process.env["MIZAN_APP_ENV"], process.env["NODE_ENV"]]
+    .map((value) => (value ?? "").toLowerCase());
+  return appEnv.includes("staging") || appEnv.includes("production");
 }
 
 /**
@@ -74,8 +75,9 @@ export function hardenPostgresConnectionString(
 
   if (strict && sslMode === undefined) return unsafe();
 
-  if (sslMode === "require") {
-    url.searchParams.set(sslKey ?? "sslmode", "verify-full");
+  if (sslMode !== undefined) {
+    // Normalize case before pg-connection-string sees the URL.
+    url.searchParams.set(sslKey ?? "sslmode", sslMode === "require" ? "verify-full" : sslMode);
   }
 
   return url.toString();

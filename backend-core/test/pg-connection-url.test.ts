@@ -13,7 +13,7 @@ describe("PostgreSQL TLS connection URL policy", () => {
   });
 
   it("accepts verify-full case-insensitively and normalizes require case-insensitively", () => {
-    assert.equal(new URL(hardenPostgresConnectionString(external("?SSLMODE=VERIFY-FULL"), { strictEnv: true })).searchParams.get("SSLMODE"), "VERIFY-FULL");
+    assert.equal(new URL(hardenPostgresConnectionString(external("?SSLMODE=VERIFY-FULL"), { strictEnv: true })).searchParams.get("SSLMODE"), "verify-full");
     assert.equal(new URL(hardenPostgresConnectionString(external("?SSLMODE=REQUIRE"), { strictEnv: true })).searchParams.get("SSLMODE"), "verify-full");
   });
 
