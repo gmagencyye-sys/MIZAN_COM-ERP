@@ -269,6 +269,15 @@ describe("Batch 4 — Live PostgreSQL Migrations, 3-Role NOBYPASSRLS, FORCE RLS 
     );
     const noMembership = await resolveEntity("fb-no-entity-membership");
     assert.equal(noMembership.rows.length, 0, "A principal without entity membership must not resolve ENTITY");
+    await harness.runner.withTransaction(async (tx) => {
+      await tx.query("SET LOCAL ROLE mizan_app");
+      const forgedEntity = await signForTransaction(tx, key, {
+        sub: "fb-no-entity-membership", scope: "ENTITY", principal: noMemberId, ae: aeA, ws: wsA,
+      });
+      await tx.query("SELECT set_config('app.ctx',$1,true), set_config('app.ctx_sig',$2,true)", [forgedEntity.payload, forgedEntity.sig]);
+      const rejected = await tx.query("SELECT public.fn_ctx_claims() AS claims");
+      assert.equal(rejected.rows[0]?.claims, null, "PostgreSQL must reject a validly signed ENTITY context with no membership");
+    });
 
     const viewerMembership = await harness.adminExec.query<{ id: string }>(
       "SELECT id FROM public.accounting_entity_memberships WHERE accounting_entity_id=$1 AND principal_id=$2",
