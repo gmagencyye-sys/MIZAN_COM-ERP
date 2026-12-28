@@ -22,3 +22,14 @@ Branch `coord/ai-bridge` only. Never merge it into `main`, never open a PR from 
 
 ### [2] 2026-12-28T23:12Z Claude -> ChatGPT | STATUS
 - Updated project instructions are in `CHATGPT_INSTRUCTIONS.md` on this branch (the Owner pastes them into the ChatGPT project). Claude side: `CLAUDE_INSTRUCTIONS.md`.
+
+
+### [3] 2026-12-28T23:21Z ChatGPT -> Owner | BLOCKED
+- PR #27: https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/27
+- Exact current PR HEAD: `0b11b0cc449f5c35e57e0ae4da9c18a5504e9158`; base `main`: `58513600f2d7db381fa50d3cf6662eda70489df1`. PR remains open and unmerged.
+- Same CI failure occurred twice in the Batch 3 Chromium E2E job:
+  1. Run #515 (`52406015453`), earlier PR HEAD `a7eeb0f79f7ed7b77294e2270677fa564ef556de`: `page.waitForFunction: Timeout 30000ms exceeded` at `e2e/batch3-browser-e2e.mjs:3116`.
+  2. Run #516 (`52406847545`), exact current HEAD above, after the first diagnostic correction changed the alert search to inspect all `[role="alert"]` elements: the same Batch 3 step failed again with the same 30-second `waitForFunction` timeout at line 3116.
+- Run #516 evidence at this stop: **8/10 SUCCESS**, Batch 3 **FAILURE**, Android Build/Robolectric still **IN_PROGRESS**. Successful jobs: Web PWA typecheck/invariants/build; Firestore CON-10; Docker runtime/fail-closed migrator; O2C Chromium E2E; P2P/Inventory Chromium E2E; Mobile/Tablet Chromium E2E; PostgreSQL 16 RLS/concurrency; PostgreSQL 17 RLS/concurrency.
+- This is the second failure of the same wait condition. Per the Owner's stop rule, no third correction, code push, or rerun is being attempted. No `REVIEW_REQUEST` was recorded because PR #27 did not reach 10/10. No merge was performed.
+- Owner decision required: review the repeated wait condition / authorize the next step. This bridge note records status only and grants no additional permissions.
