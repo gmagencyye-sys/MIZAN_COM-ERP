@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Pool } from "pg";
+import { Client } from "pg";
 import { hardenPostgresConnectionString } from "../src/db/pg-connection-url.js";
 
 const external = (query = "") => `postgresql://user:secret@db.example.test:5432/mizan${query}`;
@@ -55,15 +55,14 @@ describe("PostgreSQL TLS connection URL policy", () => {
     const warnings: Error[] = [];
     const onWarning = (warning: Error) => warnings.push(warning);
     process.on("warning", onWarning);
-    const pool = new Pool({ connectionString: hardenPostgresConnectionString(external("?sslmode=require&channel_binding=require"), { strictEnv: true }) });
+    const client = new Client({ connectionString: hardenPostgresConnectionString(external("?sslmode=require&channel_binding=require"), { strictEnv: true }) });
     try {
       await new Promise<void>((resolve) => setImmediate(resolve));
-      const ssl = (pool as unknown as { options: { ssl?: { rejectUnauthorized?: boolean } } }).options.ssl;
+      const ssl = (client as unknown as { connectionParameters: { ssl?: { rejectUnauthorized?: boolean } } }).connectionParameters.ssl;
       assert.equal(ssl?.rejectUnauthorized, true);
       assert.equal(warnings.length, 0, warnings.map((warning) => warning.message).join("\n"));
     } finally {
       process.off("warning", onWarning);
-      await pool.end();
     }
   });
 
