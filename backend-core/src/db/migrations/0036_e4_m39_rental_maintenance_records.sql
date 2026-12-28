@@ -24,9 +24,9 @@ CREATE TABLE public.rental_maintenance_records (
   cancelled_at_utc timestamptz,
   created_at_utc timestamptz NOT NULL DEFAULT now(),
   updated_at_utc timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (accounting_entity_id, id),
-  UNIQUE (accounting_entity_id, record_code),
-  UNIQUE (accounting_entity_id, idempotency_key),
+  CONSTRAINT uq_rental_maintenance_ae_id UNIQUE (accounting_entity_id, id),
+  CONSTRAINT uq_rental_maintenance_ae_record_code UNIQUE (accounting_entity_id, record_code),
+  CONSTRAINT uq_rental_maintenance_ae_idempotency UNIQUE (accounting_entity_id, idempotency_key),
   CONSTRAINT fk_rental_maintenance_ae_contract
     FOREIGN KEY (accounting_entity_id, rental_contract_id)
     REFERENCES public.rental_contracts (accounting_entity_id, id),
