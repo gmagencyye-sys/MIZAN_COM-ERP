@@ -6,6 +6,7 @@ import {
   isTwoConnectionPgTestEnabled,
   validateAllowedTestDatabaseUrl,
 } from "../src/config/test-db-allowlist.js";
+import { hasIdentityScope, runWithIdentity, setVerifiedIdentity } from "../src/security/identity-context.js";
 import type { SqlExecutor } from "../src/db/pg-migrator.js";
 import {
   createNodePgRunner,
@@ -19,17 +20,57 @@ const testKey = randomBytes(32).toString("hex");
 process.env["MIZAN_DB_CONTEXT_KEY"] = testKey;
 process.env["MIZAN_DB_CONTEXT_KEY_ID"] = testKid;
 
+const GUC = /^SELECT set_config\('app\.(accounting_entity_id|principal_id|firebase_uid)', \$1, true\)$/;
+
 function withTestKey(runner: PgSessionRunner, admin: SqlExecutor): PgSessionRunner {
-  let ready: Promise<unknown> | undefined;
+  let installed = false;
+
+  // upgrade-path tests start before 0034, so the table may not exist yet
+  async function ensureKey(): Promise<void> {
+    if (installed) return;
+    const t = await admin.query<{ ok: boolean }>("SELECT to_regclass('mizan_auth.signing_keys') IS NOT NULL AS ok");
+    if (!t.rows[0]?.ok) return;
+    await admin.query(
+      "INSERT INTO mizan_auth.signing_keys (kid,key,not_after) VALUES ($1,decode($2,'hex'),now()+interval '1 day') ON CONFLICT (kid) DO NOTHING",
+      [testKid, testKey]
+    );
+    installed = true;
+  }
+
+  async function uidFor(guc: string, value: string): Promise<string | undefined> {
+    if (guc === "firebase_uid") return value;
+    const sql = guc === "principal_id"
+      ? "SELECT firebase_uid FROM public.principals WHERE id::text = $1 AND status = 'active'"
+      : `SELECT p.firebase_uid FROM public.accounting_entity_memberships m
+           JOIN public.principals p ON p.id = m.principal_id
+          WHERE m.accounting_entity_id::text = $1 AND m.status = 'active' AND p.status = 'active'
+          ORDER BY (m.role_code = 'owner') DESC, p.id LIMIT 1`;
+    return (await admin.query<{ firebase_uid: string }>(sql, [value])).rows[0]?.firebase_uid;
+  }
+
   return {
     ...runner,
     async withTransaction<T>(fn: (client: SqlExecutor) => Promise<T>): Promise<T> {
-      ready ??= admin.query(
-        "INSERT INTO mizan_auth.signing_keys (kid,key,not_after) VALUES ($1,decode($2,'hex'),now()+interval '1 day') ON CONFLICT (kid) DO NOTHING",
-        [testKid, testKey]
-      );
-      await ready;
-      return runner.withTransaction(fn);
+      await ensureKey();
+      // HTTP requests own their identity scope: never inject into them
+      if (hasIdentityScope()) return runner.withTransaction(fn);
+      return runWithIdentity(() => {
+        let bound = false;
+        return runner.withTransaction((tx) => fn({
+          ...tx,
+          async query<Row = Record<string, unknown>>(text: string, params?: readonly unknown[]) {
+            const guc = GUC.exec(text.trim())?.[1];
+            if (guc && !bound) {
+              const uid = await uidFor(guc, String(params?.[0] ?? ""));
+              if (uid) {
+                setVerifiedIdentity({ firebaseUid: uid });
+                bound = true;
+              }
+            }
+            return tx.query<Row>(text, params);
+          },
+        }));
+      });
     },
   };
 }

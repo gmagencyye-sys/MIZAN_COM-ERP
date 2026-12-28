@@ -64,3 +64,7 @@ export function bindIdentity(tx: SqlExecutor): SqlExecutor {
     },
   };
 }
+
+export function hasIdentityScope(): boolean {
+  return als.getStore() !== undefined;
+}
