@@ -326,3 +326,14 @@ Maintenance expenses are operational records only. This PR intentionally creates
 
 - Maintenance PATCH locks the parent rental contract and rejects changes unless its status is `active` (`409 RENTAL_CONTRACT_NOT_ACTIVE`).
 - PostgreSQL regression coverage creates a non-terminal maintenance record, terminates its rental contract, verifies PATCH rejection, and confirms the stored status and BIGINT minor-unit amount remain unchanged.
+
+
+---
+
+## PR #27 — M41 cost-variance semantics + M42 BOM permission/error regressions (implementation record; not a closure claim)
+
+- Base `main`: `58513600f2d7db381fa50d3cf6662eda70489df1`; branch: `feat/pr27-e4-m41-m42-cost-variance-bom-tests`; scope is exactly M41 + M42.
+- M41 decision is encoded in the PostgreSQL summary: official `totals_by_currency` includes only `completed` work orders; `open` and `in_progress` are reported in separate per-currency indicative totals; cancelled work orders are excluded from official variance and expose incurred actual spend in a separate per-currency array. Aggregation uses BigInt signed-64 checks and never mixes currencies. Without `report.cost_margin.read`, all amounts in all three groups are null.
+- M42 adds explicit Web and Chromium evidence for `bom.read`-only users (no create/edit/deactivate controls) and visible error banners on failed save and failed deactivate; no permission catalog expansion.
+- The OpenAPI 3.1 generator and generated contract describe the added summary arrays. No migrations, workflow files, permission catalog, Android source, Room schema or financial-posting paths were changed.
+- PG16/17 and Chromium CI evidence remains pending on the final PR HEAD. This section is implementation evidence only; it does not certify vertical closure. Android Cloud parity remains an open mandatory gap.

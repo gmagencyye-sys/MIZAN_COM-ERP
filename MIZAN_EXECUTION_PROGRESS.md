@@ -3496,3 +3496,15 @@ This is an append-only addendum. Prior execution history is retained without rew
 - Signed Identity Context P0: **CLOSED for W0-B**. **0 P0 proven** in this closure scope. `C01–C09 = NOT_VERIFIED`; TD-06 OPEN; TD-07/CON-14 OPEN; AUD-09 OPEN (E5); M57 PARTIAL. W0-A entitlement provisioning and M49 trusted storage reclaim remain open. All M01–M60 mandatory V1.0.
 - No accounting/inventory transaction closure or financial/stock effect claimed. No code, migrations, workflows or protected assets modified.
 - Snapshot generated `2026-12-28T20:18:28.802Z` UTC. PR #25 CI and subsequent main-push CI remain NOT_RECORDED here by strict causality.
+
+
+---
+
+## PR #27 — E4 M41 + M42 implementation started (2026-12-29 UTC)
+
+- Base `main` verified at `58513600f2d7db381fa50d3cf6662eda70489df1`; execution branch `feat/pr27-e4-m41-m42-cost-variance-bom-tests`.
+- PR #26 gate closed: PR #26 Run #512 (`52400344023`) 10/10 on HEAD `5ef3637a9628aec08ae9499fa55a6d565252b6a4`; main push Run #513 (`52403188154`) 10/10 on exact merge SHA `58513600f2d7db381fa50d3cf6662eda70489df1`; `AUDIT_PASS_MERGED` comment #8167182248 verified.
+- M41 implementation separates completed-only official variance, ongoing open/in-progress indicative costs and cancelled incurred actual spend. Per-currency BigInt aggregation and cost-read redaction are preserved.
+- M42 tests cover `bom.read`-only no-write controls and visible save/deactivate failure banners.
+- OpenAPI generator and generated contract updated. No migration, workflow, permissions catalog, Android source, Room v8, Firestore, production Online-Only guard, old migration or `EXTERNAL_TRUTH_SNAPSHOT.json` was changed.
+- PR #27 CI has not yet run on a final PR HEAD; no vertical closure or accounting/inventory posting is claimed. Android M41/M42 remain `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`.

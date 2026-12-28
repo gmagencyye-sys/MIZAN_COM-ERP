@@ -26,8 +26,8 @@ Android freeze rule: GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE remains an open V1.0
 | M38 Payroll Runs & Disbursement | No complete Android Cloud payroll-run/disbursement lifecycle verified. | PayrollRunsView.tsx; HR/payroll REST routes. | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE |
 | M39 Asset & Property Rental Leases | Native Room rental/maintenance sources exist; no equivalent Android Cloud maintenance-record CRUD route/client was found. Local maintenance is not Cloud parity. | RentalLeasesView.tsx; PR #26 introduces RentalMaintenanceRecordsSection.tsx and the Online-Only REST/PG lifecycle. | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE |
 | M40 Projects & Time Tracking | No dedicated Android Cloud project/time-entry lifecycle verified. | ProjectsTimeView.tsx; project/time-entry REST/PG paths. | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE |
-| M41 Work Orders & Maintenance | Local/native maintenance screens or repositories are not evidence of Cloud sync; Android Cloud parity remains unverified. | WorkOrdersView.tsx; work-order REST/PG paths. | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE |
-| M42 Bill of Materials (BOM) | Android Cloud BOM management is not evidenced. | BomView.tsx; BOM REST/PG paths. | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE |
+| M41 Work Orders & Maintenance | Local/native maintenance screens or repositories are not evidence of Cloud sync; Android Cloud parity remains unverified. | WorkOrdersView.tsx; PR #27 separates completed-only official variance from ongoing indicative costs and cancelled incurred spend. | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE |
+| M42 Bill of Materials (BOM) | Android Cloud BOM management is not evidenced. | BomView.tsx; PR #27 adds bom.read-only and save/deactivate error-banner browser regressions. | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE |
 
 ## Controls and governance
 
@@ -37,4 +37,11 @@ Android freeze rule: GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE remains an open V1.0
 4. M35–M42 gaps are open and are not deferred outside V1.0.
 5. is_implemented=true, route existence, local Room persistence, or a green generic CI job is insufficient to change a row to MATCHED.
 6. Vertical proof remains UI → Logic → REST/OpenAPI → PostgreSQL/RLS/grants → Operational/Financial Effect → RBAC → Audit → PG16/17 → Chromium E2E.
-7. PR #26 CI is not complete at this revision. No future run, merge SHA or closure is recorded.
+7. PR #26 main-push Run #513 (`52403188154`) completed 10/10 SUCCESS on merge SHA `58513600f2d7db381fa50d3cf6662eda70489df1`. PR #27 does not unlock Android or Room v8.
+
+## PR #27 M41/M42 update — Web evidence only; Android gaps remain open
+
+- Base `main`: `58513600f2d7db381fa50d3cf6662eda70489df1`; PR #27 branch `feat/pr27-e4-m41-m42-cost-variance-bom-tests`.
+- M41 Web summary separates official completed variance, ongoing indicative amounts and cancelled incurred spend per currency. This does not prove Android Cloud parity.
+- M42 Web tests verify the `bom.read`-only view has no write controls and that save/deactivate failures render an error banner.
+- Both rows remain `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`; no Android E5 unlock is included. This is not a module closure claim.
