@@ -4847,7 +4847,7 @@ export class MizanWebApiClient {
   listRentalMaintenanceRecords(aeId: string, contractId: string) {
     return this.requestJson<{ readonly items: readonly RentalMaintenanceRecord[] }>(
       "GET",
-      \`/api/v1/entities/\${encodeURIComponent(aeId)}/rental-contracts/\${encodeURIComponent(contractId)}/maintenance-records\`
+      `/api/v1/entities/${encodeURIComponent(aeId)}/rental-contracts/${encodeURIComponent(contractId)}/maintenance-records`
     );
   }
 
@@ -4859,7 +4859,7 @@ export class MizanWebApiClient {
   ) {
     return this.requestJson<RentalMaintenanceRecord>(
       "POST",
-      \`/api/v1/entities/\${encodeURIComponent(aeId)}/rental-contracts/\${encodeURIComponent(contractId)}/maintenance-records\`,
+      `/api/v1/entities/${encodeURIComponent(aeId)}/rental-contracts/${encodeURIComponent(contractId)}/maintenance-records`,
       { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
     );
   }
@@ -4873,7 +4873,7 @@ export class MizanWebApiClient {
   ) {
     return this.requestJson<RentalMaintenanceRecord>(
       "PATCH",
-      \`/api/v1/entities/\${encodeURIComponent(aeId)}/rental-contracts/\${encodeURIComponent(contractId)}/maintenance-records/\${encodeURIComponent(recordId)}\`,
+      `/api/v1/entities/${encodeURIComponent(aeId)}/rental-contracts/${encodeURIComponent(contractId)}/maintenance-records/${encodeURIComponent(recordId)}`,
       { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
     );
   }

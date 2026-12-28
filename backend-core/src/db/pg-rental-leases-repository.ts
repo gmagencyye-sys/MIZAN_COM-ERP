@@ -921,19 +921,19 @@ export function createPgRentalLeasesPersistencePort(runner: PgSessionRunner): Mi
       try {
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
           const contract = await tx.query<{ id: string }>(
-            \`SELECT id FROM public.rental_contracts WHERE accounting_entity_id = $1 AND id = $2\`,
+            `SELECT id FROM public.rental_contracts WHERE accounting_entity_id = $1 AND id = $2`,
             [aeId, contractId]
           );
           if (!contract.rows[0]) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Rental contract not found.");
           const result = await tx.query<Record<string, unknown>>(
-            \`SELECT id, accounting_entity_id, rental_contract_id, record_code, maintenance_type, status,
+            `SELECT id, accounting_entity_id, rental_contract_id, record_code, maintenance_type, status,
                     title, maintenance_date::text, description, vendor_name, expense_amount_minor::text,
                     currency_code, completion_notes, created_by_user_id, updated_by_user_id,
                     completed_by_user_id, completed_at_utc, cancelled_by_user_id, cancelled_at_utc,
                     created_at_utc, updated_at_utc
              FROM public.rental_maintenance_records
              WHERE accounting_entity_id = $1 AND rental_contract_id = $2
-             ORDER BY maintenance_date DESC, created_at_utc DESC, id ASC\`,
+             ORDER BY maintenance_date DESC, created_at_utc DESC, id ASC`,
             [aeId, contractId]
           );
           return result.rows.map((row) => ({
@@ -958,8 +958,8 @@ export function createPgRentalLeasesPersistencePort(runner: PgSessionRunner): Mi
           const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
           const contractRes = await tx.query<{ status: string; currency_code: string; contract_number: string }>(
-            \`SELECT status, currency_code, contract_number FROM public.rental_contracts
-             WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE\`,
+            `SELECT status, currency_code, contract_number FROM public.rental_contracts
+             WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
             [aeId, contractId]
           );
           const contract = contractRes.rows[0];
@@ -970,11 +970,11 @@ export function createPgRentalLeasesPersistencePort(runner: PgSessionRunner): Mi
           await verifyCurrencyInTx(tx, aeId, contract.currency_code);
           const id = randomUUID();
           await tx.query(
-            \`INSERT INTO public.rental_maintenance_records (
+            `INSERT INTO public.rental_maintenance_records (
                id, accounting_entity_id, rental_contract_id, record_code, maintenance_type, status,
                title, maintenance_date, description, vendor_name, expense_amount_minor, currency_code,
                idempotency_key, created_by_user_id, updated_by_user_id, created_at_utc, updated_at_utc
-             ) VALUES ($1,$2,$3,$4,$5,'planned',$6,$7::date,$8,$9,$10::bigint,$11,$12,$13,$13,$14,$14)\`,
+             ) VALUES ($1,$2,$3,$4,$5,'planned',$6,$7::date,$8,$9,$10::bigint,$11,$12,$13,$13,$14,$14)`,
             [
               id, aeId, contractId, payload.record_code, payload.maintenance_type,
               payload.title, payload.maintenance_date, payload.description ?? null,
@@ -987,7 +987,7 @@ export function createPgRentalLeasesPersistencePort(runner: PgSessionRunner): Mi
             actorName: ctx.actor.display_name, actorRole: ctx.actor.role_code,
             action: "rental_maintenance.create", entityTable: "rental_maintenance_records", entityId: id,
             documentNumber: payload.record_code,
-            summary: \`Created maintenance record \${payload.record_code} for rental contract \${contract.contract_number}; operational expense \${payload.expense_amount_minor ?? "0"} \${contract.currency_code}; no financial posting\`,
+            summary: `Created maintenance record ${payload.record_code} for rental contract ${contract.contract_number}; operational expense ${payload.expense_amount_minor ?? "0"} ${contract.currency_code}; no financial posting`,
             requestId: meta.request_id,
           });
           const data = {
@@ -1020,8 +1020,8 @@ export function createPgRentalLeasesPersistencePort(runner: PgSessionRunner): Mi
           const replay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (replay) return replay;
           const currentRes = await tx.query<Record<string, unknown>>(
-            \`SELECT * FROM public.rental_maintenance_records
-             WHERE accounting_entity_id = $1 AND rental_contract_id = $2 AND id = $3 FOR UPDATE\`,
+            `SELECT * FROM public.rental_maintenance_records
+             WHERE accounting_entity_id = $1 AND rental_contract_id = $2 AND id = $3 FOR UPDATE`,
             [aeId, contractId, recordId]
           );
           const current = currentRes.rows[0];
@@ -1036,13 +1036,13 @@ export function createPgRentalLeasesPersistencePort(runner: PgSessionRunner): Mi
             (currentStatus === "planned" && (nextStatus === "in_progress" || nextStatus === "cancelled")) ||
             (currentStatus === "in_progress" && (nextStatus === "completed" || nextStatus === "cancelled"));
           if (!validTransition) {
-            throw conflict(\`Invalid maintenance transition \${currentStatus} -> \${nextStatus}.\`, "RENTAL_MAINTENANCE_TRANSITION_INVALID");
+            throw conflict(`Invalid maintenance transition ${currentStatus} -> ${nextStatus}.`, "RENTAL_MAINTENANCE_TRANSITION_INVALID");
           }
           const sets: string[] = [];
           const values: unknown[] = [aeId, contractId, recordId];
           const add = (column: string, value: unknown) => {
             values.push(value);
-            sets.push(\`\${column} = $\${values.length}\`);
+            sets.push(`${column} = $${values.length}`);
           };
           if (payload.maintenance_type !== undefined) add("maintenance_type", payload.maintenance_type);
           if (payload.title !== undefined) add("title", payload.title);
@@ -1063,18 +1063,18 @@ export function createPgRentalLeasesPersistencePort(runner: PgSessionRunner): Mi
             add("cancelled_at_utc", nowUtcIso);
           }
           await tx.query(
-            \`UPDATE public.rental_maintenance_records SET \${sets.join(", ")}
-             WHERE accounting_entity_id = $1 AND rental_contract_id = $2 AND id = $3\`,
+            `UPDATE public.rental_maintenance_records SET ${sets.join(", ")}
+             WHERE accounting_entity_id = $1 AND rental_contract_id = $2 AND id = $3`,
             values
           );
           const afterRes = await tx.query<Record<string, unknown>>(
-            \`SELECT id, accounting_entity_id, rental_contract_id, record_code, maintenance_type, status,
+            `SELECT id, accounting_entity_id, rental_contract_id, record_code, maintenance_type, status,
                     title, maintenance_date::text, description, vendor_name, expense_amount_minor::text,
                     currency_code, completion_notes, created_by_user_id, updated_by_user_id,
                     completed_by_user_id, completed_at_utc, cancelled_by_user_id, cancelled_at_utc,
                     created_at_utc, updated_at_utc
              FROM public.rental_maintenance_records
-             WHERE accounting_entity_id = $1 AND rental_contract_id = $2 AND id = $3\`,
+             WHERE accounting_entity_id = $1 AND rental_contract_id = $2 AND id = $3`,
             [aeId, contractId, recordId]
           );
           const row = afterRes.rows[0]!;
@@ -1086,7 +1086,7 @@ export function createPgRentalLeasesPersistencePort(runner: PgSessionRunner): Mi
             actorName: ctx.actor.display_name, actorRole: ctx.actor.role_code,
             action, entityTable: "rental_maintenance_records", entityId: recordId,
             documentNumber: String(row["record_code"]),
-            summary: \`Updated maintenance record \${String(row["record_code"])}; status \${currentStatus} -> \${String(row["status"])}; operational expense \${String(row["expense_amount_minor"])} \${String(row["currency_code"])}; no financial posting\`,
+            summary: `Updated maintenance record ${String(row["record_code"])}; status ${currentStatus} -> ${String(row["status"])}; operational expense ${String(row["expense_amount_minor"])} ${String(row["currency_code"])}; no financial posting`,
             requestId: meta.request_id,
           });
           const data = {
