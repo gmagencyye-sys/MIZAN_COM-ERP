@@ -391,3 +391,41 @@ Run #451 and main-push Run #452 both completed before this documentation commit.
 
 ### Causality
 - Snapshot generated at `2026-12-27T22:57:54.612Z`, after PR #21 Run #456 and main-push Run #457 completed. This Docs Closure PR's CI and any subsequent main-push CI are intentionally not recorded here.
+
+
+---
+
+## Docs Closure PR #25 — W0-B Signed Identity Context + PostgreSQL TLS + key rotation (live verification 2026-12-28T20:18:28.802Z)
+
+This append-only addendum supersedes earlier W0-B/P0 and staging identity statements above. Historical evidence is retained as historical, not rewritten.
+
+### 1. Merged implementation and CI proof
+- PR #23 (W0-B) is CLOSED/MERGED. Exact PR code HEAD: `3565c66b9872ba8997d4f565f8e8176018d019ad`; squash Merge SHA: `c6e04e99265ceec05930f9e3ab2df9af131c1102`.
+- PR-head Run #476 (`52350072792`) completed **10/10 SUCCESS** on that exact PR HEAD. Main-push Run #477 (`52352419279`) completed **10/10 SUCCESS** on the exact merge SHA. PR #23 `AUDIT_PASS_MERGED` comment: [#8159455232](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/23#issuecomment-8159455232).
+- W0-B PostgreSQL coverage recorded in the final audit: PG16 **73/73 PASS**, PG17 **73/73 PASS**, including signed-envelope verification, role/RLS and SECURITY DEFINER ownership assertions. Migrations `0034` and `0035` are present in the merged code. `fn_verify_envelope` verifies the signed transaction context; tests cover invalid/expired/mismatched contexts and authorization boundaries.
+- PR #24 (PostgreSQL TLS root hardening) is CLOSED/MERGED. Exact PR HEAD: `dc0c6b2670fc05aaf28960c002a56d01e4151b60`; squash Merge SHA: `60e568f6db4ecd92292e53d785c3e13a442ee499`.
+- PR-head Run #491 (`52367873239`) completed **10/10 SUCCESS** on exact PR HEAD. Main-push Run #493 (`52370385000`) completed **10/10 SUCCESS** on exact merge SHA. PR #24 `AUDIT_PASS_MERGED` comment: [#8162202018](https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/24#issuecomment-8162202018).
+
+### 2. Live Neon production state after key revocation
+- Direct read-only query on branch `production` (`br-holy-butterfly-bhr1b4pv`), without selecting or printing `signing_keys.key`: active signing keys **1**; old kid `w0b-2f0c13a9314fd3c7f87e5d88` active rows **0** and `not_after <= now()` rows **1**.
+- The Owner reported the atomic five-condition revocation and `CLEANUP_DONE`; this audit independently confirms the resulting DB state, not the internal atomic transaction history.
+- Live catalog counts: `public.schema_migrations` **35**; `pgcrypto` installed in `mizan_auth`; **151** FORCE RLS tables; **46/46** SECURITY DEFINER functions owned by `neondb_owner`; `mizan_app` is `NOSUPERUSER + NOBYPASSRLS`.
+- Backup branches `backup-pre-w0b-0033-20261228` and `backup-pre-sync-0021-20261228` remain `READY`; `dryrun-w0b-0035-20261228` is absent.
+
+### 3. Post-revocation Railway Staging proof
+- `mizan-backend-staging` deployment `0fb9f97c-b35f-4c8f-a736-b14549eeada9` is `SUCCESS` on exact main SHA `60e568f6db4ecd92292e53d785c3e13a442ee499`; service Online **1/1**, no pending work.
+- Independent Railway HTTP verifier [`60edbe30-b801-4490-b4cb-d51712d59bf9`](https://railway.com) is **VERIFIED**: `GET /api/v1/health` → HTTP **200**, body `ok:true`, 334 ms.
+- Runtime log queries from deployment start through the recorded check window returned: `level=error` **0**; `pg-connection-string` warning marker **0**; `UNSAFE_DATABASE_ROLE` **0**; `DB_CONTEXT_SIGNING_KEY_MISMATCH` **0**.
+- The merged `node-server.ts` executes `mizan_auth.fn_assert_signing_key` and `assertSafeRuntimeRole` before `server.listen`. Successful health on this post-rotation deployment is evidence that both startup gates passed. Neon independently confirms the runtime role attributes; the source's recursive runtime-role assertion guards privileged memberships.
+
+### 4. Defect and governance disposition
+- **Signed Identity Context P0: CLOSED for W0-B** by the merged migrations `0034/0035`, signed envelope verifier, PG16/PG17 RLS/security CI, exact merge/main-push 10/10, live Neon role/key state, and successful post-rotation Staging startup/health.
+- **0 P0 proven** in this W0-B/TLS closure scope. This is not a claim that all project P0/P1/P2 or all V1.0 obligations are closed.
+- `C01–C09 = NOT_VERIFIED` explicitly remains. `TD-06 = OPEN`; `TD-07/CON-14 = OPEN`; `AUD-09 = OPEN (E5)`; `M57 = PARTIAL`. W0-A platform entitlement provisioning and M49 trusted storage reclaim remain OPEN. All M01–M60 remain mandatory V1.0.
+- No accounting or inventory operation was newly executed or closed by these security changes; no journal, stock, cash, AR/AP or reconciliation effect is claimed. Existing five reconciliation invariants are not reinterpreted as new business closure evidence.
+- ADR-023 remains FROZEN; ADR-024/025 accepted do not unlock `app/**` or Room v8. No application code, migrations, workflows or protected assets are changed by this Docs-only PR.
+
+### 5. Causality
+- Snapshot timestamp: `2026-12-28T20:18:28.802Z` UTC, after all evidence above was retrieved.
+- PR #23 Runs #476/#477 and PR #24 Runs #491/#493 completed before this snapshot.
+- PR #25's own CI and its future main-push CI are intentionally **NOT_RECORDED** in this commit; append them only after they complete.

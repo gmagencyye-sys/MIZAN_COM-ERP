@@ -3481,3 +3481,18 @@ This is an append-only addendum. Prior execution history is retained without rew
 - Railway `mizan-backend-staging`: Deployment `7a347f61-272f-46d7-8c2d-9f060e58e4bd` SUCCESS on `f969a5527265f79aa7233641056f315503b266ab`; service LIVE, 1/1 replicas; `/api/v1/health` HTTP 200 (269 ms); zero current error-level log rows. `valuesRedacted=true`, so actual app database role remains NOT_VERIFIED.
 - P0 OPEN for W0-B: Signed Identity Context / `app.*` GUC spoofing / audit actor and workspace-membership sync hardening. W0-A platform provisioning channel and M49 storage reclaim path remain OPEN. ADR-023 FROZEN; Room v8 unchanged; C01–C09 NOT_VERIFIED.
 - Causality: the two PR #21 CI runs above completed before this addendum was generated. This Docs PR's own CI and later main-push CI are NOT_RECORDED until they complete.
+
+
+---
+
+## PR #25 — W0-B / PostgreSQL TLS / post-rotation closure (live evidence 2026-12-28T20:18:28.802Z)
+
+- Base `main`: `60e568f6db4ecd92292e53d785c3e13a442ee499`; Docs-only scope: `docs/EXTERNAL_TRUTH_SNAPSHOT.json`, `docs/PROJECT_MASTER_STATUS.md`, `MIZAN_EXECUTION_PROGRESS.md` only.
+- PR #23 W0-B: code HEAD `3565c66b9872ba8997d4f565f8e8176018d019ad`; merge SHA `c6e04e99265ceec05930f9e3ab2df9af131c1102`; Run #476 `52350072792` 10/10; Run #477 `52352419279` 10/10; PG16/PG17 73/73 each; `AUDIT_PASS_MERGED` comment #8159455232.
+- PR #24 TLS: code HEAD `dc0c6b2670fc05aaf28960c002a56d01e4151b60`; merge SHA `60e568f6db4ecd92292e53d785c3e13a442ee499`; Run #491 `52367873239` 10/10; Run #493 `52370385000` 10/10; `AUDIT_PASS_MERGED` comment #8162202018.
+- Neon production independently rechecked: one active signing key; old key `w0b-2f0c13a9314fd3c7f87e5d88` inactive and expired; 35 migrations; pgcrypto installed in `mizan_auth`; 151 FORCE RLS; 46/46 SECURITY DEFINER owner `neondb_owner`; `mizan_app` NOSUPERUSER/NOBYPASSRLS; both named backup branches READY; temporary dryrun absent. No secret key bytes were queried.
+- Railway after revocation: deployment `0fb9f97c-b35f-4c8f-a736-b14549eeada9` SUCCESS on `60e568f6db4ecd92292e53d785c3e13a442ee499`, Online 1/1, no pending work; independent verifier #`60edbe30-b801-4490-b4cb-d51712d59bf9` proved health 200 and `ok:true`; four targeted log searches returned zero matches.
+- `node-server.ts` checks `fn_assert_signing_key` and `assertSafeRuntimeRole` before binding HTTP. The successful post-rotation health response proves the server passed these fail-closed startup gates.
+- Signed Identity Context P0: **CLOSED for W0-B**. **0 P0 proven** in this closure scope. `C01–C09 = NOT_VERIFIED`; TD-06 OPEN; TD-07/CON-14 OPEN; AUD-09 OPEN (E5); M57 PARTIAL. W0-A entitlement provisioning and M49 trusted storage reclaim remain open. All M01–M60 mandatory V1.0.
+- No accounting/inventory transaction closure or financial/stock effect claimed. No code, migrations, workflows or protected assets modified.
+- Snapshot generated `2026-12-28T20:18:28.802Z` UTC. PR #25 CI and subsequent main-push CI remain NOT_RECORDED here by strict causality.
