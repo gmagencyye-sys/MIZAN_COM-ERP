@@ -4598,7 +4598,7 @@ async function main() {
     const [m41SummaryResponse] = await Promise.all([
       checkerPage.waitForResponse((response) =>
         response.request().method() === "GET" &&
-        response.url().includes("/api/v1/entities/" + aeId + "/work-orders")
+        response.url().split("?")[0].endsWith("/api/v1/entities/" + aeId + "/work-orders")
       ),
       checkerPage.getByTestId("m41-refresh-btn").click(),
     ]);
