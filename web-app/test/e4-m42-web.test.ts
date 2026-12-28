@@ -35,3 +35,19 @@ test("M42 hides view without bom.read and renders bilingual RTL controls for aut
  assert.match(owner,/data-testid="m42-offline"/);
  for(const id of ["m42-search","m42-active-filter","m42-code","m42-finished-item","m42-output-qty","m42-unit-scale","m42-supersedes","m42-notes","m42-add-line","m42-component-0","m42-component-qty-0","m42-save"]) assert.ok(owner.includes(`data-testid="${id}"`),`Missing ${id}`);
 });
+
+test("M42 bom.read-only renders browse controls but no create, edit or deactivate actions", () => {
+ const markup=renderToStaticMarkup(React.createElement(BomView,{
+  locale:"en",dict:getDictionary("en"),isOnline:true,tenantContext:tenant,
+  entityContext:entity(["bom.read"]),apiClient:client
+ }));
+ assert.match(markup,/data-testid="m42-bom-view"/);
+ assert.match(markup,/data-testid="m42-search"/);
+ assert.equal(markup.includes('data-testid="m42-code"'),false);
+ assert.equal(markup.includes('data-testid="m42-save"'),false);
+ assert.equal(markup.includes("Create BOM"),false);
+ const src=readFileSync(resolve(dir,"../src/components/e4/BomView.tsx"),"utf8");
+ assert.ok(src.includes("{bom.is_active && canUpdate &&"),"edit action must require bom.update");
+ assert.ok(src.includes("{bom.is_active && canDeactivate &&"),"deactivate action must require bom.deactivate");
+ assert.ok(src.includes("(canCreate || canUpdate) &&"),"create/edit form must require a write permission");
+});
