@@ -4076,7 +4076,7 @@ async function main() {
       const row = document.querySelector('[data-testid="rental-maintenance-row-' + id + '"]');
       const expense = row?.querySelector("[data-expense-minor]");
       return expense?.getAttribute("data-expense-minor") === "15000" &&
-        expense.textContent?.includes("150.00 SAR") && row?.textContent?.includes("Completed");
+        expense.textContent?.includes("150.00 SAR") && row?.getAttribute("data-status") === "completed";
     }, m39MaintenanceId);
     console.log("M39_RENTAL_MAINTENANCE_BROWSER_E2E=PASS (CRUD, lifecycle, RLS/audit, minor-unit persistence, reload)");
 

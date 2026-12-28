@@ -205,7 +205,7 @@ export const RentalMaintenanceRecordsSection: React.FC<RentalMaintenanceRecordsS
             const terminal = item.status === "completed" || item.status === "cancelled";
             const draftExpense = expenseDrafts[item.id] ?? item.expense_amount_minor;
             return (
-              <article key={item.id} data-testid={"rental-maintenance-row-" + item.id} className="rounded border p-2 space-y-2 text-xs">
+              <article key={item.id} data-testid={"rental-maintenance-row-" + item.id} data-status={item.status} className="rounded border p-2 space-y-2 text-xs">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <p className="font-semibold">{item.record_code} · {item.title}</p>
