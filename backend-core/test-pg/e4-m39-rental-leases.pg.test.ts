@@ -978,6 +978,20 @@ describe("Wave E4 Slice 3 — PostgreSQL Full Vertical Closure: M39 Rental Lease
       assert.equal(termRes.status, 200);
       assert.equal((termRes.json["data"] as Record<string, unknown>)["status"], "terminated");
 
+      const inactiveContractMaintenanceEdit = await sendSignedCommand({
+        app, method: "PATCH", aeId: w.aeA,
+        subPath: `/rental-contracts/${contractId}/maintenance-records/${pendingMaintenanceId}`,
+        token: "tok-m39-admin-a", payload: { expense_amount_minor: "13000" },
+      });
+      assert.equal(inactiveContractMaintenanceEdit.status, 409);
+      const inactiveContractMaintenanceState = await db.adminExec.query<{ status: string; expense: string }>(
+        `SELECT status, expense_amount_minor::text AS expense
+         FROM public.rental_maintenance_records WHERE accounting_entity_id = $1 AND id = $2::uuid`,
+        [w.aeA, pendingMaintenanceId]
+      );
+      assert.equal(inactiveContractMaintenanceState.rows[0]?.status, "planned");
+      assert.equal(inactiveContractMaintenanceState.rows[0]?.expense, "12500");
+
       const assetAfterRes = await app.request(`/api/v1/entities/${w.aeA}/rental-assets/${assetId}`, {
         headers: { Authorization: "Bearer tok-m39-view-a" },
       });
