@@ -151,6 +151,25 @@ export const WorkOrderCurrencyTotalsSchema = z
   })
   .strict();
 
+export const WorkOrderOngoingCurrencyTotalsSchema = z
+  .object({
+    currency_code: z.string().regex(/^[A-Z]{3,10}$/),
+    open_count: z.number().int().nonnegative(),
+    in_progress_count: z.number().int().nonnegative(),
+    total_estimated_cost_minor: CostTotalMinorSchema,
+    total_actual_cost_minor: CostTotalMinorSchema,
+    indicative_cost_variance_minor: CostTotalMinorSchema,
+  })
+  .strict();
+
+export const WorkOrderCancelledCurrencyActualsSchema = z
+  .object({
+    currency_code: z.string().regex(/^[A-Z]{3,10}$/),
+    cancelled_count: z.number().int().nonnegative(),
+    actual_spent_minor: CostTotalMinorSchema,
+  })
+  .strict();
+
 export const WorkOrderSummarySchema = z
   .object({
     open_count: z.number().int().nonnegative(),
@@ -159,6 +178,8 @@ export const WorkOrderSummarySchema = z
     cancelled_count: z.number().int().nonnegative(),
     cost_currency_code: z.string().regex(/^[A-Z]{3,10}$/).nullable(),
     totals_by_currency: z.array(WorkOrderCurrencyTotalsSchema),
+    ongoing_totals_by_currency: z.array(WorkOrderOngoingCurrencyTotalsSchema).optional(),
+    cancelled_actuals_by_currency: z.array(WorkOrderCancelledCurrencyActualsSchema).optional(),
     total_estimated_cost_minor: CostTotalMinorSchema,
     total_actual_cost_minor: CostTotalMinorSchema,
     total_cost_variance_minor: CostTotalMinorSchema,

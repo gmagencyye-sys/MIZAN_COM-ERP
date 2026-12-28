@@ -7116,6 +7116,8 @@ export interface WorkOrderSummary {
   readonly cancelled_count: number;
   readonly cost_currency_code: string | null;
   readonly totals_by_currency: readonly WorkOrderCurrencyTotals[];
+  readonly ongoing_totals_by_currency?: readonly WorkOrderOngoingCurrencyTotals[];
+  readonly cancelled_actuals_by_currency?: readonly WorkOrderCancelledCurrencyActuals[];
   readonly total_estimated_cost_minor: string | null;
   readonly total_actual_cost_minor: string | null;
   readonly total_cost_variance_minor: string | null;
@@ -7126,6 +7128,21 @@ export interface WorkOrderCurrencyTotals {
   readonly total_estimated_cost_minor: string | null;
   readonly total_actual_cost_minor: string | null;
   readonly total_cost_variance_minor: string | null;
+}
+
+export interface WorkOrderOngoingCurrencyTotals {
+  readonly currency_code: string;
+  readonly open_count: number;
+  readonly in_progress_count: number;
+  readonly total_estimated_cost_minor: string | null;
+  readonly total_actual_cost_minor: string | null;
+  readonly indicative_cost_variance_minor: string | null;
+}
+
+export interface WorkOrderCancelledCurrencyActuals {
+  readonly currency_code: string;
+  readonly cancelled_count: number;
+  readonly actual_spent_minor: string | null;
 }
 
 export interface WorkOrderLookupOptions {

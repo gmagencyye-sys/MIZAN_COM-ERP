@@ -327,8 +327,17 @@ export function createPgWorkOrdersPersistencePort(
         let inProgressCount = 0;
         let completedCount = 0;
         let cancelledCount = 0;
-        // Minor units are only additive within one currency, so totals are kept per currency_code.
-        const costByCurrency = new Map<string, { estimated: bigint; actual: bigint }>();
+        // Official cost variance is restricted to completed work orders. Ongoing and
+        // cancelled work is deliberately reported in separate, non-official buckets.
+        // Minor units are only additive within one currency_code.
+        const completedCostByCurrency = new Map<string, { estimated: bigint; actual: bigint }>();
+        const ongoingByCurrency = new Map<string, {
+          openCount: number;
+          inProgressCount: number;
+          estimated: bigint;
+          actual: bigint;
+        }>();
+        const cancelledByCurrency = new Map<string, { count: number; actual: bigint }>();
 
         const items = res.rows.map((row) => {
           if (row.status === "open") openCount++;
@@ -336,20 +345,47 @@ export function createPgWorkOrdersPersistencePort(
           else if (row.status === "completed") completedCount++;
           else if (row.status === "cancelled") cancelledCount++;
 
-          const bucket = costByCurrency.get(row.currency_code) ?? { estimated: 0n, actual: 0n };
-          if (options.includeCostMargin) {
-            bucket.estimated = assertInt64Range(
-              bucket.estimated + parseBigIntMinorString(String(row.estimated_cost_minor), "estimated_cost_minor")
-            );
-            bucket.actual = assertInt64Range(
-              bucket.actual + parseBigIntMinorString(String(row.actual_cost_minor), "actual_cost_minor")
-            );
+          if (row.status === "completed") {
+            const bucket = completedCostByCurrency.get(row.currency_code) ?? { estimated: 0n, actual: 0n };
+            if (options.includeCostMargin) {
+              bucket.estimated = assertInt64Range(
+                bucket.estimated + parseBigIntMinorString(String(row.estimated_cost_minor), "estimated_cost_minor")
+              );
+              bucket.actual = assertInt64Range(
+                bucket.actual + parseBigIntMinorString(String(row.actual_cost_minor), "actual_cost_minor")
+              );
+            }
+            completedCostByCurrency.set(row.currency_code, bucket);
+          } else if (row.status === "open" || row.status === "in_progress") {
+            const bucket = ongoingByCurrency.get(row.currency_code) ?? {
+              openCount: 0, inProgressCount: 0, estimated: 0n, actual: 0n,
+            };
+            if (row.status === "open") bucket.openCount++;
+            else bucket.inProgressCount++;
+            if (options.includeCostMargin) {
+              bucket.estimated = assertInt64Range(
+                bucket.estimated + parseBigIntMinorString(String(row.estimated_cost_minor), "estimated_cost_minor")
+              );
+              bucket.actual = assertInt64Range(
+                bucket.actual + parseBigIntMinorString(String(row.actual_cost_minor), "actual_cost_minor")
+              );
+            }
+            ongoingByCurrency.set(row.currency_code, bucket);
+          } else if (row.status === "cancelled") {
+            const bucket = cancelledByCurrency.get(row.currency_code) ?? { count: 0, actual: 0n };
+            bucket.count++;
+            if (options.includeCostMargin) {
+              bucket.actual = assertInt64Range(
+                bucket.actual + parseBigIntMinorString(String(row.actual_cost_minor), "actual_cost_minor")
+              );
+            }
+            cancelledByCurrency.set(row.currency_code, bucket);
           }
-          costByCurrency.set(row.currency_code, bucket);
+
           return mapWorkOrderRow(row, options.includeCostMargin);
         });
 
-        const totalsByCurrency = [...costByCurrency.entries()]
+        const totalsByCurrency = [...completedCostByCurrency.entries()]
           .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
           .map(([currencyCode, bucket]) => ({
             currency_code: currencyCode,
@@ -358,6 +394,25 @@ export function createPgWorkOrdersPersistencePort(
             total_cost_variance_minor: options.includeCostMargin
               ? computeWorkOrderCostVarianceMinor(bucket.actual, bucket.estimated).toString()
               : null,
+          }));
+        const ongoingTotalsByCurrency = [...ongoingByCurrency.entries()]
+          .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+          .map(([currencyCode, bucket]) => ({
+            currency_code: currencyCode,
+            open_count: bucket.openCount,
+            in_progress_count: bucket.inProgressCount,
+            total_estimated_cost_minor: options.includeCostMargin ? bucket.estimated.toString() : null,
+            total_actual_cost_minor: options.includeCostMargin ? bucket.actual.toString() : null,
+            indicative_cost_variance_minor: options.includeCostMargin
+              ? computeWorkOrderCostVarianceMinor(bucket.actual, bucket.estimated).toString()
+              : null,
+          }));
+        const cancelledActualsByCurrency = [...cancelledByCurrency.entries()]
+          .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+          .map(([currencyCode, bucket]) => ({
+            currency_code: currencyCode,
+            cancelled_count: bucket.count,
+            actual_spent_minor: options.includeCostMargin ? bucket.actual.toString() : null,
           }));
         const singleCurrency = totalsByCurrency.length === 1 ? totalsByCurrency[0] : undefined;
         // Zero orders -> "0"; mixed currencies -> null. Both stay null without cost permission.
@@ -370,6 +425,8 @@ export function createPgWorkOrdersPersistencePort(
           cancelled_count: cancelledCount,
           cost_currency_code: singleCurrency?.currency_code ?? null,
           totals_by_currency: totalsByCurrency,
+          ongoing_totals_by_currency: ongoingTotalsByCurrency,
+          cancelled_actuals_by_currency: cancelledActualsByCurrency,
           total_estimated_cost_minor: singleCurrency ? singleCurrency.total_estimated_cost_minor : emptyTotal,
           total_actual_cost_minor: singleCurrency ? singleCurrency.total_actual_cost_minor : emptyTotal,
           total_cost_variance_minor: singleCurrency ? singleCurrency.total_cost_variance_minor : emptyTotal,
