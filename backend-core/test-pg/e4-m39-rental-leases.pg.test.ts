@@ -594,6 +594,78 @@ describe("Wave E4 Slice 3 — PostgreSQL Full Vertical Closure: M39 Rental Lease
       assert.equal(installments.length, 3); // 2 monthly + 1 balloon
       assert.equal(installments[2]!["amount_due_minor"], "3000");
 
+
+      // M39 P2: Online-only maintenance history is tenant-bound, auditable, idempotent and immutable after completion.
+      const maintenancePayload = {
+        record_code: "MNT-LSE-2026-101-01",
+        maintenance_type: "preventive",
+        title: "HVAC service",
+        maintenance_date: startD,
+        description: "Quarterly service",
+        vendor_name: "Approved vendor",
+        expense_amount_minor: "12500",
+      };
+      const maintenanceCreate = await sendSignedCommand({
+        app, method: "POST", aeId: w.aeA,
+        subPath: \`/rental-contracts/\${contractId}/maintenance-records\`,
+        token: "tok-m39-admin-a", payload: maintenancePayload,
+        idemKey: \`idem-m39-maintenance-\${randomUUID()}\`,
+      });
+      assert.equal(maintenanceCreate.status, 201);
+      const maintenanceId = String((maintenanceCreate.json["data"] as Record<string, unknown>)["id"]);
+      assert.ok(maintenanceId);
+
+      const maintenanceRead = await app.request(
+        \`/api/v1/entities/\${w.aeA}/rental-contracts/\${contractId}/maintenance-records\`,
+        { headers: { Authorization: "Bearer tok-m39-view-a" } }
+      );
+      assert.equal(maintenanceRead.status, 200);
+      const maintenanceItems = ((await maintenanceRead.json()) as { data: { items: Array<Record<string, unknown>> } }).data.items;
+      assert.equal(maintenanceItems.length, 1);
+      assert.equal(maintenanceItems[0]?.expense_amount_minor, "12500");
+      assert.equal(maintenanceItems[0]?.currency_code, "USD");
+
+      const crossEntityRead = await app.request(
+        \`/api/v1/entities/\${w.aeB}/rental-contracts/\${contractId}/maintenance-records\`,
+        { headers: { Authorization: "Bearer tok-m39-owner-b" } }
+      );
+      assert.equal(crossEntityRead.status, 404);
+
+      const maintenanceStart = await sendSignedCommand({
+        app, method: "PATCH", aeId: w.aeA,
+        subPath: \`/rental-contracts/\${contractId}/maintenance-records/\${maintenanceId}\`,
+        token: "tok-m39-admin-a", payload: { status: "in_progress", expense_amount_minor: "15000" },
+      });
+      assert.equal(maintenanceStart.status, 200);
+      const maintenanceComplete = await sendSignedCommand({
+        app, method: "PATCH", aeId: w.aeA,
+        subPath: \`/rental-contracts/\${contractId}/maintenance-records/\${maintenanceId}\`,
+        token: "tok-m39-admin-a", payload: { status: "completed", completion_notes: "Service completed" },
+      });
+      assert.equal(maintenanceComplete.status, 200);
+      const maintenanceTerminalEdit = await sendSignedCommand({
+        app, method: "PATCH", aeId: w.aeA,
+        subPath: \`/rental-contracts/\${contractId}/maintenance-records/\${maintenanceId}\`,
+        token: "tok-m39-admin-a", payload: { title: "Attempt to rewrite completed history" },
+      });
+      assert.equal(maintenanceTerminalEdit.status, 409);
+
+      const maintenanceAudit = await db.adminExec.query<{ cnt: number }>(
+        \`SELECT count(*)::int AS cnt FROM public.audit_logs
+         WHERE accounting_entity_id = $1 AND entity_table = 'rental_maintenance_records'
+           AND entity_id = $2::uuid\`,
+        [w.aeA, maintenanceId]
+      );
+      assert.ok((maintenanceAudit.rows[0]?.cnt ?? 0) >= 3);
+      const maintenanceRls = await db.adminExec.query<{ rls: boolean; force_rls: boolean }>(
+        \`SELECT relrowsecurity AS rls, relforcerowsecurity AS force_rls
+         FROM pg_class WHERE oid = 'public.rental_maintenance_records'::regclass\`
+      );
+      assert.equal(maintenanceRls.rows[0]?.rls, true);
+      assert.equal(maintenanceRls.rows[0]?.force_rls, true);
+
+
+
       // Double-lease attempt MUST fail with 409
       const dupActRes = await sendSignedCommand({
         app,
