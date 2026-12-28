@@ -84,6 +84,8 @@ describe("W0-B — runtime-role guard, SECURITY DEFINER ownership, and key provi
       assert.equal(safeIdentity.rows[0]?.session_user, "mizan_app");
       assert.equal(safeIdentity.rows[0]?.current_user, "mizan_app");
       await assertSafeRuntimeRole(clientExecutor(appClient) as never);
+      await appClient.end();
+      appClient = undefined;
 
       // 2. Direct BYPASSRLS must fail.
       const directPasswordSql = directPassword;
@@ -180,8 +182,8 @@ describe("W0-B — runtime-role guard, SECURITY DEFINER ownership, and key provi
       const suspendedMembership = randomUUID();
       await admin.query(
         "INSERT INTO public.accounting_entity_memberships (id,accounting_entity_id,principal_id,role_code,status) VALUES " +
-        "($1,$2,$3,'owner','active'),($4,$2,$5,'viewer','active'),($6,$2,$7,'viewer','active')",
-        [activeMembership, entity, principal, randomUUID(), target, suspendedMembership, suspendedMemberPrincipal]
+        "($1,$2,$3,'owner','active'),($4,$2,$5,'viewer','active'),($6,$2,$7,'viewer','active'),($8,$2,$9,'viewer','active')",
+        [activeMembership, entity, principal, randomUUID(), target, suspendedMembership, suspendedMemberPrincipal, randomUUID(), suspendedPrincipal]
       );
       await admin.query(
         "UPDATE public.accounting_entity_memberships SET status='suspended' WHERE id=$1",
