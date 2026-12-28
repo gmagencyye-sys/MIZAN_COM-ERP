@@ -57,6 +57,16 @@ BEGIN
   IF TG_OP = 'DELETE' THEN
     RAISE EXCEPTION 'RENTAL_MAINTENANCE_DELETE_FORBIDDEN: maintenance history is retained';
   END IF;
+  IF NEW.id IS DISTINCT FROM OLD.id
+     OR NEW.accounting_entity_id IS DISTINCT FROM OLD.accounting_entity_id
+     OR NEW.rental_contract_id IS DISTINCT FROM OLD.rental_contract_id
+     OR NEW.record_code IS DISTINCT FROM OLD.record_code
+     OR NEW.idempotency_key IS DISTINCT FROM OLD.idempotency_key
+     OR NEW.created_by_user_id IS DISTINCT FROM OLD.created_by_user_id
+     OR NEW.created_at_utc IS DISTINCT FROM OLD.created_at_utc THEN
+    RAISE EXCEPTION 'RENTAL_MAINTENANCE_IDENTITY_IMMUTABLE: audit identity fields cannot change';
+  END IF;
+
   IF OLD.status IN ('completed','cancelled') THEN
     RAISE EXCEPTION 'RENTAL_MAINTENANCE_FINALIZED: terminal maintenance records are immutable';
   END IF;
