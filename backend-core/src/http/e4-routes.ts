@@ -496,7 +496,7 @@ export function registerE4Routes(deps: {
     const meta=buildMeta(c); const resourceId=assertUuidParam(c.req.param("resourceId")??"","resourceId");
     const {aeId,ctx,e4}=await authAndPerm(c,"booking_resource.deactivate");
     if(!e4.deactivateBookingResource)throw new MizanApiError("DEPENDENCY_UNAVAILABLE","M44 booking persistence is not configured.");
-    const cmd=await parseE4Command({c,schema:z.strictObject({}),method:"POST",path:`/api/v1/entities/${aeId}/booking-resources/${resourceId}/deactivate`,aeId,label:"deactivate booking resource",requireIdempotencyKeyHeader});
+    const cmd=await parseE4Command({c,schema:BookingCancelPayloadSchema,method:"POST",path:`/api/v1/entities/${aeId}/booking-resources/${resourceId}/deactivate`,aeId,label:"deactivate booking resource",requireIdempotencyKeyHeader});
     const out=await e4.deactivateBookingResource({ctx,resourceId,commandId:cmd.commandId,idempotencyKey:cmd.idempotencyKey,requestHash:cmd.requestHash,meta});
     return c.json(out.body,out.statusCode);
   });

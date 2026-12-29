@@ -15,14 +15,17 @@ import {
   type UpdateDimensionPayload,
 } from "../contracts/e4-m35-m36-schemas.js";
 import { assertIdempotencyHashMatches, REQUEST_HASH_VERSION } from "../contracts/canonical-hash.js";
-import { MizanApiError } from "../contracts/error-catalog.js";
+import { MizanApiError, type ResponseMeta } from "../contracts/error-catalog.js";
 import type { MizanE4PersistencePort } from "./e4-port.js";
+import type { TrustedRequestContext } from "../security/trusted-context.js";
 import type { SqlExecutor } from "./pg-migrator.js";
 import { withTenantAppTransaction, type PgSessionRunner } from "./pg-repository.js";
 import {
   assertIdempotencyActorMatches,
   extractActorPrincipalIdFromBody,
   type StoredIdempotencyRecord,
+  type CreateSalesInvoicePayload,
+  type CommandExecutionResult,
 } from "./persistence-port.js";
 
 /**
