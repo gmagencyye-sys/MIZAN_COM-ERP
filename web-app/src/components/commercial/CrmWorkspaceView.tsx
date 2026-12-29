@@ -361,7 +361,7 @@ export const CrmWorkspaceView: React.FC<CrmWorkspaceViewProps> = ({
     );
 
   return (
-    <section className="space-y-5" dir={isAr ? "rtl" : "ltr"} data-testid="e3-crm-workspace">
+    <section className="space-y-5" dir={isAr ? "rtl" : "ltr"} data-testid="e3-crm-workspace" data-can-update-lead={canUpdateLead ? "true" : "false"} data-can-convert-lead={canConvertLead ? "true" : "false"} data-can-update-opportunity={canUpdateOpportunity ? "true" : "false"} data-can-close-opportunity={canCloseOpportunity ? "true" : "false"}>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
