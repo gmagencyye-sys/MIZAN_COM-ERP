@@ -373,6 +373,43 @@ describe("PR #30 M44 — resource bookings, BigInt snapshots, atomic draft invoi
       const earlyDueDate = await signedCommand({ app, method: "POST", path: invoicePath, aeId: world.aeA, token: "tok-m39-op-a", payload: { due_date: "2026-12-28" } });
       assert.equal(earlyDueDate.status, 422);
 
+      const createCompleted = async (resource: string, start: string, end: string, party?: string, key = randomUUID()) => {
+        const payload = { booking_resource_id: resource, ...(party ? { party_link_id: party } : {}), starts_at_utc: start, ends_at_utc: end, status: "confirmed" };
+        const created = await signedCommand({ app, method: "POST", path: bookingPath, aeId: world.aeA, token: "tok-m39-owner-a", payload, idemKey: `m44-extra-${key}` });
+        assert.equal(created.status, 201);
+        const id = String(created.json["resource_id"]);
+        const checkIn = await signedCommand({ app, method: "POST", path: `/api/v1/entities/${world.aeA}/bookings/${id}/check-in`, aeId: world.aeA, token: "tok-m39-owner-a", payload: {}, expectedVersion: 1 });
+        assert.equal(checkIn.status, 200);
+        const checkOut = await signedCommand({ app, method: "POST", path: `/api/v1/entities/${world.aeA}/bookings/${id}/check-out`, aeId: world.aeA, token: "tok-m39-owner-a", payload: {}, expectedVersion: 2 });
+        assert.equal(checkOut.status, 200);
+        return id;
+      };
+
+      const noCustomerBooking = await createCompleted(resourceId, "2026-12-30T13:00Z", "2026-12-30T14:00Z");
+      const noCustomerInvoice = await signedCommand({ app, method: "POST", path: `/api/v1/bookings/${noCustomerBooking}/draft-invoice?ae_id=${world.aeA}`, aeId: world.aeA, token: "tok-m39-op-a", payload: dueDate });
+      assert.equal(noCustomerInvoice.status, 409);
+
+      const noTaxBooking = await createCompleted(resourceId, "2026-12-30T14:00Z", "2026-12-30T15:00Z", world.tenantLinkA);
+      await db.adminExec.query(
+        `UPDATE public.bookings SET tax_rate_id_snapshot=NULL,tax_category_snapshot=NULL,tax_rate_bps_snapshot=NULL,
+           version=version+1,updated_at_utc=now(),updated_by_user_id=$3 WHERE accounting_entity_id=$1 AND id=$2`,
+        [world.aeA,noTaxBooking,world.ownerA]
+      );
+      const noTaxInvoice = await signedCommand({ app, method: "POST", path: `/api/v1/bookings/${noTaxBooking}/draft-invoice?ae_id=${world.aeA}`, aeId: world.aeA, token: "tok-m39-op-a", payload: dueDate });
+      assert.equal(noTaxInvoice.status, 409);
+
+      const usdResource = await signedCommand({ app, method: "POST", path: resourcePath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { ...resourcePayload, resource_code: "ROOM-USD", currency_code: "USD" } });
+      assert.equal(usdResource.status, 201);
+      const usdResourceId = String(usdResource.json["resource_id"]);
+      const noFxBooking = await createCompleted(usdResourceId, "2026-12-30T15:00Z", "2026-12-30T16:00Z", world.tenantLinkA);
+      const noFxInvoice = await signedCommand({ app, method: "POST", path: `/api/v1/bookings/${noFxBooking}/draft-invoice?ae_id=${world.aeA}`, aeId: world.aeA, token: "tok-m39-op-a", payload: dueDate });
+      assert.equal(noFxInvoice.status, 409);
+
+      const noPeriodBooking = await createCompleted(resourceId, "2026-12-30T16:00Z", "2026-12-30T17:00Z", world.tenantLinkA);
+      await db.adminExec.query("UPDATE public.fiscal_periods SET status='closed' WHERE accounting_entity_id=$1 AND status='open'",[world.aeA]);
+      const noPeriodInvoice = await signedCommand({ app, method: "POST", path: `/api/v1/bookings/${noPeriodBooking}/draft-invoice?ae_id=${world.aeA}`, aeId: world.aeA, token: "tok-m39-op-a", payload: dueDate });
+      assert.equal(noPeriodInvoice.status, 409);
+
       const overlap = await signedCommand({ app, method: "POST", path: bookingPath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { ...bookingPayload, starts_at_utc: "2026-12-30T10:30Z", ends_at_utc: "2026-12-30T11:30Z" } });
       assert.equal(overlap.status, 409);
       const adjacent = await signedCommand({ app, method: "POST", path: bookingPath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { ...bookingPayload, starts_at_utc: "2026-12-30T11:00Z", ends_at_utc: "2026-12-30T12:00Z" } });
