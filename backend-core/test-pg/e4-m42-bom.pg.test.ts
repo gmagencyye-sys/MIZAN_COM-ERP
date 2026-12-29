@@ -1445,7 +1445,7 @@ describe("M43 Production & Manufacturing Orders — PostgreSQL / REST vertical c
             [world.aeA,journalId,inventoryMap.rows[0]!.account_id,offsetAccount.rows[0]!.id,minor.toString()]
           );
           return journalId;
-        });
+        },world.ownerId);
       };
 
       const seedStock = async (
