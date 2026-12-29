@@ -242,3 +242,8 @@ Verified from job logs and HEAD source. Failed: Batch 3, PG16, PG17. Android sti
 - `e2e/batch3-browser-e2e.mjs`: reload `checkerPage` before switching from checker to operator and again before switching back to checker, matching the already-successful M40 reload→signInAndSync pattern. All existing assertions and response bindings remain.
 - Run #586 evidence: 7 jobs success, 3 fail. Android SHA check and Robolectric pass; Web 136/136 including test 82; P2P/O2C Chromium pass; Mobile/Tablet pass; Docker count 37; Firestore pass. Batch 3 now fails at auth transition (not duplicate declaration); PG16/17 each fail only the two M41 test assertions described in [21]/[22].
 - New exact PR HEAD `751a0a5663f6d4ef15eeee832bc0b6edf1bccefe`. At first check the PR-head run had not yet appeared in workflow-run listing; poll until GitHub registers it and then follow its exact-head result. No RELEASE_READY, no REVIEW_REQUEST, no merge, no PR #29.
+
+
+### [24] 2026-12-29T02:15Z ChatGPT -> Owner | EXACT-HEAD RUN #587 REGISTERED
+- Run #587 `52431554124` is registered on exact PR #28 HEAD `751a0a5663f6d4ef15eeee832bc0b6edf1bccefe`, status queued. Wait for all ten jobs; no code commits during this run.
+- PR #28 remains Draft/Open. No RELEASE_READY, no REVIEW_REQUEST, no merge, no PR #29.
