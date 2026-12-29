@@ -337,6 +337,7 @@ export function createPgWorkOrdersPersistencePort(
           inProgressCount: number;
           estimated: bigint;
           actual: bigint;
+          actualCount: number;
         }>();
         const cancelledByCurrency = new Map<string, { count: number; actual: bigint }>();
 
@@ -363,7 +364,7 @@ export function createPgWorkOrdersPersistencePort(
             completedPendingPricingCount++;
           } else if (row.status === "open" || row.status === "in_progress") {
             const bucket = ongoingByCurrency.get(row.currency_code) ?? {
-              openCount: 0, inProgressCount: 0, estimated: 0n, actual: 0n,
+              openCount: 0, inProgressCount: 0, estimated: 0n, actual: 0n, actualCount: 0,
             };
             if (row.status === "open") bucket.openCount++;
             else bucket.inProgressCount++;
@@ -375,6 +376,7 @@ export function createPgWorkOrdersPersistencePort(
                 bucket.actual = assertInt64Range(
                   bucket.actual + parseBigIntMinorString(String(row.actual_cost_minor), "actual_cost_minor")
                 );
+                bucket.actualCount++;
               }
             }
             ongoingByCurrency.set(row.currency_code, bucket);
@@ -409,8 +411,8 @@ export function createPgWorkOrdersPersistencePort(
             open_count: bucket.openCount,
             in_progress_count: bucket.inProgressCount,
             total_estimated_cost_minor: options.includeCostMargin ? bucket.estimated.toString() : null,
-            total_actual_cost_minor: options.includeCostMargin ? bucket.actual.toString() : null,
-            indicative_cost_variance_minor: options.includeCostMargin
+            total_actual_cost_minor: options.includeCostMargin && bucket.actualCount > 0 ? bucket.actual.toString() : null,
+            indicative_cost_variance_minor: options.includeCostMargin && bucket.actualCount > 0
               ? computeWorkOrderCostVarianceMinor(bucket.actual, bucket.estimated).toString()
               : null,
           }));
