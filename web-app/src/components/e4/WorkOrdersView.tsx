@@ -355,7 +355,7 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
         cancellation_reason: cancellationInput.reason.trim(),
         ...(cancellationInput.actualCostMinor.trim() ? { actual_cost_minor: cancellationInput.actualCostMinor.trim() } : {}),
       });
-    }, action === "complete" ? (isAr ? "تم إكمال أمر العمل." : "Work order completed.") : action === "cancel" ? (isAr ? "تم إلغاء أمر العمل." : "Work order cancelled.") : action === "start" ? (isAr ? "بدأ تنفيذ أمر العمل." : "Work order started.") : (isAr ? "تم إسناد أمر العمل." : "Work order assigned."));
+    }, action === "complete" ? (isAr ? "تم إكمال أمر العمل." : "Work order completed.") : action === "price" ? (isAr ? "تم تسجيل التكلفة الفعلية مرة واحدة." : "Actual cost recorded once.") : action === "cancel" ? (isAr ? "تم إلغاء أمر العمل." : "Work order cancelled.") : action === "start" ? (isAr ? "بدأ تنفيذ أمر العمل." : "Work order started.") : (isAr ? "تم إسناد أمر العمل." : "Work order assigned."));
     if (ok && action === "complete") {
       setCompletionInputs((current) => {
         const next = { ...current };
