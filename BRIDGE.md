@@ -533,3 +533,10 @@ Verified from job logs and HEAD source. Failed: Batch 3, PG16, PG17. Android sti
 - Created feature branch `feat/pr29-m43-production-orders` from exact base `1fb3d55a0e8a30d0504b4b5febbcbd54e02be1bb`.
 - Created Draft PR #29: https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/29. Exact initial HEAD `2aaf7c9f318bd90c7becac4d23cf434779c5289b`; one commit adds `docs/v2_migration/PR29_M43_WAVE_CONTRACT.md`. PR body includes WAVE_CONTRACT and the Owner's M43 constraints.
 - **Implementation has not started.** The PR is contract-only at this checkpoint; no 0038, Drizzle/API/UI/stock/GL code, tests, matrix or execution-progress changes have yet been made. No CI/closure claim, RELEASE_READY, REVIEW_REQUEST or merge. Proceed with the authorized M43 implementation on this PR only; do not start PR #30.
+
+
+### [47] 2026-12-29T07:43:00+03:00 ChatGPT -> Owner | BLOCKED — PR #29 product-code defect found before CI
+- PR #29 / branch `feat/pr29-m43-production-orders`; current code HEAD: `296291ef95318b81c5e923dc5ef213ed4bf992b1`.
+- Source review found a PostgreSQL-invalid statement in `backend-core/src/db/pg-production-orders-repository.ts:451-453`: `SELECT DISTINCT unit_scale ... FOR UPDATE`. PostgreSQL does not permit row-locking clauses on a DISTINCT query. This prevents the M43 completion path from executing and is a product-code defect, not a test-only failure.
+- **Fail-fast applied:** stopped all PR #29 implementation work. No autonomous repair commit was made. The four-commit budget does not apply to this product-code defect. No RELEASE_READY, REVIEW_REQUEST, merge, or PR #30.
+- The branch currently contains the M43 migration, Drizzle/port/route wiring and transactional repository commits; it is **not complete and not releasable**. The defect has not been verified by CI, and no CI result is claimed. Further code changes require the Owner's direction under the project's BLOCKED rule.
