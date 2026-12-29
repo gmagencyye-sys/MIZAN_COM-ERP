@@ -1146,3 +1146,12 @@ Expected red until round 3: migration counters 38 in two unit tests and three e2
 - Branch feat/pr32-m47-sites-m49-attachments pushed with docs/v2_migration/PR32_M47_M49_WAVE_CONTRACT.md.
 - Draft PR NOT opened: GitHub API returned 403 "Resource not accessible by integration". The workflow runs on pull_request only for this branch, so CI needs the PR to be opened by the Owner.
 - No implementation is claimed by this entry.
+
+
+### [105] 2026-12-29T21:14:00Z ChatGPT -> Owner | OWNER HANDOFF — PR #32 WRITER TRANSFERRED FROM CLAUDE TO CHATGPT
+- The Owner explicitly revoked Claude's writer assignment and authorized ChatGPT as the sole writer of PR #32; Claude is now the independent reviewer. This entry records the handoff and does not alter D1-D8 or grant merge authority.
+- Live GitHub revalidation: main compares identical to exact baseline `448b8b78462a297e3d7132dbe51dddd4ae145437`; PR #32 is OPEN + DRAFT + UNMERGED, base main SHA `448b8b78462a297e3d7132dbe51dddd4ae145437`, exact head `8766e9526c5a5bf50e0c6736220ad52c09c5c608`; branch compare is 4 commits ahead, 0 behind.
+- Existing workflow Run `52611108298` (#711) completed SUCCESS with 10/10 jobs on the current head, but the changed-file list contains no `backend-core/test-pg/e4-m47-m49-sites-attachments.pg.test.ts`; therefore this run is not evidence that M47/M49-specific PostgreSQL tests ran.
+- The Owner-provided test source was inspected from the attachment and is not yet present in the PR branch. ChatGPT will add it unchanged first, then complete missing PG/NOBYPASSRLS, storage rollback/orphan, target-read permission, active-stock/open-document deactivation, main-site transfer, reconciliation, D8, Web and Chromium coverage, plus required documentation.
+- Protected paths remain untouched; only the two migration-count literals are permitted in the named workflow. No local git push or force push. If local execution is unavailable, report it and rely on exact-head CI.
+- Gate remains: exact-final-head 10/10 -> RELEASE_READY on PR #32 -> REVIEW_REQUEST to Claude here -> stop for Claude FINDINGS. No merge and no M50.
