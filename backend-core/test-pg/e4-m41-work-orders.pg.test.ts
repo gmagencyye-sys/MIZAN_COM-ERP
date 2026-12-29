@@ -583,6 +583,22 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
       assert.equal(fieldCompleted["status"], "completed");
       assert.equal(fieldCompleted["actual_cost_minor"], null, "field completion leaves actual cost unknown");
 
+      const deniedPrice = await sendSignedCommand({
+        app, method: "POST", aeId: w.aeA, subPath: `/work-orders/${wo1Id}/actual-cost`,
+        token: "tok-m41-op-a", payload: { actual_cost_minor: "13500" },
+      });
+      assert.equal(deniedPrice.status, 403, "operator cannot price a finalized work order without report.cost_margin.read");
+      const negativePrice = await sendSignedCommand({
+        app, method: "POST", aeId: w.aeA, subPath: `/work-orders/${wo1Id}/actual-cost`,
+        token: "tok-m41-owner-a", payload: { actual_cost_minor: "-1" },
+      });
+      assert.equal(negativePrice.status, 422);
+      const overflowPrice = await sendSignedCommand({
+        app, method: "POST", aeId: w.aeA, subPath: `/work-orders/${wo1Id}/actual-cost`,
+        token: "tok-m41-owner-a", payload: { actual_cost_minor: "9223372036854775808" },
+      });
+      assert.equal(overflowPrice.status, 422);
+
       const priceIdem = `idem-price-${randomUUID()}`;
       const priceRes = await sendSignedCommand({
         app, method: "POST", aeId: w.aeA, subPath: `/work-orders/${wo1Id}/actual-cost`,
