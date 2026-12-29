@@ -1,5 +1,7 @@
 # MIZAN ERP — Master Execution Progress (`ADR-023`)
 
+**آخر تحديث:** 2026-12-29 (PR #28 M41 root closure in progress; base `941784c1a90052c7b67ba36a1e802171280f8a0f`; latest code/test work is on `feat/pr28-m41-nullable-actual-cost`; exact-head CI is pending; no closure/merge claim).
+
 **آخر تحديث:** 2026-12-26 (PR #14 — M40 Backend/PG/Web/Chromium code HEAD `c66f2e2f69e07bcbe56898bd43e969a77b4d9821`; Run #405 = 10/10 SUCCESS؛ وثائق الحوكمة بانتظار CI على رأسها).  
 **المعمارية النشطة:** `ADR-023 = FROZEN`؛ `ADR-024/025 = ACCEPTED`؛ `TD-06 = OPEN`؛ `TD-07/CON-14 = OPEN`؛ `AUD-09 Android alignment = OPEN (E5)`؛ Room v8 مجمّد؛ Web Online-Only بلا دفتر مالي محلي.
 **حالة بوابة الموجة الأولى (Gate Status):** **`WAVE 1 = ACCEPTED`** *(اعتماد رسمي من المالك استناداً إلى `INDEPENDENT GITHUB CI VERIFIED EVIDENCE` — Run `49174797018` على `gmagencyye-sys/MIZAN_COM-ERP` فقط)*  
@@ -3523,3 +3525,19 @@ This is an append-only addendum. Prior execution history is retained without rew
 - P3 contract hardening: `ongoing_totals_by_currency` and `cancelled_actuals_by_currency` are now required in Zod/OpenAPI/Web API types. PostgreSQL coverage includes two completed work orders in SAR and USD, proving top-level single-currency totals are null and amounts remain separated in `totals_by_currency`.
 - Generated OpenAPI JSON was updated with the explicit cancel payload/command schemas. No migration, Workflow, permission catalog, Android source, Room v8, Firestore, production Online-Only guard, protected asset or `EXTERNAL_TRUTH_SNAPSHOT.json` was changed. Canonical permissions remain 257; no #258.
 - CI on the new exact HEAD: **not started at the time this documentation commit is authored**. No Run ID or result is recorded here; verify and record the exact-head 10/10 result separately after Actions starts.
+
+
+
+## 2026-12-29 — Owner-approved E4 re-sequencing and PR #28 execution
+
+- Verified PR #27 merge baseline: `main=941784c1a90052c7b67ba36a1e802171280f8a0f`, 36 migrations. Run #525 (`52419298875`) and exact main-push Run #526 (`52420902655`) each completed 10/10 SUCCESS; `AUDIT_PASS_MERGED` recorded.
+- New mandatory sequence: PR #28 M41 root closure → PR #29 M43 → PR #30 M44+M46 → PR #31 M47+M49 → PR #32 M50. Sequential; no next PR before the previous gate.
+- PR #28 branch: `feat/pr28-m41-nullable-actual-cost`. Forward migration `0037` is the only migration addition; only the two authorized workflow count literals may change 36→37.
+- Implementation scope includes nullable actual cost, field completion without financial cost, one-time pricing of completed/cancelled rows, official variance only for priced completed rows, independent pending-pricing count, role enforcement, REST/OpenAPI/Audit/Idempotency, per-order `assignEmployee`, and PG16/17 + Chromium evidence.
+- **Current state: PR #28 implementation in progress; no closure or merge claim.** Await exact-final-HEAD CI, then RELEASE_READY and Claude review. PR #29 must not start.
+- Android remains `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`. Protected files and `company-accounting` remain untouched.
+
+
+## PR #28 — Claude [40] known deferred P3 findings
+- **P3-1 (deferred):** cancelled work orders without a recorded actual cost are not included in `cancelled_actuals_by_currency` / pending-pricing counts. Tracked as a known gap; unchanged in this correction.
+- **P3-3 (deferred):** OpenAPI work-order item and actual-cost response schemas remain incomplete or generic. OpenAPI source and generated JSON are intentionally untouched to preserve exact parity.

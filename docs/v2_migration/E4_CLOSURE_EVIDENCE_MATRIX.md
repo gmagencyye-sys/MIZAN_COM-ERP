@@ -349,3 +349,14 @@ Maintenance expenses are operational records only. This PR intentionally creates
 - Web cancel input and Chromium/PG tests now use the actual UI/API path. The former direct SQL actual-cost updates were removed. Negative/overflow values, no-cancel-permission, cross-tenant isolation and idempotency payload mismatch are covered. Audit, no journal/posting/stock/payment side effects and 0.00 reconciliation checks are included.
 - `ongoing_totals_by_currency` and `cancelled_actuals_by_currency` are required by Zod/OpenAPI/Web API. PG regression coverage verifies two completed currencies produce null top-level aggregates and distinct per-currency completed totals.
 - No new migration or Workflow edit is included. This is implementation evidence, not a vertical-closure claim. The new final HEAD's CI has not started at the time of this note; no run identifier/result is recorded until observed live.
+
+
+
+## Owner execution update — 2026-12-29 (PR #28; not a closure claim)
+
+- PR #27 (M41+M42) is merged at `941784c1a90052c7b67ba36a1e802171280f8a0f`.
+- PR-head Run #525 (`52419298875`) verified completed with 10/10 SUCCESS; exact main-push Run #526 (`52420902655`) verified completed with 10/10 SUCCESS on the merge SHA. `AUDIT_PASS_MERGED` was recorded in `BRIDGE.md`.
+- Owner-approved E4 map: PR #28 M41; PR #29 M43; PR #30 M44+M46; PR #31 M47+M49; PR #32 M50.
+- M41 root correction is being implemented in PR #28: forward migration `0037`, nullable actual-cost model, field completion separated from financial pricing, one-time finalized pricing, pending-pricing counter, actual-cost redaction-state flag, per-work-order assignment state, OpenAPI and PG/REST/Chromium coverage.
+- **M41 status: IN PROGRESS / NOT CLOSED.** PR #28 requires 10/10 SUCCESS on its exact final HEAD, release evidence and independent Claude review. No merge or E4 closure claim is authorized by this update.
+- Android parity remains `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`; no Android implementation is claimed.

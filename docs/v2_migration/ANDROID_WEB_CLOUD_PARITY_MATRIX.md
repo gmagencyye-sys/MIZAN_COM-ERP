@@ -26,7 +26,7 @@ Android freeze rule: GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE remains an open V1.0
 | M38 Payroll Runs & Disbursement | No complete Android Cloud payroll-run/disbursement lifecycle verified. | PayrollRunsView.tsx; HR/payroll REST routes. | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE |
 | M39 Asset & Property Rental Leases | Native Room rental/maintenance sources exist; no equivalent Android Cloud maintenance-record CRUD route/client was found. Local maintenance is not Cloud parity. | RentalLeasesView.tsx; PR #26 introduces RentalMaintenanceRecordsSection.tsx and the Online-Only REST/PG lifecycle. | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE |
 | M40 Projects & Time Tracking | No dedicated Android Cloud project/time-entry lifecycle verified. | ProjectsTimeView.tsx; project/time-entry REST/PG paths. | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE |
-| M41 Work Orders & Maintenance | Local/native maintenance screens or repositories are not evidence of Cloud sync; Android Cloud parity remains unverified. | WorkOrdersView.tsx; PR #27 separates completed-only official variance from ongoing indicative costs and cancelled incurred spend. | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE |
+| M41 Work Orders & Maintenance | Local/native maintenance screens or repositories are not evidence of Cloud sync; Android Cloud parity remains unverified. | WorkOrdersView.tsx; PR #28 adds nullable actual cost, field completion without financial input, one-time deferred pricing, and per-order assignment state (Web evidence pending CI). | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE |
 | M42 Bill of Materials (BOM) | Android Cloud BOM management is not evidenced. | BomView.tsx; PR #27 adds bom.read-only and save/deactivate error-banner browser regressions. | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE |
 
 ## Controls and governance
@@ -45,3 +45,11 @@ Android freeze rule: GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE remains an open V1.0
 - M41 Web summary separates official completed variance, ongoing indicative amounts and cancelled incurred spend per currency. This does not prove Android Cloud parity.
 - M42 Web tests verify the `bom.read`-only view has no write controls and that save/deactivate failures render an error banner.
 - Both rows remain `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`; no Android E5 unlock is included. This is not a module closure claim.
+
+
+
+## 2026-12-29 — M41 parity execution status (PR #28)
+
+- Web: M41 root-correction implementation is in progress on PR #28; not yet parity-closed. Exact-head CI and Chromium evidence are pending.
+- Android: `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`. No Android code or Room schema change is authorized or claimed.
+- Overall M41 parity status remains **NOT MATCHED / NOT CLOSED** until the Web closure evidence is complete and the Android freeze is separately lifted by Owner authority.

@@ -5196,6 +5196,14 @@ export class MizanWebApiClient {
     );
   }
 
+  recordWorkOrderActualCost(aeId: string, workOrderId: string, payload: RecordWorkOrderActualCostPayload, idempotencyKey?: string) {
+    return this.requestJson<{ readonly work_order: WorkOrderItem }>(
+      "POST",
+      `/api/v1/entities/${encodeURIComponent(aeId)}/work-orders/${encodeURIComponent(workOrderId)}/actual-cost`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true }
+    );
+  }
+
   // E4 Slice 4 — M40 Projects & Time Tracking
   listProjectAssignableEmployees(aeId: string) {
     return this.requestJson<{ readonly items: readonly ProjectAssignableEmployeeItem[] }>(
@@ -7093,6 +7101,7 @@ export interface WorkOrderItem {
   readonly currency_code: string;
   readonly estimated_cost_minor: string | null;
   readonly actual_cost_minor: string | null;
+  readonly actual_cost_recorded: boolean;
   readonly cost_variance_minor: string | null;
   readonly status: WorkOrderStatus;
   readonly fixed_asset_id: string | null;
@@ -7114,6 +7123,7 @@ export interface WorkOrderSummary {
   readonly in_progress_count: number;
   readonly completed_count: number;
   readonly cancelled_count: number;
+  readonly completed_pending_pricing_count: number;
   readonly cost_currency_code: string | null;
   readonly totals_by_currency: readonly WorkOrderCurrencyTotals[];
   readonly ongoing_totals_by_currency: readonly WorkOrderOngoingCurrencyTotals[];
@@ -7176,6 +7186,7 @@ export interface UpdateWorkOrderPayload {
   readonly scheduled_date?: string;
   readonly currency_code?: string;
   readonly estimated_cost_minor?: string;
+  readonly actual_cost_minor?: string;
   readonly project_id?: string | null;
   readonly fixed_asset_id?: string | null;
   readonly cost_center_id?: string | null;
@@ -7183,7 +7194,8 @@ export interface UpdateWorkOrderPayload {
 }
 
 export interface AssignWorkOrderPayload { readonly employee_id: string; }
-export interface CompleteWorkOrderPayload { readonly actual_cost_minor: string; readonly completion_notes?: string | null; }
+export interface CompleteWorkOrderPayload { readonly actual_cost_minor?: string; readonly completion_notes?: string | null; }
+export interface RecordWorkOrderActualCostPayload { readonly actual_cost_minor: string; }
 export interface CancelWorkOrderPayload { readonly cancellation_reason: string; readonly actual_cost_minor?: string; }
 
 export type ProjectStatus = "planned" | "active" | "on_hold" | "completed" | "cancelled";

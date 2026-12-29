@@ -1935,7 +1935,7 @@ export const workOrders = pgTable(
     assignedEmployeeId: uuid("assigned_employee_id"),
     costCenterId: uuid("cost_center_id"),
     siteId: uuid("site_id"),
-    actualCostMinor: bigint("actual_cost_minor", { mode: "bigint" }).notNull().default(0n),
+    actualCostMinor: bigint("actual_cost_minor", { mode: "bigint" }),
     completionNotes: text("completion_notes"),
     cancellationReason: text("cancellation_reason"),
     idempotencyKey: text("idempotency_key"),

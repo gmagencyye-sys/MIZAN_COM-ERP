@@ -281,8 +281,9 @@ async function main() {
         return pgRepo.withTenantAppTransaction(runner, aeId, ...args);
       });
     };
-    assert.equal(appliedMigrations.length, 36, "Expected all 36 forward-only migrations (0001..0036)");
+    assert.equal(appliedMigrations.length, 37, "Expected all 37 forward-only migrations (0001..0037)");
     assert.equal(appliedMigrations[35]?.filename, "0036_e4_m39_rental_maintenance_records.sql");
+    assert.equal(appliedMigrations[36]?.filename, "0037_e4_m41_nullable_actual_cost.sql");
     assert.equal(appliedMigrations[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
     assert.equal(appliedMigrations[21]?.filename, "0022_e1_universal_foundation.sql");
     assert.equal(appliedMigrations[22]?.filename, "0023_e1_registry_sync_and_e2_completion.sql");
@@ -295,14 +296,16 @@ async function main() {
     assert.equal(appliedMigrations[30]?.filename, "0031_e4_m41_work_orders_maintenance.sql");
     assert.equal(appliedMigrations[31]?.filename, "0032_e4_m42_bom_hardening.sql");
 
-    // Provision THREE distinct Firebase Auth Emulator users:
+    // Provision FOUR distinct Firebase Auth Emulator users:
     //   Maker        = accountant (creates/submits Batch 3 docs, lacks approval.approve -> 403 RBAC proof)
     //   Admin Maker  = admin      (has approval.approve, creates M45 approval -> 409 SELF_APPROVAL_FORBIDDEN proof)
     //   Checker      = owner      (creates bank/cash accounts, approves/reviews/reopens/locks/annual-closes)
+    //   Operator    = operator  (completes M41 field work without financial-cost access)
     const suffix = randomBytes(3).toString("hex");
     const makerEmail = `maker.b3.${suffix}@mizan.test`;
     const adminMakerEmail = `adminmaker.b3.${suffix}@mizan.test`;
     const checkerEmail = `checker.b3.${suffix}@mizan.test`;
+    const operatorEmail = `operator.b3.${suffix}@mizan.test`;
     const e2ePassword = "MizanB3E2e#2026!";
 
     const makerAuth = await createEmulatorUserAndVerify({
@@ -323,6 +326,12 @@ async function main() {
       password: e2ePassword,
       displayName: "Salma Batch3 Checker",
     });
+    const operatorAuth = await createEmulatorUserAndVerify({
+      authEmulatorHost,
+      email: operatorEmail,
+      password: e2ePassword,
+      displayName: "Yousef Batch3 Operator",
+    });
 
     // Seed authoritative SAR + EUR entity with April (2026-04) & May (2026-05) open fiscal periods
     const wsId = randomUUID();
@@ -334,6 +343,7 @@ async function main() {
     const makerId = randomUUID();
     const adminMakerId = randomUUID();
     const checkerId = randomUUID();
+    const operatorId = randomUUID();
 
     const cashGlId = randomUUID();
     const bankSarGlId = randomUUID();
@@ -384,6 +394,11 @@ async function main() {
       ]
     );
     await adminExec.query(
+      `INSERT INTO public.principals (id, firebase_uid, username, display_name, email, status)
+       VALUES ($1, $2, 'b3_operator', 'Yousef Batch3 Operator', $3, 'active')`,
+      [operatorId, operatorAuth.firebaseUid, operatorEmail]
+    );
+    await adminExec.query(
       `INSERT INTO public.workspaces (
          id, workspace_type, display_name,
          created_by_user_id, created_by_name, updated_by_user_id, updated_by_name
@@ -418,6 +433,11 @@ async function main() {
          ($1, $3, 'admin', 'active'),
          ($1, $4, 'owner', 'active')`,
       [aeId, makerId, adminMakerId, checkerId]
+    );
+    await adminExec.query(
+      `INSERT INTO public.accounting_entity_memberships (accounting_entity_id, principal_id, role_code, status)
+       VALUES ($1, $2, 'operator', 'active')`,
+      [aeId, operatorId]
     );
     await adminExec.query(
       `INSERT INTO public.currencies (accounting_entity_id, code, name, symbol, minor_unit_scale, display_scale, is_base) VALUES
@@ -916,7 +936,8 @@ async function main() {
       await targetPage.waitForSelector('[data-testid="config-api-url"]');
     };
 
-    const signInAndSync = async (targetPage, email) => {
+    const signInAndSync = async (targetPage, email, options = {}) => {
+      const expectedFiscalPeriodStatus = options.fiscalPeriodStatus ?? 200;
       try {
         await targetPage.waitForSelector('[data-testid="auth-email-input"]');
       } catch (err) {
@@ -938,7 +959,7 @@ async function main() {
       await targetPage.fill('[data-testid="config-period-id"]', aprilPeriodId);
       await Promise.all([
         targetPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${aeId}/context`) && r.status() === 200),
-        targetPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${aeId}/fiscal-periods`) && r.status() === 200),
+        targetPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${aeId}/fiscal-periods`) && r.status() === expectedFiscalPeriodStatus),
         targetPage.click('[data-testid="connect-refresh-btn"]'),
       ]);
       await targetPage.waitForSelector('[data-testid="connect-refresh-btn"]:not([disabled])');
@@ -3172,6 +3193,20 @@ async function main() {
     const hrEmployeeBody = await hrEmployeeResponse.json();
     const hrEmployeeId = hrEmployeeBody?.data?.id;
     assert.ok(hrEmployeeId, "M37 employee creation must return the authoritative employee id");
+    const hrEmployeeSecondCode = "E4-HR-ALT-" + hrSuffix;
+    const hrEmployeeSecondCreate = await signedApiRequest(checkerAuth.idToken, "POST", "/employees", {
+      employee_code: hrEmployeeSecondCode,
+      full_name: "E4 Alternate Work Order Employee " + hrSuffix,
+      job_title: "Maintenance Technician",
+      department: "Facilities",
+      cost_center_id: e4CostCenterId,
+      currency_code: "SAR",
+      base_salary_minor: "150000",
+      hire_date: "2026-01-15",
+    });
+    assert.equal(hrEmployeeSecondCreate.status, 201);
+    const hrEmployeeSecondId = hrEmployeeSecondCreate.json?.data?.id;
+    assert.ok(hrEmployeeSecondId, "second active employee is required to prove per-order assignment state isolation");
     const hrEmployeePg = await asOwner(aeId, async (tx) => {
       const row = await tx.query(
         `SELECT id, employee_code, full_name, currency_code, base_salary_minor::text,
@@ -4512,18 +4547,40 @@ async function main() {
     const m41SecondCard = checkerPage.getByTestId("m41-work-order-" + m41SecondWorkOrderNumber);
     await m41SecondCard.waitFor();
 
-    const m41ActualCostInput = checkerPage.getByTestId("m41-actual-cost-input-" + m41WorkOrderId);
-    const m41CompletionNotesInput = checkerPage.getByTestId("m41-completion-notes-input-" + m41WorkOrderId);
-    const m41SecondActualCostInput = checkerPage.getByTestId("m41-actual-cost-input-" + m41SecondWorkOrderId);
-    const m41SecondCompletionNotesInput = checkerPage.getByTestId("m41-completion-notes-input-" + m41SecondWorkOrderId);
-    await m41ActualCostInput.fill("13500");
-    await m41CompletionNotesInput.fill("First order completion notes.");
-    await m41SecondActualCostInput.fill("2500");
-    await m41SecondCompletionNotesInput.fill("Second order completion notes.");
-    assert.equal(await m41ActualCostInput.inputValue(), "13500", "First work order retains its own completion cost");
-    assert.equal(await m41CompletionNotesInput.inputValue(), "First order completion notes.", "First work order retains its own completion notes");
-    assert.equal(await m41SecondActualCostInput.inputValue(), "2500", "Second work order retains its own completion cost");
-    assert.equal(await m41SecondCompletionNotesInput.inputValue(), "Second order completion notes.", "Second work order retains its own completion notes");
+    // assignEmployee state is scoped by work-order id: changing one selector must not mutate the other.
+    const m41FirstAssignControl = checkerPage.getByTestId("m41-assign-employee-" + m41WorkOrderId);
+    const m41SecondAssignControl = checkerPage.getByTestId("m41-assign-employee-" + m41SecondWorkOrderId);
+    const m41FirstAssignBefore = await m41FirstAssignControl.inputValue();
+    const m41SecondAssignBefore = await m41SecondAssignControl.inputValue();
+    const m41AlternateEmployee = hrEmployeeSecondId;
+    const m41AssignableIds = await m41FirstAssignControl.locator("option").evaluateAll((options) =>
+      options.map((option) => option.value)
+    );
+    assert.ok(m41AssignableIds.includes(m41AlternateEmployee), "second active employee must be selectable for assignment isolation proof");
+    await m41FirstAssignControl.selectOption(m41AlternateEmployee);
+    assert.equal(await m41SecondAssignControl.inputValue(), m41SecondAssignBefore, "changing first work-order assignment must not alter second work-order selection");
+    await m41FirstAssignControl.selectOption(m41FirstAssignBefore);
+
+    // Operator can close work orders in the field without seeing or sending financial costs.
+    // Reload clears the prior checker session so the login form is available for the operator identity.
+    await checkerPage.reload({ waitUntil: "networkidle" });
+    // Operator intentionally lacks fiscal_period.read; assert its 403 while retaining 200 context and work-order access.
+    await signInAndSync(checkerPage, operatorEmail, { fiscalPeriodStatus: 403 });
+    await clickNavTestId(checkerPage, "nav-operations");
+    await checkerPage.getByTestId("operations-tab-work-orders").click();
+    const m41OperatorFirstCard = checkerPage.getByTestId("m41-work-order-" + m41WorkOrderNumber);
+    const m41OperatorSecondCard = checkerPage.getByTestId("m41-work-order-" + m41SecondWorkOrderNumber);
+    await m41OperatorFirstCard.waitFor();
+    await m41OperatorSecondCard.waitFor();
+    assert.equal(await m41OperatorFirstCard.getByTestId("m41-actual-cost-input-" + m41WorkOrderId).count(), 0, "operator must not see actual-cost input");
+    assert.equal(await m41OperatorFirstCard.getByTestId("m41-complete-btn-" + m41WorkOrderId).count(), 1, "operator must retain field-completion action");
+    const m41CompletionNotesInput = m41OperatorFirstCard.getByTestId("m41-completion-notes-input-" + m41WorkOrderId);
+    const m41SecondCompletionNotesInput = m41OperatorSecondCard.getByTestId("m41-completion-notes-input-" + m41SecondWorkOrderId);
+    await m41CompletionNotesInput.fill("First order field completion notes.");
+    await m41SecondCompletionNotesInput.fill("Second order field completion notes.");
+    assert.equal(await m41CompletionNotesInput.inputValue(), "First order field completion notes.");
+    assert.equal(await m41SecondCompletionNotesInput.inputValue(), "Second order field completion notes.");
+
     const [m41CompleteRequest, m41CompleteResponse] = await Promise.all([
       checkerPage.waitForRequest((request) =>
         request.method() === "POST" &&
@@ -4534,18 +4591,16 @@ async function main() {
         response.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41WorkOrderId + "/complete") &&
         response.status() === 200
       ),
-      checkerPage.getByTestId("m41-complete-btn-" + m41WorkOrderId).click(),
+      m41OperatorFirstCard.getByTestId("m41-complete-btn-" + m41WorkOrderId).click(),
     ]).then(([request, response]) => [request, response]);
-    const m41CompleteRequestBody = m41CompleteRequest.postData() ?? "";
-    const m41CompletePayload = JSON.parse(m41CompleteRequestBody).payload;
-    assert.equal(m41CompletePayload.actual_cost_minor, "13500", "First completion request must carry only its own cost");
-    assert.equal(m41CompletePayload.completion_notes, "First order completion notes.", "First completion request must carry only its own notes");
+    const m41CompletePayload = JSON.parse(m41CompleteRequest.postData() ?? "").payload;
+    assert.equal("actual_cost_minor" in m41CompletePayload, false, "operator completion request must omit financial actual cost");
+    assert.equal(m41CompletePayload.completion_notes, "First order field completion notes.");
     const m41CompleteJson = await m41CompleteResponse.json();
     assert.equal(m41CompleteJson.data.work_order.status, "completed");
-    assert.equal(m41CompleteJson.data.work_order.actual_cost_minor, "13500");
-    assert.equal(m41CompleteJson.data.work_order.cost_variance_minor, "1500");
-    assert.equal(await m41SecondActualCostInput.inputValue(), "2500", "Completing the first order must not clear the second order cost");
-    assert.equal(await m41SecondCompletionNotesInput.inputValue(), "Second order completion notes.", "Completing the first order must not clear the second order notes");
+    assert.equal(m41CompleteJson.data.work_order.actual_cost_minor, null);
+    assert.equal(m41CompleteJson.data.work_order.actual_cost_recorded, false);
+
     const [m41SecondCompleteRequest, m41SecondCompleteResponse] = await Promise.all([
       checkerPage.waitForRequest((request) =>
         request.method() === "POST" &&
@@ -4556,12 +4611,50 @@ async function main() {
         response.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41SecondWorkOrderId + "/complete") &&
         response.status() === 200
       ),
-      checkerPage.getByTestId("m41-complete-btn-" + m41SecondWorkOrderId).click(),
+      m41OperatorSecondCard.getByTestId("m41-complete-btn-" + m41SecondWorkOrderId).click(),
     ]).then(([request, response]) => [request, response]);
     const m41SecondCompletePayload = JSON.parse(m41SecondCompleteRequest.postData() ?? "").payload;
-    assert.equal(m41SecondCompletePayload.actual_cost_minor, "2500", "Second completion request must carry its own cost, not the first order's cost");
-    assert.equal(m41SecondCompletePayload.completion_notes, "Second order completion notes.", "Second completion request must carry its own notes, not the first order's notes");
-    assert.equal((await m41SecondCompleteResponse.json()).data.work_order.status, "completed");
+    assert.equal("actual_cost_minor" in m41SecondCompletePayload, false, "second operator completion must also omit financial cost");
+    assert.equal(m41SecondCompletePayload.completion_notes, "Second order field completion notes.");
+    assert.equal((await m41SecondCompleteResponse.json()).data.work_order.actual_cost_minor, null);
+
+    // Owner returns to the same records and performs one-time financial pricing after field completion.
+    await checkerPage.reload({ waitUntil: "networkidle" });
+    await signInAndSync(checkerPage, checkerEmail);
+    await clickNavTestId(checkerPage, "nav-operations");
+    await checkerPage.getByTestId("operations-tab-work-orders").click();
+    const m41OwnerFirstCard = checkerPage.getByTestId("m41-work-order-" + m41WorkOrderNumber);
+    const m41OwnerSecondCard = checkerPage.getByTestId("m41-work-order-" + m41SecondWorkOrderNumber);
+    await m41OwnerFirstCard.waitFor();
+    await m41OwnerSecondCard.waitFor();
+    await m41OwnerFirstCard.getByTestId("m41-pending-pricing-" + m41WorkOrderId).waitFor();
+    await m41OwnerSecondCard.getByTestId("m41-pending-pricing-" + m41SecondWorkOrderId).waitFor();
+    await m41OwnerFirstCard.getByTestId("m41-price-actual-cost-input-" + m41WorkOrderId).fill("13500");
+    await m41OwnerSecondCard.getByTestId("m41-price-actual-cost-input-" + m41SecondWorkOrderId).fill("2500");
+    const [m41PriceResponse] = await Promise.all([
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41WorkOrderId + "/actual-cost") &&
+        response.status() === 200
+      ),
+      m41OwnerFirstCard.getByTestId("m41-price-actual-cost-btn-" + m41WorkOrderId).click(),
+    ]);
+    const m41Priced = await m41PriceResponse.json();
+    assert.equal(m41Priced.data.work_order.actual_cost_minor, "13500");
+    assert.equal(m41Priced.data.work_order.cost_variance_minor, "1500");
+    const [m41SecondPriceResponse] = await Promise.all([
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41SecondWorkOrderId + "/actual-cost") &&
+        response.status() === 200
+      ),
+      m41OwnerSecondCard.getByTestId("m41-price-actual-cost-btn-" + m41SecondWorkOrderId).click(),
+    ]);
+    assert.equal((await m41SecondPriceResponse.json()).data.work_order.actual_cost_minor, "2500");
+    await m41OwnerFirstCard.getByTestId("m41-price-actual-cost-btn-" + m41WorkOrderId).waitFor({ state: "detached" });
+    assert.equal(await m41OwnerFirstCard.getByTestId("m41-price-actual-cost-btn-" + m41WorkOrderId).count(), 0, "first one-time pricing action must disappear after saving");
+    await m41OwnerSecondCard.getByTestId("m41-price-actual-cost-btn-" + m41SecondWorkOrderId).waitFor({ state: "detached" });
+    assert.equal(await m41OwnerSecondCard.getByTestId("m41-price-actual-cost-btn-" + m41SecondWorkOrderId).count(), 0, "second one-time pricing action must disappear after saving");
 
     const m41PgProof = await asOwner(aeId, async (tx) => {
       const row = await tx.query(
@@ -4606,6 +4699,53 @@ async function main() {
     assert.equal(await m41ReloadedCard.getByTestId("m41-cancel-btn-" + m41WorkOrderId).count(), 0, "Completed row must hide Cancel after reload");
     assert.equal(await m41ReloadedCard.getByTestId("m41-actual-cost-input-" + m41WorkOrderId).count(), 0, "Completed row must hide actual-cost input after reload");
     console.log("E4_M41_RELOAD_FREEZE=PASS (completed state and costs survive reload; edit/complete/cancel controls absent)");
+
+    // A finalized order may remain unpriced; the UI exposes a one-time owner pricing action.
+    const m41PendingNumber = "WO-M41-PENDING-" + suffix;
+    const m41PendingCreate = await signedApiRequest(checkerAuth.idToken, "POST", "/work-orders", {
+      work_order_number: m41PendingNumber,
+      title: "M41 completed pending pricing fixture",
+      work_order_type: "corrective",
+      scheduled_date: m41WorkOrderDate,
+      currency_code: "SAR",
+      estimated_cost_minor: "7000",
+    });
+    assert.equal(m41PendingCreate.status, 201);
+    const m41PendingId = m41PendingCreate.json?.data?.work_order?.id;
+    assert.ok(m41PendingId);
+    const m41PendingComplete = await signedApiRequest(
+      checkerAuth.idToken, "POST", "/work-orders/" + m41PendingId + "/complete",
+      { completion_notes: "Field work completed; pricing pending." }
+    );
+    assert.equal(m41PendingComplete.status, 200);
+    assert.equal(m41PendingComplete.json.data.work_order.actual_cost_minor, null, "field completion must preserve unknown actual cost as NULL");
+    assert.equal(m41PendingComplete.json.data.work_order.actual_cost_recorded, false);
+    const [m41PendingRefresh] = await Promise.all([
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "GET" &&
+        response.url().split("?")[0].endsWith("/api/v1/entities/" + aeId + "/work-orders")
+      ),
+      checkerPage.getByTestId("m41-refresh-btn").click(),
+    ]);
+    assert.equal(m41PendingRefresh.status(), 200);
+    const m41PendingCard = checkerPage.getByTestId("m41-work-order-" + m41PendingNumber);
+    await m41PendingCard.waitFor();
+    await m41PendingCard.getByTestId("m41-pending-pricing-" + m41PendingId).waitFor();
+    const m41PendingPriceInput = m41PendingCard.getByTestId("m41-price-actual-cost-input-" + m41PendingId);
+    await m41PendingPriceInput.fill("7500");
+    const [m41PendingPriceResponse] = await Promise.all([
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41PendingId + "/actual-cost") &&
+        response.status() === 200
+      ),
+      m41PendingCard.getByTestId("m41-price-actual-cost-btn-" + m41PendingId).click(),
+    ]);
+    assert.equal((await m41PendingPriceResponse.json()).data.work_order.actual_cost_minor, "7500");
+    await m41PendingCard.getByTestId("m41-price-actual-cost-btn-" + m41PendingId).waitFor({ state: "detached" });
+    assert.equal(await m41PendingCard.getByTestId("m41-price-actual-cost-btn-" + m41PendingId).count(), 0, "pricing action must disappear after the one-time actual is saved");
+    await m41PendingCard.getByTestId("m41-pending-pricing-" + m41PendingId).waitFor({ state: "detached" });
+    assert.equal(await m41PendingCard.getByTestId("m41-pending-pricing-" + m41PendingId).count(), 0, "pending-pricing badge must disappear after pricing");
 
     // Owner cost semantics: only completed work orders enter official variance.
     const m41OpenFixture = await signedApiRequest(checkerAuth.idToken, "POST", "/work-orders", {
@@ -4708,6 +4848,8 @@ async function main() {
     const m41CancelJson = await m41CancelResponse.json();
     assert.equal(m41CancelJson.data.work_order.status, "cancelled");
     assert.equal(m41CancelJson.data.work_order.actual_cost_minor, "750");
+    await secondCancelReasonInput.waitFor({ state: "visible" });
+    await secondCancelCostInput.waitFor({ state: "visible" });
     assert.equal(await secondCancelReasonInput.inputValue(), "Second order cancellation reason.", "Cancelling the first order must not clear the second order reason");
     assert.equal(await secondCancelCostInput.inputValue(), "850", "Cancelling the first order must not clear the second order actual spend");
     const [m41SecondCancelRequest, m41SecondCancelResponse] = await Promise.all([
@@ -4784,17 +4926,17 @@ async function main() {
     const m41Summary = (await m41SummaryResponse.json()).data.summary;
     assert.deepEqual(m41Summary.totals_by_currency, [{
       currency_code: "SAR",
-      total_estimated_cost_minor: "14000",
-      total_actual_cost_minor: "16000",
-      total_cost_variance_minor: "2000",
+      total_estimated_cost_minor: "21000",
+      total_actual_cost_minor: "23500",
+      total_cost_variance_minor: "2500",
     }]);
     assert.deepEqual(m41Summary.ongoing_totals_by_currency, [{
       currency_code: "SAR",
       open_count: 1,
       in_progress_count: 1,
       total_estimated_cost_minor: "3500",
-      total_actual_cost_minor: "0",
-      indicative_cost_variance_minor: "-3500",
+      total_actual_cost_minor: null,
+      indicative_cost_variance_minor: null,
     }]);
     assert.deepEqual(m41Summary.cancelled_actuals_by_currency, [{
       currency_code: "SAR",
@@ -4862,6 +5004,7 @@ async function main() {
     const m42BomId = m42CreateJson?.data?.bom?.id;
     assert.ok(m42BomId,"M42 create must persist a BOM id");
     assert.equal(m42CreateJson.data.bom.lines.length,2);
+    await checkerPage.getByTestId("m42-edit-"+m42BomId).waitFor({ state: "visible" });
     await checkerPage.getByTestId("m42-edit-"+m42BomId).click();
     await checkerPage.getByTestId("m42-component-0").waitFor();
     await checkerPage.getByTestId("m42-component-qty-0").fill("600");
@@ -4884,6 +5027,7 @@ async function main() {
     console.log("M42_READ_ONLY_RBAC_BROWSER_E2E=PASS");
 
     await checkerPage.getByTestId("m42-deactivate-"+m42BomId).click();
+    await checkerPage.getByTestId("m42-deactivation-reason").waitFor({ state: "visible" });
     await checkerPage.getByTestId("m42-deactivation-reason").fill("Superseded by approved BOM revision.");
     const m42DeactivatePath = "**/api/v1/entities/" + aeId + "/boms/" + m42BomId + "/deactivate";
     await checkerPage.route(m42DeactivatePath, async (route) => route.fulfill({

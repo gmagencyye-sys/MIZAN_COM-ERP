@@ -48,6 +48,7 @@ export interface WorkOrderRecord {
   readonly currency_code: string;
   readonly estimated_cost_minor: string | null;
   readonly actual_cost_minor: string | null;
+  readonly actual_cost_recorded: boolean;
   readonly cost_variance_minor: string | null;
   readonly status: WorkOrderStatus;
   readonly fixed_asset_id: string | null;
@@ -137,8 +138,17 @@ export interface MizanWorkOrdersPersistencePort {
     readonly workOrderId: string;
     readonly idempotencyKey: string;
     readonly requestHash: string;
-    readonly actualCostMinor: string;
+    readonly actualCostMinor?: string;
     readonly completionNotes: string | null;
+    readonly includeCostMargin: boolean;
+  }): Promise<{ readonly work_order: WorkOrderRecord }>;
+  recordActualCost(params: {
+    readonly ctx: TrustedRequestContext;
+    readonly requestId: string;
+    readonly workOrderId: string;
+    readonly idempotencyKey: string;
+    readonly requestHash: string;
+    readonly actualCostMinor: string;
     readonly includeCostMargin: boolean;
   }): Promise<{ readonly work_order: WorkOrderRecord }>;
   cancelWorkOrder(params: {
