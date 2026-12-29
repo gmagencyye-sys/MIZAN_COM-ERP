@@ -46,7 +46,8 @@ export const CreateWorkOrderPayloadSchema = z
       .string()
       .trim()
       .regex(/^[A-Z]{3,10}$/, "currency_code must be 3-10 uppercase letters."),
-    estimated_cost_minor: NonNegativeMinorStringSchema.optional().default("0"),
+    estimated_cost_minor: NonNegativeMinorStringSchema.optional(),
+    actual_cost_minor: NonNegativeMinorStringSchema.optional(),
     project_id: z.string().uuid().nullable().optional(),
     fixed_asset_id: z.string().uuid().nullable().optional(),
     assigned_employee_id: z.string().uuid().nullable().optional(),
@@ -113,11 +114,12 @@ export const StartWorkOrderPayloadSchema = z.object({}).strict();
 
 export const CompleteWorkOrderPayloadSchema = z
   .object({
-    actual_cost_minor: NonNegativeMinorStringSchema,
+    actual_cost_minor: NonNegativeMinorStringSchema.optional(),
     completion_notes: z.string().trim().max(2000).nullable().optional(),
   })
   .strict()
   .superRefine((val, ctx) => {
+    if (val.actual_cost_minor === undefined) return;
     try {
       assertInt64Range(parseBigIntMinorString(val.actual_cost_minor, "actual_cost_minor"));
     } catch (err) {
@@ -189,6 +191,7 @@ export const WorkOrderSummarySchema = z
     in_progress_count: z.number().int().nonnegative(),
     completed_count: z.number().int().nonnegative(),
     cancelled_count: z.number().int().nonnegative(),
+    completed_pending_pricing_count: z.number().int().nonnegative(),
     cost_currency_code: z.string().regex(/^[A-Z]{3,10}$/).nullable(),
     totals_by_currency: z.array(WorkOrderCurrencyTotalsSchema),
     ongoing_totals_by_currency: z.array(WorkOrderOngoingCurrencyTotalsSchema),
