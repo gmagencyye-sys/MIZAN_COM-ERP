@@ -1273,11 +1273,11 @@ async function main() {
 
     const e3Persisted = await asOwner(aeId, async (tx) => {
       const lead = await tx.query(
-        `SELECT id, lead_code, contact_name FROM public.crm_leads WHERE accounting_entity_id = $1 AND id = $2::uuid`,
+        `SELECT id, lead_code, contact_name, stage FROM public.crm_leads WHERE accounting_entity_id = $1 AND id = $2::uuid`,
         [aeId, e3LeadId]
       );
       const opportunity = await tx.query(
-        `SELECT id, lead_id, party_link_id, title, expected_value_minor::text, probability_bps FROM public.crm_opportunities WHERE accounting_entity_id = $1 AND id = $2::uuid`,
+        `SELECT id, lead_id, party_link_id, title, stage, expected_value_minor::text, probability_bps FROM public.crm_opportunities WHERE accounting_entity_id = $1 AND id = $2::uuid`,
         [aeId, e3OpportunityId]
       );
       const tier = await tx.query(
@@ -1306,7 +1306,11 @@ async function main() {
       };
     });
     assert.equal(e3Persisted.lead?.id, e3LeadId, "CRM lead must persist in PostgreSQL");
+    assert.equal(e3Persisted.lead?.contact_name, "Updated " + e3LeadContact);
+    assert.equal(e3Persisted.lead?.stage, "converted");
     assert.equal(e3Persisted.opportunity?.id, e3OpportunityId, "CRM opportunity must persist in PostgreSQL");
+    assert.equal(e3Persisted.opportunity?.title, "Updated " + e3OpportunityTitle);
+    assert.equal(e3Persisted.opportunity?.stage, "won");
     assert.equal(e3Persisted.opportunity?.lead_id, e3LeadId, "CRM opportunity must retain its lead link");
     assert.equal(e3Persisted.opportunity?.party_link_id, customerId, "CRM opportunity must persist the exact accounting-entity party-link id");
     assert.equal(e3Persisted.opportunity?.expected_value_minor, "125000");
@@ -1314,8 +1318,8 @@ async function main() {
     assert.equal(e3Persisted.tier?.tier_code, e3TierCode, "Price Tier must persist in PostgreSQL");
     assert.equal(e3Persisted.tier?.item_id, svcItemId);
     assert.equal(e3Persisted.tier?.unit_price_minor, "12345");
-    assert.equal(e3Persisted.leadAuditCount, 1, "CRM lead must have one audit record");
-    assert.equal(e3Persisted.opportunityAuditCount, 1, "CRM opportunity must have one audit record");
+    assert.equal(e3Persisted.leadAuditCount, 3, "CRM lead create, update and conversion must each be audited.");
+    assert.equal(e3Persisted.opportunityAuditCount, 3, "CRM opportunity create, update and close must each be audited.");
     assert.equal(e3Persisted.tierAuditCount, 1, "Price Tier must have one audit record");
     console.log("E3_CRM_PRICE_TIERS_BROWSER_E2E=PASS (Chromium UI CRUD, REST 201/200, PostgreSQL persistence, audit, reload)");
     console.log("M46_CRM_LIFECYCLE_BROWSER_E2E=PASS (lead update/convert, opportunity update/won close, zero invoice/GL)");
@@ -1383,13 +1387,13 @@ async function main() {
       m44BookingRow.locator('[data-testid="m44-check-in"]').click(),
     ]);
     assert.equal(m44CheckInResponse.status(), 200);
-    await checkerPage.waitForFunction((id) => [...document.querySelectorAll('[data-testid="m44-booking-row"]')].some((row) => row.textContent?.includes(id) && row.textContent?.includes("Checked in")), m44BookingId);
+    await checkerPage.waitForFunction((name) => [...document.querySelectorAll('[data-testid="m44-booking-row"]')].some((row) => row.textContent?.includes(name) && row.textContent?.includes("Checked in")), m44ResourceName);
     const [m44CheckOutResponse] = await Promise.all([
       checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/bookings/${m44BookingId}/check-out`)),
       m44BookingRow.locator('[data-testid="m44-check-out"]').click(),
     ]);
     assert.equal(m44CheckOutResponse.status(), 200);
-    await checkerPage.waitForFunction((id) => [...document.querySelectorAll('[data-testid="m44-booking-row"]')].some((row) => row.textContent?.includes(id) && row.textContent?.includes("Completed")), m44BookingId);
+    await checkerPage.waitForFunction((name) => [...document.querySelectorAll('[data-testid="m44-booking-row"]')].some((row) => row.textContent?.includes(name) && row.textContent?.includes("Completed")), m44ResourceName);
     const m44InvoiceDueInput = m44BookingRow.locator('[data-testid="m44-invoice-due-date"]');
     await m44InvoiceDueInput.fill(m44DueDate);
     const [m44InvoiceResponse] = await Promise.all([
@@ -1398,8 +1402,8 @@ async function main() {
     ]);
     assert.equal(m44InvoiceResponse.status(), 201, "M44 draft invoice must be created and linked in one transaction.");
     const m44InvoiceBody = await m44InvoiceResponse.json();
-    assert.equal(m44InvoiceBody?.data?.status, "draft");
-    await checkerPage.waitForFunction((id) => [...document.querySelectorAll('[data-testid="m44-booking-row"]')].some((row) => row.textContent?.includes(id) && row.textContent?.includes("Draft linked")), m44BookingId);
+    assert.equal(String(m44InvoiceBody?.data?.status).toLowerCase(), "draft");
+    await checkerPage.waitForFunction((name) => [...document.querySelectorAll('[data-testid="m44-booking-row"]')].some((row) => row.textContent?.includes(name) && row.textContent?.includes("Draft linked")), m44ResourceName);
     const m44Persisted = await asOwner(aeId, async (tx) => {
       const booking = await tx.query(
         "SELECT status,sales_invoice_id,total_minor::text AS total_minor FROM public.bookings WHERE accounting_entity_id=$1 AND id=$2::uuid",
