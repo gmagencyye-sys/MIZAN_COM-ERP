@@ -491,6 +491,31 @@ export const debitNotes = pgTable(
   ]
 );
 
+export const warehouses = pgTable(
+  "warehouses",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id").notNull(),
+    siteId: uuid("site_id"),
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    status: text("status").notNull().default("draft"),
+    allowNegativeStock: boolean("allow_negative_stock").notNull().default(false),
+    version: bigint("version", { mode: "bigint" }).notNull().default(1n),
+    createdByUserId: uuid("created_by_user_id").notNull().references(() => principals.id),
+    createdByName: text("created_by_name").notNull(),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedByUserId: uuid("updated_by_user_id").notNull().references(() => principals.id),
+    updatedByName: text("updated_by_name").notNull(),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("warehouses_accounting_entity_id_id_key").on(t.accountingEntityId, t.id),
+    unique("warehouses_accounting_entity_id_code_key").on(t.accountingEntityId, t.code),
+    foreignKey({ columns: [t.accountingEntityId, t.siteId], foreignColumns: [sites.accountingEntityId, sites.id] }),
+  ]
+);
+
 export const productionOrders = pgTable(
   "production_orders",
   {
@@ -514,7 +539,7 @@ export const productionOrders = pgTable(
     cancelReason: text("cancel_reason"),
     totalMaterialCostMinor: bigint("total_material_cost_minor", { mode: "bigint" }),
     currencyCode: text("currency_code"),
-    journalEntryId: uuid("journal_entry_id"),
+    journalEntryId: uuid("journal_entry_id").references(() => journalEntries.id),
     updatedByUserId: uuid("updated_by_user_id").references(() => principals.id),
     updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).defaultNow(),
   },
@@ -524,6 +549,11 @@ export const productionOrders = pgTable(
       name: "fk_production_orders_ae_bom",
       columns: [t.accountingEntityId, t.bomHeaderId],
       foreignColumns: [bomHeaders.accountingEntityId, bomHeaders.id],
+    }),
+    foreignKey({
+      name: "fk_production_orders_ae_warehouse",
+      columns: [t.accountingEntityId, t.warehouseId],
+      foreignColumns: [warehouses.accountingEntityId, warehouses.id],
     }),
   ]
 );
