@@ -1,0 +1,287 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { describe, it } from "node:test";
+import { computeCanonicalRequestHash } from "../src/contracts/canonical-hash.js";
+import { DEFAULT_MIGRATIONS_DIR, runForwardOnlyMigrations, type SqlExecutor } from "../src/db/pg-migrator.js";
+import { createPgMembershipStore, createPgPersistencePort, withTenantAppTransaction } from "../src/db/pg-repository.js";
+import { createMizanBackendApp } from "../src/http/app.js";
+import { createInMemoryPrivateMediaStorage } from "../src/security/media-validator.js";
+import type { TokenVerifier, VerifiedTokenClaims } from "../src/security/trusted-context.js";
+import { createIsolatedDb } from "./isolated-db.js";
+
+type App = ReturnType<typeof createMizanBackendApp>;
+type Json = { data?: Record<string, any>; [k: string]: unknown };
+
+const claims = (uid: string): VerifiedTokenClaims => ({
+  firebaseUid: uid,
+  email: `${uid}@mizan.test`,
+  emailVerified: true,
+  signInProvider: "password",
+});
+
+async function seed(db: SqlExecutor) {
+  const ids = {
+    owner: randomUUID(), operator: randomUUID(), viewer: randomUUID(), ownerB: randomUUID(),
+    wsA: randomUUID(), wsB: randomUUID(), aeA: randomUUID(), aeB: randomUUID(),
+    hqA: randomUUID(), openProject: randomUUID(), finalProject: randomUUID(), projectB: randomUUID(),
+  };
+  for (const [id, name] of [
+    [ids.owner, "owner"], [ids.operator, "operator"], [ids.viewer, "viewer"], [ids.ownerB, "ownerb"],
+  ]) {
+    await db.query(
+      `INSERT INTO public.principals (id, firebase_uid, username, display_name, email, status)
+       VALUES ($1,$2,$3,$3,$4,'active')`,
+      [id, `fb-${name}`, `m47_${name}`, `fb-${name}@mizan.test`]
+    );
+  }
+  for (const [ws, ae, user] of [[ids.wsA, ids.aeA, ids.owner], [ids.wsB, ids.aeB, ids.ownerB]]) {
+    await db.query(
+      `INSERT INTO public.workspaces (id, workspace_type, display_name, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name)
+       VALUES ($1,'organization','WS',$2,'U',$2,'U')`,
+      [ws, user]
+    );
+    await db.query(
+      `INSERT INTO public.accounting_entities (id, workspace_id, entity_type, display_name, setup_state, base_currency_code, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name)
+       VALUES ($1,$2,'business','Entity','configured','SAR',$3,'U',$3,'U')`,
+      [ae, ws, user]
+    );
+    await db.query(
+      `INSERT INTO public.currencies (accounting_entity_id, code, name, symbol, minor_unit_scale, display_scale, is_base)
+       VALUES ($1,'SAR','Saudi Riyal','SAR',2,2,true)`,
+      [ae]
+    );
+  }
+  await db.query(
+    `INSERT INTO public.accounting_entity_memberships (accounting_entity_id, principal_id, role_code, status)
+     VALUES ($1,$3,'owner','active'), ($1,$4,'operator','active'), ($1,$5,'viewer','active'), ($2,$6,'owner','active')`,
+    [ids.aeA, ids.aeB, ids.owner, ids.operator, ids.viewer, ids.ownerB]
+  );
+  await db.query(
+    "INSERT INTO public.sites (id, accounting_entity_id, code, display_name, is_active) VALUES ($1,$2,'HQ','HQ',true)",
+    [ids.hqA, ids.aeA]
+  );
+  for (const [id, ae, code, status] of [
+    [ids.openProject, ids.aeA, "P-OPEN", "active"],
+    [ids.finalProject, ids.aeA, "P-DONE", "completed"],
+    [ids.projectB, ids.aeB, "P-B", "active"],
+  ]) {
+    await db.query(
+      "INSERT INTO public.projects (id, accounting_entity_id, project_code, name, currency_code, status) VALUES ($1,$2,$3,$3,'SAR',$4)",
+      [id, ae, code, status]
+    );
+  }
+  const map: Record<string, VerifiedTokenClaims> = {
+    owner: claims("fb-owner"), operator: claims("fb-operator"), viewer: claims("fb-viewer"), ownerb: claims("fb-ownerb"),
+  };
+  const verifier: TokenVerifier = {
+    async verifyBearerToken(token: string) {
+      const hit = map[token];
+      if (!hit) throw new Error("UNKNOWN_TEST_TOKEN");
+      return hit;
+    },
+  };
+  return { ...ids, verifier };
+}
+
+async function command(
+  app: App, method: "POST" | "PATCH", path: string, aeId: string, token: string,
+  payload: unknown, expectedVersion?: number, idemKey: string = `idem-${randomUUID()}`
+) {
+  const version = expectedVersion === undefined ? {} : { expectedVersion };
+  const { requestHash } = computeCanonicalRequestHash({ method, path, accountingEntityId: aeId, payload, ...version });
+  const res = await app.request(path, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`, "Content-Type": "application/json",
+      "Idempotency-Key": idemKey, "X-Request-Hash": requestHash,
+    },
+    body: JSON.stringify({
+      command_id: randomUUID(), execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL", schema_version: 1,
+      ...(expectedVersion === undefined ? {} : { expected_version: expectedVersion }), payload,
+    }),
+  });
+  return { status: res.status, json: (await res.json()) as Json };
+}
+
+async function upload(
+  app: App, aeId: string, targetId: string, mime: string, bytes: Buffer,
+  opts: { table?: string; idemKey?: string } = {}
+) {
+  const query = new URLSearchParams({
+    target_table: opts.table ?? "projects", target_id: targetId, file_name: "evidence.bin",
+  });
+  const res = await app.request(`/api/v1/entities/${aeId}/attachments?${query}`, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer owner", "Content-Type": mime,
+      "Idempotency-Key": opts.idemKey ?? `idem-${randomUUID()}`,
+    },
+    body: new Uint8Array(bytes),
+  });
+  return { status: res.status, json: (await res.json()) as Json };
+}
+
+const PDF = Buffer.from("%PDF-1.4\n% test\n");
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0xff, 0xd9]);
+const WEBP = Buffer.concat([Buffer.from("RIFF"), Buffer.from([20, 0, 0, 0]), Buffer.from("WEBPVP8 "), Buffer.alloc(8)]);
+
+describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
+  it("enforces site rules, attachment lifecycle, single quota reclaim, RLS and DELETE guards", async () => {
+    const db = await createIsolatedDb("e4_m47_m49", "lifecycle", { ensureRolesOnPglite: true, maxPoolSize: 10 });
+    try {
+      const applied = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
+      assert.equal(applied.length, 40);
+      const w = await seed(db.adminExec);
+      const storage = createInMemoryPrivateMediaStorage();
+      const writtenKeys: string[] = [];
+      const app = createMizanBackendApp({
+        tokenVerifier: w.verifier,
+        membershipStore: createPgMembershipStore(db.runner),
+        persistence: createPgPersistencePort(db.runner),
+        mediaStorage: {
+          ...storage,
+          async putObject(key, bytes, mime) {
+            writtenKeys.push(key);
+            await storage.putObject(key, bytes, mime);
+          },
+        },
+      });
+
+      // --- M47 ---
+      const sites = `/api/v1/entities/${w.aeA}/sites`;
+      const create = (code: string, extra: Record<string, unknown> = {}, idem?: string) =>
+        command(app, "POST", sites, w.aeA, "owner", { code, display_name: code, ...extra }, undefined, idem);
+
+      assert.equal((await command(app, "POST", sites, w.aeA, "viewer", { code: "V", display_name: "V" })).status, 403);
+      const main = await create("MAIN", { is_main: true }, "m47-create-main");
+      assert.equal(main.status, 201, JSON.stringify(main.json));
+      assert.equal((await create("MAIN", { is_main: true }, "m47-create-main")).status, 200);
+      assert.equal((await create("OTHER", {}, "m47-create-main")).status, 409);
+      assert.equal((await create("MAIN2", { is_main: true })).status, 409);
+      const parent = await create("PARENT");
+      assert.equal(parent.status, 201);
+      const parentId = String(parent.json.data!["site"].id);
+      const child = await create("CHILD", { parent_site_id: parentId });
+      assert.equal(child.status, 201);
+      const childId = String(child.json.data!["site"].id);
+
+      // HQ + MAIN + PARENT + CHILD = 4; two concurrent creates compete for the fifth slot
+      const race = await Promise.all([create("RACE-1"), create("RACE-2")]);
+      assert.deepEqual(race.map((r) => r.status).sort(), [201, 409]);
+
+      const cycle = await command(app, "PATCH", `${sites}/${parentId}`, w.aeA, "owner", { parent_site_id: childId }, 1);
+      assert.equal(cycle.status, 409, JSON.stringify(cycle.json));
+      const stale = await command(app, "PATCH", `${sites}/${parentId}`, w.aeA, "owner", { display_name: "x" }, 9);
+      assert.equal(stale.status, 409);
+      const mainId = String(main.json.data!["site"].id);
+      assert.equal((await command(app, "POST", `${sites}/${mainId}/deactivate`, w.aeA, "owner", {}, 1)).status, 409);
+      assert.equal((await command(app, "POST", `${sites}/${parentId}/deactivate`, w.aeA, "owner", {}, 1)).status, 409);
+      const off = await command(app, "POST", `${sites}/${childId}/deactivate`, w.aeA, "owner", {}, 1);
+      assert.equal(off.status, 200, JSON.stringify(off.json));
+      await assert.rejects(
+        () => withTenantAppTransaction(db.runner, w.aeA, async (tx) => {
+          await tx.query("DELETE FROM public.sites WHERE id=$1", [childId]);
+        }),
+        /permission denied|SITE_DELETE_FORBIDDEN/
+      );
+
+      // --- M49 upload validation ---
+      assert.equal((await upload(app, w.aeA, w.openProject, "application/pdf", PNG)).status, 422);
+      assert.equal((await upload(app, w.aeA, w.openProject, "application/pdf", Buffer.from("plain text"))).status, 422);
+      const tooBig = Buffer.concat([PDF, Buffer.alloc(10 * 1024 * 1024)]);
+      assert.equal((await upload(app, w.aeA, w.openProject, "application/pdf", tooBig)).status, 422);
+      assert.equal((await upload(app, w.aeA, w.openProject, "application/pdf", PDF, { table: "principals" })).status, 422);
+      assert.equal((await upload(app, w.aeA, w.projectB, "application/pdf", PDF)).status, 404);
+      assert.equal(writtenKeys.length, 0, "rejected uploads must not write files");
+
+      let expectedUsed = 0n;
+      for (const [mime, bytes] of [["image/png", PNG], ["image/jpeg", JPEG], ["image/webp", WEBP]] as const) {
+        const r = await upload(app, w.aeA, w.openProject, mime, bytes);
+        assert.equal(r.status, 201, `${mime}: ${JSON.stringify(r.json)}`);
+        expectedUsed += BigInt(bytes.length);
+      }
+      const first = await upload(app, w.aeA, w.openProject, "application/pdf", PDF, { idemKey: "m49-upload-pdf" });
+      assert.equal(first.status, 201, JSON.stringify(first.json));
+      assert.equal((await upload(app, w.aeA, w.openProject, "application/pdf", PDF, { idemKey: "m49-upload-pdf" })).status, 200);
+      expectedUsed += BigInt(PDF.length);
+      const attachmentId = String(first.json.data!["attachment"].id);
+
+      const used = async () =>
+        BigInt((await db.adminExec.query<{ u: string }>(
+          "SELECT used_storage_bytes::text AS u FROM public.entity_quotas WHERE accounting_entity_id=$1", [w.aeA]
+        )).rows[0]!.u);
+      assert.equal(await used(), expectedUsed);
+
+      const base = `/api/v1/entities/${w.aeA}/attachments`;
+      const download = await app.request(`${base}/${attachmentId}/content`, { headers: { Authorization: "Bearer owner" } });
+      assert.equal(download.status, 200);
+      assert.equal(download.headers.get("x-content-type-options"), "nosniff");
+      assert.match(download.headers.get("cache-control") ?? "", /no-store/);
+      assert.match(download.headers.get("content-disposition") ?? "", /^attachment;/);
+      const foreign = await app.request(`/api/v1/entities/${w.aeB}/attachments/${attachmentId}/content`, {
+        headers: { Authorization: "Bearer ownerb" },
+      });
+      assert.equal(foreign.status, 404);
+
+      // --- M49 final target ---
+      const onFinal = await upload(app, w.aeA, w.finalProject, "application/pdf", PDF);
+      assert.equal(onFinal.status, 201, JSON.stringify(onFinal.json));
+      expectedUsed += BigInt(PDF.length);
+      const finalId = String(onFinal.json.data!["attachment"].id);
+      assert.equal((await command(app, "POST", `${base}/${finalId}/archive`, w.aeA, "owner", {}, 1)).status, 409);
+
+      // --- archive keeps the quota, purge releases it exactly once ---
+      const archive = await command(app, "POST", `${base}/${attachmentId}/archive`, w.aeA, "owner", {}, 1);
+      assert.equal(archive.status, 200, JSON.stringify(archive.json));
+      assert.equal(await used(), expectedUsed);
+      assert.equal(
+        (await command(app, "POST", `${base}/${attachmentId}/purge`, w.aeA, "owner", { immediate: false }, 2)).status, 409
+      );
+      assert.equal(
+        (await command(app, "POST", `${base}/${attachmentId}/purge`, w.aeA, "operator", { immediate: true }, 2)).status, 403
+      );
+      for (const sql of [
+        "DELETE FROM public.document_attachments WHERE id=$1",
+        "UPDATE public.document_attachments SET status='purged', version=version+1 WHERE id=$1",
+      ]) {
+        await assert.rejects(
+          () => withTenantAppTransaction(db.runner, w.aeA, async (tx) => { await tx.query(sql, [attachmentId]); }),
+          /permission denied|ATTACHMENT_/
+        );
+      }
+      await assert.rejects(
+        () => withTenantAppTransaction(db.runner, w.aeA, async (tx) => {
+          await tx.query("UPDATE public.entity_quotas SET used_storage_bytes=0 WHERE accounting_entity_id=$1", [w.aeA]);
+        }),
+        /QUOTA_STORAGE_COUNTER_REJECTED|permission denied/
+      );
+
+      const purge = () =>
+        command(app, "POST", `${base}/${attachmentId}/purge`, w.aeA, "owner", { immediate: true }, 2, "m49-purge-pdf");
+      const purged = await purge();
+      assert.equal(purged.status, 200, JSON.stringify(purged.json));
+      assert.equal(purged.json.data!["reclaimed_bytes"], String(PDF.length));
+      expectedUsed -= BigInt(PDF.length);
+      assert.equal(await used(), expectedUsed);
+      assert.equal((await purge()).status, 200);
+      assert.equal(await used(), expectedUsed, "a replay must not release twice");
+      assert.equal(
+        (await command(app, "POST", `${base}/${attachmentId}/purge`, w.aeA, "owner", { immediate: true }, 3)).status, 409
+      );
+      const gone = await app.request(`${base}/${attachmentId}/content`, { headers: { Authorization: "Bearer owner" } });
+      assert.equal(gone.status, 404);
+
+      // --- invariants ---
+      const gl = await db.adminExec.query<{ n: string }>("SELECT count(*)::text AS n FROM public.journal_entries");
+      assert.equal(gl.rows[0]!.n, "0");
+      const rls = await db.adminExec.query<{ n: string }>(
+        `SELECT count(*)::text AS n FROM pg_class c JOIN pg_namespace s ON s.oid=c.relnamespace
+          WHERE s.nspname='public' AND c.relkind IN ('r','p') AND c.relrowsecurity AND c.relforcerowsecurity`
+      );
+      assert.equal(rls.rows[0]!.n, "152");
+    } finally {
+      await db.close();
+    }
+  });
+});
