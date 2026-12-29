@@ -208,7 +208,7 @@ test("optional cancel actual-cost input requires both cancel and cost-read permi
   assert.ok(source.includes("canCancel &&"));
   assert.ok(source.includes("المصروف الفعلي الاختياري بالوحدات الصغرى"));
   assert.ok(source.includes("Optional actual spend in minor units"));
-  assert.equal(/canReadCosts[^\n]*m41-cancel-actual-cost-input/.test(source), false);
+  assert.match(source, /canReadCosts && <input[^\n]*m41-cancel-actual-cost-input/);
   assert.equal(/\bNumber\s*\(/.test(source), false);
 });
 

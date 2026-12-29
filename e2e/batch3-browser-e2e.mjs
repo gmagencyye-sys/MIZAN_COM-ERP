@@ -4726,7 +4726,7 @@ async function main() {
     await m41PendingCard.getByTestId("m41-pending-pricing-" + m41PendingId).waitFor();
     const m41PendingPriceInput = m41PendingCard.getByTestId("m41-price-actual-cost-input-" + m41PendingId);
     await m41PendingPriceInput.fill("7500");
-    const [m41PriceResponse] = await Promise.all([
+    const [m41PendingPriceResponse] = await Promise.all([
       checkerPage.waitForResponse((response) =>
         response.request().method() === "POST" &&
         response.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41PendingId + "/actual-cost") &&
@@ -4734,7 +4734,7 @@ async function main() {
       ),
       m41PendingCard.getByTestId("m41-price-actual-cost-btn-" + m41PendingId).click(),
     ]);
-    assert.equal((await m41PriceResponse.json()).data.work_order.actual_cost_minor, "7500");
+    assert.equal((await m41PendingPriceResponse.json()).data.work_order.actual_cost_minor, "7500");
     assert.equal(await m41PendingCard.getByTestId("m41-price-actual-cost-btn-" + m41PendingId).count(), 0, "pricing action must disappear after the one-time actual is saved");
     assert.equal(await m41PendingCard.getByTestId("m41-pending-pricing-" + m41PendingId).count(), 0, "pending-pricing badge must disappear after pricing");
 

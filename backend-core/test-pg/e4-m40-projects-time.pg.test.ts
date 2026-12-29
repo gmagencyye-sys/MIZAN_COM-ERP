@@ -223,11 +223,11 @@ describe("PR #14 — Wave E4 Slice 4: M40 Projects & Time Tracking (PostgreSQL +
     const db = await createIsolatedDb("mig30");
     try {
       const allFiles = listMigrationFiles(DEFAULT_MIGRATIONS_DIR);
-      assert.equal(allFiles.length, 36);
+      assert.equal(allFiles.length, 37);
       const first = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(first.length, 36);
+      assert.equal(first.length, 37);
       const second = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(second.length, 36);
+      assert.equal(second.length, 37);
       assert.ok(second.every((m) => !m.newlyApplied));
 
       const regRes = await db.adminExec.query<{

@@ -16,7 +16,7 @@ import { pathToFileURL } from "node:url";
  *     -> Real Vite Production Preview Server (web-app/dist)
  *     -> Real Firebase Auth Emulator (volatile In-Memory ID Token)
  *     -> Real Node.js HTTP Server (node:http + Hono + strict CORS + Canonical Hash v1)
- *     -> Live PostgreSQL Database (Migrations 0001..0036 + 152 ENABLE/FORCE RLS tenant tables)
+ *     -> Live PostgreSQL Database (Migrations 0001..0037 + 152 ENABLE/FORCE RLS tenant tables)
  *     -> REST JSON Response -> Real Browser UI Assertions + PG State Assertions
  *
  * Fails honestly with explicit "BLOCKED:" status if Chromium/Playwright,
@@ -279,8 +279,8 @@ async function main() {
         return pgRepo.withTenantAppTransaction(runner, aeId, ...args);
       });
     };
-    assert.equal(appliedMigrations.length, 36, "Expected all 36 forward-only migrations (0001..0036)");
-    assert.equal(appliedMigrations[35]?.filename, "0036_e4_m39_rental_maintenance_records.sql");
+    assert.equal(appliedMigrations.length, 37, "Expected all 37 forward-only migrations (0001..0037)");
+    assert.equal(appliedMigrations[36]?.filename, "0037_e4_m41_nullable_actual_cost.sql");
     assert.equal(appliedMigrations[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
     assert.equal(appliedMigrations[21]?.filename, "0022_e1_universal_foundation.sql");
     assert.equal(appliedMigrations[22]?.filename, "0023_e1_registry_sync_and_e2_completion.sql");

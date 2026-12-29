@@ -8,7 +8,7 @@ describe("PR #13 — E4/E5 RBAC registry alignment migration 0029", () => {
     const db = await createIsolatedDb("pr13_rbac_registry");
     try {
       const first = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(first.length, 36);
+      assert.equal(first.length, 37);
       assert.equal(first[28]?.newlyApplied, true);
 
       const codes = ["M38", "M40", "M41", "M42", "M43", "M44", "M46", "M50", "M53", "M54", "M59", "M60", "M47", "M49"];
@@ -42,7 +42,7 @@ describe("PR #13 — E4/E5 RBAC registry alignment migration 0029", () => {
       assert.deepEqual(m48.rows, [{ name_en: "Roles & Permissions", name_ar: "الأدوار والصلاحيات" }]);
 
       const second = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(second.length, 36);
+      assert.equal(second.length, 37);
       assert.ok(second.every((migration) => migration.newlyApplied === false));
     } finally {
       await db.close();
