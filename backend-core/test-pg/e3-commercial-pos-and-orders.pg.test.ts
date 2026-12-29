@@ -1954,8 +1954,8 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
           WHERE workspace_id = (SELECT workspace_id FROM public.accounting_entities WHERE id = $1)`,
         [aeA]
       );
-      assert.equal(sameWorkspacePartyCount.rows[0]?.cnt, "3");
-      assert.equal(partyLinkCount.rows[0]?.cnt, "2");
+      assert.equal(sameWorkspacePartyCount.rows[0]?.cnt, "4"); // three seeded identities + one successful CRM new-party conversion
+      assert.equal(partyLinkCount.rows[0]?.cnt, "3"); // two seeded AE-A links + one successful CRM new-party link
       assert.ok(
         snapshotCounts["workspace_party_identities"] < Number(sameWorkspacePartyCount.rows[0]?.cnt),
         "AE A backup must exclude the same-workspace identity linked only to AE B"
