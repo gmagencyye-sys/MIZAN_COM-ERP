@@ -217,14 +217,13 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
         `INSERT INTO public.work_orders
           (id, accounting_entity_id, project_id, work_order_number, title, scheduled_date, currency_code, status, site_id, created_by_user_id)
          VALUES ($1,$2,$3,'WO-OPEN','Open work order',CURRENT_DATE,'SAR','open',$4,$5)`,
-        [workOrderId, w.aeA, w.openProject, childId, w.owner]
+        [workOrderId, w.aeA, w.openProject, mainId, w.owner]
       );
       assert.equal(
-        (await command(app, "POST", `${sites}/${childId}/deactivate`, w.aeA, "owner-token", {}, 1)).status,
+        (await command(app, "POST", `${sites}/${mainId}/deactivate`, w.aeA, "owner-token", {}, 1)).status,
         409,
         "an open work order must block site deactivation"
       );
-      await db.adminExec.query("UPDATE public.work_orders SET status='cancelled' WHERE id=$1", [workOrderId]);
 
       const off = await command(app, "POST", `${sites}/${childId}/deactivate`, w.aeA, "owner-token", {}, 1);
       assert.equal(off.status, 200, JSON.stringify(off.json));
