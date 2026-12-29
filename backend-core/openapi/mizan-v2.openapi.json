@@ -28493,9 +28493,6 @@
           "200": {
             "description": "Booking resource deactivated"
           },
-          "201": {
-            "description": "Booking resource deactivated"
-          },
           "401": {
             "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
           },
@@ -28850,9 +28847,6 @@
           "200": {
             "description": "Booking checked in"
           },
-          "201": {
-            "description": "Booking checked in"
-          },
           "401": {
             "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
           },
@@ -28949,9 +28943,6 @@
           "200": {
             "description": "Booking completed"
           },
-          "201": {
-            "description": "Booking completed"
-          },
           "401": {
             "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
           },
@@ -29046,9 +29037,6 @@
         },
         "responses": {
           "200": {
-            "description": "Booking cancelled"
-          },
-          "201": {
             "description": "Booking cancelled"
           },
           "401": {
