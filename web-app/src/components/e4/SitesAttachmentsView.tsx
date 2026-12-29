@@ -240,8 +240,8 @@ export const SitesAttachmentsView: React.FC<SitesAttachmentsViewProps> = ({
           </div>
           {canCreateSite && (
             <form onSubmit={createSite} className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <input aria-label={isAr ? "رمز الفرع" : "Site code"} value={siteCode} onChange={(e) => setSiteCode(e.target.value)} maxLength={32} placeholder={isAr ? "رمز الفرع" : "Site code"} className="min-h-[42px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" required />
-              <input aria-label={isAr ? "اسم الفرع" : "Site name"} value={siteName} onChange={(e) => setSiteName(e.target.value)} maxLength={160} placeholder={isAr ? "اسم الفرع" : "Site name"} className="min-h-[42px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" required />
+              <input aria-label={isAr ? "رمز الفرع" : "Site code"} value={siteCode} onChange={(e) => setSiteCode(e.target.value)} maxLength={32} placeholder={isAr ? "رمز الفرع" : "Site code"} data-testid="m47-site-code" className="min-h-[42px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" required />
+              <input aria-label={isAr ? "اسم الفرع" : "Site name"} value={siteName} onChange={(e) => setSiteName(e.target.value)} maxLength={160} placeholder={isAr ? "اسم الفرع" : "Site name"} data-testid="m47-site-name" className="min-h-[42px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" required />
               <button type="submit" className={primary} disabled={!isOnline || busy || !siteCode.trim() || !siteName.trim()} data-testid="m47-create-site">{isAr ? "إضافة فرع" : "Create site"}</button>
             </form>
           )}
@@ -277,17 +277,17 @@ export const SitesAttachmentsView: React.FC<SitesAttachmentsViewProps> = ({
             <form onSubmit={upload} className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <label className="space-y-1 text-xs font-medium text-slate-600 dark:text-slate-300">
                 <span>{isAr ? "نوع المستند" : "Target document type"}</span>
-                <select value={targetTable} onChange={(e) => setTargetTable(e.target.value as M49AttachmentTargetTable)} className="w-full min-h-[42px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm">
+                <select data-testid="m49-target-table" value={targetTable} onChange={(e) => setTargetTable(e.target.value as M49AttachmentTargetTable)} className="w-full min-h-[42px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm">
                   {targetOptions.map((option) => <option key={option.table} value={option.table}>{isAr ? option.labelAr : option.labelEn}</option>)}
                 </select>
               </label>
               <label className="space-y-1 text-xs font-medium text-slate-600 dark:text-slate-300">
                 <span>{isAr ? "معرّف المستند" : "Target document ID"}</span>
-                <input value={targetId} onChange={(e) => setTargetId(e.target.value)} placeholder="UUID" className="w-full min-h-[42px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" required />
+                <input data-testid="m49-target-id" value={targetId} onChange={(e) => setTargetId(e.target.value)} placeholder="UUID" className="w-full min-h-[42px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" required />
               </label>
               <label className="space-y-1 text-xs font-medium text-slate-600 dark:text-slate-300 md:col-span-2">
                 <span>{isAr ? "الملف (PDF / JPEG / PNG / WebP، حتى 10 ميغابايت)" : "File (PDF / JPEG / PNG / WebP, up to 10 MiB)"}</span>
-                <input id="m47-m49-file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="w-full min-h-[42px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+                <input id="m47-m49-file" data-testid="m49-file-input" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="w-full min-h-[42px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
               </label>
               <button type="submit" className={primary} disabled={!isOnline || busy || !file || !targetId.trim()} data-testid="m49-upload">{isAr ? "رفع المرفق" : "Upload attachment"}</button>
             </form>
