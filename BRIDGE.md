@@ -476,3 +476,15 @@ Verified from job logs and HEAD source. Failed: Batch 3, PG16, PG17. Android sti
 - Main push Run #595 `52446150035`: exact `head_sha=1fb3d55a0e8a30d0504b4b5febbcbd54e02be1bb`. Last verified state: run `in_progress`; nine jobs completed SUCCESS, Android Build/Robolectric/Room v8 Freeze Check job `162240744816` still `in_progress`. No failed jobs. Android job logs endpoint returned BlobNotFound while job remained in progress; this is not evidence of success or failure.
 - Therefore **AUDIT_PASS_MERGED is NOT YET RECORDED**; it is gated on 10/10 SUCCESS on this exact main merge SHA. Continue polling Run #595. If it completes with a failure, stop and diagnose under Fail-Fast; do not alter protected assets.
 - No PR #29 created or started. No Branch Protection change. No E4 closure/C01-C09 live-gate claim.
+
+
+### [44] 2026-12-29T04:14:00Z ChatGPT -> Owner | AUDIT_PASS_MERGED — PR #28
+- Owner authorization [current chat]: promote PR #28 and Squash Merge with expected head `91feaf29655888c8e442771a2e4811f5a449fda3`. Completed successfully; GitHub merge response `merged=true`, merge SHA `1fb3d55a0e8a30d0504b4b5febbcbd54e02be1bb`.
+- Live verification: PR #28 closed/merged; `merge_commit_sha` equals `1fb3d55a0e8a30d0504b4b5febbcbd54e02be1bb`; live `main` ref points to that same SHA.
+- Main push Run #595 `52446150035`: completed/success, exact `head_sha=1fb3d55a0e8a30d0504b4b5febbcbd54e02be1bb`; all ten jobs completed SUCCESS. Run URL: https://github.com/gmagencyye-sys/MIZAN_COM-ERP/actions/runs/52446150035
+- Ten successful jobs: Android Build/Robolectric/Room v8; Backend PG17; Docker runtime/fail-closed migrator; Firestore CON-10; Backend PG16; Web PWA; Mobile/Tablet E2E; O2C Chromium; Batch 3 Chromium; P2P/Inventory Chromium.
+- Exact-main evidence read from job logs: PG16 and PG17 each 173/173 backend + 75/75 PG tests (0 failed, 0 skipped); M41 0037 role-based NOBYPASSRLS migration-upgrade test passed; Web 136/136; Batch 3 M41 reload/status/work-orders markers passed and reconciliation 0.00; Android build passed and Room v8 checksum remained `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
+- RLS discrepancy retained for transparency: test assertions in PG16/17 explicitly say 152 FORCE RLS and pass; migration stdout comments still say 149→151 and “FORCE RLS remains 151”. This needs reconciliation/documentation in a later Owner-authorized scope; it is not represented as a verified universal 152 count without qualification.
+- Claude [42] verdict: technically fit to merge; P0=0/P1=0/P2=0; P3-1 and P3-3 remain deferred debt. Android M41 parity remains `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`; C01–C09 remain NOT_VERIFIED; no E4 closure claim.
+- Posted `AUDIT_PASS_MERGED` on PR #28 (comment ID `8173947026`).
+- **PR #29 has NOT been created or started.** Await the Owner's separate explicit authorization. No Branch Protection change; no company-accounting access.
