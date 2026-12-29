@@ -4550,10 +4550,11 @@ async function main() {
     const m41SecondAssignControl = checkerPage.getByTestId("m41-assign-employee-" + m41SecondWorkOrderId);
     const m41FirstAssignBefore = await m41FirstAssignControl.inputValue();
     const m41SecondAssignBefore = await m41SecondAssignControl.inputValue();
-    const m41AlternateEmployee = await m41FirstAssignControl.locator("option").evaluateAll((options) =>
-      options.map((option) => option.value).find((value) => value && value !== m41FirstAssignBefore)
+    const m41AlternateEmployee = hrEmployeeSecondId;
+    const m41AssignableIds = await m41FirstAssignControl.locator("option").evaluateAll((options) =>
+      options.map((option) => option.value)
     );
-    assert.ok(m41AlternateEmployee, "M41 E2E requires two assignable employees to verify per-order selector isolation");
+    assert.ok(m41AssignableIds.includes(m41AlternateEmployee), "second active employee must be selectable for assignment isolation proof");
     await m41FirstAssignControl.selectOption(m41AlternateEmployee);
     assert.equal(await m41SecondAssignControl.inputValue(), m41SecondAssignBefore, "changing first work-order assignment must not alter second work-order selection");
     await m41FirstAssignControl.selectOption(m41FirstAssignBefore);
