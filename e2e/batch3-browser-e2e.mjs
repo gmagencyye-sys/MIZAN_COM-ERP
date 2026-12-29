@@ -4651,7 +4651,9 @@ async function main() {
       m41OwnerSecondCard.getByTestId("m41-price-actual-cost-btn-" + m41SecondWorkOrderId).click(),
     ]);
     assert.equal((await m41SecondPriceResponse.json()).data.work_order.actual_cost_minor, "2500");
+    await m41OwnerFirstCard.getByTestId("m41-price-actual-cost-btn-" + m41WorkOrderId).waitFor({ state: "detached" });
     assert.equal(await m41OwnerFirstCard.getByTestId("m41-price-actual-cost-btn-" + m41WorkOrderId).count(), 0, "first one-time pricing action must disappear after saving");
+    await m41OwnerSecondCard.getByTestId("m41-price-actual-cost-btn-" + m41SecondWorkOrderId).waitFor({ state: "detached" });
     assert.equal(await m41OwnerSecondCard.getByTestId("m41-price-actual-cost-btn-" + m41SecondWorkOrderId).count(), 0, "second one-time pricing action must disappear after saving");
 
     const m41PgProof = await asOwner(aeId, async (tx) => {

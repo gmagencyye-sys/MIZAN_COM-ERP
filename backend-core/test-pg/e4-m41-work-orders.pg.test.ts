@@ -1073,8 +1073,8 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
       assert.equal(cancelledPriceRow["actual_cost_minor"], "1200");
       const cancelledAfterPricing = await readSummary("tok-m41-owner-a", "");
       assert.ok(cancelledAfterPricing.cancelled_actuals_by_currency.some(
-        (row) => row.currency_code === "SAR" && row.cancelled_count === 3 && row.actual_spent_minor === "3450"
-      ), "cancelled actuals must include three saved 750 actuals and deferred 1200 actual cost");
+        (row) => row.currency_code === "SAR" && row.cancelled_count === 4 && row.actual_spent_minor === "3450"
+      ), "cancelled actuals must include four cancelled work orders: three saved 750 actuals and deferred 1200 actual cost");
       await assertZeroReconciliations();
     } finally {
       await db.close();
