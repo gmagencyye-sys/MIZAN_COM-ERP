@@ -18,10 +18,14 @@ ALTER TABLE public.work_orders
 
 -- A zero on a non-finalized work order was the old schema's synthetic default,
 -- not evidence of incurred spend. Do not rewrite completed/cancelled history.
+-- Disable FORCE only for this context-free migration rewrite. A non-BYPASSRLS
+-- table owner would otherwise have the UPDATE silently filtered by FORCE RLS.
+ALTER TABLE public.work_orders NO FORCE ROW LEVEL SECURITY;
 UPDATE public.work_orders
 SET actual_cost_minor = NULL
 WHERE status IN ('open', 'in_progress')
   AND actual_cost_minor = 0;
+ALTER TABLE public.work_orders FORCE ROW LEVEL SECURITY;
 
 -- Keep the existing trigger installed. Finalized rows remain immutable except
 -- for one transition: NULL actual cost -> one non-NULL value, with only the

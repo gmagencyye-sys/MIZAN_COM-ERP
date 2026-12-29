@@ -354,11 +354,9 @@ export function createPgWorkOrdersPersistencePort(
               bucket.estimated = assertInt64Range(
                 bucket.estimated + parseBigIntMinorString(String(row.estimated_cost_minor), "estimated_cost_minor")
               );
-              if (row.actual_cost_minor !== null) {
-                bucket.actual = assertInt64Range(
-                  bucket.actual + parseBigIntMinorString(String(row.actual_cost_minor), "actual_cost_minor")
-                );
-              }
+              bucket.actual = assertInt64Range(
+                bucket.actual + parseBigIntMinorString(String(row.actual_cost_minor), "actual_cost_minor")
+              );
             }
             completedCostByCurrency.set(row.currency_code, bucket);
           } else if (row.status === "completed") {
@@ -413,7 +411,9 @@ export function createPgWorkOrdersPersistencePort(
             in_progress_count: bucket.inProgressCount,
             total_estimated_cost_minor: options.includeCostMargin ? bucket.estimated.toString() : null,
             total_actual_cost_minor: options.includeCostMargin && bucket.actualCount > 0 ? bucket.actual.toString() : null,
-            indicative_cost_variance_minor: options.includeCostMargin && bucket.actualCount > 0
+            indicative_cost_variance_minor: options.includeCostMargin
+              && bucket.actualCount > 0
+              && bucket.actualCount === bucket.openCount + bucket.inProgressCount
               ? computeWorkOrderCostVarianceMinor(bucket.actual, bucket.estimated).toString()
               : null,
           }));
@@ -685,6 +685,9 @@ export function createPgWorkOrdersPersistencePort(
             );
 
             const unredacted = mapWorkOrderRow(upd.rows[0]!, true);
+            const actualCostAudit = payload.actual_cost_minor === undefined
+              ? ""
+              : `; actual_cost_minor ${existing.actual_cost_minor ?? "NULL"} -> ${unredacted.actual_cost_minor ?? "NULL"}`;
 
             await appendAudit(tx, {
               aeId,
@@ -696,7 +699,7 @@ export function createPgWorkOrdersPersistencePort(
               entityTable: "work_orders",
               entityId: unredacted.id,
               documentNumber: unredacted.work_order_number,
-              summary: `Updated work order ${unredacted.work_order_number}`,
+              summary: `Updated work order ${unredacted.work_order_number}${actualCostAudit}`,
               requestId,
             });
 
@@ -945,6 +948,9 @@ export function createPgWorkOrdersPersistencePort(
             );
 
             const unredacted = mapWorkOrderRow(upd.rows[0]!, true);
+            const actualCostAudit = actualCostMinor === undefined
+              ? ""
+              : `; actual_cost_minor ${existing.actual_cost_minor ?? "NULL"} -> ${unredacted.actual_cost_minor ?? "NULL"}`;
 
             await appendAudit(tx, {
               aeId,
@@ -956,7 +962,7 @@ export function createPgWorkOrdersPersistencePort(
               entityTable: "work_orders",
               entityId: unredacted.id,
               documentNumber: unredacted.work_order_number,
-              summary: `Completed work order ${unredacted.work_order_number}`,
+              summary: `Completed work order ${unredacted.work_order_number}${actualCostAudit}`,
               requestId,
             });
 

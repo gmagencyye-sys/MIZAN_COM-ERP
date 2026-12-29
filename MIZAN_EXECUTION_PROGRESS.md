@@ -1,3 +1,5 @@
+# MIZAN ERP — Master Execution Progress (`ADR-023`)
+
 **آخر تحديث:** 2026-12-29 (PR #28 M41 root closure in progress; base `941784c1a90052c7b67ba36a1e802171280f8a0f`; latest code/test work is on `feat/pr28-m41-nullable-actual-cost`; exact-head CI is pending; no closure/merge claim).
 
 **آخر تحديث:** 2026-12-26 (PR #14 — M40 Backend/PG/Web/Chromium code HEAD `c66f2e2f69e07bcbe56898bd43e969a77b4d9821`; Run #405 = 10/10 SUCCESS؛ وثائق الحوكمة بانتظار CI على رأسها).  
@@ -3534,3 +3536,8 @@ This is an append-only addendum. Prior execution history is retained without rew
 - Implementation scope includes nullable actual cost, field completion without financial cost, one-time pricing of completed/cancelled rows, official variance only for priced completed rows, independent pending-pricing count, role enforcement, REST/OpenAPI/Audit/Idempotency, per-order `assignEmployee`, and PG16/17 + Chromium evidence.
 - **Current state: PR #28 implementation in progress; no closure or merge claim.** Await exact-final-HEAD CI, then RELEASE_READY and Claude review. PR #29 must not start.
 - Android remains `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`. Protected files and `company-accounting` remain untouched.
+
+
+## PR #28 — Claude [40] known deferred P3 findings
+- **P3-1 (deferred):** cancelled work orders without a recorded actual cost are not included in `cancelled_actuals_by_currency` / pending-pricing counts. Tracked as a known gap; unchanged in this correction.
+- **P3-3 (deferred):** OpenAPI work-order item and actual-cost response schemas remain incomplete or generic. OpenAPI source and generated JSON are intentionally untouched to preserve exact parity.

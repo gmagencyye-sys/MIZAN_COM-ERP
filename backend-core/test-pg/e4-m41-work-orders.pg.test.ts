@@ -619,6 +619,30 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
         token: "tok-m41-owner-a", payload: { actual_cost_minor: "13500" }, idemKey: priceIdem,
       });
       assert.equal(priceReplay.status, 200, "identical pricing idempotency replay returns cached success");
+      const changedPriceReplay = await sendSignedCommand({
+        app, method: "POST", aeId: w.aeA, subPath: `/work-orders/${wo1Id}/actual-cost`,
+        token: "tok-m41-owner-a", payload: { actual_cost_minor: "13501" }, idemKey: priceIdem,
+      });
+      assert.equal(changedPriceReplay.status, 409, "same actual-cost idempotency key with a changed amount must conflict");
+      const crossTenantPrice = await sendSignedCommand({
+        app, method: "POST", aeId: w.aeB, subPath: `/work-orders/${wo1Id}/actual-cost`,
+        token: "tok-m41-owner-b", payload: { actual_cost_minor: "13500" },
+      });
+      assert.equal(crossTenantPrice.status, 404, "another tenant cannot price or discover this work order");
+      const crossTenantUnchanged = await db.adminExec.query<{ actual_cost_minor: string | null }>(
+        `SELECT actual_cost_minor::text FROM public.work_orders WHERE accounting_entity_id = $1 AND id = $2`,
+        [w.aeA, wo1Id]
+      );
+      assert.equal(crossTenantUnchanged.rows[0]?.actual_cost_minor, "13500", "cross-tenant request must not modify the source row");
+      const actualCostAudit = await db.adminExec.query<{ action: string; summary: string }>(
+        `SELECT action, summary FROM public.audit_logs
+         WHERE accounting_entity_id = $1 AND entity_table = 'work_orders' AND entity_id = $2::uuid
+           AND action = 'work_order.actual_cost_recorded'
+         ORDER BY created_at_utc DESC LIMIT 1`,
+        [w.aeA, wo1Id]
+      );
+      assert.equal(actualCostAudit.rows[0]?.action, "work_order.actual_cost_recorded");
+      assert.match(actualCostAudit.rows[0]?.summary ?? "", /actual_cost_minor=13500/);
       const secondPrice = await sendSignedCommand({
         app, method: "POST", aeId: w.aeA, subPath: `/work-orders/${wo1Id}/actual-cost`,
         token: "tok-m41-admin-a", payload: { actual_cost_minor: "13501" },
@@ -966,9 +990,29 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
 
       const completedSarId = await createCalibration("WO-CUR-SAR-COMPLETE", "SAR", "9007199254740993");
       await completeCalibration(completedSarId, "9007199254741993");
+      const completeCostAudit = await db.adminExec.query<{ action: string; summary: string }>(
+        `SELECT action, summary FROM public.audit_logs
+         WHERE accounting_entity_id = $1 AND entity_table = 'work_orders' AND entity_id = $2::uuid
+         ORDER BY created_at_utc DESC LIMIT 1`, [w.aeA, completedSarId]
+      );
+      assert.equal(completeCostAudit.rows[0]?.action, "work_order.completed");
+      assert.match(completeCostAudit.rows[0]?.summary ?? "", /actual_cost_minor NULL -> 9007199254741993/);
       const completedUsdId = await createCalibration("WO-CUR-USD-COMPLETE", "USD", "1200");
       await completeCalibration(completedUsdId, "1500");
-      await createCalibration("WO-CUR-SAR-OPEN", "SAR", "1000");
+      const partiallyPricedSarId = await createCalibration("WO-CUR-SAR-OPEN-PRICED", "SAR", "1000");
+      const partialPricePatch = await sendSignedCommand({
+        app, method: "PATCH", aeId: w.aeA, subPath: `/work-orders/${partiallyPricedSarId}`,
+        token: "tok-m41-owner-a", payload: { actual_cost_minor: "500" },
+      });
+      assert.equal(partialPricePatch.status, 200);
+      const patchCostAudit = await db.adminExec.query<{ action: string; summary: string }>(
+        `SELECT action, summary FROM public.audit_logs
+         WHERE accounting_entity_id = $1 AND entity_table = 'work_orders' AND entity_id = $2::uuid
+         ORDER BY created_at_utc DESC LIMIT 1`, [w.aeA, partiallyPricedSarId]
+      );
+      assert.equal(patchCostAudit.rows[0]?.action, "work_order.updated");
+      assert.match(patchCostAudit.rows[0]?.summary ?? "", /actual_cost_minor NULL -> 500/);
+      await createCalibration("WO-CUR-SAR-OPEN-UNPRICED", "SAR", "1000");
       const inProgressUsdId = await createCalibration("WO-CUR-USD-PROGRESS", "USD", "2500");
       await startCalibration(inProgressUsdId);
       const cancelledSarId = await createCalibration("WO-CUR-SAR-CANCELLED", "SAR", "2000");
@@ -986,7 +1030,7 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
         { currency_code: "USD", total_estimated_cost_minor: "1200", total_actual_cost_minor: "1500", total_cost_variance_minor: "300" },
       ]);
       assert.deepEqual(mixed.ongoing_totals_by_currency, [
-        { currency_code: "SAR", open_count: 1, in_progress_count: 0, total_estimated_cost_minor: "1000", total_actual_cost_minor: null, indicative_cost_variance_minor: null },
+        { currency_code: "SAR", open_count: 2, in_progress_count: 0, total_estimated_cost_minor: "2000", total_actual_cost_minor: "500", indicative_cost_variance_minor: null },
         { currency_code: "USD", open_count: 0, in_progress_count: 1, total_estimated_cost_minor: "2500", total_actual_cost_minor: null, indicative_cost_variance_minor: null },
       ]);
       assert.deepEqual(mixed.cancelled_actuals_by_currency, [
@@ -1000,7 +1044,7 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
         { currency_code: "USD", total_estimated_cost_minor: null, total_actual_cost_minor: null, total_cost_variance_minor: null },
       ]);
       assert.deepEqual(redacted.ongoing_totals_by_currency, [
-        { currency_code: "SAR", open_count: 1, in_progress_count: 0, total_estimated_cost_minor: null, total_actual_cost_minor: null, indicative_cost_variance_minor: null },
+        { currency_code: "SAR", open_count: 2, in_progress_count: 0, total_estimated_cost_minor: null, total_actual_cost_minor: null, indicative_cost_variance_minor: null },
         { currency_code: "USD", open_count: 0, in_progress_count: 1, total_estimated_cost_minor: null, total_actual_cost_minor: null, indicative_cost_variance_minor: null },
       ]);
       assert.deepEqual(redacted.cancelled_actuals_by_currency, [
@@ -1148,6 +1192,7 @@ describe("PR #28 — M41 migration 0037 upgrade and finalized-row SQL guard", ()
   it("upgrades pre-0037 open/in-progress zero sentinels to NULL under FORCE RLS while preserving finalized legacy values", async () => {
     const db = await createIsolatedDb("m41_0037_upgrade");
     const tempDir = mkdtempSync(resolve(tmpdir(), "mizan-m41-0036-"));
+    const migrationRole = `m41_migration_${randomUUID().replace(/-/g, "")}`;
     try {
       for (const filename of listMigrationFiles(DEFAULT_MIGRATIONS_DIR).filter((name) => !name.startsWith("0037_"))) {
         writeFileSync(resolve(tempDir, filename), readFileSync(resolve(DEFAULT_MIGRATIONS_DIR, filename), "utf8"), "utf8");
@@ -1173,8 +1218,36 @@ describe("PR #28 — M41 migration 0037 upgrade and finalized-row SQL guard", ()
          FROM pg_class c WHERE c.oid = 'public.work_orders'::regclass`
       );
       assert.equal(rls.rows[0]?.force_rls, true, "work_orders must remain FORCE ROW LEVEL SECURITY before upgrade");
-      const appliedAfter = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(appliedAfter.length, 37, "the upgraded database must contain the complete 37-migration history");
+      await db.adminExec.query(`CREATE ROLE ${migrationRole} NOLOGIN NOSUPERUSER NOBYPASSRLS`);
+      await db.adminExec.query(`GRANT ${migrationRole} TO CURRENT_USER`);
+      await db.adminExec.query(`GRANT USAGE, CREATE ON SCHEMA public TO ${migrationRole}`);
+      await db.adminExec.query(`GRANT SELECT, INSERT ON public.schema_migrations TO ${migrationRole}`);
+      await db.adminExec.query(`ALTER TABLE public.work_orders OWNER TO ${migrationRole}`);
+      await db.adminExec.query(`ALTER FUNCTION public.fn_guard_work_order_immutability() OWNER TO ${migrationRole}`);
+      writeFileSync(resolve(tempDir, "0037_e4_m41_nullable_actual_cost.sql"), readFileSync(resolve(DEFAULT_MIGRATIONS_DIR, "0037_e4_m41_nullable_actual_cost.sql"), "utf8"), "utf8");
+      const migrationClient = db.pool ? await db.pool.connect() : null;
+      const migrationExec: SqlExecutor = migrationClient ? {
+        async query<Row = Record<string, unknown>>(sql: string, params?: readonly unknown[]) {
+          const result = await migrationClient.query(sql, params ? [...params] : undefined);
+          return { rows: result.rows as Row[], rowCount: result.rowCount };
+        },
+        async exec(sql: string) { await migrationClient.query(sql); },
+      } : db.adminExec;
+      try {
+        await migrationExec.query(`SET ROLE ${migrationRole}`);
+        const roleFlags = await migrationExec.query<{ rolsuper: boolean; rolbypassrls: boolean; current_role: string }>(
+          `SELECT r.rolsuper, r.rolbypassrls, current_user AS current_role FROM pg_roles r WHERE r.rolname = current_user`
+        );
+        assert.equal(roleFlags.rows[0]?.rolsuper, false, "migration role must be NOSUPERUSER");
+        assert.equal(roleFlags.rows[0]?.rolbypassrls, false, "migration role must be NOBYPASSRLS");
+        assert.equal(roleFlags.rows[0]?.current_role, migrationRole);
+        const appliedAfter = await runForwardOnlyMigrations(migrationExec, tempDir);
+        assert.equal(appliedAfter.length, 37, "the upgraded database must contain the complete 37-migration history");
+        assert.deepEqual(appliedAfter.filter((item) => item.newlyApplied).map((item) => item.filename), ["0037_e4_m41_nullable_actual_cost.sql"]);
+      } finally {
+        await migrationExec.query("RESET ROLE");
+        migrationClient?.release();
+      }
       assert.deepEqual(appliedAfter.filter((item) => item.newlyApplied).map((item) => item.filename), ["0037_e4_m41_nullable_actual_cost.sql"]);
       const rows = await db.adminExec.query<{ id: string; actual_cost_minor: string | null }>(
         `SELECT id, actual_cost_minor::text FROM public.work_orders WHERE id = ANY($1::uuid[])`,
@@ -1190,8 +1263,14 @@ describe("PR #28 — M41 migration 0037 upgrade and finalized-row SQL guard", ()
         `SELECT c.relforcerowsecurity AS force_rls
          FROM pg_class c WHERE c.oid = 'public.work_orders'::regclass`
       );
-      assert.equal(forceAfter.rows[0]?.force_rls, true);
+      assert.equal(forceAfter.rows[0]?.force_rls, true, "0037 must restore FORCE ROW LEVEL SECURITY after the rewrite");
     } finally {
+      await db.adminExec.query("ALTER TABLE public.work_orders OWNER TO CURRENT_USER").catch(() => undefined);
+      await db.adminExec.query("ALTER FUNCTION public.fn_guard_work_order_immutability() OWNER TO CURRENT_USER").catch(() => undefined);
+      await db.adminExec.query(`REVOKE SELECT, INSERT ON public.schema_migrations FROM ${migrationRole}`).catch(() => undefined);
+      await db.adminExec.query(`REVOKE USAGE, CREATE ON SCHEMA public FROM ${migrationRole}`).catch(() => undefined);
+      await db.adminExec.query(`REVOKE ${migrationRole} FROM CURRENT_USER`).catch(() => undefined);
+      await db.adminExec.query(`DROP ROLE IF EXISTS ${migrationRole}`).catch(() => undefined);
       rmSync(tempDir, { recursive: true, force: true });
       await db.close();
     }

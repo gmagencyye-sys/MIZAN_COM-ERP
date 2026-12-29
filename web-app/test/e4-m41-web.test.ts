@@ -280,7 +280,7 @@ test("separates completed official variance from ongoing indicative and cancelle
     cost_currency_code: "SAR",
     totals_by_currency: [{ currency_code: "SAR", total_estimated_cost_minor: "9007199254740993", total_actual_cost_minor: "9007199254741993", total_cost_variance_minor: "1000" }],
     ongoing_totals_by_currency: [
-      { currency_code: "SAR", open_count: 1, in_progress_count: 0, total_estimated_cost_minor: "1000", total_actual_cost_minor: null, indicative_cost_variance_minor: null },
+      { currency_code: "SAR", open_count: 2, in_progress_count: 0, total_estimated_cost_minor: "2000", total_actual_cost_minor: "500", indicative_cost_variance_minor: null },
       { currency_code: "USD", open_count: 0, in_progress_count: 1, total_estimated_cost_minor: "2500", total_actual_cost_minor: null, indicative_cost_variance_minor: null },
     ],
     cancelled_actuals_by_currency: [{ currency_code: "SAR", cancelled_count: 1, actual_spent_minor: "750" }],
@@ -295,6 +295,7 @@ test("separates completed official variance from ongoing indicative and cancelle
   assert.match(visible, /completed\/closed work orders only/i);
   assert.match(visible, /m41-ongoing-cost-summary/);
   assert.match(visible, /m41-ongoing-SAR/);
+  assert.equal(summary.ongoing_totals_by_currency[0]?.indicative_cost_variance_minor, null, "partial ongoing pricing must not show a fabricated variance");
   assert.match(visible, /m41-ongoing-USD/);
   assert.match(visible, /m41-cancelled-actuals-summary/);
   assert.match(visible, /7\.50/);
