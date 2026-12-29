@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { MizanApiError } from "../contracts/error-catalog.js";
 
@@ -151,10 +151,10 @@ export function validateBase64ImageUpload(params: {
 }
 
 export function buildSafePrivateStorageKey(params: {
-  readonly scopeType: "user_avatar" | "entity_logo" | "legal_entity_logo" | "site_logo";
+  readonly scopeType: "user_avatar" | "entity_logo" | "legal_entity_logo" | "site_logo" | "attachment";
   readonly ownerScopeId: string;
   readonly assetId: string;
-  readonly extension: "jpg" | "png" | "webp";
+  readonly extension: "pdf" | "jpg" | "png" | "webp";
 }): string {
   const safeIdRegex = /^[a-zA-Z0-9-]{8,64}$/;
   if (!safeIdRegex.test(params.ownerScopeId) || !safeIdRegex.test(params.assetId)) {
@@ -172,12 +172,14 @@ export function buildSafePrivateStorageKey(params: {
  * Never returns public unauthenticated URLs — only authenticated private API references.
  */
 export interface PrivateMediaStoragePort {
-  putObject(storageKey: string, bytes: Buffer, mimeType: AllowedImageMimeType): Promise<void>;
-  getObject(storageKey: string): Promise<{ readonly bytes: Buffer; readonly mimeType: AllowedImageMimeType } | null>;
+  putObject(storageKey: string, bytes: Buffer, mimeType: StoredMediaMimeType): Promise<void>;
+  getObject(storageKey: string): Promise<{ readonly bytes: Buffer; readonly mimeType: StoredMediaMimeType } | null>;
+  /** Idempotent: deleting a missing object succeeds. */
+  deleteObject(storageKey: string): Promise<void>;
 }
 
 export function createInMemoryPrivateMediaStorage(): PrivateMediaStoragePort {
-  const objects = new Map<string, { readonly bytes: Buffer; readonly mimeType: AllowedImageMimeType }>();
+  const objects = new Map<string, { readonly bytes: Buffer; readonly mimeType: StoredMediaMimeType }>();
   return {
     async putObject(storageKey, bytes, mimeType) {
       objects.set(storageKey, { bytes: Buffer.from(bytes), mimeType });
@@ -185,11 +187,14 @@ export function createInMemoryPrivateMediaStorage(): PrivateMediaStoragePort {
     async getObject(storageKey) {
       return objects.get(storageKey) ?? null;
     },
+    async deleteObject(storageKey) {
+      objects.delete(storageKey);
+    },
   };
 }
 
 const SAFE_PRIVATE_STORAGE_KEY_REGEX =
-  /^private\/(user_avatar|entity_logo|legal_entity_logo|site_logo)\/[a-zA-Z0-9-]{8,64}\/[a-zA-Z0-9-]{8,64}\.(jpg|png|webp)$/;
+  /^private\/((user_avatar|entity_logo|legal_entity_logo|site_logo)\/[a-zA-Z0-9-]{8,64}\/[a-zA-Z0-9-]{8,64}\.(jpg|png|webp)|attachment\/[a-zA-Z0-9-]{8,64}\/[a-zA-Z0-9-]{8,64}\.(pdf|jpg|png|webp))$/;
 
 function resolveSafePrivatePath(baseDir: string, storageKey: string): string {
   if (!SAFE_PRIVATE_STORAGE_KEY_REGEX.test(storageKey) || storageKey.includes("..") || storageKey.includes("\0")) {
@@ -217,7 +222,7 @@ export function createLocalFilesystemPrivateMediaStorage(rootDir: string): Priva
 
   return {
     async putObject(storageKey, bytes, mimeType) {
-      const detected = detectImageMimeFromMagicBytes(bytes);
+      const detected = detectStoredMimeFromMagicBytes(bytes);
       if (!detected || detected !== mimeType) {
         throw new MizanApiError("VALIDATION_FAILED", "Refusing to store media whose bytes do not match declared MIME.");
       }
@@ -229,7 +234,7 @@ export function createLocalFilesystemPrivateMediaStorage(rootDir: string): Priva
       const targetPath = resolveSafePrivatePath(canonicalBase, storageKey);
       try {
         const bytes = await readFile(targetPath);
-        const detected = detectImageMimeFromMagicBytes(bytes);
+        const detected = detectStoredMimeFromMagicBytes(bytes);
         if (!detected) {
           throw new MizanApiError("INTERNAL", "Stored private media asset failed binary signature verification.");
         }
@@ -241,6 +246,49 @@ export function createLocalFilesystemPrivateMediaStorage(rootDir: string): Priva
         throw err;
       }
     },
+    async deleteObject(storageKey) {
+      await rm(resolveSafePrivatePath(canonicalBase, storageKey), { force: true });
+    },
   };
 }
 
+// --- M49 document attachments (PDF / JPEG / PNG / WebP, max 10 MiB) ---
+
+export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+
+export type StoredMediaMimeType = AllowedImageMimeType | "application/pdf";
+
+export function detectStoredMimeFromMagicBytes(bytes: Uint8Array): StoredMediaMimeType | null {
+  // "%PDF-"
+  if (bytes.length >= 5 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d) {
+    return "application/pdf";
+  }
+  return detectImageMimeFromMagicBytes(bytes);
+}
+
+export function validateAttachmentUpload(params: { readonly declaredMimeType: string; readonly buffer: Buffer }): {
+  readonly detectedMimeType: StoredMediaMimeType;
+  readonly extension: "pdf" | "jpg" | "png" | "webp";
+  readonly sizeBytes: number;
+  readonly sha256Hex: string;
+} {
+  const reject = (code: string, message: string): never => {
+    throw new MizanApiError("VALIDATION_FAILED", message, { field_errors: [{ path: "body", code, message }] });
+  };
+  const { buffer } = params;
+  if (buffer.length === 0 || buffer.length > MAX_ATTACHMENT_BYTES) {
+    reject("INVALID_SIZE", `Attachment size must be between 1 and ${MAX_ATTACHMENT_BYTES} bytes.`);
+  }
+  const detected = detectStoredMimeFromMagicBytes(buffer);
+  if (!detected) return reject("INVALID_MAGIC_BYTES", "Only PDF, JPEG, PNG and WebP files are accepted.");
+  if (detected !== params.declaredMimeType) {
+    reject("MIME_MISMATCH", `Declared MIME type does not match the file signature '${detected}'.`);
+  }
+  const extensions = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" } as const;
+  return {
+    detectedMimeType: detected,
+    extension: extensions[detected],
+    sizeBytes: buffer.length,
+    sha256Hex: createHash("sha256").update(buffer).digest("hex"),
+  };
+}
