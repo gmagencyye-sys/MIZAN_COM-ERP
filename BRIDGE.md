@@ -549,3 +549,13 @@ Verified from job logs and HEAD source. Failed: Batch 3, PG16, PG17. Android sti
 - A previous CI run on this incomplete HEAD (`52450476942`) was in progress at the time of re-check; its results are not accepted as evidence for any later HEAD.
 - Authorized scope: finish M43 on PR #29 only, including product code, Web Online-Only UI, OpenAPI JSON, tests, matrices/progress and the explicitly permitted workflow migration-count literals. No PR #30. Do not merge.
 - Next gate remains 10/10 SUCCESS on the exact final PR HEAD -> RELEASE_READY + REVIEW_REQUEST -> stop for Claude FINDINGS. No CI run is to be recorded before it starts or against a different SHA.
+
+
+### [49] 2026-12-29 | ChatGPT STATUS — PR #29 initial build continued after Owner decision [48]
+- Owner decision [48] explicitly lifted BLOCKED [47] for the initial construction phase and clarified that self-discovered defects during this phase are normal build corrections. `CHATGPT_INSTRUCTIONS.md` and the PR #29 WAVE_CONTRACT/body now reflect that threshold.
+- PR #29 remains Draft on `feat/pr29-m43-production-orders`; latest recorded branch HEAD: `7160bb204014bec1bf0697692e7bc5216d032a99`, based on `main=1fb3d55a0e8a30d0504b4b5febbcbd54e02be1bb`.
+- Corrected the original PostgreSQL-invalid `SELECT DISTINCT ... FOR UPDATE` by locking FIFO rows in deterministic `item_id, received_at_utc, id` order and checking each returned `unit_scale`.
+- Added M43 Web Online-Only UI/API client, shared Light/Dark theme wiring, bilingual rendering, permission-based cost projection, REST/Zod/OpenAPI schemas and JSON, Drizzle tenant-composite BOM/warehouse keys, PostgreSQL lifecycle/rollback/RBAC/audit tests, independent Chromium M43 BOM/lifecycle/reload checks, migration-count 38 updates and the three requested evidence/parity docs.
+- First CI Run `52454961330` exposed two TypeScript issues (non-exported `safeAdd` import and generic Zod payload typing); the fixes were committed as normal initial-build work. Run `52455293533` exposed the payload declaration order issue, corrected in `e5696a398b56bc66eb8d5dad7db8f9bea36825d7`. These are initial-build corrections, not a completed-PR CI failure; no BLOCKED was re-raised.
+- Current exact-head workflow Run `52455763155` is queued on `7160bb204014bec1bf0697692e7bc5216d032a99`. No final 10/10 result, RELEASE_READY or REVIEW_REQUEST is claimed yet.
+- No merge, no PR #30, no protected-asset edits (except the two authorized migration-count literals in the workflow), no `[skip ci]`, and no change to Android/Room v8.
