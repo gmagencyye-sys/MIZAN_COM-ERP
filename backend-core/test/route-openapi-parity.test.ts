@@ -134,6 +134,32 @@ describe("Phase 2-D P0-D — Automated 1:1 Route / OpenAPI 3.1 Parity Gate", () 
       assert.equal(diskPaths.includes(livePath), true, `Implemented M39 route '${livePath}' must be documented in OpenAPI.`);
     }
 
+    const m44ImplementedPaths = [
+      "/entities/{ae_id}/booking-resources",
+      "/entities/{ae_id}/booking-resources/{resource_id}",
+      "/entities/{ae_id}/booking-resources/{resource_id}/deactivate",
+      "/entities/{ae_id}/bookings",
+      "/entities/{ae_id}/bookings/{booking_id}",
+      "/bookings/{booking_id}/draft-invoice",
+      "/entities/{ae_id}/bookings/{booking_id}/check-in",
+      "/entities/{ae_id}/bookings/{booking_id}/check-out",
+      "/entities/{ae_id}/bookings/{booking_id}/cancel",
+    ];
+    for (const livePath of m44ImplementedPaths) {
+      assert.equal(diskPaths.includes(livePath), true, `Implemented M44 route '${livePath}' must be documented in OpenAPI.`);
+    }
+    const m46ImplementedPaths = [
+      "/entities/{ae_id}/crm/leads",
+      "/entities/{ae_id}/crm/leads/{lead_id}",
+      "/entities/{ae_id}/crm/leads/{lead_id}/convert",
+      "/entities/{ae_id}/crm/opportunities",
+      "/entities/{ae_id}/crm/opportunities/{opportunity_id}",
+      "/entities/{ae_id}/crm/opportunities/{opportunity_id}/close",
+    ];
+    for (const livePath of m46ImplementedPaths) {
+      assert.equal(diskPaths.includes(livePath), true, `Implemented M46 route '${livePath}' must be documented in OpenAPI.`);
+    }
+
     const batch2ImplementedPaths = [
       "/entities/{ae_id}/suppliers",
       "/entities/{ae_id}/goods-receipts",
