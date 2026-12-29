@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { assertInt64Range } from "../accounting/money-engine.js";
 import { MizanApiError } from "../contracts/error-catalog.js";
-import type { TrustedRequestContext } from "../security/trusted-context.js";
 import {
   addInventoryCostLayerInTx,
+  assertOpenFiscalPeriodInTx,
   appendAudit,
   appendStateEvent,
   consumeInventoryCostLayersInTx,
@@ -23,10 +23,9 @@ import {
 import { withTenantAppTransaction, type PgSessionRunner } from "./pg-repository.js";
 import type {
   MizanProductionOrdersPersistencePort,
-  ProductionOrderCreateInput,
+  ProductionOrderLookupOptions,
   ProductionOrderRecord,
   ProductionOrderStatus,
-  ProductionOrderUpdateInput,
 } from "./production-orders-port.js";
 
 type DbRow = Record<string, unknown>;
@@ -80,7 +79,7 @@ function mapOrder(row: DbRow, includeCostMargin: boolean): ProductionOrderRecord
     cancelled_by_user_id: nullableString(row["cancelled_by_user_id"]),
     cancel_reason: nullableString(row["cancel_reason"]),
     total_material_cost_minor: includeCostMargin ? nullableString(row["total_material_cost_minor"]) : null,
-    currency_code: nullableString(row["currency_code"]),
+    currency_code: includeCostMargin ? nullableString(row["currency_code"]) : null,
     journal_entry_id: includeCostMargin ? nullableString(row["journal_entry_id"]) : null,
     created_at_utc: normalizeIsoTs(row["created_at_utc"]),
     updated_at_utc: row["updated_at_utc"] ? normalizeIsoTs(row["updated_at_utc"]) : null,
@@ -92,6 +91,7 @@ function redactStoredOrder(value: unknown, includeCostMargin: boolean): Producti
   return {
     ...(row as unknown as ProductionOrderRecord),
     total_material_cost_minor: includeCostMargin ? nullableString(row["total_material_cost_minor"]) : null,
+    currency_code: includeCostMargin ? nullableString(row["currency_code"]) : null,
     journal_entry_id: includeCostMargin ? nullableString(row["journal_entry_id"]) : null,
   };
 }
@@ -161,7 +161,7 @@ async function loadSetup(
        JOIN public.units_of_measure u
          ON u.accounting_entity_id = i.accounting_entity_id AND u.id = i.uom_id
       WHERE l.accounting_entity_id = $1 AND l.bom_header_id = $2
-      ORDER BY l.line_no
+      ORDER BY l.component_item_id, l.line_no
       FOR KEY SHARE OF l, i`,
     [aeId, bomId]
   );
@@ -205,7 +205,12 @@ function splitFinishedCost(quantity: bigint, unitScale: number, totalCost: bigin
       }
     }
   }
-  throw conflict("Material cost cannot be split into two exact finished FIFO layers without changing minor units.", "PRODUCTION_FIFO_SPLIT_INEXACT");
+  try {
+    const fallbackUnitCost = assertInt64Range(totalCost * scale);
+    return { q1: quantity - 1n, c1: 0n, q2: 1n, c2: fallbackUnitCost };
+  } catch {
+    throw conflict("Material cost cannot be split into two exact finished FIFO layers without changing minor units.", "PRODUCTION_FIFO_SPLIT_INEXACT");
+  }
 }
 
 async function loadOrder(tx: Parameters<typeof lookupIdempotencyInTx>[0], aeId: string, orderId: string): Promise<DbRow | null> {
@@ -301,7 +306,7 @@ export function createPgProductionOrdersPersistencePort(runner: PgSessionRunner)
             const replay = replayedOrder(cached, includeCostMargin);
             if (replay) return { created: false, production_order: replay };
           }
-          const { setup } = await loadSetup(tx, aeId, payload.bom_header_id, payload.warehouse_id, payload.unit_scale, payload.planned_qty_scaled);
+          await loadSetup(tx, aeId, payload.bom_header_id, payload.warehouse_id, payload.unit_scale, payload.planned_qty_scaled);
           const baseCurrency = await getBaseCurrencyInTx(tx, aeId);
           const id = randomUUID();
           const inserted = await tx.query<{ id: string }>(
@@ -438,24 +443,43 @@ export function createPgProductionOrdersPersistencePort(runner: PgSessionRunner)
           const consumption: { itemId: string; quantity: bigint; unitScale: number; totalCost: bigint }[] = [];
           let materialCost = 0n;
 
+          // Acquire stock and FIFO row locks in one deterministic item/time order before consuming.
+          const inventoryItemIds = [...new Set([...components.map((line) => line.component_item_id), setup.finished_item_id])].sort();
+          const stockRows = await tx.query<{ item_id: string; on_hand_qty_scaled: string }>(
+            `SELECT item_id, on_hand_qty_scaled::text
+               FROM public.warehouse_stock
+              WHERE accounting_entity_id = $1 AND warehouse_id = $2 AND item_id = ANY($3::uuid[])
+              ORDER BY item_id FOR UPDATE`,
+            [aeId, warehouseId, inventoryItemIds]
+          );
+          const onHandByItem = new Map<string, bigint>(stockRows.rows.map((row): [string, bigint] => [row.item_id, BigInt(row.on_hand_qty_scaled)]));
+          const layerRows = await tx.query<{ item_id: string; unit_scale: number }>(
+            `SELECT item_id, unit_scale
+               FROM public.inventory_fifo_layers
+              WHERE accounting_entity_id = $1 AND warehouse_id = $2
+                AND item_id = ANY($3::uuid[]) AND remaining_qty_scaled > 0
+              ORDER BY item_id, received_at_utc ASC, id ASC FOR UPDATE`,
+            [aeId, warehouseId, inventoryItemIds]
+          );
+          const scalesByItem = new Map<string, number[]>();
+          for (const layer of layerRows.rows) {
+            const scales = scalesByItem.get(layer.item_id) ?? [];
+            scales.push(Number(layer.unit_scale));
+            scalesByItem.set(layer.item_id, scales);
+          }
           for (const component of components) {
-            const quantity = exactComponentQuantity(component.required_qty_scaled, plannedQty, setup.output_qty_scaled);
-            const stockRes = await tx.query<{ on_hand_qty_scaled: string }>(
-              `SELECT on_hand_qty_scaled::text FROM public.warehouse_stock
-                WHERE accounting_entity_id = $1 AND warehouse_id = $2 AND item_id = $3 FOR UPDATE`,
-              [aeId, warehouseId, component.component_item_id]
-            );
-            const onHand = BigInt(stockRes.rows[0]?.on_hand_qty_scaled ?? "0");
-            if (onHand < quantity) throw conflict(`Insufficient warehouse stock for component ${component.component_item_id}.`, "INSUFFICIENT_STOCK");
-            const layerRes = await tx.query<{ unit_scale: number }>(
-              `SELECT DISTINCT unit_scale FROM public.inventory_fifo_layers
-                WHERE accounting_entity_id = $1 AND warehouse_id = $2 AND item_id = $3 AND remaining_qty_scaled > 0
-                FOR UPDATE`,
-              [aeId, warehouseId, component.component_item_id]
-            );
-            if (layerRes.rows.some((layer) => Number(layer.unit_scale) !== component.unit_scale)) {
+            if ((scalesByItem.get(component.component_item_id) ?? []).some((scale) => scale !== component.unit_scale)) {
               throw conflict("FIFO layer unit_scale differs from BOM component/item unit_scale.", "PRODUCTION_UNIT_SCALE_MISMATCH");
             }
+          }
+          if ((scalesByItem.get(setup.finished_item_id) ?? []).some((scale) => scale !== unitScale)) {
+            throw conflict("Finished-item FIFO layer unit_scale differs from the finished item unit_scale.", "PRODUCTION_UNIT_SCALE_MISMATCH");
+          }
+
+          for (const component of components) {
+            const quantity = exactComponentQuantity(component.required_qty_scaled, plannedQty, setup.output_qty_scaled);
+            const onHand = onHandByItem.get(component.component_item_id) ?? 0n;
+            if (onHand < quantity) throw conflict(`Insufficient warehouse stock for component ${component.component_item_id}.`, "INSUFFICIENT_STOCK");
             const consumed = await consumeInventoryCostLayersInTx(tx, {
               aeId, warehouseId, itemId: component.component_item_id, valuationMethod: component.valuation_method,
               quantityScaled: quantity, unitScale: component.unit_scale, allowNegativeStock: false, nowUtcIso,
@@ -481,6 +505,7 @@ export function createPgProductionOrdersPersistencePort(runner: PgSessionRunner)
             );
             const fiscalPeriodId = periodRes.rows[0]?.id;
             if (!fiscalPeriodId) throw new MizanApiError("PERIOD_CLOSED", "No open fiscal period covers the production completion date.");
+            await assertOpenFiscalPeriodInTx(tx, aeId, fiscalPeriodId, entryDate);
             const journal = await insertBalancedJournalEntryInTx(tx, {
               ctx,
               fiscalPeriodId,

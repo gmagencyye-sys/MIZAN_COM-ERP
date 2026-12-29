@@ -90,6 +90,7 @@ import { RentalLeasesView } from "./components/e4/RentalLeasesView";
 import { ProjectsTimeView } from "./components/e4/ProjectsTimeView";
 import { WorkOrdersView } from "./components/e4/WorkOrdersView";
 import { BomView } from "./components/e4/BomView";
+import { ProductionOrdersView } from "./components/e4/ProductionOrdersView";
 
 export const App: React.FC = () => {
   const [locale, setLocale] = useState<LocaleCode>("ar");
@@ -97,7 +98,7 @@ export const App: React.FC = () => {
   const [activeSection, setActiveSection] = useState<WorkspaceSectionId>("overview");
   const [ledgerSubTab, setLedgerSubTab] = useState<"journal" | "coa" | "cost_centers" | "budgets" | "employees" | "payroll">("journal");
   const [assetsSubTab, setAssetsSubTab] = useState<"fixed_assets" | "rentals">("fixed_assets");
-  const [operationsSubTab, setOperationsSubTab] = useState<"projects" | "work-orders" | "boms" | "workbench">("projects");
+  const [operationsSubTab, setOperationsSubTab] = useState<"projects" | "work-orders" | "boms" | "production-orders" | "workbench">("projects");
   const [governanceSubTab, setGovernanceSubTab] = useState<"rbac" | "approvals">("rbac");
   const [commercialSubTab, setCommercialSubTab] = useState<"o2c" | "debit_note" | "parties" | "price_tiers" | "crm" | "recurring" | "e3_operations">("o2c");
   const [settingsSubTab, setSettingsSubTab] = useState<"general" | "studio" | "diagnostics">("general");
@@ -1588,6 +1589,9 @@ export const App: React.FC = () => {
             <button type="button" data-testid="operations-tab-work-orders" onClick={() => setOperationsSubTab("work-orders")} className={`min-h-[44px] inline-flex items-center px-4 py-2 rounded-md text-sm font-semibold ${operationsSubTab === "work-orders" ? "bg-[#881C2D] text-white" : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"}`}>
               {locale === "ar" ? "أوامر العمل والصيانة (M41)" : "Work Orders & Maintenance (M41)"}
             </button>
+            <button type="button" data-testid="operations-tab-production-orders" onClick={() => setOperationsSubTab("production-orders")} className={`min-h-[44px] inline-flex items-center px-4 py-2 rounded-md text-sm font-semibold ${operationsSubTab === "production-orders" ? "bg-[#881C2D] text-white" : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"}`}>
+              {locale === "ar" ? "أوامر الإنتاج (M43)" : "Production Orders (M43)"}
+            </button>
             <button
               type="button"
               data-testid="operations-tab-workbench"
@@ -1614,6 +1618,8 @@ export const App: React.FC = () => {
             <BomView locale={locale} dict={dict} isOnline={isOnline} tenantContext={tenantContext} entityContext={entityContext} apiClient={apiClient} />
           ) : operationsSubTab === "work-orders" ? (
             <WorkOrdersView locale={locale} dict={dict} isOnline={isOnline} tenantContext={tenantContext} entityContext={entityContext} apiClient={apiClient} />
+          ) : operationsSubTab === "production-orders" ? (
+            <ProductionOrdersView locale={locale} dict={dict} isOnline={isOnline} tenantContext={tenantContext} entityContext={entityContext} apiClient={apiClient} />
           ) : (
             <OperationalModuleView
               locale={locale}

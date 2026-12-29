@@ -323,7 +323,7 @@ export const salesInvoices = pgTable(
     grandTotalMinor: bigint("grand_total_minor", { mode: "bigint" }).notNull(),
     baseAmountMinor: bigint("base_amount_minor", { mode: "bigint" }),
     totalCostMinor: bigint("total_cost_minor", { mode: "bigint" }).notNull().default(0n),
-    journalEntryId: uuid("journal_entry_id"),
+    journalEntryId: uuid("journal_entry_id").references(() => journalEntries.id),
     reversalOfId: uuid("reversal_of_id"),
     idempotencyKey: text("idempotency_key").notNull(),
     requestHash: text("request_hash").notNull(),
@@ -520,6 +520,11 @@ export const productionOrders = pgTable(
   },
   (t) => [
     unique("production_orders_accounting_entity_id_order_number_key").on(t.accountingEntityId, t.orderNumber),
+    foreignKey({
+      name: "fk_production_orders_ae_bom",
+      columns: [t.accountingEntityId, t.bomHeaderId],
+      foreignColumns: [bomHeaders.accountingEntityId, bomHeaders.id],
+    }),
   ]
 );
 

@@ -5003,6 +5003,33 @@ export class MizanWebApiClient {
     );
   }
 
+  // E4 Slice 7 — M43 Production & Manufacturing Orders (Cloud Online-Only).
+  getProductionOrderLookupOptions(aeId: string) {
+    return this.requestJson<ProductionOrderLookupOptions>("GET", `/api/v1/entities/${encodeURIComponent(aeId)}/production-orders/lookup-options`);
+  }
+  listProductionOrders(aeId: string, filters?: { readonly status?: ProductionOrderStatus; readonly search?: string }) {
+    const params = new URLSearchParams();
+    if (filters?.status) params.set("status", filters.status);
+    if (filters?.search) params.set("search", filters.search);
+    const query = params.toString();
+    return this.requestJson<{ readonly items: readonly ProductionOrderRecord[] }>("GET", `/api/v1/entities/${encodeURIComponent(aeId)}/production-orders${query ? `?${query}` : ""}`);
+  }
+  createProductionOrder(aeId: string, payload: CreateProductionOrderPayload, idempotencyKey?: string) {
+    return this.requestJson<{ readonly production_order: ProductionOrderRecord }>("POST", `/api/v1/entities/${encodeURIComponent(aeId)}/production-orders`, { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  updateProductionOrder(aeId: string, orderId: string, payload: UpdateProductionOrderPayload, idempotencyKey?: string) {
+    return this.requestJson<{ readonly production_order: ProductionOrderRecord }>("PATCH", `/api/v1/entities/${encodeURIComponent(aeId)}/production-orders/${encodeURIComponent(orderId)}`, { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  releaseProductionOrder(aeId: string, orderId: string, idempotencyKey?: string) {
+    return this.requestJson<{ readonly production_order: ProductionOrderRecord }>("POST", `/api/v1/entities/${encodeURIComponent(aeId)}/production-orders/${encodeURIComponent(orderId)}/release`, { accountingEntityId: aeId, payload: {}, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  completeProductionOrder(aeId: string, orderId: string, idempotencyKey?: string) {
+    return this.requestJson<{ readonly production_order: ProductionOrderRecord }>("POST", `/api/v1/entities/${encodeURIComponent(aeId)}/production-orders/${encodeURIComponent(orderId)}/complete`, { accountingEntityId: aeId, payload: {}, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  cancelProductionOrder(aeId: string, orderId: string, cancel_reason: string, idempotencyKey?: string) {
+    return this.requestJson<{ readonly production_order: ProductionOrderRecord }>("POST", `/api/v1/entities/${encodeURIComponent(aeId)}/production-orders/${encodeURIComponent(orderId)}/cancel`, { accountingEntityId: aeId, payload: { cancel_reason }, idempotencyKey, wrapCommandEnvelope: true });
+  }
+
   // E4 Slice 6 — M42 BOM. Quantities remain canonical BIGINT decimal strings.
   getBomLookupOptions(aeId: string) {
     return this.requestJson<BomLookupOptions>(
@@ -7018,6 +7045,31 @@ export interface RentalInstallmentCollectResult {
   readonly installment_status: RentalInstallmentStatus;
 }
 
+
+export type ProductionOrderStatus = "planned" | "released" | "completed" | "cancelled";
+export interface ProductionOrderRecord {
+  readonly id: string; readonly accounting_entity_id: string; readonly order_number: string;
+  readonly bom_header_id: string; readonly finished_item_id: string; readonly finished_item_name: string;
+  readonly warehouse_id: string; readonly warehouse_code: string; readonly planned_qty_scaled: string;
+  readonly completed_qty_scaled: string; readonly unit_scale: number; readonly status: ProductionOrderStatus;
+  readonly released_at_utc: string | null; readonly released_by_user_id: string | null;
+  readonly completed_at_utc: string | null; readonly completed_by_user_id: string | null;
+  readonly cancelled_at_utc: string | null; readonly cancelled_by_user_id: string | null;
+  readonly cancel_reason: string | null; readonly total_material_cost_minor: string | null;
+  readonly currency_code: string | null; readonly journal_entry_id: string | null;
+  readonly created_at_utc: string; readonly updated_at_utc: string | null;
+}
+export interface ProductionOrderLookupOptions {
+  readonly boms: readonly { readonly id: string; readonly bom_code: string; readonly finished_item_id: string; readonly finished_item_name: string; readonly output_qty_scaled: string; readonly unit_scale: number }[];
+  readonly warehouses: readonly { readonly id: string; readonly code: string; readonly name: string }[];
+}
+export interface CreateProductionOrderPayload {
+  readonly order_number: string; readonly bom_header_id: string; readonly warehouse_id: string;
+  readonly planned_qty_scaled: string; readonly unit_scale: number;
+}
+export interface UpdateProductionOrderPayload {
+  readonly order_number?: string; readonly warehouse_id?: string; readonly planned_qty_scaled?: string;
+}
 
 export interface BomLineItem {
   readonly component_item_id: string;
