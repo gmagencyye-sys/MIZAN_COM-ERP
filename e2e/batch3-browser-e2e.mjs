@@ -3191,6 +3191,20 @@ async function main() {
     const hrEmployeeBody = await hrEmployeeResponse.json();
     const hrEmployeeId = hrEmployeeBody?.data?.id;
     assert.ok(hrEmployeeId, "M37 employee creation must return the authoritative employee id");
+    const hrEmployeeSecondCode = "E4-HR-ALT-" + hrSuffix;
+    const hrEmployeeSecondCreate = await signedApiRequest(checkerAuth.idToken, "POST", "/employees", {
+      employee_code: hrEmployeeSecondCode,
+      full_name: "E4 Alternate Work Order Employee " + hrSuffix,
+      job_title: "Maintenance Technician",
+      department: "Facilities",
+      cost_center_id: e4CostCenterId,
+      currency_code: "SAR",
+      base_salary_minor: "150000",
+      hire_date: "2026-01-15",
+    });
+    assert.equal(hrEmployeeSecondCreate.status, 201);
+    const hrEmployeeSecondId = hrEmployeeSecondCreate.json?.data?.id;
+    assert.ok(hrEmployeeSecondId, "second active employee is required to prove per-order assignment state isolation");
     const hrEmployeePg = await asOwner(aeId, async (tx) => {
       const row = await tx.query(
         `SELECT id, employee_code, full_name, currency_code, base_salary_minor::text,
