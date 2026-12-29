@@ -936,7 +936,8 @@ async function main() {
       await targetPage.waitForSelector('[data-testid="config-api-url"]');
     };
 
-    const signInAndSync = async (targetPage, email) => {
+    const signInAndSync = async (targetPage, email, options = {}) => {
+      const expectedFiscalPeriodStatus = options.fiscalPeriodStatus ?? 200;
       try {
         await targetPage.waitForSelector('[data-testid="auth-email-input"]');
       } catch (err) {
@@ -958,7 +959,7 @@ async function main() {
       await targetPage.fill('[data-testid="config-period-id"]', aprilPeriodId);
       await Promise.all([
         targetPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${aeId}/context`) && r.status() === 200),
-        targetPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${aeId}/fiscal-periods`) && r.status() === 200),
+        targetPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${aeId}/fiscal-periods`) && r.status() === expectedFiscalPeriodStatus),
         targetPage.click('[data-testid="connect-refresh-btn"]'),
       ]);
       await targetPage.waitForSelector('[data-testid="connect-refresh-btn"]:not([disabled])');
@@ -4563,7 +4564,8 @@ async function main() {
     // Operator can close work orders in the field without seeing or sending financial costs.
     // Reload clears the prior checker session so the login form is available for the operator identity.
     await checkerPage.reload({ waitUntil: "networkidle" });
-    await signInAndSync(checkerPage, operatorEmail);
+    // Operator intentionally lacks fiscal_period.read; assert its 403 while retaining 200 context and work-order access.
+    await signInAndSync(checkerPage, operatorEmail, { fiscalPeriodStatus: 403 });
     await clickNavTestId(checkerPage, "nav-operations");
     await checkerPage.getByTestId("operations-tab-work-orders").click();
     const m41OperatorFirstCard = checkerPage.getByTestId("m41-work-order-" + m41WorkOrderNumber);
