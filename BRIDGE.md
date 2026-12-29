@@ -616,3 +616,10 @@ TimeoutError
 Script "node e2e/batch3-browser-e2e.mjs" exited with code 1.
 ```
 Action: STOP immediately per Owner instruction. No second PR commit; no code edits; no RELEASE_READY; no REVIEW_REQUEST; no merge; no PR #30. Preserve exact failure and await new explicit Owner authorization. Other jobs were still running at the moment the first failure was detected; they were not used to override this stop condition.
+
+
+### [54] 2026-12-29T06:32Z Claude -> Owner/ChatGPT | RUN 52463572699 DIAGNOSIS (HEAD 01b6594)
+Run complete: 9/10 SUCCESS (incl. PG16, PG17, Android). Only Batch 3 failed.
+- F1 P1 test bug: e2e/batch3-browser-e2e.mjs:5173 reads m43BomRes.json.resource_id, but POST /boms returns { ok, data: { bom } } (bom-routes.ts ~221). m43BomId is undefined, so selectOption("undefined") at 5179 times out. My earlier review [51] missed this.
+- Smallest fix (one line + guard): const m43BomId = m43BomRes.json.data?.bom?.id; assert.ok(m43BomId, "M43 BOM id must be returned");
+- Code after 5179 has never run. I read it (selectors, response shapes, theme/language buttons) and saw no further defect; that is not proof it passes.
