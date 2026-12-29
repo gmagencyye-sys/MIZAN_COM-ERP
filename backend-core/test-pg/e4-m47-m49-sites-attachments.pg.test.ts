@@ -71,7 +71,7 @@ async function seed(db: SqlExecutor) {
     );
   }
   const map: Record<string, VerifiedTokenClaims> = {
-    owner: claims("fb-owner"), operator: claims("fb-operator"), viewer: claims("fb-viewer"), ownerb: claims("fb-ownerb"),
+    "owner-token": claims("fb-owner"), "operator-token": claims("fb-operator"), "viewer-token": claims("fb-viewer"), "ownerb-token": claims("fb-ownerb"),
   };
   const verifier: TokenVerifier = {
     async verifyBearerToken(token: string) {
@@ -113,7 +113,7 @@ async function upload(
   const res = await app.request(`/api/v1/entities/${aeId}/attachments?${query}`, {
     method: "POST",
     headers: {
-      Authorization: "Bearer owner", "Content-Type": mime,
+      Authorization: "Bearer owner-token", "Content-Type": mime,
       "Idempotency-Key": opts.idemKey ?? `idem-${randomUUID()}`,
     },
     body: new Uint8Array(bytes),
@@ -151,9 +151,9 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       // --- M47 ---
       const sites = `/api/v1/entities/${w.aeA}/sites`;
       const create = (code: string, extra: Record<string, unknown> = {}, idem?: string) =>
-        command(app, "POST", sites, w.aeA, "owner", { code, display_name: code, ...extra }, undefined, idem);
+        command(app, "POST", sites, w.aeA, "owner-token", { code, display_name: code, ...extra }, undefined, idem);
 
-      assert.equal((await command(app, "POST", sites, w.aeA, "viewer", { code: "V", display_name: "V" })).status, 403);
+      assert.equal((await command(app, "POST", sites, w.aeA, "viewer-token", { code: "V", display_name: "V" })).status, 403);
       const main = await create("MAIN", { is_main: true }, "m47-create-main");
       assert.equal(main.status, 201, JSON.stringify(main.json));
       assert.equal((await create("MAIN", { is_main: true }, "m47-create-main")).status, 200);
@@ -170,14 +170,42 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       const race = await Promise.all([create("RACE-1"), create("RACE-2")]);
       assert.deepEqual(race.map((r) => r.status).sort(), [201, 409]);
 
-      const cycle = await command(app, "PATCH", `${sites}/${parentId}`, w.aeA, "owner", { parent_site_id: childId }, 1);
+      const cycle = await command(app, "PATCH", `${sites}/${parentId}`, w.aeA, "owner-token", { parent_site_id: childId }, 1);
       assert.equal(cycle.status, 409, JSON.stringify(cycle.json));
-      const stale = await command(app, "PATCH", `${sites}/${parentId}`, w.aeA, "owner", { display_name: "x" }, 9);
+      const stale = await command(app, "PATCH", `${sites}/${parentId}`, w.aeA, "owner-token", { display_name: "x" }, 9);
       assert.equal(stale.status, 409);
       const mainId = String(main.json.data!["site"].id);
-      assert.equal((await command(app, "POST", `${sites}/${mainId}/deactivate`, w.aeA, "owner", {}, 1)).status, 409);
-      assert.equal((await command(app, "POST", `${sites}/${parentId}/deactivate`, w.aeA, "owner", {}, 1)).status, 409);
-      const off = await command(app, "POST", `${sites}/${childId}/deactivate`, w.aeA, "owner", {}, 1);
+      assert.equal((await command(app, "POST", `${sites}/${mainId}/deactivate`, w.aeA, "owner-token", {}, 1)).status, 409);
+      assert.equal((await command(app, "POST", `${sites}/${parentId}/deactivate`, w.aeA, "owner-token", {}, 1)).status, 409);
+      const warehouseId = randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.warehouses
+          (id, accounting_entity_id, site_id, code, name, status, created_by_user_id, created_by_name, updated_by_user_id, updated_by_name)
+         VALUES ($1,$2,$3,'W-CHILD','Child warehouse','active',$4,'owner',$4,'owner')`,
+        [warehouseId, w.aeA, childId, w.owner]
+      );
+      assert.equal(
+        (await command(app, "POST", `${sites}/${childId}/deactivate`, w.aeA, "owner-token", {}, 1)).status,
+        409,
+        "an active warehouse must block site deactivation"
+      );
+      await db.adminExec.query("DELETE FROM public.warehouses WHERE id=$1", [warehouseId]);
+
+      const workOrderId = randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.work_orders
+          (id, accounting_entity_id, project_id, work_order_number, title, scheduled_date, currency_code, status, site_id, created_by_user_id)
+         VALUES ($1,$2,$3,'WO-OPEN','Open work order',CURRENT_DATE,'SAR','open',$4,$5)`,
+        [workOrderId, w.aeA, w.openProject, childId, w.owner]
+      );
+      assert.equal(
+        (await command(app, "POST", `${sites}/${childId}/deactivate`, w.aeA, "owner-token", {}, 1)).status,
+        409,
+        "an open work order must block site deactivation"
+      );
+      await db.adminExec.query("DELETE FROM public.work_orders WHERE id=$1", [workOrderId]);
+
+      const off = await command(app, "POST", `${sites}/${childId}/deactivate`, w.aeA, "owner-token", {}, 1);
       assert.equal(off.status, 200, JSON.stringify(off.json));
       await assert.rejects(
         () => withTenantAppTransaction(db.runner, w.aeA, async (tx) => {
@@ -214,13 +242,13 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       assert.equal(await used(), expectedUsed);
 
       const base = `/api/v1/entities/${w.aeA}/attachments`;
-      const download = await app.request(`${base}/${attachmentId}/content`, { headers: { Authorization: "Bearer owner" } });
+      const download = await app.request(`${base}/${attachmentId}/content`, { headers: { Authorization: "Bearer owner-token" } });
       assert.equal(download.status, 200);
       assert.equal(download.headers.get("x-content-type-options"), "nosniff");
       assert.match(download.headers.get("cache-control") ?? "", /no-store/);
       assert.match(download.headers.get("content-disposition") ?? "", /^attachment;/);
       const foreign = await app.request(`/api/v1/entities/${w.aeB}/attachments/${attachmentId}/content`, {
-        headers: { Authorization: "Bearer ownerb" },
+        headers: { Authorization: "Bearer ownerb-token" },
       });
       assert.equal(foreign.status, 404);
 
@@ -229,17 +257,17 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       assert.equal(onFinal.status, 201, JSON.stringify(onFinal.json));
       expectedUsed += BigInt(PDF.length);
       const finalId = String(onFinal.json.data!["attachment"].id);
-      assert.equal((await command(app, "POST", `${base}/${finalId}/archive`, w.aeA, "owner", {}, 1)).status, 409);
+      assert.equal((await command(app, "POST", `${base}/${finalId}/archive`, w.aeA, "owner-token", {}, 1)).status, 409);
 
       // --- archive keeps the quota, purge releases it exactly once ---
-      const archive = await command(app, "POST", `${base}/${attachmentId}/archive`, w.aeA, "owner", {}, 1);
+      const archive = await command(app, "POST", `${base}/${attachmentId}/archive`, w.aeA, "owner-token", {}, 1);
       assert.equal(archive.status, 200, JSON.stringify(archive.json));
       assert.equal(await used(), expectedUsed);
       assert.equal(
-        (await command(app, "POST", `${base}/${attachmentId}/purge`, w.aeA, "owner", { immediate: false }, 2)).status, 409
+        (await command(app, "POST", `${base}/${attachmentId}/purge`, w.aeA, "owner-token", { immediate: false }, 2)).status, 409
       );
       assert.equal(
-        (await command(app, "POST", `${base}/${attachmentId}/purge`, w.aeA, "operator", { immediate: true }, 2)).status, 403
+        (await command(app, "POST", `${base}/${attachmentId}/purge`, w.aeA, "operator-token", { immediate: true }, 2)).status, 403
       );
       for (const sql of [
         "DELETE FROM public.document_attachments WHERE id=$1",
@@ -258,7 +286,7 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       );
 
       const purge = () =>
-        command(app, "POST", `${base}/${attachmentId}/purge`, w.aeA, "owner", { immediate: true }, 2, "m49-purge-pdf");
+        command(app, "POST", `${base}/${attachmentId}/purge`, w.aeA, "owner-token", { immediate: true }, 2, "m49-purge-pdf");
       const purged = await purge();
       assert.equal(purged.status, 200, JSON.stringify(purged.json));
       assert.equal(purged.json.data!["reclaimed_bytes"], String(PDF.length));
@@ -267,9 +295,9 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       assert.equal((await purge()).status, 200);
       assert.equal(await used(), expectedUsed, "a replay must not release twice");
       assert.equal(
-        (await command(app, "POST", `${base}/${attachmentId}/purge`, w.aeA, "owner", { immediate: true }, 3)).status, 409
+        (await command(app, "POST", `${base}/${attachmentId}/purge`, w.aeA, "owner-token", { immediate: true }, 3)).status, 409
       );
-      const gone = await app.request(`${base}/${attachmentId}/content`, { headers: { Authorization: "Bearer owner" } });
+      const gone = await app.request(`${base}/${attachmentId}/content`, { headers: { Authorization: "Bearer owner-token" } });
       assert.equal(gone.status, 404);
 
       // --- invariants ---
