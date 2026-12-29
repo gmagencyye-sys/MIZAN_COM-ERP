@@ -86,3 +86,13 @@ Android freeze rule: GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE remains an open V1.0
 | Web | IMPLEMENTED — CI PENDING | Online-Only AR/EN interface; Light/Dark; controls gated by actor permissions; Chromium lifecycle test added. |
 | Cloud API / PostgreSQL | IMPLEMENTED — CI PENDING | Migration 0040, RLS=152, NOBYPASSRLS reclaim owner, storage lifecycle and target-read checks. |
 | Android | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE | No Android implementation is claimed; parity remains open until the Android freeze is lifted. |
+
+
+## E4 PR #32 — Android parity remains open (2026-12-30)
+
+| Module | Android Cloud evidence / limitation | Web Online-Only evidence | Status |
+|---|---|---|---|
+| M47 Multi-Branch & Site Operations | Native Android work remains blocked by ADR-023 freeze; no Android implementation claimed. | SitesAttachmentsView.tsx includes create/edit, parent hierarchy, main transfer and deactivation over Online-Only REST. | **GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE** |
+| M49 Document Attachments & Private Media | Native Android work remains blocked by ADR-023 freeze; no Android implementation claimed. | SitesAttachmentsView.tsx includes private upload/download/archive/confirmed purge over Online-Only REST. | **GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE** |
+
+Run #739 is prior-head CI only. This repair round requires exact-head CI and independent review. No parity match inferred from Android build.

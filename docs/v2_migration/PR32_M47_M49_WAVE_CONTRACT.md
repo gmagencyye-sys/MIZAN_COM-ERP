@@ -6,7 +6,7 @@
 - Forward migrations `0001..0039` (39); FORCE RLS = 152; canonical permissions = 257.
 
 ## Ownership
-Claude is the sole writer of `feat/pr32-m47-sites-m49-attachments`. ChatGPT is the independent reviewer at 10/10.
+Owner transferred PR #32 writing to ChatGPT at exact head `2f59551f7c5d950c715614122a85b019d6a75167`. ChatGPT is sole writer; Claude is independent reviewer. Claude FINDINGS [118] were appended verbatim to BRIDGE.md before repairs.
 
 ## Owner decisions
 - **D1** Attachment deletion is logical archive (`archived`). `DELETE` is revoked from `mizan_app` on `document_attachments` and `sites`, with a trigger blocking direct `DELETE`.

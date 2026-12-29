@@ -394,13 +394,19 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
         headers: { Authorization: "Bearer ownerb-token" },
       });
       assert.equal(foreign.status, 404);
+      const foreignSites = await app.request(`/api/v1/entities/${w.aeB}/sites`, { headers: { Authorization: "Bearer ownerb-token" } });
+      assert.equal(foreignSites.status, 200);
+      const foreignSiteIds = ((await foreignSites.json()) as Json).data!["sites"] as Array<{ id: string }>;
+      assert.equal(foreignSiteIds.some((site) => site.id === w.hqA), false, "entity B must not read entity A sites");
+      assert.equal((await command(app, "PATCH", `/api/v1/entities/${w.aeB}/sites/${w.hqA}`, w.aeB, "ownerb-token", { display_name: "Cross entity" }, 1)).status, 404);
+      assert.equal((await command(app, "POST", `/api/v1/entities/${w.aeB}/sites/${w.hqA}/deactivate`, w.aeB, "ownerb-token", {}, 1)).status, 404);
 
       // --- M49 final target ---
       const onFinal = await upload(app, w.aeA, w.finalProject, "application/pdf", PDF);
-      assert.equal(onFinal.status, 201, JSON.stringify(onFinal.json));
-      expectedUsed += BigInt(PDF.length);
-      const finalId = String(onFinal.json.data!["attachment"].id);
-      assert.equal((await command(app, "POST", `${base}/${finalId}/archive`, w.aeA, "owner-token", {}, 1)).status, 409);
+      assert.equal(onFinal.status, 409, JSON.stringify(onFinal.json), "D7 rejects uploads to final targets");
+      assert.equal(await used(), expectedUsed, "a rejected final-target upload must not consume quota");
+      const finalRows = await db.adminExec.query<{ n: string }>("SELECT count(*)::text AS n FROM public.document_attachments WHERE accounting_entity_id=$1 AND target_id=$2", [w.aeA, w.finalProject]);
+      assert.equal(finalRows.rows[0]!.n, "0", "D7 must reject before inserting an attachment row");
 
       // --- archive keeps the quota, purge releases it exactly once ---
       await db.adminExec.query("UPDATE public.projects SET status='completed' WHERE id=$1", [w.openProject]);
@@ -476,6 +482,16 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
         [w.aeA]
       );
       assert.equal(ledgerNet.rows[0]!.n, "0", "M47/M49 must reconcile to 0.00");
+      await db.runner.withTransaction(async (tx) => {
+        await tx.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
+        for (const view of ["v_reconciliation_ar", "v_reconciliation_ap", "v_reconciliation_inventory", "v_reconciliation_cash", "v_reconciliation_fixed_assets"]) {
+          const rows = (await tx.query<{ variance_minor: string }>(`SELECT variance_minor::text FROM public.${view}`)).rows;
+          assert.ok(rows.length > 0, `${view} must return reconciliation rows`);
+          assert.ok(rows.every((row) => row.variance_minor === "0"), `${view} must remain 0.00`);
+        }
+      });
+      const auditRows = await db.adminExec.query<{ action: string }>(`SELECT action FROM public.audit_logs WHERE accounting_entity_id=$1 AND action IN ('site.created','attachment.uploaded','attachment.archived','attachment.purged')`, [w.aeA]);
+      for (const action of ["site.created", "attachment.uploaded", "attachment.archived", "attachment.purged"]) assert.ok(auditRows.rows.some((row) => row.action === action), `Audit row ${action} must exist`);
       const rls = await db.adminExec.query<{ n: string }>(
         `SELECT count(*)::text AS n FROM pg_class c JOIN pg_namespace s ON s.oid=c.relnamespace
           WHERE s.nspname='public' AND c.relkind IN ('r','p') AND c.relrowsecurity AND c.relforcerowsecurity`

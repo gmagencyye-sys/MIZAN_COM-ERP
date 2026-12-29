@@ -3610,3 +3610,16 @@ This is an append-only addendum. Prior execution history is retained without rew
 - Migration `0040` function search path is deliberately `pg_catalog, pg_temp` (not `pg_catalog, public`).
 - Local execution was not available from this session; validation is being performed on exact branch heads via GitHub CI. Runs 711 (old head) succeeded 10/10 but had no M47/M49 test; runs 713+ are new-head validation and must not be treated as final until the latest head reaches 10/10.
 - Status at this documentation update: implementation in progress; no RELEASE_READY issued; PR remains Draft; no merge and no M50.
+
+
+## PR #32 — Owner-authorized response to Claude FINDINGS [118] (2026-12-30)
+
+- Claude FINDINGS [118] appended verbatim to BRIDGE.md on coord/ai-bridge before code changes. ChatGPT is sole writer; Claude remains independent reviewer.
+- Base main remains 448b8b78462a297e3d7132dbe51dddd4ae145437. Repair began at exact head 2f59551f7c5d950c715614122a85b019d6a75167. Run #739 (52623864255) is prior-head evidence only.
+- D7 upload validation accepts only explicit FALSE target finality; final or missing target returns 409 before file write/attachment insert.
+- M47 Web adds code/name/parent editing and explicit reactivation with expected_version; deactivation remains protected by site.deactivate. Parent selectors and hierarchy display are bilingual; edit controls require site.update.
+- M49 purge requires explicit bilingual confirmation. immediate=true is sent only when purge_after_utc is still in the future and the user confirms override; after expiry it sends false.
+- Drizzle mirrors filename/status/version/target/MIME/SHA/storage-key/size CHECKs. PG tests add cross-entity site access, Audit and five-view 0.00 reconciliation assertions.
+- Documented debt: P2-5 physical object removal precedes reclaim/COMMIT; P2-6 site deactivation can race dependent inserts due to unlocked membership/work-order active-site reads; P3 no post-GRANT assertion, possible createSite/updateSite deadlock, 10 MiB buffered before auth, fresh Idempotency-Key per upload attempt, legacy 0022/0023 full-chain NOBYPASSRLS limitation, and live-data preflight before 0040.
+- P2-3 remains partially open: full seven-target upload/archive matrix and applicable attachment.read-without-target-read denial still require evidence. No unsupported role combination is assumed.
+- Implementation record only. No new CI success, RELEASE_READY, E4 aggregate closure, Android parity, or C01–C09 closure. Android remains GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE.

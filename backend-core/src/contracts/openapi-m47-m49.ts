@@ -39,6 +39,7 @@ const object = (properties: Json, required: string[] = []): Json => ({
 });
 
 const siteName = { type: "string", minLength: 1, maxLength: 160 };
+const siteCode = { type: "string", minLength: 1, maxLength: 32, pattern: "^[A-Za-z0-9_-]+$" };
 const parentSite = { type: ["string", "null"], format: "uuid" };
 
 const responses = (ok: Json): Json => ({
@@ -77,7 +78,7 @@ export function buildSitesAttachmentsPaths(): Json {
     },
     "/entities/{aeId}/sites/{siteId}": {
       patch: op("updateSite", "Update a site or move the main flag to it (M47)", [ae, site, ...writeHeaders], ok("Site updated"),
-        command({ ...object({ display_name: siteName, parent_site_id: parentSite, is_main: { type: "boolean", enum: [true] } }), minProperties: 1 }, true)),
+        command({ ...object({ code: siteCode, display_name: siteName, parent_site_id: parentSite, is_active: { type: "boolean", enum: [true] }, is_main: { type: "boolean", enum: [true] } }), minProperties: 1 }, true)),
     },
     "/entities/{aeId}/sites/{siteId}/deactivate": {
       post: op("deactivateSite", "Deactivate a site without open dependencies (M47)", [ae, site, ...writeHeaders],

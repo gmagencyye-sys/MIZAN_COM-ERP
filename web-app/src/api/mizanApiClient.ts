@@ -5591,7 +5591,7 @@ export class MizanWebApiClient {
     });
   }
 
-  updateSite(aeId: string, siteId: string, payload: { display_name?: string; parent_site_id?: string | null; is_main?: true }, expectedVersion: number) {
+  updateSite(aeId: string, siteId: string, payload: { code?: string; display_name?: string; parent_site_id?: string | null; is_active?: true; is_main?: true }, expectedVersion: number) {
     return this.requestJson<{ site: M47SiteRecord }>("PATCH", `/api/v1/entities/${encodeURIComponent(aeId)}/sites/${encodeURIComponent(siteId)}`, {
       accountingEntityId: aeId, payload, expectedVersion, wrapCommandEnvelope: true,
     });

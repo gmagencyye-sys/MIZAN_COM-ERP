@@ -11,8 +11,10 @@ export const CreateSitePayloadSchema = z.strictObject({
 
 export const UpdateSitePayloadSchema = z
   .strictObject({
+    code: z.string().trim().min(1).max(32).regex(/^[A-Za-z0-9_-]+$/).optional(),
     display_name: z.string().trim().min(1).max(160).optional(),
     parent_site_id: z.string().uuid().nullable().optional(),
+    is_active: z.literal(true).optional(),
     /** Only `true` is accepted: the main flag moves to another site, it is never just removed. */
     is_main: z.literal(true).optional(),
   })

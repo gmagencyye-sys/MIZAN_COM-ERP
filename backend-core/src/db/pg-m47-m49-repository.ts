@@ -287,7 +287,7 @@ export function createPgSitesAttachmentsPort(runner: PgSessionRunner): MizanSite
       const res = await write<{ site: SiteRecord }>(p, async (tx, aeId) => {
         await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`m47_site_tree:${aeId}`]);
         const current = await lockSite(tx, aeId, p.siteId, p.expectedVersion);
-        if (!current.is_active) throw conflict("Inactive sites cannot be modified.", "SITE_INACTIVE");
+        if (!current.is_active && p.payload.is_active !== true) throw conflict("Inactive sites can only be reactivated explicitly.", "SITE_INACTIVE");
         const parent = p.payload.parent_site_id;
         if (parent && parent !== current.parent_site_id) await assertActiveParent(tx, aeId, parent);
         if (p.payload.is_main && !current.is_main) {
@@ -300,10 +300,11 @@ export function createPgSitesAttachmentsPort(runner: PgSessionRunner): MizanSite
         }
         const upd = await tx.query<SiteRow>(
           `UPDATE public.sites
-              SET display_name = $3, parent_site_id = $4, is_main = $5, version = version + 1,
-                  updated_at_utc = now(), updated_by_user_id = $6
+              SET code = $3, display_name = $4, parent_site_id = $5, is_main = $6,
+                  is_active = true, deactivated_at_utc = NULL, deactivated_by_user_id = NULL,
+                  version = version + 1, updated_at_utc = now(), updated_by_user_id = $7
             WHERE accounting_entity_id = $1 AND id = $2 RETURNING ${SITE_COLUMNS}`,
-          [aeId, p.siteId, p.payload.display_name ?? current.display_name,
+          [aeId, p.siteId, p.payload.code ?? current.code, p.payload.display_name ?? current.display_name,
            parent === undefined ? current.parent_site_id : parent,
            p.payload.is_main ?? current.is_main, p.ctx.actor.user_id]
         );
@@ -390,7 +391,7 @@ export function createPgSitesAttachmentsPort(runner: PgSessionRunner): MizanSite
             "SELECT public.fn_m49_target_is_final($1::uuid, $2::text, $3::uuid) AS final",
             [aeId, p.targetTable, p.targetId]
           );
-          if ((target.rows[0]?.final ?? null) === null) throw notFound("attachment_target");
+          if (target.rows[0]?.final !== false) throw conflict("Attachments can only be uploaded to an existing, open document.", "ATTACHMENT_TARGET_FINAL");
 
           wroteFile = true;
           await p.writeFile();

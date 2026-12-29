@@ -83,6 +83,13 @@ export const SitesAttachmentsView: React.FC<SitesAttachmentsViewProps> = ({
   const [notice, setNotice] = useState<string | null>(null);
   const [siteCode, setSiteCode] = useState("");
   const [siteName, setSiteName] = useState("");
+  const [siteParentId, setSiteParentId] = useState("");
+  const [editingSite, setEditingSite] = useState<M47SiteRecord | null>(null);
+  const [editSiteCode, setEditSiteCode] = useState("");
+  const [editSiteName, setEditSiteName] = useState("");
+  const [editParentId, setEditParentId] = useState("");
+  const [editSiteActive, setEditSiteActive] = useState(true);
+  const [purgeCandidate, setPurgeCandidate] = useState<M49AttachmentRecord | null>(null);
   const [targetTable, setTargetTable] = useState<M49AttachmentTargetTable>("projects");
   const [targetId, setTargetId] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -138,12 +145,37 @@ export const SitesAttachmentsView: React.FC<SitesAttachmentsViewProps> = ({
     if (!isOnline || busy || !siteCode.trim() || !siteName.trim()) return;
     setBusy(true);
     try {
-      const result = await apiClient.createSite(aeId, { code: siteCode.trim(), display_name: siteName.trim() });
+      const result = await apiClient.createSite(aeId, { code: siteCode.trim(), display_name: siteName.trim(), parent_site_id: siteParentId || null });
       showResult(result.ok, result.errorMessage);
-      if (result.ok) { setSiteCode(""); setSiteName(""); }
+      if (result.ok) { setSiteCode(""); setSiteName(""); setSiteParentId(""); }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Request failed");
     } finally { setBusy(false); }
+  };
+
+  const beginEditSite = (site: M47SiteRecord) => {
+    setEditingSite(site); setEditSiteCode(site.code); setEditSiteName(site.display_name);
+    setEditParentId(site.parent_site_id ?? ""); setEditSiteActive(site.is_active);
+  };
+  const saveSite = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!editingSite || !isOnline || busy || !editSiteCode.trim() || !editSiteName.trim()) return;
+    setBusy(true);
+    try {
+      if (!editSiteActive && editingSite.is_active) {
+        if (!canDeactivateSite) { setError(isAr ? "ليست لديك صلاحية تعطيل الفرع." : "You do not have permission to deactivate this site."); return; }
+        const result = await apiClient.deactivateSite(aeId, editingSite.id, editingSite.version);
+        showResult(result.ok, result.errorMessage);
+      } else {
+        const result = await apiClient.updateSite(aeId, editingSite.id, {
+          code: editSiteCode.trim(), display_name: editSiteName.trim(), parent_site_id: editParentId || null,
+          ...(editSiteActive && !editingSite.is_active ? { is_active: true as const } : {}),
+        }, editingSite.version);
+        showResult(result.ok, result.errorMessage);
+      }
+      setEditingSite(null);
+    } catch (err) { setError(err instanceof Error ? err.message : "Request failed"); }
+    finally { setBusy(false); }
   };
 
   const transferMain = async (site: M47SiteRecord) => {
@@ -210,11 +242,15 @@ export const SitesAttachmentsView: React.FC<SitesAttachmentsViewProps> = ({
     finally { setBusy(false); }
   };
 
-  const purge = async (attachment: M49AttachmentRecord) => {
+  const purge = async (attachment: M49AttachmentRecord) => setPurgeCandidate(attachment);
+  const confirmPurge = async () => {
+    if (!purgeCandidate || !isOnline || busy) return;
+    const needsOverride = !!purgeCandidate.purge_after_utc && Date.parse(purgeCandidate.purge_after_utc) > Date.now();
     setBusy(true);
     try {
-      const result = await apiClient.purgeAttachment(aeId, attachment.id, attachment.version, true);
+      const result = await apiClient.purgeAttachment(aeId, purgeCandidate.id, purgeCandidate.version, needsOverride);
       showResult(result.ok, result.errorMessage);
+      if (result.ok) setPurgeCandidate(null);
     } catch (err) { setError(err instanceof Error ? err.message : "Request failed"); }
     finally { setBusy(false); }
   };
@@ -248,6 +284,7 @@ export const SitesAttachmentsView: React.FC<SitesAttachmentsViewProps> = ({
             <form onSubmit={createSite} className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <input aria-label={isAr ? "رمز الفرع" : "Site code"} value={siteCode} onChange={(e) => setSiteCode(e.target.value)} maxLength={32} placeholder={isAr ? "رمز الفرع" : "Site code"} data-testid="m47-site-code" className="min-h-[42px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" required />
               <input aria-label={isAr ? "اسم الفرع" : "Site name"} value={siteName} onChange={(e) => setSiteName(e.target.value)} maxLength={160} placeholder={isAr ? "اسم الفرع" : "Site name"} data-testid="m47-site-name" className="min-h-[42px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" required />
+              <select aria-label={isAr ? "الفرع الأب" : "Parent site"} data-testid="m47-site-parent" value={siteParentId} onChange={(e) => setSiteParentId(e.target.value)} className="min-h-[42px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"><option value="">{isAr ? "بدون فرع أب" : "No parent"}</option>{sites.filter((s) => s.is_active).map((s) => <option key={s.id} value={s.id}>{s.code} — {s.display_name}</option>)}</select>
               <button type="submit" className={primary} disabled={!isOnline || busy || !siteCode.trim() || !siteName.trim()} data-testid="m47-create-site">{isAr ? "إضافة فرع" : "Create site"}</button>
             </form>
           )}
@@ -258,10 +295,11 @@ export const SitesAttachmentsView: React.FC<SitesAttachmentsViewProps> = ({
                 {sites.map((site) => (
                   <tr key={site.id} className="border-b border-slate-100 dark:border-slate-800/70" data-testid={`m47-site-${site.id}`}>
                     <td className="py-3 pe-3 font-semibold">{site.code}</td>
-                    <td className="py-3 pe-3">{site.display_name}{site.is_main && <span className="ms-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300">{isAr ? "الرئيسي" : "Main"}</span>}</td>
+                    <td className="py-3 pe-3">{site.display_name}{site.is_main && <span className="ms-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300">{isAr ? "الرئيسي" : "Main"}</span>}<span className="block text-xs text-slate-500 dark:text-slate-400">{site.parent_site_id ? (isAr ? "الأب: " : "Parent: ") + (sites.find((p) => p.id === site.parent_site_id)?.display_name ?? site.parent_site_id) : (isAr ? "فرع بلا أب" : "Top-level site")}</span></td>
                     <td className="py-3 pe-3">{site.is_active ? (isAr ? "نشط" : "Active") : (isAr ? "غير نشط" : "Inactive")}</td>
                     <td className="py-3 pe-3"><div className="flex flex-wrap gap-2">
-                      {canUpdateSite && !site.is_main && site.is_active && <button type="button" className={button} disabled={!isOnline || busy} onClick={() => void transferMain(site)}>{isAr ? "تعيين رئيسي" : "Make main"}</button>}
+                      {canUpdateSite && <button type="button" className={button} data-testid={`m47-edit-site-${site.id}`} disabled={!isOnline || busy} onClick={() => beginEditSite(site)}>{isAr ? "تعديل" : "Edit"}</button>}
+                      {canUpdateSite && !site.is_main && site.is_active && <button type="button" className={button} data-testid={`m47-main-site-${site.id}`} disabled={!isOnline || busy} onClick={() => void transferMain(site)}>{isAr ? "تعيين رئيسي" : "Make main"}</button>}
                       {canDeactivateSite && site.is_active && <button type="button" className={button} disabled={!isOnline || busy || site.is_main} onClick={() => void deactivateSite(site)}>{isAr ? "تعطيل" : "Deactivate"}</button>}
                     </div></td>
                   </tr>
@@ -270,6 +308,24 @@ export const SitesAttachmentsView: React.FC<SitesAttachmentsViewProps> = ({
               </tbody>
             </table>
           </div>
+           {editingSite && canUpdateSite && (
+             <form onSubmit={saveSite} className="grid grid-cols-1 md:grid-cols-5 gap-3 border-t border-slate-200 dark:border-slate-800 pt-4" data-testid="m47-edit-site-form">
+               <input aria-label={isAr ? "رمز الفرع" : "Site code"} data-testid="m47-edit-site-code" value={editSiteCode} onChange={(e) => setEditSiteCode(e.target.value)} maxLength={32} required className="min-h-[42px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
+               <input aria-label={isAr ? "اسم الفرع" : "Site name"} data-testid="m47-edit-site-name" value={editSiteName} onChange={(e) => setEditSiteName(e.target.value)} maxLength={160} required className="min-h-[42px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
+               <select aria-label={isAr ? "الفرع الأب" : "Parent site"} data-testid="m47-edit-site-parent" value={editParentId} onChange={(e) => setEditParentId(e.target.value)} className="min-h-[42px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"><option value="">{isAr ? "بدون فرع أب" : "No parent"}</option>{sites.filter((s) => s.is_active && s.id !== editingSite.id).map((s) => <option key={s.id} value={s.id}>{s.code} — {s.display_name}</option>)}</select>
+               <select aria-label={isAr ? "حالة الفرع" : "Site status"} data-testid="m47-edit-site-status" value={editSiteActive ? "active" : "inactive"} onChange={(e) => setEditSiteActive(e.target.value === "active")} className="min-h-[42px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"><option value="active">{isAr ? "نشط" : "Active"}</option><option value="inactive" disabled={!canDeactivateSite || editingSite.is_main}>{isAr ? "غير نشط" : "Inactive"}</option></select>
+               <div className="flex gap-2"><button type="submit" className={primary} disabled={!isOnline || busy}>{isAr ? "حفظ التعديلات" : "Save changes"}</button><button type="button" className={button} onClick={() => setEditingSite(null)}>{isAr ? "إلغاء" : "Cancel"}</button></div>
+             </form>
+           )}
+        </section>
+      )}
+
+      {purgeCandidate && (
+        <section role="alertdialog" aria-modal="true" aria-labelledby="m49-purge-title" className={panel} data-testid="m49-purge-confirm">
+          <h3 id="m49-purge-title" className="font-bold">{isAr ? "تأكيد الإتلاف النهائي" : "Confirm permanent purge"}</h3>
+          <p className="text-sm">{isAr ? "هذا الإجراء نهائي ولا يمكن التراجع عنه، وسيحذف الملف ويحرر مساحة التخزين." : "This action is permanent and cannot be undone. It destroys the file and releases storage."}</p>
+          {purgeCandidate.purge_after_utc && Date.parse(purgeCandidate.purge_after_utc) > Date.now() && <p className="text-sm text-amber-700 dark:text-amber-300">{isAr ? "لم تنتهِ مهلة الاحتفاظ البالغة 30 يوماً. التأكيد هنا يعني تجاوز المهلة." : "The 30-day retention period has not ended. Confirming here explicitly overrides the retention period."}</p>}
+          <div className="flex gap-2"><button type="button" className={primary} data-testid="m49-confirm-purge" disabled={busy} onClick={() => void confirmPurge()}>{isAr ? "أؤكد الإتلاف النهائي" : "Confirm permanent purge"}</button><button type="button" className={button} onClick={() => setPurgeCandidate(null)}>{isAr ? "إلغاء" : "Cancel"}</button></div>
         </section>
       )}
 
@@ -310,7 +366,7 @@ export const SitesAttachmentsView: React.FC<SitesAttachmentsViewProps> = ({
                   <div className="flex flex-wrap gap-2">
                     {actions.canDownload && <button type="button" className={button} disabled={!isOnline || busy} onClick={() => void download(attachment)}>{isAr ? "تنزيل" : "Download"}</button>}
                     {actions.canArchive && <button type="button" className={button} disabled={!isOnline || busy} onClick={() => void archive(attachment)}>{isAr ? "أرشفة" : "Archive"}</button>}
-                    {actions.canPurge && <button type="button" className={button} disabled={!isOnline || busy} onClick={() => void purge(attachment)}>{isAr ? "إتلاف نهائي" : "Purge"}</button>}
+                    {actions.canPurge && <button type="button" className={button} data-testid={`m49-purge-${attachment.id}`} disabled={!isOnline || busy} onClick={() => void purge(attachment)}>{isAr ? "إتلاف نهائي" : "Purge"}</button>}
                   </div>
                 </article>
               );

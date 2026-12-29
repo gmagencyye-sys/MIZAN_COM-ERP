@@ -438,3 +438,10 @@ PR #29's HEAD is intentionally treated as a live GitHub value rather than pinned
 | Web | Added `SitesAttachmentsView.tsx` and API client methods; AR/EN, RTL/LTR, Light/Dark tokens, Online-Only and permission-gated controls. Static Web tests added. |
 | Chromium | Extended Batch 3 browser runner with waitFor-based M47 create/main transfer and M49 upload/archive/purge assertions, quota RELEASE and unchanged GL balance. Exact-head CI pending. |
 | D8 flags | Existing registry flags retained; no permission catalog changes. Explicit test/evidence still to be confirmed by final CI. |
+
+
+## PR #32 — M47/M49 exact-head Run #739 and [118] repair status (2026-12-30)
+
+- Run #739 (52623864255) completed 10/10 on prior HEAD 2f59551f7c5d950c715614122a85b019d6a75167; it predates the repair and is not evidence for this round.
+- [118] repairs strict D7 final-target upload rejection, M47 site code/name/parent/status editing with expected_version, confirmed purge, Drizzle CHECK parity, cross-entity site RLS/Audit/five-view reconciliation tests. Browser reload/re-auth remains to be added in this repair round.
+- New exact-head CI pending; no PR #32 closure claim. Full 0001–0040 under one NOSUPERUSER/NOBYPASSRLS migrator remains unproven because protected 0022/0023 are admin-bootstrapped.

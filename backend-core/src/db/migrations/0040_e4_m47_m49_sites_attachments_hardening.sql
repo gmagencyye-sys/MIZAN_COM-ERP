@@ -141,8 +141,8 @@ BEGIN
     IF NEW.status <> 'active' OR NEW.quota_reclaimed_at_utc IS NOT NULL OR NEW.purged_at_utc IS NOT NULL THEN
       RAISE EXCEPTION 'ATTACHMENT_INVALID_INITIAL_STATE' USING ERRCODE = '23514';
     END IF;
-    IF public.fn_m49_target_is_final(NEW.accounting_entity_id, NEW.target_table, NEW.target_id) IS NULL THEN
-      RAISE EXCEPTION 'ATTACHMENT_TARGET_NOT_FOUND' USING ERRCODE = '23503';
+    IF public.fn_m49_target_is_final(NEW.accounting_entity_id, NEW.target_table, NEW.target_id) IS DISTINCT FROM FALSE THEN
+      RAISE EXCEPTION 'ATTACHMENT_TARGET_FINAL' USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
   END IF;
