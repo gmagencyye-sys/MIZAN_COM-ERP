@@ -5843,7 +5843,7 @@ async function main() {
     await syncPageToTab(checkerPage, "nav-operations");
     await checkerPage.waitForSelector('[data-testid="operations-tab-sites-attachments"]');
     await checkerPage.click('[data-testid="operations-tab-sites-attachments"]');
-    await checkerPage.getByText(`${m47SiteName} Edited`).waitFor();
+    await m47SiteRow.getByText(`${m47SiteName} Edited`, { exact: false }).waitFor();
     await checkerPage.getByTestId(`m49-attachment-${m49AttachmentId}`).getByText(/Purged|محذوف نهائياً/).waitFor();
     console.log("M47_M49_BROWSER_E2E=PASS (site create/edit/hierarchy/main transfer, upload/archive/confirmed purge, reload+signInAndSync, negative RELEASE, zero GL variance)");
 
