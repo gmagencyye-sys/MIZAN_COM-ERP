@@ -8,7 +8,7 @@
 ## 2. Frozen Stack (ADR-023), Protected Assets & Governance
 - Stack: Android Native (Kotlin/Compose/M3, Room v8 `8.json` SHA-256 `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`, blob `6439c93eb940c02546814e89c3c41d78bbec1648`); Web (React/TS/Vite PWA, strictly Online-Only: `/api/*` NetworkOnly, no local/IndexedDB ledger or financial outbox); Backend (Node/Hono `node:http`, REST `/api/v1`, Zod, OpenAPI 3.1, Drizzle, PostgreSQL).
 - Forbidden: WebView, Flutter, Cloudflare Workers, Better Auth, FLOAT/REAL/DOUBLE for money (BigInt minor units, `AUD-09` deterministic rounding), TinyFish inside product.
-- Protected (explicit Owner exception only): `app/**`, `8.json`, `permissions.ts` (exactly 257; NO #258; if a key is missing, stop and ask), merged migrations (`0001..0036` today), `firestore.rules`, `.github/workflows/**`, `package.json`, `tsconfig.json`, root `AGENTS.md`/`GEMINI.md`, `onlineOnlyGuard.ts`, reconciliation assertions (AR/AP/INVENTORY/CASH/FIXED_ASSETS == "0"), secrets. Standing exception for E4 PR #27–#29: only the two migration-count literals (`EXPECTED_COUNT`, `ACTUAL_COUNT`) when a forward migration is added.
+- Protected (explicit Owner exception only): `app/**`, `8.json`, `permissions.ts` (exactly 257; NO #258; if a key is missing, stop and ask), merged migrations (`0001..0036` today), `firestore.rules`, `.github/workflows/**`, `package.json`, `tsconfig.json`, root `AGENTS.md`/`GEMINI.md`, `onlineOnlyGuard.ts`, reconciliation assertions (AR/AP/INVENTORY/CASH/FIXED_ASSETS == "0"), secrets. Standing Owner exception for E4 PR #28–#32: only the two migration-count literals (`EXPECTED_COUNT`, `ACTUAL_COUNT`) in `.github/workflows/mizan-ci-postgres-and-android.yml` when a forward migration is added.
 - Off-limits: never inspect or touch `company-accounting`. No Neon, Railway or Branch Protection changes without a separate mandate.
 - States: ADR-023=FROZEN; ADR-024/025=ACCEPTED (ADR-025 does not unlock `app/**`/Room); TD-06=OPEN; TD-07/CON-14=OPEN; AUD-09=OPEN; M57=PARTIAL; C01–C09=NOT_VERIFIED (CI never proves live gates). Preserve M59 discrepancy (`فروقات_الوحدات!B63 = A4 Printing`, `C63 = Post-V1.0 / V1.x` vs Owner E5 `A4 Printing & Stationery Layouts`).
 
@@ -19,8 +19,11 @@
 - Sequential small PRs (1–3 modules).
 
 ## 4. Current Wave (verify live)
-- PR #26 (M39+M40) merged: `58513600f2d7db381fa50d3cf6662eda70489df1`, main run 52403188154 success. 36 migrations.
-- Next, in order: #27 (M41+M42) -> #28 (M43+M44+M46) -> #29 (M47+M49+M50), per the Owner mandate. No PR starts before the previous one has AUDIT_PASS_MERGED. No E4 closure claim before #29 plus a separately authorized live gate.
+- PR #26 (M39+M40) merged: `58513600f2d7db381fa50d3cf6662eda70489df1`, main run 52403188154 success.
+- PR #27 (M41+M42) merged: `941784c1a90052c7b67ba36a1e802171280f8a0f`; PR-head Run #525 (`52419298875`) and exact main-push Run #526 (`52420902655`) each verified 10/10 SUCCESS; `AUDIT_PASS_MERGED` posted. Main baseline: 36 migrations.
+- Owner-updated five-PR map: #28 M41 root closure (nullable actual cost + one-time deferred pricing + per-order assignEmployee isolation); #29 M43; #30 M44+M46; #31 M47+M49; #32 M50.
+- PR #28 is the only active execution scope, based on `941784c1a90052c7b67ba36a1e802171280f8a0f`; forward migration `0037` is permitted. Owner exception for this wave permits only `EXPECTED_COUNT` and `ACTUAL_COUNT` literals 36→37 in the named Workflow.
+- No PR #29 starts until PR #28 completes its exact-HEAD 10/10 gate, Claude review and Owner-directed next step. No E4 closure claim before #32 plus a separately authorized live gate.
 
 ## 5. Roles
 - ChatGPT: sole code writer, docs, CI diagnosis (Fail-Fast), merge for PR #26–#29.
