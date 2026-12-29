@@ -5004,6 +5004,7 @@ async function main() {
     const m42BomId = m42CreateJson?.data?.bom?.id;
     assert.ok(m42BomId,"M42 create must persist a BOM id");
     assert.equal(m42CreateJson.data.bom.lines.length,2);
+    await checkerPage.getByTestId("m42-edit-"+m42BomId).waitFor({ state: "visible" });
     await checkerPage.getByTestId("m42-edit-"+m42BomId).click();
     await checkerPage.getByTestId("m42-component-0").waitFor();
     await checkerPage.getByTestId("m42-component-qty-0").fill("600");
@@ -5026,6 +5027,7 @@ async function main() {
     console.log("M42_READ_ONLY_RBAC_BROWSER_E2E=PASS");
 
     await checkerPage.getByTestId("m42-deactivate-"+m42BomId).click();
+    await checkerPage.getByTestId("m42-deactivation-reason").waitFor({ state: "visible" });
     await checkerPage.getByTestId("m42-deactivation-reason").fill("Superseded by approved BOM revision.");
     const m42DeactivatePath = "**/api/v1/entities/" + aeId + "/boms/" + m42BomId + "/deactivate";
     await checkerPage.route(m42DeactivatePath, async (route) => route.fulfill({
