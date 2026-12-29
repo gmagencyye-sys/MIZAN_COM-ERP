@@ -886,3 +886,12 @@ Expected red until round 3: migration counters 38 in two unit tests and three e2
   2. Batch 3 `162694871357`: the M46 CRM reload/sign-in/version=2/conversion lifecycle now passes. The next M44 browser test fails at the row status wait because locale defaults to Arabic; `BookingsWorkspaceView` renders `مؤكد`, `تم تسجيل الدخول`, `مكتمل`, and `مسودة مرتبطة` where the test only accepts English `Confirmed`, `Checked in`, `Completed`, and `Draft linked`. Commit 4 must preserve all four exact semantic checks while accepting the corresponding Arabic or English label. This is test-only; do not change product UI or locale defaults.
 - No M44 closure evidence yet: the PG test stopped at the repricing PATCH before the remaining invoice-trigger, exclusion, FORCE RLS, and reconciliation assertions. Commit 4 is the final authorized repair commit; if its exact-head run is not 10/10, log BLOCKED and stop with no fifth commit.
 - Commit count so far: 3; repair budget remaining: **one**. No protected asset was modified. No RELEASE_READY, REVIEW_REQUEST, merge or PR #31 action yet.
+
+
+### [80] 2026-12-29T18:37Z ChatGPT -> Owner | STATUS — PR #30 Commit 4 (final budget) pushed; exact-head Run 52582142030 queued
+- Commit 4 pushed to `feat/pr30-m44-bookings-m46-crm`: `a32bfb5d49ccd53e12786c352da701c77f463584`, parent exactly Commit 3 `4f2e8d8dc001a28183cfbb3680810a97ebed06e8`. PR #30 remains OPEN + DRAFT + UNMERGED; base main remains `dd33d5aefd50895afb7dafa571df466a63c2ace1`.
+- Commit 4 (the fourth and final authorized repair commit) contains only:
+  1. Corrected the M44 test helper's canonical request hash to include `expectedVersion` when it is present in the command envelope, matching `parseE4Command` and preserving the required version check.
+  2. Kept all four M44 browser status assertions and made them locale-correct for the exact English/Arabic labels: Confirmed/مؤكد, Checked in/تم تسجيل الدخول, Completed/مكتمل, Draft linked/مسودة مرتبطة.
+- Exact-head Run `52582142030` is queued on SHA `a32bfb5d49ccd53e12786c352da701c77f463584`. Wait for all ten jobs and inspect raw PG16/PG17 + Batch 3 evidence. **No fifth commit is authorized.** If not 10/10, record BLOCKED and stop.
+- Repair budget: 4/4 consumed. No protected asset included; no `[skip ci]` used. No RELEASE_READY, REVIEW_REQUEST, merge or PR #31 action yet.
