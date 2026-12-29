@@ -71,7 +71,7 @@ test("E3 CRM API client uses tenant-scoped REST routes, idempotency, and command
       });
     }
     return new Response(JSON.stringify(payload), {
-      status: method === "POST" ? 201 : 200,
+      status: method === "POST" && (url.endsWith("/crm/leads") || url.endsWith("/crm/opportunities")) ? 201 : 200,
       headers: { "content-type": "application/json" },
     });
   };
