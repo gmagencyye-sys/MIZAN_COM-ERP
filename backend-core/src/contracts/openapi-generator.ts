@@ -85,6 +85,14 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       },
     },
   };
+  const expectedVersionCommandRequestBody = {
+    required: true,
+    content: {
+      "application/json": {
+        schema: { $ref: "#/components/schemas/ExpectedVersionCommandEnvelope" },
+      },
+    },
+  };
   const cancelWorkOrderCommandRequestBody = {
     required: true,
     content: {
@@ -2876,10 +2884,10 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
         post: { operationId: "createBookingResource", summary: "Create a booking resource with slot and tax policy (M44)", parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam], requestBody: commandRequestBody, responses: { "201": { description: "Booking resource created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses } },
       },
       "/entities/{ae_id}/booking-resources/{resource_id}": {
-        patch: { operationId: "updateBookingResource", summary: "Update booking resource pricing and tax policy; requires expected_version (M44)", parameters: [aeIdParam, uuidPathParam("resource_id"), idempotencyHeaderParam, requestHashHeaderParam], requestBody: commandRequestBody, responses: { "200": { description: "Booking resource updated" }, ...standardErrorResponses } },
+        patch: { operationId: "updateBookingResource", summary: "Update booking resource pricing and tax policy; requires expected_version (M44)", parameters: [aeIdParam, uuidPathParam("resource_id"), idempotencyHeaderParam, requestHashHeaderParam], requestBody: expectedVersionCommandRequestBody, responses: { "200": { description: "Booking resource updated" }, ...standardErrorResponses } },
       },
       "/entities/{ae_id}/booking-resources/{resource_id}/deactivate": {
-        post: { operationId: "deactivateBookingResource", summary: "Deactivate a booking resource; requires expected_version (M44)", parameters: [aeIdParam, uuidPathParam("resource_id"), idempotencyHeaderParam, requestHashHeaderParam], requestBody: commandRequestBody, responses: { "200": { description: "Booking resource deactivated" }, ...standardErrorResponses } },
+        post: { operationId: "deactivateBookingResource", summary: "Deactivate a booking resource; requires expected_version (M44)", parameters: [aeIdParam, uuidPathParam("resource_id"), idempotencyHeaderParam, requestHashHeaderParam], requestBody: expectedVersionCommandRequestBody, responses: { "200": { description: "Booking resource deactivated" }, ...standardErrorResponses } },
       },
       "/entities/{ae_id}/bookings": {
         get: { operationId: "listBookings", summary: "List bookings with optional time-window filters (M44)", parameters: [aeIdParam, { name: "from_utc", in: "query", required: false, schema: { type: "string", format: "date-time" } }, { name: "to_utc", in: "query", required: false, schema: { type: "string", format: "date-time" } }], responses: { "200": { description: "Bookings list" }, ...standardErrorResponses } },
@@ -4924,6 +4932,16 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
             schema_version: { type: "integer", minimum: 1 },
             payload: { type: "object" },
           },
+        },
+        ExpectedVersionCommandEnvelope: {
+          allOf: [
+            { $ref: "#/components/schemas/CommandEnvelope" },
+            {
+              type: "object",
+              required: ["expected_version"],
+              properties: { expected_version: { type: "integer", minimum: 1 } },
+            },
+          ],
         },
         DocumentAttribution: {
           type: "object",

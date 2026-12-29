@@ -28388,7 +28388,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CommandEnvelope"
+                "$ref": "#/components/schemas/ExpectedVersionCommandEnvelope"
               }
             }
           }
@@ -28484,7 +28484,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CommandEnvelope"
+                "$ref": "#/components/schemas/ExpectedVersionCommandEnvelope"
               }
             }
           }
@@ -34738,6 +34738,25 @@
               },
               "payload": {
                 "$ref": "#/components/schemas/ProductionOrderActionPayload"
+              }
+            }
+          }
+        ]
+      },
+      "ExpectedVersionCommandEnvelope": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "required": [
+              "expected_version"
+            ],
+            "properties": {
+              "expected_version": {
+                "type": "integer",
+                "minimum": 1
               }
             }
           }
