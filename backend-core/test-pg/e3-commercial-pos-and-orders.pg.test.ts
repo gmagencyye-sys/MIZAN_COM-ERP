@@ -53,6 +53,27 @@ async function signedPost(
   });
 }
 
+async function signedVersionedCommand(params: {
+  app: ReturnType<typeof createMizanBackendApp>;
+  method: "POST" | "PATCH";
+  path: string;
+  aeId: string;
+  token: string;
+  payload: unknown;
+  expectedVersion: number;
+  idemKey?: string;
+}) {
+  const { requestHash } = computeCanonicalRequestHash({
+    method: params.method, path: params.path, accountingEntityId: params.aeId,
+    payload: params.payload, expectedVersion: params.expectedVersion,
+  });
+  return params.app.request(params.path, {
+    method: params.method,
+    headers: { Authorization: `Bearer ${params.token}`, "Content-Type": "application/json", "Idempotency-Key": params.idemKey ?? `idem-${randomUUID()}`, "X-Request-Hash": requestHash },
+    body: JSON.stringify({ command_id: randomUUID(), execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL", schema_version: 1, expected_version: params.expectedVersion, payload: params.payload }),
+  });
+}
+
 describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Orders (PostgreSQL RLS)", () => {
   it("verifies M07, M08, M09, M11, M13, M14, M24 price_tiers, cross-tenant RLS, idempotency, and audit logs", async () => {
     const db = await createIsolatedDb("e3-closure");
@@ -470,6 +491,80 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
         { headers: { Authorization: "Bearer tok-e3-viewer-a" } }
       );
       assert.equal(viewerCrmOpportunities.status, 403);
+
+      // M46 full CRM lifecycle: owner/admin writes only, optimistic versions, atomic conversion, won/lost close, no invoice/GL.
+      const crmInvoicesBefore = await db.adminExec.query<{ cnt: string }>("SELECT COUNT(*)::text AS cnt FROM public.sales_invoices WHERE accounting_entity_id=$1", [aeA]);
+      const crmJournalsBefore = await db.adminExec.query<{ cnt: string }>("SELECT COUNT(*)::text AS cnt FROM public.journal_entries WHERE accounting_entity_id=$1", [aeA]);
+      const operatorLeadCreate = await signedPost(app, "tok-e3-operator-a", aeA, "/crm/leads", { contact_name: "Operator blocked lead" });
+      assert.equal(operatorLeadCreate.status, 403, "CRM lead creation is restricted to owner/admin.");
+      const leadPayload = { contact_name: "M46 lifecycle lead", organization_name: "Mizan Prospect" };
+      const leadCreate = await signedPost(app, "tok-e3-owner-a", aeA, "/crm/leads", leadPayload, "m46-lead-create-1");
+      assert.equal(leadCreate.status, 201);
+      const leadJson = (await leadCreate.json()) as any;
+      const leadId = leadJson.resource_id as string;
+      const leadReplay = await signedPost(app, "tok-e3-owner-a", aeA, "/crm/leads", leadPayload, "m46-lead-create-1");
+      assert.equal(leadReplay.status, 200);
+      assert.equal(((await leadReplay.json()) as any).resource_id, leadId);
+
+      const leadUpdatePath = `/api/v1/entities/${aeA}/crm/leads/${leadId}`;
+      const leadUpdatePayload = { contact_name: "M46 Qualified Lead", stage: "qualified" };
+      const leadUpdate = await signedVersionedCommand({ app, method: "PATCH", path: leadUpdatePath, aeId: aeA, token: "tok-e3-owner-a", payload: leadUpdatePayload, expectedVersion: 1 });
+      assert.equal(leadUpdate.status, 200);
+      assert.equal(((await leadUpdate.json()) as any).data.stage, "qualified");
+      const operatorLeadUpdate = await signedVersionedCommand({ app, method: "PATCH", path: leadUpdatePath, aeId: aeA, token: "tok-e3-operator-a", payload: { contact_name: "Forbidden update" }, expectedVersion: 2 });
+      assert.equal(operatorLeadUpdate.status, 403);
+
+      const convertPath = `/api/v1/entities/${aeA}/crm/leads/${leadId}/convert`;
+      const convertPayload = {
+        existing_party_link_id: partyIdA,
+        opportunity: { title: "M46 converted opportunity", currency_code: "SAR", expected_value_minor: "50000", probability_bps: 3500 },
+      };
+      const converted = await signedVersionedCommand({ app, method: "POST", path: convertPath, aeId: aeA, token: "tok-e3-owner-a", payload: convertPayload, expectedVersion: 2 });
+      assert.equal(converted.status, 200);
+      const convertedJson = (await converted.json()) as any;
+      assert.equal(convertedJson.data.party_link_id, partyIdA);
+      assert.equal(convertedJson.data.lead.stage, "converted");
+      const convertedOpportunityId = convertedJson.data.opportunity.id as string;
+      const repeatedConvert = await signedVersionedCommand({ app, method: "POST", path: convertPath, aeId: aeA, token: "tok-e3-owner-a", payload: convertPayload, expectedVersion: 3 });
+      assert.equal(repeatedConvert.status, 409, "CRM conversion is atomic and may occur only once.");
+
+      const opportunityPath = `/api/v1/entities/${aeA}/crm/opportunities/${convertedOpportunityId}`;
+      const opportunityUpdate = await signedVersionedCommand({ app, method: "PATCH", path: opportunityPath, aeId: aeA, token: "tok-e3-owner-a", payload: { title: "Updated M46 opportunity", stage: "negotiation", probability_bps: 6500 }, expectedVersion: 1 });
+      assert.equal(opportunityUpdate.status, 200);
+      assert.equal(((await opportunityUpdate.json()) as any).data.stage, "negotiation");
+      const closePath = `${opportunityPath}/close`;
+      const closePayload = { target_stage: "won" };
+      const closed = await signedVersionedCommand({ app, method: "POST", path: closePath, aeId: aeA, token: "tok-e3-owner-a", payload: closePayload, expectedVersion: 2 });
+      assert.equal(closed.status, 200);
+      assert.equal(((await closed.json()) as any).data.stage, "won");
+      const repeatedClose = await signedVersionedCommand({ app, method: "POST", path: closePath, aeId: aeA, token: "tok-e3-owner-a", payload: closePayload, expectedVersion: 3 });
+      assert.equal(repeatedClose.status, 409, "Closed CRM opportunities cannot be closed or modified again.");
+
+      await db.adminExec.query(
+        `INSERT INTO public.posting_maps(id,accounting_entity_id,mapping_key,account_id,is_active,updated_by_user_id)
+         VALUES($1,$2,'ar_control',$3,true,$4) ON CONFLICT DO NOTHING`,
+        [randomUUID(), aeA, glArA, ownerA]
+      );
+      const newPartyLead = await signedPost(app, "tok-e3-admin-a", aeA, "/crm/leads", { contact_name: "New Party Conversion", organization_name: "New Entity" });
+      assert.equal(newPartyLead.status, 201, "Admin is permitted to create CRM leads.");
+      const newPartyLeadId = ((await newPartyLead.json()) as any).resource_id as string;
+      const newPartyConvertPath = `/api/v1/entities/${aeA}/crm/leads/${newPartyLeadId}/convert`;
+      const newPartyPayload = { new_party: { display_name: "M46 Converted Customer" } };
+      const newPartyConvert = await signedVersionedCommand({ app, method: "POST", path: newPartyConvertPath, aeId: aeA, token: "tok-e3-admin-a", payload: newPartyPayload, expectedVersion: 1 });
+      assert.equal(newPartyConvert.status, 200);
+      const newPartyId = String(((await newPartyConvert.json()) as any).data.party_link_id);
+      const newPartyLink = await db.adminExec.query<{ ar_account_id: string; currency_code: string; party_kind: string }>(
+        "SELECT ar_account_id,currency_code,party_kind FROM public.accounting_entity_party_links WHERE accounting_entity_id=$1 AND id=$2",
+        [aeA, newPartyId]
+      );
+      assert.equal(newPartyLink.rows[0]?.ar_account_id, glArA);
+      assert.equal(newPartyLink.rows[0]?.currency_code, "SAR");
+      assert.equal(newPartyLink.rows[0]?.party_kind, "customer");
+
+      const crmInvoicesAfter = await db.adminExec.query<{ cnt: string }>("SELECT COUNT(*)::text AS cnt FROM public.sales_invoices WHERE accounting_entity_id=$1", [aeA]);
+      const crmJournalsAfter = await db.adminExec.query<{ cnt: string }>("SELECT COUNT(*)::text AS cnt FROM public.journal_entries WHERE accounting_entity_id=$1", [aeA]);
+      assert.equal(crmInvoicesAfter.rows[0]?.cnt, crmInvoicesBefore.rows[0]?.cnt, "CRM conversion/close must not create an invoice.");
+      assert.equal(crmJournalsAfter.rows[0]?.cnt, crmJournalsBefore.rows[0]?.cnt, "CRM conversion/close must have zero GL effect.");
 
       // M08 Sales Order with durable sales_order_lines + M11 Partial -> Over-delivery 409 -> Final Delivery -> O2C Invoice non-duplication
       const soMissingTax = await signedPost(app, "tok-e3-owner-a", aeA, "/sales-orders", {
