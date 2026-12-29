@@ -66,3 +66,9 @@ export const CreateBookingDraftInvoicePayloadSchema = z.strictObject({
   notes: z.string().trim().max(1000).optional(),
 });
 export type CreateBookingDraftInvoicePayload = z.infer<typeof CreateBookingDraftInvoicePayloadSchema>;
+
+export function calculateBookingBillableSlots(durationMinutes: bigint, slotMinutes: bigint): bigint {
+  if (durationMinutes <= 0n) throw new RangeError("durationMinutes must be positive.");
+  if (slotMinutes <= 0n) throw new RangeError("slotMinutes must be positive.");
+  return (durationMinutes + slotMinutes - 1n) / slotMinutes;
+}

@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { computeTaxMinor } from "../accounting/money-engine.js";
+import { calculateBookingBillableSlots } from "../contracts/m44-bookings-schemas.js";
 
 import {
   computeBudgetVarianceMetrics,
@@ -199,7 +200,7 @@ export function createPgE4PersistencePort(runner: PgSessionRunner, insertDraftSa
       throw new MizanApiError("VALIDATION_FAILED", "Booking times must define a positive whole-minute duration.");
     }
     const durationMinutes = BigInt(durationMs / 60_000);
-    const billableSlots = (durationMinutes + resource.slotMinutes - 1n) / resource.slotMinutes;
+    const billableSlots = calculateBookingBillableSlots(durationMinutes, resource.slotMinutes);
     const subtotalMinor = resource.slotRateMinor * billableSlots;
     const taxAmountMinor = computeTaxMinor(subtotalMinor, resource.taxRateBps);
     return {
