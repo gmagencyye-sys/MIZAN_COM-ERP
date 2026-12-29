@@ -4512,6 +4512,19 @@ async function main() {
     const m41SecondCard = checkerPage.getByTestId("m41-work-order-" + m41SecondWorkOrderNumber);
     await m41SecondCard.waitFor();
 
+    // assignEmployee state is scoped by work-order id: changing one selector must not mutate the other.
+    const m41FirstAssignControl = checkerPage.getByTestId("m41-assign-employee-" + m41WorkOrderId);
+    const m41SecondAssignControl = checkerPage.getByTestId("m41-assign-employee-" + m41SecondWorkOrderId);
+    const m41FirstAssignBefore = await m41FirstAssignControl.inputValue();
+    const m41SecondAssignBefore = await m41SecondAssignControl.inputValue();
+    const m41AlternateEmployee = await m41FirstAssignControl.locator("option").evaluateAll((options) =>
+      options.map((option) => option.value).find((value) => value && value !== m41FirstAssignBefore)
+    );
+    assert.ok(m41AlternateEmployee, "M41 E2E requires two assignable employees to verify per-order selector isolation");
+    await m41FirstAssignControl.selectOption(m41AlternateEmployee);
+    assert.equal(await m41SecondAssignControl.inputValue(), m41SecondAssignBefore, "changing first work-order assignment must not alter second work-order selection");
+    await m41FirstAssignControl.selectOption(m41FirstAssignBefore);
+
     const m41ActualCostInput = checkerPage.getByTestId("m41-actual-cost-input-" + m41WorkOrderId);
     const m41CompletionNotesInput = checkerPage.getByTestId("m41-completion-notes-input-" + m41WorkOrderId);
     const m41SecondActualCostInput = checkerPage.getByTestId("m41-actual-cost-input-" + m41SecondWorkOrderId);
@@ -4606,6 +4619,51 @@ async function main() {
     assert.equal(await m41ReloadedCard.getByTestId("m41-cancel-btn-" + m41WorkOrderId).count(), 0, "Completed row must hide Cancel after reload");
     assert.equal(await m41ReloadedCard.getByTestId("m41-actual-cost-input-" + m41WorkOrderId).count(), 0, "Completed row must hide actual-cost input after reload");
     console.log("E4_M41_RELOAD_FREEZE=PASS (completed state and costs survive reload; edit/complete/cancel controls absent)");
+
+    // A finalized order may remain unpriced; the UI exposes a one-time owner pricing action.
+    const m41PendingNumber = "WO-M41-PENDING-" + suffix;
+    const m41PendingCreate = await signedApiRequest(checkerAuth.idToken, "POST", "/work-orders", {
+      work_order_number: m41PendingNumber,
+      title: "M41 completed pending pricing fixture",
+      work_order_type: "corrective",
+      scheduled_date: m41WorkOrderDate,
+      currency_code: "SAR",
+      estimated_cost_minor: "7000",
+    });
+    assert.equal(m41PendingCreate.status, 201);
+    const m41PendingId = m41PendingCreate.json?.data?.work_order?.id;
+    assert.ok(m41PendingId);
+    const m41PendingComplete = await signedApiRequest(
+      checkerAuth.idToken, "POST", "/work-orders/" + m41PendingId + "/complete",
+      { completion_notes: "Field work completed; pricing pending." }
+    );
+    assert.equal(m41PendingComplete.status, 200);
+    assert.equal(m41PendingComplete.json.data.work_order.actual_cost_minor, "0");
+    assert.equal(m41PendingComplete.json.data.work_order.actual_cost_recorded, false);
+    const [m41PendingRefresh] = await Promise.all([
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "GET" &&
+        response.url().split("?")[0].endsWith("/api/v1/entities/" + aeId + "/work-orders")
+      ),
+      checkerPage.getByTestId("m41-refresh-btn").click(),
+    ]);
+    assert.equal(m41PendingRefresh.status(), 200);
+    const m41PendingCard = checkerPage.getByTestId("m41-work-order-" + m41PendingNumber);
+    await m41PendingCard.waitFor();
+    await m41PendingCard.getByTestId("m41-pending-pricing-" + m41PendingId).waitFor();
+    const m41PendingPriceInput = m41PendingCard.getByTestId("m41-price-actual-cost-input-" + m41PendingId);
+    await m41PendingPriceInput.fill("7500");
+    const [m41PriceResponse] = await Promise.all([
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41PendingId + "/actual-cost") &&
+        response.status() === 200
+      ),
+      m41PendingCard.getByTestId("m41-price-actual-cost-btn-" + m41PendingId).click(),
+    ]);
+    assert.equal((await m41PriceResponse.json()).data.work_order.actual_cost_minor, "7500");
+    assert.equal(await m41PendingCard.getByTestId("m41-price-actual-cost-btn-" + m41PendingId).count(), 0, "pricing action must disappear after the one-time actual is saved");
+    assert.equal(await m41PendingCard.getByTestId("m41-pending-pricing-" + m41PendingId).count(), 0, "pending-pricing badge must disappear after pricing");
 
     // Owner cost semantics: only completed work orders enter official variance.
     const m41OpenFixture = await signedApiRequest(checkerAuth.idToken, "POST", "/work-orders", {
