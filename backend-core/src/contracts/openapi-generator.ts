@@ -810,7 +810,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           summary: "Create or link a supplier to unified Party (supports dual customer+supplier party_kind='both' and duplicate tax ID review flagging)",
           parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam],
           requestBody: commandRequestBody,
-          responses: { "201": { description: "Supplier created" }, "200": { description: "Idempotent replay", content: { "application/json": { schema: { $ref: "#/components/schemas/ProductionOrderResponse" } } } }, ...standardErrorResponses },
+          responses: { "201": { description: "Supplier created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
         },
       },
       "/entities/{ae_id}/suppliers/{supplier_id}": {
@@ -4693,7 +4693,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
             summary: "Create a planned M43 production order; no stock reservation or accounting effect",
             parameters: [{ name: "aeId", in: "path", required: true, schema: { type: "string", format: "uuid" } }, idempotencyHeaderParam, requestHashHeaderParam],
             requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/CreateProductionOrderCommand" } } } },
-            responses: { ...standardErrorResponses, "201": { description: "Production order created", content: { "application/json": { schema: { $ref: "#/components/schemas/ProductionOrderResponse" } } } }, "200": { description: "Idempotent replay" }, "403": { description: "Requires production_order.create" }, "409": { description: "BOM quantity precision, unit_scale or batch tracking conflict" }, "422": { description: "Invalid production order payload" } },
+            responses: { ...standardErrorResponses, "201": { description: "Production order created", content: { "application/json": { schema: { $ref: "#/components/schemas/ProductionOrderResponse" } } } }, "200": { description: "Idempotent replay", content: { "application/json": { schema: { $ref: "#/components/schemas/ProductionOrderResponse" } } } }, "403": { description: "Requires production_order.create" }, "409": { description: "BOM quantity precision, unit_scale or batch tracking conflict" }, "422": { description: "Invalid production order payload" } },
           },
         },
         "/entities/{aeId}/production-orders/{orderId}": {
