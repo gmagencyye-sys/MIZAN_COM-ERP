@@ -1374,7 +1374,7 @@ describe("M43 Production & Manufacturing Orders — PostgreSQL / REST vertical c
           has_table_privilege('mizan_app','public.posting_maps','SELECT') AS posting_maps_select_ok,
           has_table_privilege('mizan_app','public.ledger_accounts','SELECT') AS ledger_accounts_select_ok,
           has_table_privilege('mizan_app','public.document_state_events','INSERT') AS state_event_insert_ok,
-          has_function_privilege('mizan_app','public.fn_append_audit_log(uuid,uuid,uuid,text,text,text,text,uuid,text,text,text)','EXECUTE') AS audit_execute_ok`
+          has_function_privilege('mizan_app','public.fn_append_audit_log(uuid,uuid,uuid,text,text,text,text,uuid,text,text,uuid)','EXECUTE') AS audit_execute_ok`
       );
       assert.deepEqual(grants.rows[0], {
         read_ok:true,insert_ok:true,update_ok:true,delete_ok:false,
