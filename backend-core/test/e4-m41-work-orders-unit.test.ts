@@ -8,8 +8,10 @@ import {
   computeWorkOrderCostVarianceMinor,
   CreateWorkOrderPayloadSchema,
   UpdateWorkOrderPayloadSchema,
+  WorkOrderSummarySchema,
 } from "../src/contracts/work-orders-schemas.js";
 import { CANONICAL_PERMISSIONS, hasPermission, type RoleCode } from "../src/security/permissions.js";
+import { buildMizanOpenApi31Document } from "../src/contracts/openapi-generator.js";
 
 describe("PR #15 — M41 Work Orders & Maintenance Unit & Contract Tests", () => {
   it("computes AUD-09 cost_variance_minor accurately for positive, negative, and zero variance and enforces INT64 bounds", () => {
@@ -90,11 +92,36 @@ describe("PR #15 — M41 Work Orders & Maintenance Unit & Contract Tests", () =>
       })
     );
 
-    // Cancel requires non-empty cancellation_reason
+    // Cancel accepts an omitted actual amount (legacy behavior) and optional signed-64 minor units.
     assert.throws(() => CancelWorkOrderPayloadSchema.parse({ cancellation_reason: "   " }));
     assert.doesNotThrow(() =>
       CancelWorkOrderPayloadSchema.parse({ cancellation_reason: "Duplicate work order" })
     );
+    assert.deepEqual(
+      CancelWorkOrderPayloadSchema.parse({ cancellation_reason: "Partial spend", actual_cost_minor: MAX_INT64.toString() }),
+      { cancellation_reason: "Partial spend", actual_cost_minor: MAX_INT64.toString() }
+    );
+    assert.throws(() => CancelWorkOrderPayloadSchema.parse({ cancellation_reason: "Negative", actual_cost_minor: "-1" }));
+    assert.throws(() => CancelWorkOrderPayloadSchema.parse({ cancellation_reason: "Overflow", actual_cost_minor: (MAX_INT64 + 1n).toString() }));
+    assert.throws(() => CancelWorkOrderPayloadSchema.parse({ cancellation_reason: "Float", actual_cost_minor: "1.5" }));
+
+    const summaryBase = {
+      open_count: 0,
+      in_progress_count: 0,
+      completed_count: 0,
+      cancelled_count: 0,
+      cost_currency_code: null,
+      totals_by_currency: [],
+      total_estimated_cost_minor: "0",
+      total_actual_cost_minor: "0",
+      total_cost_variance_minor: "0",
+    };
+    assert.throws(() => WorkOrderSummarySchema.parse(summaryBase), "both always-returned summary arrays are required");
+    assert.deepEqual(WorkOrderSummarySchema.parse({
+      ...summaryBase,
+      ongoing_totals_by_currency: [],
+      cancelled_actuals_by_currency: [],
+    }).ongoing_totals_by_currency, []);
   });
 
   it("preserves 257 canonical permissions and exact M41 RBAC matrix across all 5 roles", () => {
@@ -157,5 +184,26 @@ describe("PR #15 — M41 Work Orders & Maintenance Unit & Contract Tests", () =>
         );
       }
     }
+  });
+});
+
+describe("PR #27 — M41 cancellation cost and currency summary OpenAPI contract", () => {
+  it("documents optional bounded actual_cost_minor on cancel and requires both always-returned summary arrays", () => {
+    const document = buildMizanOpenApi31Document() as {
+      paths: Record<string, { post?: { requestBody?: { content?: { "application/json"?: { schema?: { $ref?: string } } } } } }>;
+      components: { schemas: Record<string, any> };
+    };
+    const cancel = document.paths["/entities/{aeId}/work-orders/{workOrderId}/cancel"]?.post;
+    assert.equal(cancel?.requestBody?.content?.["application/json"]?.schema?.$ref, "#/components/schemas/CancelWorkOrderCommand");
+
+    const payload = document.components.schemas.CancelWorkOrderPayload;
+    assert.deepEqual(payload.required, ["cancellation_reason"]);
+    assert.equal(payload.properties.actual_cost_minor.$ref, "#/components/schemas/WorkOrderNonNegativeInt64MinorString");
+    assert.match(document.components.schemas.WorkOrderNonNegativeInt64MinorString.description, /9223372036854775807/);
+
+    const responseSchema = (document.paths["/entities/{aeId}/work-orders"] as any).get.responses["200"].content["application/json"].schema;
+    const required: string[] = responseSchema.properties.data.properties.summary.required;
+    assert.ok(required.includes("ongoing_totals_by_currency"));
+    assert.ok(required.includes("cancelled_actuals_by_currency"));
   });
 });

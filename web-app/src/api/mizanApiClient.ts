@@ -7116,8 +7116,8 @@ export interface WorkOrderSummary {
   readonly cancelled_count: number;
   readonly cost_currency_code: string | null;
   readonly totals_by_currency: readonly WorkOrderCurrencyTotals[];
-  readonly ongoing_totals_by_currency?: readonly WorkOrderOngoingCurrencyTotals[];
-  readonly cancelled_actuals_by_currency?: readonly WorkOrderCancelledCurrencyActuals[];
+  readonly ongoing_totals_by_currency: readonly WorkOrderOngoingCurrencyTotals[];
+  readonly cancelled_actuals_by_currency: readonly WorkOrderCancelledCurrencyActuals[];
   readonly total_estimated_cost_minor: string | null;
   readonly total_actual_cost_minor: string | null;
   readonly total_cost_variance_minor: string | null;
@@ -7184,7 +7184,7 @@ export interface UpdateWorkOrderPayload {
 
 export interface AssignWorkOrderPayload { readonly employee_id: string; }
 export interface CompleteWorkOrderPayload { readonly actual_cost_minor: string; readonly completion_notes?: string | null; }
-export interface CancelWorkOrderPayload { readonly cancellation_reason: string; }
+export interface CancelWorkOrderPayload { readonly cancellation_reason: string; readonly actual_cost_minor?: string; }
 
 export type ProjectStatus = "planned" | "active" | "on_hold" | "completed" | "cancelled";
 export type ProjectBillingType = "time_and_materials" | "fixed_fee" | "internal";

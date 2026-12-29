@@ -30,7 +30,13 @@ const PRIORITIES: readonly WorkOrderPriority[] = ["low", "medium", "high", "crit
 const STATUSES: readonly WorkOrderStatus[] = ["open", "in_progress", "completed", "cancelled"];
 
 function validMinor(value: string): boolean {
-  return /^(0|[1-9]\d*)$/.test(value.trim());
+  const normalized = value.trim();
+  if (!/^(0|[1-9]\d*)$/.test(normalized)) return false;
+  try {
+    return BigInt(normalized) <= 9223372036854775807n;
+  } catch {
+    return false;
+  }
 }
 
 function statusLabel(status: WorkOrderStatus, isAr: boolean): string {
@@ -213,6 +219,7 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
   const [actualMinor, setActualMinor] = useState("0");
   const [completionNotes, setCompletionNotes] = useState("");
   const [cancelReason, setCancelReason] = useState("");
+  const [cancelActualMinor, setCancelActualMinor] = useState("");
 
   const currencyScale = useCallback((code: string): number | null => {
     const found = currencies.find((item) => item.code === code);
@@ -330,14 +337,21 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
       setError(isAr ? "سبب الإلغاء إلزامي." : "Cancellation reason is required.");
       return;
     }
+    if (action === "cancel" && cancelActualMinor.trim() && !validMinor(cancelActualMinor)) {
+      setError(isAr ? "المصروف الفعلي يجب أن يكون عدداً صحيحاً غير سالب ضمن حدود 64 بت." : "Actual spend must be a non-negative signed-64-bit minor-unit string.");
+      return;
+    }
     const ok = await mutation(async () => {
       if (action === "assign") return apiClient.assignWorkOrder(aeId, item.id, { employee_id: assignEmployee });
       if (action === "start") return apiClient.startWorkOrder(aeId, item.id);
       if (action === "complete") return apiClient.completeWorkOrder(aeId, item.id, { actual_cost_minor: completionCostMinor.trim(), completion_notes: completionNotes.trim() || null });
-      return apiClient.cancelWorkOrder(aeId, item.id, { cancellation_reason: cancelReason.trim() });
+      return apiClient.cancelWorkOrder(aeId, item.id, {
+        cancellation_reason: cancelReason.trim(),
+        ...(cancelActualMinor.trim() ? { actual_cost_minor: cancelActualMinor.trim() } : {}),
+      });
     }, action === "complete" ? (isAr ? "تم إكمال أمر العمل." : "Work order completed.") : action === "cancel" ? (isAr ? "تم إلغاء أمر العمل." : "Work order cancelled.") : action === "start" ? (isAr ? "بدأ تنفيذ أمر العمل." : "Work order started.") : (isAr ? "تم إسناد أمر العمل." : "Work order assigned."));
     if (ok && action === "complete") { setActualMinor("0"); setCompletionNotes(""); }
-    if (ok && action === "cancel") setCancelReason("");
+    if (ok && action === "cancel") { setCancelReason(""); setCancelActualMinor(""); }
   };
 
   if (!canRead) {
@@ -443,7 +457,7 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
                   {canAssign && lookup.employees.length > 0 && <><select aria-label={isAr ? "الموظف للإسناد" : "Employee to assign"} data-testid={`m41-assign-employee-${item.id}`} value={assignEmployee} onChange={(e) => setAssignEmployee(e.target.value)} className="rounded border bg-transparent p-2 text-xs">{lookup.employees.map((value) => <option key={value.id} value={value.id}>{value.employee_code} — {value.full_name}</option>)}</select><button type="button" disabled={saving || !assignEmployee} onClick={() => void handleAction(item, "assign")} data-testid={`m41-assign-btn-${item.id}`} className="rounded border px-3 py-2 text-xs">{isAr ? "إسناد" : "Assign"}</button></>}
                   {canUpdate && item.status === "open" && <button type="button" disabled={saving} onClick={() => void handleAction(item, "start")} data-testid={`m41-start-btn-${item.id}`} className="inline-flex items-center gap-1 rounded border px-3 py-2 text-xs"><Play className="h-3 w-3" />{isAr ? "بدء التنفيذ" : "Start"}</button>}
                   {canComplete && <><input aria-label={isAr ? "التكلفة الفعلية بالوحدات الصغرى" : "Actual cost in minor units"} data-testid={`m41-actual-cost-input-${item.id}`} name="actual_cost_minor" inputMode="numeric" value={actualMinor} onChange={(e) => setActualMinor(e.target.value)} className="w-36 rounded border bg-transparent p-2 text-xs" /><input aria-label={isAr ? "ملاحظات الإكمال" : "Completion notes"} data-testid={`m41-completion-notes-input-${item.id}`} value={completionNotes} onChange={(e) => setCompletionNotes(e.target.value)} placeholder={isAr ? "ملاحظات الإكمال" : "Completion notes"} className="min-w-36 rounded border bg-transparent p-2 text-xs" /><button type="button" disabled={saving} onClick={() => void handleAction(item, "complete")} data-testid={`m41-complete-btn-${item.id}`} className="rounded border px-3 py-2 text-xs">{isAr ? "إكمال" : "Complete"}</button></>}
-                  {canCancel && <><input data-testid={`m41-cancel-reason-${item.id}`} aria-label={isAr ? "سبب الإلغاء" : "Cancellation reason"} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder={isAr ? "سبب الإلغاء" : "Cancellation reason"} className="min-w-36 rounded border bg-transparent p-2 text-xs" /><button type="button" disabled={saving} onClick={() => void handleAction(item, "cancel")} data-testid={`m41-cancel-btn-${item.id}`} className="rounded border border-red-300 px-3 py-2 text-xs text-red-700">{isAr ? "إلغاء الأمر" : "Cancel"}</button></>}
+                  {canCancel && <><input data-testid={`m41-cancel-reason-${item.id}`} aria-label={isAr ? "سبب الإلغاء" : "Cancellation reason"} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder={isAr ? "سبب الإلغاء" : "Cancellation reason"} className="min-w-36 rounded border bg-transparent p-2 text-xs" /><input data-testid={`m41-cancel-actual-cost-input-${item.id}`} name="actual_cost_minor" inputMode="numeric" aria-label={isAr ? "المصروف الفعلي الاختياري بالوحدات الصغرى" : "Optional actual spend in minor units"} value={cancelActualMinor} onChange={(e) => setCancelActualMinor(e.target.value)} placeholder={isAr ? "المصروف الفعلي (اختياري)" : "Actual spend (optional)"} className="w-40 rounded border bg-transparent p-2 text-xs" /><button type="button" disabled={saving} onClick={() => void handleAction(item, "cancel")} data-testid={`m41-cancel-btn-${item.id}`} className="rounded border border-red-300 px-3 py-2 text-xs text-red-700">{isAr ? "إلغاء الأمر" : "Cancel"}</button></>}
                 </div>
               )}
               {item.completion_notes && <p className="text-xs text-slate-500">{isAr ? "ملاحظات الإكمال:" : "Completion:"} {item.completion_notes}</p>}

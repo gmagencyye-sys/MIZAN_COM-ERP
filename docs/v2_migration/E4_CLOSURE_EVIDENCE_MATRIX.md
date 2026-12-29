@@ -337,3 +337,15 @@ Maintenance expenses are operational records only. This PR intentionally creates
 - M42 adds explicit Web and Chromium evidence for `bom.read`-only users (no create/edit/deactivate controls) and visible error banners on failed save and failed deactivate; no permission catalog expansion.
 - The OpenAPI 3.1 generator and generated contract describe the added summary arrays. No migrations, workflow files, permission catalog, Android source, Room schema or financial-posting paths were changed.
 - PG16/17 and Chromium CI evidence remains pending on the final PR HEAD. This section is implementation evidence only; it does not certify vertical closure. Android Cloud parity remains an open mandatory gap.
+
+---
+
+## PR #27 Owner-authorized M41 cancellation actual-spend and P3 contract addendum (implementation; CI pending)
+
+- The Owner authorized a limited in-PR change after Claude's review.
+- This Owner decision supersedes the earlier PR #17 note that the inclusion of open/cancelled work orders in official variance remained unresolved: official variance is completed-only; ongoing and cancelled amounts remain in their separate arrays.
+ Optional `actual_cost_minor` is now supported on the cancel route, passed to the repository and recorded in the cancel audit summary. It remains non-negative signed-64 BigInt minor units. Omission uses `COALESCE` and preserves the existing database value.
+- The cost-write authorization intentionally mirrors `/complete`: the route checks `work_order.cancel` (as `/complete` checks `work_order.complete`) and does not impose an additional `report.cost_margin.read` write check. That read permission continues to redact response amounts only. Canonical permission definitions/role assignments are unchanged (257; no #258).
+- Web cancel input and Chromium/PG tests now use the actual UI/API path. The former direct SQL actual-cost updates were removed. Negative/overflow values, no-cancel-permission, cross-tenant isolation and idempotency payload mismatch are covered. Audit, no journal/posting/stock/payment side effects and 0.00 reconciliation checks are included.
+- `ongoing_totals_by_currency` and `cancelled_actuals_by_currency` are required by Zod/OpenAPI/Web API. PG regression coverage verifies two completed currencies produce null top-level aggregates and distinct per-currency completed totals.
+- No new migration or Workflow edit is included. This is implementation evidence, not a vertical-closure claim. The new final HEAD's CI has not started at the time of this note; no run identifier/result is recorded until observed live.

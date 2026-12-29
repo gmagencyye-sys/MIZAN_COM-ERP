@@ -971,6 +971,7 @@ export function createPgWorkOrdersPersistencePort(
       idempotencyKey,
       requestHash,
       cancellationReason,
+      actualCostMinor,
       includeCostMargin,
     }) {
       try {
@@ -1006,6 +1007,9 @@ export function createPgWorkOrdersPersistencePort(
               );
             }
 
+            const actualMinorStr = actualCostMinor === undefined
+              ? null
+              : assertInt64Range(parseBigIntMinorString(actualCostMinor, "actual_cost_minor")).toString();
             const upd = await tx.query<WorkOrderRow>(
               `UPDATE public.work_orders
                SET status = 'cancelled',
@@ -1013,10 +1017,11 @@ export function createPgWorkOrdersPersistencePort(
                    cancelled_by_user_id = $4,
                    cancelled_at_utc = now(),
                    updated_by_user_id = $4,
-                   updated_at_utc = now()
+                   updated_at_utc = now(),
+                   actual_cost_minor = COALESCE($5::bigint, actual_cost_minor)
                WHERE accounting_entity_id = $1 AND id = $2
                RETURNING *`,
-              [aeId, workOrderId, cancellationReason, ctx.actor.user_id]
+              [aeId, workOrderId, cancellationReason, ctx.actor.user_id, actualMinorStr]
             );
 
             const unredacted = mapWorkOrderRow(upd.rows[0]!, true);
@@ -1031,7 +1036,7 @@ export function createPgWorkOrdersPersistencePort(
               entityTable: "work_orders",
               entityId: unredacted.id,
               documentNumber: unredacted.work_order_number,
-              summary: `Cancelled work order ${unredacted.work_order_number}: ${cancellationReason}`,
+              summary: `Cancelled work order ${unredacted.work_order_number}: ${cancellationReason}${actualMinorStr === null ? "" : `; actual_cost_minor=${actualMinorStr}`}`,
               requestId,
             });
 

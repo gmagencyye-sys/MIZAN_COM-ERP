@@ -148,6 +148,7 @@ export interface MizanWorkOrdersPersistencePort {
     readonly idempotencyKey: string;
     readonly requestHash: string;
     readonly cancellationReason: string;
+    readonly actualCostMinor?: string;
     readonly includeCostMargin: boolean;
   }): Promise<{ readonly work_order: WorkOrderRecord }>;
 }

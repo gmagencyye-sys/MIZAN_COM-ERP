@@ -4589,16 +4589,90 @@ async function main() {
     assert.equal(m41CancelledFixture.status, 201);
     const m41CancelledId = m41CancelledFixture.json?.data?.work_order?.id;
     assert.ok(m41CancelledId);
-    await asOwner(aeId, async (tx) => tx.query(
-      `UPDATE public.work_orders SET actual_cost_minor = 750
-       WHERE accounting_entity_id = $1 AND id = $2::uuid`,
-      [aeId, m41CancelledId]
-    ));
-    const m41CancelFixture = await signedApiRequest(
-      checkerAuth.idToken, "POST", "/work-orders/" + m41CancelledId + "/cancel",
-      { cancellation_reason: "Cancelled after partial work spend." }
-    );
-    assert.equal(m41CancelFixture.status, 200);
+
+    const cancelEffectsBefore = await asOwner(aeId, async (tx) => {
+      const result = await tx.query(
+        `SELECT
+           (SELECT count(*)::text FROM public.journal_entries) AS journal_entries,
+           (SELECT count(*)::text FROM public.postings) AS postings,
+           (SELECT count(*)::text FROM public.item_batch_movements) AS item_batch_movements,
+           (SELECT count(*)::text FROM public.payments) AS payments`
+      );
+      return result.rows[0];
+    });
+    const [m41CancelListResponse] = await Promise.all([
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "GET" &&
+        response.url().split("?")[0].endsWith("/api/v1/entities/" + aeId + "/work-orders")
+      ),
+      checkerPage.getByTestId("m41-refresh-btn").click(),
+    ]);
+    assert.equal(m41CancelListResponse.status(), 200);
+    const cancelledCard = checkerPage.getByTestId("m41-work-order-WO-M41-CANCELLED-" + suffix);
+    await cancelledCard.waitFor();
+    await cancelledCard.getByTestId("m41-cancel-reason-" + m41CancelledId).fill("Cancelled after partial work spend.");
+    await cancelledCard.getByTestId("m41-cancel-actual-cost-input-" + m41CancelledId).fill("750");
+    const [m41CancelRequest, m41CancelResponse] = await Promise.all([
+      checkerPage.waitForRequest((request) =>
+        request.method() === "POST" &&
+        request.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41CancelledId + "/cancel")
+      ),
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41CancelledId + "/cancel") &&
+        response.status() === 200
+      ),
+      cancelledCard.getByTestId("m41-cancel-btn-" + m41CancelledId).click(),
+    ]).then(([request, response]) => [request, response]);
+    assert.match(m41CancelRequest.postData() ?? "", /"actual_cost_minor":"750"/);
+    const m41CancelJson = await m41CancelResponse.json();
+    assert.equal(m41CancelJson.data.work_order.status, "cancelled");
+    assert.equal(m41CancelJson.data.work_order.actual_cost_minor, "750");
+
+    const cancelProof = await asOwner(aeId, async (tx) => {
+      const row = await tx.query(
+        `SELECT status, actual_cost_minor::text
+         FROM public.work_orders
+         WHERE accounting_entity_id = $1 AND id = $2::uuid`,
+        [aeId, m41CancelledId]
+      );
+      const audit = await tx.query(
+        `SELECT action, summary FROM public.audit_logs
+         WHERE accounting_entity_id = $1 AND entity_table = 'work_orders' AND entity_id = $2::uuid
+         ORDER BY created_at_utc DESC LIMIT 1`,
+        [aeId, m41CancelledId]
+      );
+      const effects = await tx.query(
+        `SELECT
+           (SELECT count(*)::text FROM public.journal_entries) AS journal_entries,
+           (SELECT count(*)::text FROM public.postings) AS postings,
+           (SELECT count(*)::text FROM public.item_batch_movements) AS item_batch_movements,
+           (SELECT count(*)::text FROM public.payments) AS payments`
+      );
+      const reconciliation = await tx.query(
+        `SELECT 'AR' AS ledger, variance_minor::text FROM public.v_reconciliation_ar
+         UNION ALL SELECT 'AP', variance_minor::text FROM public.v_reconciliation_ap
+         UNION ALL SELECT 'INVENTORY', variance_minor::text FROM public.v_reconciliation_inventory
+         UNION ALL SELECT 'CASH', variance_minor::text FROM public.v_reconciliation_cash
+         UNION ALL SELECT 'FIXED_ASSETS', variance_minor::text FROM public.v_reconciliation_fixed_assets WHERE accounting_entity_id = $1`,
+        [aeId]
+      );
+      return {
+        row: row.rows[0] ?? null,
+        audit: audit.rows[0] ?? null,
+        effects: effects.rows[0] ?? null,
+        reconciliation: reconciliation.rows as Array<{ ledger: string; variance_minor: string }>,
+      };
+    });
+    assert.equal(cancelProof.row?.status, "cancelled");
+    assert.equal(cancelProof.row?.actual_cost_minor, "750");
+    assert.equal(cancelProof.audit?.action, "work_order.cancelled");
+    assert.match(cancelProof.audit?.summary ?? "", /actual_cost_minor=750/);
+    assert.deepEqual(cancelProof.effects, cancelEffectsBefore, "cancel actual spend must create zero GL journal/posting, inventory movement or payment rows");
+    assert.equal(cancelProof.reconciliation.length, 5);
+    for (const row of cancelProof.reconciliation) {
+      assert.equal(row.variance_minor, "0", `${row.ledger} reconciliation must remain 0.00 after cancellation with actual spend`);
+    }
 
     const [m41SummaryResponse] = await Promise.all([
       checkerPage.waitForResponse((response) =>

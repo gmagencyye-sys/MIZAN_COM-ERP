@@ -3508,3 +3508,18 @@ This is an append-only addendum. Prior execution history is retained without rew
 - M42 tests cover `bom.read`-only no-write controls and visible save/deactivate failure banners.
 - OpenAPI generator and generated contract updated. No migration, workflow, permissions catalog, Android source, Room v8, Firestore, production Online-Only guard, old migration or `EXTERNAL_TRUTH_SNAPSHOT.json` was changed.
 - PR #27 CI has not yet run on a final PR HEAD; no vertical closure or accounting/inventory posting is claimed. Android M41/M42 remain `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`.
+
+---
+
+## PR #27 — Owner-authorized M41 cancellation actual-spend + P3 contract hardening (implementation record; CI pending)
+
+- Parent PR HEAD: `4476707997507c8f7eb9ad9e16c6071c73115f52`;
+- This Owner decision supersedes the earlier PR #17 note that the inclusion of open/cancelled work orders in official variance remained unresolved: official variance is completed-only; ongoing and cancelled amounts remain in their separate arrays.
+ branch: `feat/pr27-e4-m41-m42-cost-variance-bom-tests`. This addendum records the Owner-authorized in-PR changes only; it is not a merge or vertical-closure claim.
+- Cancel REST/Zod/OpenAPI now accepts optional canonical `actual_cost_minor` as a non-negative BigInt minor-unit decimal string within signed-64 range. The repository uses `COALESCE($5::bigint, actual_cost_minor)`, so an omitted amount preserves any stored value; explicit zero remains a deliberate write. The amount is included in the request payload hash/idempotency comparison and in the `work_order.cancelled` audit summary.
+- Web cancel UI adds an optional Arabic/English actual-spend input under the existing `work_order.cancel` action gate. It validates canonical decimal strings and the signed-64 maximum with BigInt; no floating-point or unsafe Number conversion is used. The browser test now enters the amount through the visible form and real cancel REST route; the PostgreSQL test does the same through the API. Direct SQL writes to `work_orders.actual_cost_minor` were removed from those tests.
+- Permission rule preserved, with no catalog change: `/complete` requires `work_order.complete` for the write and does not require `report.cost_margin.read`; that read permission only controls whether cost values are returned or redacted. `/cancel` analogously requires `work_order.cancel` and does not add a `report.cost_margin.read` write gate; its `includeCostMargin` flag only controls response redaction. Existing RBAC role assignments remain unchanged.
+- Negative coverage includes negative cost, signed-64 overflow, missing `work_order.cancel`, cross-tenant cancel/write attempt, and changed-amount idempotency replay. Audit records the supplied amount. Cancel with actual spend is asserted to add no journal, posting, stock movement or payment rows; all five reconciliation views remain at zero (0.00).
+- P3 contract hardening: `ongoing_totals_by_currency` and `cancelled_actuals_by_currency` are now required in Zod/OpenAPI/Web API types. PostgreSQL coverage includes two completed work orders in SAR and USD, proving top-level single-currency totals are null and amounts remain separated in `totals_by_currency`.
+- Generated OpenAPI JSON was updated with the explicit cancel payload/command schemas. No migration, Workflow, permission catalog, Android source, Room v8, Firestore, production Online-Only guard, protected asset or `EXTERNAL_TRUTH_SNAPSHOT.json` was changed. Canonical permissions remain 257; no #258.
+- CI on the new exact HEAD: **not started at the time this documentation commit is authored**. No Run ID or result is recorded here; verify and record the exact-head 10/10 result separately after Actions starts.

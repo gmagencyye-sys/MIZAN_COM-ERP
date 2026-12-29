@@ -136,8 +136,21 @@ export const CancelWorkOrderPayloadSchema = z
       .trim()
       .min(1, "cancellation_reason is required.")
       .max(500),
+    actual_cost_minor: NonNegativeMinorStringSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((val, ctx) => {
+    if (val.actual_cost_minor === undefined) return;
+    try {
+      assertInt64Range(parseBigIntMinorString(val.actual_cost_minor, "actual_cost_minor"));
+    } catch (err) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["actual_cost_minor"],
+        message: err instanceof Error ? err.message : "Invalid actual_cost_minor.",
+      });
+    }
+  });
 
 const CostTotalMinorSchema = z.string().regex(/^-?(0|[1-9]\d*)$/).nullable();
 
@@ -178,8 +191,8 @@ export const WorkOrderSummarySchema = z
     cancelled_count: z.number().int().nonnegative(),
     cost_currency_code: z.string().regex(/^[A-Z]{3,10}$/).nullable(),
     totals_by_currency: z.array(WorkOrderCurrencyTotalsSchema),
-    ongoing_totals_by_currency: z.array(WorkOrderOngoingCurrencyTotalsSchema).optional(),
-    cancelled_actuals_by_currency: z.array(WorkOrderCancelledCurrencyActualsSchema).optional(),
+    ongoing_totals_by_currency: z.array(WorkOrderOngoingCurrencyTotalsSchema),
+    cancelled_actuals_by_currency: z.array(WorkOrderCancelledCurrencyActualsSchema),
     total_estimated_cost_minor: CostTotalMinorSchema,
     total_actual_cost_minor: CostTotalMinorSchema,
     total_cost_variance_minor: CostTotalMinorSchema,

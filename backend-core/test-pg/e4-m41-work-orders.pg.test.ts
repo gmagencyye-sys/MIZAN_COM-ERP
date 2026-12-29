@@ -631,23 +631,111 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
         aeId: w.aeA,
         subPath: `/work-orders/${wo2Id}/cancel`,
         token: "tok-m41-op-a",
-        payload: { cancellation_reason: "Not needed" },
+        payload: { cancellation_reason: "Not allowed to cancel", actual_cost_minor: "500" },
       });
-      assert.equal(opCancel.status, 403);
+      assert.equal(opCancel.status, 403, "actual-cost payload must not bypass work_order.cancel");
 
+      const negativeCancel = await sendSignedCommand({
+        app,
+        method: "POST",
+        aeId: w.aeA,
+        subPath: `/work-orders/${wo2Id}/cancel`,
+        token: "tok-m41-admin-a",
+        payload: { cancellation_reason: "Invalid negative amount", actual_cost_minor: "-1" },
+      });
+      assert.equal(negativeCancel.status, 422);
+      const overflowCancel = await sendSignedCommand({
+        app,
+        method: "POST",
+        aeId: w.aeA,
+        subPath: `/work-orders/${wo2Id}/cancel`,
+        token: "tok-m41-admin-a",
+        payload: { cancellation_reason: "Invalid signed-64 overflow", actual_cost_minor: "9223372036854775808" },
+      });
+      assert.equal(overflowCancel.status, 422);
+
+      const crossTenantCancel = await sendSignedCommand({
+        app,
+        method: "POST",
+        aeId: w.aeB,
+        subPath: `/work-orders/${wo2Id}/cancel`,
+        token: "tok-m41-owner-b",
+        payload: { cancellation_reason: "Cross-tenant attempt", actual_cost_minor: "999" },
+      });
+      assert.equal(crossTenantCancel.status, 404, "tenant B cannot cancel or write cost on tenant A's work order");
+
+      const cancelEffectsBeforeResult = await db.adminExec.query<{ journal_entries: string; postings: string; item_batch_movements: string; payments: string; }>(`SELECT
+        (SELECT count(*)::text FROM public.journal_entries) AS journal_entries,
+        (SELECT count(*)::text FROM public.postings) AS postings,
+        (SELECT count(*)::text FROM public.item_batch_movements) AS item_batch_movements,
+        (SELECT count(*)::text FROM public.payments) AS payments`);
+      const cancelEffectsBefore = cancelEffectsBeforeResult.rows[0];
+      assert.ok(cancelEffectsBefore);
+
+      const cancelPayload = { cancellation_reason: "Superseded by WO-2026-001", actual_cost_minor: "750" };
+      const cancelIdempotencyKey = `idem-cancel-${randomUUID()}`;
       const adminCancel = await sendSignedCommand({
         app,
         method: "POST",
         aeId: w.aeA,
         subPath: `/work-orders/${wo2Id}/cancel`,
         token: "tok-m41-admin-a",
-        payload: { cancellation_reason: "Superseded by WO-2026-001" },
+        payload: cancelPayload,
+        idemKey: cancelIdempotencyKey,
       });
       assert.equal(adminCancel.status, 200);
-      assert.equal(
-        (adminCancel.json["data"] as { work_order: Record<string, unknown> }).work_order["status"],
-        "cancelled"
+      const adminCancelledRecord = (adminCancel.json["data"] as { work_order: Record<string, unknown> }).work_order;
+      assert.equal(adminCancelledRecord["status"], "cancelled");
+      assert.equal(adminCancelledRecord["actual_cost_minor"], "750");
+
+      const cancelReplay = await sendSignedCommand({
+        app,
+        method: "POST",
+        aeId: w.aeA,
+        subPath: `/work-orders/${wo2Id}/cancel`,
+        token: "tok-m41-admin-a",
+        payload: cancelPayload,
+        idemKey: cancelIdempotencyKey,
+      });
+      assert.equal(cancelReplay.status, 200, "identical cancellation payload replays idempotently");
+      const cancelChangedAmountReplay = await sendSignedCommand({
+        app,
+        method: "POST",
+        aeId: w.aeA,
+        subPath: `/work-orders/${wo2Id}/cancel`,
+        token: "tok-m41-admin-a",
+        payload: { ...cancelPayload, actual_cost_minor: "751" },
+        idemKey: cancelIdempotencyKey,
+      });
+      assert.equal(cancelChangedAmountReplay.status, 422, "actual_cost_minor participates in canonical idempotency request hash");
+
+      const cancelAudit = await db.adminExec.query<{ action: string; summary: string }>(
+        `SELECT action, summary FROM public.audit_logs
+         WHERE accounting_entity_id = $1 AND entity_table = 'work_orders' AND entity_id = $2::uuid
+         ORDER BY created_at_utc DESC LIMIT 1`,
+        [w.aeA, wo2Id]
       );
+      assert.equal(cancelAudit.rows[0]?.action, "work_order.cancelled");
+      assert.match(cancelAudit.rows[0]?.summary ?? "", /actual_cost_minor=750/);
+
+      const cancelEffectsAfterResult = await db.adminExec.query<{ journal_entries: string; postings: string; item_batch_movements: string; payments: string; }>(`SELECT
+        (SELECT count(*)::text FROM public.journal_entries) AS journal_entries,
+        (SELECT count(*)::text FROM public.postings) AS postings,
+        (SELECT count(*)::text FROM public.item_batch_movements) AS item_batch_movements,
+        (SELECT count(*)::text FROM public.payments) AS payments`);
+      assert.deepEqual(cancelEffectsAfterResult.rows[0], cancelEffectsBefore, "cancel with actual spend creates no GL journal/posting, inventory movement, or cash payment");
+      for (const view of [
+        "v_reconciliation_ar",
+        "v_reconciliation_ap",
+        "v_reconciliation_inventory",
+        "v_reconciliation_cash",
+        "v_reconciliation_fixed_assets",
+      ]) {
+        const reconciliation = await db.adminExec.query<{ variance_minor: string }>(`SELECT variance_minor::text FROM public.${view}`);
+        for (const row of reconciliation.rows) {
+          assert.equal(row.variance_minor, "0", `${view} must remain 0.00 after cancellation with actual spend`);
+        }
+      }
 
       // Cancelled rows are immutable through REST and direct PostgreSQL writes.
       const patchCancelled = await sendSignedCommand({
@@ -800,14 +888,17 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
         });
         assert.equal(res.status, 200);
       };
-      const cancelCalibration = async (id: string) => {
+      const cancelCalibration = async (id: string, actualCostMinor?: string) => {
         const res = await sendSignedCommand({
           app,
           method: "POST",
           aeId: w.aeA,
           subPath: `/work-orders/${id}/cancel`,
           token: "tok-m41-owner-a",
-          payload: { cancellation_reason: "Cancelled after incurred spend." },
+          payload: {
+            cancellation_reason: "Cancelled after incurred spend.",
+            ...(actualCostMinor === undefined ? {} : { actual_cost_minor: actualCostMinor }),
+          },
         });
         assert.equal(res.status, 200);
       };
@@ -821,25 +912,24 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
 
       const completedSarId = await createCalibration("WO-CUR-SAR-COMPLETE", "SAR", "9007199254740993");
       await completeCalibration(completedSarId, "9007199254741993");
+      const completedUsdId = await createCalibration("WO-CUR-USD-COMPLETE", "USD", "1200");
+      await completeCalibration(completedUsdId, "1500");
       await createCalibration("WO-CUR-SAR-OPEN", "SAR", "1000");
       const inProgressUsdId = await createCalibration("WO-CUR-USD-PROGRESS", "USD", "2500");
       await startCalibration(inProgressUsdId);
       const cancelledSarId = await createCalibration("WO-CUR-SAR-CANCELLED", "SAR", "2000");
-      await db.adminExec.query(
-        `UPDATE public.work_orders
-         SET actual_cost_minor = $1::bigint
-         WHERE accounting_entity_id = $2 AND id = $3::uuid`,
-        ["750", w.aeA, cancelledSarId]
-      );
-      await cancelCalibration(cancelledSarId);
+      await cancelCalibration(cancelledSarId, "750");
+      const cancelledUsdId = await createCalibration("WO-CUR-USD-CANCELLED-NO-COST", "USD", "3000");
+      await cancelCalibration(cancelledUsdId);
 
       const mixed = await readSummary("tok-m41-owner-a", "work_order_type=calibration");
-      assert.equal(mixed.cost_currency_code, "SAR");
-      assert.equal(mixed.total_estimated_cost_minor, "9007199254740993");
-      assert.equal(mixed.total_actual_cost_minor, "9007199254741993");
-      assert.equal(mixed.total_cost_variance_minor, "1000");
+      assert.equal(mixed.cost_currency_code, null);
+      assert.equal(mixed.total_estimated_cost_minor, null);
+      assert.equal(mixed.total_actual_cost_minor, null);
+      assert.equal(mixed.total_cost_variance_minor, null);
       assert.deepEqual(mixed.totals_by_currency, [
         { currency_code: "SAR", total_estimated_cost_minor: "9007199254740993", total_actual_cost_minor: "9007199254741993", total_cost_variance_minor: "1000" },
+        { currency_code: "USD", total_estimated_cost_minor: "1200", total_actual_cost_minor: "1500", total_cost_variance_minor: "300" },
       ]);
       assert.deepEqual(mixed.ongoing_totals_by_currency, [
         { currency_code: "SAR", open_count: 1, in_progress_count: 0, total_estimated_cost_minor: "1000", total_actual_cost_minor: "0", indicative_cost_variance_minor: "-1000" },
@@ -847,12 +937,14 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
       ]);
       assert.deepEqual(mixed.cancelled_actuals_by_currency, [
         { currency_code: "SAR", cancelled_count: 1, actual_spent_minor: "750" },
+        { currency_code: "USD", cancelled_count: 1, actual_spent_minor: "0" },
       ]);
 
       const redacted = await readSummary("tok-m41-view-a", "work_order_type=calibration");
       assert.equal(redacted.total_estimated_cost_minor, null);
       assert.deepEqual(redacted.totals_by_currency, [
         { currency_code: "SAR", total_estimated_cost_minor: null, total_actual_cost_minor: null, total_cost_variance_minor: null },
+        { currency_code: "USD", total_estimated_cost_minor: null, total_actual_cost_minor: null, total_cost_variance_minor: null },
       ]);
       assert.deepEqual(redacted.ongoing_totals_by_currency, [
         { currency_code: "SAR", open_count: 1, in_progress_count: 0, total_estimated_cost_minor: null, total_actual_cost_minor: null, indicative_cost_variance_minor: null },
@@ -860,6 +952,7 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
       ]);
       assert.deepEqual(redacted.cancelled_actuals_by_currency, [
         { currency_code: "SAR", cancelled_count: 1, actual_spent_minor: null },
+        { currency_code: "USD", cancelled_count: 1, actual_spent_minor: null },
       ]);
     } finally {
       await db.close();

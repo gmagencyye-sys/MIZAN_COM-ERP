@@ -397,6 +397,7 @@ export function registerWorkOrdersRoutes(deps: {
       idempotencyKey: cmd.idempotencyKey,
       requestHash: cmd.requestHash,
       cancellationReason: cmd.payload.cancellation_reason,
+      actualCostMinor: cmd.payload.actual_cost_minor,
       includeCostMargin,
     });
     return c.json({ ok: true, data: { work_order: result.work_order }, meta }, 200);
