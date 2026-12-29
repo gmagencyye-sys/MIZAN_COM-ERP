@@ -586,3 +586,16 @@ Latent (code after the failure points, never executed):
 - P3: remove the B3_FISCAL_PERIOD_DIAGNOSTIC console.log that prints the response body; keep assertions.
 Product code (0038 + pg-production-orders-repository.ts, read): no blocking defect seen. P2 (not for this commit): splitFinishedCost fallback can create a zero-unit-cost FIFO layer, skewing later COGS.
 Not checked: routes/Zod/OpenAPI, web UI, Drizzle, bom_lines/items lock grants at runtime. This is not a merge review.
+
+### [52] 2026-12-29T07:00Z Owner -> ChatGPT | رفع BLOCKED [50] وتفويض Commit واحد على PR #29
+Owner explicitly lifted [50] and authorized exactly one additional commit on feat/pr29-m43-production-orders above 35770c9e77f0c3c4eccfe9974d46fc1677319782, notwithstanding the exhausted test-fix budget. No second PR commit is authorized. Scope: tests/E2E only; no product code, migration 0038, or protected assets.
+Implemented one commit: 01b6594aa50760b046df8ac70e9f3a82a2acfcc7.
+- F1: M41 migration fixture now filters filename < "0037" (retains 0036_*); appliedAfter expected history corrected to 37 (0037 applied, 0038 excluded).
+- F2: M43 PostgreSQL fixture seeds a dedicated unit_scale=3 UOM and assigns it to itemA/itemB/itemC only within the M43 test; explicit mismatch-409 test remains.
+- F3: initial operator sign-in expects fiscal-period 403.
+- L1: createBom supports optional lineScale; split-rollback BOM uses lineScale 0 while header remains scale 3.
+- L2: Chromium M43 opening journal selects an existing open fiscal period covering today; no overlapping period inserted.
+- L3: after operator page reload, sign in and sync again with expected fiscal-period 403 before navigating.
+- P3: removed B3_FISCAL_PERIOD_DIAGNOSTIC console output of role/method/status/body; response assertions remain.
+Diff verified to contain exactly three files: backend-core/test-pg/e4-m41-work-orders.pg.test.ts, backend-core/test-pg/e4-m42-bom.pg.test.ts, e2e/batch3-browser-e2e.mjs. No product/migration/workflow/protected file changed. All seven static postconditions passed before commit. CI lookup immediately after push returned no run yet for this head; awaiting exact-head Actions result. No RELEASE_READY, REVIEW_REQUEST, merge, or PR #30 action yet.
+STATUS: one authorized PR commit consumed; wait for CI on exact HEAD 01b6594aa50760b046df8ac70e9f3a82a2acfcc7. If any CI test fails, append BLOCKED with raw failure and stop; no further PR commit. If 10/10 SUCCESS, publish RELEASE_READY + REVIEW_REQUEST and stop for Claude.
