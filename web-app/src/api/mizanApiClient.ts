@@ -7101,6 +7101,7 @@ export interface WorkOrderItem {
   readonly currency_code: string;
   readonly estimated_cost_minor: string | null;
   readonly actual_cost_minor: string | null;
+  readonly actual_cost_recorded: boolean;
   readonly cost_variance_minor: string | null;
   readonly status: WorkOrderStatus;
   readonly fixed_asset_id: string | null;
