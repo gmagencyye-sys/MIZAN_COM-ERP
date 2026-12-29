@@ -9,6 +9,10 @@ import {
   CreateBackupJobPayloadSchema,
   CreateCrmLeadPayloadSchema,
   CreateCrmOpportunityPayloadSchema,
+  UpdateCrmLeadPayloadSchema,
+  ConvertCrmLeadPayloadSchema,
+  UpdateCrmOpportunityPayloadSchema,
+  CloseCrmOpportunityPayloadSchema,
   CreateInstallmentSchedulePayloadSchema,
   CreatePriceTierPayloadSchema,
   CreatePurchaseOrderPayloadSchema,
@@ -70,6 +74,7 @@ async function parseE3Command<TSchema extends z.ZodTypeAny>(params: {
   readonly commandId: string;
   readonly payload: z.infer<TSchema>;
   readonly requestHash: string;
+  readonly expectedVersion?: number;
 }> {
   const idempotencyKey = params.requireIdempotencyKeyHeader(params.c);
   const rawBody = await params.c.req.json().catch(() => null);
@@ -106,6 +111,7 @@ async function parseE3Command<TSchema extends z.ZodTypeAny>(params: {
     commandId: env.command_id,
     payload: env.payload,
     requestHash,
+    ...(env.expected_version !== undefined ? { expectedVersion: env.expected_version } : {}),
   };
 }
 
@@ -271,14 +277,14 @@ export function registerE3Routes(deps: {
 
   app.get("/api/v1/entities/:aeId/crm/leads", async (c) => {
     const meta = buildMeta(c);
-    const { ctx, e3 } = await authAndPerm(c, "party_identity.read");
+    const { ctx, e3 } = await authAndPerm(c, "crm_lead.read");
     const items = await e3.listCrmLeads({ ctx });
     return c.json({ ok: true, data: { items }, meta }, 200);
   });
 
   app.post("/api/v1/entities/:aeId/crm/leads", async (c) => {
     const meta = buildMeta(c);
-    const { aeId, ctx, e3 } = await authAndPerm(c, "party_link.create");
+    const { aeId, ctx, e3 } = await authAndPerm(c, "crm_lead.create");
     const cmd = await parseE3Command({
       c,
       schema: CreateCrmLeadPayloadSchema,
@@ -294,14 +300,14 @@ export function registerE3Routes(deps: {
 
   app.get("/api/v1/entities/:aeId/crm/opportunities", async (c) => {
     const meta = buildMeta(c);
-    const { ctx, e3 } = await authAndPerm(c, "party_identity.read");
+    const { ctx, e3 } = await authAndPerm(c, "crm_opportunity.read");
     const items = await e3.listCrmOpportunities({ ctx });
     return c.json({ ok: true, data: { items }, meta }, 200);
   });
 
   app.post("/api/v1/entities/:aeId/crm/opportunities", async (c) => {
     const meta = buildMeta(c);
-    const { aeId, ctx, e3 } = await authAndPerm(c, "party_link.create");
+    const { aeId, ctx, e3 } = await authAndPerm(c, "crm_opportunity.create");
     const cmd = await parseE3Command({
       c,
       schema: CreateCrmOpportunityPayloadSchema,
@@ -313,6 +319,40 @@ export function registerE3Routes(deps: {
     });
     const res = await e3.createCrmOpportunity({ ctx, ...cmd, nowUtcIso: clock.nowUtcIso(), meta });
     return c.json(res.body, res.statusCode);
+  });
+
+
+  app.patch("/api/v1/entities/:aeId/crm/leads/:leadId", async (c) => {
+    const meta = buildMeta(c); const leadId = assertUuidParam(c.req.param("leadId"), "leadId");
+    const { aeId, ctx, e3 } = await authAndPerm(c, "crm_lead.update");
+    const cmd = await parseE3Command({ c, schema: UpdateCrmLeadPayloadSchema, method: "PATCH", path: `/api/v1/entities/${aeId}/crm/leads/${leadId}`, aeId, label: "CRM lead update", requireIdempotencyKeyHeader });
+    if (cmd.expectedVersion === undefined) throw new MizanApiError("VALIDATION_FAILED", "expected_version is required.");
+    const out = await e3.updateCrmLead({ ctx, ...cmd, leadId, expectedVersion: cmd.expectedVersion, nowUtcIso: clock.nowUtcIso(), meta });
+    return c.json(out.body, out.statusCode);
+  });
+  app.post("/api/v1/entities/:aeId/crm/leads/:leadId/convert", async (c) => {
+    const meta = buildMeta(c); const leadId = assertUuidParam(c.req.param("leadId"), "leadId");
+    const { aeId, ctx, e3 } = await authAndPerm(c, "crm_lead.convert");
+    const cmd = await parseE3Command({ c, schema: ConvertCrmLeadPayloadSchema, method: "POST", path: `/api/v1/entities/${aeId}/crm/leads/${leadId}/convert`, aeId, label: "CRM lead conversion", requireIdempotencyKeyHeader });
+    if (cmd.expectedVersion === undefined) throw new MizanApiError("VALIDATION_FAILED", "expected_version is required.");
+    const out = await e3.convertCrmLead({ ctx, ...cmd, leadId, expectedVersion: cmd.expectedVersion, nowUtcIso: clock.nowUtcIso(), meta });
+    return c.json(out.body, out.statusCode);
+  });
+  app.patch("/api/v1/entities/:aeId/crm/opportunities/:opportunityId", async (c) => {
+    const meta = buildMeta(c); const opportunityId = assertUuidParam(c.req.param("opportunityId"), "opportunityId");
+    const { aeId, ctx, e3 } = await authAndPerm(c, "crm_opportunity.update");
+    const cmd = await parseE3Command({ c, schema: UpdateCrmOpportunityPayloadSchema, method: "PATCH", path: `/api/v1/entities/${aeId}/crm/opportunities/${opportunityId}`, aeId, label: "CRM opportunity update", requireIdempotencyKeyHeader });
+    if (cmd.expectedVersion === undefined) throw new MizanApiError("VALIDATION_FAILED", "expected_version is required.");
+    const out = await e3.updateCrmOpportunity({ ctx, ...cmd, opportunityId, expectedVersion: cmd.expectedVersion, nowUtcIso: clock.nowUtcIso(), meta });
+    return c.json(out.body, out.statusCode);
+  });
+  app.post("/api/v1/entities/:aeId/crm/opportunities/:opportunityId/close", async (c) => {
+    const meta = buildMeta(c); const opportunityId = assertUuidParam(c.req.param("opportunityId"), "opportunityId");
+    const { aeId, ctx, e3 } = await authAndPerm(c, "crm_opportunity.close");
+    const cmd = await parseE3Command({ c, schema: CloseCrmOpportunityPayloadSchema, method: "POST", path: `/api/v1/entities/${aeId}/crm/opportunities/${opportunityId}/close`, aeId, label: "CRM opportunity close", requireIdempotencyKeyHeader });
+    if (cmd.expectedVersion === undefined) throw new MizanApiError("VALIDATION_FAILED", "expected_version is required.");
+    const out = await e3.closeCrmOpportunity({ ctx, ...cmd, opportunityId, expectedVersion: cmd.expectedVersion, nowUtcIso: clock.nowUtcIso(), meta });
+    return c.json(out.body, out.statusCode);
   });
 
   // ===========================================================================

@@ -3,6 +3,10 @@ import type {
   CreateBackupJobPayload,
   CreateCrmLeadPayload,
   CreateCrmOpportunityPayload,
+  UpdateCrmLeadPayload,
+  ConvertCrmLeadPayload,
+  UpdateCrmOpportunityPayload,
+  CloseCrmOpportunityPayload,
   CreateInstallmentSchedulePayload,
   CreatePriceTierPayload,
   CreatePurchaseOrderPayload,
@@ -28,11 +32,22 @@ export interface E3CommandResult {
   readonly body: Record<string, unknown>;
 }
 
+export interface E3CrmLeadListRow extends Record<string, unknown> {
+  readonly id: string;
+  readonly version: number;
+}
+
+export interface E3CrmOpportunityListRow extends Record<string, unknown> {
+  readonly id: string;
+  readonly version: number;
+}
+
 export interface E3CommandParams<T> {
   readonly ctx: TrustedRequestContext;
   readonly commandId: string;
   readonly idempotencyKey: string;
   readonly requestHash: string;
+  readonly expectedVersion?: number;
   readonly payload: T;
   readonly nowUtcIso: string;
   readonly meta: ResponseMeta;
@@ -62,10 +77,14 @@ export interface MizanE3PersistencePort {
     readonly tierCode?: string | undefined;
   }): Promise<Record<string, unknown> | null>;
 
-  listCrmLeads(params: { readonly ctx: TrustedRequestContext }): Promise<readonly Record<string, unknown>[]>;
+  listCrmLeads(params: { readonly ctx: TrustedRequestContext }): Promise<readonly E3CrmLeadListRow[]>;
   createCrmLead(params: E3CommandParams<CreateCrmLeadPayload>): Promise<E3CommandResult>;
-  listCrmOpportunities(params: { readonly ctx: TrustedRequestContext }): Promise<readonly Record<string, unknown>[]>;
+  updateCrmLead(params: E3CommandParams<UpdateCrmLeadPayload> & { readonly leadId: string; readonly expectedVersion: number }): Promise<E3CommandResult>;
+  convertCrmLead(params: E3CommandParams<ConvertCrmLeadPayload> & { readonly leadId: string; readonly expectedVersion: number }): Promise<E3CommandResult>;
+  listCrmOpportunities(params: { readonly ctx: TrustedRequestContext }): Promise<readonly E3CrmOpportunityListRow[]>;
   createCrmOpportunity(params: E3CommandParams<CreateCrmOpportunityPayload>): Promise<E3CommandResult>;
+  updateCrmOpportunity(params: E3CommandParams<UpdateCrmOpportunityPayload> & { readonly opportunityId: string; readonly expectedVersion: number }): Promise<E3CommandResult>;
+  closeCrmOpportunity(params: E3CommandParams<CloseCrmOpportunityPayload> & { readonly opportunityId: string; readonly expectedVersion: number }): Promise<E3CommandResult>;
 
   // M08 Sales Orders
   listSalesOrders(params: { readonly ctx: TrustedRequestContext }): Promise<readonly Record<string, unknown>[]>;

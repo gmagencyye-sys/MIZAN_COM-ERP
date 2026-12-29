@@ -80,6 +80,7 @@ import { FinancialReportsView } from "./components/batch3/FinancialReportsView";
 import { UnifiedPartiesView } from "./components/o2c/UnifiedPartiesView";
 import { PriceTiersView } from "./components/commercial/PriceTiersView";
 import { CrmWorkspaceView } from "./components/commercial/CrmWorkspaceView";
+import { BookingsWorkspaceView } from "./components/e4/BookingsWorkspaceView";
 import { RecurringBillingView } from "./components/commercial/RecurringBillingView";
 import { E3OperationalWorkspaceView } from "./components/commercial/E3OperationalWorkspaceView";
 import { CostCentersView } from "./components/e4/CostCentersView";
@@ -98,7 +99,7 @@ export const App: React.FC = () => {
   const [activeSection, setActiveSection] = useState<WorkspaceSectionId>("overview");
   const [ledgerSubTab, setLedgerSubTab] = useState<"journal" | "coa" | "cost_centers" | "budgets" | "employees" | "payroll">("journal");
   const [assetsSubTab, setAssetsSubTab] = useState<"fixed_assets" | "rentals">("fixed_assets");
-  const [operationsSubTab, setOperationsSubTab] = useState<"projects" | "work-orders" | "boms" | "production-orders" | "workbench">("projects");
+  const [operationsSubTab, setOperationsSubTab] = useState<"projects" | "work-orders" | "boms" | "production-orders" | "workbench" | "bookings">("projects");
   const [governanceSubTab, setGovernanceSubTab] = useState<"rbac" | "approvals">("rbac");
   const [commercialSubTab, setCommercialSubTab] = useState<"o2c" | "debit_note" | "parties" | "price_tiers" | "crm" | "recurring" | "e3_operations">("o2c");
   const [settingsSubTab, setSettingsSubTab] = useState<"general" | "studio" | "diagnostics">("general");
@@ -1126,14 +1127,11 @@ export const App: React.FC = () => {
               type="button"
               data-testid="commercial-tab-crm"
               onClick={() => setCommercialSubTab("crm")}
-              className={`min-h-[44px] px-3.5 py-2 rounded-md text-xs font-semibold ${
-                commercialSubTab === "crm"
-                  ? "bg-[#881C2D] text-white"
-                  : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
-              }`}
+              className={`min-h-[44px] px-3.5 py-2 rounded-md text-xs font-semibold ${commercialSubTab === "crm" ? "bg-[#881C2D] text-white" : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"}`}
             >
-              {locale === "ar" ? "إدارة علاقات العملاء (CRM)" : "Customer Relationships (CRM)"}
+              {locale === "ar" ? "إدارة علاقات العملاء (M46)" : "CRM Leads & Opportunities (M46)"}
             </button>
+
           </div>
 
           {commercialSubTab === "o2c" ? (
@@ -1205,14 +1203,7 @@ export const App: React.FC = () => {
               apiClient={apiClient}
             />
           ) : (
-            <CrmWorkspaceView
-              locale={locale}
-              isOnline={isOnline}
-              tenantContext={tenantContext}
-              entityContext={entityContext}
-              apiClient={apiClient}
-              customers={o2cData.customers}
-            />
+            <CrmWorkspaceView locale={locale} isOnline={isOnline} tenantContext={tenantContext} entityContext={entityContext} apiClient={apiClient} customers={o2cData.customers} />
           )}
         </div>
       )}
@@ -1592,6 +1583,9 @@ export const App: React.FC = () => {
             <button type="button" data-testid="operations-tab-production-orders" onClick={() => setOperationsSubTab("production-orders")} className={`min-h-[44px] inline-flex items-center px-4 py-2 rounded-md text-sm font-semibold ${operationsSubTab === "production-orders" ? "bg-[#881C2D] text-white" : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"}`}>
               {locale === "ar" ? "أوامر الإنتاج (M43)" : "Production Orders (M43)"}
             </button>
+            <button type="button" data-testid="operations-tab-bookings" onClick={() => setOperationsSubTab("bookings")} className={`min-h-[44px] inline-flex items-center px-4 py-2 rounded-md text-sm font-semibold ${operationsSubTab === "bookings" ? "bg-[#881C2D] text-white" : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"}`}>
+              {locale === "ar" ? "حجوزات الموارد (M44)" : "Resource Bookings (M44)"}
+            </button>
             <button
               type="button"
               data-testid="operations-tab-workbench"
@@ -1620,6 +1614,8 @@ export const App: React.FC = () => {
             <WorkOrdersView locale={locale} dict={dict} isOnline={isOnline} tenantContext={tenantContext} entityContext={entityContext} apiClient={apiClient} />
           ) : operationsSubTab === "production-orders" ? (
             <ProductionOrdersView locale={locale} dict={dict} isOnline={isOnline} tenantContext={tenantContext} entityContext={entityContext} apiClient={apiClient} />
+          ) : operationsSubTab === "bookings" ? (
+            <BookingsWorkspaceView locale={locale} isOnline={isOnline} tenantContext={tenantContext} entityContext={entityContext} apiClient={apiClient} customers={o2cData.customers} />
           ) : (
             <OperationalModuleView
               locale={locale}

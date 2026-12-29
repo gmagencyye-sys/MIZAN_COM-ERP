@@ -88,6 +88,25 @@ describe("Phase 2-D P0-D — Automated 1:1 Route / OpenAPI 3.1 Parity Gate", () 
     const diskJson = JSON.parse(readFileSync(openApiDiskPath, "utf8")) as Record<string, unknown>;
     assert.deepEqual(diskJson, generated, "Disk OpenAPI artifact is out of sync — run `npm run openapi:generate`.");
 
+    const schemas = (generated["components"] as { schemas: Record<string, unknown> }).schemas;
+    const expectedVersionEnvelope = schemas["ExpectedVersionCommandEnvelope"] as {
+      allOf: Array<{ $ref?: string; required?: string[]; properties?: Record<string, unknown> }>;
+    };
+    assert.equal(expectedVersionEnvelope.allOf[0]?.$ref, "#/components/schemas/CommandEnvelope");
+    assert.ok(expectedVersionEnvelope.allOf[1]?.required?.includes("expected_version"));
+    assert.deepEqual(expectedVersionEnvelope.allOf[1]?.properties?.["expected_version"], { type: "integer", minimum: 1 });
+    const generatedPaths = generated["paths"] as Record<string, Record<string, { requestBody?: { content?: { "application/json"?: { schema?: { $ref?: string } } } } }>>;
+    assert.equal(
+      generatedPaths["/entities/{ae_id}/booking-resources/{resource_id}"]?.["patch"]?.requestBody?.content?.["application/json"]?.schema?.$ref,
+      "#/components/schemas/ExpectedVersionCommandEnvelope",
+      "PATCH booking resource must require expected_version in OpenAPI."
+    );
+    assert.equal(
+      generatedPaths["/entities/{ae_id}/booking-resources/{resource_id}/deactivate"]?.["post"]?.requestBody?.content?.["application/json"]?.schema?.$ref,
+      "#/components/schemas/ExpectedVersionCommandEnvelope",
+      "POST booking resource deactivate must require expected_version in OpenAPI."
+    );
+
     const diskPaths = Object.keys((diskJson["paths"] as Record<string, unknown>) ?? {});
     const deferredPhantomPaths = [
       "/entities/{ae_id}/manufacturing-orders",
@@ -132,6 +151,32 @@ describe("Phase 2-D P0-D — Automated 1:1 Route / OpenAPI 3.1 Parity Gate", () 
     ];
     for (const livePath of rentalLeasesImplementedPaths) {
       assert.equal(diskPaths.includes(livePath), true, `Implemented M39 route '${livePath}' must be documented in OpenAPI.`);
+    }
+
+    const m44ImplementedPaths = [
+      "/entities/{ae_id}/booking-resources",
+      "/entities/{ae_id}/booking-resources/{resource_id}",
+      "/entities/{ae_id}/booking-resources/{resource_id}/deactivate",
+      "/entities/{ae_id}/bookings",
+      "/entities/{ae_id}/bookings/{booking_id}",
+      "/bookings/{booking_id}/draft-invoice",
+      "/entities/{ae_id}/bookings/{booking_id}/check-in",
+      "/entities/{ae_id}/bookings/{booking_id}/check-out",
+      "/entities/{ae_id}/bookings/{booking_id}/cancel",
+    ];
+    for (const livePath of m44ImplementedPaths) {
+      assert.equal(diskPaths.includes(livePath), true, `Implemented M44 route '${livePath}' must be documented in OpenAPI.`);
+    }
+    const m46ImplementedPaths = [
+      "/entities/{ae_id}/crm/leads",
+      "/entities/{ae_id}/crm/leads/{lead_id}",
+      "/entities/{ae_id}/crm/leads/{lead_id}/convert",
+      "/entities/{ae_id}/crm/opportunities",
+      "/entities/{ae_id}/crm/opportunities/{opportunity_id}",
+      "/entities/{ae_id}/crm/opportunities/{opportunity_id}/close",
+    ];
+    for (const livePath of m46ImplementedPaths) {
+      assert.equal(diskPaths.includes(livePath), true, `Implemented M46 route '${livePath}' must be documented in OpenAPI.`);
     }
 
     const batch2ImplementedPaths = [

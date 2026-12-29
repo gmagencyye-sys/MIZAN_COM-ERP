@@ -85,6 +85,14 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       },
     },
   };
+  const expectedVersionCommandRequestBody = {
+    required: true,
+    content: {
+      "application/json": {
+        schema: { $ref: "#/components/schemas/ExpectedVersionCommandEnvelope" },
+      },
+    },
+  };
   const cancelWorkOrderCommandRequestBody = {
     required: true,
     content: {
@@ -2835,6 +2843,71 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           responses: { "201": { description: "CRM opportunity created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
         },
       },
+      "/entities/{ae_id}/crm/leads/{lead_id}": {
+        patch: {
+          operationId: "updateCrmLead",
+          summary: "Update a CRM lead with optimistic version check (M46)",
+          parameters: [aeIdParam, uuidPathParam("lead_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "CRM lead updated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/crm/leads/{lead_id}/convert": {
+        post: {
+          operationId: "convertCrmLead",
+          summary: "Atomically convert a CRM lead to a customer party and optional opportunity (M46)",
+          parameters: [aeIdParam, uuidPathParam("lead_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "CRM lead converted" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/crm/opportunities/{opportunity_id}": {
+        patch: {
+          operationId: "updateCrmOpportunity",
+          summary: "Update a CRM opportunity with optimistic version check (M46)",
+          parameters: [aeIdParam, uuidPathParam("opportunity_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "CRM opportunity updated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/crm/opportunities/{opportunity_id}/close": {
+        post: {
+          operationId: "closeCrmOpportunity",
+          summary: "Close a CRM opportunity as won or lost without automatic invoicing (M46)",
+          parameters: [aeIdParam, uuidPathParam("opportunity_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "CRM opportunity closed" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/booking-resources": {
+        get: { operationId: "listBookingResources", summary: "List bookable resources (M44)", parameters: [aeIdParam, { name: "include_inactive", in: "query", required: false, schema: { type: "boolean" } }], responses: { "200": { description: "Booking resources list" }, ...standardErrorResponses } },
+        post: { operationId: "createBookingResource", summary: "Create a booking resource with slot and tax policy (M44)", parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam], requestBody: commandRequestBody, responses: { "201": { description: "Booking resource created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses } },
+      },
+      "/entities/{ae_id}/booking-resources/{resource_id}": {
+        patch: { operationId: "updateBookingResource", summary: "Update booking resource pricing and tax policy; requires expected_version (M44)", parameters: [aeIdParam, uuidPathParam("resource_id"), idempotencyHeaderParam, requestHashHeaderParam], requestBody: expectedVersionCommandRequestBody, responses: { "200": { description: "Booking resource updated" }, ...standardErrorResponses } },
+      },
+      "/entities/{ae_id}/booking-resources/{resource_id}/deactivate": {
+        post: { operationId: "deactivateBookingResource", summary: "Deactivate a booking resource; requires expected_version (M44)", parameters: [aeIdParam, uuidPathParam("resource_id"), idempotencyHeaderParam, requestHashHeaderParam], requestBody: expectedVersionCommandRequestBody, responses: { "200": { description: "Booking resource deactivated" }, ...standardErrorResponses } },
+      },
+      "/entities/{ae_id}/bookings": {
+        get: { operationId: "listBookings", summary: "List bookings with optional time-window filters (M44)", parameters: [aeIdParam, { name: "from_utc", in: "query", required: false, schema: { type: "string", format: "date-time" } }, { name: "to_utc", in: "query", required: false, schema: { type: "string", format: "date-time" } }], responses: { "200": { description: "Bookings list" }, ...standardErrorResponses } },
+        post: { operationId: "createBooking", summary: "Create a resource booking with immutable BigInt price and tax snapshots (M44)", parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam], requestBody: commandRequestBody, responses: { "201": { description: "Booking created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses } },
+      },
+      "/entities/{ae_id}/bookings/{booking_id}": {
+        patch: { operationId: "updateBooking", summary: "Update an unfinished booking; amounts change only with resource or time (M44)", parameters: [aeIdParam, uuidPathParam("booking_id"), idempotencyHeaderParam, requestHashHeaderParam], requestBody: commandRequestBody, responses: { "200": { description: "Booking updated" }, ...standardErrorResponses } },
+      },
+      "/bookings/{booking_id}/draft-invoice": {
+        post: { operationId: "createBookingDraftInvoice", summary: "Create and link a one-time draft sales invoice for a completed booking (M44)", parameters: [uuidPathParam("booking_id"), { name: "ae_id", in: "query", required: true, schema: { type: "string", format: "uuid" } }, idempotencyHeaderParam, requestHashHeaderParam], requestBody: commandRequestBody, responses: { "201": { description: "Draft invoice created and linked to completed booking" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses } },
+      },
+      "/entities/{ae_id}/bookings/{booking_id}/check-in": {
+        post: { operationId: "checkInBooking", summary: "Check in a confirmed booking (M44)", parameters: [aeIdParam, uuidPathParam("booking_id"), idempotencyHeaderParam, requestHashHeaderParam], requestBody: commandRequestBody, responses: { "200": { description: "Booking checked in" }, ...standardErrorResponses } },
+      },
+      "/entities/{ae_id}/bookings/{booking_id}/check-out": {
+        post: { operationId: "checkOutBooking", summary: "Check out a booking and transition it to completed (M44)", parameters: [aeIdParam, uuidPathParam("booking_id"), idempotencyHeaderParam, requestHashHeaderParam], requestBody: commandRequestBody, responses: { "200": { description: "Booking completed" }, ...standardErrorResponses } },
+      },
+      "/entities/{ae_id}/bookings/{booking_id}/cancel": {
+        post: { operationId: "cancelBooking", summary: "Cancel a non-final booking (M44)", parameters: [aeIdParam, uuidPathParam("booking_id"), idempotencyHeaderParam, requestHashHeaderParam], requestBody: commandRequestBody, responses: { "200": { description: "Booking cancelled" }, ...standardErrorResponses } },
+      },
       "/entities/{ae_id}/sales-orders": {
         get: {
           operationId: "listSalesOrders",
@@ -4859,6 +4932,16 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
             schema_version: { type: "integer", minimum: 1 },
             payload: { type: "object" },
           },
+        },
+        ExpectedVersionCommandEnvelope: {
+          allOf: [
+            { $ref: "#/components/schemas/CommandEnvelope" },
+            {
+              type: "object",
+              required: ["expected_version"],
+              properties: { expected_version: { type: "integer", minimum: 1 } },
+            },
+          ],
         },
         DocumentAttribution: {
           type: "object",

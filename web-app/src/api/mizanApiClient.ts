@@ -292,6 +292,7 @@ export interface E3CrmLead {
   readonly stage: string;
   readonly owner_user_id: string;
   readonly created_at_utc: string;
+  readonly version: number;
 }
 
 export interface E3CrmOpportunity {
@@ -306,6 +307,7 @@ export interface E3CrmOpportunity {
   readonly stage: string;
   readonly owner_user_id: string;
   readonly created_at_utc: string;
+  readonly version: number;
 }
 
 export interface E3CrmLeadListResponse {
@@ -315,6 +317,45 @@ export interface E3CrmLeadListResponse {
 export interface E3CrmOpportunityListResponse {
   readonly items: readonly E3CrmOpportunity[];
 }
+
+export interface M44BookingResource {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly resource_code: string;
+  readonly name: string;
+  readonly currency_code: string;
+  readonly slot_rate_minor: string;
+  readonly slot_minutes: number;
+  readonly tax_rate_id: string | null;
+  readonly tax_category: "exempt" | "zero_rated" | "out_of_scope" | null;
+  readonly is_active: boolean;
+  readonly version: number;
+}
+export interface M44Booking {
+  readonly id: string;
+  readonly accounting_entity_id: string;
+  readonly booking_resource_id: string;
+  readonly party_link_id: string | null;
+  readonly starts_at_utc: string;
+  readonly ends_at_utc: string;
+  readonly status: "tentative" | "confirmed" | "checked_in" | "completed" | "cancelled";
+  readonly version: number;
+  readonly price_rate_minor: string | null;
+  readonly price_currency_code: string | null;
+  readonly price_slot_minutes: number | null;
+  readonly billable_slots: string | null;
+  readonly subtotal_minor: string | null;
+  readonly tax_rate_id_snapshot: string | null;
+  readonly tax_category_snapshot: string | null;
+  readonly tax_rate_bps_snapshot: number | null;
+  readonly tax_amount_minor: string | null;
+  readonly total_minor: string | null;
+  readonly sales_invoice_id: string | null;
+  readonly created_at_utc: string;
+  readonly updated_at_utc: string;
+}
+export interface M44BookingResourceListResponse { readonly items: readonly M44BookingResource[]; }
+export interface M44BookingListResponse { readonly items: readonly M44Booking[]; }
 
 export interface E3PriceTier {
   readonly id: string;
@@ -3691,6 +3732,85 @@ export class MizanWebApiClient {
         wrapCommandEnvelope: true,
       }
     );
+  }
+
+  // --- M44 Resource Bookings ---
+  listBookingResources(aeId: string, includeInactive = false) {
+    const query = includeInactive ? "?include_inactive=true" : "";
+    return this.requestJson<M44BookingResourceListResponse>("GET", `/api/v1/entities/${encodeURIComponent(aeId)}/booking-resources${query}`);
+  }
+  createBookingResource(aeId: string, payload: {
+    readonly resource_code: string; readonly name: string; readonly currency_code: string;
+    readonly slot_rate_minor: string; readonly slot_minutes?: number;
+    readonly tax_rate_id?: string; readonly tax_category?: "exempt" | "zero_rated" | "out_of_scope";
+  }, idempotencyKey?: string) {
+    return this.requestJson<M44BookingResource>("POST", `/api/v1/entities/${encodeURIComponent(aeId)}/booking-resources`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  updateBookingResource(aeId: string, resourceId: string, payload: {
+    readonly name?: string; readonly currency_code?: string; readonly slot_rate_minor?: string;
+    readonly slot_minutes?: number; readonly tax_rate_id?: string | null;
+    readonly tax_category?: "exempt" | "zero_rated" | "out_of_scope" | null;
+  }, expectedVersion: number, idempotencyKey?: string) {
+    return this.requestJson<M44BookingResource>("PATCH", `/api/v1/entities/${encodeURIComponent(aeId)}/booking-resources/${encodeURIComponent(resourceId)}`,
+      { accountingEntityId: aeId, payload, expectedVersion, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  deactivateBookingResource(aeId: string, resourceId: string, expectedVersion: number, idempotencyKey?: string) {
+    return this.requestJson<M44BookingResource>("POST", `/api/v1/entities/${encodeURIComponent(aeId)}/booking-resources/${encodeURIComponent(resourceId)}/deactivate`,
+      { accountingEntityId: aeId, payload: {}, expectedVersion, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  listBookings(aeId: string, params: { readonly from_utc?: string; readonly to_utc?: string } = {}) {
+    const q = new URLSearchParams();
+    if (params.from_utc) q.set("from_utc", params.from_utc);
+    if (params.to_utc) q.set("to_utc", params.to_utc);
+    const query = q.toString() ? `?${q.toString()}` : "";
+    return this.requestJson<M44BookingListResponse>("GET", `/api/v1/entities/${encodeURIComponent(aeId)}/bookings${query}`);
+  }
+  createBooking(aeId: string, payload: {
+    readonly booking_resource_id: string; readonly party_link_id?: string;
+    readonly starts_at_utc: string; readonly ends_at_utc: string; readonly status?: "tentative" | "confirmed";
+  }, idempotencyKey?: string) {
+    return this.requestJson<M44Booking>("POST", `/api/v1/entities/${encodeURIComponent(aeId)}/bookings`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  updateBooking(aeId: string, bookingId: string, payload: {
+    readonly booking_resource_id?: string; readonly party_link_id?: string | null;
+    readonly starts_at_utc?: string; readonly ends_at_utc?: string; readonly status?: "confirmed";
+  }, expectedVersion: number, idempotencyKey?: string) {
+    return this.requestJson<M44Booking>("PATCH", `/api/v1/entities/${encodeURIComponent(aeId)}/bookings/${encodeURIComponent(bookingId)}`,
+      { accountingEntityId: aeId, payload, expectedVersion, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  transitionBooking(aeId: string, bookingId: string, action: "check-in" | "check-out" | "cancel", expectedVersion: number, reason?: string, idempotencyKey?: string) {
+    return this.requestJson<M44Booking>("POST", `/api/v1/entities/${encodeURIComponent(aeId)}/bookings/${encodeURIComponent(bookingId)}/${action}`,
+      { accountingEntityId: aeId, payload: reason ? { reason } : {}, expectedVersion, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  createBookingDraftInvoice(aeId: string, bookingId: string, payload: { readonly due_date: string; readonly notes?: string }, idempotencyKey?: string) {
+    return this.requestJson<Record<string, unknown>>("POST", `/api/v1/bookings/${encodeURIComponent(bookingId)}/draft-invoice?ae_id=${encodeURIComponent(aeId)}`,
+      { accountingEntityId: aeId, payload, idempotencyKey, wrapCommandEnvelope: true });
+  }
+
+  updateCrmLead(aeId: string, leadId: string, payload: { readonly contact_name?: string; readonly organization_name?: string | null; readonly stage?: "new" | "qualified" | "disqualified" }, expectedVersion: number, idempotencyKey?: string) {
+    return this.requestJson<E3CrmLead>("PATCH", `/api/v1/entities/${encodeURIComponent(aeId)}/crm/leads/${encodeURIComponent(leadId)}`,
+      { accountingEntityId: aeId, payload, expectedVersion, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  convertCrmLead(aeId: string, leadId: string, payload: {
+    readonly existing_party_link_id?: string;
+    readonly new_party?: { readonly display_name: string; readonly tax_identifier?: string; readonly phone?: string; readonly email?: string; readonly currency_code?: string; readonly control_account_id?: string };
+    readonly opportunity?: { readonly title: string; readonly currency_code: string; readonly expected_value_minor: string; readonly probability_bps?: number };
+  }, expectedVersion: number, idempotencyKey?: string) {
+    return this.requestJson<Record<string, unknown>>("POST", `/api/v1/entities/${encodeURIComponent(aeId)}/crm/leads/${encodeURIComponent(leadId)}/convert`,
+      { accountingEntityId: aeId, payload, expectedVersion, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  updateCrmOpportunity(aeId: string, opportunityId: string, payload: {
+    readonly title?: string; readonly currency_code?: string; readonly expected_value_minor?: string;
+    readonly probability_bps?: number; readonly stage?: "discovery" | "proposal" | "negotiation";
+  }, expectedVersion: number, idempotencyKey?: string) {
+    return this.requestJson<E3CrmOpportunity>("PATCH", `/api/v1/entities/${encodeURIComponent(aeId)}/crm/opportunities/${encodeURIComponent(opportunityId)}`,
+      { accountingEntityId: aeId, payload, expectedVersion, idempotencyKey, wrapCommandEnvelope: true });
+  }
+  closeCrmOpportunity(aeId: string, opportunityId: string, targetStage: "won" | "lost", expectedVersion: number, idempotencyKey?: string) {
+    return this.requestJson<E3CrmOpportunity>("POST", `/api/v1/entities/${encodeURIComponent(aeId)}/crm/opportunities/${encodeURIComponent(opportunityId)}/close`,
+      { accountingEntityId: aeId, payload: { target_stage: targetStage }, expectedVersion, idempotencyKey, wrapCommandEnvelope: true });
   }
 
   evaluateAlerts(

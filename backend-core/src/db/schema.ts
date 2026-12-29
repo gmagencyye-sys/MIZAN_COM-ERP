@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
+  check,
   date,
   foreignKey,
   index,
@@ -406,6 +407,7 @@ export const taxRates = pgTable(
     rateBps: integer("rate_bps").notNull(),
     countryCode: text("country_code"),
     isZatcaApplicable: boolean("is_zatca_applicable").notNull().default(false),
+    taxCategory: text("tax_category"),
     isActive: boolean("is_active").notNull().default(true),
     createdByUserId: uuid("created_by_user_id")
       .notNull()
@@ -991,9 +993,145 @@ export const crmLeads = pgTable(
     ownerUserId: uuid("owner_user_id")
       .notNull()
       .references(() => principals.id),
+    version: bigint("version", { mode: "bigint" }).notNull().default(1n),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedByUserId: uuid("updated_by_user_id").references(() => principals.id),
+    convertedAtUtc: timestamp("converted_at_utc", { withTimezone: true }),
+    convertedByUserId: uuid("converted_by_user_id").references(() => principals.id),
+    convertedPartyLinkId: uuid("converted_party_link_id"),
     createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [unique("uq_crm_lead_code").on(t.accountingEntityId, t.leadCode)]
+  (t) => [
+    unique("uq_crm_lead_code").on(t.accountingEntityId, t.leadCode),
+    unique("uq_crm_leads_ae_id").on(t.accountingEntityId, t.id),
+    foreignKey({
+      name: "fk_crm_leads_ae_converted_party",
+      columns: [t.accountingEntityId, t.convertedPartyLinkId],
+      foreignColumns: [accountingEntityPartyLinks.accountingEntityId, accountingEntityPartyLinks.id],
+    }),
+  ]
+);
+
+export const crmOpportunities = pgTable(
+  "crm_opportunities",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    leadId: uuid("lead_id"),
+    partyLinkId: uuid("party_link_id"),
+    title: text("title").notNull(),
+    currencyCode: text("currency_code").notNull(),
+    expectedValueMinor: bigint("expected_value_minor", { mode: "bigint" }).notNull().default(0n),
+    probabilityBps: integer("probability_bps").notNull().default(5000),
+    stage: text("stage").notNull().default("proposal"),
+    ownerUserId: uuid("owner_user_id").notNull().references(() => principals.id),
+    version: bigint("version", { mode: "bigint" }).notNull().default(1n),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedByUserId: uuid("updated_by_user_id").references(() => principals.id),
+    closedAtUtc: timestamp("closed_at_utc", { withTimezone: true }),
+    closedByUserId: uuid("closed_by_user_id").references(() => principals.id),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("uq_crm_opportunities_ae_id").on(t.accountingEntityId, t.id),
+    foreignKey({
+      name: "fk_crm_opportunities_ae_lead",
+      columns: [t.accountingEntityId, t.leadId],
+      foreignColumns: [crmLeads.accountingEntityId, crmLeads.id],
+    }),
+    foreignKey({
+      name: "fk_crm_opportunities_ae_party",
+      columns: [t.accountingEntityId, t.partyLinkId],
+      foreignColumns: [accountingEntityPartyLinks.accountingEntityId, accountingEntityPartyLinks.id],
+    }),
+  ]
+);
+
+export const bookingResources = pgTable(
+  "booking_resources",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id").notNull().references(() => accountingEntities.id),
+    resourceCode: text("resource_code").notNull(),
+    name: text("name").notNull(),
+    currencyCode: text("currency_code").notNull(),
+    slotRateMinor: bigint("slot_rate_minor", { mode: "bigint" }).notNull().default(0n),
+    slotMinutes: integer("slot_minutes").notNull().default(60),
+    taxRateId: uuid("tax_rate_id"),
+    taxCategory: text("tax_category").default("exempt"),
+    version: bigint("version", { mode: "bigint" }).notNull().default(1n),
+    isActive: boolean("is_active").notNull().default(true),
+  },
+  (t) => [
+    unique("uq_booking_resources_ae_id").on(t.accountingEntityId, t.id),
+    unique("uq_booking_resources_code").on(t.accountingEntityId, t.resourceCode),
+    foreignKey({
+      name: "fk_booking_resources_ae_currency",
+      columns: [t.accountingEntityId, t.currencyCode],
+      foreignColumns: [currencies.accountingEntityId, currencies.code],
+    }),
+    foreignKey({
+      name: "fk_booking_resources_ae_tax_rate",
+      columns: [t.accountingEntityId, t.taxRateId],
+      foreignColumns: [taxRates.accountingEntityId, taxRates.id],
+    }),
+    check("chk_booking_resources_slot_minutes", sql`${t.slotMinutes} > 0`),
+    check("chk_booking_resources_tax_source", sql`(${t.taxRateId} IS NOT NULL) <> (${t.taxCategory} IS NOT NULL)`),
+  ]
+);
+
+export const bookings = pgTable(
+  "bookings",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id").notNull().references(() => accountingEntities.id),
+    bookingResourceId: uuid("booking_resource_id").notNull(),
+    partyLinkId: uuid("party_link_id"),
+    startsAtUtc: timestamp("starts_at_utc", { withTimezone: true }).notNull(),
+    endsAtUtc: timestamp("ends_at_utc", { withTimezone: true }).notNull(),
+    status: text("status").notNull().default("confirmed"),
+    version: bigint("version", { mode: "bigint" }).notNull().default(1n),
+    createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    createdByUserId: uuid("created_by_user_id").references(() => principals.id),
+    updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    updatedByUserId: uuid("updated_by_user_id").references(() => principals.id),
+    priceRateMinor: bigint("price_rate_minor", { mode: "bigint" }),
+    priceCurrencyCode: text("price_currency_code"),
+    priceSlotMinutes: integer("price_slot_minutes"),
+    billableSlots: bigint("billable_slots", { mode: "bigint" }),
+    subtotalMinor: bigint("subtotal_minor", { mode: "bigint" }),
+    taxRateIdSnapshot: uuid("tax_rate_id_snapshot"),
+    taxCategorySnapshot: text("tax_category_snapshot"),
+    taxRateBpsSnapshot: integer("tax_rate_bps_snapshot"),
+    taxAmountMinor: bigint("tax_amount_minor", { mode: "bigint" }),
+    totalMinor: bigint("total_minor", { mode: "bigint" }),
+    salesInvoiceId: uuid("sales_invoice_id"),
+  },
+  (t) => [
+    unique("uq_bookings_ae_id").on(t.accountingEntityId, t.id),
+    uniqueIndex("uq_bookings_sales_invoice").on(t.accountingEntityId, t.salesInvoiceId).where(sql`${t.salesInvoiceId} IS NOT NULL`),
+    foreignKey({
+      name: "fk_bookings_ae_resource",
+      columns: [t.accountingEntityId, t.bookingResourceId],
+      foreignColumns: [bookingResources.accountingEntityId, bookingResources.id],
+    }),
+    foreignKey({
+      name: "fk_bookings_ae_party",
+      columns: [t.accountingEntityId, t.partyLinkId],
+      foreignColumns: [accountingEntityPartyLinks.accountingEntityId, accountingEntityPartyLinks.id],
+    }),
+    foreignKey({
+      name: "fk_bookings_ae_sales_invoice",
+      columns: [t.accountingEntityId, t.salesInvoiceId],
+      foreignColumns: [salesInvoices.accountingEntityId, salesInvoices.id],
+    }),
+    check("chk_bookings_status", sql`${t.status} IN ('tentative','confirmed','checked_in','completed','cancelled')`),
+    check("chk_bookings_whole_minute", sql`date_trunc('minute', ${t.startsAtUtc}) = ${t.startsAtUtc} AND date_trunc('minute', ${t.endsAtUtc}) = ${t.endsAtUtc} AND ${t.endsAtUtc} > ${t.startsAtUtc}`),
+    check("chk_bookings_price_snapshot", sql`(${t.priceRateMinor} IS NULL OR ${t.priceRateMinor} >= 0) AND (${t.priceSlotMinutes} IS NULL OR ${t.priceSlotMinutes} > 0) AND (${t.billableSlots} IS NULL OR ${t.billableSlots} > 0) AND (${t.subtotalMinor} IS NULL OR ${t.subtotalMinor} >= 0) AND (${t.taxAmountMinor} IS NULL OR ${t.taxAmountMinor} >= 0) AND (${t.totalMinor} IS NULL OR ${t.totalMinor} >= 0)`),
+    check("chk_bookings_tax_snapshot", sql`(${t.taxRateIdSnapshot} IS NULL AND ${t.taxCategorySnapshot} IS NULL) OR (${t.taxCategorySnapshot} IS NOT NULL AND ${t.taxCategorySnapshot} IN ('standard','zero_rated','exempt','out_of_scope'))`),
+  ]
 );
 
 // --- Batch 3 Final V1.0 Tables (Migration 0015 — ZERO FLOAT) ---

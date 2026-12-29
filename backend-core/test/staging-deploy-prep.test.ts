@@ -12,7 +12,7 @@ import { createFirebaseAdminTokenRevocationChecker } from "../src/security/fireb
  * Verifies:
  * 1. Compiled dist/migrate.js (no tsx) and dev wrapper scripts/migrate.ts both fail closed
  *    when DATABASE_MIGRATOR_URL is missing and NEVER fall back silently to runtime DATABASE_URL.
- * 2. Build copies all 20 forward-only SQL migrations into dist/db/migrations/.
+ * 2. Build copies all forward-only SQL migrations into dist/db/migrations/.
  * 3. createFirebaseAdminTokenRevocationChecker fails closed on partial cert credentials.
  * 4. Real default firebase-admin initializeApp ADC path initializes cleanly without cert creds or network.
  */
@@ -67,19 +67,20 @@ describe("Zero-Billing Staging Deployment Prep", () => {
     assert.doesNotMatch(res.stderr, /secret_pass/);
   });
 
-  it("copies all 38 SQL migrations verbatim into dist/db/migrations/ during build", () => {
+  it("copies all 39 SQL migrations verbatim into dist/db/migrations/ during build", () => {
     const srcDir = resolve(process.cwd(), "src/db/migrations");
     const distDir = resolve(process.cwd(), "dist/db/migrations");
     assert.ok(existsSync(distDir), "dist/db/migrations must exist after npm run build");
     const srcFiles = readdirSync(srcDir).filter((f) => /^\d{4}_.+\.sql$/.test(f)).sort();
     const distFiles = readdirSync(distDir).filter((f) => /^\d{4}_.+\.sql$/.test(f)).sort();
-    assert.equal(srcFiles.length, 38);
+    assert.equal(srcFiles.length, 39);
     assert.ok(srcFiles.includes("0024_e3_commercial_financial_integrity.sql"));
     assert.ok(srcFiles.includes("0025_m07_m14_m13_e3_final_closure.sql"));
     assert.ok(srcFiles.includes("0026_e4_m35_m36_cost_centers_and_budgets.sql"));
     assert.ok(srcFiles.includes("0027_e4_m37_m38_hr_employees_and_payroll.sql"));
     assert.ok(srcFiles.includes("0028_e4_m39_rental_leases_and_contracts.sql"));
     assert.ok(srcFiles.includes("0038_e4_m43_production_orders_hardening.sql"));
+    assert.ok(srcFiles.includes("0039_e4_m44_m46_bookings_crm_hardening.sql"));
     assert.deepEqual(distFiles, srcFiles);
     for (const file of srcFiles) {
       assert.equal(

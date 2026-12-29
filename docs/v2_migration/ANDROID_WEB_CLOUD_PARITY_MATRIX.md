@@ -29,6 +29,8 @@ Android freeze rule: GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE remains an open V1.0
 | M41 Work Orders & Maintenance | Local/native maintenance screens or repositories are not evidence of Cloud sync; Android Cloud parity remains unverified. | WorkOrdersView.tsx; PR #28 merged M41 root closure with Run #594 and main Run #595 10/10 on `1fb3d55a0e8a30d0504b4b5febbcbd54e02be1bb`. | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE |
 | M42 Bill of Materials (BOM) | Android Cloud BOM management is not evidenced. | BomView.tsx; PR #27 adds `bom.read`-only view and save/deactivate error-banner browser regressions. | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE |
 | M43 Production & Manufacturing Orders | No Android Cloud production-order lifecycle is evidenced; app/** and Room v8 remain frozen. | ProductionOrdersView.tsx; PR #29 adds Online-Only create/update/release/complete/cancel UI, cost permission projection and REST/PG lifecycle. Chromium proof is pending exact-head CI. | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE |
+| M44 Resource Bookings | No dedicated Android Cloud resource/booking lifecycle verified; native app/** and Room v8 remain frozen. | BookingsWorkspaceView.tsx; M44 resource/booking REST, PG and one-time Draft invoice path in PR #30. | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE |
+| M46 CRM Leads & Opportunities | No dedicated Android Cloud CRM lead conversion/opportunity lifecycle verified. | CrmWorkspaceView.tsx; CRM REST/PG update, one-time conversion and won/lost close in PR #30. | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE |
 
 ## Controls and governance
 
@@ -60,3 +62,10 @@ Android freeze rule: GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE remains an open V1.0
 - Web: M43 Online-Only UI and API implementation is in progress on PR #29; exact-head PG16/17, Web, OpenAPI parity and Chromium evidence remain pending.
 - Android: `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`. No Android code or Room schema change is authorized or claimed.
 - Overall M43 parity remains **NOT MATCHED / NOT CLOSED**. The Android gap remains a mandatory V1.0 obligation; no deferral or waiver is implied.
+
+
+## 2026-12-29 — PR #30 M44/M46 Web implementation status
+
+- M44 Web Online-Only now includes resource management, booking lifecycle, price/tax snapshots and one-time draft invoice presentation. M46 Web includes lead update/conversion and opportunity update/close.
+- These are Web implementation facts only. PG16/17, exact-head Chromium and complete vertical closure remain pending CI evidence.
+- Android remains GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE for both M44 and M46. No parity match, waiver or deferral is claimed.

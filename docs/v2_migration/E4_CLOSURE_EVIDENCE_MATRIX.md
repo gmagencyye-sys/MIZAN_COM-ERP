@@ -393,3 +393,22 @@ The PR-head and main-push runs were independently retrieved from GitHub Actions;
 | Android | No app/** or Room v8 changes permitted | `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE` |
 
 PR #29's HEAD is intentionally treated as a live GitHub value rather than pinned in this evidence entry because implementation commits continue during the initial build. No CI run ID is recorded as final evidence here: only a run completed on the exact final PR HEAD can support RELEASE_READY. M43 remains NOT CLOSED until PG16/17, Web, OpenAPI parity, reconciliation, RBAC/Audit and Chromium E2E all pass on the same exact HEAD.
+
+
+## 6. PR #30 — M44 Resource Bookings + M46 CRM (implementation evidence; not closed)
+
+- Verified preceding wave: PR #29 M43 merged on dd33d5aefd50895afb7dafa571df466a63c2ace1; PR Run 52469771921; main-push Run 52539501523; 38 migrations before PR #30.
+- PR #30 forward migration 0039_e4_m44_m46_bookings_crm_hardening.sql is additive over 0001..0038; no new public tables; FORCE RLS target remains 152; no protected Android/Room/permissions assets are changed.
+- M44 implementation in feat/pr30-m44-bookings-m46-crm:
+  - Web Online-Only BookingsWorkspaceView.tsx: resource create/update/deactivate, booking create/update, check-in/check-out/cancel, bilingual price/tax/invoice-status projection.
+  - REST/Zod/OpenAPI: resource and booking routes; whole-minute timestamp contracts; only tentative|confirmed|checked_in|completed|cancelled; check-out transitions to completed.
+  - PostgreSQL: resource row locks, half-open exclusion overlap handling, immutable BigInt price/tax snapshots, ceiling billable_slots, optimistic version, idempotency and audit.
+  - Draft invoice: POST /api/v1/bookings/{booking_id}/draft-invoice?ae_id=...; permission pair booking.read + sales_invoice.create; server resolves open fiscal period and FX; shared insertDraftSalesInvoiceInTx helper keeps invoice and one-time booking link in the same transaction; invoice is Draft and GL effect is 0.00.
+- M46 implementation:
+  - Web CrmWorkspaceView.tsx supports lead update/stage, one-time conversion, opportunity update and won/lost close.
+  - CRM permissions use only crm_lead.* and crm_opportunity.*; viewer read is denied; owner/admin write only.
+  - Conversion reuses an existing same-entity customer party link or creates a new party through the configured base currency and AR control mapping; no fallback account is invented.
+  - Won/lost close does not create an invoice or GL entry.
+- Regression coverage added: M44 schema/BigInt contract tests, PostgreSQL lifecycle/draft-invoice tests, M46 PostgreSQL conversion/update/close tests, Web workspace/API tests, and Batch 3 Chromium M44/M46 flows. Full-chain migration expectations are 39 while historical upgrade fixtures remain historical.
+- Android for both modules: GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE.
+- Closure state: NOT CLOSED. The implementation and tests are on the PR branch, but no 10/10 SUCCESS result on the exact final PR #30 HEAD is recorded in this matrix yet. Do not infer closure from intermediate CI runs or file presence.

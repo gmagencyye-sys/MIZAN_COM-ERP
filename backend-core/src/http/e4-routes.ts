@@ -13,6 +13,10 @@ import {
   UpdateCostCenterPayloadSchema,
   UpdateDimensionPayloadSchema,
 } from "../contracts/e4-m35-m36-schemas.js";
+import {
+  CreateBookingPayloadSchema, CreateBookingResourcePayloadSchema, CreateBookingDraftInvoicePayloadSchema,
+  UpdateBookingPayloadSchema, UpdateBookingResourcePayloadSchema, BookingCancelPayloadSchema,
+} from "../contracts/m44-bookings-schemas.js";
 import { MizanApiError, type ResponseMeta } from "../contracts/error-catalog.js";
 import type { MizanE4PersistencePort } from "../db/e4-port.js";
 import type { MizanPersistencePort } from "../db/persistence-port.js";
@@ -466,4 +470,88 @@ export function registerE4Routes(deps: {
     });
     return c.json(res.body, res.statusCode);
   });
+  // M44 Resource Bookings
+  app.get("/api/v1/entities/:aeId/booking-resources", async (c) => {
+    const meta=buildMeta(c); const {ctx,e4}=await authAndPerm(c,"booking_resource.read");
+    if(!e4.listBookingResources)throw new MizanApiError("DEPENDENCY_UNAVAILABLE","M44 booking persistence is not configured.");
+    const items=await e4.listBookingResources({ctx,includeInactive:c.req.query("include_inactive")==="true"});
+    return c.json({ok:true,data:{items},meta},200);
+  });
+  app.post("/api/v1/entities/:aeId/booking-resources", async (c) => {
+    const meta=buildMeta(c); const {aeId,ctx,e4}=await authAndPerm(c,"booking_resource.create");
+    if(!e4.createBookingResource)throw new MizanApiError("DEPENDENCY_UNAVAILABLE","M44 booking persistence is not configured.");
+    const cmd=await parseE4Command({c,schema:CreateBookingResourcePayloadSchema,method:"POST",path:`/api/v1/entities/${aeId}/booking-resources`,aeId,label:"create booking resource",requireIdempotencyKeyHeader});
+    const out=await e4.createBookingResource({ctx,commandId:cmd.commandId,idempotencyKey:cmd.idempotencyKey,requestHash:cmd.requestHash,payload:cmd.payload,nowUtcIso:clock.nowUtcIso(),meta});
+    return c.json(out.body,out.statusCode);
+  });
+  app.patch("/api/v1/entities/:aeId/booking-resources/:resourceId", async (c) => {
+    const meta=buildMeta(c); const resourceId=assertUuidParam(c.req.param("resourceId")??"","resourceId");
+    const {aeId,ctx,e4}=await authAndPerm(c,"booking_resource.update");
+    if(!e4.updateBookingResource)throw new MizanApiError("DEPENDENCY_UNAVAILABLE","M44 booking persistence is not configured.");
+    const cmd=await parseE4Command({c,schema:UpdateBookingResourcePayloadSchema,method:"PATCH",path:`/api/v1/entities/${aeId}/booking-resources/${resourceId}`,aeId,label:"update booking resource",requireIdempotencyKeyHeader});
+    if(cmd.expectedVersion===undefined)throw new MizanApiError("VALIDATION_FAILED","expected_version is required.");
+    const out=await e4.updateBookingResource({ctx,resourceId,commandId:cmd.commandId,idempotencyKey:cmd.idempotencyKey,requestHash:cmd.requestHash,expectedVersion:cmd.expectedVersion,payload:cmd.payload,nowUtcIso:clock.nowUtcIso(),meta});
+    return c.json(out.body,out.statusCode);
+  });
+  app.post("/api/v1/entities/:aeId/booking-resources/:resourceId/deactivate", async (c) => {
+    const meta=buildMeta(c); const resourceId=assertUuidParam(c.req.param("resourceId")??"","resourceId");
+    const {aeId,ctx,e4}=await authAndPerm(c,"booking_resource.deactivate");
+    if(!e4.deactivateBookingResource)throw new MizanApiError("DEPENDENCY_UNAVAILABLE","M44 booking persistence is not configured.");
+    const cmd=await parseE4Command({c,schema:BookingCancelPayloadSchema,method:"POST",path:`/api/v1/entities/${aeId}/booking-resources/${resourceId}/deactivate`,aeId,label:"deactivate booking resource",requireIdempotencyKeyHeader});
+    if(cmd.expectedVersion===undefined)throw new MizanApiError("VALIDATION_FAILED","expected_version is required.");
+    const out=await e4.deactivateBookingResource({ctx,resourceId,commandId:cmd.commandId,idempotencyKey:cmd.idempotencyKey,requestHash:cmd.requestHash,expectedVersion:cmd.expectedVersion,meta});
+    return c.json(out.body,out.statusCode);
+  });
+  app.get("/api/v1/entities/:aeId/bookings", async (c) => {
+    const meta=buildMeta(c); const {ctx,e4}=await authAndPerm(c,"booking.read");
+    if(!e4.listBookings)throw new MizanApiError("DEPENDENCY_UNAVAILABLE","M44 booking persistence is not configured.");
+    const fromUtc=c.req.query("from_utc"),toUtc=c.req.query("to_utc");
+    const items=await e4.listBookings({ctx,...(fromUtc?{fromUtc}:{}),...(toUtc?{toUtc}:{})});
+    return c.json({ok:true,data:{items},meta},200);
+  });
+  app.post("/api/v1/entities/:aeId/bookings", async (c) => {
+    const meta=buildMeta(c); const {aeId,ctx,e4}=await authAndPerm(c,"booking.create");
+    if(!e4.createBooking)throw new MizanApiError("DEPENDENCY_UNAVAILABLE","M44 booking persistence is not configured.");
+    const cmd=await parseE4Command({c,schema:CreateBookingPayloadSchema,method:"POST",path:`/api/v1/entities/${aeId}/bookings`,aeId,label:"create booking",requireIdempotencyKeyHeader});
+    const out=await e4.createBooking({ctx,commandId:cmd.commandId,idempotencyKey:cmd.idempotencyKey,requestHash:cmd.requestHash,payload:cmd.payload,nowUtcIso:clock.nowUtcIso(),meta});
+    return c.json(out.body,out.statusCode);
+  });
+  app.patch("/api/v1/entities/:aeId/bookings/:bookingId", async (c) => {
+    const meta=buildMeta(c); const bookingId=assertUuidParam(c.req.param("bookingId")??"","bookingId");
+    const {aeId,ctx,e4}=await authAndPerm(c,"booking.update");
+    if(!e4.updateBooking)throw new MizanApiError("DEPENDENCY_UNAVAILABLE","M44 booking persistence is not configured.");
+    const cmd=await parseE4Command({c,schema:UpdateBookingPayloadSchema,method:"PATCH",path:`/api/v1/entities/${aeId}/bookings/${bookingId}`,aeId,label:"update booking",requireIdempotencyKeyHeader});
+    if(cmd.expectedVersion===undefined)throw new MizanApiError("VALIDATION_FAILED","expected_version is required.");
+    const out=await e4.updateBooking({ctx,bookingId,commandId:cmd.commandId,idempotencyKey:cmd.idempotencyKey,requestHash:cmd.requestHash,expectedVersion:cmd.expectedVersion,payload:cmd.payload,nowUtcIso:clock.nowUtcIso(),meta});
+    return c.json(out.body,out.statusCode);
+  });
+  app.post("/api/v1/bookings/:bookingId/draft-invoice",async(c)=>{
+    const meta=buildMeta(c);
+    const bookingId=assertUuidParam(c.req.param("bookingId")??"","bookingId");
+    const aeId=assertUuidParam(c.req.query("ae_id")??"","ae_id");
+    const ctx=await authenticateAndResolveContext({authorizationHeader:c.req.header("Authorization"),accountingEntityId:aeId,tokenVerifier,membershipStore});
+    assertPermission(ctx.actor.role_code,"booking.read");
+    assertPermission(ctx.actor.role_code,"sales_invoice.create");
+    const e4=requireE4Port(persistence);
+    if(!e4.createBookingDraftInvoice)throw new MizanApiError("DEPENDENCY_UNAVAILABLE","Atomic booking draft-invoice persistence is not configured.");
+    const path=`/api/v1/bookings/${bookingId}/draft-invoice?ae_id=${encodeURIComponent(aeId)}`;
+    const cmd=await parseE4Command({c,schema:CreateBookingDraftInvoicePayloadSchema,method:"POST",path,aeId,label:"create booking draft invoice",requireIdempotencyKeyHeader});
+    const out=await e4.createBookingDraftInvoice({ctx,bookingId,commandId:cmd.commandId,idempotencyKey:cmd.idempotencyKey,requestHash:cmd.requestHash,payload:cmd.payload,nowUtcIso:clock.nowUtcIso(),meta});
+    return c.json(out.body,out.statusCode);
+  });
+  for(const action of ["check-in","check-out","cancel"] as const){
+    const permission=action==="check-in"?"booking.check_in":action==="check-out"?"booking.check_out":"booking.cancel";
+    app.post(`/api/v1/entities/:aeId/bookings/:bookingId/${action}`,async(c)=>{
+      const meta=buildMeta(c);const bookingId=assertUuidParam(c.req.param("bookingId")??"","bookingId");
+      const {aeId,ctx,e4}=await authAndPerm(c,permission);
+      if(!e4.transitionBooking)throw new MizanApiError("DEPENDENCY_UNAVAILABLE","M44 booking persistence is not configured.");
+      const cmd=await parseE4Command({c,schema:BookingCancelPayloadSchema,method:"POST",path:`/api/v1/entities/${aeId}/bookings/${bookingId}/${action}`,aeId,label:`booking ${action}`,requireIdempotencyKeyHeader});
+      if(cmd.expectedVersion===undefined)throw new MizanApiError("VALIDATION_FAILED","expected_version is required.");
+      const op=action==="check-in"?"check_in":action==="check-out"?"check_out":"cancel";
+      const out=await e4.transitionBooking({ctx,bookingId,action:op,commandId:cmd.commandId,idempotencyKey:cmd.idempotencyKey,requestHash:cmd.requestHash,expectedVersion:cmd.expectedVersion,payload:cmd.payload,nowUtcIso:clock.nowUtcIso(),meta});
+      return c.json(out.body,out.statusCode);
+    });
+  }
+
+
 }

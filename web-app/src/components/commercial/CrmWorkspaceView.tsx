@@ -82,9 +82,15 @@ export const CrmWorkspaceView: React.FC<CrmWorkspaceViewProps> = ({
   const [currencyCode, setCurrencyCode] = useState(baseCurrency);
   const [selectedLeadId, setSelectedLeadId] = useState("");
   const [selectedPartyLinkId, setSelectedPartyLinkId] = useState("");
+  const [leadEdits, setLeadEdits] = useState<Record<string, { contact_name: string; organization_name: string; stage: string; existing_party_link_id: string; new_party_name: string }>>({});
+  const [opportunityEdits, setOpportunityEdits] = useState<Record<string, { title: string; stage: string }>>({});
 
-  const canRead = tenantContext.actorPermissions.includes("party_identity.read");
-  const canCreate = tenantContext.actorPermissions.includes("party_link.create");
+  const canRead = tenantContext.actorPermissions.includes("crm_lead.read") && tenantContext.actorPermissions.includes("crm_opportunity.read");
+  const canCreate = tenantContext.actorPermissions.includes("crm_lead.create") && tenantContext.actorPermissions.includes("crm_opportunity.create");
+  const canUpdateLead = tenantContext.actorPermissions.includes("crm_lead.update");
+  const canConvertLead = tenantContext.actorPermissions.includes("crm_lead.convert");
+  const canUpdateOpportunity = tenantContext.actorPermissions.includes("crm_opportunity.update");
+  const canCloseOpportunity = tenantContext.actorPermissions.includes("crm_opportunity.close");
   const activeCustomers = useMemo(
     () => customers.filter((customer) => customer.is_active && (customer.party_role === "customer" || customer.party_role === "both")),
     [customers]
@@ -174,6 +180,67 @@ export const CrmWorkspaceView: React.FC<CrmWorkspaceViewProps> = ({
     setSelectedLeadId("");
     setSelectedPartyLinkId("");
   }, [aeId]);
+
+  const handleUpdateLead = async (lead: E3CrmLead) => {
+    const edit = leadEdits[lead.id] ?? { contact_name: lead.contact_name, organization_name: lead.organization_name ?? "", stage: lead.stage, existing_party_link_id: "", new_party_name: "" };
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const result = await apiClient.updateCrmLead(aeId, lead.id, {
+        contact_name: edit.contact_name.trim(),
+        organization_name: edit.organization_name.trim() || null,
+        ...(edit.stage !== lead.stage && edit.stage !== "converted" ? { stage: edit.stage as "new" | "qualified" | "disqualified" } : {}),
+      }, lead.version);
+      if (!result.ok) throw new Error(result.errorMessage ?? "Could not update CRM lead.");
+      setNotice(isAr ? "تم تحديث العميل المحتمل." : "CRM lead updated.");
+      await refresh();
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not update CRM lead."); }
+    finally { setBusy(false); }
+  };
+
+  const handleConvertLead = async (lead: E3CrmLead) => {
+    const edit = leadEdits[lead.id] ?? { contact_name: lead.contact_name, organization_name: lead.organization_name ?? "", stage: lead.stage, existing_party_link_id: "", new_party_name: "" };
+    if (!edit.existing_party_link_id && edit.new_party_name.trim().length < 2) {
+      setError(isAr ? "اختر عميلاً قائماً أو أدخل اسم الطرف الجديد." : "Choose an existing customer or enter a new party name.");
+      return;
+    }
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const result = await apiClient.convertCrmLead(aeId, lead.id, edit.existing_party_link_id
+        ? { existing_party_link_id: edit.existing_party_link_id }
+        : { new_party: { display_name: edit.new_party_name.trim(), ...(baseCurrency ? { currency_code: baseCurrency } : {}) } },
+      lead.version);
+      if (!result.ok) throw new Error(result.errorMessage ?? "Could not convert CRM lead.");
+      setNotice(isAr ? "تم تحويل العميل المحتمل ذرياً إلى عميل." : "CRM lead converted atomically to a customer.");
+      await refresh();
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not convert CRM lead."); }
+    finally { setBusy(false); }
+  };
+
+  const handleUpdateOpportunity = async (opportunity: E3CrmOpportunity) => {
+    const edit = opportunityEdits[opportunity.id] ?? { title: opportunity.title, stage: opportunity.stage };
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const result = await apiClient.updateCrmOpportunity(aeId, opportunity.id, {
+        title: edit.title.trim(),
+        ...(edit.stage !== opportunity.stage ? { stage: edit.stage as "discovery" | "proposal" | "negotiation" } : {}),
+      }, opportunity.version);
+      if (!result.ok) throw new Error(result.errorMessage ?? "Could not update CRM opportunity.");
+      setNotice(isAr ? "تم تحديث الفرصة." : "CRM opportunity updated.");
+      await refresh();
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not update CRM opportunity."); }
+    finally { setBusy(false); }
+  };
+
+  const handleCloseOpportunity = async (opportunity: E3CrmOpportunity, target: "won" | "lost") => {
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const result = await apiClient.closeCrmOpportunity(aeId, opportunity.id, target, opportunity.version);
+      if (!result.ok) throw new Error(result.errorMessage ?? "Could not close CRM opportunity.");
+      setNotice(isAr ? (target === "won" ? "تم إغلاق الفرصة كمكسب." : "تم إغلاق الفرصة كخسارة.") : `Opportunity closed as ${target}.`);
+      await refresh();
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not close CRM opportunity."); }
+    finally { setBusy(false); }
+  };
 
   const handleCreateLead = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -294,7 +361,7 @@ export const CrmWorkspaceView: React.FC<CrmWorkspaceViewProps> = ({
     );
 
   return (
-    <section className="space-y-5" dir={isAr ? "rtl" : "ltr"} data-testid="e3-crm-workspace">
+    <section className="space-y-5" dir={isAr ? "rtl" : "ltr"} data-testid="e3-crm-workspace" data-can-update-lead={canUpdateLead ? "true" : "false"} data-can-convert-lead={canConvertLead ? "true" : "false"} data-can-update-opportunity={canUpdateOpportunity ? "true" : "false"} data-can-close-opportunity={canCloseOpportunity ? "true" : "false"}>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
@@ -320,12 +387,12 @@ export const CrmWorkspaceView: React.FC<CrmWorkspaceViewProps> = ({
       )}
       {!canRead && (
         <div className="rounded-lg border border-slate-200 p-3 text-sm text-slate-700 dark:border-slate-800 dark:text-slate-300" data-testid="crm-readonly">
-          {isAr ? "عرض بيانات CRM يتطلب صلاحية قراءة هوية الطرف." : "Viewing CRM data requires party-identity read permission."}
+          {isAr ? "عرض بيانات CRM يتطلب صلاحية قراءة هوية الطرف." : "Viewing CRM data requires crm_lead.read and crm_opportunity.read."}
         </div>
       )}
       {!canCreate && (
         <div className="rounded-lg border border-slate-200 p-3 text-sm text-slate-700 dark:border-slate-800 dark:text-slate-300" data-testid="crm-create-readonly">
-          {isAr ? "يمكنك الاستعراض، لكن الإنشاء يتطلب صلاحية إنشاء ارتباط طرف." : "You can view CRM records, but creation requires party-link create permission."}
+          {isAr ? "يمكنك الاستعراض، لكن الإنشاء يتطلب صلاحيات CRM الإدارية." : "You can view CRM records, but creation requires CRM administrator permissions."}
         </div>
       )}
       {!isOnline && (
@@ -446,7 +513,7 @@ export const CrmWorkspaceView: React.FC<CrmWorkspaceViewProps> = ({
                     <th className="px-3 py-2 text-start">{isAr ? "الرمز" : "Code"}</th>
                     <th className="px-3 py-2 text-start">{isAr ? "جهة الاتصال" : "Contact"}</th>
                     <th className="px-3 py-2 text-start">{isAr ? "المنظمة" : "Organization"}</th>
-                    <th className="px-3 py-2 text-start">{isAr ? "المرحلة" : "Stage"}</th>
+                    <th className="px-3 py-2 text-start">{isAr ? "المرحلة" : "Stage"}</th>\n                    <th className="px-3 py-2 text-start">{isAr ? "إجراءات" : "Actions"}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -456,6 +523,30 @@ export const CrmWorkspaceView: React.FC<CrmWorkspaceViewProps> = ({
                       <td className="px-3 py-2">{lead.contact_name}</td>
                       <td className="px-3 py-2">{lead.organization_name ?? "—"}</td>
                       <td className="px-3 py-2">{lead.stage}</td>
+                      <td className="px-3 py-2">
+                        {(() => {
+                          const edit = leadEdits[lead.id] ?? { contact_name: lead.contact_name, organization_name: lead.organization_name ?? "", stage: lead.stage, existing_party_link_id: "", new_party_name: "" };
+                          const setEdit = (patch: Partial<typeof edit>) => setLeadEdits((old) => ({ ...old, [lead.id]: { ...edit, ...patch } }));
+                          return <div className="grid min-w-[260px] gap-2">
+                            {canUpdateLead && lead.stage !== "converted" && lead.stage !== "disqualified" && <>
+                              <input aria-label="Lead contact name" value={edit.contact_name} onChange={(e) => setEdit({ contact_name: e.target.value })} className="min-h-[34px] rounded border bg-transparent px-2" />
+                              <input aria-label="Lead organization" value={edit.organization_name} onChange={(e) => setEdit({ organization_name: e.target.value })} className="min-h-[34px] rounded border bg-transparent px-2" />
+                              <select aria-label="Lead stage" value={edit.stage} onChange={(e) => setEdit({ stage: e.target.value })} className="min-h-[34px] rounded border bg-transparent px-2">
+                                <option value="new">new</option><option value="qualified">qualified</option><option value="disqualified">disqualified</option>
+                              </select>
+                              <button type="button" data-testid="crm-lead-update" disabled={busy} onClick={() => void handleUpdateLead(lead)} className="text-start underline">{isAr ? "حفظ التعديلات" : "Save lead changes"}</button>
+                            </>}
+                            {canConvertLead && lead.stage !== "converted" && lead.stage !== "disqualified" && <>
+                              <select aria-label="Existing customer for conversion" value={edit.existing_party_link_id} onChange={(e) => setEdit({ existing_party_link_id: e.target.value, new_party_name: "" })} className="min-h-[34px] rounded border bg-transparent px-2">
+                                <option value="">{isAr ? "عميل قائم (اختياري)" : "Existing customer (optional)"}</option>
+                                {activeCustomers.map((customer) => <option key={customer.id} value={customer.id}>{customer.display_name}</option>)}
+                              </select>
+                              <input aria-label="New customer name" value={edit.new_party_name} onChange={(e) => setEdit({ new_party_name: e.target.value, existing_party_link_id: "" })} placeholder={isAr ? "أو اسم طرف جديد" : "Or new party name"} className="min-h-[34px] rounded border bg-transparent px-2" />
+                              <button type="button" data-testid="crm-lead-convert" disabled={busy} onClick={() => void handleConvertLead(lead)} className="text-start font-semibold underline">{isAr ? "تحويل العميل" : "Convert lead"}</button>
+                            </>}
+                          </div>;
+                        })()}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -483,7 +574,7 @@ export const CrmWorkspaceView: React.FC<CrmWorkspaceViewProps> = ({
                     <th className="px-3 py-2 text-start">{isAr ? "الفرصة" : "Opportunity"}</th>
                     <th className="px-3 py-2 text-start">{isAr ? "الارتباط" : "Linked To"}</th>
                     <th className="px-3 py-2 text-end">{isAr ? "القيمة التقديرية" : "Estimated Value"}</th>
-                    <th className="px-3 py-2 text-end">{isAr ? "الاحتمال" : "Probability"}</th>
+                    <th className="px-3 py-2 text-end">{isAr ? "الاحتمال" : "Probability"}</th>\n                    <th className="px-3 py-2 text-start">{isAr ? "المرحلة والإجراءات" : "Stage & Actions"}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -497,6 +588,24 @@ export const CrmWorkspaceView: React.FC<CrmWorkspaceViewProps> = ({
                         <td className="px-3 py-2">{linked}</td>
                         <td className="px-3 py-2 text-end font-mono">{formatOpportunityValue(opportunity)}</td>
                         <td className="px-3 py-2 text-end font-mono">{(opportunity.probability_bps / 100).toFixed(2)}%</td>
+                        <td className="px-3 py-2">
+                          {(() => {
+                            const edit = opportunityEdits[opportunity.id] ?? { title: opportunity.title, stage: opportunity.stage };
+                            return <div className="grid min-w-[220px] gap-2">
+                              {canUpdateOpportunity && opportunity.stage !== "won" && opportunity.stage !== "lost" && <>
+                                <input aria-label="Opportunity title" value={edit.title} onChange={(e) => setOpportunityEdits((old) => ({ ...old, [opportunity.id]: { ...edit, title: e.target.value } }))} className="min-h-[34px] rounded border bg-transparent px-2" />
+                                <select aria-label="Opportunity stage" value={edit.stage} onChange={(e) => setOpportunityEdits((old) => ({ ...old, [opportunity.id]: { ...edit, stage: e.target.value } }))} className="min-h-[34px] rounded border bg-transparent px-2">
+                                  <option value="discovery">discovery</option><option value="proposal">proposal</option><option value="negotiation">negotiation</option>
+                                </select>
+                                <button type="button" data-testid="crm-opportunity-update" disabled={busy} onClick={() => void handleUpdateOpportunity(opportunity)} className="text-start underline">{isAr ? "حفظ التعديلات" : "Save changes"}</button>
+                              </>}
+                              {canCloseOpportunity && opportunity.stage !== "won" && opportunity.stage !== "lost" && <div className="flex gap-2">
+                                <button type="button" data-testid="crm-opportunity-close-won" disabled={busy} onClick={() => void handleCloseOpportunity(opportunity,"won")} className="text-emerald-700 underline">{isAr ? "فوز" : "Won"}</button>
+                                <button type="button" disabled={busy} onClick={() => void handleCloseOpportunity(opportunity,"lost")} className="text-red-700 underline">{isAr ? "خسارة" : "Lost"}</button>
+                              </div>}
+                            </div>;
+                          })()}
+                        </td>
                       </tr>
                     );
                   })}

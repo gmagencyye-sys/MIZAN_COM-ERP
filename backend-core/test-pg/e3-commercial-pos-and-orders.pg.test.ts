@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { describe, it } from "node:test";
 import { computeCanonicalRequestHash } from "../src/contracts/canonical-hash.js";
 import { DEFAULT_MIGRATIONS_DIR, runForwardOnlyMigrations } from "../src/db/pg-migrator.js";
-import { createPgMembershipStore, createPgPersistencePort } from "../src/db/pg-repository.js";
+import { createPgMembershipStore, createPgPersistencePort, withTenantAppTransaction } from "../src/db/pg-repository.js";
 import { createMizanBackendApp } from "../src/http/app.js";
 import type { TokenVerifier, VerifiedTokenClaims } from "../src/security/trusted-context.js";
 import { createIsolatedDb as createSharedIsolatedDb } from "./isolated-db.js";
@@ -50,6 +50,27 @@ async function signedPost(
       schema_version: 1,
       payload,
     }),
+  });
+}
+
+async function signedVersionedCommand(params: {
+  app: ReturnType<typeof createMizanBackendApp>;
+  method: "POST" | "PATCH";
+  path: string;
+  aeId: string;
+  token: string;
+  payload: unknown;
+  expectedVersion: number;
+  idemKey?: string;
+}) {
+  const { requestHash } = computeCanonicalRequestHash({
+    method: params.method, path: params.path, accountingEntityId: params.aeId,
+    payload: params.payload, expectedVersion: params.expectedVersion,
+  });
+  return params.app.request(params.path, {
+    method: params.method,
+    headers: { Authorization: `Bearer ${params.token}`, "Content-Type": "application/json", "Idempotency-Key": params.idemKey ?? `idem-${randomUUID()}`, "X-Request-Hash": requestHash },
+    body: JSON.stringify({ command_id: randomUUID(), execution_mode: "CLOUD_LINKED_ONLINE_CENTRAL", schema_version: 1, expected_version: params.expectedVersion, payload: params.payload }),
   });
 }
 
@@ -458,6 +479,134 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.equal((await signedPost(app, "tok-e3-owner-a", aeA, "/crm/opportunities", {
         title: "Valid SAR Opp", currency_code: "SAR", expected_value_minor: "5000",
       })).status, 201);
+
+      // M46: canonical CRM read permissions deny the viewer despite legacy party read grants.
+      const viewerCrmLeads = await app.request(
+        `/api/v1/entities/${aeA}/crm/leads`,
+        { headers: { Authorization: "Bearer tok-e3-viewer-a" } }
+      );
+      assert.equal(viewerCrmLeads.status, 403);
+      const viewerCrmOpportunities = await app.request(
+        `/api/v1/entities/${aeA}/crm/opportunities`,
+        { headers: { Authorization: "Bearer tok-e3-viewer-a" } }
+      );
+      assert.equal(viewerCrmOpportunities.status, 403);
+
+      // M46 full CRM lifecycle: owner/admin writes only, optimistic versions, atomic conversion, won/lost close, no invoice/GL.
+      const crmInvoicesBefore = await db.adminExec.query<{ cnt: string }>("SELECT COUNT(*)::text AS cnt FROM public.sales_invoices WHERE accounting_entity_id=$1", [aeA]);
+      const crmJournalsBefore = await db.adminExec.query<{ cnt: string }>("SELECT COUNT(*)::text AS cnt FROM public.journal_entries WHERE accounting_entity_id=$1", [aeA]);
+      const operatorLeadCreate = await signedPost(app, "tok-e3-operator-a", aeA, "/crm/leads", { contact_name: "Operator blocked lead" });
+      assert.equal(operatorLeadCreate.status, 403, "CRM lead creation is restricted to owner/admin.");
+      const leadPayload = { contact_name: "M46 lifecycle lead", organization_name: "Mizan Prospect" };
+      const leadCreate = await signedPost(app, "tok-e3-owner-a", aeA, "/crm/leads", leadPayload, "m46-lead-create-1");
+      assert.equal(leadCreate.status, 201);
+      const leadJson = (await leadCreate.json()) as any;
+      const leadId = leadJson.resource_id as string;
+      const leadReplay = await signedPost(app, "tok-e3-owner-a", aeA, "/crm/leads", leadPayload, "m46-lead-create-1");
+      assert.equal(leadReplay.status, 200);
+      assert.equal(((await leadReplay.json()) as any).resource_id, leadId);
+
+      const leadUpdatePath = `/api/v1/entities/${aeA}/crm/leads/${leadId}`;
+      const leadUpdatePayload = { contact_name: "M46 Qualified Lead", stage: "qualified" };
+      const leadUpdate = await signedVersionedCommand({ app, method: "PATCH", path: leadUpdatePath, aeId: aeA, token: "tok-e3-owner-a", payload: leadUpdatePayload, expectedVersion: 1 });
+      assert.equal(leadUpdate.status, 200);
+      assert.equal(((await leadUpdate.json()) as any).data.stage, "qualified");
+      const reloadedLeadListResponse = await app.request(`/api/v1/entities/${aeA}/crm/leads`, {
+        headers: { Authorization: "Bearer tok-e3-owner-a" },
+      });
+      assert.equal(reloadedLeadListResponse.status, 200);
+      const reloadedLeadItems = ((await reloadedLeadListResponse.json()) as any).data.items as Array<{ id: string; version: number }>;
+      assert.equal(reloadedLeadItems.find((item) => item.id === leadId)?.version, 2,
+        "Reloaded CRM lead list must return the incremented version before conversion.");
+      const operatorLeadUpdate = await signedVersionedCommand({ app, method: "PATCH", path: leadUpdatePath, aeId: aeA, token: "tok-e3-operator-a", payload: { contact_name: "Forbidden update" }, expectedVersion: 2 });
+      assert.equal(operatorLeadUpdate.status, 403);
+
+      const convertPath = `/api/v1/entities/${aeA}/crm/leads/${leadId}/convert`;
+      const convertPayload = {
+        existing_party_link_id: partyIdA,
+        opportunity: { title: "M46 converted opportunity", currency_code: "SAR", expected_value_minor: "50000", probability_bps: 3500 },
+      };
+      const converted = await signedVersionedCommand({ app, method: "POST", path: convertPath, aeId: aeA, token: "tok-e3-owner-a", payload: convertPayload, expectedVersion: 2 });
+      assert.equal(converted.status, 200);
+      const convertedJson = (await converted.json()) as any;
+      assert.equal(convertedJson.data.party_link_id, partyIdA);
+      assert.equal(convertedJson.data.lead.stage, "converted");
+      const convertedOpportunityId = convertedJson.data.opportunity.id as string;
+      const repeatedConvert = await signedVersionedCommand({ app, method: "POST", path: convertPath, aeId: aeA, token: "tok-e3-owner-a", payload: convertPayload, expectedVersion: 3 });
+      assert.equal(repeatedConvert.status, 409, "CRM conversion is atomic and may occur only once.");
+
+      const opportunityPath = `/api/v1/entities/${aeA}/crm/opportunities/${convertedOpportunityId}`;
+      const opportunityUpdate = await signedVersionedCommand({ app, method: "PATCH", path: opportunityPath, aeId: aeA, token: "tok-e3-owner-a", payload: { title: "Updated M46 opportunity", stage: "negotiation", probability_bps: 6500 }, expectedVersion: 1 });
+      assert.equal(opportunityUpdate.status, 200);
+      assert.equal(((await opportunityUpdate.json()) as any).data.stage, "negotiation");
+      const reloadedOpportunityListResponse = await app.request(`/api/v1/entities/${aeA}/crm/opportunities`, {
+        headers: { Authorization: "Bearer tok-e3-owner-a" },
+      });
+      assert.equal(reloadedOpportunityListResponse.status, 200);
+      const reloadedOpportunityItems = ((await reloadedOpportunityListResponse.json()) as any).data.items as Array<{ id: string; version: number }>;
+      assert.equal(reloadedOpportunityItems.find((item) => item.id === convertedOpportunityId)?.version, 2,
+        "Reloaded CRM opportunity list must return the incremented version.");
+      const closePath = `${opportunityPath}/close`;
+      const closePayload = { target_stage: "won" };
+      const closed = await signedVersionedCommand({ app, method: "POST", path: closePath, aeId: aeA, token: "tok-e3-owner-a", payload: closePayload, expectedVersion: 2 });
+      assert.equal(closed.status, 200);
+      assert.equal(((await closed.json()) as any).data.stage, "won");
+      const repeatedClose = await signedVersionedCommand({ app, method: "POST", path: closePath, aeId: aeA, token: "tok-e3-owner-a", payload: closePayload, expectedVersion: 3 });
+      assert.equal(repeatedClose.status, 409, "Closed CRM opportunities cannot be closed or modified again.");
+
+      const newPartyLead = await signedPost(app, "tok-e3-admin-a", aeA, "/crm/leads", { contact_name: "New Party Conversion", organization_name: "New Entity" });
+      assert.equal(newPartyLead.status, 201, "Admin is permitted to create CRM leads.");
+      const newPartyLeadId = ((await newPartyLead.json()) as any).resource_id as string;
+      const newPartyConvertPath = `/api/v1/entities/${aeA}/crm/leads/${newPartyLeadId}/convert`;
+      const newPartyPayload = { new_party: { display_name: "M46 Converted Customer" } };
+      await db.adminExec.query("DELETE FROM public.posting_maps WHERE accounting_entity_id=$1 AND mapping_key='ar_control'", [aeA]);
+      const noArControlMap = await signedVersionedCommand({ app, method: "POST", path: newPartyConvertPath, aeId: aeA, token: "tok-e3-admin-a", payload: newPartyPayload, expectedVersion: 1, idemKey: "m46-new-party-no-ar-map" });
+      assert.equal(noArControlMap.status, 409, "New-party conversion must fail closed without an active AR control mapping.");
+      const unchangedLead = await db.adminExec.query<{ stage: string; version: string }>(
+        "SELECT stage,version::text AS version FROM public.crm_leads WHERE accounting_entity_id=$1 AND id=$2",
+        [aeA,newPartyLeadId]
+      );
+      assert.equal(unchangedLead.rows[0]?.stage, "new");
+      assert.equal(unchangedLead.rows[0]?.version, "1");
+      await db.adminExec.query(
+        `INSERT INTO public.posting_maps(id,accounting_entity_id,mapping_key,account_id,is_active,updated_by_user_id)
+         VALUES($1,$2,'ar_control',$3,true,$4) ON CONFLICT DO NOTHING`,
+        [randomUUID(), aeA, glArA, ownerA]
+      );
+      const newPartyConvert = await signedVersionedCommand({ app, method: "POST", path: newPartyConvertPath, aeId: aeA, token: "tok-e3-admin-a", payload: newPartyPayload, expectedVersion: 1, idemKey: "m46-new-party-with-ar-map" });
+      assert.equal(newPartyConvert.status, 200);
+      const newPartyId = String(((await newPartyConvert.json()) as any).data.party_link_id);
+      const newPartyLink = await db.adminExec.query<{ ar_account_id: string; currency_code: string; party_kind: string }>(
+        "SELECT ar_account_id,currency_code,party_kind FROM public.accounting_entity_party_links WHERE accounting_entity_id=$1 AND id=$2",
+        [aeA, newPartyId]
+      );
+      assert.equal(newPartyLink.rows[0]?.ar_account_id, glArA);
+      assert.equal(newPartyLink.rows[0]?.currency_code, "SAR");
+      assert.equal(newPartyLink.rows[0]?.party_kind, "customer");
+      await assert.rejects(
+        () => withTenantAppTransaction(db.runner, aeA, (tx) => tx.query(
+          `INSERT INTO public.workspace_party_identities(id,workspace_id,display_name)
+           VALUES($1,$2,'Cross Workspace CRM Party Must Be Rejected')`,
+          [randomUUID(), wsB]
+        )),
+        /row-level security policy|42501/i,
+        "mizan_app INSERT remains constrained to the active AE workspace by 0016 RLS."
+      );
+
+      const foreignCrmLeads = await app.request(`/api/v1/entities/${aeB}/crm/leads`, { headers: { Authorization: "Bearer tok-e3-owner-b" } });
+      assert.equal(foreignCrmLeads.status, 200);
+      assert.equal(((await foreignCrmLeads.json()) as any).data.items.length, 0, "CRM reads must remain accounting-entity isolated.");
+      await assert.rejects(() => withTenantAppTransaction(db.runner, aeA, async (tx) => {
+        await tx.query("DELETE FROM public.crm_opportunities WHERE accounting_entity_id=$1 AND id=$2", [aeA,convertedOpportunityId]);
+      }), /permission denied/i);
+      await assert.rejects(() => withTenantAppTransaction(db.runner, aeA, async (tx) => {
+        await tx.query("UPDATE public.crm_opportunities SET stage='proposal',version=version+1,updated_at_utc=now(),updated_by_user_id=$3 WHERE accounting_entity_id=$1 AND id=$2", [aeA,convertedOpportunityId,ownerA]);
+      }), /CRM|OPPORTUNITY|immutable|finalized/i);
+
+      const crmInvoicesAfter = await db.adminExec.query<{ cnt: string }>("SELECT COUNT(*)::text AS cnt FROM public.sales_invoices WHERE accounting_entity_id=$1", [aeA]);
+      const crmJournalsAfter = await db.adminExec.query<{ cnt: string }>("SELECT COUNT(*)::text AS cnt FROM public.journal_entries WHERE accounting_entity_id=$1", [aeA]);
+      assert.equal(crmInvoicesAfter.rows[0]?.cnt, crmInvoicesBefore.rows[0]?.cnt, "CRM conversion/close must not create an invoice.");
+      assert.equal(crmJournalsAfter.rows[0]?.cnt, crmJournalsBefore.rows[0]?.cnt, "CRM conversion/close must have zero GL effect.");
 
       // M08 Sales Order with durable sales_order_lines + M11 Partial -> Over-delivery 409 -> Final Delivery -> O2C Invoice non-duplication
       const soMissingTax = await signedPost(app, "tok-e3-owner-a", aeA, "/sales-orders", {
@@ -1805,8 +1954,8 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
           WHERE workspace_id = (SELECT workspace_id FROM public.accounting_entities WHERE id = $1)`,
         [aeA]
       );
-      assert.equal(sameWorkspacePartyCount.rows[0]?.cnt, "3");
-      assert.equal(partyLinkCount.rows[0]?.cnt, "2");
+      assert.equal(sameWorkspacePartyCount.rows[0]?.cnt, "4"); // three seeded identities + one successful CRM new-party conversion
+      assert.equal(partyLinkCount.rows[0]?.cnt, "3"); // two seeded AE-A links + one successful CRM new-party link
       assert.ok(
         snapshotCounts["workspace_party_identities"] < Number(sameWorkspacePartyCount.rows[0]?.cnt),
         "AE A backup must exclude the same-workspace identity linked only to AE B"

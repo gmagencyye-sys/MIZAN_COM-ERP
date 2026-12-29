@@ -281,7 +281,7 @@ async function main() {
         return pgRepo.withTenantAppTransaction(runner, aeId, ...args);
       });
     };
-    assert.equal(appliedMigrations.length, 38, "Expected all 38 forward-only migrations (0001..0037)");
+    assert.equal(appliedMigrations.length, 39, "Expected all 39 forward-only migrations (0001..0038)");
     assert.equal(appliedMigrations[35]?.filename, "0036_e4_m39_rental_maintenance_records.sql");
     assert.equal(appliedMigrations[36]?.filename, "0037_e4_m41_nullable_actual_cost.sql");
     assert.equal(appliedMigrations[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
@@ -1150,6 +1150,98 @@ async function main() {
       e3OpportunityTitle
     );
 
+    const m46FinancialBefore = await asOwner(aeId, async (tx) => {
+      const invoices = await tx.query("SELECT COUNT(*)::int AS count FROM public.sales_invoices WHERE accounting_entity_id=$1", [aeId]);
+      const journals = await tx.query("SELECT COUNT(*)::int AS count FROM public.journal_entries WHERE accounting_entity_id=$1", [aeId]);
+      return { invoices: invoices.rows[0]?.count ?? 0, journals: journals.rows[0]?.count ?? 0 };
+    });
+    await checkerPage.waitForFunction(() => document.querySelector('[data-testid="e3-crm-workspace"]')?.getAttribute("data-can-update-lead") === "true");
+    const m46LeadRow = checkerPage.locator('[data-testid="crm-lead-row"]').filter({ hasText: e3LeadCode });
+    await checkerPage.waitForFunction((code) => {
+      const row = [...document.querySelectorAll('[data-testid="crm-lead-row"]')].find((x) => x.textContent?.includes(code));
+      const button = row?.querySelector('[data-testid="crm-lead-update"]');
+      return button instanceof HTMLButtonElement && !button.disabled;
+    }, e3LeadCode);
+    await m46LeadRow.locator('input[aria-label="Lead contact name"]').fill(`Updated ${e3LeadContact}`);
+    await m46LeadRow.locator('select[aria-label="Lead stage"]').selectOption("qualified");
+    const [m46LeadUpdateResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "PATCH" && r.url().includes(`/api/v1/entities/${aeId}/crm/leads/${e3LeadId}`)),
+      m46LeadRow.locator('[data-testid="crm-lead-update"]').click(),
+    ]);
+    assert.equal(m46LeadUpdateResponse.status(), 200, "CRM lead update must enforce optimistic version and return 200");
+    await checkerPage.waitForFunction((id) => {
+      const row = [...document.querySelectorAll('[data-testid="crm-lead-row"]')].find((x) => x.textContent?.includes(id));
+      return row?.textContent?.includes("qualified") ?? false;
+    }, e3LeadCode);
+
+    await checkerPage.reload({ waitUntil: "domcontentloaded" });
+    await signInAndSync(checkerPage, checkerEmail);
+    await clickNavTestId(checkerPage, "nav-commercial");
+    await checkerPage.waitForSelector('[data-testid="commercial-tab-crm"]');
+    const [reloadedLeadListResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/crm/leads`) && r.status() === 200),
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/crm/opportunities`) && r.status() === 200),
+      checkerPage.click('[data-testid="commercial-tab-crm"]'),
+    ]);
+    const reloadedLeadList = await reloadedLeadListResponse.json();
+    const persistedLeadVersion = reloadedLeadList?.data?.items?.find((item) => item.id === e3LeadId)?.version;
+    assert.equal(persistedLeadVersion, 2, "CRM reload after update must return the new lead version before conversion.");
+    await checkerPage.waitForSelector('[data-testid="crm-create-lead-form"]');
+
+    const m46LeadRowAfterUpdate = checkerPage.locator('[data-testid="crm-lead-row"]').filter({ hasText: e3LeadCode });
+    await checkerPage.waitForFunction((code) => {
+      const row = [...document.querySelectorAll('[data-testid="crm-lead-row"]')].find((x) => x.textContent?.includes(code));
+      const button = row?.querySelector('[data-testid="crm-lead-convert"]');
+      return button instanceof HTMLButtonElement && !button.disabled;
+    }, e3LeadCode);
+    await m46LeadRowAfterUpdate.locator('select[aria-label="Existing customer for conversion"]').selectOption(customerId);
+    const [m46ConvertResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/crm/leads/${e3LeadId}/convert`)),
+      m46LeadRowAfterUpdate.locator('[data-testid="crm-lead-convert"]').click(),
+    ]);
+    assert.equal(m46ConvertResponse.status(), 200, "CRM lead conversion must be atomic and return 200");
+    await checkerPage.waitForFunction((code) => [...document.querySelectorAll('[data-testid="crm-lead-row"]')].some((row) => row.textContent?.includes(code) && row.textContent?.includes("converted")), e3LeadCode);
+
+    await checkerPage.waitForFunction(() => document.querySelector('[data-testid="e3-crm-workspace"]')?.getAttribute("data-can-update-opportunity") === "true");
+    const m46OpportunityRow = checkerPage.locator('[data-testid="crm-opportunity-row"]').filter({ hasText: e3OpportunityTitle });
+    await checkerPage.waitForFunction((title) => {
+      const row = [...document.querySelectorAll('[data-testid="crm-opportunity-row"]')].find((x) => x.textContent?.includes(title));
+      const button = row?.querySelector('[data-testid="crm-opportunity-update"]');
+      return button instanceof HTMLButtonElement && !button.disabled;
+    }, e3OpportunityTitle);
+    await m46OpportunityRow.locator('input[aria-label="Opportunity title"]').fill(`Updated ${e3OpportunityTitle}`);
+    await m46OpportunityRow.locator('select[aria-label="Opportunity stage"]').selectOption("negotiation");
+    const [m46OpportunityUpdateResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "PATCH" && r.url().includes(`/api/v1/entities/${aeId}/crm/opportunities/${e3OpportunityId}`)),
+      m46OpportunityRow.locator('[data-testid="crm-opportunity-update"]').click(),
+    ]);
+    assert.equal(m46OpportunityUpdateResponse.status(), 200, "CRM opportunity update must return 200");
+    await checkerPage.waitForFunction((title) => {
+      const row = [...document.querySelectorAll('[data-testid="crm-opportunity-row"]')].find((x) => x.textContent?.includes(title));
+      return row?.querySelector('select[aria-label="Opportunity stage"]')?.value === "negotiation";
+    }, `Updated ${e3OpportunityTitle}`);
+    const m46OpportunityRowAfterUpdate = checkerPage.locator('[data-testid="crm-opportunity-row"]').filter({ hasText: `Updated ${e3OpportunityTitle}` });
+    await checkerPage.waitForFunction((title) => {
+      const row = [...document.querySelectorAll('[data-testid="crm-opportunity-row"]')].find((x) => x.textContent?.includes(title));
+      const button = row?.querySelector('[data-testid="crm-opportunity-close-won"]');
+      return button instanceof HTMLButtonElement && !button.disabled;
+    }, `Updated ${e3OpportunityTitle}`);
+    const [m46CloseResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/crm/opportunities/${e3OpportunityId}/close`)),
+      m46OpportunityRowAfterUpdate.locator('[data-testid="crm-opportunity-close-won"]').click(),
+    ]);
+    assert.equal(m46CloseResponse.status(), 200, "CRM won/lost close must return 200 without creating an invoice");
+    await checkerPage.waitForFunction((title) => {
+      const row = [...document.querySelectorAll('[data-testid="crm-opportunity-row"]')].find((x) => x.textContent?.includes(title));
+      return Boolean(row) && !row?.querySelector('[data-testid="crm-opportunity-close-won"]');
+    }, `Updated ${e3OpportunityTitle}`);
+    const m46FinancialAfter = await asOwner(aeId, async (tx) => {
+      const invoices = await tx.query("SELECT COUNT(*)::int AS count FROM public.sales_invoices WHERE accounting_entity_id=$1", [aeId]);
+      const journals = await tx.query("SELECT COUNT(*)::int AS count FROM public.journal_entries WHERE accounting_entity_id=$1", [aeId]);
+      return { invoices: invoices.rows[0]?.count ?? 0, journals: journals.rows[0]?.count ?? 0 };
+    });
+    assert.deepEqual(m46FinancialAfter, m46FinancialBefore, "M46 lead conversion and won/lost close must have zero invoice and GL effect.");
+
     await checkerPage.click('[data-testid="commercial-tab-price-tiers"]');
     await checkerPage.waitForSelector('[data-testid="price-tier-create-form"]');
     await checkerPage.waitForFunction(
@@ -1223,11 +1315,11 @@ async function main() {
 
     const e3Persisted = await asOwner(aeId, async (tx) => {
       const lead = await tx.query(
-        `SELECT id, lead_code, contact_name FROM public.crm_leads WHERE accounting_entity_id = $1 AND id = $2::uuid`,
+        `SELECT id, lead_code, contact_name, stage FROM public.crm_leads WHERE accounting_entity_id = $1 AND id = $2::uuid`,
         [aeId, e3LeadId]
       );
       const opportunity = await tx.query(
-        `SELECT id, lead_id, party_link_id, title, expected_value_minor::text, probability_bps FROM public.crm_opportunities WHERE accounting_entity_id = $1 AND id = $2::uuid`,
+        `SELECT id, lead_id, party_link_id, title, stage, expected_value_minor::text, probability_bps FROM public.crm_opportunities WHERE accounting_entity_id = $1 AND id = $2::uuid`,
         [aeId, e3OpportunityId]
       );
       const tier = await tx.query(
@@ -1256,7 +1348,11 @@ async function main() {
       };
     });
     assert.equal(e3Persisted.lead?.id, e3LeadId, "CRM lead must persist in PostgreSQL");
+    assert.equal(e3Persisted.lead?.contact_name, "Updated " + e3LeadContact);
+    assert.equal(e3Persisted.lead?.stage, "converted");
     assert.equal(e3Persisted.opportunity?.id, e3OpportunityId, "CRM opportunity must persist in PostgreSQL");
+    assert.equal(e3Persisted.opportunity?.title, "Updated " + e3OpportunityTitle);
+    assert.equal(e3Persisted.opportunity?.stage, "won");
     assert.equal(e3Persisted.opportunity?.lead_id, e3LeadId, "CRM opportunity must retain its lead link");
     assert.equal(e3Persisted.opportunity?.party_link_id, customerId, "CRM opportunity must persist the exact accounting-entity party-link id");
     assert.equal(e3Persisted.opportunity?.expected_value_minor, "125000");
@@ -1264,11 +1360,108 @@ async function main() {
     assert.equal(e3Persisted.tier?.tier_code, e3TierCode, "Price Tier must persist in PostgreSQL");
     assert.equal(e3Persisted.tier?.item_id, svcItemId);
     assert.equal(e3Persisted.tier?.unit_price_minor, "12345");
-    assert.equal(e3Persisted.leadAuditCount, 1, "CRM lead must have one audit record");
-    assert.equal(e3Persisted.opportunityAuditCount, 1, "CRM opportunity must have one audit record");
+    assert.equal(e3Persisted.leadAuditCount, 3, "CRM lead create, update and conversion must each be audited.");
+    assert.equal(e3Persisted.opportunityAuditCount, 3, "CRM opportunity create, update and close must each be audited.");
     assert.equal(e3Persisted.tierAuditCount, 1, "Price Tier must have one audit record");
     console.log("E3_CRM_PRICE_TIERS_BROWSER_E2E=PASS (Chromium UI CRUD, REST 201/200, PostgreSQL persistence, audit, reload)");
+    console.log("M46_CRM_LIFECYCLE_BROWSER_E2E=PASS (lead update/convert, opportunity update/won close, zero invoice/GL)");
 
+    // M44 — resource CRUD, booking create/update/check-in/check-out, and atomic draft invoice.
+    await syncPageToTab(checkerPage, "nav-operations");
+    await checkerPage.waitForSelector('[data-testid="operations-tab-bookings"]');
+    const [m44ResourcesResponse, m44BookingsResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/booking-resources`) && r.status() === 200),
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/bookings`) && r.status() === 200),
+      checkerPage.click('[data-testid="operations-tab-bookings"]'),
+    ]);
+    assert.equal(m44ResourcesResponse.status(), 200);
+    assert.equal(m44BookingsResponse.status(), 200);
+    await checkerPage.waitForSelector('[data-testid="m44-create-resource-form"]');
+    const m44ResourceCode = `BOOK-${suffix}`;
+    const m44ResourceName = `E4 Booking Room ${suffix}`;
+    const m44BookingStart = new Date(Date.now() + 86400000);
+    m44BookingStart.setUTCMinutes(0, 0, 0);
+    const m44BookingEnd = new Date(m44BookingStart.getTime() + 60 * 60000);
+    const m44DueDate = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    const [m44ResourceResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/booking-resources`)),
+      (async () => {
+        await checkerPage.fill('[data-testid="m44-resource-code"]', m44ResourceCode);
+        await checkerPage.fill('[data-testid="m44-resource-name"]', m44ResourceName);
+        await checkerPage.fill('[data-testid="m44-resource-currency"]', "SAR");
+        await checkerPage.fill('[data-testid="m44-resource-rate"]', "10000");
+        await checkerPage.fill('[data-testid="m44-resource-slot-minutes"]', "60");
+        await checkerPage.click('[data-testid="m44-create-resource-form"] button[type="submit"]');
+      })(),
+    ]);
+    assert.equal(m44ResourceResponse.status(), 201, "M44 resource creation must reach REST and return 201");
+    const m44ResourceBody = await m44ResourceResponse.json();
+    const m44ResourceId = m44ResourceBody?.resource_id ?? m44ResourceBody?.data?.id;
+    assert.ok(m44ResourceId, "M44 resource response must identify the resource");
+    await checkerPage.waitForFunction((id) => {
+      const select = document.querySelector('[data-testid="m44-booking-resource"]');
+      return select instanceof HTMLSelectElement && [...select.options].some((option) => option.value === id);
+    }, m44ResourceId);
+    await checkerPage.waitForFunction((id) => {
+      const select = document.querySelector('[data-testid="m44-booking-customer"]');
+      return select instanceof HTMLSelectElement && [...select.options].some((option) => option.value === id);
+    }, customerId);
+    await checkerPage.selectOption('[data-testid="m44-booking-resource"]', m44ResourceId);
+    await checkerPage.selectOption('[data-testid="m44-booking-customer"]', customerId);
+    await checkerPage.fill('[data-testid="m44-booking-start"]', m44BookingStart.toISOString().slice(0, 16));
+    await checkerPage.fill('[data-testid="m44-booking-end"]', m44BookingEnd.toISOString().slice(0, 16));
+    const [m44BookingResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/bookings`) && !r.url().includes("booking-resources")),
+      checkerPage.click('[data-testid="m44-create-booking-form"] button[type="submit"]'),
+    ]);
+    assert.equal(m44BookingResponse.status(), 201, "M44 booking creation must reach REST and return 201");
+    const m44BookingBody = await m44BookingResponse.json();
+    const m44BookingId = m44BookingBody?.resource_id ?? m44BookingBody?.data?.id;
+    assert.ok(m44BookingId, "M44 booking response must identify the booking");
+    const m44BookingRow = checkerPage.locator('[data-testid="m44-booking-row"]').filter({ hasText: m44ResourceName });
+    await checkerPage.waitForFunction((resourceName) => [...document.querySelectorAll('[data-testid="m44-booking-row"]')].some((row) => row.textContent?.includes(resourceName) && (row.textContent?.includes("Confirmed") || row.textContent?.includes("مؤكد"))), m44ResourceName);
+    const m44GlBefore = await asOwner(aeId, async (tx) => {
+      const rows = await tx.query("SELECT COUNT(*)::int AS count FROM public.journal_entries WHERE accounting_entity_id=$1", [aeId]);
+      return rows.rows[0]?.count ?? 0;
+    });
+    const [m44CheckInResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/bookings/${m44BookingId}/check-in`)),
+      m44BookingRow.locator('[data-testid="m44-check-in"]').click(),
+    ]);
+    assert.equal(m44CheckInResponse.status(), 200);
+    await checkerPage.waitForFunction((name) => [...document.querySelectorAll('[data-testid="m44-booking-row"]')].some((row) => row.textContent?.includes(name) && (row.textContent?.includes("Checked in") || row.textContent?.includes("تم تسجيل الدخول"))), m44ResourceName);
+    const [m44CheckOutResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/bookings/${m44BookingId}/check-out`)),
+      m44BookingRow.locator('[data-testid="m44-check-out"]').click(),
+    ]);
+    assert.equal(m44CheckOutResponse.status(), 200);
+    await checkerPage.waitForFunction((name) => [...document.querySelectorAll('[data-testid="m44-booking-row"]')].some((row) => row.textContent?.includes(name) && (row.textContent?.includes("Completed") || row.textContent?.includes("مكتمل"))), m44ResourceName);
+    const m44InvoiceDueInput = m44BookingRow.locator('[data-testid="m44-invoice-due-date"]');
+    await m44InvoiceDueInput.fill(m44DueDate);
+    const [m44InvoiceResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/bookings/${m44BookingId}/draft-invoice`)),
+      m44BookingRow.locator('[data-testid="m44-draft-invoice"]').click(),
+    ]);
+    assert.equal(m44InvoiceResponse.status(), 201, "M44 draft invoice must be created and linked in one transaction.");
+    const m44InvoiceBody = await m44InvoiceResponse.json();
+    assert.equal(String(m44InvoiceBody?.data?.status).toLowerCase(), "draft");
+    await checkerPage.waitForFunction((name) => [...document.querySelectorAll('[data-testid="m44-booking-row"]')].some((row) => row.textContent?.includes(name) && (row.textContent?.includes("Draft linked") || row.textContent?.includes("مسودة مرتبطة"))), m44ResourceName);
+    const m44Persisted = await asOwner(aeId, async (tx) => {
+      const booking = await tx.query(
+        "SELECT status,sales_invoice_id,total_minor::text AS total_minor FROM public.bookings WHERE accounting_entity_id=$1 AND id=$2::uuid",
+        [aeId,m44BookingId]
+      );
+      const invoice = await tx.query("SELECT status,grand_total_minor::text AS total_minor FROM public.sales_invoices WHERE accounting_entity_id=$1 AND id=$2::uuid", [aeId,m44InvoiceBody?.resource_id]);
+      const journals = await tx.query("SELECT COUNT(*)::int AS count FROM public.journal_entries WHERE accounting_entity_id=$1", [aeId]);
+      return { booking: booking.rows[0] ?? null, invoice: invoice.rows[0] ?? null, journalCount: journals.rows[0]?.count ?? 0 };
+    });
+    assert.equal(m44Persisted.booking?.status, "completed");
+    assert.equal(m44Persisted.booking?.sales_invoice_id, m44InvoiceBody?.resource_id);
+    assert.equal(String(m44Persisted.invoice?.status).toLowerCase(), "draft");
+    assert.equal(m44Persisted.booking?.total_minor, "10000");
+    assert.equal(m44Persisted.invoice?.total_minor, "10000");
+    assert.equal(m44Persisted.journalCount, m44GlBefore, "M44 booking lifecycle and draft invoice must have zero GL effect.");
+    console.log("M44_BOOKING_DRAFT_INVOICE_BROWSER_E2E=PASS (resource CRUD, full booking lifecycle, atomic draft invoice, zero GL)");
 
     // E3 M07/M08/M09/M11/M14 — real UI -> REST -> PostgreSQL workflows with reconciled stock/GL.
     const e3Suffix = randomUUID().slice(0, 8).toUpperCase();
