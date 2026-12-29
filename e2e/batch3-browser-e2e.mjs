@@ -1155,7 +1155,7 @@ async function main() {
       const journals = await tx.query("SELECT COUNT(*)::int AS count FROM public.journal_entries WHERE accounting_entity_id=$1", [aeId]);
       return { invoices: invoices.rows[0]?.count ?? 0, journals: journals.rows[0]?.count ?? 0 };
     });
-    await checkerPage.waitForFunction(() => document.querySelector('[data-testid="crm-workspace"]')?.getAttribute("data-can-update-lead") === "true");
+    await checkerPage.waitForFunction(() => document.querySelector('[data-testid="e3-crm-workspace"]')?.getAttribute("data-can-update-lead") === "true");
     const m46LeadRow = checkerPage.locator('[data-testid="crm-lead-row"]').filter({ hasText: e3LeadCode });
     await checkerPage.waitForFunction((code) => {
       const row = [...document.querySelectorAll('[data-testid="crm-lead-row"]')].find((x) => x.textContent?.includes(code));
@@ -1188,7 +1188,7 @@ async function main() {
     assert.equal(m46ConvertResponse.status(), 200, "CRM lead conversion must be atomic and return 200");
     await checkerPage.waitForFunction((code) => [...document.querySelectorAll('[data-testid="crm-lead-row"]')].some((row) => row.textContent?.includes(code) && row.textContent?.includes("converted")), e3LeadCode);
 
-    await checkerPage.waitForFunction(() => document.querySelector('[data-testid="crm-workspace"]')?.getAttribute("data-can-update-opportunity") === "true");
+    await checkerPage.waitForFunction(() => document.querySelector('[data-testid="e3-crm-workspace"]')?.getAttribute("data-can-update-opportunity") === "true");
     const m46OpportunityRow = checkerPage.locator('[data-testid="crm-opportunity-row"]').filter({ hasText: e3OpportunityTitle });
     await checkerPage.waitForFunction((title) => {
       const row = [...document.querySelectorAll('[data-testid="crm-opportunity-row"]')].find((x) => x.textContent?.includes(title));
