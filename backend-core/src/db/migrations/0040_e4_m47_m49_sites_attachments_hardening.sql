@@ -322,7 +322,8 @@ GRANT UPDATE (used_storage_bytes, updated_at_utc)
   ON public.entity_quotas TO mizan_owner;
 GRANT INSERT ON public.quota_usage_ledger TO mizan_owner;
 
-SET ROLE mizan_owner;
+-- Keep the ownership ACL changes local to this migration transaction.
+-- SET LOCAL ROLE restores the caller's SET ROLE (mizan_migrator) at COMMIT.
+SET LOCAL ROLE mizan_owner;
 REVOKE ALL ON FUNCTION public.fn_m49_reclaim_attachment(UUID) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.fn_m49_reclaim_attachment(UUID) TO mizan_app;
-RESET ROLE;
