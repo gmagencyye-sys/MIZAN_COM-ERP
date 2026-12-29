@@ -654,7 +654,12 @@ export function createPgWorkOrdersPersistencePort(
                    fixed_asset_id = $12,
                    cost_center_id = $13,
                    site_id = $14,
-                   updated_by_user_id = $15,
+                   actual_cost_minor = COALESCE(
+                   site_id = $14,
+5::bigint, actual_cost_minor),
+                   updated_by_user_id = 
+                   site_id = $14,
+6,
                    updated_at_utc = now()
                WHERE accounting_entity_id = $1 AND id = $2
                RETURNING *`,
@@ -673,7 +678,10 @@ export function createPgWorkOrdersPersistencePort(
                 payload.fixed_asset_id !== undefined ? payload.fixed_asset_id : existing.fixed_asset_id,
                 payload.cost_center_id !== undefined ? payload.cost_center_id : existing.cost_center_id,
                 payload.site_id !== undefined ? payload.site_id : existing.site_id,
-                ctx.actor.user_id,
+                 payload.actual_cost_minor === undefined
+                   ? null
+                   : assertInt64Range(parseBigIntMinorString(payload.actual_cost_minor, "actual_cost_minor")).toString(),
+                 ctx.actor.user_id,
               ]
             );
 
@@ -967,6 +975,62 @@ export function createPgWorkOrdersPersistencePort(
           },
           ctx.actor.user_id
         );
+      } catch (err) {
+        mapWorkOrderPgError(err);
+      }
+    },
+
+    async recordActualCost({
+      ctx, requestId, workOrderId, idempotencyKey, requestHash, actualCostMinor, includeCostMargin,
+    }) {
+      try {
+        return await withTenantAppTransaction(runner, ctx.entity.accounting_entity_id, async (tx) => {
+          const aeId = ctx.entity.accounting_entity_id;
+          const cached = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
+          if (cached) {
+            const data = cached.body["data"] as { work_order: WorkOrderRecord };
+            return { work_order: redactWorkOrderRecord(data.work_order, includeCostMargin) };
+          }
+          const existingRes = await tx.query<WorkOrderRow>(
+            `SELECT * FROM public.work_orders WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
+            [aeId, workOrderId]
+          );
+          const existing = existingRes.rows[0];
+          if (!existing) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Work order not found.");
+          if (existing.status !== "completed" && existing.status !== "cancelled") {
+            throw conflict("Actual cost can only be recorded after finalization.", "WORK_ORDER_NOT_FINALIZED");
+          }
+          if (existing.actual_cost_minor !== null) {
+            throw conflict("Actual cost has already been recorded.", "WORK_ORDER_ACTUAL_COST_ALREADY_RECORDED");
+          }
+          const actualMinor = assertInt64Range(parseBigIntMinorString(actualCostMinor, "actual_cost_minor")).toString();
+          const upd = await tx.query<WorkOrderRow>(
+            `UPDATE public.work_orders
+             SET actual_cost_minor = $3::bigint,
+                 updated_by_user_id = $4,
+                 updated_at_utc = now()
+             WHERE accounting_entity_id = $1 AND id = $2
+               AND status IN ('completed', 'cancelled') AND actual_cost_minor IS NULL
+             RETURNING *`,
+            [aeId, workOrderId, actualMinor, ctx.actor.user_id]
+          );
+          if (!upd.rows[0]) {
+            throw conflict("Actual cost has already been recorded.", "WORK_ORDER_ACTUAL_COST_ALREADY_RECORDED");
+          }
+          const unredacted = mapWorkOrderRow(upd.rows[0], true);
+          await appendAudit(tx, {
+            aeId, siteId: unredacted.site_id ?? ctx.entity.site_id ?? null,
+            actorUserId: ctx.actor.user_id, actorName: ctx.actor.display_name, actorRole: ctx.actor.role_code,
+            action: "work_order.actual_cost_recorded", entityTable: "work_orders", entityId: unredacted.id,
+            documentNumber: unredacted.work_order_number,
+            summary: `Recorded finalized actual cost for work order ${unredacted.work_order_number}: actual_cost_minor=${actualMinor}`,
+            requestId,
+          });
+          await saveIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, unredacted.id, {
+            data: { work_order: unredacted },
+          }, ctx.actor.user_id);
+          return { work_order: redactWorkOrderRecord(unredacted, includeCostMargin) };
+        }, ctx.actor.user_id);
       } catch (err) {
         mapWorkOrderPgError(err);
       }
