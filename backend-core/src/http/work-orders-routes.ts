@@ -11,6 +11,7 @@ import {
   CreateWorkOrderPayloadSchema,
   StartWorkOrderPayloadSchema,
   UpdateWorkOrderPayloadSchema,
+  RecordWorkOrderActualCostPayloadSchema,
   WorkOrderPrioritySchema,
   WorkOrderStatusSchema,
   WorkOrderTypeSchema,
@@ -232,6 +233,9 @@ export function registerWorkOrdersRoutes(deps: {
     });
 
     const includeCostMargin = hasPermission(ctx.actor.role_code, "report.cost_margin.read");
+    if (!includeCostMargin && cmd.payload.estimated_cost_minor !== undefined && BigInt(cmd.payload.estimated_cost_minor) !== 0n) {
+      throw new MizanApiError("FORBIDDEN", "Cost-sensitive fields require report.cost_margin.read.");
+    }
     const result = await port.createWorkOrder({
       ctx,
       requestId: meta.request_id,
@@ -274,6 +278,9 @@ export function registerWorkOrdersRoutes(deps: {
     });
 
     const includeCostMargin = hasPermission(ctx.actor.role_code, "report.cost_margin.read");
+    if (!includeCostMargin && (cmd.payload.estimated_cost_minor !== undefined || cmd.payload.actual_cost_minor !== undefined)) {
+      throw new MizanApiError("FORBIDDEN", "Cost-sensitive fields require report.cost_margin.read.");
+    }
     const result = await port.updateWorkOrder({
       ctx,
       requestId: meta.request_id,
@@ -360,6 +367,9 @@ export function registerWorkOrdersRoutes(deps: {
     });
 
     const includeCostMargin = hasPermission(ctx.actor.role_code, "report.cost_margin.read");
+    if (cmd.payload.actual_cost_minor !== undefined && !includeCostMargin) {
+      throw new MizanApiError("FORBIDDEN", "Recording actual cost requires report.cost_margin.read.");
+    }
     const result = await port.completeWorkOrder({
       ctx,
       requestId: meta.request_id,
@@ -369,6 +379,35 @@ export function registerWorkOrdersRoutes(deps: {
       actualCostMinor: cmd.payload.actual_cost_minor,
       completionNotes: cmd.payload.completion_notes ?? null,
       includeCostMargin,
+    });
+    return c.json({ ok: true, data: { work_order: result.work_order }, meta }, 200);
+  });
+
+  app.post("/api/v1/entities/:aeId/work-orders/:workOrderId/actual-cost", async (c) => {
+    const meta = buildMeta(c);
+    const { aeId, ctx, port } = await authEntity(c);
+    const workOrderId = assertUuidParam(c.req.param("workOrderId") ?? "", "workOrderId");
+    assertPermission(ctx.actor.role_code, "work_order.complete");
+    if (!hasPermission(ctx.actor.role_code, "report.cost_margin.read")) {
+      throw new MizanApiError("FORBIDDEN", "Deferred actual-cost pricing requires report.cost_margin.read.");
+    }
+    const cmd = await parseWorkOrderCommand({
+      c,
+      schema: RecordWorkOrderActualCostPayloadSchema,
+      method: "POST",
+      path: `/api/v1/entities/${aeId}/work-orders/${workOrderId}/actual-cost`,
+      aeId,
+      label: "record finalized work-order actual cost",
+      requireIdempotencyKeyHeader,
+    });
+    const result = await port.recordActualCost({
+      ctx,
+      requestId: meta.request_id,
+      workOrderId,
+      idempotencyKey: cmd.idempotencyKey,
+      requestHash: cmd.requestHash,
+      actualCostMinor: cmd.payload.actual_cost_minor,
+      includeCostMargin: true,
     });
     return c.json({ ok: true, data: { work_order: result.work_order }, meta }, 200);
   });
@@ -390,6 +429,9 @@ export function registerWorkOrdersRoutes(deps: {
     });
 
     const includeCostMargin = hasPermission(ctx.actor.role_code, "report.cost_margin.read");
+    if (cmd.payload.actual_cost_minor !== undefined && !includeCostMargin) {
+      throw new MizanApiError("FORBIDDEN", "Recording actual cost requires report.cost_margin.read.");
+    }
     const result = await port.cancelWorkOrder({
       ctx,
       requestId: meta.request_id,
