@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 const MinorStringSchema = z.string().regex(/^(0|[1-9][0-9]*)$/, "Must be a non-negative integer minor-unit string.");
-const UtcMinuteSchema = z.string().regex(/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?:Z|[+-]\\d{2}:\\d{2})$/, "Timestamp must be an ISO-8601 whole-minute timestamp without seconds.");
+const UtcMinuteSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/, "Timestamp must be an ISO-8601 whole-minute timestamp without seconds.");
 const TaxCategorySchema = z.enum(["exempt", "zero_rated", "out_of_scope"]);
 
 export const CreateBookingResourcePayloadSchema = z.strictObject({
@@ -52,6 +52,7 @@ export const UpdateBookingPayloadSchema = z.strictObject({
   party_link_id: z.string().uuid().nullable().optional(),
   starts_at_utc: UtcMinuteSchema.optional(),
   ends_at_utc: UtcMinuteSchema.optional(),
+  status: z.literal("confirmed").optional(),
 }).refine((v) => Object.keys(v).length > 0, "At least one booking field must be supplied.");
 export type UpdateBookingPayload = z.infer<typeof UpdateBookingPayloadSchema>;
 

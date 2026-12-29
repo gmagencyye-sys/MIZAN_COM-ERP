@@ -350,7 +350,7 @@ export function createPgE4PersistencePort(runner: PgSessionRunner): MizanE4Persi
         const snap=calculateBookingSnapshot(resource,starts,ends);
         const upd=await tx.query<Record<string,unknown>>(
           `UPDATE public.bookings SET booking_resource_id=$3,party_link_id=CASE WHEN $4::boolean THEN $5::uuid ELSE party_link_id END,
-             starts_at_utc=$6::timestamptz,ends_at_utc=$7::timestamptz,version=version+1,updated_at_utc=$8,updated_by_user_id=$9,
+             starts_at_utc=$6::timestamptz,ends_at_utc=$7::timestamptz,status=COALESCE($20,status),version=version+1,updated_at_utc=$8,updated_by_user_id=$9,
              price_rate_minor=$10::bigint,price_currency_code=$11,price_slot_minutes=$12,billable_slots=$13::bigint,
              subtotal_minor=$14::bigint,tax_rate_id_snapshot=$15,tax_category_snapshot=$16,tax_rate_bps_snapshot=$17,
              tax_amount_minor=$18::bigint,total_minor=$19::bigint
@@ -360,7 +360,7 @@ export function createPgE4PersistencePort(runner: PgSessionRunner): MizanE4Persi
              subtotal_minor::text AS subtotal_minor,tax_rate_id_snapshot,tax_category_snapshot,tax_rate_bps_snapshot,
              tax_amount_minor::text AS tax_amount_minor,total_minor::text AS total_minor,sales_invoice_id,created_at_utc,updated_at_utc`,
           [aeId,bookingId,resourceId,payload.party_link_id!==undefined,payload.party_link_id??null,starts,ends,nowUtcIso,ctx.actor.user_id,
-           snap.priceRateMinor,snap.priceCurrencyCode,snap.priceSlotMinutes,snap.billableSlots,snap.subtotalMinor,snap.taxRateIdSnapshot,snap.taxCategorySnapshot,snap.taxRateBpsSnapshot,snap.taxAmountMinor,snap.totalMinor]);
+           snap.priceRateMinor,snap.priceCurrencyCode,snap.priceSlotMinutes,snap.billableSlots,snap.subtotalMinor,snap.taxRateIdSnapshot,snap.taxCategorySnapshot,snap.taxRateBpsSnapshot,snap.taxAmountMinor,snap.totalMinor,payload.status??null]);
         await appendE4Audit(tx,{aeId,siteId:ctx.entity.site_id,actorUserId:ctx.actor.user_id,actorName:ctx.actor.display_name,actorRole:ctx.actor.role_code,action:"booking.update",entityTable:"bookings",entityId:bookingId,documentNumber:bookingId,summary:"Updated booking and repriced snapshot",requestId:meta.request_id});
         const body={ok:true,command_id:commandId,resource_id:bookingId,result_version:Number(upd.rows[0]!["version"]),operation_state:"CLOUD_POSTED",data:upd.rows[0]!,meta};
         await saveE4Idem(tx,{aeId,idempotencyKey,requestHash,resourceId:bookingId,actorUserId:ctx.actor.user_id,responseBody:body});return {statusCode:200,body};
