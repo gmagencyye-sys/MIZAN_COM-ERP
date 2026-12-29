@@ -370,7 +370,7 @@ describe("PR #30 M44 — resource bookings, BigInt snapshots, atomic draft invoi
       assert.equal((checkOut.json["data"] as Record<string, unknown>)["status"], "completed");
 
       const invoicePath = `/api/v1/bookings/${bookingId}/draft-invoice?ae_id=${world.aeA}`;
-      const dueDate = { due_date: "2026-12-31" };
+      const dueDate = { due_date: new Date(Date.now() + 7 * 86400000).toISOString().slice(0,10) };
       const invoice = await signedCommand({ app, method: "POST", path: invoicePath, aeId: world.aeA, token: "tok-m39-op-a", payload: dueDate, idemKey: "m44-booking-invoice-1" });
       assert.equal(invoice.status, 201);
       assert.equal(invoice.json["operation_state"], "SERVER_ACCEPTED");
@@ -386,7 +386,7 @@ describe("PR #30 M44 — resource bookings, BigInt snapshots, atomic draft invoi
 
       const secondInvoice = await signedCommand({ app, method: "POST", path: invoicePath, aeId: world.aeA, token: "tok-m39-op-a", payload: dueDate, idemKey: "m44-booking-invoice-2" });
       assert.equal(secondInvoice.status, 409);
-      const earlyDueDate = await signedCommand({ app, method: "POST", path: invoicePath, aeId: world.aeA, token: "tok-m39-op-a", payload: { due_date: "2026-12-28" } });
+      const earlyDueDate = await signedCommand({ app, method: "POST", path: invoicePath, aeId: world.aeA, token: "tok-m39-op-a", payload: { due_date: new Date(Date.now() - 86400000).toISOString().slice(0,10) } });
       assert.equal(earlyDueDate.status, 422);
 
       const createCompleted = async (resource: string, start: string, end: string, party?: string, key = randomUUID(), clearTaxSnapshot = false) => {
