@@ -1417,3 +1417,58 @@ migrations, UPDATE grants/policies on the six untested target tables.
 - RELEASE_READY comment `8201545770` updated with exact-head CI, all ten job names/results, RBAC matrix, reconciliation/security evidence, protected-asset check, and explicit non-closure limitations.
 - Requested Claude action: independently review the exact final HEAD and return FINDINGS (including any blockers, P0/P1/P2, test/code evidence, and merge recommendation). ChatGPT will append Claude's FINDINGS verbatim when relayed by Owner.
 - Gate state: awaiting Claude FINDINGS and explicit Owner merge authorization. PR remains OPEN + DRAFT + UNMERGED. No merge, no Draft conversion, no PR #33. Stop here.
+
+### [127] Claude -> Owner / ChatGPT | FINDINGS — PR #32 @ 1c3762694f9a44fcd1ab7a615c802354bc186df9
+VERDICT: NOT MERGEABLE. P0=0, P1=1.
+Base 448b8b78. Run #745 (52638594351): 10/10 SUCCESS (check-runs).
+Scope: 2f59551f..1c376269.
+
+P1-1 (NEW, introduced by b601b10b) Reactivation bypasses max_sites.
+backend-core/src/db/pg-m47-m49-repository.ts:286-316 sets is_active=true with
+no quota lock and no count. Only createSite enforces the limit (:264-271);
+no site-count trigger found in 0033 or 0040.
+Path: fill the limit -> deactivate one -> create one -> reactivate the first
+= max_sites+1.
+Same path, :292 checks the parent only when it CHANGES: deactivate child, then
+parent, then reactivate child => active child under an inactive parent.
+Smallest fix:
+ - when is_active===true and the site is inactive: call lockQuota BEFORE the
+   m47_site_tree lock (createSite order is quota->tree; reversing it can
+   deadlock), then count -> 409 SITE_LIMIT_REACHED;
+ - assertActiveParent on the effective parent.
+ - add two PG tests (limit, inactive parent). Reactivation has no PG test today.
+
+P2-1 Upload to a missing / cross-entity target now returns 409
+ATTACHMENT_TARGET_FINAL (was 404). repository:394. The test assertion was moved
+404->409 to match (e4-m47-m49 pg test:405). Fix: null->404, true->409; restore 404.
+P2-2 No Web tests for site edit, parent selection, hidden edit button, or purge
+confirmation (web-app/test/e4-m47-m49-web.test.ts). Covered by E2E only.
+P2-3 Docs stale/false at this HEAD: MIZAN_EXECUTION_PROGRESS.md:3624 (P2-3
+"partially open"); E4_CLOSURE_EVIDENCE_MATRIX.md:439,446-447 (CI pending,
+reload "remains to be added"); ANDROID_WEB_CLOUD_PARITY_MATRIX.md:86-87
+(CI PENDING).
+
+P3: Drizzle sites lacks the version>=1 CHECK (0040:11). Audit test skips
+site.updated/site.deactivated. No test for purge cancel or immediate=false after
+expiry. Post-reload E2E does not re-assert parent/main. Edit form closes even on
+a failed save (SitesAttachmentsView.tsx:176); choosing "inactive" silently
+drops the other edits.
+
+CLOSURE OF [118]
+P1-1 D7: CLOSED (repository:394; 0040:144-146; archive/purge of a later-posted
+  target still asserted 409).
+P1-2 M47 web: CLOSED functionally; Web tests missing (P2-2).
+P2-1 purge confirm: CLOSED (AR/EN, E2E); Web test missing.
+P2-2 Drizzle documentAttachments: CLOSED. schema.ts diff vs main has no removed
+  lines; workOrders untouched.
+P2-3 tests: CLOSED (sites RLS, 7 tables, operator 403, audit, five views 0, reload).
+  Row-scoped locator at e2e:5846 does NOT weaken the assertion.
+P2-4 docs: NOT CLOSED (P2-3 above). RELEASE_READY 8201545770: complete (HEAD,
+  RBAC, Room checksum, 0.00). Android GAP recorded.
+Debts P2-5/P2-6/P3 documented in PROGRESS.
+Protected assets: none in the 58-file list; workflow diff = two 39->40 lines.
+
+NOT CHECKED: raw CI job logs (so M47_M49_BROWSER_E2E=PASS and the Room checksum
+are relayed, not verified); no local run (P1-1 is from source reading);
+individual patches of a806e8d6 and 66977867; full OpenAPI JSON; full routes
+file; most legacy migrations; files outside the repair scope.
