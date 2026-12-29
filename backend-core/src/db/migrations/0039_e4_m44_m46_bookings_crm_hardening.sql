@@ -315,7 +315,7 @@ CREATE TRIGGER trg_crm_opportunities_immutability
 REVOKE DELETE, TRUNCATE ON TABLE public.booking_resources, public.bookings, public.crm_leads, public.crm_opportunities
   FROM PUBLIC, mizan_app, mizan_internal;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.booking_resources, public.bookings, public.crm_leads, public.crm_opportunities
-  TO mizan_app, mizan_internal;
+  TO mizan_app;
 
 COMMENT ON COLUMN public.booking_resources.slot_minutes IS
   'M44: duration of one billable booking slot; positive integer, defaults to 60.';

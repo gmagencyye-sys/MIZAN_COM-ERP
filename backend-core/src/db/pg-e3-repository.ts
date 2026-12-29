@@ -838,7 +838,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             `SELECT id, status, document_number FROM public.quotations WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
             [aeId, quotationId]
           );
-          const q = cur.rows[0];
+          const q = cur["rows"][0];
           if (!q) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Quotation not found.");
 
           const validTransitions: Record<string, readonly string[]> = {
@@ -910,7 +910,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
              FOR UPDATE`,
             [aeId, quotationId]
           );
-          const q = cur.rows[0];
+          const q = cur["rows"][0];
           if (!q) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Quotation not found.");
           if (q.status === "converted") {
             const converted = await tx.query<{ id: string; document_number: string }>(
@@ -1292,11 +1292,11 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
         const replay = await lookupE3Idem(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id); if (replay) return replay;
         const lock = await tx.query<Record<string, unknown>>(`SELECT id, lead_code, stage, version FROM public.crm_leads WHERE accounting_entity_id=$1 AND id=$2 FOR UPDATE`,[aeId,leadId]);
         const cur=lock.rows[0]; if(!cur) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","CRM lead not found.");
-        if(Number(cur.version)!==expectedVersion) throw new MizanApiError("CONFLICT","CRM lead version conflict.",{conflict_reason:"VERSION_CONFLICT"});
-        if(cur.stage==="converted"||cur.stage==="disqualified") throw new MizanApiError("CONFLICT","Finalized CRM leads cannot be modified.");
+        if(Number(cur["version"])!==expectedVersion) throw new MizanApiError("CONFLICT","CRM lead version conflict.",{conflict_reason:"VERSION_CONFLICT"});
+        if(cur["stage"]==="converted"||cur["stage"]==="disqualified") throw new MizanApiError("CONFLICT","Finalized CRM leads cannot be modified.");
         const q=await tx.query<Record<string,unknown>>(`UPDATE public.crm_leads SET contact_name=COALESCE($3,contact_name), organization_name=CASE WHEN $4::boolean THEN $5 ELSE organization_name END, stage=COALESCE($6,stage), version=version+1, updated_at_utc=now(), updated_by_user_id=$7 WHERE accounting_entity_id=$1 AND id=$2 RETURNING id,accounting_entity_id,lead_code,contact_name,organization_name,stage,owner_user_id,version,created_at_utc,updated_at_utc`,
           [aeId,leadId,payload.contact_name??null,payload.organization_name!==undefined,payload.organization_name??null,payload.stage??null,ctx.actor.user_id]);
-        await appendE3Audit(tx,{aeId,actorUserId:ctx.actor.user_id,actorName:ctx.actor.display_name,actorRole:ctx.actor.role_code,action:"crm_lead.update",entityTable:"crm_leads",entityId:leadId,documentNumber:String(cur.lead_code),summary:"Updated CRM lead",requestId:meta.request_id});
+        await appendE3Audit(tx,{aeId,actorUserId:ctx.actor.user_id,actorName:ctx.actor.display_name,actorRole:ctx.actor.role_code,action:"crm_lead.update",entityTable:"crm_leads",entityId:leadId,documentNumber:String(cur["lead_code"]),summary:"Updated CRM lead",requestId:meta.request_id});
         const body={ok:true as const,command_id:commandId,resource_id:leadId,data:q.rows[0]!,meta}; await saveE3Idem(tx,aeId,idempotencyKey,requestHash,leadId,ctx.actor.user_id,body); return {statusCode:200,body};
       }); } catch(err){ mapE3PgError(err); }
     },
@@ -1306,12 +1306,12 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
         const replay=await lookupE3Idem(tx,aeId,idempotencyKey,requestHash,ctx.actor.user_id); if(replay)return replay;
         const lock=await tx.query<Record<string,unknown>>(`SELECT id,lead_code,contact_name,organization_name,stage,version FROM public.crm_leads WHERE accounting_entity_id=$1 AND id=$2 FOR UPDATE`,[aeId,leadId]);
         const lead=lock.rows[0]; if(!lead)throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","CRM lead not found.");
-        if(Number(lead.version)!==expectedVersion)throw new MizanApiError("CONFLICT","CRM lead version conflict.",{conflict_reason:"VERSION_CONFLICT"});
-        if(lead.stage==="converted"||lead.stage==="disqualified")throw new MizanApiError("CONFLICT","CRM lead already finalized or converted.");
+        if(Number(lead["version"])!==expectedVersion)throw new MizanApiError("CONFLICT","CRM lead version conflict.",{conflict_reason:"VERSION_CONFLICT"});
+        if(lead["stage"]==="converted"||lead["stage"]==="disqualified")throw new MizanApiError("CONFLICT","CRM lead already finalized or converted.");
         let partyLinkId:string;
         if(payload.existing_party_link_id){
-          const party=await tx.query<{id:string}>(`SELECT id FROM public.accounting_entity_party_links WHERE accounting_entity_id=$1 AND id=$2 AND is_active=true FOR SHARE`,[aeId,payload.existing_party_link_id]);
-          if(!party.rows[0])throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","Existing party link not found or inactive in this entity."); partyLinkId=party.rows[0].id;
+          const party=await tx.query<{id:string;party_kind:string}>(`SELECT id,party_kind FROM public.accounting_entity_party_links WHERE accounting_entity_id=$1 AND id=$2 AND is_active=true FOR SHARE`,[aeId,payload.existing_party_link_id]);
+          if(!party.rows[0])throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","Existing party link not found or inactive in this entity."); if(party.rows[0].party_kind!=="customer"&&party.rows[0].party_kind!=="both")throw new MizanApiError("VALIDATION_FAILED","Existing party link must be a customer or both."); partyLinkId=party.rows[0].id;
         }else{
           const np=payload.new_party!; const currency=np.currency_code??(await getBaseCurrencyInTx(tx,aeId)).code; await assertCurrencyInAe(tx,aeId,currency);
           let control=np.control_account_id;
@@ -1328,7 +1328,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           const identity=randomUUID();
           await tx.query(`INSERT INTO public.workspace_party_identities(id,workspace_id,display_name,tax_identifier,phone,email) VALUES($1,$2,$3,$4,$5,$6)`,[identity,ctx.workspaceId,np.display_name,np.tax_identifier??null,np.phone??null,np.email??null]);
           partyLinkId=randomUUID(); const code=`CRM-${shortDocSuffix()}`;
-          await tx.query(`INSERT INTO public.accounting_entity_party_links(id,accounting_entity_id,workspace_party_id,party_kind,code,credit_limit_minor,currency_code,control_account_id) VALUES($1,$2,$3,'customer',$4,0,$5,$6)`,[partyLinkId,aeId,identity,code,currency,control]);
+          await tx.query(`INSERT INTO public.accounting_entity_party_links(id,accounting_entity_id,workspace_party_id,party_kind,code,credit_limit_minor,currency_code,control_account_id,ar_account_id) VALUES($1,$2,$3,'customer',$4,0,$5,$6,$6)`,[partyLinkId,aeId,identity,code,currency,control]);
         }
         let opportunity:Record<string,unknown>|null=null;
         if(payload.opportunity){
@@ -1339,7 +1339,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
           await appendE3Audit(tx,{aeId,actorUserId:ctx.actor.user_id,actorName:ctx.actor.display_name,actorRole:ctx.actor.role_code,action:"crm_opportunity.create",entityTable:"crm_opportunities",entityId:id,documentNumber:null,summary:"Created opportunity during lead conversion",requestId:meta.request_id});
         }
         const upd=await tx.query<Record<string,unknown>>(`UPDATE public.crm_leads SET stage='converted',converted_at_utc=now(),converted_by_user_id=$3,converted_party_link_id=$4,version=version+1,updated_at_utc=now(),updated_by_user_id=$3 WHERE accounting_entity_id=$1 AND id=$2 RETURNING id,accounting_entity_id,lead_code,contact_name,organization_name,stage,converted_party_link_id,version,converted_at_utc,created_at_utc`,[aeId,leadId,ctx.actor.user_id,partyLinkId]);
-        await appendE3Audit(tx,{aeId,actorUserId:ctx.actor.user_id,actorName:ctx.actor.display_name,actorRole:ctx.actor.role_code,action:"crm_lead.convert",entityTable:"crm_leads",entityId:leadId,documentNumber:String(lead.lead_code),summary:"Converted CRM lead to party",requestId:meta.request_id});
+        await appendE3Audit(tx,{aeId,actorUserId:ctx.actor.user_id,actorName:ctx.actor.display_name,actorRole:ctx.actor.role_code,action:"crm_lead.convert",entityTable:"crm_leads",entityId:leadId,documentNumber:String(lead["lead_code"]),summary:"Converted CRM lead to party",requestId:meta.request_id});
         const body={ok:true as const,command_id:commandId,resource_id:leadId,data:{lead:upd.rows[0]!,party_link_id:partyLinkId,opportunity},meta};
         await saveE3Idem(tx,aeId,idempotencyKey,requestHash,leadId,ctx.actor.user_id,body); return {statusCode:200,body};
       }); } catch(err){mapE3PgError(err);}
@@ -1350,8 +1350,8 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
         const replay=await lookupE3Idem(tx,aeId,idempotencyKey,requestHash,ctx.actor.user_id);if(replay)return replay;
         const lock=await tx.query<Record<string,unknown>>(`SELECT id,stage,version FROM public.crm_opportunities WHERE accounting_entity_id=$1 AND id=$2 FOR UPDATE`,[aeId,opportunityId]);
         const cur=lock.rows[0];if(!cur)throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","CRM opportunity not found.");
-        if(Number(cur.version)!==expectedVersion)throw new MizanApiError("CONFLICT","CRM opportunity version conflict.",{conflict_reason:"VERSION_CONFLICT"});
-        if(cur.stage==="won"||cur.stage==="lost")throw new MizanApiError("CONFLICT","Closed CRM opportunities cannot be modified.");
+        if(Number(cur["version"])!==expectedVersion)throw new MizanApiError("CONFLICT","CRM opportunity version conflict.",{conflict_reason:"VERSION_CONFLICT"});
+        if(cur["stage"]==="won"||cur["stage"]==="lost")throw new MizanApiError("CONFLICT","Closed CRM opportunities cannot be modified.");
         if(payload.currency_code)await assertCurrencyInAe(tx,aeId,payload.currency_code);
         const q=await tx.query<Record<string,unknown>>(`UPDATE public.crm_opportunities SET title=COALESCE($3,title),currency_code=COALESCE($4,currency_code),expected_value_minor=COALESCE($5::bigint,expected_value_minor),probability_bps=COALESCE($6,probability_bps),stage=COALESCE($7,stage),version=version+1,updated_at_utc=now(),updated_by_user_id=$8 WHERE accounting_entity_id=$1 AND id=$2 RETURNING id,accounting_entity_id,lead_id,party_link_id,title,currency_code,expected_value_minor::text AS expected_value_minor,probability_bps,stage,owner_user_id,version,created_at_utc,updated_at_utc`,
           [aeId,opportunityId,payload.title??null,payload.currency_code??null,payload.expected_value_minor??null,payload.probability_bps??null,payload.stage??null,ctx.actor.user_id]);
@@ -1365,8 +1365,8 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
         const replay=await lookupE3Idem(tx,aeId,idempotencyKey,requestHash,ctx.actor.user_id);if(replay)return replay;
         const lock=await tx.query<Record<string,unknown>>(`SELECT id,stage,version FROM public.crm_opportunities WHERE accounting_entity_id=$1 AND id=$2 FOR UPDATE`,[aeId,opportunityId]);
         const cur=lock.rows[0];if(!cur)throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","CRM opportunity not found.");
-        if(Number(cur.version)!==expectedVersion)throw new MizanApiError("CONFLICT","CRM opportunity version conflict.",{conflict_reason:"VERSION_CONFLICT"});
-        if(cur.stage==="won"||cur.stage==="lost")throw new MizanApiError("CONFLICT","CRM opportunity already closed.");
+        if(Number(cur["version"])!==expectedVersion)throw new MizanApiError("CONFLICT","CRM opportunity version conflict.",{conflict_reason:"VERSION_CONFLICT"});
+        if(cur["stage"]==="won"||cur["stage"]==="lost")throw new MizanApiError("CONFLICT","CRM opportunity already closed.");
         const q=await tx.query<Record<string,unknown>>(`UPDATE public.crm_opportunities SET stage=$3,closed_at_utc=now(),closed_by_user_id=$4,version=version+1,updated_at_utc=now(),updated_by_user_id=$4 WHERE accounting_entity_id=$1 AND id=$2 RETURNING id,accounting_entity_id,lead_id,party_link_id,title,currency_code,expected_value_minor::text AS expected_value_minor,probability_bps,stage,owner_user_id,version,closed_at_utc,created_at_utc`,[aeId,opportunityId,payload.target_stage,ctx.actor.user_id]);
         await appendE3Audit(tx,{aeId,actorUserId:ctx.actor.user_id,actorName:ctx.actor.display_name,actorRole:ctx.actor.role_code,action:"crm_opportunity.close",entityTable:"crm_opportunities",entityId:opportunityId,documentNumber:null,summary:`Closed CRM opportunity as ${payload.target_stage}; no GL posting`,requestId:meta.request_id});
         const body={ok:true as const,command_id:commandId,resource_id:opportunityId,data:q.rows[0]!,meta};await saveE3Idem(tx,aeId,idempotencyKey,requestHash,opportunityId,ctx.actor.user_id,body);return {statusCode:200,body};
@@ -1549,7 +1549,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             `SELECT status, document_number FROM public.sales_orders WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
             [aeId, salesOrderId]
           );
-          const so = cur.rows[0];
+          const so = cur["rows"][0];
           if (!so) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Sales order not found.");
 
           const validTransitions: Record<string, readonly string[]> = {
@@ -3207,7 +3207,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             `SELECT status, document_number FROM public.purchase_orders WHERE accounting_entity_id = $1 AND id = $2 FOR UPDATE`,
             [aeId, purchaseOrderId]
           );
-          const po = cur.rows[0];
+          const po = cur["rows"][0];
           if (!po) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Purchase order not found.");
 
           if (payload.target_status === "received") {
