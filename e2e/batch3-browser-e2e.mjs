@@ -5170,7 +5170,8 @@ async function main() {
       lines: [{ component_item_id: m43RawItemId, line_no: 1, required_qty_scaled: "300", unit_scale: 2 }],
     });
     assert.equal(m43BomRes.status, 201, "M43 independent BOM must return 201");
-    const m43BomId = m43BomRes.json.resource_id;
+    const m43BomId = m43BomRes.json.data?.bom?.id;
+    assert.ok(m43BomId, "M43 BOM id must be returned");
 
     await clickNavTestId(operatorPage, "nav-operations");
     await operatorPage.getByTestId("operations-tab-production-orders").click();
