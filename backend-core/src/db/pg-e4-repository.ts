@@ -212,6 +212,8 @@ export function createPgE4PersistencePort(runner: PgSessionRunner, insertDraftSa
     };
   }
 
+
+  return {
     async createBookingDraftInvoice({ctx,bookingId,commandId,idempotencyKey,requestHash,payload,nowUtcIso,meta}) {
       const aeId=ctx.entity.accounting_entity_id;
       if(!insertDraftSalesInvoiceInTx)throw new MizanApiError("DEPENDENCY_UNAVAILABLE","Shared in-transaction O2C invoice helper is not configured.");
@@ -448,7 +450,6 @@ export function createPgE4PersistencePort(runner: PgSessionRunner, insertDraftSa
       },ctx.actor.user_id);}catch(err){mapE4PgError(err);}
     },
 
-  return {
     async listDimensions({ ctx, includeInactive }) {
       const aeId = ctx.entity.accounting_entity_id;
       try {

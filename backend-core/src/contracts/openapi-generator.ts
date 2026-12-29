@@ -2891,8 +2891,6 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       "/bookings/{booking_id}/draft-invoice": {
         post: { operationId: "createBookingDraftInvoice", summary: "Create and link a one-time draft sales invoice for a completed booking (M44)", parameters: [uuidPathParam("booking_id"), { name: "ae_id", in: "query", required: true, schema: { type: "string", format: "uuid" } }, idempotencyHeaderParam, requestHashHeaderParam], requestBody: commandRequestBody, responses: { "201": { description: "Draft invoice created and linked to completed booking" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses } },
       },
-        post: { operationId: "createBookingDraftInvoice", summary: "Create and link a one-time draft sales invoice for a completed booking (M44)", parameters: [aeIdParam, uuidPathParam("booking_id"), idempotencyHeaderParam, requestHashHeaderParam], requestBody: commandRequestBody, responses: { "201": { description: "Draft invoice created and linked to completed booking" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses } },
-      },
       "/entities/{ae_id}/bookings/{booking_id}/check-in": {
         post: { operationId: "checkInBooking", summary: "Check in a confirmed booking (M44)", parameters: [aeIdParam, uuidPathParam("booking_id"), idempotencyHeaderParam, requestHashHeaderParam], requestBody: commandRequestBody, responses: { "200": { description: "Booking checked in" }, ...standardErrorResponses } },
       },
