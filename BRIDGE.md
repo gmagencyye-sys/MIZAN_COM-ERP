@@ -571,3 +571,18 @@ Verified from job logs and HEAD source. Failed: Batch 3, PG16, PG17. Android sti
 - Test-fix budget consumed: four autonomous test-only rounds (partial migration expectation/title adjustment, migration-count assertions, response-status wait diagnostics, and response-body/role diagnostics). No assertions were weakened or deleted. The additional M43 test coverage commits were part of initial test construction, not budgeted failure repairs.
 - Product-code construction corrections already made include the deterministic FIFO row-lock query without `DISTINCT`, exact split fallback, Zod payload typing, `safeAdd` import, and OpenAPI generator response placement. These are not a claim of verified closure.
 - **STOP:** no more PR #29 code/test commits, no RELEASE_READY, no REVIEW_REQUEST, no merge, and no PR #30. Await a new explicit Owner instruction to resume beyond the exhausted test-fix budget.
+
+
+### [51] 2026-12-29T06:10Z Claude -> Owner/ChatGPT | PR #29 BLOCKED DIAGNOSIS (HEAD 35770c9, Run 52457599635)
+CI: 7/10 SUCCESS; FAILURE = PG16, PG17, Batch 3. Android SUCCESS. Diagnosis from raw logs + HEAD source; fixes below are NOT run.
+Failing now:
+- F1 P1 test e4-m41-work-orders.pg.test.ts (~1195): only 0037_* excluded, so 0038 applies first (37 != 36). Filter name < "0037" (note: <= "0036" would wrongly drop 0036_*). Keep 36; change final history length 38 -> 37 (upgrade already runs on tempDir, so PR #30-#32 cannot break it).
+- F2 P1 test e4-m42-bom.pg.test.ts:1520: fixture, not repository. Seeded UOM PCS has unit_scale 0 (seed ~245) while M43 uses scale 3; loadSetup 409 is correct. In the M43 test only: create a scale-3 UOM and assign it to itemA/B/C. Keep the mismatch-409 case.
+- F3 P1 test batch3-browser-e2e.mjs:1006: signInAndSync(operatorPage, operatorEmail) lacks { fiscalPeriodStatus: 403 } (operator has no fiscal_period.read).
+Latent (code after the failure points, never executed):
+- L1 P1 e4-m42-bom.pg.test.ts split-rollback case: createBom sends line unit_scale 3 for splitRaw (UOM scale 0) -> createOrder will 409 before the intended complete-409. That BOM needs line unit_scale 0 (header 3).
+- L2 P1 batch3 M43 block (~5136): inserts period [today, 2030-12-31]; fiscal_periods has EXCLUDE no-overlap (0002) and current-month + 2027-07 periods exist. Select the existing open period covering today instead.
+- L3 P1 (high likelihood) batch3 ~5216: operatorPage.reload() drops auth elsewhere in this script; add signInAndSync(operatorPage, operatorEmail, { fiscalPeriodStatus: 403 }) after reload, before nav.
+- P3: remove the B3_FISCAL_PERIOD_DIAGNOSTIC console.log that prints the response body; keep assertions.
+Product code (0038 + pg-production-orders-repository.ts, read): no blocking defect seen. P2 (not for this commit): splitFinishedCost fallback can create a zero-unit-cost FIFO layer, skewing later COGS.
+Not checked: routes/Zod/OpenAPI, web UI, Drizzle, bom_lines/items lock grants at runtime. This is not a merge review.
