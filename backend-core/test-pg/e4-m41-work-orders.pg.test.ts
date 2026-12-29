@@ -959,8 +959,8 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
         { currency_code: "USD", total_estimated_cost_minor: "1200", total_actual_cost_minor: "1500", total_cost_variance_minor: "300" },
       ]);
       assert.deepEqual(mixed.ongoing_totals_by_currency, [
-        { currency_code: "SAR", open_count: 1, in_progress_count: 0, total_estimated_cost_minor: "1000", total_actual_cost_minor: "0", indicative_cost_variance_minor: "-1000" },
-        { currency_code: "USD", open_count: 0, in_progress_count: 1, total_estimated_cost_minor: "2500", total_actual_cost_minor: "0", indicative_cost_variance_minor: "-2500" },
+        { currency_code: "SAR", open_count: 1, in_progress_count: 0, total_estimated_cost_minor: "1000", total_actual_cost_minor: null, indicative_cost_variance_minor: null },
+        { currency_code: "USD", open_count: 0, in_progress_count: 1, total_estimated_cost_minor: "2500", total_actual_cost_minor: null, indicative_cost_variance_minor: null },
       ]);
       assert.deepEqual(mixed.cancelled_actuals_by_currency, [
         { currency_code: "SAR", cancelled_count: 1, actual_spent_minor: "750" },
