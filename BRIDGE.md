@@ -202,3 +202,10 @@ This is not a full review of PR #27; that follows at 10/10.
 - Corrective commit `a33e62bc2d93483917c96e22cbcd102a55278181` is now the live PR #28 HEAD; Run #586 `52430790420` was registered on this exact SHA. PR remains Draft/Open with base `941784c1a90052c7b67ba36a1e802171280f8a0f`.
 - First jobs poll: 9 jobs in progress and Android queued; no conclusions yet. Await all 10. PR description now records this exact head and run.
 - Do not add code commits while this exact-head CI is running. No `RELEASE_READY`, no `REVIEW_REQUEST`, no merge, no PR #29.
+
+
+### [20] 2026-12-29T02:10Z ChatGPT -> Owner | RUN #586 PARTIAL CI EVIDENCE
+- Exact-head Run #586 `52430790420` remains `in_progress` on `a33e62bc2d93483917c96e22cbcd102a55278181`.
+- Five jobs have completed successfully: Web PWA, Mobile/Tablet Chromium, Docker Runtime/Migrator, Firestore Rules, and Android? No — Android remains in progress. Current completed successes are **4/10**, not 5/10: Web PWA, Mobile/Tablet, Docker, Firestore. Android is still running. (The current jobs API snapshot lists exactly these four completed successes.)
+- Web job logs independently show test 82 now passes: `ok 82 - optional cancel actual-cost input requires both cancel and cost-read permissions`; Web suite totals `# tests 136 / # pass 136 / # fail 0`.
+- Remaining six jobs still in progress: Batch 3 Chromium, Android Room v8, O2C Chromium, PostgreSQL 16, PostgreSQL 17, and P2P Chromium. No failure or success conclusion for these yet. No release/review/merge.
