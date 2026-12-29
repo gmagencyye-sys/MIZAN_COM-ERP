@@ -27801,6 +27801,390 @@
           }
         }
       }
+    },
+    "/entities/{ae_id}/crm/leads/{lead_id}": {
+      "patch": {
+        "operationId": "updateCrmLead",
+        "summary": "Update a CRM lead with optimistic version check (M46)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "lead_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandEnvelope"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "CRM lead updated"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/crm/leads/{lead_id}/convert": {
+      "post": {
+        "operationId": "convertCrmLead",
+        "summary": "Atomically convert a CRM lead to a customer party and optional opportunity (M46)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "lead_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandEnvelope"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "CRM lead converted"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/crm/opportunities/{opportunity_id}": {
+      "patch": {
+        "operationId": "updateCrmOpportunity",
+        "summary": "Update a CRM opportunity with optimistic version check (M46)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "opportunity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandEnvelope"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "CRM opportunity updated"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
+    },
+    "/entities/{ae_id}/crm/opportunities/{opportunity_id}/close": {
+      "post": {
+        "operationId": "closeCrmOpportunity",
+        "summary": "Close a CRM opportunity as won or lost without automatic invoicing (M46)",
+        "parameters": [
+          {
+            "name": "ae_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "opportunity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            },
+            "description": "Sole source of truth for financial idempotency. Duplicating inside payload is rejected with 422 VALIDATION_FAILED."
+          },
+          {
+            "name": "X-Request-Hash",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Optional client-computed canonical requestHash v1 (SHA-256 hex). Verified against server canonical hash; mismatch fails closed with 422 VALIDATION_FAILED."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandEnvelope"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "CRM opportunity closed"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED — Missing, invalid, revoked, or anonymous Firebase ID token."
+          },
+          "403": {
+            "description": "FORBIDDEN / DEVICE_REVOKED — Live DB membership or RBAC permission denied."
+          },
+          "404": {
+            "description": "NOT_FOUND_OR_FORBIDDEN — Resource does not exist within tenant boundary."
+          },
+          "409": {
+            "description": "CONFLICT / STALE_VERSION / IDEMPOTENCY_CONFLICT / PERIOD_CLOSED / STOCK_UNAVAILABLE / APPROVAL_REQUIRED."
+          },
+          "422": {
+            "description": "VALIDATION_FAILED / CURSOR_INVALID / MATCH_TOLERANCE_EXCEEDED."
+          },
+          "429": {
+            "description": "RATE_LIMITED — Per-instance rate limit exceeded; inspect positive integer Retry-After header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Cooldown seconds (positive integer >= 1) until the rate limit window resets.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL — Sanitized server error with correlation_id."
+          },
+          "503": {
+            "description": "QUOTA_EXCEEDED / DEPENDENCY_UNAVAILABLE."
+          }
+        }
+      }
     }
   },
   "components": {

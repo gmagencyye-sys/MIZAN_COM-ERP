@@ -2835,6 +2835,42 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           responses: { "201": { description: "CRM opportunity created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses },
         },
       },
+      "/entities/{ae_id}/crm/leads/{lead_id}": {
+        patch: {
+          operationId: "updateCrmLead",
+          summary: "Update a CRM lead with optimistic version check (M46)",
+          parameters: [aeIdParam, uuidPathParam("lead_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "CRM lead updated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/crm/leads/{lead_id}/convert": {
+        post: {
+          operationId: "convertCrmLead",
+          summary: "Atomically convert a CRM lead to a customer party and optional opportunity (M46)",
+          parameters: [aeIdParam, uuidPathParam("lead_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "CRM lead converted" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/crm/opportunities/{opportunity_id}": {
+        patch: {
+          operationId: "updateCrmOpportunity",
+          summary: "Update a CRM opportunity with optimistic version check (M46)",
+          parameters: [aeIdParam, uuidPathParam("opportunity_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "CRM opportunity updated" }, ...standardErrorResponses },
+        },
+      },
+      "/entities/{ae_id}/crm/opportunities/{opportunity_id}/close": {
+        post: {
+          operationId: "closeCrmOpportunity",
+          summary: "Close a CRM opportunity as won or lost without automatic invoicing (M46)",
+          parameters: [aeIdParam, uuidPathParam("opportunity_id"), idempotencyHeaderParam, requestHashHeaderParam],
+          requestBody: commandRequestBody,
+          responses: { "200": { description: "CRM opportunity closed" }, ...standardErrorResponses },
+        },
+      },
       "/entities/{ae_id}/sales-orders": {
         get: {
           operationId: "listSalesOrders",
