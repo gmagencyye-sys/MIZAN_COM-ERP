@@ -3574,3 +3574,26 @@ This is an append-only addendum. Prior execution history is retained without rew
 - M44 draft-invoice permission pair is exactly booking.read + sales_invoice.create; the server selects issue date, open fiscal period and FX. The invoice and one-time sales_invoice_id booking link are committed atomically. Draft and CRM close effects must reconcile to 0.00.
 - Android parity remains GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE for M44 and M46. No app/**, Room v8 or permissions catalog change is authorized.
 - No final PR #30 Run ID is recorded in this progress entry until a complete 10/10 run finishes on the exact final HEAD. No RELEASE_READY, REVIEW_REQUEST, merge or PR #31 authorization is implied.
+
+
+---
+
+## 2026-12-29 — PR #29 M43 and PR #30 M44/M46 closure evidence (authoritative update)
+
+### PR #29 — M43
+- PR #29 is CLOSED + MERGED. PR code HEAD: `b6733fea97618c1b669ac11ed1060837f3517aa2`; squash merge/main SHA: `dd33d5aefd50895afb7dafa571df466a63c2ace1`.
+- Exact PR-head Run `52469771921`: 10/10 SUCCESS. Exact main-push Run `52539501523`: 10/10 SUCCESS on the merge SHA.
+- Web Online-Only + REST/PostgreSQL closure evidence is recorded for M43 only. Android remains `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`; M43 is not cross-platform MATCHED and no E4 aggregate closure is implied.
+- Carry-forward P3 items: FIFO finished-cost split fallback may yield zero unit cost; migration 0038 journal_entry_id FK is not tenant-composite and its DO preflight reads under FORCE RLS; raw scaled-quantity UX; signInAndSync diagnostic may include response-body text.
+
+### PR #30 — M44 Resource Bookings + M46 CRM
+- PR #30 is CLOSED + MERGED. Final PR HEAD: `4966e2412e5fc0c290e4a56233c15ee48137f792`; squash merge/main SHA: `5162cc23fc589c17ad60e4c44fd4d1a15961f665`.
+- Exact PR-head Run `52599731162`: 10/10 SUCCESS. Exact main-push Run `52601253574` (#706): 10/10 SUCCESS on the exact merge SHA. All ten main jobs passed: Mobile/Tablet E2E; PostgreSQL 16; P2P/Inventory E2E; Batch 3 Chromium E2E; Android Build/Robolectric/Room v8; Web PWA; PostgreSQL 17; O2C E2E; Docker runtime/fail-closed migrator; Firestore CON-10.
+- M44 Web: resource and booking lifecycle, BigInt price/tax snapshots, overlap/version/idempotency controls, and one-time atomic Draft invoice link. M46 Web: CRM lead update/stage/conversion and opportunity update/close. CRM close and booking invoice remain without GL posting; reconciliation evidence is 0.00 for AR/AP/INVENTORY/CASH/FIXED_ASSETS.
+- P2-01 OpenAPI contract defect was corrected on the final PR HEAD: `expected_version` is required (integer >=1) for resource PATCH and deactivate POST, with generated JSON and parity test synchronized.
+- Review governance: Owner explicitly overrode pending Claude review before merge; this is not Claude approval. P3-02 legacy incomplete-snapshot update regression; P3-03 actual workspace permission-control regression; P3-06 finalized-booking SQL immutability evidence remain open follow-ups.
+- Android M44 and M46 remain `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`. C01–C09 remain `NOT_VERIFIED`. No E4 aggregate closure or Android parity match is claimed.
+
+### Current baseline and next gate
+- Verified main SHA: `5162cc23fc589c17ad60e4c44fd4d1a15961f665`; forward migrations `0001..0039` (39); FORCE RLS = 152; canonical permissions = 257.
+- Docs-only sync branch: `docs/sync-pr30-truth-and-progress`. Its own CI and later main-push CI are intentionally not recorded until they complete. No PR #31 / M47+M49 implementation is authorized by this documentation update.
