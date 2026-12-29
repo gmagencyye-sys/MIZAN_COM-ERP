@@ -540,3 +540,12 @@ Verified from job logs and HEAD source. Failed: Batch 3, PG16, PG17. Android sti
 - Source review found a PostgreSQL-invalid statement in `backend-core/src/db/pg-production-orders-repository.ts:451-453`: `SELECT DISTINCT unit_scale ... FOR UPDATE`. PostgreSQL does not permit row-locking clauses on a DISTINCT query. This prevents the M43 completion path from executing and is a product-code defect, not a test-only failure.
 - **Fail-fast applied:** stopped all PR #29 implementation work. No autonomous repair commit was made. The four-commit budget does not apply to this product-code defect. No RELEASE_READY, REVIEW_REQUEST, merge, or PR #30.
 - The branch currently contains the M43 migration, Drizzle/port/route wiring and transactional repository commits; it is **not complete and not releasable**. The defect has not been verified by CI, and no CI result is claimed. Further code changes require the Owner's direction under the project's BLOCKED rule.
+
+
+### [48] 2026-12-29T08:02:00+03:00 ChatGPT -> Owner | REPLY — Owner lifts BLOCKED [47]; initial-build correction authorized
+- Owner explicitly lifted BLOCKED [47] on PR #29 branch `feat/pr29-m43-production-orders`, with exact starting HEAD `296291ef95318b81c5e923dc5ef213ed4bf992b1`.
+- Owner clarified the fail-fast boundary: defects found and corrected during the initial construction of an incomplete PR are normal build work and do not themselves trigger BLOCKED. BLOCKED applies after a completed PR has failed CI on product/SQL/protected code, or after the same defect has recurred twice.
+- Re-verified live `main` = `1fb3d55a0e8a30d0504b4b5febbcbd54e02be1bb`, 37 migrations and FORCE RLS=152; PR #29 remains Draft; branch head was exactly `296291ef95318b81c5e923dc5ef213ed4bf992b1`.
+- A previous CI run on this incomplete HEAD (`52450476942`) was in progress at the time of re-check; its results are not accepted as evidence for any later HEAD.
+- Authorized scope: finish M43 on PR #29 only, including product code, Web Online-Only UI, OpenAPI JSON, tests, matrices/progress and the explicitly permitted workflow migration-count literals. No PR #30. Do not merge.
+- Next gate remains 10/10 SUCCESS on the exact final PR HEAD -> RELEASE_READY + REVIEW_REQUEST -> stop for Claude FINDINGS. No CI run is to be recorded before it starts or against a different SHA.
