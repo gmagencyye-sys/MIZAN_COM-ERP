@@ -58,6 +58,10 @@ test("keeps the M41 view isolated from backend code and avoids floating-point mo
     assert.ok(source.includes("BigInt("), "Money must use BigInt minor units");
     assert.ok(source.includes("isOnline"), "M41 must remain Online-Only");
     assert.ok(source.includes("work_order.read"), "M41 must enforce permission-based rendering");
+    assert.ok(source.includes("assignEmployees[item.id]"), "assignEmployee selection must be isolated by work-order id");
+    assert.ok(source.includes("actual_cost_recorded"), "redacted actual-cost amounts must not be confused with unpriced rows");
+    assert.ok(source.includes("canReadCosts && <input"), "operators must not see actual-cost input during field completion");
+    assert.ok(source.includes("m41-pending-pricing-"), "closed rows awaiting pricing need an explicit badge");
   });
 
 test("renders the Arabic RTL workspace and hides it without work_order.read", () => {
@@ -174,6 +178,30 @@ test("sends optional cancellation actual cost through the central idempotent com
   assert.equal(body.payload.cancellation_reason, "Partial work spend incurred");
 });
 
+test("sends deferred finalized actual-cost pricing through the idempotent command endpoint", async () => {
+  let requestUrl = "";
+  let requestBody = "";
+  let hasIdem = false;
+  const client = new MizanWebApiClient({
+    baseUrl: "https://api.test.mizancom.example",
+    windowOrigin: "https://app.test.mizancom.example",
+    allowedOrigins: ["https://api.test.mizancom.example"],
+    bearerToken: "test-token",
+    isOnline: () => true,
+    fetchImpl: async (input, init) => {
+      requestUrl = String(input);
+      requestBody = String(init?.body ?? "");
+      hasIdem = new Headers(init?.headers).has("Idempotency-Key");
+      return new Response(JSON.stringify({ ok: true, data: { work_order: { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } } }), { status: 200 });
+    },
+  });
+  const result = await client.recordWorkOrderActualCost(AE_ID, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", { actual_cost_minor: "5000" });
+  assert.equal(result.ok, true);
+  assert.ok(requestUrl.endsWith("/work-orders/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/actual-cost"));
+  assert.equal(hasIdem, true);
+  assert.equal(JSON.parse(requestBody).payload.actual_cost_minor, "5000");
+});
+
 test("optional cancel cost UI is gated by work_order.cancel, not by the read-only cost permission", () => {
   const source = readFileSync(resolve(__dirname, "../src/components/e4/WorkOrdersView.tsx"), "utf8");
   assert.ok(source.includes("m41-cancel-actual-cost-input"));
@@ -195,7 +223,7 @@ test("marks M41 implemented with the canonical work_order.read permission", () =
 
 test("passes M41 status, work-order type and priority filters to the list endpoint", async () => {
   let requestedUrl = "";
-  const client = new MizanWebApiClient({ baseUrl: "https://api.test.mizancom.example", windowOrigin: "https://app.test.mizancom.example", allowedOrigins: ["https://api.test.mizancom.example"], bearerToken: "test-token", isOnline: () => true, fetchImpl: async (input) => { requestedUrl = String(input); return new Response(JSON.stringify({ ok: true, data: { items: [], summary: { open_count: 0, in_progress_count: 0, completed_count: 0, cancelled_count: 0, total_estimated_cost_minor: "12000", total_actual_cost_minor: "13500", total_cost_variance_minor: "1500" } } }), { status: 200 }); } });
+  const client = new MizanWebApiClient({ baseUrl: "https://api.test.mizancom.example", windowOrigin: "https://app.test.mizancom.example", allowedOrigins: ["https://api.test.mizancom.example"], bearerToken: "test-token", isOnline: () => true, fetchImpl: async (input) => { requestedUrl = String(input); return new Response(JSON.stringify({ ok: true, data: { items: [], summary: { open_count: 0, in_progress_count: 0, completed_count: 0, cancelled_count: 0, completed_pending_pricing_count: 0, total_estimated_cost_minor: "12000", total_actual_cost_minor: "13500", total_cost_variance_minor: "1500" } } }), { status: 200 }); } });
   const result = await client.listWorkOrders(AE_ID, { status: "completed", work_order_type: "preventive", priority: "high" });
   assert.equal(result.ok, true);
   const url = new URL(requestedUrl);
@@ -217,7 +245,7 @@ test("renders BigInt cost summary totals and an explicit restricted state withou
 
 test("formats cost totals per summary currency and never falls back to the entity default currency", () => {
   const scales: Record<string, number> = { SAR: 2, KWD: 3 };
-  const counts = { open_count: 2, in_progress_count: 0, completed_count: 0, cancelled_count: 0 };
+  const counts = { open_count: 2, in_progress_count: 0, completed_count: 0, cancelled_count: 0, completed_pending_pricing_count: 0 };
   const render = (summary: WorkOrderSummary, canReadCosts = true) =>
     renderToStaticMarkup(React.createElement(WorkOrderCostSummaryCards, { summary, canReadCosts, isAr: false, currencyScale: (code: string) => scales[code] ?? null }));
   const entry = (currency_code: string, estimated: string) => ({ currency_code, total_estimated_cost_minor: estimated, total_actual_cost_minor: "0", total_cost_variance_minor: `-${estimated}` });
@@ -246,11 +274,12 @@ test("separates completed official variance from ongoing indicative and cancelle
     in_progress_count: 1,
     completed_count: 1,
     cancelled_count: 1,
+    completed_pending_pricing_count: 1,
     cost_currency_code: "SAR",
     totals_by_currency: [{ currency_code: "SAR", total_estimated_cost_minor: "9007199254740993", total_actual_cost_minor: "9007199254741993", total_cost_variance_minor: "1000" }],
     ongoing_totals_by_currency: [
-      { currency_code: "SAR", open_count: 1, in_progress_count: 0, total_estimated_cost_minor: "1000", total_actual_cost_minor: "0", indicative_cost_variance_minor: "-1000" },
-      { currency_code: "USD", open_count: 0, in_progress_count: 1, total_estimated_cost_minor: "2500", total_actual_cost_minor: "0", indicative_cost_variance_minor: "-2500" },
+      { currency_code: "SAR", open_count: 1, in_progress_count: 0, total_estimated_cost_minor: "1000", total_actual_cost_minor: null, indicative_cost_variance_minor: null },
+      { currency_code: "USD", open_count: 0, in_progress_count: 1, total_estimated_cost_minor: "2500", total_actual_cost_minor: null, indicative_cost_variance_minor: null },
     ],
     cancelled_actuals_by_currency: [{ currency_code: "SAR", cancelled_count: 1, actual_spent_minor: "750" }],
     total_estimated_cost_minor: "9007199254740993",
