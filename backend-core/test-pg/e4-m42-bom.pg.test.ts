@@ -1483,13 +1483,13 @@ describe("M43 Production & Manufacturing Orders — PostgreSQL / REST vertical c
 
       // Integer 3 units with 100 minor units: exact 34 + 66 FIFO layer split.
       const opening100=await seedOpeningJournal(100n,"INTEGER");
-      await seedStock(world.itemB,[{qty:1n,unitCost:34n,totalCost:34n,scale:0},{qty:2n,unitCost:33n,totalCost:66n,scale:0}],opening100,"INTEGER");
-      const integerBom=await createBom({code:"M43-BOM-INTEGER",finished:world.itemA,component:world.itemB,output:"3",required:"3",scale:0});
-      const first=await createOrder({number:"M43-PO-INTEGER",bom:integerBom,qty:"3",scale:0,key:"m43-create-integer-001"});
+      await seedStock(world.itemB,[{qty:1000n,unitCost:34n,totalCost:34n,scale:3},{qty:2000n,unitCost:33n,totalCost:66n,scale:3}],opening100,"INTEGER");
+      const integerBom=await createBom({code:"M43-BOM-INTEGER",finished:world.itemA,component:world.itemB,output:"3000",required:"3000",scale:3});
+      const first=await createOrder({number:"M43-PO-INTEGER",bom:integerBom,qty:"3000",scale:3,key:"m43-create-integer-001"});
       assert.equal(first.status,201,JSON.stringify(first.json));
       const orderId=String(orderFrom(first)["id"]);
-      assert.equal((await createOrder({number:"M43-PO-INTEGER",bom:integerBom,qty:"3",scale:0,key:"m43-create-integer-001"})).status,200);
-      assert.equal((await createOrder({number:"M43-PO-CHANGED",bom:integerBom,qty:"3",scale:0,key:"m43-create-integer-001"})).status,409);
+      assert.equal((await createOrder({number:"M43-PO-INTEGER",bom:integerBom,qty:"3000",scale:3,key:"m43-create-integer-001"})).status,200);
+      assert.equal((await createOrder({number:"M43-PO-CHANGED",bom:integerBom,qty:"3000",scale:3,key:"m43-create-integer-001"})).status,409);
 
       const rawBefore=await db.adminExec.query<{qty:string}>(`SELECT on_hand_qty_scaled::text AS qty FROM public.warehouse_stock WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3`,[world.aeA,world.warehouseA,world.itemB]);
       assert.equal((await action(operator,orderId,"release","m43-release-integer-001")).status,200);
@@ -1524,7 +1524,7 @@ describe("M43 Production & Manufacturing Orders — PostgreSQL / REST vertical c
       assert.equal(viewerList.status,200);
       const viewerData=await viewerList.json() as {data:{items:readonly Record<string,unknown>[]} };
       assert.equal(viewerData.data.items.find((row)=>row["id"]===orderId)?.["total_material_cost_minor"],null);
-      assert.equal((await createOrder({number:"M43-VIEWER-DENIED",bom:integerBom,qty:"3",scale:0,token:viewer})).status,403);
+      assert.equal((await createOrder({number:"M43-VIEWER-DENIED",bom:integerBom,qty:"3000",scale:3,token:viewer})).status,403);
       assert.equal((await action(owner,orderId,"cancel","m43-cancel-completed-001",{cancel_reason:"cannot reverse"})).status,409);
 
       const finishedLayers=await db.adminExec.query<{count:number;total_cost:string}>(
@@ -1549,7 +1549,7 @@ describe("M43 Production & Manufacturing Orders — PostgreSQL / REST vertical c
       await assert.rejects(()=>db.adminExec.query(`DELETE FROM public.production_orders WHERE accounting_entity_id=$1 AND id=$2`,[world.aeA,orderId]));
 
       // Operator may create/update/release/complete but cannot cancel; owner/admin can cancel.
-      const operatorDraft=await createOrder({number:"M43-OP-DRAFT",bom:integerBom,qty:"3",scale:0,token:operator});
+      const operatorDraft=await createOrder({number:"M43-OP-DRAFT",bom:integerBom,qty:"3000",scale:3,token:operator});
       assert.equal(operatorDraft.status,201);
       const operatorDraftId=String(orderFrom(operatorDraft)["id"]);
       const updated=await sendSignedCommand({app,method:"PATCH",aeId:world.aeA,subPath:`/production-orders/${operatorDraftId}`,token:operator,payload:{order_number:"M43-OP-UPDATED",planned_qty_scaled:"3"}});
@@ -1561,12 +1561,12 @@ describe("M43 Production & Manufacturing Orders — PostgreSQL / REST vertical c
       assert.equal(cancelled.production_order["status"],"cancelled");
       await assert.rejects(()=>db.adminExec.query(`UPDATE public.production_orders SET order_number='M43-CLOSED-UPDATE' WHERE accounting_entity_id=$1 AND id=$2`,[world.aeA,operatorDraftId]));
       await assert.rejects(()=>db.adminExec.query(`DELETE FROM public.production_orders WHERE accounting_entity_id=$1 AND id=$2`,[world.aeA,operatorDraftId]));
-      const plannedCancel=await createOrder({number:"M43-OWNER-PLANNED-CANCEL",bom:integerBom,qty:"3",scale:0});
+      const plannedCancel=await createOrder({number:"M43-OWNER-PLANNED-CANCEL",bom:integerBom,qty:"3000",scale:3});
       assert.equal((await action(owner,String(orderFrom(plannedCancel)["id"]),"cancel","m43-owner-cancel-001",{cancel_reason:"planned cancellation"})).status,200);
 
       // Exact component formula rejects a fractional tick instead of rounding.
       const inexactBom=await createBom({code:"M43-BOM-INEXACT",finished:world.itemA,component:world.itemC,output:"3",required:"2",scale:0});
-      assert.equal((await createOrder({number:"M43-INEXACT",bom:inexactBom,qty:"1",scale:0})).status,409);
+      assert.equal((await createOrder({number:"M43-INEXACT",bom:inexactBom,qty:"1000",scale:3})).status,409);
 
       // Batch-tracked raw and finished items are rejected before inventory can be touched.
       const template=await db.adminExec.query<{uom_id:string;inventory_account_id:string;cogs_account_id:string;revenue_account_id:string}>(
@@ -1580,15 +1580,15 @@ describe("M43 Production & Manufacturing Orders — PostgreSQL / REST vertical c
                 ($2,$3,$9,'M43 Batch Finished',$5,'wavg',$6,$7,$8,true,false,true)`,
         [batchRaw,batchFinished,world.aeA,`M43-BATCH-RAW-${randomUUID().slice(0,6)}`,template.rows[0]!.uom_id,template.rows[0]!.inventory_account_id,template.rows[0]!.cogs_account_id,template.rows[0]!.revenue_account_id,`M43-BATCH-FG-${randomUUID().slice(0,6)}`]
       );
-      const batchRawBom=await createBom({code:"M43-BOM-BATCH-RAW",finished:world.itemA,component:batchRaw,output:"1",required:"1",scale:0});
-      assert.equal((await createOrder({number:"M43-BATCH-RAW",bom:batchRawBom,qty:"1",scale:0})).status,409);
-      const batchFinishedBom=await createBom({code:"M43-BOM-BATCH-FG",finished:batchFinished,component:world.itemB,output:"1",required:"1",scale:0});
-      assert.equal((await createOrder({number:"M43-BATCH-FG",bom:batchFinishedBom,qty:"1",scale:0})).status,409);
+      const batchRawBom=await createBom({code:"M43-BOM-BATCH-RAW",finished:world.itemA,component:batchRaw,output:"1000",required:"1000",scale:3});
+      assert.equal((await createOrder({number:"M43-BATCH-RAW",bom:batchRawBom,qty:"1000",scale:3})).status,409);
+      const batchFinishedBom=await createBom({code:"M43-BOM-BATCH-FG",finished:batchFinished,component:world.itemB,output:"1000",required:"1000",scale:3});
+      assert.equal((await createOrder({number:"M43-BATCH-FG",bom:batchFinishedBom,qty:"1000",scale:3})).status,409);
 
       // Zero-cost material completes successfully without a zero-value journal entry.
-      await seedStock(world.itemC,[{qty:2n,unitCost:0n,totalCost:0n,scale:0}],null,"ZERO");
-      const zeroBom=await createBom({code:"M43-BOM-ZERO",finished:world.itemA,component:world.itemC,output:"2",required:"2",scale:0});
-      const zeroOrder=await createOrder({number:"M43-ZERO-COST",bom:zeroBom,qty:"2",scale:0});
+      await seedStock(world.itemC,[{qty:2000n,unitCost:0n,totalCost:0n,scale:3}],null,"ZERO");
+      const zeroBom=await createBom({code:"M43-BOM-ZERO",finished:world.itemA,component:world.itemC,output:"2000",required:"2000",scale:3});
+      const zeroOrder=await createOrder({number:"M43-ZERO-COST",bom:zeroBom,qty:"2000",scale:3});
       const zeroId=String(orderFrom(zeroOrder)["id"]);
       assert.equal((await action(operator,zeroId,"release","m43-zero-release-001")).status,200);
       assert.equal((await action(operator,zeroId,"complete","m43-zero-complete-001")).status,200);
@@ -1597,15 +1597,15 @@ describe("M43 Production & Manufacturing Orders — PostgreSQL / REST vertical c
       assert.equal(zeroRead.production_order["journal_entry_id"],null);
 
       // Insufficient stock and FIFO scale mismatch fail with 409 and leave the order uncompleted.
-      const shortBom=await createBom({code:"M43-BOM-SHORT",finished:world.itemA,component:world.itemC,output:"1",required:"1",scale:0});
-      const shortOrder=await createOrder({number:"M43-SHORT-STOCK",bom:shortBom,qty:"1",scale:0});
+      const shortBom=await createBom({code:"M43-BOM-SHORT",finished:world.itemA,component:world.itemC,output:"1000",required:"1000",scale:3});
+      const shortOrder=await createOrder({number:"M43-SHORT-STOCK",bom:shortBom,qty:"1000",scale:3});
       const shortId=String(orderFrom(shortOrder)["id"]);
       assert.equal((await action(operator,shortId,"release","m43-short-release-001")).status,200);
       assert.equal((await action(operator,shortId,"complete","m43-short-complete-001")).status,409);
       const shortRead=(await readOrder(owner,world.aeA,shortId)).json["data"] as {production_order:Record<string,unknown>};
       assert.equal(shortRead.production_order["status"],"released");
-      await seedStock(world.itemC,[{qty:1n,unitCost:0n,totalCost:0n,scale:1}],null,"SCALE-MISMATCH");
-      const scaleOrder=await createOrder({number:"M43-SCALE-MISMATCH",bom:shortBom,qty:"1",scale:0});
+      await seedStock(world.itemC,[{qty:1000n,unitCost:0n,totalCost:0n,scale:2}],null,"SCALE-MISMATCH");
+      const scaleOrder=await createOrder({number:"M43-SCALE-MISMATCH",bom:shortBom,qty:"1000",scale:3});
       const scaleId=String(orderFrom(scaleOrder)["id"]);
       assert.equal((await action(operator,scaleId,"release","m43-scale-release-001")).status,200);
       assert.equal((await action(operator,scaleId,"complete","m43-scale-complete-001")).status,409);
