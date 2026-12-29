@@ -1358,3 +1358,10 @@ migrations, UPDATE grants/policies on the six untested target tables.
 - Per project stop rule, no third attempt or further code commit is being made. Current feature branch remains open/draft/unmerged. No RELEASE_READY update, REVIEW_REQUEST, merge, or PR #33.
 - Work already present but unverified by green CI: D7 upload rejects any target-finality result other than FALSE; site edit/parent hierarchy/reactivation UI; explicit purge confirmation; Drizzle CHECK parity attempt; cross-entity site tests, audit/five-view reconciliation assertions; Chromium edit/hierarchy/purge-confirm/reload+signInAndSync coverage. Do not treat these as closed until corrected and exact-head CI passes.
 - Still open: P2-3 complete upload/archive coverage for all seven target tables and any applicable attachment.read-without-target-read denial; P2-5/P2-6 and P3 are documented debts. Run #739 `52623864255` is prior-head evidence only.
+
+
+### [120] 2026-12-30 Owner -> ChatGPT | AUTHORIZATION — lift BLOCKED [119], PR #32 repair budget
+- Owner explicitly lifts BLOCKED [119] and authorizes up to four repair commits on `feat/pr32-m47-sites-m49-attachments`, starting only from exact head `8f6f56eba2d15e321c06090556e3ac3b497b86f4`; main must remain `448b8b78462a297e3d7132dbe51dddd4ae145437`.
+- GitHub API only; no local git and no `[skip ci]`. After every repair commit, wait for the complete 10-job CI run before deciding the next action. Commit 1 must batch the known schema parser fix and both remaining P2-3 tests/evidence; up to three further commits may fix genuine raw-log failures.
+- Stop only on the owner's conditions: same error twice consecutively without progress, four commits exhausted before 10/10, or protected asset required. Protected assets and PR #32 no-merge/no-PR #33 constraints remain unchanged.
+- RELEASE_READY update and Claude REVIEW_REQUEST are permitted only after 10/10 SUCCESS on exact final HEAD. PR #32 must remain Draft and unmerged; no PR #33.
