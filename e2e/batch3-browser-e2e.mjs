@@ -3114,8 +3114,13 @@ async function main() {
     const e4OverBudJson = await e4OverBudRes.json();
     assert.equal(e4OverBudJson?.error?.details?.conflict_reason, "BUDGET_EXCEEDED", "Over-budget JE must fail 409 BUDGET_EXCEEDED");
     await checkerPage.waitForFunction(
-      () => (document.querySelector('[role="alert"]')?.textContent ?? "").includes("BUDGET_EXCEEDED")
-    );
+      () => Array.from(document.querySelectorAll('[role="alert"]')).some((alert) =>
+        (alert.textContent ?? "").includes("BUDGET_EXCEEDED")
+      )
+    ).catch(async (e) => {
+      console.log("E4_BUDGET_ALERT_DIAG", JSON.stringify(await checkerPage.locator('[role="alert"],[role="status"]').allInnerTexts()));
+      throw e;
+    });
 
     // Reload browser and confirm M35 Cost Center Summary & M36 Live Variance persistence
     await checkerPage.reload({ waitUntil: "networkidle" });
@@ -4480,10 +4485,45 @@ async function main() {
     ]);
     assert.equal((await m41StartResponse.json()).data.work_order.status, "in_progress");
 
+    const m41SecondWorkOrderNumber = "WO-M41-E2E-SECOND-" + suffix;
+    const m41SecondCreate = await signedApiRequest(checkerAuth.idToken, "POST", "/work-orders", {
+      work_order_number: m41SecondWorkOrderNumber,
+      title: "M41 second independent completion fixture",
+      work_order_type: "preventive",
+      scheduled_date: m41WorkOrderDate,
+      currency_code: "SAR",
+      estimated_cost_minor: "2000",
+    });
+    assert.equal(m41SecondCreate.status, 201);
+    const m41SecondWorkOrderId = m41SecondCreate.json?.data?.work_order?.id;
+    assert.ok(m41SecondWorkOrderId);
+    const m41SecondStart = await signedApiRequest(
+      checkerAuth.idToken, "POST", "/work-orders/" + m41SecondWorkOrderId + "/start", {}
+    );
+    assert.equal(m41SecondStart.status, 200);
+    const [m41SecondRefresh] = await Promise.all([
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "GET" &&
+        response.url().split("?")[0].endsWith("/api/v1/entities/" + aeId + "/work-orders")
+      ),
+      checkerPage.getByTestId("m41-refresh-btn").click(),
+    ]);
+    assert.equal(m41SecondRefresh.status(), 200);
+    const m41SecondCard = checkerPage.getByTestId("m41-work-order-" + m41SecondWorkOrderNumber);
+    await m41SecondCard.waitFor();
+
     const m41ActualCostInput = checkerPage.getByTestId("m41-actual-cost-input-" + m41WorkOrderId);
+    const m41CompletionNotesInput = checkerPage.getByTestId("m41-completion-notes-input-" + m41WorkOrderId);
+    const m41SecondActualCostInput = checkerPage.getByTestId("m41-actual-cost-input-" + m41SecondWorkOrderId);
+    const m41SecondCompletionNotesInput = checkerPage.getByTestId("m41-completion-notes-input-" + m41SecondWorkOrderId);
     await m41ActualCostInput.fill("13500");
-    assert.equal(await m41ActualCostInput.inputValue(), "13500", "M41 actual-cost input must retain the entered minor-unit value");
-    await checkerPage.getByTestId("m41-completion-notes-input-" + m41WorkOrderId).fill("Filters and oil replaced during M41 E2E.");
+    await m41CompletionNotesInput.fill("First order completion notes.");
+    await m41SecondActualCostInput.fill("2500");
+    await m41SecondCompletionNotesInput.fill("Second order completion notes.");
+    assert.equal(await m41ActualCostInput.inputValue(), "13500", "First work order retains its own completion cost");
+    assert.equal(await m41CompletionNotesInput.inputValue(), "First order completion notes.", "First work order retains its own completion notes");
+    assert.equal(await m41SecondActualCostInput.inputValue(), "2500", "Second work order retains its own completion cost");
+    assert.equal(await m41SecondCompletionNotesInput.inputValue(), "Second order completion notes.", "Second work order retains its own completion notes");
     const [m41CompleteRequest, m41CompleteResponse] = await Promise.all([
       checkerPage.waitForRequest((request) =>
         request.method() === "POST" &&
@@ -4497,11 +4537,31 @@ async function main() {
       checkerPage.getByTestId("m41-complete-btn-" + m41WorkOrderId).click(),
     ]).then(([request, response]) => [request, response]);
     const m41CompleteRequestBody = m41CompleteRequest.postData() ?? "";
-    assert.match(m41CompleteRequestBody, /13500/, "M41 completion REST payload must carry the entered actual minor-unit value");
+    const m41CompletePayload = JSON.parse(m41CompleteRequestBody).payload;
+    assert.equal(m41CompletePayload.actual_cost_minor, "13500", "First completion request must carry only its own cost");
+    assert.equal(m41CompletePayload.completion_notes, "First order completion notes.", "First completion request must carry only its own notes");
     const m41CompleteJson = await m41CompleteResponse.json();
     assert.equal(m41CompleteJson.data.work_order.status, "completed");
     assert.equal(m41CompleteJson.data.work_order.actual_cost_minor, "13500");
     assert.equal(m41CompleteJson.data.work_order.cost_variance_minor, "1500");
+    assert.equal(await m41SecondActualCostInput.inputValue(), "2500", "Completing the first order must not clear the second order cost");
+    assert.equal(await m41SecondCompletionNotesInput.inputValue(), "Second order completion notes.", "Completing the first order must not clear the second order notes");
+    const [m41SecondCompleteRequest, m41SecondCompleteResponse] = await Promise.all([
+      checkerPage.waitForRequest((request) =>
+        request.method() === "POST" &&
+        request.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41SecondWorkOrderId + "/complete")
+      ),
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41SecondWorkOrderId + "/complete") &&
+        response.status() === 200
+      ),
+      checkerPage.getByTestId("m41-complete-btn-" + m41SecondWorkOrderId).click(),
+    ]).then(([request, response]) => [request, response]);
+    const m41SecondCompletePayload = JSON.parse(m41SecondCompleteRequest.postData() ?? "").payload;
+    assert.equal(m41SecondCompletePayload.actual_cost_minor, "2500", "Second completion request must carry its own cost, not the first order's cost");
+    assert.equal(m41SecondCompletePayload.completion_notes, "Second order completion notes.", "Second completion request must carry its own notes, not the first order's notes");
+    assert.equal((await m41SecondCompleteResponse.json()).data.work_order.status, "completed");
 
     const m41PgProof = await asOwner(aeId, async (tx) => {
       const row = await tx.query(
@@ -4546,6 +4606,204 @@ async function main() {
     assert.equal(await m41ReloadedCard.getByTestId("m41-cancel-btn-" + m41WorkOrderId).count(), 0, "Completed row must hide Cancel after reload");
     assert.equal(await m41ReloadedCard.getByTestId("m41-actual-cost-input-" + m41WorkOrderId).count(), 0, "Completed row must hide actual-cost input after reload");
     console.log("E4_M41_RELOAD_FREEZE=PASS (completed state and costs survive reload; edit/complete/cancel controls absent)");
+
+    // Owner cost semantics: only completed work orders enter official variance.
+    const m41OpenFixture = await signedApiRequest(checkerAuth.idToken, "POST", "/work-orders", {
+      work_order_number: "WO-M41-OPEN-" + suffix,
+      title: "M41 open indicative fixture",
+      work_order_type: "calibration",
+      scheduled_date: m41WorkOrderDate,
+      currency_code: "SAR",
+      estimated_cost_minor: "1000",
+    });
+    assert.equal(m41OpenFixture.status, 201);
+    const m41ProgressFixture = await signedApiRequest(checkerAuth.idToken, "POST", "/work-orders", {
+      work_order_number: "WO-M41-PROGRESS-" + suffix,
+      title: "M41 in-progress indicative fixture",
+      work_order_type: "calibration",
+      scheduled_date: m41WorkOrderDate,
+      currency_code: "SAR",
+      estimated_cost_minor: "2500",
+    });
+    assert.equal(m41ProgressFixture.status, 201);
+    const m41ProgressId = m41ProgressFixture.json?.data?.work_order?.id;
+    assert.ok(m41ProgressId);
+    const m41StartFixture = await signedApiRequest(
+      checkerAuth.idToken, "POST", "/work-orders/" + m41ProgressId + "/start", {}
+    );
+    assert.equal(m41StartFixture.status, 200);
+
+    const m41CancelledFixture = await signedApiRequest(checkerAuth.idToken, "POST", "/work-orders", {
+      work_order_number: "WO-M41-CANCELLED-" + suffix,
+      title: "M41 cancelled incurred-spend fixture",
+      work_order_type: "calibration",
+      scheduled_date: m41WorkOrderDate,
+      currency_code: "SAR",
+      estimated_cost_minor: "2000",
+    });
+    assert.equal(m41CancelledFixture.status, 201);
+    const m41CancelledId = m41CancelledFixture.json?.data?.work_order?.id;
+    assert.ok(m41CancelledId);
+    const m41CancelledSecondFixture = await signedApiRequest(checkerAuth.idToken, "POST", "/work-orders", {
+      work_order_number: "WO-M41-CANCELLED-SECOND-" + suffix,
+      title: "M41 second independent cancellation fixture",
+      work_order_type: "calibration",
+      scheduled_date: m41WorkOrderDate,
+      currency_code: "SAR",
+      estimated_cost_minor: "1000",
+    });
+    assert.equal(m41CancelledSecondFixture.status, 201);
+    const m41CancelledSecondId = m41CancelledSecondFixture.json?.data?.work_order?.id;
+    assert.ok(m41CancelledSecondId);
+
+    const cancelEffectsBefore = await asOwner(aeId, async (tx) => {
+      const result = await tx.query(
+        `SELECT
+           (SELECT count(*)::text FROM public.journal_entries) AS journal_entries,
+           (SELECT count(*)::text FROM public.postings) AS postings,
+           (SELECT count(*)::text FROM public.item_batch_movements) AS item_batch_movements,
+           (SELECT count(*)::text FROM public.payments) AS payments`
+      );
+      return result.rows[0];
+    });
+    const [m41CancelListResponse] = await Promise.all([
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "GET" &&
+        response.url().split("?")[0].endsWith("/api/v1/entities/" + aeId + "/work-orders")
+      ),
+      checkerPage.getByTestId("m41-refresh-btn").click(),
+    ]);
+    assert.equal(m41CancelListResponse.status(), 200);
+    const cancelledCard = checkerPage.getByTestId("m41-work-order-WO-M41-CANCELLED-" + suffix);
+    const cancelledSecondCard = checkerPage.getByTestId("m41-work-order-WO-M41-CANCELLED-SECOND-" + suffix);
+    await cancelledCard.waitFor();
+    await cancelledSecondCard.waitFor();
+    const firstCancelReasonInput = cancelledCard.getByTestId("m41-cancel-reason-" + m41CancelledId);
+    const firstCancelCostInput = cancelledCard.getByTestId("m41-cancel-actual-cost-input-" + m41CancelledId);
+    const secondCancelReasonInput = cancelledSecondCard.getByTestId("m41-cancel-reason-" + m41CancelledSecondId);
+    const secondCancelCostInput = cancelledSecondCard.getByTestId("m41-cancel-actual-cost-input-" + m41CancelledSecondId);
+    await firstCancelReasonInput.fill("First order cancellation reason.");
+    await firstCancelCostInput.fill("750");
+    await secondCancelReasonInput.fill("Second order cancellation reason.");
+    await secondCancelCostInput.fill("850");
+    assert.equal(await firstCancelReasonInput.inputValue(), "First order cancellation reason.");
+    assert.equal(await firstCancelCostInput.inputValue(), "750");
+    assert.equal(await secondCancelReasonInput.inputValue(), "Second order cancellation reason.");
+    assert.equal(await secondCancelCostInput.inputValue(), "850");
+    const [m41CancelRequest, m41CancelResponse] = await Promise.all([
+      checkerPage.waitForRequest((request) =>
+        request.method() === "POST" &&
+        request.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41CancelledId + "/cancel")
+      ),
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41CancelledId + "/cancel") &&
+        response.status() === 200
+      ),
+      cancelledCard.getByTestId("m41-cancel-btn-" + m41CancelledId).click(),
+    ]).then(([request, response]) => [request, response]);
+    const m41CancelPayload = JSON.parse(m41CancelRequest.postData() ?? "").payload;
+    assert.equal(m41CancelPayload.actual_cost_minor, "750", "First cancellation request must carry only its own actual spend");
+    assert.equal(m41CancelPayload.cancellation_reason, "First order cancellation reason.", "First cancellation request must carry only its own reason");
+    const m41CancelJson = await m41CancelResponse.json();
+    assert.equal(m41CancelJson.data.work_order.status, "cancelled");
+    assert.equal(m41CancelJson.data.work_order.actual_cost_minor, "750");
+    assert.equal(await secondCancelReasonInput.inputValue(), "Second order cancellation reason.", "Cancelling the first order must not clear the second order reason");
+    assert.equal(await secondCancelCostInput.inputValue(), "850", "Cancelling the first order must not clear the second order actual spend");
+    const [m41SecondCancelRequest, m41SecondCancelResponse] = await Promise.all([
+      checkerPage.waitForRequest((request) =>
+        request.method() === "POST" &&
+        request.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41CancelledSecondId + "/cancel")
+      ),
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41CancelledSecondId + "/cancel") &&
+        response.status() === 200
+      ),
+      cancelledSecondCard.getByTestId("m41-cancel-btn-" + m41CancelledSecondId).click(),
+    ]).then(([request, response]) => [request, response]);
+    const m41SecondCancelPayload = JSON.parse(m41SecondCancelRequest.postData() ?? "").payload;
+    assert.equal(m41SecondCancelPayload.actual_cost_minor, "850", "Second cancellation request must carry its own spend, not the first order's spend");
+    assert.equal(m41SecondCancelPayload.cancellation_reason, "Second order cancellation reason.", "Second cancellation request must carry its own reason, not the first order's reason");
+    const m41SecondCancelJson = await m41SecondCancelResponse.json();
+    assert.equal(m41SecondCancelJson.data.work_order.actual_cost_minor, "850");
+
+    const cancelProof = await asOwner(aeId, async (tx) => {
+      const row = await tx.query(
+        `SELECT status, actual_cost_minor::text
+         FROM public.work_orders
+         WHERE accounting_entity_id = $1 AND id = $2::uuid`,
+        [aeId, m41CancelledId]
+      );
+      const audit = await tx.query(
+        `SELECT action, summary FROM public.audit_logs
+         WHERE accounting_entity_id = $1 AND entity_table = 'work_orders' AND entity_id = $2::uuid
+         ORDER BY created_at_utc DESC LIMIT 1`,
+        [aeId, m41CancelledId]
+      );
+      const effects = await tx.query(
+        `SELECT
+           (SELECT count(*)::text FROM public.journal_entries) AS journal_entries,
+           (SELECT count(*)::text FROM public.postings) AS postings,
+           (SELECT count(*)::text FROM public.item_batch_movements) AS item_batch_movements,
+           (SELECT count(*)::text FROM public.payments) AS payments`
+      );
+      const reconciliation = await tx.query(
+        `SELECT 'AR' AS ledger, variance_minor::text FROM public.v_reconciliation_ar
+         UNION ALL SELECT 'AP', variance_minor::text FROM public.v_reconciliation_ap
+         UNION ALL SELECT 'INVENTORY', variance_minor::text FROM public.v_reconciliation_inventory
+         UNION ALL SELECT 'CASH', variance_minor::text FROM public.v_reconciliation_cash
+         UNION ALL SELECT 'FIXED_ASSETS', variance_minor::text FROM public.v_reconciliation_fixed_assets WHERE accounting_entity_id = $1`,
+        [aeId]
+      );
+      return {
+        row: row.rows[0] ?? null,
+        audit: audit.rows[0] ?? null,
+        effects: effects.rows[0] ?? null,
+        reconciliation: reconciliation.rows,
+      };
+    });
+    assert.equal(cancelProof.row?.status, "cancelled");
+    assert.equal(cancelProof.row?.actual_cost_minor, "750");
+    assert.equal(cancelProof.audit?.action, "work_order.cancelled");
+    assert.match(cancelProof.audit?.summary ?? "", /actual_cost_minor=750/);
+    assert.deepEqual(cancelProof.effects, cancelEffectsBefore, "cancel actual spend must create zero GL journal/posting, inventory movement or payment rows");
+    assert.equal(cancelProof.reconciliation.length, 5);
+    for (const row of cancelProof.reconciliation) {
+      assert.equal(row.variance_minor, "0", `${row.ledger} reconciliation must remain 0.00 after cancellation with actual spend`);
+    }
+
+    const [m41SummaryResponse] = await Promise.all([
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "GET" &&
+        response.url().split("?")[0].endsWith("/api/v1/entities/" + aeId + "/work-orders")
+      ),
+      checkerPage.getByTestId("m41-refresh-btn").click(),
+    ]);
+    assert.equal(m41SummaryResponse.status(), 200);
+    const m41Summary = (await m41SummaryResponse.json()).data.summary;
+    assert.deepEqual(m41Summary.totals_by_currency, [{
+      currency_code: "SAR",
+      total_estimated_cost_minor: "14000",
+      total_actual_cost_minor: "16000",
+      total_cost_variance_minor: "2000",
+    }]);
+    assert.deepEqual(m41Summary.ongoing_totals_by_currency, [{
+      currency_code: "SAR",
+      open_count: 1,
+      in_progress_count: 1,
+      total_estimated_cost_minor: "3500",
+      total_actual_cost_minor: "0",
+      indicative_cost_variance_minor: "-3500",
+    }]);
+    assert.deepEqual(m41Summary.cancelled_actuals_by_currency, [{
+      currency_code: "SAR",
+      cancelled_count: 2,
+      actual_spent_minor: "1600",
+    }]);
+    await checkerPage.getByTestId("m41-ongoing-cost-summary").waitFor();
+    await checkerPage.getByTestId("m41-cancelled-actuals-summary").waitFor();
+    console.log("E4_M41_STATUS_COST_SEMANTICS_BROWSER_E2E=PASS (completed-only official variance; ongoing indicative; cancelled incurred spend separate)");
     console.log("E4_M41_WORK_ORDERS_BROWSER_E2E=PASS (Chromium M41, M32 asset, M37 employee, M35 cost center, M40 project, AUD-09 BigInt variance, PostgreSQL persistence)");
 
     // --- E4 Slice 6: M42 BOM (active M18 items; structural-only; no inventory/accounting effects) ---
@@ -4583,6 +4841,17 @@ async function main() {
     await checkerPage.getByTestId("m42-add-line").click();
     await checkerPage.getByTestId("m42-component-1").selectOption(m42ComponentBId);
     await checkerPage.getByTestId("m42-component-qty-1").fill("250");
+    const m42CreatePath = "**/api/v1/entities/" + aeId + "/boms";
+    await checkerPage.route(m42CreatePath, async (route) => route.fulfill({
+      status: 422,
+      contentType: "application/json",
+      body: JSON.stringify({ ok: false, error: { code: "VALIDATION_FAILED", message: "Injected M42 save failure." } }),
+    }));
+    await checkerPage.getByTestId("m42-save").click();
+    await checkerPage.getByTestId("m42-error").waitFor();
+    assert.ok((await checkerPage.getByTestId("m42-error").innerText()).length > 0, "M42 failed save must show an error banner");
+    await checkerPage.unroute(m42CreatePath);
+    console.log("M42_ERROR_BANNER_SAVE_BROWSER_E2E=PASS");
     const [m42CreateResponse] = await Promise.all([
       checkerPage.waitForResponse(r => r.request().method()==="POST" && r.url().endsWith("/api/v1/entities/"+aeId+"/boms")),
       checkerPage.getByTestId("m42-save").click(),
@@ -4603,8 +4872,30 @@ async function main() {
     assert.equal(m42UpdateResponse.status(),200,"M42 component update must persist through REST");
     const m42UpdateJson=await m42UpdateResponse.json();
     assert.equal(m42UpdateJson.data.bom.lines[0].required_qty_scaled,"600");
+    // The accountant Maker has bom.read only: rows are visible, but all write actions stay hidden.
+    await clickNavTestId(makerPage, "nav-operations");
+    await makerPage.getByTestId("operations-tab-boms").click();
+    await makerPage.getByTestId("m42-bom-view").waitFor();
+    await makerPage.getByTestId("m42-bom-" + m42BomId).waitFor();
+    assert.equal(await makerPage.getByTestId("m42-edit-" + m42BomId).count(), 0, "bom.read-only must not render edit");
+    assert.equal(await makerPage.getByTestId("m42-deactivate-" + m42BomId).count(), 0, "bom.read-only must not render deactivate");
+    assert.equal(await makerPage.getByTestId("m42-code").count(), 0, "bom.read-only must not render create/edit form");
+    assert.equal(await makerPage.getByTestId("m42-save").count(), 0, "bom.read-only must not render save");
+    console.log("M42_READ_ONLY_RBAC_BROWSER_E2E=PASS");
+
     await checkerPage.getByTestId("m42-deactivate-"+m42BomId).click();
     await checkerPage.getByTestId("m42-deactivation-reason").fill("Superseded by approved BOM revision.");
+    const m42DeactivatePath = "**/api/v1/entities/" + aeId + "/boms/" + m42BomId + "/deactivate";
+    await checkerPage.route(m42DeactivatePath, async (route) => route.fulfill({
+      status: 409,
+      contentType: "application/json",
+      body: JSON.stringify({ ok: false, error: { code: "CONFLICT", message: "Injected M42 deactivate conflict." } }),
+    }));
+    await checkerPage.getByTestId("m42-confirm-deactivate").click();
+    await checkerPage.getByTestId("m42-error").waitFor();
+    assert.ok((await checkerPage.getByTestId("m42-error").innerText()).length > 0, "M42 failed deactivate must show an error banner");
+    await checkerPage.unroute(m42DeactivatePath);
+    console.log("M42_ERROR_BANNER_DEACTIVATE_BROWSER_E2E=PASS");
     const [m42DeactivateResponse] = await Promise.all([
       checkerPage.waitForResponse(r => r.request().method()==="POST" && r.url().endsWith("/api/v1/entities/"+aeId+"/boms/"+m42BomId+"/deactivate")),
       checkerPage.getByTestId("m42-confirm-deactivate").click(),

@@ -25921,6 +25921,8 @@
                             "cancelled_count",
                             "cost_currency_code",
                             "totals_by_currency",
+                            "ongoing_totals_by_currency",
+                            "cancelled_actuals_by_currency",
                             "total_estimated_cost_minor",
                             "total_actual_cost_minor",
                             "total_cost_variance_minor"
@@ -26009,6 +26011,85 @@
                                 "null"
                               ],
                               "pattern": "^-?(0|[1-9]\\d*)$"
+                            },
+                            "ongoing_totals_by_currency": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "currency_code",
+                                  "open_count",
+                                  "in_progress_count",
+                                  "total_estimated_cost_minor",
+                                  "total_actual_cost_minor",
+                                  "indicative_cost_variance_minor"
+                                ],
+                                "properties": {
+                                  "currency_code": {
+                                    "type": "string",
+                                    "pattern": "^[A-Z]{3,10}$"
+                                  },
+                                  "open_count": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "in_progress_count": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "total_estimated_cost_minor": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ],
+                                    "pattern": "^-?(0|[1-9]\\d*)$"
+                                  },
+                                  "total_actual_cost_minor": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ],
+                                    "pattern": "^-?(0|[1-9]\\d*)$"
+                                  },
+                                  "indicative_cost_variance_minor": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ],
+                                    "pattern": "^-?(0|[1-9]\\d*)$"
+                                  }
+                                }
+                              }
+                            },
+                            "cancelled_actuals_by_currency": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "currency_code",
+                                  "cancelled_count",
+                                  "actual_spent_minor"
+                                ],
+                                "properties": {
+                                  "currency_code": {
+                                    "type": "string",
+                                    "pattern": "^[A-Z]{3,10}$"
+                                  },
+                                  "cancelled_count": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "actual_spent_minor": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ],
+                                    "pattern": "^-?(0|[1-9]\\d*)$"
+                                  }
+                                }
+                              }
                             }
                           }
                         }
@@ -26367,7 +26448,7 @@
     "/entities/{aeId}/work-orders/{workOrderId}/cancel": {
       "post": {
         "operationId": "cancelWorkOrder",
-        "summary": "Cancel an open or in_progress work order (owner/admin only) and freeze row (M41)",
+        "summary": "Cancel an open or in_progress work order and optionally record actual_cost_minor before freezing the row (M41)",
         "parameters": [
           {
             "name": "aeId",
@@ -26412,20 +26493,23 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CommandEnvelope"
+                "$ref": "#/components/schemas/CancelWorkOrderCommand"
               }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "Work order cancelled and frozen"
+            "description": "Work order cancelled and frozen; omitted actual_cost_minor preserves the stored value"
           },
           "403": {
-            "description": "Forbidden (operator denied)"
+            "description": "Forbidden (work_order.cancel permission required)"
           },
           "409": {
             "description": "Work order already finalized"
+          },
+          "422": {
+            "description": "Invalid non-negative signed-64-bit actual_cost_minor"
           }
         }
       }
@@ -31939,6 +32023,50 @@
               },
               "payload": {
                 "$ref": "#/components/schemas/UpdateRentalMaintenanceRecordPayload"
+              }
+            }
+          }
+        ]
+      },
+      "WorkOrderNonNegativeInt64MinorString": {
+        "type": "string",
+        "pattern": "^(0|[1-9]\\d*)$",
+        "maxLength": 19,
+        "description": "Canonical non-negative decimal BIGINT minor-unit string from 0 through 9223372036854775807, inclusive; signed-64 range is enforced by the API."
+      },
+      "CancelWorkOrderPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "cancellation_reason"
+        ],
+        "properties": {
+          "cancellation_reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "actual_cost_minor": {
+            "$ref": "#/components/schemas/WorkOrderNonNegativeInt64MinorString"
+          }
+        }
+      },
+      "CancelWorkOrderCommand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "execution_mode": {
+                "type": "string",
+                "enum": [
+                  "CLOUD_LINKED_ONLINE_CENTRAL"
+                ]
+              },
+              "payload": {
+                "$ref": "#/components/schemas/CancelWorkOrderPayload"
               }
             }
           }

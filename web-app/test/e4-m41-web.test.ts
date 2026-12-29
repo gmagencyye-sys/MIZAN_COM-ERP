@@ -136,6 +136,54 @@ test("wraps M41 mutations in the central online command envelope with idempotenc
     assert.equal(body.payload.estimated_cost_minor, "12000");
   });
 
+test("sends optional cancellation actual cost through the central idempotent command envelope", async () => {
+  const requests: Array<{ url: string; method: string; body: string | null; hasIdem: boolean }> = [];
+  const client = new MizanWebApiClient({
+    baseUrl: "https://api.test.mizancom.example",
+    windowOrigin: "https://app.test.mizancom.example",
+    allowedOrigins: ["https://api.test.mizancom.example"],
+    bearerToken: "test-token",
+    isOnline: () => true,
+    fetchImpl: async (input, init) => {
+      const headers = new Headers(init?.headers);
+      requests.push({
+        url: String(input),
+        method: init?.method ?? "GET",
+        body: typeof init?.body === "string" ? init.body : null,
+        hasIdem: headers.has("Idempotency-Key"),
+      });
+      return new Response(JSON.stringify({
+        ok: true,
+        data: { work_order: { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } },
+      }), { status: 200 });
+    },
+  });
+
+  const result = await client.cancelWorkOrder(AE_ID, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", {
+    cancellation_reason: "Partial work spend incurred",
+    actual_cost_minor: "750",
+  });
+  assert.equal(result.ok, true);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0]?.method, "POST");
+  assert.equal(requests[0]?.url.endsWith("/api/v1/entities/" + AE_ID + "/work-orders/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/cancel"), true);
+  assert.equal(requests[0]?.hasIdem, true);
+  const body = JSON.parse(requests[0]!.body!) as { readonly execution_mode: string; readonly payload: { readonly cancellation_reason: string; readonly actual_cost_minor: string } };
+  assert.equal(body.execution_mode, "CLOUD_LINKED_ONLINE_CENTRAL");
+  assert.equal(body.payload.actual_cost_minor, "750");
+  assert.equal(body.payload.cancellation_reason, "Partial work spend incurred");
+});
+
+test("optional cancel cost UI is gated by work_order.cancel, not by the read-only cost permission", () => {
+  const source = readFileSync(resolve(__dirname, "../src/components/e4/WorkOrdersView.tsx"), "utf8");
+  assert.ok(source.includes("m41-cancel-actual-cost-input"));
+  assert.ok(source.includes("canCancel &&"));
+  assert.ok(source.includes("المصروف الفعلي الاختياري بالوحدات الصغرى"));
+  assert.ok(source.includes("Optional actual spend in minor units"));
+  assert.equal(/canReadCosts[^\n]*m41-cancel-actual-cost-input/.test(source), false);
+  assert.equal(/\bNumber\s*\(/.test(source), false);
+});
+
 test("marks M41 implemented with the canonical work_order.read permission", () => {
     const module = WEB_UNIVERSAL_60_MODULES.find((item) => item.code === "M41");
     assert.ok(module);
@@ -174,12 +222,12 @@ test("formats cost totals per summary currency and never falls back to the entit
     renderToStaticMarkup(React.createElement(WorkOrderCostSummaryCards, { summary, canReadCosts, isAr: false, currencyScale: (code: string) => scales[code] ?? null }));
   const entry = (currency_code: string, estimated: string) => ({ currency_code, total_estimated_cost_minor: estimated, total_actual_cost_minor: "0", total_cost_variance_minor: `-${estimated}` });
 
-  const single = render({ ...counts, ...entry("KWD", "12345"), cost_currency_code: "KWD", totals_by_currency: [entry("KWD", "12345")] });
+  const single = render({ ...counts, ...entry("KWD", "12345"), cost_currency_code: "KWD", totals_by_currency: [entry("KWD", "12345")], ongoing_totals_by_currency: [], cancelled_actuals_by_currency: [] });
   assert.match(single, /12\.345/, "single currency must use its own scale");
   assert.match(single, /KWD/);
   assert.equal(single.includes("SAR"), false);
 
-  const mixedSummary: WorkOrderSummary = { ...counts, cost_currency_code: null, total_estimated_cost_minor: null, total_actual_cost_minor: null, total_cost_variance_minor: null, totals_by_currency: [entry("KWD", "12345"), entry("SAR", "12000")] };
+  const mixedSummary: WorkOrderSummary = { ...counts, cost_currency_code: null, total_estimated_cost_minor: null, total_actual_cost_minor: null, total_cost_variance_minor: null, totals_by_currency: [entry("KWD", "12345"), entry("SAR", "12000")], ongoing_totals_by_currency: [], cancelled_actuals_by_currency: [] };
   const mixed = render(mixedSummary);
   assert.match(mixed, /data-testid="m41-cost-estimated-total-KWD"/);
   assert.match(mixed, /data-testid="m41-cost-estimated-total-SAR"/);
@@ -189,4 +237,39 @@ test("formats cost totals per summary currency and never falls back to the entit
   const restricted = render(mixedSummary, false);
   assert.match(restricted, />Restricted</);
   assert.equal(restricted.includes("120.00"), false);
+});
+
+test("separates completed official variance from ongoing indicative and cancelled actual spend", () => {
+  const scales: Record<string, number> = { SAR: 2, USD: 2 };
+  const summary: WorkOrderSummary = {
+    open_count: 1,
+    in_progress_count: 1,
+    completed_count: 1,
+    cancelled_count: 1,
+    cost_currency_code: "SAR",
+    totals_by_currency: [{ currency_code: "SAR", total_estimated_cost_minor: "9007199254740993", total_actual_cost_minor: "9007199254741993", total_cost_variance_minor: "1000" }],
+    ongoing_totals_by_currency: [
+      { currency_code: "SAR", open_count: 1, in_progress_count: 0, total_estimated_cost_minor: "1000", total_actual_cost_minor: "0", indicative_cost_variance_minor: "-1000" },
+      { currency_code: "USD", open_count: 0, in_progress_count: 1, total_estimated_cost_minor: "2500", total_actual_cost_minor: "0", indicative_cost_variance_minor: "-2500" },
+    ],
+    cancelled_actuals_by_currency: [{ currency_code: "SAR", cancelled_count: 1, actual_spent_minor: "750" }],
+    total_estimated_cost_minor: "9007199254740993",
+    total_actual_cost_minor: "9007199254741993",
+    total_cost_variance_minor: "1000",
+  };
+  const render = (canReadCosts: boolean) => renderToStaticMarkup(React.createElement(WorkOrderCostSummaryCards, {
+    summary, canReadCosts, isAr: false, currencyScale: (code: string) => scales[code] ?? null,
+  }));
+  const visible = render(true);
+  assert.match(visible, /completed\/closed work orders only/i);
+  assert.match(visible, /m41-ongoing-cost-summary/);
+  assert.match(visible, /m41-ongoing-SAR/);
+  assert.match(visible, /m41-ongoing-USD/);
+  assert.match(visible, /m41-cancelled-actuals-summary/);
+  assert.match(visible, /7\.50/);
+
+  const restricted = render(false);
+  assert.match(restricted, />Restricted</);
+  assert.equal(restricted.includes("7.50"), false);
+  assert.equal(restricted.includes("0.00"), false);
 });

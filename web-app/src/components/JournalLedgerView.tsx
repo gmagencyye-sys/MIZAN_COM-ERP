@@ -405,7 +405,7 @@ export const JournalLedgerView: React.FC<JournalLedgerViewProps> = ({
 
       const result = await onPostJournal(payload);
       setSubmitMessage(result);
-      setSubmitIsError(!/POSTED|201|200/i.test(result));
+      setSubmitIsError(!/^HTTP 2\d\d /.test(result));
       await loadRegister();
     } finally {
       setSubmitting(false);

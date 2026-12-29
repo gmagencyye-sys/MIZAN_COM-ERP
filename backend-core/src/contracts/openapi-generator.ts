@@ -85,6 +85,14 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       },
     },
   };
+  const cancelWorkOrderCommandRequestBody = {
+    required: true,
+    content: {
+      "application/json": {
+        schema: { $ref: "#/components/schemas/CancelWorkOrderCommand" },
+      },
+    },
+  };
 
   const doc: Record<string, unknown> = {
     openapi: "3.1.0",
@@ -4513,7 +4521,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           "responses": {
             "200": {
               "description": "Work orders list and summary (cost fields redacted to null without report.cost_margin.read; minor units are never summed across currencies)",
-              "content": {"application/json": {"schema": {"type": "object", "properties": {"ok": {"type": "boolean"}, "data": {"type": "object", "required": ["items", "summary"], "properties": {"items": {"type": "array", "items": {"type": "object"}}, "summary": {"type": "object", "additionalProperties": false, "required": ["open_count", "in_progress_count", "completed_count", "cancelled_count", "cost_currency_code", "totals_by_currency", "total_estimated_cost_minor", "total_actual_cost_minor", "total_cost_variance_minor"], "properties": {"open_count": {"type": "integer", "minimum": 0}, "in_progress_count": {"type": "integer", "minimum": 0}, "completed_count": {"type": "integer", "minimum": 0}, "cancelled_count": {"type": "integer", "minimum": 0}, "cost_currency_code": {"type": ["string", "null"], "pattern": "^[A-Z]{3,10}$"}, "totals_by_currency": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["currency_code", "total_estimated_cost_minor", "total_actual_cost_minor", "total_cost_variance_minor"], "properties": {"currency_code": {"type": "string", "pattern": "^[A-Z]{3,10}$"}, "total_estimated_cost_minor": {"type": ["string", "null"], "pattern": "^-?(0|[1-9]\\d*)$"}, "total_actual_cost_minor": {"type": ["string", "null"], "pattern": "^-?(0|[1-9]\\d*)$"}, "total_cost_variance_minor": {"type": ["string", "null"], "pattern": "^-?(0|[1-9]\\d*)$"}}}}, "total_estimated_cost_minor": {"type": ["string", "null"], "pattern": "^-?(0|[1-9]\\d*)$"}, "total_actual_cost_minor": {"type": ["string", "null"], "pattern": "^-?(0|[1-9]\\d*)$"}, "total_cost_variance_minor": {"type": ["string", "null"], "pattern": "^-?(0|[1-9]\\d*)$"}}}}}}}}}
+              "content": {"application/json": {"schema": {"type": "object", "properties": {"ok": {"type": "boolean"}, "data": {"type": "object", "required": ["items", "summary"], "properties": {"items": {"type": "array", "items": {"type": "object"}}, "summary": {"type": "object", "additionalProperties": false, "required": ["open_count", "in_progress_count", "completed_count", "cancelled_count", "cost_currency_code", "totals_by_currency", "ongoing_totals_by_currency", "cancelled_actuals_by_currency", "total_estimated_cost_minor", "total_actual_cost_minor", "total_cost_variance_minor"], "properties": {"open_count": {"type": "integer", "minimum": 0}, "in_progress_count": {"type": "integer", "minimum": 0}, "completed_count": {"type": "integer", "minimum": 0}, "cancelled_count": {"type": "integer", "minimum": 0}, "cost_currency_code": {"type": ["string", "null"], "pattern": "^[A-Z]{3,10}$"}, "totals_by_currency": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["currency_code", "total_estimated_cost_minor", "total_actual_cost_minor", "total_cost_variance_minor"], "properties": {"currency_code": {"type": "string", "pattern": "^[A-Z]{3,10}$"}, "total_estimated_cost_minor": {"type": ["string", "null"], "pattern": "^-?(0|[1-9]\\d*)$"}, "total_actual_cost_minor": {"type": ["string", "null"], "pattern": "^-?(0|[1-9]\\d*)$"}, "total_cost_variance_minor": {"type": ["string", "null"], "pattern": "^-?(0|[1-9]\\d*)$"}}}}, "ongoing_totals_by_currency": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["currency_code", "open_count", "in_progress_count", "total_estimated_cost_minor", "total_actual_cost_minor", "indicative_cost_variance_minor"], "properties": {"currency_code": {"type": "string", "pattern": "^[A-Z]{3,10}$"}, "open_count": {"type": "integer", "minimum": 0}, "in_progress_count": {"type": "integer", "minimum": 0}, "total_estimated_cost_minor": {"type": ["string", "null"], "pattern": "^-?(0|[1-9]\\d*)$"}, "total_actual_cost_minor": {"type": ["string", "null"], "pattern": "^-?(0|[1-9]\\d*)$"}, "indicative_cost_variance_minor": {"type": ["string", "null"], "pattern": "^-?(0|[1-9]\\d*)$"}}}}, "cancelled_actuals_by_currency": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["currency_code", "cancelled_count", "actual_spent_minor"], "properties": {"currency_code": {"type": "string", "pattern": "^[A-Z]{3,10}$"}, "cancelled_count": {"type": "integer", "minimum": 0}, "actual_spent_minor": {"type": ["string", "null"], "pattern": "^-?(0|[1-9]\\d*)$"}}}}, "total_estimated_cost_minor": {"type": ["string", "null"], "pattern": "^-?(0|[1-9]\\d*)$"}, "total_actual_cost_minor": {"type": ["string", "null"], "pattern": "^-?(0|[1-9]\\d*)$"}, "total_cost_variance_minor": {"type": ["string", "null"], "pattern": "^-?(0|[1-9]\\d*)$"}}}}}}}}}
             },
             "403": { "description": "Forbidden" }
           }
@@ -4617,18 +4625,19 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
       "/entities/{aeId}/work-orders/{workOrderId}/cancel": {
         "post": {
           "operationId": "cancelWorkOrder",
-          "summary": "Cancel an open or in_progress work order (owner/admin only) and freeze row (M41)",
+          "summary": "Cancel an open or in_progress work order and optionally record actual_cost_minor before freezing the row (M41)",
           "parameters": [
             { "name": "aeId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
             { "name": "workOrderId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
             { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 8, "maxLength": 128 } },
             { "name": "X-Request-Hash", "in": "header", "required": false, "schema": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }
           ],
-          "requestBody": commandRequestBody,
+          "requestBody": cancelWorkOrderCommandRequestBody,
           "responses": {
-            "200": { "description": "Work order cancelled and frozen" },
-            "403": { "description": "Forbidden (operator denied)" },
-            "409": { "description": "Work order already finalized" }
+            "200": { "description": "Work order cancelled and frozen; omitted actual_cost_minor preserves the stored value" },
+            "403": { "description": "Forbidden (work_order.cancel permission required)" },
+            "409": { "description": "Work order already finalized" },
+            "422": { "description": "Invalid non-negative signed-64-bit actual_cost_minor" }
           }
         }
       },
@@ -5876,6 +5885,33 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
         SubmitTimeEntryCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/EmptyTimeEntryActionPayload" } } }] },
         ApproveTimeEntryCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/EmptyTimeEntryActionPayload" } } }] },
         RejectTimeEntryCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/RejectTimeEntryPayload" } } }] },
+        WorkOrderNonNegativeInt64MinorString: {
+          type: "string",
+          pattern: "^(0|[1-9]\\d*)$",
+          maxLength: 19,
+          description: "Canonical non-negative decimal BIGINT minor-unit string from 0 through 9223372036854775807, inclusive; signed-64 range is enforced by the API.",
+        },
+        CancelWorkOrderPayload: {
+          type: "object",
+          additionalProperties: false,
+          required: ["cancellation_reason"],
+          properties: {
+            cancellation_reason: { type: "string", minLength: 1, maxLength: 500 },
+            actual_cost_minor: { $ref: "#/components/schemas/WorkOrderNonNegativeInt64MinorString" },
+          },
+        },
+        CancelWorkOrderCommand: {
+          allOf: [
+            { $ref: "#/components/schemas/CommandEnvelope" },
+            {
+              type: "object",
+              properties: {
+                execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] },
+                payload: { $ref: "#/components/schemas/CancelWorkOrderPayload" },
+              },
+            },
+          ],
+        },
       },
     },
   };
