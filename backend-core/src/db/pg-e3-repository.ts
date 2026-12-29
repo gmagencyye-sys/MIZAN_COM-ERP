@@ -1162,11 +1162,11 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
       const aeId = ctx.entity.accounting_entity_id;
       return withTenantAppTransaction(runner, aeId, async (tx) => {
         const res = await tx.query<Record<string, unknown>>(
-          `SELECT id, accounting_entity_id, lead_code, contact_name, organization_name, stage, owner_user_id, created_at_utc
+          `SELECT id, accounting_entity_id, lead_code, contact_name, organization_name, stage, owner_user_id, version, created_at_utc
            FROM public.crm_leads WHERE accounting_entity_id = $1 ORDER BY created_at_utc DESC`,
           [aeId]
         );
-        return res.rows.map((r) => ({ ...r, created_at_utc: normalizeIsoTs(r["created_at_utc"]) }));
+        return res.rows.map((r) => ({ ...r, id: String(r["id"]), version: Number(r["version"]), created_at_utc: normalizeIsoTs(r["created_at_utc"]) }));
       });
     },
 
@@ -1183,7 +1183,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
             `INSERT INTO public.crm_leads (
                id, accounting_entity_id, lead_code, contact_name, organization_name, stage, owner_user_id
              ) VALUES ($1,$2,$3,$4,$5,'new',$6)
-             RETURNING id, accounting_entity_id, lead_code, contact_name, organization_name, stage, owner_user_id, created_at_utc`,
+             RETURNING id, accounting_entity_id, lead_code, contact_name, organization_name, stage, owner_user_id, version, created_at_utc`,
             [id, aeId, code, payload.contact_name, payload.organization_name ?? null, ctx.actor.user_id]
           );
           await appendE3Audit(tx, {
@@ -1213,11 +1213,11 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
       return withTenantAppTransaction(runner, aeId, async (tx) => {
         const res = await tx.query<Record<string, unknown>>(
           `SELECT id, accounting_entity_id, lead_id, party_link_id, title, currency_code,
-                  expected_value_minor::text AS expected_value_minor, probability_bps, stage, owner_user_id, created_at_utc
+                  expected_value_minor::text AS expected_value_minor, probability_bps, stage, owner_user_id, version, created_at_utc
            FROM public.crm_opportunities WHERE accounting_entity_id = $1 ORDER BY created_at_utc DESC`,
           [aeId]
         );
-        return res.rows.map((r) => ({ ...r, created_at_utc: normalizeIsoTs(r["created_at_utc"]) }));
+        return res.rows.map((r) => ({ ...r, id: String(r["id"]), version: Number(r["version"]), created_at_utc: normalizeIsoTs(r["created_at_utc"]) }));
       });
     },
 
@@ -1250,7 +1250,7 @@ export function createPgE3PersistencePort(runner: PgSessionRunner): MizanE3Persi
                expected_value_minor, probability_bps, stage, owner_user_id
              ) VALUES ($1,$2,$3,$4,$5,$6,$7::bigint,$8,'proposal',$9)
              RETURNING id, accounting_entity_id, lead_id, party_link_id, title, currency_code,
-                       expected_value_minor::text AS expected_value_minor, probability_bps, stage, owner_user_id, created_at_utc`,
+                       expected_value_minor::text AS expected_value_minor, probability_bps, stage, owner_user_id, version, created_at_utc`,
             [
               id,
               aeId,

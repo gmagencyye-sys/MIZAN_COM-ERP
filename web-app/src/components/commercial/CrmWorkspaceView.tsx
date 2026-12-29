@@ -189,7 +189,7 @@ export const CrmWorkspaceView: React.FC<CrmWorkspaceViewProps> = ({
         contact_name: edit.contact_name.trim(),
         organization_name: edit.organization_name.trim() || null,
         ...(edit.stage !== lead.stage && edit.stage !== "converted" ? { stage: edit.stage as "new" | "qualified" | "disqualified" } : {}),
-      }, lead.version ?? 1);
+      }, lead.version);
       if (!result.ok) throw new Error(result.errorMessage ?? "Could not update CRM lead.");
       setNotice(isAr ? "تم تحديث العميل المحتمل." : "CRM lead updated.");
       await refresh();
@@ -208,7 +208,7 @@ export const CrmWorkspaceView: React.FC<CrmWorkspaceViewProps> = ({
       const result = await apiClient.convertCrmLead(aeId, lead.id, edit.existing_party_link_id
         ? { existing_party_link_id: edit.existing_party_link_id }
         : { new_party: { display_name: edit.new_party_name.trim(), ...(baseCurrency ? { currency_code: baseCurrency } : {}) } },
-      lead.version ?? 1);
+      lead.version);
       if (!result.ok) throw new Error(result.errorMessage ?? "Could not convert CRM lead.");
       setNotice(isAr ? "تم تحويل العميل المحتمل ذرياً إلى عميل." : "CRM lead converted atomically to a customer.");
       await refresh();
@@ -223,7 +223,7 @@ export const CrmWorkspaceView: React.FC<CrmWorkspaceViewProps> = ({
       const result = await apiClient.updateCrmOpportunity(aeId, opportunity.id, {
         title: edit.title.trim(),
         ...(edit.stage !== opportunity.stage ? { stage: edit.stage as "discovery" | "proposal" | "negotiation" } : {}),
-      }, opportunity.version ?? 1);
+      }, opportunity.version);
       if (!result.ok) throw new Error(result.errorMessage ?? "Could not update CRM opportunity.");
       setNotice(isAr ? "تم تحديث الفرصة." : "CRM opportunity updated.");
       await refresh();
@@ -234,7 +234,7 @@ export const CrmWorkspaceView: React.FC<CrmWorkspaceViewProps> = ({
   const handleCloseOpportunity = async (opportunity: E3CrmOpportunity, target: "won" | "lost") => {
     setBusy(true); setError(null); setNotice(null);
     try {
-      const result = await apiClient.closeCrmOpportunity(aeId, opportunity.id, target, opportunity.version ?? 1);
+      const result = await apiClient.closeCrmOpportunity(aeId, opportunity.id, target, opportunity.version);
       if (!result.ok) throw new Error(result.errorMessage ?? "Could not close CRM opportunity.");
       setNotice(isAr ? (target === "won" ? "تم إغلاق الفرصة كمكسب." : "تم إغلاق الفرصة كخسارة.") : `Opportunity closed as ${target}.`);
       await refresh();

@@ -1174,6 +1174,19 @@ async function main() {
       return row?.textContent?.includes("qualified") ?? false;
     }, e3LeadCode);
 
+    await checkerPage.reload({ waitUntil: "domcontentloaded" });
+    await syncPageToTab(checkerPage, "nav-commercial");
+    await checkerPage.waitForSelector('[data-testid="commercial-tab-crm"]');
+    const [reloadedLeadListResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/crm/leads`) && r.status() === 200),
+      checkerPage.waitForResponse((r) => r.request().method() === "GET" && r.url().includes(`/api/v1/entities/${aeId}/crm/opportunities`) && r.status() === 200),
+      checkerPage.click('[data-testid="commercial-tab-crm"]'),
+    ]);
+    const reloadedLeadList = await reloadedLeadListResponse.json();
+    const persistedLeadVersion = reloadedLeadList?.data?.items?.find((item) => item.id === e3LeadId)?.version;
+    assert.equal(persistedLeadVersion, 2, "CRM reload after update must return the new lead version before conversion.");
+    await checkerPage.waitForSelector('[data-testid="crm-create-lead-form"]');
+
     const m46LeadRowAfterUpdate = checkerPage.locator('[data-testid="crm-lead-row"]').filter({ hasText: e3LeadCode });
     await checkerPage.waitForFunction((code) => {
       const row = [...document.querySelectorAll('[data-testid="crm-lead-row"]')].find((x) => x.textContent?.includes(code));

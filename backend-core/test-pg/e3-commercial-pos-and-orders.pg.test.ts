@@ -511,6 +511,13 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       const leadUpdate = await signedVersionedCommand({ app, method: "PATCH", path: leadUpdatePath, aeId: aeA, token: "tok-e3-owner-a", payload: leadUpdatePayload, expectedVersion: 1 });
       assert.equal(leadUpdate.status, 200);
       assert.equal(((await leadUpdate.json()) as any).data.stage, "qualified");
+      const reloadedLeadListResponse = await app.request(`/api/v1/entities/${aeA}/crm/leads`, {
+        headers: { Authorization: "Bearer tok-e3-owner-a" },
+      });
+      assert.equal(reloadedLeadListResponse.status, 200);
+      const reloadedLeadItems = ((await reloadedLeadListResponse.json()) as any).data.items as Array<{ id: string; version: number }>;
+      assert.equal(reloadedLeadItems.find((item) => item.id === leadId)?.version, 2,
+        "Reloaded CRM lead list must return the incremented version before conversion.");
       const operatorLeadUpdate = await signedVersionedCommand({ app, method: "PATCH", path: leadUpdatePath, aeId: aeA, token: "tok-e3-operator-a", payload: { contact_name: "Forbidden update" }, expectedVersion: 2 });
       assert.equal(operatorLeadUpdate.status, 403);
 
@@ -532,6 +539,13 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       const opportunityUpdate = await signedVersionedCommand({ app, method: "PATCH", path: opportunityPath, aeId: aeA, token: "tok-e3-owner-a", payload: { title: "Updated M46 opportunity", stage: "negotiation", probability_bps: 6500 }, expectedVersion: 1 });
       assert.equal(opportunityUpdate.status, 200);
       assert.equal(((await opportunityUpdate.json()) as any).data.stage, "negotiation");
+      const reloadedOpportunityListResponse = await app.request(`/api/v1/entities/${aeA}/crm/opportunities`, {
+        headers: { Authorization: "Bearer tok-e3-owner-a" },
+      });
+      assert.equal(reloadedOpportunityListResponse.status, 200);
+      const reloadedOpportunityItems = ((await reloadedOpportunityListResponse.json()) as any).data.items as Array<{ id: string; version: number }>;
+      assert.equal(reloadedOpportunityItems.find((item) => item.id === convertedOpportunityId)?.version, 2,
+        "Reloaded CRM opportunity list must return the incremented version.");
       const closePath = `${opportunityPath}/close`;
       const closePayload = { target_stage: "won" };
       const closed = await signedVersionedCommand({ app, method: "POST", path: closePath, aeId: aeA, token: "tok-e3-owner-a", payload: closePayload, expectedVersion: 2 });
@@ -569,6 +583,15 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.equal(newPartyLink.rows[0]?.ar_account_id, glArA);
       assert.equal(newPartyLink.rows[0]?.currency_code, "SAR");
       assert.equal(newPartyLink.rows[0]?.party_kind, "customer");
+      await assert.rejects(
+        () => withTenantAppTransaction(db.runner, aeA, (tx) => tx.query(
+          `INSERT INTO public.workspace_party_identities(id,workspace_id,display_name)
+           VALUES($1,$2,'Cross Workspace CRM Party Must Be Rejected')`,
+          [randomUUID(), wsB]
+        )),
+        /row-level security policy|42501/i,
+        "mizan_app INSERT remains constrained to the active AE workspace by 0016 RLS."
+      );
 
       const foreignCrmLeads = await app.request(`/api/v1/entities/${aeB}/crm/leads`, { headers: { Authorization: "Bearer tok-e3-owner-b" } });
       assert.equal(foreignCrmLeads.status, 200);

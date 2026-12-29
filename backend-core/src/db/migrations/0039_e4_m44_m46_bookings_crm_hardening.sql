@@ -317,6 +317,10 @@ REVOKE DELETE, TRUNCATE ON TABLE public.booking_resources, public.bookings, publ
 GRANT SELECT, INSERT, UPDATE ON TABLE public.booking_resources, public.bookings, public.crm_leads, public.crm_opportunities
   TO mizan_app;
 
+-- 0016's workspace-bound RLS policy remains the row-level boundary for new CRM parties.
+-- mizan_app receives INSERT only; no direct UPDATE/DELETE privilege is added.
+GRANT INSERT ON TABLE public.workspace_party_identities TO mizan_app;
+
 COMMENT ON COLUMN public.booking_resources.slot_minutes IS
   'M44: duration of one billable booking slot; positive integer, defaults to 60.';
 COMMENT ON COLUMN public.booking_resources.tax_rate_id IS

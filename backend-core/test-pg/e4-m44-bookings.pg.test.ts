@@ -419,7 +419,18 @@ describe("PR #30 M44 — resource bookings, BigInt snapshots, atomic draft invoi
 
       await db.adminExec.query(
         `INSERT INTO public.currencies(accounting_entity_id,code,name,symbol,minor_unit_scale,display_scale,is_base)
-         VALUES($1,'USD','US Dollar','
+         VALUES($1,'USD','US Dollar','USD',2,2,false)
+         ON CONFLICT (accounting_entity_id,code) DO NOTHING`,
+        [world.aeA]
+      );
+      const usdResource = await signedCommand({
+        app,
+        method: "POST",
+        path: resourcePath,
+        aeId: world.aeA,
+        token: "tok-m39-owner-a",
+        payload: { ...resourcePayload, resource_code: "ROOM-USD", currency_code: "USD" },
+      });
       assert.equal(usdResource.status, 201);
       const usdResourceId = String(usdResource.json["resource_id"]);
       const noFxBooking = await createCompleted(usdResourceId, "2026-12-30T15:00Z", "2026-12-30T16:00Z", world.tenantLinkA);
