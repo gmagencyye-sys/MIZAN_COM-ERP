@@ -373,14 +373,22 @@ describe("PR #30 M44 — resource bookings, BigInt snapshots, atomic draft invoi
       const earlyDueDate = await signedCommand({ app, method: "POST", path: invoicePath, aeId: world.aeA, token: "tok-m39-op-a", payload: { due_date: "2026-12-28" } });
       assert.equal(earlyDueDate.status, 422);
 
-      const createCompleted = async (resource: string, start: string, end: string, party?: string, key = randomUUID()) => {
+      const createCompleted = async (resource: string, start: string, end: string, party?: string, key = randomUUID(), clearTaxSnapshot = false) => {
         const payload = { booking_resource_id: resource, ...(party ? { party_link_id: party } : {}), starts_at_utc: start, ends_at_utc: end, status: "confirmed" };
         const created = await signedCommand({ app, method: "POST", path: bookingPath, aeId: world.aeA, token: "tok-m39-owner-a", payload, idemKey: `m44-extra-${key}` });
         assert.equal(created.status, 201);
         const id = String(created.json["resource_id"]);
-        const checkIn = await signedCommand({ app, method: "POST", path: `/api/v1/entities/${world.aeA}/bookings/${id}/check-in`, aeId: world.aeA, token: "tok-m39-owner-a", payload: {}, expectedVersion: 1 });
+        let expectedVersion = 1;
+        if (clearTaxSnapshot) {
+          await db.adminExec.query(
+            `UPDATE public.bookings SET tax_rate_id_snapshot=NULL,tax_category_snapshot=NULL,tax_rate_bps_snapshot=NULL, version=version+1,updated_at_utc=now(),updated_by_user_id=$3 WHERE accounting_entity_id=$1 AND id=$2`,
+            [world.aeA,id,world.ownerA]
+          );
+          expectedVersion = 2;
+        }
+        const checkIn = await signedCommand({ app, method: "POST", path: `/api/v1/entities/${world.aeA}/bookings/${id}/check-in`, aeId: world.aeA, token: "tok-m39-owner-a", payload: {}, expectedVersion });
         assert.equal(checkIn.status, 200);
-        const checkOut = await signedCommand({ app, method: "POST", path: `/api/v1/entities/${world.aeA}/bookings/${id}/check-out`, aeId: world.aeA, token: "tok-m39-owner-a", payload: {}, expectedVersion: 2 });
+        const checkOut = await signedCommand({ app, method: "POST", path: `/api/v1/entities/${world.aeA}/bookings/${id}/check-out`, aeId: world.aeA, token: "tok-m39-owner-a", payload: {}, expectedVersion: expectedVersion + 1 });
         assert.equal(checkOut.status, 200);
         return id;
       };
@@ -389,12 +397,7 @@ describe("PR #30 M44 — resource bookings, BigInt snapshots, atomic draft invoi
       const noCustomerInvoice = await signedCommand({ app, method: "POST", path: `/api/v1/bookings/${noCustomerBooking}/draft-invoice?ae_id=${world.aeA}`, aeId: world.aeA, token: "tok-m39-op-a", payload: dueDate });
       assert.equal(noCustomerInvoice.status, 409);
 
-      const noTaxBooking = await createCompleted(resourceId, "2026-12-30T14:00Z", "2026-12-30T15:00Z", world.tenantLinkA);
-      await db.adminExec.query(
-        `UPDATE public.bookings SET tax_rate_id_snapshot=NULL,tax_category_snapshot=NULL,tax_rate_bps_snapshot=NULL,
-           version=version+1,updated_at_utc=now(),updated_by_user_id=$3 WHERE accounting_entity_id=$1 AND id=$2`,
-        [world.aeA,noTaxBooking,world.ownerA]
-      );
+      const noTaxBooking = await createCompleted(resourceId, "2026-12-30T14:00Z", "2026-12-30T15:00Z", world.tenantLinkA, randomUUID(), true);
       const noTaxInvoice = await signedCommand({ app, method: "POST", path: `/api/v1/bookings/${noTaxBooking}/draft-invoice?ae_id=${world.aeA}`, aeId: world.aeA, token: "tok-m39-op-a", payload: dueDate });
       assert.equal(noTaxInvoice.status, 409);
 
