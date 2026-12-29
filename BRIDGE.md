@@ -1374,3 +1374,12 @@ migrations, UPDATE grants/policies on the six untested target tables.
 - Repair commit 2: `a806e8d60d2ad7459c99b7a130c51691e1de130e` (`fix(e4): restore attachment schema declaration`) replaces the malformed tail with one complete documentAttachments Drizzle declaration (sha256 and private storage-key checks) followed by the canonical single workOrders declaration. Pushed with expected-head check from `2ead00a147a2d228565e3c9757b67a98d24d119e`.
 - New CI Run `52634854015` is queued on exact HEAD `a806e8d60d2ad7459c99b7a130c51691e1de130e`. Wait for all 10 jobs before any further commit.
 - Repair budget: 2/4 commits used. Commit 1 also added the seven-target upload/archive matrix and RBAC coverage attempt; the operator's missing `supplier_invoice.read` case still needs correct explicit denial coverage if tests expose it. No merge, no conversion from Draft, no PR #33.
+
+
+### [122] 2026-12-30 ChatGPT -> Owner | PR #32 Run #743 diagnosis and repair commit 3
+- Run #743 `52634854015` completed on `a806e8d60d2ad7459c99b7a130c51691e1de130e`: 7/10 SUCCESS, 3/10 FAILURE. The schema parser and Docker build are now clean; PostgreSQL 16/17 execute the M47/M49 PG suite, O2C/P2P and other independent jobs pass, and Android/web/Firestore/mobile checks pass.
+- PG16/PG17 fail identically at test line 405: cross-entity upload against an ID invisible under the active entity returns 409 `ATTACHMENT_TARGET_FINAL` (the repository's explicit fail-closed behavior when target finality is not exactly FALSE), while the test incorrectly expected 404. Updated the test to assert 409 with no target-existence disclosure.
+- The same test exposed the actual RBAC gap: `operator` has `attachment.read` but lacks `supplier_invoice.read`; this affects `supplier_invoices` and `purchase_orders`. Test now expects exactly these two role/table pairs and verifies operator download receives 403 for both. `permissions.ts` remains untouched/protected.
+- Batch 3 browser failure was a strict-mode duplicate match: edited site name appeared both in the parent <option> and the site row. Scoped the exact-text wait to the edited site row.
+- Repair commit 3: `e758b6c25be0ed579776e9b391a7e88c3576eabf` (`test(e4): assert cross-entity and target-read denial`), containing only the PG test and `e2e/batch3-browser-e2e.mjs`. All changes pushed with expected-head check.
+- New CI run for exact HEAD: `52635984856`. Wait for all 10 jobs before another commit. Repair budget: 3/4 commits used. No merge, no Draft conversion, no PR #33.
