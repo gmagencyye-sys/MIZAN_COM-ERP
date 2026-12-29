@@ -334,7 +334,7 @@ describe("PR #30 M44 — resource bookings, BigInt snapshots, atomic draft invoi
       const replay = await signedCommand({ app, method: "POST", path: bookingPath, aeId: world.aeA, token: "tok-m39-owner-a", payload: bookingPayload, idemKey: "m44-booking-create-1" });
       assert.equal(replay.status, 200);
       const collision = await signedCommand({ app, method: "POST", path: bookingPath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { ...bookingPayload, ends_at_utc: "2026-12-30T12:00Z" }, idemKey: "m44-booking-create-1" });
-      assert.equal(collision.status, 422);
+      assert.equal(collision.status, 409);
 
       const updatePath = `/api/v1/entities/${world.aeA}/bookings/${bookingId}`;
       const repriced = await signedCommand({ app, method: "PATCH", path: updatePath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { ends_at_utc: "2026-12-30T11:00Z" }, expectedVersion: 1 });
