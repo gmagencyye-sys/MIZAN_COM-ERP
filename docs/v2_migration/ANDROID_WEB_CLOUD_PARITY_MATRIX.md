@@ -45,3 +45,11 @@ Android freeze rule: GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE remains an open V1.0
 - M41 Web summary separates official completed variance, ongoing indicative amounts and cancelled incurred spend per currency. This does not prove Android Cloud parity.
 - M42 Web tests verify the `bom.read`-only view has no write controls and that save/deactivate failures render an error banner.
 - Both rows remain `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`; no Android E5 unlock is included. This is not a module closure claim.
+
+
+
+## 2026-12-29 — M41 parity execution status (PR #28)
+
+- Web: M41 root-correction implementation is in progress on PR #28; not yet parity-closed. Exact-head CI and Chromium evidence are pending.
+- Android: `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`. No Android code or Room schema change is authorized or claimed.
+- Overall M41 parity status remains **NOT MATCHED / NOT CLOSED** until the Web closure evidence is complete and the Android freeze is separately lifted by Owner authority.
