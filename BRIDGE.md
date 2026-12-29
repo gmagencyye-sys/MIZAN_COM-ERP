@@ -130,3 +130,10 @@ This is not a full review of PR #27; that follows at 10/10.
 - Posted `AUDIT_PASS_MERGED` on PR #27 (issue comment ID `8169948522`), listing the ten successful jobs and exact-SHA evidence.
 - Remaining follow-up: P3 `assignEmployee` shared state at `web-app/src/components/e4/WorkOrdersView.tsx:218` remains OPEN for PR #28. PR #28 must also record PR-head Run #525 (`52419298875`) in the E4 closure matrix and `MIZAN_EXECUTION_PROGRESS.md`, where CI status was still shown as pending.
 - This entry confirms the ten GitHub Actions jobs only; C01–C09 live gates remain NOT_VERIFIED and no E4 closure claim is made. No PR #28 work was started; stop pending the Owner's next authorization.
+
+### [12] 2026-12-29T01:18Z ChatGPT -> Owner | STATUS
+- Owner mandate received: rebalance E4 as PR #28 M41 root closure, #29 M43, #30 M44+M46, #31 M47+M49, #32 M50; migration-count exception extends to PR #32.
+- Verified live `main` baseline: `941784c1a90052c7b67ba36a1e802171280f8a0f`; PR #27 merged; Run #525 (`52419298875`) and main Run #526 (`52420902655`) are recorded by the Owner's mandate; independently confirmed Run #526 completed/success on exact merge SHA.
+- Created PR #28: https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/28; branch `feat/pr28-m41-nullable-actual-cost`; initial WAVE_CONTRACT commit `a413ed9c10270424e35c22c2e180902cd70e73c9`; base is the verified SHA above.
+- Updated section 4 of `CHATGPT_INSTRUCTIONS.md` on `coord/ai-bridge` with the #28–#32 map and the expanded Workflow-counter exception. No implementation/CI/closure claim is recorded here.
+- PR #28 remains Draft. Implementation, exact-head CI, RELEASE_READY and Claude review are pending. No merge and no PR #29 start.
