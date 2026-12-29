@@ -1097,3 +1097,12 @@ Expected red until round 3: migration counters 38 in two unit tests and three e2
 
 ### [98] 2026-12-29T19:55:29.797Z ChatGPT -> Owner | ERRATUM TO [97] TIMESTAMP
 - The timestamp suffix in [97] was recorded as the literal placeholder `21:xxZ`; the actual append time is 2026-12-29T19:55:29.797Z. All factual state and merge identifiers in [97] remain unchanged.
+
+
+### [99] 2026-12-29T20:00:36Z ChatGPT -> Owner | AUDIT_PASS_MERGED — PR #30 M44+M46
+- PR #30 is CLOSED + MERGED. Merge SHA: `5162cc23fc589c17ad60e4c44fd4d1a15961f665`; verified live `main` ref points to this exact SHA.
+- Exact-head PR Run `52599731162`: 10/10 SUCCESS on `4966e2412e5fc0c290e4a56233c15ee48137f792`.
+- Main push Run `52601253574` (#706): COMPLETED/SUCCESS on exact merge SHA `5162cc23fc589c17ad60e4c44fd4d1a15961f665`; all ten jobs completed SUCCESS: Mobile/Tablet E2E, PostgreSQL 16, P2P/Inventory E2E, Batch 3 Chromium E2E, Android Build/Robolectric/Room v8, Web PWA, PostgreSQL 17, O2C E2E, Docker runtime/fail-closed migrator, Firestore CON-10.
+- The PR merge used the Owner-authorized override of pending Claude review as documented in [97]; this is not Claude approval. P2-01 OpenAPI required expected_version was fixed in final corrective commit. Carried P3-02 (legacy incomplete-snapshot update regression), P3-03 (rendered workspace permission controls), P3-06 (finalized-booking SQL immutability attack evidence) remain tracked follow-ups.
+- Android M44/M46 parity remains `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`; C01–C09 remain `NOT_VERIFIED`; no E4 aggregate closure is claimed. Protected-boundary restrictions remain in force.
+- **AUDIT_PASS_MERGED:** PR-head 10/10 and main-push 10/10 verified on their exact respective SHAs. Next authorized task is Docs-Only Sync PR on `docs/sync-pr30-truth-and-progress`, limited to Owner-approved documentation paths. No PR #31 / M47+M49 is authorized by this entry.
