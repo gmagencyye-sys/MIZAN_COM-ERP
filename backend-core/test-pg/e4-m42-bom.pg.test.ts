@@ -528,13 +528,13 @@ describe("M42 PostgreSQL / REST vertical contract", () => {
         db.adminExec,
         DEFAULT_MIGRATIONS_DIR
       );
-      assert.equal(applied.length, 37);
-      assert.equal(applied.filter((entry) => entry.newlyApplied).length, 37);
+      assert.equal(applied.length, 38);
+      assert.equal(applied.filter((entry) => entry.newlyApplied).length, 38);
       const replay = await runForwardOnlyMigrations(
         db.adminExec,
         DEFAULT_MIGRATIONS_DIR
       );
-      assert.equal(replay.length, 37);
+      assert.equal(replay.length, 38);
       assert.ok(replay.every((entry) => !entry.newlyApplied));
 
       const migration0032 = readFileSync(
