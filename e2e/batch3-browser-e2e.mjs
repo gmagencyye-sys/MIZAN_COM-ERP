@@ -1419,7 +1419,7 @@ async function main() {
     const m44BookingId = m44BookingBody?.resource_id ?? m44BookingBody?.data?.id;
     assert.ok(m44BookingId, "M44 booking response must identify the booking");
     const m44BookingRow = checkerPage.locator('[data-testid="m44-booking-row"]').filter({ hasText: m44ResourceName });
-    await checkerPage.waitForFunction((resourceName) => [...document.querySelectorAll('[data-testid="m44-booking-row"]')].some((row) => row.textContent?.includes(resourceName) && row.textContent?.includes("Confirmed")), m44ResourceName);
+    await checkerPage.waitForFunction((resourceName) => [...document.querySelectorAll('[data-testid="m44-booking-row"]')].some((row) => row.textContent?.includes(resourceName) && (row.textContent?.includes("Confirmed") || row.textContent?.includes("مؤكد"))), m44ResourceName);
     const m44GlBefore = await asOwner(aeId, async (tx) => {
       const rows = await tx.query("SELECT COUNT(*)::int AS count FROM public.journal_entries WHERE accounting_entity_id=$1", [aeId]);
       return rows.rows[0]?.count ?? 0;
@@ -1429,13 +1429,13 @@ async function main() {
       m44BookingRow.locator('[data-testid="m44-check-in"]').click(),
     ]);
     assert.equal(m44CheckInResponse.status(), 200);
-    await checkerPage.waitForFunction((name) => [...document.querySelectorAll('[data-testid="m44-booking-row"]')].some((row) => row.textContent?.includes(name) && row.textContent?.includes("Checked in")), m44ResourceName);
+    await checkerPage.waitForFunction((name) => [...document.querySelectorAll('[data-testid="m44-booking-row"]')].some((row) => row.textContent?.includes(name) && (row.textContent?.includes("Checked in") || row.textContent?.includes("تم تسجيل الدخول"))), m44ResourceName);
     const [m44CheckOutResponse] = await Promise.all([
       checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/bookings/${m44BookingId}/check-out`)),
       m44BookingRow.locator('[data-testid="m44-check-out"]').click(),
     ]);
     assert.equal(m44CheckOutResponse.status(), 200);
-    await checkerPage.waitForFunction((name) => [...document.querySelectorAll('[data-testid="m44-booking-row"]')].some((row) => row.textContent?.includes(name) && row.textContent?.includes("Completed")), m44ResourceName);
+    await checkerPage.waitForFunction((name) => [...document.querySelectorAll('[data-testid="m44-booking-row"]')].some((row) => row.textContent?.includes(name) && (row.textContent?.includes("Completed") || row.textContent?.includes("مكتمل"))), m44ResourceName);
     const m44InvoiceDueInput = m44BookingRow.locator('[data-testid="m44-invoice-due-date"]');
     await m44InvoiceDueInput.fill(m44DueDate);
     const [m44InvoiceResponse] = await Promise.all([
@@ -1445,7 +1445,7 @@ async function main() {
     assert.equal(m44InvoiceResponse.status(), 201, "M44 draft invoice must be created and linked in one transaction.");
     const m44InvoiceBody = await m44InvoiceResponse.json();
     assert.equal(String(m44InvoiceBody?.data?.status).toLowerCase(), "draft");
-    await checkerPage.waitForFunction((name) => [...document.querySelectorAll('[data-testid="m44-booking-row"]')].some((row) => row.textContent?.includes(name) && row.textContent?.includes("Draft linked")), m44ResourceName);
+    await checkerPage.waitForFunction((name) => [...document.querySelectorAll('[data-testid="m44-booking-row"]')].some((row) => row.textContent?.includes(name) && (row.textContent?.includes("Draft linked") || row.textContent?.includes("مسودة مرتبطة"))), m44ResourceName);
     const m44Persisted = await asOwner(aeId, async (tx) => {
       const booking = await tx.query(
         "SELECT status,sales_invoice_id,total_minor::text AS total_minor FROM public.bookings WHERE accounting_entity_id=$1 AND id=$2::uuid",

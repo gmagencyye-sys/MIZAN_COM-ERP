@@ -31,7 +31,13 @@ async function signedCommand(params: {
   expectedVersion?: number;
   idemKey?: string;
 }) {
-  const { requestHash } = computeCanonicalRequestHash({ method: params.method, path: params.path, accountingEntityId: params.aeId, payload: params.payload });
+  const { requestHash } = computeCanonicalRequestHash({
+    method: params.method,
+    path: params.path,
+    accountingEntityId: params.aeId,
+    payload: params.payload,
+    ...(params.expectedVersion === undefined ? {} : { expectedVersion: params.expectedVersion }),
+  });
   const res = await params.app.request(params.path, {
     method: params.method,
     headers: { Authorization: `Bearer ${params.token}`, "Content-Type": "application/json", "Idempotency-Key": params.idemKey ?? `idem-${randomUUID()}`, "X-Request-Hash": requestHash },
