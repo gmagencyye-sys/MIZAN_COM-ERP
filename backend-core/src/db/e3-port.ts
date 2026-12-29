@@ -3,6 +3,10 @@ import type {
   CreateBackupJobPayload,
   CreateCrmLeadPayload,
   CreateCrmOpportunityPayload,
+  UpdateCrmLeadPayload,
+  ConvertCrmLeadPayload,
+  UpdateCrmOpportunityPayload,
+  CloseCrmOpportunityPayload,
   CreateInstallmentSchedulePayload,
   CreatePriceTierPayload,
   CreatePurchaseOrderPayload,
@@ -33,6 +37,7 @@ export interface E3CommandParams<T> {
   readonly commandId: string;
   readonly idempotencyKey: string;
   readonly requestHash: string;
+  readonly expectedVersion?: number;
   readonly payload: T;
   readonly nowUtcIso: string;
   readonly meta: ResponseMeta;
@@ -64,8 +69,12 @@ export interface MizanE3PersistencePort {
 
   listCrmLeads(params: { readonly ctx: TrustedRequestContext }): Promise<readonly Record<string, unknown>[]>;
   createCrmLead(params: E3CommandParams<CreateCrmLeadPayload>): Promise<E3CommandResult>;
+  updateCrmLead(params: E3CommandParams<UpdateCrmLeadPayload> & { readonly leadId: string; readonly expectedVersion: number }): Promise<E3CommandResult>;
+  convertCrmLead(params: E3CommandParams<ConvertCrmLeadPayload> & { readonly leadId: string; readonly expectedVersion: number }): Promise<E3CommandResult>;
   listCrmOpportunities(params: { readonly ctx: TrustedRequestContext }): Promise<readonly Record<string, unknown>[]>;
   createCrmOpportunity(params: E3CommandParams<CreateCrmOpportunityPayload>): Promise<E3CommandResult>;
+  updateCrmOpportunity(params: E3CommandParams<UpdateCrmOpportunityPayload> & { readonly opportunityId: string; readonly expectedVersion: number }): Promise<E3CommandResult>;
+  closeCrmOpportunity(params: E3CommandParams<CloseCrmOpportunityPayload> & { readonly opportunityId: string; readonly expectedVersion: number }): Promise<E3CommandResult>;
 
   // M08 Sales Orders
   listSalesOrders(params: { readonly ctx: TrustedRequestContext }): Promise<readonly Record<string, unknown>[]>;

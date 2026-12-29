@@ -102,6 +102,46 @@ export const CreateCrmOpportunityPayloadSchema = z.strictObject({
 });
 export type CreateCrmOpportunityPayload = z.infer<typeof CreateCrmOpportunityPayloadSchema>;
 
+
+export const UpdateCrmLeadPayloadSchema = z.strictObject({
+  contact_name: z.string().trim().min(2).max(160).optional(),
+  organization_name: z.string().trim().max(160).nullable().optional(),
+  stage: z.enum(["new", "qualified", "disqualified"]).optional(),
+}).refine((v) => Object.keys(v).length > 0, "At least one CRM lead field must be supplied.");
+export type UpdateCrmLeadPayload = z.infer<typeof UpdateCrmLeadPayloadSchema>;
+export const ConvertCrmLeadPayloadSchema = z.strictObject({
+  existing_party_link_id: z.string().uuid().optional(),
+  new_party: z.strictObject({
+    display_name: z.string().trim().min(2).max(160),
+    tax_identifier: z.string().trim().max(80).optional(),
+    phone: z.string().trim().max(40).optional(),
+    email: z.string().trim().email().max(254).optional(),
+    currency_code: CurrencyCodeSchema.optional(),
+    control_account_id: z.string().uuid().optional(),
+  }).optional(),
+  opportunity: z.strictObject({
+    title: z.string().trim().min(2).max(160),
+    currency_code: CurrencyCodeSchema,
+    expected_value_minor: NonNegativeMinorStringSchema,
+    probability_bps: z.number().int().min(0).max(10000).optional(),
+  }).optional(),
+}).superRefine((v, ctx) => {
+  if ((v.existing_party_link_id !== undefined) === (v.new_party !== undefined)) ctx.addIssue({
+    code: z.ZodIssueCode.custom, message: "Provide exactly one of existing_party_link_id or new_party.", path: ["existing_party_link_id"]
+  });
+});
+export type ConvertCrmLeadPayload = z.infer<typeof ConvertCrmLeadPayloadSchema>;
+export const UpdateCrmOpportunityPayloadSchema = z.strictObject({
+  title: z.string().trim().min(2).max(160).optional(),
+  currency_code: CurrencyCodeSchema.optional(),
+  expected_value_minor: NonNegativeMinorStringSchema.optional(),
+  probability_bps: z.number().int().min(0).max(10000).optional(),
+  stage: z.enum(["discovery", "proposal", "negotiation"]).optional(),
+}).refine((v) => Object.keys(v).length > 0, "At least one CRM opportunity field must be supplied.");
+export type UpdateCrmOpportunityPayload = z.infer<typeof UpdateCrmOpportunityPayloadSchema>;
+export const CloseCrmOpportunityPayloadSchema = z.strictObject({ target_stage: z.enum(["won", "lost"]) });
+export type CloseCrmOpportunityPayload = z.infer<typeof CloseCrmOpportunityPayloadSchema>;
+
 // =============================================================================
 // M08 — Sales Orders
 // =============================================================================
