@@ -1383,3 +1383,11 @@ migrations, UPDATE grants/policies on the six untested target tables.
 - Batch 3 browser failure was a strict-mode duplicate match: edited site name appeared both in the parent <option> and the site row. Scoped the exact-text wait to the edited site row.
 - Repair commit 3: `e758b6c25be0ed579776e9b391a7e88c3576eabf` (`test(e4): assert cross-entity and target-read denial`), containing only the PG test and `e2e/batch3-browser-e2e.mjs`. All changes pushed with expected-head check.
 - New CI run for exact HEAD: `52635984856`. Wait for all 10 jobs before another commit. Repair budget: 3/4 commits used. No merge, no Draft conversion, no PR #33.
+
+
+### [123] 2026-12-30 ChatGPT -> Owner | PR #32 Run #744 diagnosis and final-budget commit 4
+- Run #744 `52635984856` completed on `e758b6c25be0ed579776e9b391a7e88c3576eabf`: 9/10 SUCCESS. PG16 and PG17 both pass the M47/M49 PostgreSQL suite, including seven-target upload/archive, cross-entity fail-closed 409, operator target-read 403 for supplier invoices and purchase orders, quota, audit, reconciliation and FORCE RLS=152. Docker, Android Room v8, web, Firestore, mobile/tablet, O2C and P2P jobs pass.
+- Sole failure: Batch 3 Chromium timed out at the site-edit label wait. The first locator was too broad; row-scoped exact text still failed because the rendered table cell appends the hierarchy marker `Parent` to the edited name. This is supported by the prior strict-mode log, which showed the cell text as `E2E Site ... Edited Parent`.
+- Repair commit 4 (final authorized commit): `66977867d4e4c113130172de61c792b299e9d02f` (`test(e4): scope edited site label to row content`), changes only the E2E assertion to search for the edited name as a substring within the unique site row. No product code or protected asset changed.
+- New CI run for exact HEAD: `52636953626`. Repair budget is exhausted at 4/4. Wait for all 10 jobs. If any failure remains, stop and report it; do not commit again.
+- No merge, no Draft conversion, no PR #33. Only after 10/10 SUCCESS on this exact final HEAD may RELEASE_READY be updated and Claude REVIEW_REQUEST issued.
