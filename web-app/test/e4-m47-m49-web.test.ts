@@ -3,7 +3,11 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MizanWebApiClient, type EntityContextData } from "../src/api/mizanApiClient";
-import { getAttachmentActionVisibility, SitesAttachmentsView } from "../src/components/e4/SitesAttachmentsView";
+import {
+  buildSiteEditPayload, canShowSiteEditButton, getAttachmentActionVisibility,
+  getPurgeConfirmationCopy, getSiteParentOptions, SitesAttachmentsView,
+} from "../src/components/e4/SitesAttachmentsView";
+import type { M47SiteRecord } from "../src/api/mizanApiClient";
 import { WEB_UNIVERSAL_60_MODULES } from "../src/domain/modulesCatalog";
 import { createEmptyTenantContext } from "../src/domain/onlineOnlyGuard";
 
@@ -88,4 +92,46 @@ test("M49 action visibility requires attachment.delete and owner/admin for purge
   assert.deepEqual(operator, { canDownload: true, canArchive: false, canPurge: false });
   const owner = getAttachmentActionVisibility(new Set(["attachment.read", "attachment.delete"]), "owner", "archived");
   assert.deepEqual(owner, { canDownload: true, canArchive: false, canPurge: true });
+});
+
+test("M47 site edit preserves code, name and selected parent and explicitly reactivates only on transition", () => {
+  const payload = buildSiteEditPayload({
+    code: "BR-02", displayName: "North Branch", parentSiteId: "parent-1", active: true, wasActive: false,
+  });
+  assert.deepEqual(payload, {
+    code: "BR-02", display_name: "North Branch", parent_site_id: "parent-1", is_active: true,
+  });
+  const ordinaryEdit = buildSiteEditPayload({
+    code: "BR-03", displayName: "South Branch", parentSiteId: "", active: true, wasActive: true,
+  });
+  assert.deepEqual(ordinaryEdit, {
+    code: "BR-03", display_name: "South Branch", parent_site_id: null,
+  });
+});
+
+test("M47 parent selection offers active sites except the site being edited", () => {
+  const site = (id: string, is_active: boolean): M47SiteRecord => ({
+    id, code: id.toUpperCase(), display_name: id, parent_site_id: null, is_main: false, is_active,
+    version: 1, created_at_utc: "2026-01-01T00:00:00.000Z", updated_at_utc: "2026-01-01T00:00:00.000Z",
+  });
+  const options = getSiteParentOptions([site("parent", true), site("self", true), site("inactive", false)], "self");
+  assert.deepEqual(options.map((item) => item.id), ["parent"]);
+});
+
+test("M47 edit button is hidden without site.update", () => {
+  assert.equal(canShowSiteEditButton(new Set(["site.read"])), false);
+  assert.equal(canShowSiteEditButton(new Set(["site.read", "site.update"])), true);
+});
+
+test("M49 purge confirmation copy is explicit in Arabic and English", () => {
+  const en = getPurgeConfirmationCopy("en");
+  assert.equal(en.title, "Confirm permanent purge");
+  assert.match(en.description, /permanent and cannot be undone/);
+  assert.equal(en.confirm, "Confirm permanent purge");
+  assert.equal(en.cancel, "Cancel");
+  const ar = getPurgeConfirmationCopy("ar");
+  assert.equal(ar.title, "تأكيد الإتلاف النهائي");
+  assert.match(ar.description, /نهائي ولا يمكن التراجع عنه/);
+  assert.equal(ar.confirm, "أؤكد الإتلاف النهائي");
+  assert.equal(ar.cancel, "إلغاء");
 });

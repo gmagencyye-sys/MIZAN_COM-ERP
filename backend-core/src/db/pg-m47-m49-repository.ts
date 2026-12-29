@@ -285,11 +285,25 @@ export function createPgSitesAttachmentsPort(runner: PgSessionRunner): MizanSite
 
     async updateSite(p) {
       const res = await write<{ site: SiteRecord }>(p, async (tx, aeId) => {
+        // Match createSite's quota -> tree lock order; never invert it during reactivation.
+        const quota = p.payload.is_active === true ? await lockQuota(tx, aeId) : null;
         await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`m47_site_tree:${aeId}`]);
         const current = await lockSite(tx, aeId, p.siteId, p.expectedVersion);
         if (!current.is_active && p.payload.is_active !== true) throw conflict("Inactive sites can only be reactivated explicitly.", "SITE_INACTIVE");
         const parent = p.payload.parent_site_id;
-        if (parent && parent !== current.parent_site_id) await assertActiveParent(tx, aeId, parent);
+        const effectiveParentId = parent === undefined ? current.parent_site_id : parent;
+        if (!current.is_active && p.payload.is_active === true) {
+          const count = await tx.query<{ n: string }>(
+            "SELECT count(*)::text AS n FROM public.sites WHERE accounting_entity_id = $1 AND is_active",
+            [aeId]
+          );
+          if (Number(count.rows[0]!.n) >= quota!.maxSites) {
+            throw conflict("Site limit (max_sites) reached.", "SITE_LIMIT_REACHED");
+          }
+          if (effectiveParentId) await assertActiveParent(tx, aeId, effectiveParentId);
+        } else if (parent && parent !== current.parent_site_id) {
+          await assertActiveParent(tx, aeId, parent);
+        }
         if (p.payload.is_main && !current.is_main) {
           // unset first: the partial unique index is not deferrable
           await tx.query(
@@ -391,7 +405,9 @@ export function createPgSitesAttachmentsPort(runner: PgSessionRunner): MizanSite
             "SELECT public.fn_m49_target_is_final($1::uuid, $2::text, $3::uuid) AS final",
             [aeId, p.targetTable, p.targetId]
           );
-          if (target.rows[0]?.final !== false) throw conflict("Attachments can only be uploaded to an existing, open document.", "ATTACHMENT_TARGET_FINAL");
+          const targetFinality = target.rows[0]?.final;
+          if (targetFinality === null || targetFinality === undefined) throw notFound("attachment_target");
+          if (targetFinality === true) throw conflict("Attachments can only be uploaded to an existing, open document.", "ATTACHMENT_TARGET_FINAL");
 
           wroteFile = true;
           await p.writeFile();

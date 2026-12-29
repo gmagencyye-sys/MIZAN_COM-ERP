@@ -389,6 +389,33 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
 
       const off = await command(app, "POST", `${sites}/${childId}/deactivate`, w.aeA, "owner-token", {}, 1);
       assert.equal(off.status, 200, JSON.stringify(off.json));
+
+      const quotaFill = await create("QUOTA-FILLER");
+      assert.equal(quotaFill.status, 201, JSON.stringify(quotaFill.json));
+      const quotaBlockedReactivation = await command(
+        app, "PATCH", `${sites}/${childId}`, w.aeA, "owner-token", { is_active: true }, 2
+      );
+      assert.equal(quotaBlockedReactivation.status, 409, JSON.stringify(quotaBlockedReactivation.json));
+      assert.match(JSON.stringify(quotaBlockedReactivation.json), /SITE_LIMIT_REACHED/);
+
+      await db.adminExec.query(
+        "UPDATE public.entity_quotas SET max_sites = 10 WHERE accounting_entity_id = $1",
+        [w.aeA]
+      );
+      const inactiveParentResult = await create("INACTIVE-PARENT");
+      assert.equal(inactiveParentResult.status, 201, JSON.stringify(inactiveParentResult.json));
+      const inactiveParentId = String(inactiveParentResult.json.data!["site"].id);
+      const inactiveChildResult = await create("INACTIVE-CHILD", { parent_site_id: inactiveParentId });
+      assert.equal(inactiveChildResult.status, 201, JSON.stringify(inactiveChildResult.json));
+      const inactiveChildId = String(inactiveChildResult.json.data!["site"].id);
+      assert.equal((await command(app, "POST", `${sites}/${inactiveChildId}/deactivate`, w.aeA, "owner-token", {}, 1)).status, 200);
+      assert.equal((await command(app, "POST", `${sites}/${inactiveParentId}/deactivate`, w.aeA, "owner-token", {}, 1)).status, 200);
+      const inactiveParentReactivation = await command(
+        app, "PATCH", `${sites}/${inactiveChildId}`, w.aeA, "owner-token", { is_active: true }, 2
+      );
+      assert.equal(inactiveParentReactivation.status, 409, JSON.stringify(inactiveParentReactivation.json));
+      assert.match(JSON.stringify(inactiveParentReactivation.json), /SITE_PARENT_INACTIVE/);
+
       await assert.rejects(
         () => withTenantAppTransaction(db.runner, w.aeA, async (tx) => {
           await tx.query("DELETE FROM public.sites WHERE id=$1", [childId]);
@@ -402,8 +429,10 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       const tooBig = Buffer.concat([PDF, Buffer.alloc(10 * 1024 * 1024)]);
       assert.equal((await upload(app, w.aeA, w.openProject, "application/pdf", tooBig)).status, 422);
       assert.equal((await upload(app, w.aeA, w.openProject, "application/pdf", PDF, { table: "principals" })).status, 422);
-      assert.equal((await upload(app, w.aeA, w.projectB, "application/pdf", PDF)).status, 409,
-        "cross-entity targets fail closed as unavailable/final without disclosing target existence");
+      assert.equal((await upload(app, w.aeA, w.projectB, "application/pdf", PDF)).status, 404,
+        "cross-entity targets are not found without disclosing target existence");
+      assert.equal((await upload(app, w.aeA, randomUUID(), "application/pdf", PDF)).status, 404,
+        "missing targets return 404");
       assert.equal(writtenKeys.length, 0, "rejected uploads must not write files");
 
       await db.adminExec.query(`

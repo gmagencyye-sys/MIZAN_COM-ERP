@@ -83,8 +83,8 @@ Android freeze rule: GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE remains an open V1.0
 
 | Surface | Status | Notes |
 |---|---|---|
-| Web | IMPLEMENTED — CI PENDING | Online-Only AR/EN interface; Light/Dark; controls gated by actor permissions; Chromium lifecycle test added. |
-| Cloud API / PostgreSQL | IMPLEMENTED — CI PENDING | Migration 0040, RLS=152, NOBYPASSRLS reclaim owner, storage lifecycle and target-read checks. |
+| Web | IMPLEMENTED — PR Run #745: 10/10 SUCCESS on prior HEAD 1c376269; focused edit/parent/permission/purge tests added in the [127] repair commit, whose CI result is not yet recorded here. | Online-Only AR/EN interface; Light/Dark; controls gated by actor permissions; Chromium lifecycle test added. |
+| Cloud API / PostgreSQL | IMPLEMENTED — PR Run #745: 10/10 SUCCESS on prior HEAD 1c376269; [127] reactivation quota/parent and null-target status corrections added in the repair commit, whose CI result is not yet recorded here. | Migration 0040, RLS=152, NOBYPASSRLS reclaim owner, storage lifecycle and target-read checks. |
 | Android | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE | No Android implementation is claimed; parity remains open until the Android freeze is lifted. |
 
 

@@ -38,6 +38,37 @@ const bytesLabel = (raw: string, isAr: boolean) => {
   }
 };
 
+export function canShowSiteEditButton(permissions: ReadonlySet<string>): boolean {
+  return permissions.has("site.update");
+}
+
+export function getSiteParentOptions(sites: readonly M47SiteRecord[], editingSiteId: string): M47SiteRecord[] {
+  return sites.filter((site) => site.is_active && site.id !== editingSiteId);
+}
+
+export function buildSiteEditPayload(input: {
+  code: string; displayName: string; parentSiteId: string; active: boolean; wasActive: boolean;
+}) {
+  const base = { code: input.code, display_name: input.displayName, parent_site_id: input.parentSiteId || null };
+  return input.active && !input.wasActive ? { ...base, is_active: true as const } : base;
+}
+
+export function getPurgeConfirmationCopy(locale: LocaleCode) {
+  return locale === "ar"
+    ? {
+        title: "تأكيد الإتلاف النهائي",
+        description: "هذا الإجراء نهائي ولا يمكن التراجع عنه، وسيحذف الملف ويحرر مساحة التخزين.",
+        confirm: "أؤكد الإتلاف النهائي",
+        cancel: "إلغاء",
+      }
+    : {
+        title: "Confirm permanent purge",
+        description: "This action is permanent and cannot be undone. It destroys the file and releases storage.",
+        confirm: "Confirm permanent purge",
+        cancel: "Cancel",
+      };
+}
+
 export function getAttachmentActionVisibility(permissions: ReadonlySet<string>, actorRoleCode: string | null, status: M49AttachmentRecord["status"]) {
   return {
     canDownload: permissions.has("attachment.read") && status !== "purged",
@@ -68,7 +99,8 @@ export const SitesAttachmentsView: React.FC<SitesAttachmentsViewProps> = ({
   const hasPerm = useCallback((key: string) => permissions.has(key), [permissions]);
   const canReadSites = hasPerm("site.read");
   const canCreateSite = hasPerm("site.create");
-  const canUpdateSite = hasPerm("site.update");
+  const canUpdateSite = canShowSiteEditButton(permissions);
+  const purgeCopy = getPurgeConfirmationCopy(locale);
   const canDeactivateSite = hasPerm("site.deactivate");
   const canReadAttachments = hasPerm("attachment.read");
   const canUploadAttachments = hasPerm("attachment.upload");
@@ -167,10 +199,10 @@ export const SitesAttachmentsView: React.FC<SitesAttachmentsViewProps> = ({
         const result = await apiClient.deactivateSite(aeId, editingSite.id, editingSite.version);
         showResult(result.ok, result.errorMessage);
       } else {
-        const result = await apiClient.updateSite(aeId, editingSite.id, {
-          code: editSiteCode.trim(), display_name: editSiteName.trim(), parent_site_id: editParentId || null,
-          ...(editSiteActive && !editingSite.is_active ? { is_active: true as const } : {}),
-        }, editingSite.version);
+        const result = await apiClient.updateSite(aeId, editingSite.id, buildSiteEditPayload({
+          code: editSiteCode.trim(), displayName: editSiteName.trim(), parentSiteId: editParentId,
+          active: editSiteActive, wasActive: editingSite.is_active,
+        }), editingSite.version);
         showResult(result.ok, result.errorMessage);
       }
       setEditingSite(null);
@@ -312,7 +344,7 @@ export const SitesAttachmentsView: React.FC<SitesAttachmentsViewProps> = ({
              <form onSubmit={saveSite} className="grid grid-cols-1 md:grid-cols-5 gap-3 border-t border-slate-200 dark:border-slate-800 pt-4" data-testid="m47-edit-site-form">
                <input aria-label={isAr ? "رمز الفرع" : "Site code"} data-testid="m47-edit-site-code" value={editSiteCode} onChange={(e) => setEditSiteCode(e.target.value)} maxLength={32} required className="min-h-[42px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
                <input aria-label={isAr ? "اسم الفرع" : "Site name"} data-testid="m47-edit-site-name" value={editSiteName} onChange={(e) => setEditSiteName(e.target.value)} maxLength={160} required className="min-h-[42px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
-               <select aria-label={isAr ? "الفرع الأب" : "Parent site"} data-testid="m47-edit-site-parent" value={editParentId} onChange={(e) => setEditParentId(e.target.value)} className="min-h-[42px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"><option value="">{isAr ? "بدون فرع أب" : "No parent"}</option>{sites.filter((s) => s.is_active && s.id !== editingSite.id).map((s) => <option key={s.id} value={s.id}>{s.code} — {s.display_name}</option>)}</select>
+               <select aria-label={isAr ? "الفرع الأب" : "Parent site"} data-testid="m47-edit-site-parent" value={editParentId} onChange={(e) => setEditParentId(e.target.value)} className="min-h-[42px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"><option value="">{isAr ? "بدون فرع أب" : "No parent"}</option>{getSiteParentOptions(sites, editingSite.id).map((s) => <option key={s.id} value={s.id}>{s.code} — {s.display_name}</option>)}</select>
                <select aria-label={isAr ? "حالة الفرع" : "Site status"} data-testid="m47-edit-site-status" value={editSiteActive ? "active" : "inactive"} onChange={(e) => setEditSiteActive(e.target.value === "active")} className="min-h-[42px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"><option value="active">{isAr ? "نشط" : "Active"}</option><option value="inactive" disabled={!canDeactivateSite || editingSite.is_main}>{isAr ? "غير نشط" : "Inactive"}</option></select>
                <div className="flex gap-2"><button type="submit" className={primary} disabled={!isOnline || busy}>{isAr ? "حفظ التعديلات" : "Save changes"}</button><button type="button" className={button} onClick={() => setEditingSite(null)}>{isAr ? "إلغاء" : "Cancel"}</button></div>
              </form>
@@ -322,10 +354,10 @@ export const SitesAttachmentsView: React.FC<SitesAttachmentsViewProps> = ({
 
       {purgeCandidate && (
         <section role="alertdialog" aria-modal="true" aria-labelledby="m49-purge-title" className={panel} data-testid="m49-purge-confirm">
-          <h3 id="m49-purge-title" className="font-bold">{isAr ? "تأكيد الإتلاف النهائي" : "Confirm permanent purge"}</h3>
-          <p className="text-sm">{isAr ? "هذا الإجراء نهائي ولا يمكن التراجع عنه، وسيحذف الملف ويحرر مساحة التخزين." : "This action is permanent and cannot be undone. It destroys the file and releases storage."}</p>
+          <h3 id="m49-purge-title" className="font-bold">{purgeCopy.title}</h3>
+          <p className="text-sm">{purgeCopy.description}</p>
           {purgeCandidate.purge_after_utc && Date.parse(purgeCandidate.purge_after_utc) > Date.now() && <p className="text-sm text-amber-700 dark:text-amber-300">{isAr ? "لم تنتهِ مهلة الاحتفاظ البالغة 30 يوماً. التأكيد هنا يعني تجاوز المهلة." : "The 30-day retention period has not ended. Confirming here explicitly overrides the retention period."}</p>}
-          <div className="flex gap-2"><button type="button" className={primary} data-testid="m49-confirm-purge" disabled={busy} onClick={() => void confirmPurge()}>{isAr ? "أؤكد الإتلاف النهائي" : "Confirm permanent purge"}</button><button type="button" className={button} onClick={() => setPurgeCandidate(null)}>{isAr ? "إلغاء" : "Cancel"}</button></div>
+          <div className="flex gap-2"><button type="button" className={primary} data-testid="m49-confirm-purge" disabled={busy} onClick={() => void confirmPurge()}>{purgeCopy.confirm}</button><button type="button" className={button} onClick={() => setPurgeCandidate(null)}>{purgeCopy.cancel}</button></div>
         </section>
       )}
 
