@@ -402,7 +402,8 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       const tooBig = Buffer.concat([PDF, Buffer.alloc(10 * 1024 * 1024)]);
       assert.equal((await upload(app, w.aeA, w.openProject, "application/pdf", tooBig)).status, 422);
       assert.equal((await upload(app, w.aeA, w.openProject, "application/pdf", PDF, { table: "principals" })).status, 422);
-      assert.equal((await upload(app, w.aeA, w.projectB, "application/pdf", PDF)).status, 404);
+      assert.equal((await upload(app, w.aeA, w.projectB, "application/pdf", PDF)).status, 409,
+        "cross-entity targets fail closed as unavailable/final without disclosing target existence");
       assert.equal(writtenKeys.length, 0, "rejected uploads must not write files");
 
       await db.adminExec.query(`
@@ -441,12 +442,21 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
         ATTACHMENT_TARGET_TABLES.filter((table) => !hasPermission(role, ATTACHMENT_TARGET_READ_PERMISSION[table]))
           .map((table) => ({ role, table, permission: ATTACHMENT_TARGET_READ_PERMISSION[table] }))
       );
-      assert.deepEqual(rolesMissingTargetRead, [],
-        "permissions.ts has no role with attachment.read but without target-read permission; no valid 403 role case exists");
+      assert.deepEqual(rolesMissingTargetRead, [
+        { role: "operator", table: "supplier_invoices", permission: "supplier_invoice.read" },
+        { role: "operator", table: "purchase_orders", permission: "supplier_invoice.read" },
+      ], "operator has attachment.read but lacks supplier_invoice.read for supplier invoices and purchase orders");
       for (const [table, targetId] of matrixTargets) {
         const uploaded = await upload(app, w.aeA, targetId, "application/pdf", PDF, { table });
         assert.equal(uploaded.status, 201, `${table} upload: ${JSON.stringify(uploaded.json)}`);
         const attachmentId = String(uploaded.json.data!["attachment"].id);
+        if (table === "supplier_invoices" || table === "purchase_orders") {
+          const operatorDownload = await app.request(`${baseForAttachments}/${attachmentId}/content`, {
+            headers: { Authorization: "Bearer operator-token" },
+          });
+          assert.equal(operatorDownload.status, 403,
+            `operator must not read ${table} attachments without supplier_invoice.read`);
+        }
         const archived = await command(app, "POST", `${baseForAttachments}/${attachmentId}/archive`, w.aeA, "owner-token", {}, 1, `matrix-archive-${table}`);
         assert.equal(archived.status, 200, `${table} archive: ${JSON.stringify(archived.json)}`);
         assert.equal(archived.json.data!["attachment"].status, "archived");
