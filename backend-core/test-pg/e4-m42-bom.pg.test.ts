@@ -528,13 +528,13 @@ describe("M42 PostgreSQL / REST vertical contract", () => {
         db.adminExec,
         DEFAULT_MIGRATIONS_DIR
       );
-      assert.equal(applied.length, 37);
-      assert.equal(applied.filter((entry) => entry.newlyApplied).length, 37);
+      assert.equal(applied.length, 38);
+      assert.equal(applied.filter((entry) => entry.newlyApplied).length, 38);
       const replay = await runForwardOnlyMigrations(
         db.adminExec,
         DEFAULT_MIGRATIONS_DIR
       );
-      assert.equal(replay.length, 37);
+      assert.equal(replay.length, 38);
       assert.ok(replay.every((entry) => !entry.newlyApplied));
 
       const migration0032 = readFileSync(
@@ -1317,6 +1317,579 @@ describe("M42 PostgreSQL / REST vertical contract", () => {
         [patchResult.status, deactivateResult.status].sort(),
         [200, 409]
       );
+    } finally {
+      await db.close();
+    }
+  });
+});
+
+
+describe("M43 Production & Manufacturing Orders — PostgreSQL / REST vertical contract", () => {
+  it("proves lifecycle, exact FIFO layers, zero-cost behavior, atomic failures, RBAC, idempotency, RLS and reconciliation", async () => {
+    const db = await createIsolatedDb("e4_m43", "production-orders-vertical", { ensureRolesOnPglite: true, maxPoolSize: 10 });
+    try {
+      const applied = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
+      assert.equal(applied.length, 38);
+      const world = await seedM42World(db);
+      const m43Scale3Uom = randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.units_of_measure (id, accounting_entity_id, code, name, unit_scale)
+         VALUES ($1, $2, $3, 'M43 Scale 3 Unit', 3)`,
+        [m43Scale3Uom, world.aeA, `M43-UOM-${randomUUID().slice(0, 6)}`]
+      );
+      await db.adminExec.query(
+        `UPDATE public.items SET uom_id = $1
+          WHERE accounting_entity_id = $2 AND id = ANY($3::uuid[])`,
+        [m43Scale3Uom, world.aeA, [world.itemA, world.itemB, world.itemC]]
+      );
+      const app = createMizanBackendApp({
+        tokenVerifier: world.tokenVerifier,
+        membershipStore: createPgMembershipStore(db.runner),
+        persistence: createPgPersistencePort(db.runner),
+      });
+      const owner = world.tokenByRole.owner;
+      const admin = world.tokenByRole.admin;
+      const accountant = world.tokenByRole.accountant;
+      const operator = world.tokenByRole.operator;
+      const viewer = world.tokenByRole.viewer;
+
+      const forceRls = await db.adminExec.query<{ count: number }>(
+        `SELECT count(*)::int AS count FROM pg_class
+          WHERE relnamespace='public'::regnamespace AND relkind='r' AND relforcerowsecurity=true`
+      );
+      assert.equal(forceRls.rows[0]?.count, 152);
+      const grants = await db.adminExec.query<Record<string, boolean>>(
+        `SELECT
+          has_table_privilege('mizan_app','public.production_orders','SELECT') AS read_ok,
+          has_table_privilege('mizan_app','public.production_orders','INSERT') AS insert_ok,
+          has_table_privilege('mizan_app','public.production_orders','UPDATE') AS update_ok,
+          has_table_privilege('mizan_app','public.production_orders','DELETE') AS delete_ok,
+          has_table_privilege('mizan_app','public.stock_movements','SELECT') AS movements_select_ok,
+          has_table_privilege('mizan_app','public.stock_movements','INSERT') AS movements_insert_ok,
+          has_table_privilege('mizan_app','public.inventory_fifo_layers','SELECT') AS fifo_select_ok,
+          has_table_privilege('mizan_app','public.inventory_fifo_layers','INSERT') AS fifo_insert_ok,
+          has_table_privilege('mizan_app','public.inventory_fifo_layers','UPDATE') AS fifo_update_ok,
+          has_table_privilege('mizan_app','public.warehouse_stock','SELECT') AS stock_select_ok,
+          has_table_privilege('mizan_app','public.warehouse_stock','INSERT') AS stock_insert_ok,
+          has_table_privilege('mizan_app','public.warehouse_stock','UPDATE') AS stock_update_ok,
+          has_table_privilege('mizan_app','public.journal_entries','SELECT') AS journal_select_ok,
+          has_table_privilege('mizan_app','public.journal_entries','INSERT') AS journal_insert_ok,
+          has_table_privilege('mizan_app','public.postings','SELECT') AS postings_select_ok,
+          has_table_privilege('mizan_app','public.postings','INSERT') AS postings_insert_ok,
+          has_table_privilege('mizan_app','public.fiscal_periods','SELECT') AS period_select_ok,
+          has_table_privilege('mizan_app','public.items','SELECT') AS items_select_ok,
+          has_table_privilege('mizan_app','public.units_of_measure','SELECT') AS uom_select_ok,
+          has_table_privilege('mizan_app','public.bom_headers','SELECT') AS bom_headers_select_ok,
+          has_table_privilege('mizan_app','public.bom_lines','SELECT') AS bom_lines_select_ok,
+          has_table_privilege('mizan_app','public.warehouses','SELECT') AS warehouses_select_ok,
+          has_table_privilege('mizan_app','public.posting_maps','SELECT') AS posting_maps_select_ok,
+          has_table_privilege('mizan_app','public.ledger_accounts','SELECT') AS ledger_accounts_select_ok,
+          has_table_privilege('mizan_app','public.document_state_events','INSERT') AS state_event_insert_ok,
+          has_function_privilege('mizan_app','public.fn_append_audit_log(uuid,uuid,uuid,text,text,text,text,uuid,text,text,text)','EXECUTE') AS audit_execute_ok`
+      );
+      assert.deepEqual(grants.rows[0], {
+        read_ok:true,insert_ok:true,update_ok:true,delete_ok:false,
+        movements_select_ok:true,movements_insert_ok:true,
+        fifo_select_ok:true,fifo_insert_ok:true,fifo_update_ok:true,
+        stock_select_ok:true,stock_insert_ok:true,stock_update_ok:true,
+        journal_select_ok:true,journal_insert_ok:true,postings_select_ok:true,postings_insert_ok:true,
+        period_select_ok:true,items_select_ok:true,uom_select_ok:true,bom_headers_select_ok:true,bom_lines_select_ok:true,warehouses_select_ok:true,posting_maps_select_ok:true,ledger_accounts_select_ok:true,state_event_insert_ok:true,audit_execute_ok:true,
+      });
+
+      const inventoryMap = await db.adminExec.query<{ account_id: string }>(
+        `SELECT account_id FROM public.posting_maps WHERE accounting_entity_id=$1 AND mapping_key='inventory_control'`,
+        [world.aeA]
+      );
+      const offsetAccount = await db.adminExec.query<{ id: string }>(
+        `SELECT id FROM public.ledger_accounts WHERE accounting_entity_id=$1 AND code='M42-A-3'`,
+        [world.aeA]
+      );
+      const neutralControl = await db.adminExec.query<{ id: string }>(
+        `SELECT id FROM public.ledger_accounts WHERE accounting_entity_id=$1 AND code='M42-A-5'`,
+        [world.aeA]
+      );
+      assert.ok(inventoryMap.rows[0]?.account_id && offsetAccount.rows[0]?.id && neutralControl.rows[0]?.id);
+      await db.adminExec.query(
+        `UPDATE public.posting_maps SET account_id=$2
+          WHERE accounting_entity_id=$1 AND mapping_key IN ('ar_control','cash_control','bank_control','fixed_asset_control','accumulated_depreciation')`,
+        [world.aeA, neutralControl.rows[0]!.id]
+      );
+
+      const periodId = randomUUID();
+      const today = new Date().toISOString().slice(0, 10);
+      await db.adminExec.query(
+        `INSERT INTO public.fiscal_periods (id,accounting_entity_id,code,name,start_date,end_date,status)
+         VALUES ($1,$2,$3,'M43 test open period',$4,'2030-12-31','open')`,
+        [periodId, world.aeA, `M43-${randomUUID().slice(0, 8)}`, today]
+      );
+      const site = await db.adminExec.query<{ id: string }>(
+        `SELECT id FROM public.sites WHERE accounting_entity_id=$1 ORDER BY code LIMIT 1`,
+        [world.aeA]
+      );
+      assert.ok(site.rows[0]?.id);
+
+      const seedOpeningJournal = async (minor: bigint, suffix: string): Promise<string | null> => {
+        if (minor === 0n) return null;
+        const journalId = randomUUID();
+        const docNo = `M43-OPEN-${suffix}`;
+        return withTenantAppTransaction(db.runner,world.aeA,async(tx)=>{
+          const allocated=await tx.query<{seq:string}>(
+            `SELECT public.fn_allocate_document_sequence($1::uuid,'GLOBAL'::text,'JE_ENTRY_NUM'::text)::text AS seq`,
+            [world.aeA]
+          );
+          await tx.query(
+            `INSERT INTO public.journal_entries (
+               id,accounting_entity_id,site_id,document_number,entry_number,fiscal_period_id,
+               entry_date,description,idempotency_key,request_hash,entity_name_snapshot,
+               created_by_user_id,created_by_name,created_by_role,updated_by_user_id,updated_by_name
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,'M43 opening inventory',$8,repeat('a',64),'M42 Entity A',
+                       $9,'M42 Owner A','owner',$9,'M42 Owner A')`,
+            [journalId,world.aeA,site.rows[0]!.id,docNo,allocated.rows[0]!.seq,periodId,today,`m43-open-${suffix}`,world.ownerId]
+          );
+          await tx.query(
+            `INSERT INTO public.postings (
+               accounting_entity_id,journal_entry_id,line_no,account_id,currency_code,
+               amount_minor,exchange_rate,base_amount_minor,memo
+             ) VALUES
+               ($1,$2,1,$3,'SAR',$5::bigint,1.000000,$5::bigint,'M43 opening inventory'),
+               ($1,$2,2,$4,'SAR',-$5::bigint,1.000000,-$5::bigint,'M43 opening offset')`,
+            [world.aeA,journalId,inventoryMap.rows[0]!.account_id,offsetAccount.rows[0]!.id,minor.toString()]
+          );
+          return journalId;
+        },world.ownerId);
+      };
+
+      const seedStock = async (
+        itemId: string,
+        specs: readonly { readonly qty: bigint; readonly unitCost: bigint; readonly totalCost: bigint; readonly scale: number }[],
+        journalEntryId: string | null,
+        suffix: string
+      ): Promise<void> => {
+        let totalQty = 0n;
+        for (const [index,spec] of specs.entries()) {
+          const movementId = randomUUID();
+          const docNo = `M43-SEED-${suffix}-${index+1}`;
+          const occurred = new Date(Date.parse(today+`T00:00:00.000Z`)+index*1000).toISOString();
+          await db.adminExec.query(
+            `INSERT INTO public.stock_movements (
+               id,accounting_entity_id,document_number,item_id,warehouse_id,movement_type,
+               quantity_scaled,unit_scale,unit_cost_minor,total_cost_minor,journal_entry_id,
+               created_by_user_id,created_by_name,created_at_utc
+             ) VALUES ($1,$2,$3,$4,$5,'receipt',$6::bigint,$7,$8::bigint,$9::bigint,$10,$11,'M42 Owner A',$12)`,
+            [movementId,world.aeA,docNo,itemId,world.warehouseA,spec.qty.toString(),spec.scale,spec.unitCost.toString(),spec.totalCost.toString(),journalEntryId,world.ownerId,occurred]
+          );
+          await db.adminExec.query(
+            `INSERT INTO public.inventory_fifo_layers (
+               accounting_entity_id,item_id,warehouse_id,source_movement_id,received_at_utc,
+               initial_qty_scaled,remaining_qty_scaled,unit_scale,unit_cost_minor
+             ) VALUES ($1,$2,$3,$4,$5,$6::bigint,$6::bigint,$7,$8::bigint)`,
+            [world.aeA,itemId,world.warehouseA,movementId,occurred,spec.qty.toString(),spec.scale,spec.unitCost.toString()]
+          );
+          totalQty += spec.qty;
+        }
+        await db.adminExec.query(
+          `INSERT INTO public.warehouse_stock (accounting_entity_id,warehouse_id,item_id,on_hand_qty_scaled,reserved_qty_scaled)
+           VALUES ($1,$2,$3,$4::bigint,0)
+           ON CONFLICT (accounting_entity_id,warehouse_id,item_id)
+           DO UPDATE SET on_hand_qty_scaled=public.warehouse_stock.on_hand_qty_scaled+EXCLUDED.on_hand_qty_scaled`,
+          [world.aeA,world.warehouseA,itemId,totalQty.toString()]
+        );
+      };
+
+      const createBom = async (params: { code: string; finished: string; component: string; output: string; required: string; scale: number; lineScale?: number }): Promise<string> => {
+        const result = await sendSignedCommand({
+          app,method:"POST",aeId:world.aeA,subPath:"/boms",token:owner,
+          payload:{bom_code:params.code,finished_item_id:params.finished,output_qty_scaled:params.output,unit_scale:params.scale,
+            lines:[{component_item_id:params.component,line_no:1,required_qty_scaled:params.required,unit_scale:params.lineScale??params.scale}]},
+        });
+        assert.equal(result.status,201,JSON.stringify(result.json));
+        return String(bomFrom(result)["id"]);
+      };
+      type M43Result = Awaited<ReturnType<typeof sendSignedCommand>>;
+      const createOrder = async (params: { number: string; bom: string; qty: string; scale: number; token?: string; key?: string }): Promise<M43Result> =>
+        sendSignedCommand({
+          app,method:"POST",aeId:world.aeA,subPath:"/production-orders",token:params.token??owner,...(params.key?{idempotencyKey:params.key}:{}),
+          payload:{order_number:params.number,bom_header_id:params.bom,warehouse_id:world.warehouseA,planned_qty_scaled:params.qty,unit_scale:params.scale},
+        });
+      const orderFrom = (result: M43Result): Record<string,unknown> => {
+        const data=result.json["data"] as {production_order?:Record<string,unknown>}|undefined;
+        assert.ok(data?.production_order,JSON.stringify(result.json));
+        return data.production_order;
+      };
+      const action = (token:string,id:string,verb:"release"|"complete"|"cancel",key:string,payload:unknown={}) =>
+        sendSignedCommand({app,method:"POST",aeId:world.aeA,subPath:`/production-orders/${id}/${verb}`,token,idempotencyKey:key,payload});
+      const readOrder = async (token:string,entityId:string,id:string) => {
+        const response=await app.request(`/api/v1/entities/${entityId}/production-orders/${id}`,{headers:{Authorization:`Bearer ${token}`}});
+        return {status:response.status,json:await response.json() as Record<string,unknown>};
+      };
+
+      // Integer 3 units with 100 minor units: exact 34 + 66 FIFO layer split.
+      const opening100=await seedOpeningJournal(100n,"INTEGER");
+      await seedStock(world.itemB,[{qty:1000n,unitCost:34n,totalCost:34n,scale:3},{qty:2000n,unitCost:33n,totalCost:66n,scale:3}],opening100,"INTEGER");
+      const integerBom=await createBom({code:"M43-BOM-INTEGER",finished:world.itemA,component:world.itemB,output:"3000",required:"3000",scale:3});
+      const first=await createOrder({number:"M43-PO-INTEGER",bom:integerBom,qty:"3000",scale:3,key:"m43-create-integer-001"});
+      assert.equal(first.status,201,JSON.stringify(first.json));
+      const orderId=String(orderFrom(first)["id"]);
+      assert.equal((await createOrder({number:"M43-PO-INTEGER",bom:integerBom,qty:"3000",scale:3,key:"m43-create-integer-001"})).status,200);
+      assert.equal((await createOrder({number:"M43-PO-CHANGED",bom:integerBom,qty:"3000",scale:3,key:"m43-create-integer-001"})).status,409);
+
+      const rawBefore=await db.adminExec.query<{qty:string;reserved:string}>(`SELECT on_hand_qty_scaled::text AS qty,reserved_qty_scaled::text AS reserved FROM public.warehouse_stock WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3`,[world.aeA,world.warehouseA,world.itemB]);
+      assert.equal((await action(operator,orderId,"release","m43-release-integer-001")).status,200);
+      const rawAfter=await db.adminExec.query<{qty:string;reserved:string}>(`SELECT on_hand_qty_scaled::text AS qty,reserved_qty_scaled::text AS reserved FROM public.warehouse_stock WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3`,[world.aeA,world.warehouseA,world.itemB]);
+      assert.equal(rawAfter.rows[0]?.qty,rawBefore.rows[0]?.qty,"release must not consume stock");
+      assert.equal(rawAfter.rows[0]?.reserved,"0","release must not reserve stock");
+
+      const completed=await action(operator,orderId,"complete","m43-complete-integer-001");
+      assert.equal(completed.status,200,JSON.stringify(completed.json));
+      const operatorResponse=orderFrom(completed);
+      assert.equal(operatorResponse["status"],"completed");
+      assert.equal(operatorResponse["total_material_cost_minor"],null);
+      assert.equal(operatorResponse["currency_code"],null);
+      assert.equal(operatorResponse["journal_entry_id"],null);
+      assert.equal((await action(operator,orderId,"complete","m43-complete-integer-001")).status,200,"completion replay is idempotent");
+
+      const ownerRead=await readOrder(owner,world.aeA,orderId);
+      const ownerOrder=(ownerRead.json["data"] as {production_order:Record<string,unknown>}).production_order;
+      assert.equal(ownerOrder["total_material_cost_minor"],"100");
+      assert.equal(ownerOrder["currency_code"],"SAR");
+      assert.ok(ownerOrder["journal_entry_id"]);
+      for(const token of [admin,accountant]){
+        const row=(await readOrder(token,world.aeA,orderId)).json["data"] as {production_order:Record<string,unknown>};
+        assert.equal(row.production_order["total_material_cost_minor"],"100");
+      }
+      for(const token of [operator,viewer]){
+        const row=(await readOrder(token,world.aeA,orderId)).json["data"] as {production_order:Record<string,unknown>};
+        assert.equal(row.production_order["total_material_cost_minor"],null);
+        assert.equal(row.production_order["currency_code"],null);
+        assert.equal(row.production_order["journal_entry_id"],null);
+      }
+      const viewerList=await app.request(`/api/v1/entities/${world.aeA}/production-orders`,{headers:{Authorization:`Bearer ${viewer}`}});
+      assert.equal(viewerList.status,200);
+      const viewerData=await viewerList.json() as {data:{items:readonly Record<string,unknown>[]} };
+      assert.equal(viewerData.data.items.find((row)=>row["id"]===orderId)?.["total_material_cost_minor"],null);
+      assert.equal((await createOrder({number:"M43-VIEWER-DENIED",bom:integerBom,qty:"3000",scale:3,token:viewer})).status,403);
+      assert.equal((await action(owner,orderId,"cancel","m43-cancel-completed-001",{cancel_reason:"cannot reverse"})).status,409);
+
+      const finishedLayers=await db.adminExec.query<{count:number;total_cost:string}>(
+        `SELECT count(*)::int AS count,sum(round(remaining_qty_scaled::numeric*unit_cost_minor::numeric/power(10::numeric,unit_scale)))::text AS total_cost
+           FROM public.inventory_fifo_layers WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3 AND remaining_qty_scaled>0`,
+        [world.aeA,world.warehouseA,world.itemA]
+      );
+      assert.equal(finishedLayers.rows[0]?.count,2);
+      assert.equal(finishedLayers.rows[0]?.total_cost,"100");
+      const journal=await db.adminExec.query<{net:string;lines:number}>(
+        `SELECT sum(amount_minor)::text AS net,count(*)::int AS lines FROM public.postings WHERE accounting_entity_id=$1 AND journal_entry_id=$2`,
+        [world.aeA,String(ownerOrder["journal_entry_id"])]
+      );
+      assert.equal(journal.rows[0]?.net,"0");
+      assert.equal(journal.rows[0]?.lines,2);
+      const events=await db.adminExec.query<{from_state:string;to_state:string}>(
+        `SELECT from_state,to_state FROM public.document_state_events WHERE accounting_entity_id=$1 AND entity_table='production_orders' AND entity_id=$2 ORDER BY occurred_at_utc`,
+        [world.aeA,orderId]
+      );
+      assert.deepEqual(events.rows.map((x)=>[x.from_state,x.to_state]),[["planned","released"],["released","completed"]]);
+      await assert.rejects(()=>db.adminExec.query(`UPDATE public.production_orders SET order_number='M43-ILLEGAL' WHERE accounting_entity_id=$1 AND id=$2`,[world.aeA,orderId]));
+      await assert.rejects(()=>db.adminExec.query(`DELETE FROM public.production_orders WHERE accounting_entity_id=$1 AND id=$2`,[world.aeA,orderId]));
+
+      // Operator may create/update/release/complete but cannot cancel; owner/admin can cancel.
+      const operatorDraft=await createOrder({number:"M43-OP-DRAFT",bom:integerBom,qty:"3000",scale:3,token:operator});
+      assert.equal(operatorDraft.status,201);
+      const operatorDraftId=String(orderFrom(operatorDraft)["id"]);
+      const updated=await sendSignedCommand({app,method:"PATCH",aeId:world.aeA,subPath:`/production-orders/${operatorDraftId}`,token:operator,payload:{order_number:"M43-OP-UPDATED",planned_qty_scaled:"3"}});
+      assert.equal(updated.status,200);
+      assert.equal((await action(operator,operatorDraftId,"cancel","m43-op-cancel-001",{cancel_reason:"denied"})).status,403);
+      assert.equal((await action(operator,operatorDraftId,"release","m43-op-release-001")).status,200);
+      assert.equal((await action(admin,operatorDraftId,"cancel","m43-admin-cancel-001",{cancel_reason:"admin cancellation"})).status,200);
+      const cancelled=(await readOrder(owner,world.aeA,operatorDraftId)).json["data"] as {production_order:Record<string,unknown>};
+      assert.equal(cancelled.production_order["status"],"cancelled");
+      await assert.rejects(()=>db.adminExec.query(`UPDATE public.production_orders SET order_number='M43-CLOSED-UPDATE' WHERE accounting_entity_id=$1 AND id=$2`,[world.aeA,operatorDraftId]));
+      await assert.rejects(()=>db.adminExec.query(`DELETE FROM public.production_orders WHERE accounting_entity_id=$1 AND id=$2`,[world.aeA,operatorDraftId]));
+      const plannedCancel=await createOrder({number:"M43-OWNER-PLANNED-CANCEL",bom:integerBom,qty:"3000",scale:3});
+      const plannedCancelId=String(orderFrom(plannedCancel)["id"]);
+      assert.equal((await action(owner,plannedCancelId,"cancel","m43-owner-cancel-001",{cancel_reason:"planned cancellation"})).status,200);
+
+      // Exact component formula rejects a fractional tick instead of rounding.
+      const inexactBom=await createBom({code:"M43-BOM-INEXACT",finished:world.itemA,component:world.itemC,output:"3000",required:"2000",scale:3});
+      assert.equal((await createOrder({number:"M43-INEXACT",bom:inexactBom,qty:"1000",scale:3})).status,409);
+
+      // Batch-tracked raw and finished items are rejected before inventory can be touched.
+      const template=await db.adminExec.query<{uom_id:string;inventory_account_id:string;cogs_account_id:string;revenue_account_id:string}>(
+        `SELECT uom_id,inventory_account_id,cogs_account_id,revenue_account_id FROM public.items WHERE accounting_entity_id=$1 AND id=$2`,
+        [world.aeA,world.itemA]
+      );
+      const batchRaw=randomUUID(),batchFinished=randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.items (id,accounting_entity_id,sku,name,uom_id,valuation_method,inventory_account_id,cogs_account_id,revenue_account_id,is_active,track_batches,track_expiry)
+         VALUES ($1,$3,$4,'M43 Batch Raw',$5,'wavg',$6,$7,$8,true,true,false),
+                ($2,$3,$9,'M43 Batch Finished',$5,'wavg',$6,$7,$8,true,false,true)`,
+        [batchRaw,batchFinished,world.aeA,`M43-BATCH-RAW-${randomUUID().slice(0,6)}`,template.rows[0]!.uom_id,template.rows[0]!.inventory_account_id,template.rows[0]!.cogs_account_id,template.rows[0]!.revenue_account_id,`M43-BATCH-FG-${randomUUID().slice(0,6)}`]
+      );
+      const batchRawBom=await createBom({code:"M43-BOM-BATCH-RAW",finished:world.itemA,component:batchRaw,output:"1000",required:"1000",scale:3});
+      assert.equal((await createOrder({number:"M43-BATCH-RAW",bom:batchRawBom,qty:"1000",scale:3})).status,409);
+      const batchFinishedBom=await createBom({code:"M43-BOM-BATCH-FG",finished:batchFinished,component:world.itemB,output:"1000",required:"1000",scale:3});
+      assert.equal((await createOrder({number:"M43-BATCH-FG",bom:batchFinishedBom,qty:"1000",scale:3})).status,409);
+
+      // Zero-cost material completes successfully without a zero-value journal entry.
+      await seedStock(world.itemC,[{qty:2000n,unitCost:0n,totalCost:0n,scale:3}],null,"ZERO");
+      const zeroBom=await createBom({code:"M43-BOM-ZERO",finished:world.itemA,component:world.itemC,output:"2000",required:"2000",scale:3});
+      const zeroOrder=await createOrder({number:"M43-ZERO-COST",bom:zeroBom,qty:"2000",scale:3});
+      const zeroId=String(orderFrom(zeroOrder)["id"]);
+      assert.equal((await action(operator,zeroId,"release","m43-zero-release-001")).status,200);
+      assert.equal((await action(operator,zeroId,"complete","m43-zero-complete-001")).status,200);
+      const zeroRead=(await readOrder(owner,world.aeA,zeroId)).json["data"] as {production_order:Record<string,unknown>};
+      assert.equal(zeroRead.production_order["total_material_cost_minor"],"0");
+      assert.equal(zeroRead.production_order["journal_entry_id"],null);
+
+      // Insufficient stock and FIFO scale mismatch fail with 409 and leave the order uncompleted.
+      const shortBom=await createBom({code:"M43-BOM-SHORT",finished:world.itemA,component:world.itemC,output:"1000",required:"1000",scale:3});
+      const shortOrder=await createOrder({number:"M43-SHORT-STOCK",bom:shortBom,qty:"1000",scale:3});
+      const shortId=String(orderFrom(shortOrder)["id"]);
+      assert.equal((await action(operator,shortId,"release","m43-short-release-001")).status,200);
+      const shortBefore=await db.adminExec.query<{qty:string}>(
+        `SELECT on_hand_qty_scaled::text AS qty FROM public.warehouse_stock WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3`,
+        [world.aeA,world.warehouseA,world.itemC]
+      );
+      assert.equal((await action(operator,shortId,"complete","m43-short-complete-001")).status,409);
+      const shortAfter=await db.adminExec.query<{qty:string}>(
+        `SELECT on_hand_qty_scaled::text AS qty FROM public.warehouse_stock WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3`,
+        [world.aeA,world.warehouseA,world.itemC]
+      );
+      assert.equal(shortAfter.rows[0]?.qty,shortBefore.rows[0]?.qty,"insufficient stock must roll back every inventory write");
+      const shortRead=(await readOrder(owner,world.aeA,shortId)).json["data"] as {production_order:Record<string,unknown>};
+      assert.equal(shortRead.production_order["status"],"released");
+      await seedStock(world.itemC,[{qty:1000n,unitCost:0n,totalCost:0n,scale:2}],null,"SCALE-MISMATCH");
+      const scaleOrder=await createOrder({number:"M43-SCALE-MISMATCH",bom:shortBom,qty:"1000",scale:3});
+      const scaleId=String(orderFrom(scaleOrder)["id"]);
+      assert.equal((await action(operator,scaleId,"release","m43-scale-release-001")).status,200);
+      assert.equal((await action(operator,scaleId,"complete","m43-scale-complete-001")).status,409);
+      const scaleAfter=await db.adminExec.query<{qty:string}>(
+        `SELECT on_hand_qty_scaled::text AS qty FROM public.warehouse_stock WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3`,
+        [world.aeA,world.warehouseA,world.itemC]
+      );
+      assert.equal(scaleAfter.rows[0]?.qty,"1000","unit_scale mismatch must not change warehouse stock");
+
+      // Fractional 1.500 units and a non-divisible 100-minor material cost still split exactly.
+      const fractionalUom=randomUUID(),fractionalFinished=randomUUID(),fractionalRaw=randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.units_of_measure (id,accounting_entity_id,code,name,unit_scale) VALUES ($1,$2,$3,'M43 Fractional Unit',3)`,
+        [fractionalUom,world.aeA,`M43-UOM-${randomUUID().slice(0,6)}`]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.items (id,accounting_entity_id,sku,name,uom_id,valuation_method,inventory_account_id,cogs_account_id,revenue_account_id,is_active)
+         VALUES ($1,$3,$4,'M43 Fractional Finished',$5,'wavg',$6,$7,$8,true),
+                ($2,$3,$9,'M43 Fractional Raw',$5,'wavg',$6,$7,$8,true)`,
+        [fractionalFinished,fractionalRaw,world.aeA,`M43-FG-${randomUUID().slice(0,6)}`,fractionalUom,template.rows[0]!.inventory_account_id,template.rows[0]!.cogs_account_id,template.rows[0]!.revenue_account_id,`M43-RAW-${randomUUID().slice(0,6)}`]
+      );
+      const fractionalOpening=await seedOpeningJournal(100n,"FRACTIONAL");
+      await seedStock(fractionalRaw,[{qty:500n,unitCost:34n,totalCost:17n,scale:3},{qty:1000n,unitCost:83n,totalCost:83n,scale:3}],fractionalOpening,"FRACTIONAL");
+      const fractionalBom=await createBom({code:"M43-BOM-FRACTIONAL",finished:fractionalFinished,component:fractionalRaw,output:"1500",required:"1500",scale:3});
+      const fractionalOrder=await createOrder({number:"M43-FRACTIONAL-1500",bom:fractionalBom,qty:"1500",scale:3});
+      const fractionalId=String(orderFrom(fractionalOrder)["id"]);
+      assert.equal((await action(operator,fractionalId,"release","m43-frac-release-001")).status,200);
+      assert.equal((await action(operator,fractionalId,"complete","m43-frac-complete-001")).status,200);
+      const fractionalRead=(await readOrder(owner,world.aeA,fractionalId)).json["data"] as {production_order:Record<string,unknown>};
+      assert.equal(fractionalRead.production_order["total_material_cost_minor"],"100");
+      assert.ok(fractionalRead.production_order["journal_entry_id"]);
+      const fractionalLayers=await db.adminExec.query<{count:number;total_cost:string}>(
+        `SELECT count(*)::int AS count,sum(round(remaining_qty_scaled::numeric*unit_cost_minor::numeric/power(10::numeric,unit_scale)))::text AS total_cost
+           FROM public.inventory_fifo_layers WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3 AND remaining_qty_scaled>0`,
+        [world.aeA,world.warehouseA,fractionalFinished]
+      );
+      assert.equal(fractionalLayers.rows[0]?.count,2);
+      assert.equal(fractionalLayers.rows[0]?.total_cost,"100");
+      const fractionalInexactBom=await createBom({code:"M43-BOM-FRACTIONAL-INEXACT",finished:fractionalFinished,component:fractionalRaw,output:"1500",required:"500",scale:3});
+      assert.equal((await createOrder({number:"M43-FRACTIONAL-INEXACT",bom:fractionalInexactBom,qty:"1000",scale:3})).status,409);
+
+      // A nonzero raw cost larger than two finished-unit precision ticks can represent must fail atomically.
+      const splitUom=randomUUID(),splitRaw=randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.units_of_measure (id,accounting_entity_id,code,name,unit_scale) VALUES ($1,$2,$3,'M43 Whole Unit',0)`,
+        [splitUom,world.aeA,`M43-UOM-${randomUUID().slice(0,6)}`]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.items (id,accounting_entity_id,sku,name,uom_id,valuation_method,inventory_account_id,cogs_account_id,revenue_account_id,is_active)
+         VALUES ($1,$2,$3,'M43 Split Raw', $4,'fifo',$5,$6,$7,true)`,
+        [splitRaw,world.aeA,`M43-RAW-${randomUUID().slice(0,6)}`,splitUom,template.rows[0]!.inventory_account_id,template.rows[0]!.cogs_account_id,template.rows[0]!.revenue_account_id]
+      );
+      const splitCost=9223372036854775607n;
+      const splitOpening=await seedOpeningJournal(splitCost,"SPLIT");
+      await seedStock(splitRaw,[{qty:1n,unitCost:splitCost,totalCost:splitCost,scale:0}],splitOpening,"SPLIT-ROLLBACK");
+      const splitBom=await createBom({code:"M43-BOM-SPLIT-ROLLBACK",finished:fractionalFinished,component:splitRaw,output:"2",required:"1",scale:3,lineScale:0});
+      const splitOrder=await createOrder({number:"M43-SPLIT-ROLLBACK",bom:splitBom,qty:"2",scale:3});
+      const splitId=String(orderFrom(splitOrder)["id"]);
+      assert.equal((await action(operator,splitId,"release","m43-split-release-001")).status,200);
+      assert.equal((await action(operator,splitId,"complete","m43-split-complete-001")).status,409);
+      const splitStock=await db.adminExec.query<{qty:string}>(
+        `SELECT on_hand_qty_scaled::text AS qty FROM public.warehouse_stock WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3`,
+        [world.aeA,world.warehouseA,splitRaw]
+      );
+      assert.equal(splitStock.rows[0]?.qty,"1");
+      const splitLayer=await db.adminExec.query<{qty:string;unit_cost:string}>(
+        `SELECT remaining_qty_scaled::text AS qty,unit_cost_minor::text AS unit_cost FROM public.inventory_fifo_layers
+          WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3 AND remaining_qty_scaled>0`,
+        [world.aeA,world.warehouseA,splitRaw]
+      );
+      assert.equal(splitLayer.rows[0]?.qty,"1");
+      assert.equal(splitLayer.rows[0]?.unit_cost,splitCost.toString());
+      const splitIssue=await db.adminExec.query<{count:number}>(
+        `SELECT count(*)::int AS count FROM public.stock_movements
+          WHERE accounting_entity_id=$1 AND document_number='M43-SPLIT-ROLLBACK' AND movement_type='issue'`,
+        [world.aeA]
+      );
+      assert.equal(splitIssue.rows[0]?.count,0,"impossible finished FIFO split must roll back issue movements");
+      const splitRead=(await readOrder(owner,world.aeA,splitId)).json["data"] as {production_order:Record<string,unknown>};
+      assert.equal(splitRead.production_order["status"],"released");
+      assert.equal(splitRead.production_order["journal_entry_id"],null);
+
+      // Reserved stock is unavailable to production even when on-hand alone covers the issue.
+      const reservedRaw=randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.items (id,accounting_entity_id,sku,name,uom_id,valuation_method,inventory_account_id,cogs_account_id,revenue_account_id,is_active)
+         VALUES ($1,$2,$3,'M43 Reserved Raw',$4,'fifo',$5,$6,$7,true)`,
+        [reservedRaw,world.aeA,`M43-RESERVED-${randomUUID().slice(0,6)}`,template.rows[0]!.uom_id,template.rows[0]!.inventory_account_id,template.rows[0]!.cogs_account_id,template.rows[0]!.revenue_account_id]
+      );
+      await seedStock(reservedRaw,[{qty:3000n,unitCost:0n,totalCost:0n,scale:3}],null,"RESERVED");
+      const reservedBom=await createBom({code:"M43-BOM-RESERVED",finished:world.itemA,component:reservedRaw,output:"3000",required:"3000",scale:3});
+      const reservedOrder=await createOrder({number:"M43-RESERVED-STOCK",bom:reservedBom,qty:"3000",scale:3});
+      const reservedId=String(orderFrom(reservedOrder)["id"]);
+      assert.equal((await action(operator,reservedId,"release","m43-reserved-release-001")).status,200);
+      await db.adminExec.query(
+        `UPDATE public.warehouse_stock SET reserved_qty_scaled=1000
+          WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3`,
+        [world.aeA,world.warehouseA,reservedRaw]
+      );
+      const reservedStockBefore=await db.adminExec.query<{on_hand:string;reserved:string}>(
+        `SELECT on_hand_qty_scaled::text AS on_hand,reserved_qty_scaled::text AS reserved FROM public.warehouse_stock
+          WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3`,[world.aeA,world.warehouseA,reservedRaw]
+      );
+      assert.equal(reservedStockBefore.rows[0]?.on_hand,"3000");
+      assert.equal(reservedStockBefore.rows[0]?.reserved,"1000");
+      assert.ok(BigInt(reservedStockBefore.rows[0]!.on_hand)-BigInt(reservedStockBefore.rows[0]!.reserved)<3000n);
+      const reservedFifoBefore=await db.adminExec.query<{id:string;remaining:string;unit_cost:string}>(
+        `SELECT id::text,remaining_qty_scaled::text AS remaining,unit_cost_minor::text AS unit_cost FROM public.inventory_fifo_layers
+          WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3 ORDER BY id`,[world.aeA,world.warehouseA,reservedRaw]
+      );
+      const reservedMovementsBefore=await db.adminExec.query<{id:string;type:string;quantity:string;cost:string}>(
+        `SELECT id::text,movement_type AS type,quantity_scaled::text AS quantity,total_cost_minor::text AS cost FROM public.stock_movements
+          WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3 ORDER BY id`,[world.aeA,world.warehouseA,reservedRaw]
+      );
+      const reservedJournalsBefore=await db.adminExec.query<{id:string;document_number:string;entry_number:string;description:string}>(
+        `SELECT id::text,document_number,entry_number,description FROM public.journal_entries WHERE accounting_entity_id=$1 ORDER BY id`,[world.aeA]
+      );
+      const reservedPostingsBefore=await db.adminExec.query<{journal_entry_id:string;line_no:number;account_id:string;amount:string;base_amount:string;memo:string}>(
+        `SELECT journal_entry_id::text,line_no,account_id::text,amount_minor::text AS amount,base_amount_minor::text AS base_amount,memo
+           FROM public.postings WHERE accounting_entity_id=$1 ORDER BY journal_entry_id,line_no`,[world.aeA]
+      );
+      const reservedComplete=await action(operator,reservedId,"complete","m43-reserved-complete-001");
+      assert.equal(reservedComplete.status,409,JSON.stringify(reservedComplete.json));
+      const reservedStockAfter=await db.adminExec.query<{on_hand:string;reserved:string}>(
+        `SELECT on_hand_qty_scaled::text AS on_hand,reserved_qty_scaled::text AS reserved FROM public.warehouse_stock
+          WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3`,[world.aeA,world.warehouseA,reservedRaw]
+      );
+      const reservedFifoAfter=await db.adminExec.query<{id:string;remaining:string;unit_cost:string}>(
+        `SELECT id::text,remaining_qty_scaled::text AS remaining,unit_cost_minor::text AS unit_cost FROM public.inventory_fifo_layers
+          WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3 ORDER BY id`,[world.aeA,world.warehouseA,reservedRaw]
+      );
+      const reservedMovementsAfter=await db.adminExec.query<{id:string;type:string;quantity:string;cost:string}>(
+        `SELECT id::text,movement_type AS type,quantity_scaled::text AS quantity,total_cost_minor::text AS cost FROM public.stock_movements
+          WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3 ORDER BY id`,[world.aeA,world.warehouseA,reservedRaw]
+      );
+      const reservedJournalsAfter=await db.adminExec.query<{id:string;document_number:string;entry_number:string;description:string}>(
+        `SELECT id::text,document_number,entry_number,description FROM public.journal_entries WHERE accounting_entity_id=$1 ORDER BY id`,[world.aeA]
+      );
+      const reservedPostingsAfter=await db.adminExec.query<{journal_entry_id:string;line_no:number;account_id:string;amount:string;base_amount:string;memo:string}>(
+        `SELECT journal_entry_id::text,line_no,account_id::text,amount_minor::text AS amount,base_amount_minor::text AS base_amount,memo
+           FROM public.postings WHERE accounting_entity_id=$1 ORDER BY journal_entry_id,line_no`,[world.aeA]
+      );
+      assert.deepEqual(reservedStockAfter.rows,reservedStockBefore.rows,"reserved-stock rejection must preserve warehouse_stock");
+      assert.deepEqual(reservedFifoAfter.rows,reservedFifoBefore.rows,"reserved-stock rejection must preserve FIFO layers");
+      assert.deepEqual(reservedMovementsAfter.rows,reservedMovementsBefore.rows,"reserved-stock rejection must preserve stock movements");
+      assert.deepEqual(reservedJournalsAfter.rows,reservedJournalsBefore.rows,"reserved-stock rejection must not alter journal entries");
+      assert.deepEqual(reservedPostingsAfter.rows,reservedPostingsBefore.rows,"reserved-stock rejection must not alter postings");
+      const reservedRead=(await readOrder(owner,world.aeA,reservedId)).json["data"] as {production_order:Record<string,unknown>};
+      assert.equal(reservedRead.production_order["status"],"released");
+
+      // Disabled BOMs and items reject create/update/release; previously released orders remain completable.
+      const seedM43Item=async(label:string,skuPrefix:string):Promise<string>=>{
+        const id=randomUUID();
+        await db.adminExec.query(
+          `INSERT INTO public.items (id,accounting_entity_id,sku,name,uom_id,valuation_method,inventory_account_id,cogs_account_id,revenue_account_id,is_active)
+           VALUES ($1,$2,$3,$4,$5,'wavg',$6,$7,$8,true)`,
+          [id,world.aeA,`${skuPrefix}-${randomUUID().slice(0,6)}`,label,template.rows[0]!.uom_id,template.rows[0]!.inventory_account_id,template.rows[0]!.cogs_account_id,template.rows[0]!.revenue_account_id]
+        );
+        return id;
+      };
+      const exerciseInactiveSetup=async(params:{bom:string;component:string;suffix:string;deactivate:()=>Promise<void>})=>{
+        await seedStock(params.component,[{qty:5000n,unitCost:0n,totalCost:0n,scale:3}],null,params.suffix);
+        const planned=await createOrder({number:`M43-${params.suffix}-PLAN`,bom:params.bom,qty:"1000",scale:3});
+        const plannedId=String(orderFrom(planned)["id"]);
+        const released=await createOrder({number:`M43-${params.suffix}-RELEASED`,bom:params.bom,qty:"1000",scale:3});
+        const releasedId=String(orderFrom(released)["id"]);
+        assert.equal((await action(operator,releasedId,"release",`m43-${params.suffix.toLowerCase()}-release-001`)).status,200);
+        await params.deactivate();
+        assert.equal((await createOrder({number:`M43-${params.suffix}-CREATE`,bom:params.bom,qty:"1000",scale:3})).status,409);
+        const update=await sendSignedCommand({app,method:"PATCH",aeId:world.aeA,subPath:`/production-orders/${plannedId}`,token:operator,payload:{planned_qty_scaled:"2000"}});
+        assert.equal(update.status,409);
+        assert.equal((await action(operator,plannedId,"release",`m43-${params.suffix.toLowerCase()}-plan-release-001`)).status,409);
+        assert.equal((await action(operator,releasedId,"complete",`m43-${params.suffix.toLowerCase()}-complete-001`)).status,200);
+      };
+      const inactiveBomRaw=await seedM43Item("M43 Inactive BOM Raw","M43-INACTIVE-BOM-RAW");
+      const inactiveBom=await createBom({code:"M43-BOM-DEACTIVATED",finished:world.itemA,component:inactiveBomRaw,output:"1000",required:"1000",scale:3});
+      await exerciseInactiveSetup({
+        bom:inactiveBom,component:inactiveBomRaw,suffix:"INACTIVE-BOM",
+        deactivate:async()=>{
+          await db.adminExec.query("ALTER TABLE public.bom_headers DISABLE TRIGGER trg_bom_headers_immutability");
+          try {
+            await db.adminExec.query(`UPDATE public.bom_headers SET is_active=false WHERE accounting_entity_id=$1 AND id=$2`,[world.aeA,inactiveBom]);
+          } finally {
+            await db.adminExec.query("ALTER TABLE public.bom_headers ENABLE TRIGGER trg_bom_headers_immutability");
+          }
+        },
+      });
+      const inactiveComponent=await seedM43Item("M43 Inactive Component","M43-INACTIVE-COMP");
+      const inactiveComponentBom=await createBom({code:"M43-BOM-INACTIVE-COMP",finished:world.itemA,component:inactiveComponent,output:"1000",required:"1000",scale:3});
+      await exerciseInactiveSetup({
+        bom:inactiveComponentBom,component:inactiveComponent,suffix:"INACTIVE-COMP",
+        deactivate:async()=>{await db.adminExec.query(`UPDATE public.items SET is_active=false WHERE accounting_entity_id=$1 AND id=$2`,[world.aeA,inactiveComponent]);},
+      });
+      const inactiveFinished=await seedM43Item("M43 Inactive Finished","M43-INACTIVE-FG");
+      const inactiveFinishedRaw=await seedM43Item("M43 Inactive Finished Raw","M43-INACTIVE-FG-RAW");
+      const inactiveFinishedBom=await createBom({code:"M43-BOM-INACTIVE-FG",finished:inactiveFinished,component:inactiveFinishedRaw,output:"1000",required:"1000",scale:3});
+      await exerciseInactiveSetup({
+        bom:inactiveFinishedBom,component:inactiveFinishedRaw,suffix:"INACTIVE-FG",
+        deactivate:async()=>{await db.adminExec.query(`UPDATE public.items SET is_active=false WHERE accounting_entity_id=$1 AND id=$2`,[world.aeA,inactiveFinished]);},
+      });
+
+      const auditRows=await db.adminExec.query<{action:string;entity_id:string}>(
+        `SELECT action,entity_id FROM public.audit_logs
+          WHERE accounting_entity_id=$1 AND entity_table='production_orders'
+            AND entity_id=ANY($2::uuid[])`,
+        [world.aeA,[orderId,operatorDraftId,plannedCancelId]]
+      );
+      const auditActions=new Set(auditRows.rows.map((row)=>row.action));
+      for(const expected of ["production_order.created","production_order.released","production_order.completed","production_order.updated","production_order.cancelled"]) {
+        assert.ok(auditActions.has(expected),`missing M43 audit action ${expected}`);
+      }
+
+      const tenantBList=await app.request(`/api/v1/entities/${world.aeB}/production-orders`,{headers:{Authorization:`Bearer ${world.tokenByRole.owner_b}`}});
+      assert.equal(tenantBList.status,200);
+      const tenantBData=await tenantBList.json() as {data:{items:readonly unknown[]} };
+      assert.equal(tenantBData.data.items.length,0);
+
+      const reconciliations=await withTenantAppTransaction(db.runner,world.aeA,async(tx)=>{
+        const views=["v_reconciliation_ar","v_reconciliation_ap","v_reconciliation_inventory","v_reconciliation_cash","v_reconciliation_fixed_assets"] as const;
+        const results:{view:string;rows:readonly {variance_minor:string;reconciled:boolean}[]}[]=[];
+        for(const view of views){
+          const result=await tx.query<{variance_minor:string;reconciled:boolean}>(`SELECT variance_minor::text,reconciled FROM public.${view} WHERE accounting_entity_id=$1`,[world.aeA]);
+          results.push({view,rows:result.rows});
+        }
+        return results;
+      });
+      for(const result of reconciliations){
+        assert.equal(result.rows.length,1);
+        assertZeroReconciliations(result.rows);
+        assert.equal(result.rows[0]?.reconciled,true);
+      }
     } finally {
       await db.close();
     }

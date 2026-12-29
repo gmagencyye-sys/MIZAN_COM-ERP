@@ -4668,6 +4668,76 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
             }
           }
         },
+
+        "/entities/{aeId}/production-orders/lookup-options": {
+          get: {
+            operationId: "getProductionOrderLookupOptions",
+            summary: "List active BOMs and warehouses for M43 order entry",
+            parameters: [{ name: "aeId", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
+            responses: { ...standardErrorResponses, "200": { description: "BOM and warehouse lookup options", content: { "application/json": { schema: { $ref: "#/components/schemas/ProductionOrderLookupOptionsResponse" } } } }, "403": { description: "Requires production_order.create or production_order.update" } },
+          },
+        },
+        "/entities/{aeId}/production-orders": {
+          get: {
+            operationId: "listProductionOrders",
+            summary: "List tenant-scoped M43 production orders; cost fields are null without report.cost_margin.read",
+            parameters: [
+              { name: "aeId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+              { name: "status", in: "query", required: false, schema: { $ref: "#/components/schemas/ProductionOrderStatus" } },
+              { name: "search", in: "query", required: false, schema: { type: "string" } },
+            ],
+            responses: { ...standardErrorResponses, "200": { description: "Production order list; sensitive cost fields are redacted without report.cost_margin.read", content: { "application/json": { schema: { $ref: "#/components/schemas/ProductionOrderListResponse" } } } }, "403": { description: "Requires production_order.read" } },
+          },
+          post: {
+            operationId: "createProductionOrder",
+            summary: "Create a planned M43 production order; no stock reservation or accounting effect",
+            parameters: [{ name: "aeId", in: "path", required: true, schema: { type: "string", format: "uuid" } }, idempotencyHeaderParam, requestHashHeaderParam],
+            requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/CreateProductionOrderCommand" } } } },
+            responses: { ...standardErrorResponses, "201": { description: "Production order created", content: { "application/json": { schema: { $ref: "#/components/schemas/ProductionOrderResponse" } } } }, "200": { description: "Idempotent replay", content: { "application/json": { schema: { $ref: "#/components/schemas/ProductionOrderResponse" } } } }, "403": { description: "Requires production_order.create" }, "409": { description: "BOM quantity precision, unit_scale or batch tracking conflict" }, "422": { description: "Invalid production order payload" } },
+          },
+        },
+        "/entities/{aeId}/production-orders/{orderId}": {
+          get: {
+            operationId: "getProductionOrder",
+            summary: "Get M43 production order; cost fields are redacted without report.cost_margin.read",
+            parameters: [{ name: "aeId", in: "path", required: true, schema: { type: "string", format: "uuid" } }, { name: "orderId", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
+            responses: { ...standardErrorResponses, "200": { description: "Production order detail with permission-based cost redaction", content: { "application/json": { schema: { $ref: "#/components/schemas/ProductionOrderResponse" } } } }, "403": { description: "Requires production_order.read" } },
+          },
+          patch: {
+            operationId: "updateProductionOrder",
+            summary: "Update a planned M43 production order",
+            parameters: [{ name: "aeId", in: "path", required: true, schema: { type: "string", format: "uuid" } }, { name: "orderId", in: "path", required: true, schema: { type: "string", format: "uuid" } }, idempotencyHeaderParam, requestHashHeaderParam],
+            requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/UpdateProductionOrderCommand" } } } },
+            responses: { ...standardErrorResponses, "200": { description: "Updated production order", content: { "application/json": { schema: { $ref: "#/components/schemas/ProductionOrderResponse" } } } }, "403": { description: "Requires production_order.update" }, "409": { description: "Order is not planned" } },
+          },
+        },
+        "/entities/{aeId}/production-orders/{orderId}/release": {
+          post: {
+            operationId: "releaseProductionOrder",
+            summary: "Release a planned M43 order without reserving or consuming inventory",
+            parameters: [{ name: "aeId", in: "path", required: true, schema: { type: "string", format: "uuid" } }, { name: "orderId", in: "path", required: true, schema: { type: "string", format: "uuid" } }, idempotencyHeaderParam, requestHashHeaderParam],
+            requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/ReleaseProductionOrderCommand" } } } },
+            responses: { ...standardErrorResponses, "200": { description: "Order released", content: { "application/json": { schema: { $ref: "#/components/schemas/ProductionOrderResponse" } } } }, "403": { description: "Requires production_order.release" }, "409": { description: "Invalid lifecycle transition" } },
+          },
+        },
+        "/entities/{aeId}/production-orders/{orderId}/complete": {
+          post: {
+            operationId: "completeProductionOrder",
+            summary: "Atomically issue BOM components, receive finished FIFO layers, post balanced inventory_control GL, and complete the order",
+            parameters: [{ name: "aeId", in: "path", required: true, schema: { type: "string", format: "uuid" } }, { name: "orderId", in: "path", required: true, schema: { type: "string", format: "uuid" } }, idempotencyHeaderParam, requestHashHeaderParam],
+            requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/CompleteProductionOrderCommand" } } } },
+            responses: { ...standardErrorResponses, "200": { description: "Order completed; zero-cost orders have null journal_entry_id", content: { "application/json": { schema: { $ref: "#/components/schemas/ProductionOrderResponse" } } } }, "403": { description: "Requires production_order.complete" }, "409": { description: "Insufficient stock, inexact quantity/cost split, unit_scale mismatch, batch tracking or invalid transition" } },
+          },
+        },
+        "/entities/{aeId}/production-orders/{orderId}/cancel": {
+          post: {
+            operationId: "cancelProductionOrder",
+            summary: "Cancel a planned or released M43 order; completed orders cannot be reversed",
+            parameters: [{ name: "aeId", in: "path", required: true, schema: { type: "string", format: "uuid" } }, { name: "orderId", in: "path", required: true, schema: { type: "string", format: "uuid" } }, idempotencyHeaderParam, requestHashHeaderParam],
+            requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/CancelProductionOrderCommand" } } } },
+            responses: { ...standardErrorResponses, "200": { description: "Order cancelled", content: { "application/json": { schema: { $ref: "#/components/schemas/ProductionOrderResponse" } } } }, "403": { description: "Requires production_order.cancel (owner/admin)" }, "409": { description: "Only planned/released orders may be cancelled" } },
+          },
+        },
         "/entities/{aeId}/boms/lookup-options": {
           get: {
             operationId: "getBomLookupOptions",
@@ -4747,6 +4817,22 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
         },
       },
       schemas: {
+
+        ProductionOrderQuantity: { type: "string", pattern: "^[1-9]\\d*$", description: "Positive signed BIGINT decimal string; no JSON floating-point quantities." },
+        ProductionOrderStatus: { type: "string", enum: ["planned", "released", "completed", "cancelled"] },
+        CreateProductionOrderPayload: { type: "object", additionalProperties: false, required: ["order_number", "bom_header_id", "warehouse_id", "planned_qty_scaled", "unit_scale"], properties: { order_number: { type: "string", minLength: 1, maxLength: 64 }, bom_header_id: { type: "string", format: "uuid" }, warehouse_id: { type: "string", format: "uuid" }, planned_qty_scaled: { $ref: "#/components/schemas/ProductionOrderQuantity" }, unit_scale: { type: "integer", minimum: 0, maximum: 6 } } },
+        UpdateProductionOrderPayload: { type: "object", additionalProperties: false, minProperties: 1, properties: { order_number: { type: "string", minLength: 1, maxLength: 64 }, warehouse_id: { type: "string", format: "uuid" }, planned_qty_scaled: { $ref: "#/components/schemas/ProductionOrderQuantity" } } },
+        CancelProductionOrderPayload: { type: "object", additionalProperties: false, required: ["cancel_reason"], properties: { cancel_reason: { type: "string", minLength: 3, maxLength: 500 } } },
+        CreateProductionOrderCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/CreateProductionOrderPayload" } } }] },
+        UpdateProductionOrderCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/UpdateProductionOrderPayload" } } }] },
+        CancelProductionOrderCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/CancelProductionOrderPayload" } } }] },
+        ProductionOrderRecord: { type: "object", required: ["id","accounting_entity_id","order_number","bom_header_id","finished_item_id","finished_item_name","warehouse_id","warehouse_code","planned_qty_scaled","completed_qty_scaled","unit_scale","status","created_at_utc"], properties: { id: { type: "string", format: "uuid" }, accounting_entity_id: { type: "string", format: "uuid" }, order_number: { type: "string" }, bom_header_id: { type: "string", format: "uuid" }, finished_item_id: { type: "string", format: "uuid" }, finished_item_name: { type: "string" }, warehouse_id: { type: "string", format: "uuid" }, warehouse_code: { type: "string" }, planned_qty_scaled: { $ref: "#/components/schemas/ProductionOrderQuantity" }, completed_qty_scaled: { type: "string", pattern: "^(0|[1-9]\\d*)$" }, unit_scale: { type: "integer", minimum: 0, maximum: 6 }, status: { $ref: "#/components/schemas/ProductionOrderStatus" }, released_at_utc: { type: ["string","null"], format: "date-time" }, released_by_user_id: { type: ["string","null"], format: "uuid" }, completed_at_utc: { type: ["string","null"], format: "date-time" }, completed_by_user_id: { type: ["string","null"], format: "uuid" }, cancelled_at_utc: { type: ["string","null"], format: "date-time" }, cancelled_by_user_id: { type: ["string","null"], format: "uuid" }, cancel_reason: { type: ["string","null"], maxLength: 500 }, total_material_cost_minor: { type: ["string","null"], description: "BigInt minor units; null when report.cost_margin.read is absent." }, currency_code: { type: ["string","null"], description: "Redacted when report.cost_margin.read is absent." }, journal_entry_id: { type: ["string","null"], format: "uuid", description: "Redacted when report.cost_margin.read is absent; null for zero material cost." }, created_at_utc: { type: "string", format: "date-time" }, updated_at_utc: { type: ["string","null"], format: "date-time" } } },
+        ProductionOrderResponse: { type: "object", required: ["ok","data"], properties: { ok: { type: "boolean" }, data: { type: "object", required: ["production_order"], properties: { production_order: { $ref: "#/components/schemas/ProductionOrderRecord" } } } } },
+        ProductionOrderListResponse: { type: "object", required: ["ok","data"], properties: { ok: { type: "boolean" }, data: { type: "object", required: ["items"], properties: { items: { type: "array", items: { $ref: "#/components/schemas/ProductionOrderRecord" } } } } } },
+        ProductionOrderLookupOptionsResponse: { type: "object", required: ["ok","data"], properties: { ok: { type: "boolean" }, data: { type: "object", required: ["boms","warehouses"], properties: { boms: { type: "array", items: { type: "object", required: ["id","bom_code","finished_item_id","finished_item_name","output_qty_scaled","unit_scale"], properties: { id: { type: "string", format: "uuid" }, bom_code: { type: "string" }, finished_item_id: { type: "string", format: "uuid" }, finished_item_name: { type: "string" }, output_qty_scaled: { type: "string" }, unit_scale: { type: "integer" } } } }, warehouses: { type: "array", items: { type: "object", required: ["id","code","name"], properties: { id: { type: "string", format: "uuid" }, code: { type: "string" }, name: { type: "string" } } } } } } } },
+        ProductionOrderActionPayload: { type: "object", additionalProperties: false },
+        ReleaseProductionOrderCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/ProductionOrderActionPayload" } } }] },
+        CompleteProductionOrderCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/ProductionOrderActionPayload" } } }] },
         BomQuantity: { type: "string", pattern: "^(0|[1-9]\\d*)$", description: "Positive signed BIGINT decimal string; never JSON number." },
         BomLinePayload: { type: "object", additionalProperties: false, required: ["component_item_id", "line_no", "required_qty_scaled", "unit_scale"], properties: { component_item_id: { type: "string", format: "uuid" }, line_no: { type: "integer", minimum: 1 }, required_qty_scaled: { $ref: "#/components/schemas/BomQuantity" }, unit_scale: { type: "integer", minimum: 0, maximum: 6 } } },
         CreateBomPayload: { type: "object", additionalProperties: false, required: ["bom_code", "finished_item_id", "output_qty_scaled", "unit_scale", "lines"], properties: { bom_code: { type: "string", minLength: 1, maxLength: 64 }, finished_item_id: { type: "string", format: "uuid" }, output_qty_scaled: { $ref: "#/components/schemas/BomQuantity" }, unit_scale: { type: "integer", minimum: 0, maximum: 6 }, supersedes_bom_header_id: { type: ["string", "null"], format: "uuid" }, effective_from: { type: ["string", "null"], format: "date" }, effective_to: { type: ["string", "null"], format: "date" }, notes: { type: ["string", "null"], maxLength: 2000 }, lines: { type: "array", minItems: 1, items: { $ref: "#/components/schemas/BomLinePayload" } } } },

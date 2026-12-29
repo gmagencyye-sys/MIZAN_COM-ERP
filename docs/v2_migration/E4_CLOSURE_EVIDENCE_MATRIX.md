@@ -360,3 +360,36 @@ Maintenance expenses are operational records only. This PR intentionally creates
 - M41 root correction is being implemented in PR #28: forward migration `0037`, nullable actual-cost model, field completion separated from financial pricing, one-time finalized pricing, pending-pricing counter, actual-cost redaction-state flag, per-work-order assignment state, OpenAPI and PG/REST/Chromium coverage.
 - **M41 status: IN PROGRESS / NOT CLOSED.** PR #28 requires 10/10 SUCCESS on its exact final HEAD, release evidence and independent Claude review. No merge or E4 closure claim is authorized by this update.
 - Android parity remains `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`; no Android implementation is claimed.
+
+
+---
+
+## 2026-12-29 — PR #28 M41 root closure verified; PR #29 M43 execution
+
+### PR #28 closure evidence (Web/PG closure; Android freeze remains)
+
+| Evidence | Verified value |
+|---|---|
+| PR state | #28 CLOSED and MERGED |
+| PR-head validation | Run #594 / Actions run `52444936590` — success on exact PR head |
+| Main-push validation | Run #595 / Actions run `52446150035` — 10/10 SUCCESS |
+| Merge SHA / current main baseline | `1fb3d55a0e8a30d0504b4b5febbcbd54e02be1bb` |
+| Forward migration count | 37 (`0001..0037`) |
+| FORCE ROW LEVEL SECURITY | 152 public tables |
+| Historical closed rows | Existing closed production/work-order rows whose legacy material-cost value is `0` remain unchanged and immutable; no backfill or reinterpretation. |
+
+The PR-head and main-push runs were independently retrieved from GitHub Actions; the main branch currently points to the stated merge SHA. This closes the Web/PG M41 root-correction evidence for PR #28 only. It does not close Android parity or authorize PR #30.
+
+### PR #29 — M43 Production & Manufacturing Orders (implementation in progress; not closed)
+
+| Layer | Current evidence | Closure state |
+|---|---|---|
+| Web UI | `ProductionOrdersView.tsx`: Online-Only; Arabic/English; Light/Dark tokens; permission-driven action and cost projection | Implemented in branch; CI/E2E proof pending |
+| REST / Zod / OpenAPI | Production-order lifecycle routes, schemas, generated OpenAPI paths and response schemas | Implemented; generator parity job pending |
+| PostgreSQL | Forward-only `0038_e4_m43_production_orders_hardening.sql`; existing `production_orders` and inventory/GL tables only; FORCE RLS target remains 152 | Implemented; PG16/17 proof pending |
+| Inventory / GL | Atomic complete path, exact component quantities, two exact finished FIFO layers, zero-cost NULL journal reference | Regression tests added; 0.00 proof pending CI |
+| RBAC / Audit | Existing six M43 permissions; operator completion with cost redaction; create/update/release/complete/cancel audit paths | Regression tests added; CI proof pending |
+| Chromium | Independent M43 BOM and operator create→release→complete path; owner/operator cost projection checks | E2E added; exact-head CI proof pending |
+| Android | No app/** or Room v8 changes permitted | `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE` |
+
+PR #29's HEAD is intentionally treated as a live GitHub value rather than pinned in this evidence entry because implementation commits continue during the initial build. No CI run ID is recorded as final evidence here: only a run completed on the exact final PR HEAD can support RELEASE_READY. M43 remains NOT CLOSED until PG16/17, Web, OpenAPI parity, reconciliation, RBAC/Audit and Chromium E2E all pass on the same exact HEAD.

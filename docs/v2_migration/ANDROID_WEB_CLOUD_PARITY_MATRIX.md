@@ -13,7 +13,7 @@ Purpose: Track native Android Cloud Mode versus Web Online-Only feature parity. 
 
 Android freeze rule: GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE remains an open V1.0 obligation. It only means app/** and Room v8 are frozen until a separate explicit E5 Owner unlock. It is not a waiver, match, or closure.
 
-## E4 modules M32–M42
+## E4 modules M32–M43
 
 | Module | Android Cloud evidence / limitation | Web Online-Only evidence | Status |
 |---|---|---|---|
@@ -26,15 +26,16 @@ Android freeze rule: GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE remains an open V1.0
 | M38 Payroll Runs & Disbursement | No complete Android Cloud payroll-run/disbursement lifecycle verified. | PayrollRunsView.tsx; HR/payroll REST routes. | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE |
 | M39 Asset & Property Rental Leases | Native Room rental/maintenance sources exist; no equivalent Android Cloud maintenance-record CRUD route/client was found. Local maintenance is not Cloud parity. | RentalLeasesView.tsx; PR #26 introduces RentalMaintenanceRecordsSection.tsx and the Online-Only REST/PG lifecycle. | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE |
 | M40 Projects & Time Tracking | No dedicated Android Cloud project/time-entry lifecycle verified. | ProjectsTimeView.tsx; project/time-entry REST/PG paths. | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE |
-| M41 Work Orders & Maintenance | Local/native maintenance screens or repositories are not evidence of Cloud sync; Android Cloud parity remains unverified. | WorkOrdersView.tsx; PR #28 adds nullable actual cost, field completion without financial input, one-time deferred pricing, and per-order assignment state (Web evidence pending CI). | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE |
-| M42 Bill of Materials (BOM) | Android Cloud BOM management is not evidenced. | BomView.tsx; PR #27 adds bom.read-only and save/deactivate error-banner browser regressions. | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE |
+| M41 Work Orders & Maintenance | Local/native maintenance screens or repositories are not evidence of Cloud sync; Android Cloud parity remains unverified. | WorkOrdersView.tsx; PR #28 merged M41 root closure with Run #594 and main Run #595 10/10 on `1fb3d55a0e8a30d0504b4b5febbcbd54e02be1bb`. | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE |
+| M42 Bill of Materials (BOM) | Android Cloud BOM management is not evidenced. | BomView.tsx; PR #27 adds `bom.read`-only view and save/deactivate error-banner browser regressions. | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE |
+| M43 Production & Manufacturing Orders | No Android Cloud production-order lifecycle is evidenced; app/** and Room v8 remain frozen. | ProductionOrdersView.tsx; PR #29 adds Online-Only create/update/release/complete/cancel UI, cost permission projection and REST/PG lifecycle. Chromium proof is pending exact-head CI. | GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE |
 
 ## Controls and governance
 
 1. All listed gaps remain mandatory V1.0 obligations. E5 requires a separate explicit Owner unlock for app/** and Room v8; ADR-025 acceptance alone does not unlock them.
 2. PR #26 does not change Android source or Room v8.
 3. M32–M34 have Batch 3 Cloud-backed code on both platforms, but remain NOT_VERIFIED until module-level action, field, permission, lifecycle and error-state crosswalks are complete.
-4. M35–M42 gaps are open and are not deferred outside V1.0.
+4. M35–M43 gaps are open and are not deferred outside V1.0.
 5. is_implemented=true, route existence, local Room persistence, or a green generic CI job is insufficient to change a row to MATCHED.
 6. Vertical proof remains UI → Logic → REST/OpenAPI → PostgreSQL/RLS/grants → Operational/Financial Effect → RBAC → Audit → PG16/17 → Chromium E2E.
 7. PR #26 main-push Run #513 (`52403188154`) completed 10/10 SUCCESS on merge SHA `58513600f2d7db381fa50d3cf6662eda70489df1`. PR #27 does not unlock Android or Room v8.
@@ -50,6 +51,12 @@ Android freeze rule: GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE remains an open V1.0
 
 ## 2026-12-29 — M41 parity execution status (PR #28)
 
-- Web: M41 root-correction implementation is in progress on PR #28; not yet parity-closed. Exact-head CI and Chromium evidence are pending.
+- Web: PR #28 is closed/merged; PR-head Run #594 and main-push Run #595 (10/10 SUCCESS) verify the M41 Web/PG root correction on merge SHA `1fb3d55a0e8a30d0504b4b5febbcbd54e02be1bb`.
 - Android: `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`. No Android code or Room schema change is authorized or claimed.
-- Overall M41 parity status remains **NOT MATCHED / NOT CLOSED** until the Web closure evidence is complete and the Android freeze is separately lifted by Owner authority.
+- Overall M41 remains **NOT MATCHED** because Android Cloud parity is still an open mandatory V1.0 gap; Web closure does not imply cross-platform parity.
+
+## 2026-12-29 — M43 parity execution status (PR #29)
+
+- Web: M43 Online-Only UI and API implementation is in progress on PR #29; exact-head PG16/17, Web, OpenAPI parity and Chromium evidence remain pending.
+- Android: `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`. No Android code or Room schema change is authorized or claimed.
+- Overall M43 parity remains **NOT MATCHED / NOT CLOSED**. The Android gap remains a mandatory V1.0 obligation; no deferral or waiver is implied.

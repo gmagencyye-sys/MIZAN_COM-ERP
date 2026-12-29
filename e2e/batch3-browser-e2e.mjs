@@ -18,7 +18,7 @@ import { pathToFileURL } from "node:url";
  *     -> Real Vite Production Preview Server (web-app/dist)
  *     -> Real Firebase Auth Emulator (2 distinct volatile In-Memory ID Tokens)
  *     -> Real Node.js HTTP Server (node:http + Hono + strict CORS + Canonical Hash v1)
- *     -> Live PostgreSQL Database (Migrations 0001..0031 + 151 ENABLE/FORCE RLS tenant tables)
+ *     -> Live PostgreSQL Database (Migrations 0001..0038 + 152 FORCE RLS tenant tables)
  *     -> REST JSON Response -> Real Browser UI Assertions + Direct PostgreSQL Assertions
  *
  * Fails honestly with explicit "STATUS: BLOCKED" exit code 2 if Chromium/Playwright,
@@ -281,7 +281,7 @@ async function main() {
         return pgRepo.withTenantAppTransaction(runner, aeId, ...args);
       });
     };
-    assert.equal(appliedMigrations.length, 37, "Expected all 37 forward-only migrations (0001..0037)");
+    assert.equal(appliedMigrations.length, 38, "Expected all 38 forward-only migrations (0001..0037)");
     assert.equal(appliedMigrations[35]?.filename, "0036_e4_m39_rental_maintenance_records.sql");
     assert.equal(appliedMigrations[36]?.filename, "0037_e4_m41_nullable_actual_cost.sql");
     assert.equal(appliedMigrations[20]?.filename, "0021_batch_b0_fefo_inventory_integrity.sql");
@@ -674,10 +674,13 @@ async function main() {
 
     const makerContext = await browser.newContext({ viewport: { width: 1440, height: 960 } });
     const checkerContext = await browser.newContext({ viewport: { width: 1440, height: 960 } });
+    const operatorContext = await browser.newContext({ viewport: { width: 1440, height: 960 } });
     const makerPage = await makerContext.newPage();
     const checkerPage = await checkerContext.newPage();
+    const operatorPage = await operatorContext.newPage();
     attachDiagnostics(makerPage);
     attachDiagnostics(checkerPage);
+    attachDiagnostics(operatorPage);
 
     const emitSafeDiag = async (targetPage, stage, err) => {
       let domState = null;
@@ -957,11 +960,14 @@ async function main() {
       );
       await targetPage.fill('[data-testid="config-entity-id"]', aeId);
       await targetPage.fill('[data-testid="config-period-id"]', aprilPeriodId);
-      await Promise.all([
-        targetPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${aeId}/context`) && r.status() === 200),
-        targetPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${aeId}/fiscal-periods`) && r.status() === expectedFiscalPeriodStatus),
+      const [contextResponse, fiscalPeriodResponse] = await Promise.all([
+        targetPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${aeId}/context`)),
+        targetPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${aeId}/fiscal-periods`)),
         targetPage.click('[data-testid="connect-refresh-btn"]'),
       ]);
+      const fiscalPeriodBody = await fiscalPeriodResponse.text();
+      assert.equal(contextResponse.status(), 200, `context endpoint returned ${contextResponse.status()}`);
+      assert.equal(fiscalPeriodResponse.status(), expectedFiscalPeriodStatus, `fiscal-period endpoint returned ${expectedFiscalPeriodStatus}; method=${fiscalPeriodResponse.request().method()}; body=${fiscalPeriodBody.slice(0, 300)}`);
       await targetPage.waitForSelector('[data-testid="connect-refresh-btn"]:not([disabled])');
       await targetPage.waitForFunction(
         () => document.querySelector('[data-testid="loaded-currency-summary"]')?.textContent?.includes("SAR (10^2)")
@@ -987,6 +993,8 @@ async function main() {
     await signInAndSync(makerPage, makerEmail);
     await checkerPage.goto(viteOrigin, { waitUntil: "networkidle" });
     await signInAndSync(checkerPage, checkerEmail);
+    await operatorPage.goto(viteOrigin, { waitUntil: "networkidle" });
+    await signInAndSync(operatorPage, operatorEmail, { fiscalPeriodStatus: 403 });
 
     const topbarEl = makerPage.locator('[data-testid="topbar-context"]');
     const topbarText = await topbarEl.textContent();
@@ -5075,6 +5083,199 @@ async function main() {
     assert.equal(await checkerPage.getByTestId("m42-edit-"+m42BomId).count(),0,"Inactive BOM must hide edit controls after reload");
     assert.equal(await checkerPage.getByTestId("m42-deactivate-"+m42BomId).count(),0,"Inactive BOM must hide deactivate controls after reload");
     console.log("E4_M42_BOM_BROWSER_E2E=PASS (Chromium create/update/deactivate/reload, active M18 items, audit trail, zero accounting/inventory/production effects)");
+
+    // --- E4 Slice 7: M43 Production Orders — independent BOM, exact two-layer FIFO cost, operator UI ---
+    const m43Suffix = randomUUID().slice(0, 8).toUpperCase();
+    const m43OrderNumber = "M43-PO-" + m43Suffix;
+    const m43RawItemRes = await signedApiRequest(checkerAuth.idToken, "POST", "/items", {
+      sku: "M43-RAW-" + m43Suffix, name: "M43 Raw Material " + m43Suffix,
+      item_type: "stock", uom_id: e3UomId, valuation_method: "fifo", default_unit_price_minor: "0",
+      inventory_account_id: invAccId, cogs_account_id: cogsAccId, revenue_account_id: revAccId,
+    });
+    assert.equal(m43RawItemRes.status, 201, "M43 raw stock item seed must return 201");
+    const m43RawItemId = m43RawItemRes.json.resource_id;
+    const m43FinishedItemRes = await signedApiRequest(checkerAuth.idToken, "POST", "/items", {
+      sku: "M43-FG-" + m43Suffix, name: "M43 Finished Good " + m43Suffix,
+      item_type: "stock", uom_id: e3UomId, valuation_method: "fifo", default_unit_price_minor: "0",
+      inventory_account_id: invAccId, cogs_account_id: cogsAccId, revenue_account_id: revAccId,
+    });
+    assert.equal(m43FinishedItemRes.status, 201, "M43 finished stock item seed must return 201");
+    const m43FinishedItemId = m43FinishedItemRes.json.resource_id;
+
+    const m43OpeningJeId = randomUUID();
+    const m43DocNo = "M43-OPEN-" + m43Suffix;
+    const m43Today = new Date().toISOString().slice(0, 10);
+    await asOwner(aeId, async (tx) => {
+      const coveringPeriod = await tx.query(
+        `SELECT id FROM public.fiscal_periods
+          WHERE accounting_entity_id=$1 AND status='open'
+            AND start_date <= $2::date AND end_date >= $2::date
+          ORDER BY start_date DESC LIMIT 1`,
+        [aeId, m43Today]
+      );
+      assert.ok(coveringPeriod.rows[0]?.id, "M43 opening journal must use an existing open fiscal period covering today");
+      const m43PeriodId = coveringPeriod.rows[0].id;
+      const seq = await tx.query("SELECT public.fn_allocate_document_sequence($1::uuid, 'GLOBAL', 'JE_ENTRY_NUM')::text AS seq", [aeId]);
+      await tx.query(
+        `INSERT INTO public.journal_entries (
+           id, accounting_entity_id, site_id, document_number, entry_number, fiscal_period_id,
+           entry_date, description, idempotency_key, request_hash, entity_name_snapshot,
+           created_by_user_id, created_by_name, created_by_role, updated_by_user_id, updated_by_name
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,repeat('a',64),
+                   'Al-Mizan Batch 3 Holding SA',$10,'Salma Batch3 Checker','owner',$10,'Salma Batch3 Checker')`,
+        [m43OpeningJeId, aeId, siteId, m43DocNo, seq.rows[0].seq, m43PeriodId, m43Today, "M43 opening stock", "m43-opening-" + m43Suffix, checkerId]
+      );
+      await tx.query(
+        `INSERT INTO public.postings (
+           accounting_entity_id, journal_entry_id, line_no, account_id, currency_code,
+           amount_minor, exchange_rate, base_amount_minor, memo
+         ) VALUES
+           ($1,$2,1,$3,'SAR',100,1.000000,100,'M43 opening inventory'),
+           ($1,$2,2,$4,'SAR',-100,1.000000,-100,'M43 opening equity')`,
+        [aeId, m43OpeningJeId, invAccId, openingEquityId]
+      );
+      const m43SeedLayers = [{ qty: 100, unitCost: 34, totalCost: 34 }, { qty: 200, unitCost: 33, totalCost: 66 }];
+      for (const [index, layer] of m43SeedLayers.entries()) {
+        const movementId = randomUUID();
+        const movementNo = m43DocNo + "-" + (index + 1);
+        const occurred = new Date(Date.parse(m43Today + "T00:00:00.000Z") + index * 1000).toISOString();
+        await tx.query(
+          `INSERT INTO public.stock_movements (
+             id, accounting_entity_id, document_number, item_id, warehouse_id, movement_type,
+             quantity_scaled, unit_scale, unit_cost_minor, total_cost_minor, journal_entry_id,
+             created_by_user_id, created_by_name, created_at_utc
+           ) VALUES ($1,$2,$3,$4,$5,'receipt',$6,2,$7,$8,$9,$10,'Salma Batch3 Checker',$11)`,
+          [movementId, aeId, movementNo, m43RawItemId, e3WarehouseId, layer.qty, layer.unitCost, layer.totalCost, m43OpeningJeId, checkerId, occurred]
+        );
+        await tx.query(
+          `INSERT INTO public.inventory_fifo_layers (
+             accounting_entity_id, item_id, warehouse_id, source_movement_id,
+             received_at_utc, initial_qty_scaled, remaining_qty_scaled, unit_scale, unit_cost_minor
+           ) VALUES ($1,$2,$3,$4,$5,$6,$6,2,$7)`,
+          [aeId, m43RawItemId, e3WarehouseId, movementId, occurred, layer.qty, layer.unitCost]
+        );
+      }
+      await tx.query(
+        `INSERT INTO public.warehouse_stock (
+           accounting_entity_id, warehouse_id, item_id, on_hand_qty_scaled, reserved_qty_scaled
+         ) VALUES ($1,$2,$3,300,0)`,
+        [aeId, e3WarehouseId, m43RawItemId]
+      );
+    });
+
+    // This BOM is deliberately independent from the M42 lifecycle fixtures.
+    const m43BomRes = await signedApiRequest(checkerAuth.idToken, "POST", "/boms", {
+      bom_code: "M43-BOM-" + m43Suffix, finished_item_id: m43FinishedItemId,
+      output_qty_scaled: "300", unit_scale: 2,
+      lines: [{ component_item_id: m43RawItemId, line_no: 1, required_qty_scaled: "300", unit_scale: 2 }],
+    });
+    assert.equal(m43BomRes.status, 201, "M43 independent BOM must return 201");
+    const m43BomId = m43BomRes.json.data?.bom?.id;
+    assert.ok(m43BomId, "M43 BOM id must be returned");
+
+    await clickNavTestId(operatorPage, "nav-operations");
+    await operatorPage.getByTestId("operations-tab-production-orders").click();
+    await operatorPage.getByTestId("m43-production-orders-view").waitFor();
+    await operatorPage.getByTestId("m43-order-number").fill(m43OrderNumber);
+    await operatorPage.getByTestId("m43-bom").selectOption(String(m43BomId));
+    await operatorPage.getByTestId("m43-warehouse").selectOption(e3WarehouseId);
+    await operatorPage.getByTestId("m43-planned-qty").fill("300");
+    const [m43CreateResponse] = await Promise.all([
+      operatorPage.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/production-orders")),
+      operatorPage.getByTestId("m43-save").click(),
+    ]);
+    assert.equal(m43CreateResponse.status(), 201, "M43 operator create must return 201");
+    const m43CreatedRow = operatorPage.getByTestId("m43-order-" + m43OrderNumber);
+    await m43CreatedRow.waitFor();
+    assert.equal(await operatorPage.getByTestId("m43-cost-" + m43OrderNumber).count(), 0, "operator must not see material cost");
+
+    const [m43ReleaseResponse] = await Promise.all([
+      operatorPage.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/release")),
+      operatorPage.getByTestId("m43-release-" + m43OrderNumber).click(),
+    ]);
+    assert.equal(m43ReleaseResponse.status(), 200);
+    await operatorPage.getByTestId("m43-complete-" + m43OrderNumber).waitFor();
+    const [m43CompleteResponse] = await Promise.all([
+      operatorPage.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/complete")),
+      operatorPage.getByTestId("m43-complete-" + m43OrderNumber).click(),
+    ]);
+    assert.equal(m43CompleteResponse.status(), 200);
+    const m43OperatorResponse = await m43CompleteResponse.json();
+    assert.equal(m43OperatorResponse.data.production_order.status, "completed");
+    assert.equal(m43OperatorResponse.data.production_order.total_material_cost_minor, null);
+    assert.equal(m43OperatorResponse.data.production_order.currency_code, null);
+    assert.equal(m43OperatorResponse.data.production_order.journal_entry_id, null);
+    await m43CreatedRow.waitFor();
+    await operatorPage.getByTestId("m43-complete-" + m43OrderNumber).waitFor({ state: "detached" });
+    assert.equal(await operatorPage.getByTestId("m43-cost-" + m43OrderNumber).count(), 0);
+    await operatorPage.reload({ waitUntil: "networkidle" });
+    await signInAndSync(operatorPage, operatorEmail, { fiscalPeriodStatus: 403 });
+    await operatorPage.getByTestId("nav-operations").waitFor();
+    await clickNavTestId(operatorPage, "nav-operations");
+    await operatorPage.getByTestId("operations-tab-production-orders").click();
+    await operatorPage.getByTestId("m43-order-" + m43OrderNumber).waitFor();
+    assert.equal(await operatorPage.getByTestId("m43-cost-" + m43OrderNumber).count(), 0, "operator cost redaction must persist after page reload");
+
+    const m43Persisted = await asOwner(aeId, async (tx) => {
+      const order = await tx.query(
+        `SELECT id,status,total_material_cost_minor::text AS total_material_cost_minor,journal_entry_id
+           FROM public.production_orders WHERE accounting_entity_id=$1 AND order_number=$2`,
+        [aeId, m43OrderNumber]
+      );
+      const m43FinishedLayers = await tx.query(
+        `SELECT count(*)::int AS count,
+                sum(round(remaining_qty_scaled::numeric*unit_cost_minor::numeric/power(10::numeric,unit_scale)))::text AS total_cost
+           FROM public.inventory_fifo_layers WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3 AND remaining_qty_scaled>0`,
+        [aeId, e3WarehouseId, m43FinishedItemId]
+      );
+      const movements = await tx.query(
+        `SELECT movement_type,sum(quantity_scaled)::text AS quantity FROM public.stock_movements
+          WHERE accounting_entity_id=$1 AND document_number=$2 GROUP BY movement_type`,
+        [aeId, m43OrderNumber]
+      );
+      const stock = await tx.query(
+        `SELECT item_id,on_hand_qty_scaled::text AS quantity FROM public.warehouse_stock
+          WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=ANY($3::uuid[])`,
+        [aeId, e3WarehouseId, [m43RawItemId,m43FinishedItemId]]
+      );
+      const postings = await tx.query(
+        `SELECT sum(amount_minor)::text AS net,count(*)::int AS lines FROM public.postings
+          WHERE accounting_entity_id=$1 AND journal_entry_id=$2`,
+        [aeId, order.rows[0].journal_entry_id]
+      );
+      return { order: order.rows[0], layers: m43FinishedLayers.rows[0], movements: movements.rows, stock: stock.rows, postings: postings.rows[0] };
+    });
+    assert.equal(m43Persisted.order.status, "completed");
+    assert.equal(m43Persisted.order.total_material_cost_minor, "100");
+    assert.ok(m43Persisted.order.journal_entry_id);
+    assert.equal(m43Persisted.layers.count, 2);
+    assert.equal(m43Persisted.layers.total_cost, "100", "two finished FIFO layers must reconcile exactly to 100 minor units");
+    assert.deepEqual(m43Persisted.movements.map((x) => [x.movement_type,x.quantity]).sort(), [["issue","-300"],["receipt","300"]]);
+    assert.equal(m43Persisted.stock.find((x) => x.item_id === m43RawItemId)?.quantity, "0");
+    assert.equal(m43Persisted.stock.find((x) => x.item_id === m43FinishedItemId)?.quantity, "300");
+    assert.equal(m43Persisted.postings.net, "0");
+    assert.equal(m43Persisted.postings.lines, 2);
+
+    await clickNavTestId(checkerPage, "nav-operations");
+    await checkerPage.getByTestId("operations-tab-production-orders").click();
+    const m43OwnerRow = checkerPage.getByTestId("m43-order-" + m43OrderNumber);
+    await m43OwnerRow.waitFor();
+    const m43OwnerCost = checkerPage.getByTestId("m43-cost-" + m43OrderNumber);
+    await m43OwnerCost.waitFor();
+    assert.match(await m43OwnerCost.innerText(), /^100 SAR$/);
+    const m43ArabicView = checkerPage.getByTestId("m43-production-orders-view");
+    assert.match(await m43ArabicView.innerText(), /أوامر الإنتاج والتصنيع/);
+    assert.equal(await checkerPage.getByTestId("layout-root").evaluate((el) => el.classList.contains("dark")), false, "initial Light theme must be active");
+    await clickNavTestId(checkerPage, "nav-settings");
+    await checkerPage.getByTestId("settings-tab-general").click();
+    await checkerPage.getByRole("button", { name: "English (LTR)" }).click();
+    await checkerPage.getByRole("button", { name: "Switch to Dark Mode" }).click();
+    await clickNavTestId(checkerPage, "nav-operations");
+    await checkerPage.getByTestId("operations-tab-production-orders").click();
+    await checkerPage.getByText("Production & Manufacturing Orders (M43)").waitFor();
+    assert.equal(await checkerPage.getByTestId("layout-root").evaluate((el) => el.classList.contains("dark")), true, "Dark theme must apply to the shared shell and M43 descendants");
+    assert.equal(await checkerPage.getByTestId("m43-cost-" + m43OrderNumber).innerText(), "100 SAR");
+    console.log("E4_M43_PRODUCTION_ORDERS_BROWSER_E2E=PASS (operator UI lifecycle, independent BOM, exact two-layer FIFO cost, GL, stock, owner cost visibility and operator redaction)");
 
     // Direct PostgreSQL Zero-Variance, M03/M06/M45/M48/M55 & Audit Log Assertions
     const pgCheck = await asOwner(aeId, async (tx) => {

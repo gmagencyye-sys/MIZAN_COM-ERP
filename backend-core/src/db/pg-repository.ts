@@ -56,6 +56,7 @@ import { createPgRentalLeasesPersistencePort } from "./pg-rental-leases-reposito
 import { createPgProjectsTimeTrackingPersistencePort } from "./pg-projects-time-repository.js";
 import { createPgWorkOrdersPersistencePort } from "./pg-work-orders-repository.js";
 import { createPgBomPersistencePort } from "./pg-bom-repository.js";
+import { createPgProductionOrdersPersistencePort } from "./pg-production-orders-repository.js";
 import { createPgUniversalFoundationRepository } from "./pg-universal-foundation-repo.js";
 
 /**
@@ -2252,6 +2253,7 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
     projectsTimeTracking: createPgProjectsTimeTrackingPersistencePort(runner),
     workOrders: createPgWorkOrdersPersistencePort(runner),
     bom: createPgBomPersistencePort(runner),
+    productionOrders: createPgProductionOrdersPersistencePort(runner),
     universalFoundation: createPgUniversalFoundationRepository(runner),
   };
 }

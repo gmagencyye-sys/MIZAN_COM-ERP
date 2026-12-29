@@ -263,15 +263,15 @@ async function seedM41World(adminExec: SqlExecutor) {
 }
 
 describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL + REST)", () => {
-  it("applies the complete 37-migration chain idempotently, updates M41 registry, preserves 152 FORCE RLS, and enforces Fail-Closed 0031 pre-checks", async () => {
+  it("applies the complete 38-migration chain idempotently, updates M41 registry, preserves 152 FORCE RLS, and enforces Fail-Closed 0031 pre-checks", async () => {
     const db = await createIsolatedDb("mig31");
     try {
       const allFiles = listMigrationFiles(DEFAULT_MIGRATIONS_DIR);
-      assert.equal(allFiles.length, 37);
+      assert.equal(allFiles.length, 38);
       const first = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(first.length, 37);
+      assert.equal(first.length, 38);
       const second = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.equal(second.length, 37);
+      assert.equal(second.length, 38);
       assert.ok(second.every((m) => !m.newlyApplied));
 
       const rlsRes = await db.adminExec.query<{ cnt: string }>(
@@ -1194,7 +1194,7 @@ describe("PR #28 — M41 migration 0037 upgrade and finalized-row SQL guard", ()
     const tempDir = mkdtempSync(resolve(tmpdir(), "mizan-m41-0036-"));
     const migrationRole = `m41_migration_${randomUUID().replace(/-/g, "")}`;
     try {
-      for (const filename of listMigrationFiles(DEFAULT_MIGRATIONS_DIR).filter((name) => !name.startsWith("0037_"))) {
+      for (const filename of listMigrationFiles(DEFAULT_MIGRATIONS_DIR).filter((name) => name < "0037")) {
         writeFileSync(resolve(tempDir, filename), readFileSync(resolve(DEFAULT_MIGRATIONS_DIR, filename), "utf8"), "utf8");
       }
       const appliedBefore = await runForwardOnlyMigrations(db.adminExec, tempDir);
@@ -1242,7 +1242,7 @@ describe("PR #28 — M41 migration 0037 upgrade and finalized-row SQL guard", ()
         assert.equal(roleFlags.rows[0]?.rolbypassrls, false, "migration role must be NOBYPASSRLS");
         assert.equal(roleFlags.rows[0]?.current_role, migrationRole);
         const appliedAfter = await runForwardOnlyMigrations(migrationExec, tempDir);
-        assert.equal(appliedAfter.length, 37, "the upgraded database must contain the complete 37-migration history");
+        assert.equal(appliedAfter.length, 37, "the upgraded database must contain the pre-0038 37-migration history");
         assert.deepEqual(appliedAfter.filter((item) => item.newlyApplied).map((item) => item.filename), ["0037_e4_m41_nullable_actual_cost.sql"]);
       } finally {
         await migrationExec.query("RESET ROLE");
