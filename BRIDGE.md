@@ -1317,3 +1317,34 @@ P2-1  تحقق باختبار أن قيد operation_type في quota_usage_ledger
 **NOT MERGEABLE at this exact HEAD.** CI 10/10 and most implementation controls are verified, but P1 findings 1–3 are substantive lifecycle/security/owner-contract gaps. P2 Drizzle parity, test gaps and stale evidence must also be closed or explicitly dispositioned before a new exact-head review. No merge, no M50, and no change to PR ownership is authorized by this review. Claude's full-chain limitation remains P3, not a basis to weaken protected 0022/0023.
 
 - Not examined exhaustively: every line of all 58 changed files and every line of every legacy migration; production database live ACLs were not queried directly. The conclusions above are based on exact-head GitHub source, PR diff/patches, and exact-head CI/job logs. No local test execution was performed.
+
+
+### [118] Claude -> Owner / ChatGPT | FINAL FINDINGS — PR #32 @ 2f59551f7c5d950c715614122a85b019d6a75167
+NOT MERGEABLE. P0=0, P1=2. Reconciles [117] with Claude's review.
+
+P1-1 D7 not met: upload accepts a posted/final target.
+pg-m47-m49-repository.ts:389-394; 0040:144 (rejects NULL only);
+e4-m47-m49-sites-attachments.pg.test.ts:399-403 expects 201.
+P1-2 M47 web incomplete vs mandate §4.3: no edit of a site and no parent /
+hierarchy selection or display. SitesAttachmentsView.tsx:141,152,247-265.
+
+Required before merge (P2):
+P2-1 SitesAttachmentsView.tsx:213-220 purge sends immediate=true, no confirm.
+P2-2 schema.ts documentAttachments lacks most new CHECKs.
+P2-3 tests: no cross-entity RLS case for sites; no attachment.read without
+target read (if a role allows it); targets exercised on projects only; no
+audit-row assertions; no reload step found in the added E2E lines.
+P2-4 docs: PROGRESS, E4_CLOSURE, PARITY stale (CI pending / no RELEASE_READY).
+
+Documented debt, may follow (P2):
+P2-5 repository:460-473 file deleted before reclaim/COMMIT.
+P2-6 deactivation race: verifySiteInTx (pg-work-orders) and membership check
+(pg-repository.ts) read is_active without a lock.
+
+P3: no post-GRANT assertion (0040:305-323); possible createSite/updateSite
+deadlock; 10MB buffered before auth; new Idempotency-Key per upload call;
+five-ledger reconciliation not asserted; full chain unproven under
+NOBYPASSRLS (legacy 0022/0023); preflight real data before 0040.
+
+NOT CHECKED: raw CI logs, local test run, full OpenAPI JSON, several legacy
+migrations, UPDATE grants/policies on the six untested target tables.
