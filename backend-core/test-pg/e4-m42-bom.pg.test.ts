@@ -1495,7 +1495,7 @@ describe("M43 Production & Manufacturing Orders — PostgreSQL / REST vertical c
       type M43Result = Awaited<ReturnType<typeof sendSignedCommand>>;
       const createOrder = async (params: { number: string; bom: string; qty: string; scale: number; token?: string; key?: string }): Promise<M43Result> =>
         sendSignedCommand({
-          app,method:"POST",aeId:world.aeA,subPath:"/production-orders",token:params.token??owner,idempotencyKey:params.key,
+          app,method:"POST",aeId:world.aeA,subPath:"/production-orders",token:params.token??owner,...(params.key?{idempotencyKey:params.key}:{}),
           payload:{order_number:params.number,bom_header_id:params.bom,warehouse_id:world.warehouseA,planned_qty_scaled:params.qty,unit_scale:params.scale},
         });
       const orderFrom = (result: M43Result): Record<string,unknown> => {
