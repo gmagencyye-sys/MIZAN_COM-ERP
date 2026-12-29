@@ -143,7 +143,7 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
         // bootstrap 0001..0039 with the established admin runner, then apply
         // the new 0040 migration as a NOSUPERUSER/NOBYPASSRLS migrator.
         const migrationFiles = (await readdir(DEFAULT_MIGRATIONS_DIR))
-          .filter((name) => /^\\d{4}_.*\\.sql$/.test(name))
+          .filter((name) => /^\d{4}_.*\.sql$/.test(name))
           .sort();
         const pre0040Dir = await mkdtemp(join(tmpdir(), "mizan-pr32-pre0040-"));
         const only0040Dir = await mkdtemp(join(tmpdir(), "mizan-pr32-only0040-"));
@@ -223,6 +223,12 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
         applied = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
       }
       assert.equal(applied.length, db.mode === "tcp-pg-pool" ? 1 : 40);
+      if (db.mode === "tcp-pg-pool") {
+        const migrationCount = await db.adminExec.query<{ count: number }>(
+          "SELECT count(*)::int AS count FROM public.schema_migrations"
+        );
+        assert.equal(migrationCount.rows[0]?.count, 40, "the database must contain the complete 0001..0040 migration history");
+      }
       const reclaimOwner = await db.adminExec.query<{ role_name: string; rolsuper: boolean; rolbypassrls: boolean }>(
         `SELECT r.rolname AS role_name, r.rolsuper, r.rolbypassrls
            FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
