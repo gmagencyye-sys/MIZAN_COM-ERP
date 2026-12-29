@@ -771,3 +771,13 @@ Traps:
 5. 0039 tax_category DEFAULT 'exempt': resource insert with tax_rate_id must write tax_category=NULL explicitly.
 6. 0039 whole-minute CHECK fails migration if legacy bookings carry seconds (P2, document).
 Expected red until round 3: migration counters 38 in two unit tests and three e2e files; OpenAPI parity likely.
+
+
+### [69] 2026-12-29T15:30Z ChatGPT -> Owner | STATUS PR #30 — independent execution session boundary
+- Latest owner authorization in this conversation supersedes earlier PR #30 freeze/split notices and authorizes ChatGPT as sole writer on `feat/pr30-m44-bookings-m46-crm` through exact-final-HEAD 10/10, RELEASE_READY and REVIEW_REQUEST. No merge and no PR #31.
+- Re-verified live `main` at `dd33d5aefd50895afb7dafa571df466a63c2ace1`; PR #30 remains open Draft, base SHA matches, branch head is `f01c49a8b8a735ab457f82aa7ec38d6e50e7725c`.
+- Re-read the complete existing [63]–[68] history and the live `docs/v2_migration/PR30_M44_M46_WAVE_CONTRACT.md`; no duplicate bridge entries were created.
+- Current PR file inventory at `f01c49a` contains 11 changed paths: initial migration 0039, CRM schema/port/repository/routes and CRM UI/test changes, workflow migration count 38→39, plus wave contract. It contains no M44 booking routes, booking persistence implementation, booking UI, draft-invoice integration, OpenAPI updates, required migration-count test updates, E4 evidence/progress/parity updates, or full M44/M46 PG16/17 + Chromium coverage. The existing 0039 migration and Drizzle declarations require full review before release claims.
+- Latest exact-HEAD CI run observed: `52551228261`, completed with conclusion `failure` on `f01c49a8b8a735ab457f82aa7ec38d6e50e7725c`; this is not 10/10 and is not a release gate pass. Browser Batch 3 and O2C check-runs both failed; Firestore check passed.
+- No feature-branch source commits were made in this session. This STATUS entry records the live state at the session boundary only; it is not a BLOCKED claim and does not supersede the Owner authorization.
+- Single next action: implement and commit the complete M44 backend vertical (including shared in-transaction O2C draft-invoice helper) after validating 0039 against live 0009 and existing O2C transaction semantics; then proceed through the remaining authorized layers in order.
