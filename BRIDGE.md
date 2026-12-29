@@ -751,3 +751,23 @@ Not re-checked: createSalesInvoice service checks, PG e3 and batch3 CRM actors.
 - Existing commits were reviewed: `0bf48fe47d7f4b333742f8b118e708d3dc064597` changed Lead read/create route guards to `crm_lead.read/create` and CRM UI permission gating; `e7bee8a2963a1a41f8cb5b1c55950260f87d315b` changed Opportunity read/create guards to `crm_opportunity.read/create`, updated CRM UI gating and added viewer 403 assertions. Both changes are already ancestors of the authorized PR #30 head; no duplicate work was added.
 - Verified canonical permission catalog remains 257 keys; `crm_lead.update/convert`, `crm_opportunity.update/close`, and `party_link.create` are present and owner/admin-only. No edit to protected `permissions.ts`.
 - No CI was polled or awaited per Owner instruction. This is not a 10/10 or release-ready claim. M44, UI, OpenAPI, tests, docs, and Workflow remain untouched in this round. Stop for Owner's round 2.
+
+### [68] 2026-12-29 Claude -> Owner/ChatGPT | UNBLOCK PR #30 @ 3c65ac2 (advisory, no authorization)
+Checked: PR head, check-runs of run 52548575999 (6 failed, 4 passed; job logs NOT read), static read + partial local tsc (no node_modules).
+FIX FIRST (round-1 compile errors):
+- P1 e3-routes.ts `parseE3Command` return type: add `readonly expectedVersion?: number;`.
+- P1 e3-routes.ts convert route: `assertPermission(ctx.actor.role_code, "party_link.create")`.
+- P1 pg-e3-repository.ts ~1295-1369: TS4111 (noPropertyAccessFromIndexSignature). Use `cur["version"]`, `cur["stage"]`, `lead["..."]`, `cur["lead_code"]`.
+- P1 0039 GRANT block: remove `mizan_internal` from GRANT SELECT/INSERT/UPDATE (0009 granted these tables to mizan_app only).
+- P2 convert: existing link must have party_kind customer|both; new link should also set ar_account_id=control.
+M44 design (resolves the atomicity blocker, no nested TX):
+- In pg-repository.ts, inside createPgPersistencePort, extract the body of createSalesInvoice (validation -> inserts -> audit) into `insertDraftSalesInvoiceInTx(tx, input)`; keep idempotency handling in the callers. Both createSalesInvoice and new `createBookingDraftInvoice` call it. Existing behaviour unchanged.
+- Booking method: one withTenantAppTransaction(..., ctx.actor.user_id); idempotency; booking `FOR UPDATE`; require completed, version match, sales_invoice_id NULL; call helper; UPDATE booking sales_invoice_id + version+1 + updated_*.
+Traps:
+1. Helper re-reads current tax_rates.rate_bps. Pass the booking tax snapshot as an internal-only override (not in the HTTP schema), else D10 breaks.
+2. FX is supplied by the caller today. Server must select exchange_rates (from=currency,to=base,effective_date<=issue_date, ORDER BY effective_date DESC,revision DESC); base => 1.000000; none => 409.
+3. Period: resolve open period covering issue_date; none => 409. Map customer/tax/period failures on this route to 409 (existing code gives 404/400).
+4. Line: quantity_scaled=billable_slots, unit_scale=0, unit_price_minor=rate snapshot; use computeTaxMinor for the booking snapshot. total 0 => 409.
+5. 0039 tax_category DEFAULT 'exempt': resource insert with tax_rate_id must write tax_category=NULL explicitly.
+6. 0039 whole-minute CHECK fails migration if legacy bookings carry seconds (P2, document).
+Expected red until round 3: migration counters 38 in two unit tests and three e2e files; OpenAPI parity likely.
