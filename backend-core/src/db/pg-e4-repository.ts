@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
+import { computeTaxMinor } from "../accounting/money-engine.js";
+import type { CreateBookingPayload, CreateBookingResourcePayload, UpdateBookingPayload, UpdateBookingResourcePayload, BookingCancelPayload } from "../contracts/m44-bookings-schemas.js";
 import {
   computeBudgetVarianceMetrics,
   getAccountActualSign,
@@ -138,6 +140,10 @@ function mapE4PgError(err: unknown): never {
   const pgErr = err as { code?: string; message?: string; constraint?: string };
   const msg = pgErr?.message ?? "PostgreSQL operation failed.";
   const code = pgErr?.code ?? "";
+  if (code === "23P01") throw new MizanApiError("CONFLICT", "The selected booking resource is already reserved for part of this time range.", { conflict_reason: "BOOKING_SLOT_UNAVAILABLE", sqlstate: code });
+  if (code === "23514") throw new MizanApiError("VALIDATION_FAILED", "Booking database invariant was violated.", { sqlstate: code });
+  if (code === "55000") throw new MizanApiError("CONFLICT", msg, { conflict_reason: "IMMUTABLE_RECORD", sqlstate: code });
+  if (code === "23503") throw new MizanApiError("VALIDATION_FAILED", "A referenced booking party, currency, or tax rate is not valid for this entity.", { sqlstate: code });
   if (code === "23505") {
     throw new MizanApiError("CONFLICT", "Record with the same unique code/key already exists.", {
       conflict_reason: "UNIQUE_VIOLATION",
@@ -159,6 +165,232 @@ function mapE4PgError(err: unknown): never {
 }
 
 export function createPgE4PersistencePort(runner: PgSessionRunner): MizanE4PersistencePort {
+  async function loadBookingResourceSnapshot(tx: SqlExecutor, aeId: string, resourceId: string) {
+    const res = await tx.query<Record<string, unknown>>(
+      `SELECT r.id, r.resource_code, r.name, r.currency_code, r.slot_rate_minor::text AS slot_rate_minor,
+              r.slot_minutes, r.tax_rate_id, r.tax_category, r.is_active,
+              tr.rate_bps, tr.is_active AS tax_rate_active
+       FROM public.booking_resources r
+       LEFT JOIN public.tax_rates tr ON tr.accounting_entity_id=r.accounting_entity_id AND tr.id=r.tax_rate_id
+       WHERE r.accounting_entity_id=$1 AND r.id=$2 FOR UPDATE OF r`,
+      [aeId, resourceId]
+    );
+    const row = res.rows[0];
+    if (!row) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Booking resource not found in this accounting entity.");
+    if (row["is_active"] !== true) throw new MizanApiError("CONFLICT", "Inactive booking resources cannot be booked.", { conflict_reason: "BOOKING_RESOURCE_INACTIVE" });
+    const taxRateId = row["tax_rate_id"] as string | null;
+    const taxCategory = row["tax_category"] as string | null;
+    let taxRateBps = 0;
+    if (taxRateId) {
+      if (row["tax_rate_active"] !== true) throw new MizanApiError("CONFLICT", "Booking resource tax rate is missing or inactive.", { conflict_reason: "BOOKING_TAX_POLICY_INVALID" });
+      taxRateBps = Number(row["rate_bps"]);
+    }
+    return {
+      taxRateId, taxCategorySnapshot: taxRateId ? null : taxCategory, taxRateBps,
+      slotRateMinor: BigInt(String(row["slot_rate_minor"])),
+      slotMinutes: BigInt(Number(row["slot_minutes"])),
+      currencyCode: String(row["currency_code"]),
+    };
+  }
+
+  function calculateBookingSnapshot(resource: Awaited<ReturnType<typeof loadBookingResourceSnapshot>>, startsAt: string, endsAt: string) {
+    const durationMs = Date.parse(endsAt) - Date.parse(startsAt);
+    if (!Number.isSafeInteger(durationMs) || durationMs <= 0 || durationMs % 60_000 !== 0) {
+      throw new MizanApiError("VALIDATION_FAILED", "Booking times must define a positive whole-minute duration.");
+    }
+    const durationMinutes = BigInt(durationMs / 60_000);
+    const billableSlots = (durationMinutes + resource.slotMinutes - 1n) / resource.slotMinutes;
+    const subtotalMinor = resource.slotRateMinor * billableSlots;
+    const taxAmountMinor = computeTaxMinor(subtotalMinor, resource.taxRateBps);
+    return {
+      priceRateMinor: resource.slotRateMinor.toString(), priceCurrencyCode: resource.currencyCode,
+      priceSlotMinutes: Number(resource.slotMinutes), billableSlots: billableSlots.toString(),
+      subtotalMinor: subtotalMinor.toString(), taxRateIdSnapshot: resource.taxRateId,
+      taxCategorySnapshot: resource.taxCategorySnapshot, taxRateBpsSnapshot: resource.taxRateBps,
+      taxAmountMinor: taxAmountMinor.toString(), totalMinor: (subtotalMinor + taxAmountMinor).toString(),
+    };
+  }
+
+    // M44 Resource Bookings
+    async listBookingResources({ ctx, includeInactive }) {
+      const aeId=ctx.entity.accounting_entity_id;
+      return withTenantAppTransaction(runner,aeId,async(tx)=>{
+        const res=await tx.query<Record<string,unknown>>(
+          `SELECT id,accounting_entity_id,resource_code,name,currency_code,slot_rate_minor::text AS slot_rate_minor,
+                  slot_minutes,tax_rate_id,tax_category,is_active
+           FROM public.booking_resources WHERE accounting_entity_id=$1 AND ($2::boolean OR is_active=true)
+           ORDER BY resource_code`,[aeId,Boolean(includeInactive)]);
+        return res.rows;
+      });
+    },
+
+    async createBookingResource({ctx,commandId,idempotencyKey,requestHash,payload,meta}) {
+      const aeId=ctx.entity.accounting_entity_id;
+      try{return await withTenantAppTransaction(runner,aeId,async(tx)=>{
+        const existing=await lookupE4Idem(tx,aeId,idempotencyKey);
+        if(existing){assertIdempotencyActorMatches(existing.actorPrincipalId??extractActorPrincipalIdFromBody(existing.responseBody),ctx.actor.user_id);assertIdempotencyHashMatches({storedHash:existing.requestHash,incomingHash:requestHash,requestHashVersion:existing.requestHashVersion});return {statusCode:200,body:existing.responseBody};}
+        if(payload.tax_rate_id){
+          const tax=await tx.query<{id:string;is_active:boolean}>(`SELECT id,is_active FROM public.tax_rates WHERE accounting_entity_id=$1 AND id=$2`,[aeId,payload.tax_rate_id]);
+          if(!tax.rows[0]||!tax.rows[0].is_active)throw new MizanApiError("VALIDATION_FAILED","tax_rate_id must identify an active tax rate in this entity.");
+        }
+        const id=randomUUID();
+        const ins=await tx.query<Record<string,unknown>>(
+          `INSERT INTO public.booking_resources(id,accounting_entity_id,resource_code,name,currency_code,slot_rate_minor,slot_minutes,tax_rate_id,tax_category,is_active)
+           VALUES($1,$2,$3,$4,$5,$6::bigint,$7,$8,$9,true)
+           RETURNING id,accounting_entity_id,resource_code,name,currency_code,slot_rate_minor::text AS slot_rate_minor,slot_minutes,tax_rate_id,tax_category,is_active`,
+          [id,aeId,payload.resource_code,payload.name,payload.currency_code,payload.slot_rate_minor,payload.slot_minutes,payload.tax_rate_id??null,payload.tax_rate_id?null:payload.tax_category??null]);
+        await appendE4Audit(tx,{aeId,siteId:ctx.entity.site_id,actorUserId:ctx.actor.user_id,actorName:ctx.actor.display_name,actorRole:ctx.actor.role_code,action:"booking_resource.create",entityTable:"booking_resources",entityId:id,documentNumber:payload.resource_code,summary:`Created booking resource ${payload.resource_code}`,requestId:meta.request_id});
+        const body={ok:true,command_id:commandId,resource_id:id,data:ins.rows[0]!,meta};
+        await saveE4Idem(tx,{aeId,idempotencyKey,requestHash,resourceId:id,actorUserId:ctx.actor.user_id,responseBody:body});
+        return {statusCode:201,body};
+      },ctx.actor.user_id);}catch(err){mapE4PgError(err);}
+    },
+
+    async updateBookingResource({ctx,resourceId,commandId,idempotencyKey,requestHash,payload,meta}) {
+      const aeId=ctx.entity.accounting_entity_id;
+      try{return await withTenantAppTransaction(runner,aeId,async(tx)=>{
+        const existing=await lookupE4Idem(tx,aeId,idempotencyKey);
+        if(existing){assertIdempotencyActorMatches(existing.actorPrincipalId??extractActorPrincipalIdFromBody(existing.responseBody),ctx.actor.user_id);assertIdempotencyHashMatches({storedHash:existing.requestHash,incomingHash:requestHash,requestHashVersion:existing.requestHashVersion});return {statusCode:200,body:existing.responseBody};}
+        const cur=await tx.query<Record<string,unknown>>(`SELECT * FROM public.booking_resources WHERE accounting_entity_id=$1 AND id=$2 FOR UPDATE`,[aeId,resourceId]);
+        const resource=cur.rows[0];if(!resource)throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","Booking resource not found.");
+        if(payload.tax_rate_id){
+          const tax=await tx.query<{id:string;is_active:boolean}>(`SELECT id,is_active FROM public.tax_rates WHERE accounting_entity_id=$1 AND id=$2`,[aeId,payload.tax_rate_id]);
+          if(!tax.rows[0]||!tax.rows[0].is_active)throw new MizanApiError("VALIDATION_FAILED","tax_rate_id must identify an active tax rate in this entity.");
+        }
+        const taxChanged=payload.tax_rate_id!==undefined||payload.tax_category!==undefined;
+        const taxRateId=taxChanged?(payload.tax_rate_id??null):resource["tax_rate_id"];
+        const taxCategory=taxChanged?(payload.tax_category??null):resource["tax_category"];
+        if((taxRateId!=null)===(taxCategory!=null))throw new MizanApiError("VALIDATION_FAILED","Exactly one of tax_rate_id or tax_category is required.");
+        const upd=await tx.query<Record<string,unknown>>(
+          `UPDATE public.booking_resources SET name=COALESCE($3,name),currency_code=COALESCE($4,currency_code),
+           slot_rate_minor=COALESCE($5::bigint,slot_rate_minor),slot_minutes=COALESCE($6,slot_minutes),tax_rate_id=$7,tax_category=$8
+           WHERE accounting_entity_id=$1 AND id=$2
+           RETURNING id,accounting_entity_id,resource_code,name,currency_code,slot_rate_minor::text AS slot_rate_minor,slot_minutes,tax_rate_id,tax_category,is_active`,
+          [aeId,resourceId,payload.name??null,payload.currency_code??null,payload.slot_rate_minor??null,payload.slot_minutes??null,taxRateId,taxCategory]);
+        await appendE4Audit(tx,{aeId,siteId:ctx.entity.site_id,actorUserId:ctx.actor.user_id,actorName:ctx.actor.display_name,actorRole:ctx.actor.role_code,action:"booking_resource.update",entityTable:"booking_resources",entityId:resourceId,documentNumber:String(resource["resource_code"]),summary:"Updated booking resource",requestId:meta.request_id});
+        const body={ok:true,command_id:commandId,resource_id:resourceId,data:upd.rows[0]!,meta};
+        await saveE4Idem(tx,{aeId,idempotencyKey,requestHash,resourceId,actorUserId:ctx.actor.user_id,responseBody:body});return {statusCode:200,body};
+      },ctx.actor.user_id);}catch(err){mapE4PgError(err);}
+    },
+
+    async deactivateBookingResource({ctx,resourceId,commandId,idempotencyKey,requestHash,meta}) {
+      const aeId=ctx.entity.accounting_entity_id;
+      try{return await withTenantAppTransaction(runner,aeId,async(tx)=>{
+        const existing=await lookupE4Idem(tx,aeId,idempotencyKey);
+        if(existing){assertIdempotencyActorMatches(existing.actorPrincipalId??extractActorPrincipalIdFromBody(existing.responseBody),ctx.actor.user_id);assertIdempotencyHashMatches({storedHash:existing.requestHash,incomingHash:requestHash,requestHashVersion:existing.requestHashVersion});return {statusCode:200,body:existing.responseBody};}
+        const cur=await tx.query<{resource_code:string;is_active:boolean}>(`SELECT resource_code,is_active FROM public.booking_resources WHERE accounting_entity_id=$1 AND id=$2 FOR UPDATE`,[aeId,resourceId]);
+        if(!cur.rows[0])throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","Booking resource not found.");
+        if(!cur.rows[0].is_active)throw new MizanApiError("CONFLICT","Booking resource is already inactive.");
+        const upd=await tx.query<Record<string,unknown>>(`UPDATE public.booking_resources SET is_active=false WHERE accounting_entity_id=$1 AND id=$2 RETURNING id,accounting_entity_id,resource_code,name,is_active`,[aeId,resourceId]);
+        await appendE4Audit(tx,{aeId,siteId:ctx.entity.site_id,actorUserId:ctx.actor.user_id,actorName:ctx.actor.display_name,actorRole:ctx.actor.role_code,action:"booking_resource.deactivate",entityTable:"booking_resources",entityId:resourceId,documentNumber:cur.rows[0].resource_code,summary:"Deactivated booking resource",requestId:meta.request_id});
+        const body={ok:true,command_id:commandId,resource_id:resourceId,data:upd.rows[0]!,meta};
+        await saveE4Idem(tx,{aeId,idempotencyKey,requestHash,resourceId,actorUserId:ctx.actor.user_id,responseBody:body});return {statusCode:200,body};
+      },ctx.actor.user_id);}catch(err){mapE4PgError(err);}
+    },
+
+    async listBookings({ctx,fromUtc,toUtc}) {
+      const aeId=ctx.entity.accounting_entity_id;
+      return withTenantAppTransaction(runner,aeId,async(tx)=>{
+        const res=await tx.query<Record<string,unknown>>(
+          `SELECT id,accounting_entity_id,booking_resource_id,party_link_id,starts_at_utc,ends_at_utc,status,version::int AS version,
+             price_rate_minor::text AS price_rate_minor,price_currency_code,price_slot_minutes,billable_slots::text AS billable_slots,
+             subtotal_minor::text AS subtotal_minor,tax_rate_id_snapshot,tax_category_snapshot,tax_rate_bps_snapshot,
+             tax_amount_minor::text AS tax_amount_minor,total_minor::text AS total_minor,sales_invoice_id,created_at_utc,updated_at_utc
+           FROM public.bookings WHERE accounting_entity_id=$1
+             AND ($2::timestamptz IS NULL OR ends_at_utc>$2::timestamptz)
+             AND ($3::timestamptz IS NULL OR starts_at_utc<$3::timestamptz)
+           ORDER BY starts_at_utc`,[aeId,fromUtc??null,toUtc??null]);
+        return res.rows;
+      });
+    },
+
+    async createBooking({ctx,commandId,idempotencyKey,requestHash,payload,nowUtcIso,meta}) {
+      const aeId=ctx.entity.accounting_entity_id;
+      try{return await withTenantAppTransaction(runner,aeId,async(tx)=>{
+        const existing=await lookupE4Idem(tx,aeId,idempotencyKey);
+        if(existing){assertIdempotencyActorMatches(existing.actorPrincipalId??extractActorPrincipalIdFromBody(existing.responseBody),ctx.actor.user_id);assertIdempotencyHashMatches({storedHash:existing.requestHash,incomingHash:requestHash,requestHashVersion:existing.requestHashVersion});return {statusCode:200,body:existing.responseBody};}
+        if(payload.party_link_id){
+          const party=await tx.query<{id:string;party_kind:string;is_active:boolean}>(`SELECT id,party_kind,is_active FROM public.accounting_entity_party_links WHERE accounting_entity_id=$1 AND id=$2`,[aeId,payload.party_link_id]);
+          if(!party.rows[0]||!party.rows[0].is_active||(party.rows[0].party_kind!=="customer"&&party.rows[0].party_kind!=="both"))throw new MizanApiError("CONFLICT","Booking party must be an active customer link in this entity.");
+        }
+        const resource=await loadBookingResourceSnapshot(tx,aeId,payload.booking_resource_id);
+        const snap=calculateBookingSnapshot(resource,payload.starts_at_utc,payload.ends_at_utc);
+        const id=randomUUID();
+        const ins=await tx.query<Record<string,unknown>>(
+          `INSERT INTO public.bookings(id,accounting_entity_id,booking_resource_id,party_link_id,starts_at_utc,ends_at_utc,status,
+             version,created_by_user_id,updated_by_user_id,price_rate_minor,price_currency_code,price_slot_minutes,billable_slots,
+             subtotal_minor,tax_rate_id_snapshot,tax_category_snapshot,tax_rate_bps_snapshot,tax_amount_minor,total_minor)
+           VALUES($1,$2,$3,$4,$5::timestamptz,$6::timestamptz,$7,1,$8,$8,$9::bigint,$10,$11,$12::bigint,$13::bigint,$14,$15,$16,$17::bigint,$18::bigint)
+           RETURNING id,accounting_entity_id,booking_resource_id,party_link_id,starts_at_utc,ends_at_utc,status,version::int AS version,
+             price_rate_minor::text AS price_rate_minor,price_currency_code,price_slot_minutes,billable_slots::text AS billable_slots,
+             subtotal_minor::text AS subtotal_minor,tax_rate_id_snapshot,tax_category_snapshot,tax_rate_bps_snapshot,
+             tax_amount_minor::text AS tax_amount_minor,total_minor::text AS total_minor,sales_invoice_id,created_at_utc,updated_at_utc`,
+          [id,aeId,payload.booking_resource_id,payload.party_link_id??null,payload.starts_at_utc,payload.ends_at_utc,payload.status,ctx.actor.user_id,
+           snap.priceRateMinor,snap.priceCurrencyCode,snap.priceSlotMinutes,snap.billableSlots,snap.subtotalMinor,snap.taxRateIdSnapshot,snap.taxCategorySnapshot,snap.taxRateBpsSnapshot,snap.taxAmountMinor,snap.totalMinor]);
+        await appendE4Audit(tx,{aeId,siteId:ctx.entity.site_id,actorUserId:ctx.actor.user_id,actorName:ctx.actor.display_name,actorRole:ctx.actor.role_code,action:"booking.create",entityTable:"bookings",entityId:id,documentNumber:id,summary:`Created ${payload.status} booking`,requestId:meta.request_id});
+        const body={ok:true,command_id:commandId,resource_id:id,result_version:1,operation_state:"CLOUD_POSTED",data:ins.rows[0]!,meta};
+        await saveE4Idem(tx,{aeId,idempotencyKey,requestHash,resourceId:id,actorUserId:ctx.actor.user_id,responseBody:body});return {statusCode:201,body};
+      },ctx.actor.user_id);}catch(err){mapE4PgError(err);}
+    },
+
+    async updateBooking({ctx,bookingId,commandId,idempotencyKey,requestHash,expectedVersion,payload,nowUtcIso,meta}) {
+      const aeId=ctx.entity.accounting_entity_id;
+      try{return await withTenantAppTransaction(runner,aeId,async(tx)=>{
+        const existing=await lookupE4Idem(tx,aeId,idempotencyKey);
+        if(existing){assertIdempotencyActorMatches(existing.actorPrincipalId??extractActorPrincipalIdFromBody(existing.responseBody),ctx.actor.user_id);assertIdempotencyHashMatches({storedHash:existing.requestHash,incomingHash:requestHash,requestHashVersion:existing.requestHashVersion});return {statusCode:200,body:existing.responseBody};}
+        const locked=await tx.query<Record<string,unknown>>(`SELECT * FROM public.bookings WHERE accounting_entity_id=$1 AND id=$2 FOR UPDATE`,[aeId,bookingId]);
+        const cur=locked.rows[0];if(!cur)throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","Booking not found.");
+        if(Number(cur["version"])!==expectedVersion)throw new MizanApiError("CONFLICT","Booking version conflict.",{conflict_reason:"VERSION_CONFLICT"});
+        if(cur["status"]==="completed"||cur["status"]==="cancelled")throw new MizanApiError("CONFLICT","Finalized bookings cannot be changed.");
+        const resourceId=payload.booking_resource_id??String(cur["booking_resource_id"]);
+        if(payload.party_link_id){const party=await tx.query<{id:string;party_kind:string;is_active:boolean}>(`SELECT id,party_kind,is_active FROM public.accounting_entity_party_links WHERE accounting_entity_id=$1 AND id=$2`,[aeId,payload.party_link_id]);if(!party.rows[0]||!party.rows[0].is_active||(party.rows[0].party_kind!=="customer"&&party.rows[0].party_kind!=="both"))throw new MizanApiError("CONFLICT","Booking party must be an active customer link in this entity.");}
+        const resource=await loadBookingResourceSnapshot(tx,aeId,resourceId);
+        const starts=payload.starts_at_utc??normalizeIsoTs(cur["starts_at_utc"]).slice(0,16)+"Z";
+        const ends=payload.ends_at_utc??normalizeIsoTs(cur["ends_at_utc"]).slice(0,16)+"Z";
+        const snap=calculateBookingSnapshot(resource,starts,ends);
+        const upd=await tx.query<Record<string,unknown>>(
+          `UPDATE public.bookings SET booking_resource_id=$3,party_link_id=CASE WHEN $4::boolean THEN $5::uuid ELSE party_link_id END,
+             starts_at_utc=$6::timestamptz,ends_at_utc=$7::timestamptz,version=version+1,updated_at_utc=$8,updated_by_user_id=$9,
+             price_rate_minor=$10::bigint,price_currency_code=$11,price_slot_minutes=$12,billable_slots=$13::bigint,
+             subtotal_minor=$14::bigint,tax_rate_id_snapshot=$15,tax_category_snapshot=$16,tax_rate_bps_snapshot=$17,
+             tax_amount_minor=$18::bigint,total_minor=$19::bigint
+           WHERE accounting_entity_id=$1 AND id=$2
+           RETURNING id,accounting_entity_id,booking_resource_id,party_link_id,starts_at_utc,ends_at_utc,status,version::int AS version,
+             price_rate_minor::text AS price_rate_minor,price_currency_code,price_slot_minutes,billable_slots::text AS billable_slots,
+             subtotal_minor::text AS subtotal_minor,tax_rate_id_snapshot,tax_category_snapshot,tax_rate_bps_snapshot,
+             tax_amount_minor::text AS tax_amount_minor,total_minor::text AS total_minor,sales_invoice_id,created_at_utc,updated_at_utc`,
+          [aeId,bookingId,resourceId,payload.party_link_id!==undefined,payload.party_link_id??null,starts,ends,nowUtcIso,ctx.actor.user_id,
+           snap.priceRateMinor,snap.priceCurrencyCode,snap.priceSlotMinutes,snap.billableSlots,snap.subtotalMinor,snap.taxRateIdSnapshot,snap.taxCategorySnapshot,snap.taxRateBpsSnapshot,snap.taxAmountMinor,snap.totalMinor]);
+        await appendE4Audit(tx,{aeId,siteId:ctx.entity.site_id,actorUserId:ctx.actor.user_id,actorName:ctx.actor.display_name,actorRole:ctx.actor.role_code,action:"booking.update",entityTable:"bookings",entityId:bookingId,documentNumber:bookingId,summary:"Updated booking and repriced snapshot",requestId:meta.request_id});
+        const body={ok:true,command_id:commandId,resource_id:bookingId,result_version:Number(upd.rows[0]!["version"]),operation_state:"CLOUD_POSTED",data:upd.rows[0]!,meta};
+        await saveE4Idem(tx,{aeId,idempotencyKey,requestHash,resourceId:bookingId,actorUserId:ctx.actor.user_id,responseBody:body});return {statusCode:200,body};
+      },ctx.actor.user_id);}catch(err){mapE4PgError(err);}
+    },
+
+    async transitionBooking({ctx,bookingId,action,commandId,idempotencyKey,requestHash,expectedVersion,payload,nowUtcIso,meta}) {
+      const aeId=ctx.entity.accounting_entity_id;
+      try{return await withTenantAppTransaction(runner,aeId,async(tx)=>{
+        const existing=await lookupE4Idem(tx,aeId,idempotencyKey);
+        if(existing){assertIdempotencyActorMatches(existing.actorPrincipalId??extractActorPrincipalIdFromBody(existing.responseBody),ctx.actor.user_id);assertIdempotencyHashMatches({storedHash:existing.requestHash,incomingHash:requestHash,requestHashVersion:existing.requestHashVersion});return {statusCode:200,body:existing.responseBody};}
+        const locked=await tx.query<Record<string,unknown>>(`SELECT id,status,version FROM public.bookings WHERE accounting_entity_id=$1 AND id=$2 FOR UPDATE`,[aeId,bookingId]);
+        const cur=locked.rows[0];if(!cur)throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","Booking not found.");
+        if(Number(cur["version"])!==expectedVersion)throw new MizanApiError("CONFLICT","Booking version conflict.",{conflict_reason:"VERSION_CONFLICT"});
+        const from=String(cur["status"]);
+        const to=action==="check_in"&&from==="confirmed"?"checked_in":action==="check_out"&&from==="checked_in"?"completed":action==="cancel"&&["tentative","confirmed","checked_in"].includes(from)?"cancelled":null;
+        if(!to)throw new MizanApiError("CONFLICT",`Booking cannot ${action} from status '${from}'.`,{conflict_reason:"BOOKING_INVALID_TRANSITION"});
+        const upd=await tx.query<Record<string,unknown>>(
+          `UPDATE public.bookings SET status=$3,version=version+1,updated_at_utc=$4,updated_by_user_id=$5 WHERE accounting_entity_id=$1 AND id=$2
+           RETURNING id,accounting_entity_id,booking_resource_id,party_link_id,starts_at_utc,ends_at_utc,status,version::int AS version,
+             price_rate_minor::text AS price_rate_minor,price_currency_code,price_slot_minutes,billable_slots::text AS billable_slots,
+             subtotal_minor::text AS subtotal_minor,tax_rate_id_snapshot,tax_category_snapshot,tax_rate_bps_snapshot,
+             tax_amount_minor::text AS tax_amount_minor,total_minor::text AS total_minor,sales_invoice_id,created_at_utc,updated_at_utc`,
+          [aeId,bookingId,to,nowUtcIso,ctx.actor.user_id]);
+        await appendE4Audit(tx,{aeId,siteId:ctx.entity.site_id,actorUserId:ctx.actor.user_id,actorName:ctx.actor.display_name,actorRole:ctx.actor.role_code,action:`booking.${action}`,entityTable:"bookings",entityId:bookingId,documentNumber:bookingId,summary:payload.reason??`Booking status changed from ${from} to ${to}`,requestId:meta.request_id});
+        const body={ok:true,command_id:commandId,resource_id:bookingId,result_version:Number(upd.rows[0]!["version"]),operation_state:"CLOUD_POSTED",data:upd.rows[0]!,meta};
+        await saveE4Idem(tx,{aeId,idempotencyKey,requestHash,resourceId:bookingId,actorUserId:ctx.actor.user_id,responseBody:body});return {statusCode:200,body};
+      },ctx.actor.user_id);}catch(err){mapE4PgError(err);}
+    },
+
   return {
     async listDimensions({ ctx, includeInactive }) {
       const aeId = ctx.entity.accounting_entity_id;
