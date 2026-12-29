@@ -215,7 +215,8 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
   const [editDescription, setEditDescription] = useState("");
   const [editDate, setEditDate] = useState("");
   const [editPriority, setEditPriority] = useState<WorkOrderPriority>("medium");
-  const [assignEmployee, setAssignEmployee] = useState("");
+  const [assignEmployees, setAssignEmployees] = useState<Record<string, string>>({});
+  const [pricingInputs, setPricingInputs] = useState<Record<string, string>>({});
   const [completionInputs, setCompletionInputs] = useState<Record<string, { actualCostMinor: string; notes: string }>>({});
   const [cancellationInputs, setCancellationInputs] = useState<Record<string, { reason: string; actualCostMinor: string }>>({});
 
@@ -250,7 +251,6 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
       if (result.ok && result.data) {
         setLookup(result.data);
         if (!employeeId && result.data.employees[0]) setEmployeeId(result.data.employees[0].id);
-        if (!assignEmployee && result.data.employees[0]) setAssignEmployee(result.data.employees[0].id);
         if (!assetId && result.data.fixed_assets[0]) setAssetId(result.data.fixed_assets[0].id);
         if (!costCenterId && result.data.cost_centers[0]) setCostCenterId(result.data.cost_centers[0].id);
       }
@@ -259,7 +259,7 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
       const result = await apiClient.listProjects(aeId, { status: "active" });
       if (result.ok && result.data) setProjects(result.data.items);
     }
-  }, [aeId, apiClient, assetId, assignEmployee, canAssign, canCreate, canReadProjects, canUpdate, costCenterId, employeeId, isOnline]);
+  }, [aeId, apiClient, assetId, canAssign, canCreate, canReadProjects, canUpdate, costCenterId, employeeId, isOnline]);
 
   useEffect(() => {
     if (!currency && defaultCurrency) setCurrency(defaultCurrency);
@@ -325,12 +325,17 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
     if (ok) setEditingId("");
   };
 
-  const handleAction = async (item: WorkOrderItem, action: "assign" | "start" | "complete" | "cancel", actualCostOverride?: string) => {
+  const handleAction = async (item: WorkOrderItem, action: "assign" | "start" | "complete" | "cancel" | "price", actualCostOverride?: string) => {
     const completionInput = completionInputs[item.id] ?? { actualCostMinor: "0", notes: "" };
     const cancellationInput = cancellationInputs[item.id] ?? { reason: "", actualCostMinor: "" };
     const completionCostMinor = actualCostOverride ?? completionInput.actualCostMinor;
-    if (action === "complete" && !validMinor(completionCostMinor)) {
+    const pricingCostMinor = pricingInputs[item.id] ?? "";
+    if (action === "complete" && canReadCosts && !validMinor(completionCostMinor)) {
       setError(isAr ? "التكلفة الفعلية يجب أن تكون عدداً صحيحاً غير سالب." : "Actual cost must be a non-negative integer minor-unit string.");
+      return;
+    }
+    if (action === "price" && !validMinor(pricingCostMinor)) {
+      setError(isAr ? "التكلفة الفعلية يجب أن تكون وحدات صغرى صحيحة غير سالبة." : "Actual cost must be a non-negative integer minor-unit string.");
       return;
     }
     if (action === "cancel" && !cancellationInput.reason.trim()) {
@@ -342,9 +347,10 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
       return;
     }
     const ok = await mutation(async () => {
-      if (action === "assign") return apiClient.assignWorkOrder(aeId, item.id, { employee_id: assignEmployee });
+      if (action === "assign") return apiClient.assignWorkOrder(aeId, item.id, { employee_id: assignEmployees[item.id] ?? item.assigned_employee_id ?? lookup.employees[0]?.id ?? "" });
       if (action === "start") return apiClient.startWorkOrder(aeId, item.id);
-      if (action === "complete") return apiClient.completeWorkOrder(aeId, item.id, { actual_cost_minor: completionCostMinor.trim(), completion_notes: completionInput.notes.trim() || null });
+      if (action === "complete") return apiClient.completeWorkOrder(aeId, item.id, { ...(canReadCosts ? { actual_cost_minor: completionCostMinor.trim() } : {}), completion_notes: completionInput.notes.trim() || null });
+      if (action === "price") return apiClient.recordWorkOrderActualCost(aeId, item.id, { actual_cost_minor: pricingCostMinor.trim() });
       return apiClient.cancelWorkOrder(aeId, item.id, {
         cancellation_reason: cancellationInput.reason.trim(),
         ...(cancellationInput.actualCostMinor.trim() ? { actual_cost_minor: cancellationInput.actualCostMinor.trim() } : {}),
@@ -356,6 +362,9 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
         delete next[item.id];
         return next;
       });
+    }
+    if (ok && action === "price") {
+      setPricingInputs((current) => { const next = { ...current }; delete next[item.id]; return next; });
     }
     if (ok && action === "cancel") {
       setCancellationInputs((current) => {
@@ -441,11 +450,12 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
           const final = item.status === "completed" || item.status === "cancelled";
           const completionInput = completionInputs[item.id] ?? { actualCostMinor: "0", notes: "" };
           const cancellationInput = cancellationInputs[item.id] ?? { reason: "", actualCostMinor: "" };
-          return (
+           const assignEmployee = assignEmployees[item.id] ?? item.assigned_employee_id ?? lookup.employees[0]?.id ?? "";
+           return (
             <article key={item.id} data-testid={`m41-work-order-${item.work_order_number}`} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div><div className="text-xs font-semibold text-[#881C2D]">{item.work_order_number}</div><h3 className="font-bold text-slate-900 dark:text-slate-100">{item.title}</h3><p className="text-xs text-slate-500">{item.scheduled_date} · {codeLabel(item.work_order_type, isAr)} · {codeLabel(item.priority, isAr)}</p></div>
-                <span data-testid={`m41-status-${item.id}`} data-status={item.status} className="rounded-full bg-slate-100 dark:bg-slate-800 px-3 py-1 text-xs font-semibold">{statusLabel(item.status, isAr)}</span>
+                <div className="flex flex-wrap items-center gap-2"><span data-testid={`m41-status-${item.id}`} data-status={item.status} className="rounded-full bg-slate-100 dark:bg-slate-800 px-3 py-1 text-xs font-semibold">{statusLabel(item.status, isAr)}</span>{item.status === "completed" && item.actual_cost_minor === null && <span data-testid={`m41-pending-pricing-${item.id}`} className="rounded-full bg-amber-100 dark:bg-amber-950 px-3 py-1 text-xs font-semibold text-amber-900 dark:text-amber-100">{isAr ? "مكتمل — بانتظار التسعير" : "Completed — pending pricing"}</span>}</div>
               </div>
               {item.description && <p className="text-sm text-slate-600 dark:text-slate-300">{item.description}</p>}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs text-slate-600 dark:text-slate-300">
@@ -468,13 +478,14 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
               {!final && (
                 <div className="flex flex-wrap items-end gap-2 border-t border-slate-100 dark:border-slate-800 pt-3">
                   {canUpdate && <button type="button" onClick={() => { setEditingId(item.id); setEditTitle(item.title); setEditDescription(item.description ?? ""); setEditDate(item.scheduled_date); setEditPriority(item.priority); }} data-testid={`m41-edit-btn-${item.id}`} className="rounded border px-3 py-2 text-xs">{isAr ? "تعديل" : "Edit"}</button>}
-                  {canAssign && lookup.employees.length > 0 && <><select aria-label={isAr ? "الموظف للإسناد" : "Employee to assign"} data-testid={`m41-assign-employee-${item.id}`} value={assignEmployee} onChange={(e) => setAssignEmployee(e.target.value)} className="rounded border bg-transparent p-2 text-xs">{lookup.employees.map((value) => <option key={value.id} value={value.id}>{value.employee_code} — {value.full_name}</option>)}</select><button type="button" disabled={saving || !assignEmployee} onClick={() => void handleAction(item, "assign")} data-testid={`m41-assign-btn-${item.id}`} className="rounded border px-3 py-2 text-xs">{isAr ? "إسناد" : "Assign"}</button></>}
+                  {canAssign && lookup.employees.length > 0 && <><select aria-label={isAr ? "الموظف للإسناد" : "Employee to assign"} data-testid={`m41-assign-employee-${item.id}`} value={assignEmployee} onChange={(e) => setAssignEmployees((current) => ({ ...current, [item.id]: e.target.value }))} className="rounded border bg-transparent p-2 text-xs">{lookup.employees.map((value) => <option key={value.id} value={value.id}>{value.employee_code} — {value.full_name}</option>)}</select><button type="button" disabled={saving || !assignEmployee} onClick={() => void handleAction(item, "assign")} data-testid={`m41-assign-btn-${item.id}`} className="rounded border px-3 py-2 text-xs">{isAr ? "إسناد" : "Assign"}</button></>}
                   {canUpdate && item.status === "open" && <button type="button" disabled={saving} onClick={() => void handleAction(item, "start")} data-testid={`m41-start-btn-${item.id}`} className="inline-flex items-center gap-1 rounded border px-3 py-2 text-xs"><Play className="h-3 w-3" />{isAr ? "بدء التنفيذ" : "Start"}</button>}
-                  {canComplete && <><input aria-label={isAr ? "التكلفة الفعلية بالوحدات الصغرى" : "Actual cost in minor units"} data-testid={`m41-actual-cost-input-${item.id}`} name="actual_cost_minor" inputMode="numeric" value={completionInput.actualCostMinor} onChange={(e) => setCompletionInputs((current) => ({ ...current, [item.id]: { ...(current[item.id] ?? { actualCostMinor: "0", notes: "" }), actualCostMinor: e.target.value } }))} className="w-36 rounded border bg-transparent p-2 text-xs" /><input aria-label={isAr ? "ملاحظات الإكمال" : "Completion notes"} data-testid={`m41-completion-notes-input-${item.id}`} value={completionInput.notes} onChange={(e) => setCompletionInputs((current) => ({ ...current, [item.id]: { ...(current[item.id] ?? { actualCostMinor: "0", notes: "" }), notes: e.target.value } }))} placeholder={isAr ? "ملاحظات الإكمال" : "Completion notes"} className="min-w-36 rounded border bg-transparent p-2 text-xs" /><button type="button" disabled={saving} onClick={() => void handleAction(item, "complete")} data-testid={`m41-complete-btn-${item.id}`} className="rounded border px-3 py-2 text-xs">{isAr ? "إكمال" : "Complete"}</button></>}
+                  {canComplete && <>{canReadCosts && <input aria-label={isAr ? "التكلفة الفعلية بالوحدات الصغرى" : "Actual cost in minor units"} data-testid={`m41-actual-cost-input-${item.id}`} name="actual_cost_minor" inputMode="numeric" value={completionInput.actualCostMinor} onChange={(e) => setCompletionInputs((current) => ({ ...current, [item.id]: { ...(current[item.id] ?? { actualCostMinor: "0", notes: "" }), actualCostMinor: e.target.value } }))} className="w-36 rounded border bg-transparent p-2 text-xs" />}<input aria-label={isAr ? "ملاحظات الإكمال" : "Completion notes"} data-testid={`m41-completion-notes-input-${item.id}`} value={completionInput.notes} onChange={(e) => setCompletionInputs((current) => ({ ...current, [item.id]: { ...(current[item.id] ?? { actualCostMinor: "0", notes: "" }), notes: e.target.value } }))} placeholder={isAr ? "ملاحظات الإكمال" : "Completion notes"} className="min-w-36 rounded border bg-transparent p-2 text-xs" /><button type="button" disabled={saving} onClick={() => void handleAction(item, "complete")} data-testid={`m41-complete-btn-${item.id}`} className="rounded border px-3 py-2 text-xs">{isAr ? "إكمال ميداني" : "Complete in field"}</button></>}
                   {canCancel && <><input data-testid={`m41-cancel-reason-${item.id}`} aria-label={isAr ? "سبب الإلغاء" : "Cancellation reason"} value={cancellationInput.reason} onChange={(e) => setCancellationInputs((current) => ({ ...current, [item.id]: { ...(current[item.id] ?? { reason: "", actualCostMinor: "" }), reason: e.target.value } }))} placeholder={isAr ? "سبب الإلغاء" : "Cancellation reason"} className="min-w-36 rounded border bg-transparent p-2 text-xs" /><input data-testid={`m41-cancel-actual-cost-input-${item.id}`} name="actual_cost_minor" inputMode="numeric" aria-label={isAr ? "المصروف الفعلي الاختياري بالوحدات الصغرى" : "Optional actual spend in minor units"} value={cancellationInput.actualCostMinor} onChange={(e) => setCancellationInputs((current) => ({ ...current, [item.id]: { ...(current[item.id] ?? { reason: "", actualCostMinor: "" }), actualCostMinor: e.target.value } }))} placeholder={isAr ? "المصروف الفعلي (اختياري)" : "Actual spend (optional)"} className="w-40 rounded border bg-transparent p-2 text-xs" /><button type="button" disabled={saving} onClick={() => void handleAction(item, "cancel")} data-testid={`m41-cancel-btn-${item.id}`} className="rounded border border-red-300 px-3 py-2 text-xs text-red-700">{isAr ? "إلغاء الأمر" : "Cancel"}</button></>}
                 </div>
               )}
-              {item.completion_notes && <p className="text-xs text-slate-500">{isAr ? "ملاحظات الإكمال:" : "Completion:"} {item.completion_notes}</p>}
+              {item.status === "completed" && item.actual_cost_minor === null && canComplete && canReadCosts && <div className="flex flex-wrap items-end gap-2 border-t border-slate-100 dark:border-slate-800 pt-3" data-testid={`m41-price-after-completion-${item.id}`}><input aria-label={isAr ? "التكلفة الفعلية النهائية" : "Final actual cost"} data-testid={`m41-price-actual-cost-input-${item.id}`} inputMode="numeric" value={pricingInputs[item.id] ?? ""} onChange={(e) => setPricingInputs((current) => ({ ...current, [item.id]: e.target.value }))} placeholder={isAr ? "التكلفة الفعلية" : "Actual cost"} className="w-40 rounded border bg-transparent p-2 text-xs" /><button type="button" disabled={saving || !validMinor(pricingInputs[item.id] ?? "")} onClick={() => void handleAction(item, "price")} data-testid={`m41-price-actual-cost-btn-${item.id}`} className="rounded bg-[#881C2D] px-3 py-2 text-xs font-semibold text-white">{isAr ? "تسجيل التكلفة مرة واحدة" : "Record actual cost once"}</button></div>}
+              {isAr ? "ملاحظات الإكمال:" : "Completion:"} {item.completion_notes}</p>}
               {item.cancellation_reason && <p className="text-xs text-slate-500">{isAr ? "سبب الإلغاء:" : "Cancellation:"} {item.cancellation_reason}</p>}
             </article>
           );
