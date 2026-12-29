@@ -5753,6 +5753,9 @@ async function main() {
 
     const m47SiteCode = `E2E-${suffix}`;
     const m47SiteName = `E2E Site ${suffix}`;
+    const m47Parent = await pool.query("SELECT id FROM public.sites WHERE accounting_entity_id=$1 AND is_main=true LIMIT 1", [aeId]);
+    assert.ok(m47Parent.rows[0]?.id, "M47 parent site must exist");
+    await checkerPage.getByTestId("m47-site-parent").selectOption(String(m47Parent.rows[0].id));
     await checkerPage.getByTestId("m47-site-code").fill(m47SiteCode);
     await checkerPage.getByTestId("m47-site-name").fill(m47SiteName);
     const [m47CreateResponse] = await Promise.all([
@@ -5765,9 +5768,19 @@ async function main() {
     assert.ok(m47CreatedSiteId, "M47 site ID must be returned");
     const m47SiteRow = checkerPage.getByTestId(`m47-site-${m47CreatedSiteId}`);
     await m47SiteRow.waitFor();
+    await m47SiteRow.getByText(/Parent:/).waitFor();
+    await m47SiteRow.getByTestId(`m47-edit-site-${m47CreatedSiteId}`).click();
+    await checkerPage.getByTestId("m47-edit-site-code").fill(`${m47SiteCode}-EDIT`);
+    await checkerPage.getByTestId("m47-edit-site-name").fill(`${m47SiteName} Edited`);
+    const [m47EditResponse] = await Promise.all([
+      checkerPage.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname.endsWith(`/sites/${m47CreatedSiteId}`)),
+      checkerPage.getByTestId("m47-edit-site-form").locator('button[type="submit"]').click(),
+    ]);
+    assert.equal(m47EditResponse.status(), 200, "M47 site edit must return 200");
+    await checkerPage.getByText(`${m47SiteName} Edited`).waitFor();
     const [m47MainTransferResponse] = await Promise.all([
       checkerPage.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname.endsWith(`/sites/${m47CreatedSiteId}`)),
-      m47SiteRow.locator("button").first().click(),
+      m47SiteRow.getByTestId(`m47-main-site-${m47CreatedSiteId}`).click(),
     ]);
     assert.equal(m47MainTransferResponse.status(), 200, "M47 main-site transfer must return 200");
     await m47SiteRow.getByText(/الرئيسي|Main/).waitFor();
@@ -5796,10 +5809,11 @@ async function main() {
     ]);
     assert.equal(m49ArchiveResponse.status(), 200, "M49 archive must return 200");
     await m49AttachmentRow.getByText(/مؤرشف|Archived/).waitFor();
-
+    await m49AttachmentRow.getByTestId(`m49-purge-${m49AttachmentId}`).click();
+    await checkerPage.getByTestId("m49-purge-confirm").getByText(/permanent and cannot be undone/i).waitFor();
     const [m49PurgeResponse] = await Promise.all([
       checkerPage.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith(`/attachments/${m49AttachmentId}/purge`)),
-      m49AttachmentRow.locator("button").nth(1).click(),
+      checkerPage.getByTestId("m49-confirm-purge").click(),
     ]);
     assert.equal(m49PurgeResponse.status(), 200, "M49 purge must return 200");
     await m49AttachmentRow.getByText(/محذوف نهائياً|Purged/).waitFor();
@@ -5824,8 +5838,14 @@ async function main() {
       [aeId]
     );
     assert.equal(m47M49NetAfter.rows[0]?.net, m47M49NetBefore.rows[0]?.net, "M47/M49 must not alter the GL balance (0.00 variance)");
-
-    console.log("M47_M49_BROWSER_E2E=PASS (Chromium waitFor, site create/main transfer, upload/archive/purge, negative RELEASE, zero GL variance)");
+    await checkerPage.reload({ waitUntil: "networkidle" });
+    await signInAndSync(checkerPage, checkerEmail);
+    await syncPageToTab(checkerPage, "nav-operations");
+    await checkerPage.waitForSelector('[data-testid="operations-tab-sites-attachments"]');
+    await checkerPage.click('[data-testid="operations-tab-sites-attachments"]');
+    await checkerPage.getByText(`${m47SiteName} Edited`).waitFor();
+    await checkerPage.getByTestId(`m49-attachment-${m49AttachmentId}`).getByText(/Purged|محذوف نهائياً/).waitFor();
+    console.log("M47_M49_BROWSER_E2E=PASS (site create/edit/hierarchy/main transfer, upload/archive/confirmed purge, reload+signInAndSync, negative RELEASE, zero GL variance)");
 
     assert.equal(pageErrors.length, 0, `Uncaught browser page errors: ${pageErrors.join("; ")}`);
     assert.equal(unexpectedServerErrors.length, 0, `Unexpected HTTP 5xx responses: ${unexpectedServerErrors.join("; ")}`);
