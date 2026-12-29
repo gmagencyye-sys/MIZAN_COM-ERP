@@ -960,11 +960,13 @@ async function main() {
       );
       await targetPage.fill('[data-testid="config-entity-id"]', aeId);
       await targetPage.fill('[data-testid="config-period-id"]', aprilPeriodId);
-      await Promise.all([
-        targetPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${aeId}/context`) && r.status() === 200),
-        targetPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${aeId}/fiscal-periods`) && r.status() === expectedFiscalPeriodStatus),
+      const [contextResponse, fiscalPeriodResponse] = await Promise.all([
+        targetPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${aeId}/context`)),
+        targetPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${aeId}/fiscal-periods`)),
         targetPage.click('[data-testid="connect-refresh-btn"]'),
       ]);
+      assert.equal(contextResponse.status(), 200, `context endpoint returned ${contextResponse.status()}`);
+      assert.equal(fiscalPeriodResponse.status(), expectedFiscalPeriodStatus, `fiscal-period endpoint returned ${fiscalPeriodResponse.status()}`);
       await targetPage.waitForSelector('[data-testid="connect-refresh-btn"]:not([disabled])');
       await targetPage.waitForFunction(
         () => document.querySelector('[data-testid="loaded-currency-summary"]')?.textContent?.includes("SAR (10^2)")
