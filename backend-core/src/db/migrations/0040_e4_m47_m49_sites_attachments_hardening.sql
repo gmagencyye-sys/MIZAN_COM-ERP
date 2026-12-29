@@ -298,7 +298,10 @@ $$;
 
 -- Never leave the privileged quota-reclaim function owned by the migration superuser.
 -- The dedicated owner is NOSUPERUSER + NOBYPASSRLS; FORCE RLS remains in force.
+-- Grant CREATE only for the ownership transfer; mizan_owner remains non-schema-owner.
+GRANT CREATE ON SCHEMA public TO mizan_owner;
 ALTER FUNCTION public.fn_m49_reclaim_attachment(UUID) OWNER TO mizan_owner;
+REVOKE CREATE ON SCHEMA public FROM mizan_owner;
 GRANT EXECUTE ON FUNCTION public.fn_ctx_claims() TO mizan_owner;
 GRANT SELECT ON public.accounting_entity_memberships,
                 public.document_attachments,
@@ -317,5 +320,7 @@ GRANT UPDATE (used_storage_bytes, updated_at_utc)
   ON public.entity_quotas TO mizan_owner;
 GRANT INSERT ON public.quota_usage_ledger TO mizan_owner;
 
+SET ROLE mizan_owner;
 REVOKE ALL ON FUNCTION public.fn_m49_reclaim_attachment(UUID) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.fn_m49_reclaim_attachment(UUID) TO mizan_app;
+RESET ROLE;

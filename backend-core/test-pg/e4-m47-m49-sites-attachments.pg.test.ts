@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { Client } from "pg";
 import { describe, it } from "node:test";
 import { computeCanonicalRequestHash } from "../src/contracts/canonical-hash.js";
 import { DEFAULT_MIGRATIONS_DIR, runForwardOnlyMigrations, type SqlExecutor } from "../src/db/pg-migrator.js";
@@ -129,8 +130,55 @@ const WEBP = Buffer.concat([Buffer.from("RIFF"), Buffer.from([20, 0, 0, 0]), Buf
 describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
   it("enforces site rules, attachment lifecycle, single quota reclaim, RLS and DELETE guards", async () => {
     const db = await createIsolatedDb("e4_m47_m49", "lifecycle", { ensureRolesOnPglite: true, maxPoolSize: 10 });
+    let migrationRoleName: string | undefined;
+    let maintenanceConnectionString: string | undefined;
     try {
-      const applied = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
+      let applied: Awaited<ReturnType<typeof runForwardOnlyMigrations>>;
+      if (db.mode === "tcp-pg-pool" && db.pool) {
+        // Run all 0001..0040 migrations as a genuine NOSUPERUSER/NOBYPASSRLS role.
+        // The function owner remains separate and is never a table owner.
+        migrationRoleName = `mizan_migrator_${randomUUID().replaceAll("-", "").slice(0, 10)}`;
+        const quotedRole = `"${migrationRoleName}"`;
+        const dbNameResult = await db.adminExec.query<{ db_name: string }>("SELECT current_database() AS db_name");
+        const dbName = dbNameResult.rows[0]!.db_name;
+        await db.adminExec.exec(`CREATE ROLE ${quotedRole} NOLOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOBYPASSRLS`);
+        await db.adminExec.exec(`ALTER DATABASE "${dbName}" OWNER TO ${quotedRole}`);
+        await db.adminExec.exec(`ALTER SCHEMA public OWNER TO ${quotedRole}`);
+        await db.adminExec.exec(`GRANT mizan_owner, mizan_internal, mizan_app TO ${quotedRole}`);
+
+        const databaseUrl = process.env["DATABASE_URL"];
+        assert.ok(databaseUrl, "DATABASE_URL is required for the TCP PostgreSQL migration-owner test");
+        const maintenanceUrl = new URL(databaseUrl);
+        maintenanceUrl.pathname = "/postgres";
+        maintenanceConnectionString = maintenanceUrl.toString();
+
+        const migrationClient = await db.pool.connect();
+        try {
+          await migrationClient.query(`SET ROLE ${quotedRole}`);
+          const roleState = await migrationClient.query<{ role_name: string; rolsuper: boolean; rolbypassrls: boolean }>(
+            `SELECT current_user AS role_name, r.rolsuper, r.rolbypassrls
+               FROM pg_roles r WHERE r.rolname = current_user`
+          );
+          assert.equal(roleState.rows[0]?.role_name, migrationRoleName);
+          assert.equal(roleState.rows[0]?.rolsuper, false);
+          assert.equal(roleState.rows[0]?.rolbypassrls, false);
+          const migratorExec: SqlExecutor = {
+            query: async <Row = Record<string, unknown>>(sql: string, params?: readonly unknown[]) => {
+              const result = await migrationClient.query(sql, params ? [...params] : undefined);
+              return { rows: result.rows as Row[], rowCount: result.rowCount };
+            },
+            exec: async (sql: string) => { await migrationClient.query(sql); },
+          };
+          applied = await runForwardOnlyMigrations(migratorExec, DEFAULT_MIGRATIONS_DIR);
+          const afterMigration = await migrationClient.query<{ role_name: string }>("SELECT current_user AS role_name");
+          assert.equal(afterMigration.rows[0]?.role_name, migrationRoleName, "0040 must RESET ROLE back to the non-superuser migrator");
+        } finally {
+          await migrationClient.query("RESET ROLE").catch(() => undefined);
+          migrationClient.release();
+        }
+      } else {
+        applied = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
+      }
       assert.equal(applied.length, 40);
       const reclaimOwner = await db.adminExec.query<{ role_name: string; rolsuper: boolean; rolbypassrls: boolean }>(
         `SELECT r.rolname AS role_name, r.rolsuper, r.rolbypassrls
@@ -382,6 +430,16 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       assert.equal(rls.rows[0]!.n, "152");
     } finally {
       await db.close();
+      if (migrationRoleName && maintenanceConnectionString) {
+        const cleanupClient = new Client({ connectionString: maintenanceConnectionString });
+        await cleanupClient.connect();
+        try {
+          await cleanupClient.query(`REVOKE mizan_owner, mizan_internal, mizan_app FROM "${migrationRoleName}"`);
+          await cleanupClient.query(`DROP ROLE IF EXISTS "${migrationRoleName}"`);
+        } finally {
+          await cleanupClient.end();
+        }
+      }
     }
   });
 });
