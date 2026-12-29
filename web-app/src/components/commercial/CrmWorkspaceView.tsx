@@ -83,8 +83,8 @@ export const CrmWorkspaceView: React.FC<CrmWorkspaceViewProps> = ({
   const [selectedLeadId, setSelectedLeadId] = useState("");
   const [selectedPartyLinkId, setSelectedPartyLinkId] = useState("");
 
-  const canRead = tenantContext.actorPermissions.includes("party_identity.read");
-  const canCreate = tenantContext.actorPermissions.includes("party_link.create");
+  const canRead = tenantContext.actorPermissions.includes("crm_lead.read") && tenantContext.actorPermissions.includes("crm_opportunity.read");
+  const canCreate = tenantContext.actorPermissions.includes("crm_lead.create") && tenantContext.actorPermissions.includes("crm_opportunity.create");
   const activeCustomers = useMemo(
     () => customers.filter((customer) => customer.is_active && (customer.party_role === "customer" || customer.party_role === "both")),
     [customers]
@@ -320,12 +320,12 @@ export const CrmWorkspaceView: React.FC<CrmWorkspaceViewProps> = ({
       )}
       {!canRead && (
         <div className="rounded-lg border border-slate-200 p-3 text-sm text-slate-700 dark:border-slate-800 dark:text-slate-300" data-testid="crm-readonly">
-          {isAr ? "عرض بيانات CRM يتطلب صلاحية قراءة هوية الطرف." : "Viewing CRM data requires party-identity read permission."}
+          {isAr ? "عرض بيانات CRM يتطلب صلاحية قراءة هوية الطرف." : "Viewing CRM data requires the canonical CRM read permissions."}
         </div>
       )}
       {!canCreate && (
         <div className="rounded-lg border border-slate-200 p-3 text-sm text-slate-700 dark:border-slate-800 dark:text-slate-300" data-testid="crm-create-readonly">
-          {isAr ? "يمكنك الاستعراض، لكن الإنشاء يتطلب صلاحية إنشاء ارتباط طرف." : "You can view CRM records, but creation requires party-link create permission."}
+          {isAr ? "يمكنك الاستعراض، لكن الإنشاء يتطلب صلاحيات CRM الإدارية." : "You can view CRM records, but creation requires CRM administrator permissions."}
         </div>
       )}
       {!isOnline && (

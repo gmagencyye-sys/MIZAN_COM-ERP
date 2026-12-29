@@ -140,7 +140,7 @@ test("E3 CRM workspace is bilingual, labels pipeline value as non-posting, and r
     accountingEntityId: AE_ID,
     currencyCode: "SAR",
     currencyScale: 2,
-    actorPermissions: ["party_identity.read"],
+    actorPermissions: ["crm_lead.read", "crm_opportunity.read"],
   };
 
   const render = (locale: "ar" | "en", context = tenantContext, online = true) =>
@@ -167,11 +167,21 @@ test("E3 CRM workspace is bilingual, labels pipeline value as non-posting, and r
 
   const manageContext = {
     ...tenantContext,
-    actorPermissions: ["party_identity.read", "party_link.create"],
+    actorPermissions: ["crm_lead.read", "crm_opportunity.read", "crm_lead.create", "crm_opportunity.create"],
   };
   const manageHtml = render("en", manageContext);
   assert.ok(manageHtml.includes('data-testid="crm-create-lead-form"'));
   assert.ok(manageHtml.includes('data-testid="crm-create-opportunity-form"'));
+
+
+  const legacyOnlyContext = {
+    ...tenantContext,
+    actorPermissions: ["party_identity.read", "party_link.create"],
+  };
+  const legacyOnlyHtml = render("en", legacyOnlyContext);
+  assert.ok(legacyOnlyHtml.includes('data-testid="crm-readonly"'));
+  assert.equal(legacyOnlyHtml.includes('data-testid="crm-create-lead-form"'), false);
+  assert.equal(legacyOnlyHtml.includes('data-testid="crm-create-opportunity-form"'), false);
 
   const offlineHtml = render("en", manageContext, false);
   assert.ok(offlineHtml.includes('data-testid="crm-online-only"'));
