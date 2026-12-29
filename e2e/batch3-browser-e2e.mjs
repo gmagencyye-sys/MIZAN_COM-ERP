@@ -4661,7 +4661,7 @@ async function main() {
         row: row.rows[0] ?? null,
         audit: audit.rows[0] ?? null,
         effects: effects.rows[0] ?? null,
-        reconciliation: reconciliation.rows as Array<{ ledger: string; variance_minor: string }>,
+        reconciliation: reconciliation.rows,
       };
     });
     assert.equal(cancelProof.row?.status, "cancelled");

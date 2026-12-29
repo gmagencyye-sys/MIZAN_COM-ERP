@@ -707,7 +707,7 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
         payload: { ...cancelPayload, actual_cost_minor: "751" },
         idemKey: cancelIdempotencyKey,
       });
-      assert.equal(cancelChangedAmountReplay.status, 422, "actual_cost_minor participates in canonical idempotency request hash");
+      assert.equal(cancelChangedAmountReplay.status, 409, "changed actual_cost_minor conflicts with the same idempotency key");
 
       const cancelAudit = await db.adminExec.query<{ action: string; summary: string }>(
         `SELECT action, summary FROM public.audit_logs
