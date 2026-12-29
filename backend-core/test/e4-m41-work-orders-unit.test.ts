@@ -5,6 +5,7 @@ import {
   AssignWorkOrderPayloadSchema,
   CancelWorkOrderPayloadSchema,
   CompleteWorkOrderPayloadSchema,
+  RecordWorkOrderActualCostPayloadSchema,
   computeWorkOrderCostVarianceMinor,
   CreateWorkOrderPayloadSchema,
   UpdateWorkOrderPayloadSchema,
@@ -60,17 +61,13 @@ describe("PR #15 — M41 Work Orders & Maintenance Unit & Contract Tests", () =>
       })
     );
 
-    // UpdateWorkOrderPayloadSchema must reject status, actual_cost_minor, or assigned_employee_id
+    // UpdateWorkOrderPayloadSchema rejects status and assignment spoofing; financial fields are parsed and RBAC-gated in REST.
     assert.throws(() =>
       UpdateWorkOrderPayloadSchema.parse({
         status: "completed",
       })
     );
-    assert.throws(() =>
-      UpdateWorkOrderPayloadSchema.parse({
-        actual_cost_minor: "5000",
-      })
-    );
+    assert.equal(UpdateWorkOrderPayloadSchema.parse({ actual_cost_minor: "5000" }).actual_cost_minor, "5000");
     assert.throws(() =>
       UpdateWorkOrderPayloadSchema.parse({
         assigned_employee_id: "00000000-0000-4000-8000-000000000001",
@@ -84,13 +81,13 @@ describe("PR #15 — M41 Work Orders & Maintenance Unit & Contract Tests", () =>
       })
     );
 
-    // Complete requires non-negative decimal integer string
-    assert.doesNotThrow(() =>
-      CompleteWorkOrderPayloadSchema.parse({
-        actual_cost_minor: "13500",
-        completion_notes: "Replaced belt and tested pressure.",
-      })
-    );
+    // Field completion may omit actual cost; a supplied amount is still signed-64 bounded.
+    assert.deepEqual(CompleteWorkOrderPayloadSchema.parse({ completion_notes: "Field work complete." }), { completion_notes: "Field work complete." });
+    assert.doesNotThrow(() => CompleteWorkOrderPayloadSchema.parse({
+      actual_cost_minor: "13500", completion_notes: "Replaced belt and tested pressure.",
+    }));
+    assert.doesNotThrow(() => RecordWorkOrderActualCostPayloadSchema.parse({ actual_cost_minor: MAX_INT64.toString() }));
+    assert.throws(() => RecordWorkOrderActualCostPayloadSchema.parse({ actual_cost_minor: (MAX_INT64 + 1n).toString() }));
 
     // Cancel accepts an omitted actual amount (legacy behavior) and optional signed-64 minor units.
     assert.throws(() => CancelWorkOrderPayloadSchema.parse({ cancellation_reason: "   " }));
@@ -110,6 +107,7 @@ describe("PR #15 — M41 Work Orders & Maintenance Unit & Contract Tests", () =>
       in_progress_count: 0,
       completed_count: 0,
       cancelled_count: 0,
+      completed_pending_pricing_count: 0,
       cost_currency_code: null,
       totals_by_currency: [],
       total_estimated_cost_minor: "0",
@@ -187,7 +185,7 @@ describe("PR #15 — M41 Work Orders & Maintenance Unit & Contract Tests", () =>
   });
 });
 
-describe("PR #27 — M41 cancellation cost and currency summary OpenAPI contract", () => {
+describe("PR #28 — M41 deferred actual-cost OpenAPI contract", () => {
   it("documents optional bounded actual_cost_minor on cancel and requires both always-returned summary arrays", () => {
     const document = buildMizanOpenApi31Document() as {
       paths: Record<string, { post?: { requestBody?: { content?: { "application/json"?: { schema?: { $ref?: string } } } } } }>;
@@ -202,9 +200,15 @@ describe("PR #27 — M41 cancellation cost and currency summary OpenAPI contract
     assert.equal(document.components.schemas.WorkOrderNonNegativeInt64MinorString.pattern, "^(0|[1-9]\\d*)$");
     assert.match(document.components.schemas.WorkOrderNonNegativeInt64MinorString.description, /9223372036854775807/);
 
+    const pricing = document.paths["/entities/{aeId}/work-orders/{workOrderId}/actual-cost"]?.post;
+    assert.equal(pricing?.operationId, "recordFinalizedWorkOrderActualCost");
+    assert.equal(pricing?.requestBody?.content?.["application/json"]?.schema?.$ref, "#/components/schemas/RecordWorkOrderActualCostCommand");
+    assert.deepEqual(document.components.schemas.RecordWorkOrderActualCostPayload.required, ["actual_cost_minor"]);
+
     const responseSchema = (document.paths["/entities/{aeId}/work-orders"] as any).get.responses["200"].content["application/json"].schema;
     const required: string[] = responseSchema.properties.data.properties.summary.required;
     assert.ok(required.includes("ongoing_totals_by_currency"));
     assert.ok(required.includes("cancelled_actuals_by_currency"));
+    assert.ok(required.includes("completed_pending_pricing_count"));
   });
 });
