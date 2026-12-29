@@ -204,12 +204,22 @@ function splitFinishedCost(quantity: bigint, unitScale: number, totalCost: bigin
       }
     }
   }
-  try {
-    const fallbackUnitCost = assertInt64Range(totalCost * scale);
-    return { q1: quantity - 1n, c1: 0n, q2: 1n, c2: fallbackUnitCost };
-  } catch {
-    throw conflict("Material cost cannot be split into two exact finished FIFO layers without changing minor units.", "PRODUCTION_FIFO_SPLIT_INEXACT");
+  if (quantity > scale) {
+    // A full unit-scale layer can carry the exact remaining minor-unit total.
+    return { q1: quantity - scale, c1: 0n, q2: scale, c2: assertInt64Range(totalCost) };
   }
+  const fallbackQ2 = quantity - 1n;
+  const fallbackAverage = (totalCost * scale) / fallbackQ2;
+  for (let offset = -2n; offset <= 2n; offset++) {
+    const fallbackUnitCost = fallbackAverage + offset;
+    if (fallbackUnitCost < 0n) continue;
+    try {
+      if (divideRoundHalfAway(fallbackQ2 * fallbackUnitCost, scale) === totalCost) {
+        return { q1: 1n, c1: 0n, q2: fallbackQ2, c2: assertInt64Range(fallbackUnitCost) };
+      }
+    } catch { /* Try the next exact minor-unit candidate. */ }
+  }
+  throw conflict("Material cost cannot be split into two exact finished FIFO layers without changing minor units.", "PRODUCTION_FIFO_SPLIT_INEXACT");
 }
 
 async function loadOrder(tx: Parameters<typeof lookupIdempotencyInTx>[0], aeId: string, orderId: string): Promise<DbRow | null> {
