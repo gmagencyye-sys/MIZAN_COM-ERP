@@ -1,4 +1,4 @@
-# MIZAN ERP — Master Execution Progress (`ADR-023`)
+**آخر تحديث:** 2026-12-29 (PR #28 M41 root closure in progress; base `941784c1a90052c7b67ba36a1e802171280f8a0f`; latest code/test work is on `feat/pr28-m41-nullable-actual-cost`; exact-head CI is pending; no closure/merge claim).
 
 **آخر تحديث:** 2026-12-26 (PR #14 — M40 Backend/PG/Web/Chromium code HEAD `c66f2e2f69e07bcbe56898bd43e969a77b4d9821`; Run #405 = 10/10 SUCCESS؛ وثائق الحوكمة بانتظار CI على رأسها).  
 **المعمارية النشطة:** `ADR-023 = FROZEN`؛ `ADR-024/025 = ACCEPTED`؛ `TD-06 = OPEN`؛ `TD-07/CON-14 = OPEN`؛ `AUD-09 Android alignment = OPEN (E5)`؛ Room v8 مجمّد؛ Web Online-Only بلا دفتر مالي محلي.
