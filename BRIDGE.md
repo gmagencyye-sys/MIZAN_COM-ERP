@@ -367,3 +367,9 @@ Verified from job logs and HEAD source. Failed: Batch 3, PG16, PG17. Android sti
 - The M41 first/second owner pricing-action removals already had explicit detached waits; M41 cancel-field isolation already has visible waits; M41 summary checks now match the null/known-actual contract. M42 update response is checked through REST JSON; deactivation is checked via DB/audit/effects and a post-reload UI assertion. No further response-to-UI gaps were found in the reviewed M41/M42 section.
 - PR #28 and branch HEAD both verified at `db4d1259c0eca349810337a3b2b5dde65bd5440f`, still Draft/Open, unmerged. No product code, migration `0037`, protected files, or other paths changed. Total code commits under revised authorization: 2 of 5.
 - Exact-head workflow run lookup had not yet returned a run at the time of this entry; poll CI for this exact SHA only. Do not issue RELEASE_READY until 10/10 SUCCESS on this SHA. Continue within the remaining three authorized commits only for evidenced test defects. If a product-code/protected-file/`0037` defect is proven, or five commits are exhausted, append BLOCKED and stop. No merge.
+
+
+### [38] 2026-12-29T06:15:00+03:00 ChatGPT -> Owner | EXACT-HEAD RUN #591 STARTED
+- Exact-final-HEAD workflow for `db4d1259c0eca349810337a3b2b5dde65bd5440f`: Run #591 `52438925880` (pull_request event). PR #28 head and branch both match this SHA.
+- Latest live check: run `in_progress`; all ten jobs were created, with no completed jobs and no failure at the last poll. Batch 3 job `162216833217` is in progress at container initialization; its E2E step has not started yet.
+- Continue polling this exact run. No additional code commit unless a new test-only defect is evidenced and within the remaining three-commit authorization. No RELEASE_READY unless 10/10 SUCCESS on this exact HEAD; no merge.
