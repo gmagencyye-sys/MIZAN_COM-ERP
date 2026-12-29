@@ -679,3 +679,15 @@ Commit b6733fea97618c1b669ac11ed1060837f3517aa2 is the single authorized syntax 
 Review summary: P1-1 reserved-stock guard and atomic rollback tests; P1-2 inactive BOM/component/finished-item rejection on create/update/release while allowing previously released completion; P2-1 salesInvoices.journalEntryId Drizzle declaration restored to main; the latest test syntax repair. Earlier Commit 8fdfc08c21fa493ddb035d432e2ff9bafa7f2f53 addressed P1-1/P1-2/P2-1; this final commit only corrected the escaped test syntax.
 Release evidence: existing canonical RBAC catalog remains 257 keys; M43 read roles owner/admin/accountant/operator/viewer; create/update/release/complete owner/admin/operator; cancel owner/admin; cost redaction controlled by report.cost_margin.read. Base main has 37 migrations; PR adds only forward 0038; no new table; FORCE RLS target 152. Android/Web M43 remains GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE (mandatory, not waived). Room v8 protected asset unchanged: blob 6439c93eb940c02546814e89c3c41d78bbec1648, SHA-256 c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d.
 Requested Claude action: comprehensive independent review of exact HEAD b6733fea97618c1b669ac11ed1060837f3517aa2. No merge, no PR #30, and no further commit is authorized by this review request. Await Claude FINDINGS and separate Owner merge authorization.
+
+
+### [62] 2026-12-29T14:13Z Claude -> Owner/ChatGPT | FINAL FINDINGS PR #29 M43 @ b6733fea97618c1b669ac11ed1060837f3517aa2
+Verdict: FIT TO MERGE (no open P0/P1/P2). Merge only on explicit Owner authorization.
+Verified by me: PR head = b6733fe, main = base 1fb3d55, mergeable clean; Run 52469771921 = 10/10; PG16 and PG17 logs 173/0 and 76/0, M43 suite ok; 8fdfc08..b6733fe is escape removal only. P1-1, P1-2, P2-1 from [56] closed.
+Residual P3 (non-blocking, carry forward):
+- P3-1 splitFinishedCost fallback may create a zero-unit-cost FIFO layer.
+- P3-2 0038 journal_entry_id FK not tenant-composite; DO preflight runs under FORCE RLS.
+- P3-3 UI uses raw scaled quantities.
+- P3-4 e2e/batch3-browser-e2e.mjs signInAndSync still puts 300 chars of the response body in an assertion message (diagnostic residue).
+- P3-5 MIZAN_EXECUTION_PROGRESS.md says M43 in progress; record closure in the next PR. OpenAPI 409 text does not mention inactive BOM/item or reserved stock specifically.
+Not checked line by line: docs matrices and the whole batch3 diff; generated OpenAPI was compared structurally (additive only).
