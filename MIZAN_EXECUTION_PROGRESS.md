@@ -3513,9 +3513,9 @@ This is an append-only addendum. Prior execution history is retained without rew
 
 ## PR #27 — Owner-authorized M41 cancellation actual-spend + P3 contract hardening (implementation record; CI pending)
 
-- Parent PR HEAD: `4476707997507c8f7eb9ad9e16c6071c73115f52`;
+- Parent PR HEAD: `4476707997507c8f7eb9ad9e16c6071c73115f52`.
 - This Owner decision supersedes the earlier PR #17 note that the inclusion of open/cancelled work orders in official variance remained unresolved: official variance is completed-only; ongoing and cancelled amounts remain in their separate arrays.
- branch: `feat/pr27-e4-m41-m42-cost-variance-bom-tests`. This addendum records the Owner-authorized in-PR changes only; it is not a merge or vertical-closure claim.
+- Execution branch: `feat/pr27-e4-m41-m42-cost-variance-bom-tests`. This addendum records the Owner-authorized in-PR changes only; it is not a merge or vertical-closure claim.
 - Cancel REST/Zod/OpenAPI now accepts optional canonical `actual_cost_minor` as a non-negative BigInt minor-unit decimal string within signed-64 range. The repository uses `COALESCE($5::bigint, actual_cost_minor)`, so an omitted amount preserves any stored value; explicit zero remains a deliberate write. The amount is included in the request payload hash/idempotency comparison and in the `work_order.cancelled` audit summary.
 - Web cancel UI adds an optional Arabic/English actual-spend input under the existing `work_order.cancel` action gate. It validates canonical decimal strings and the signed-64 maximum with BigInt; no floating-point or unsafe Number conversion is used. The browser test now enters the amount through the visible form and real cancel REST route; the PostgreSQL test does the same through the API. Direct SQL writes to `work_orders.actual_cost_minor` were removed from those tests.
 - Permission rule preserved, with no catalog change: `/complete` requires `work_order.complete` for the write and does not require `report.cost_margin.read`; that read permission only controls whether cost values are returned or redacted. `/cancel` analogously requires `work_order.cancel` and does not add a `report.cost_margin.read` write gate; its `includeCostMargin` flag only controls response redaction. Existing RBAC role assignments remain unchanged.
