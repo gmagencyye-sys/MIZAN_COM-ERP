@@ -5887,7 +5887,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
         RejectTimeEntryCommand: { allOf: [{ $ref: "#/components/schemas/CommandEnvelope" }, { type: "object", properties: { execution_mode: { type: "string", enum: ["CLOUD_LINKED_ONLINE_CENTRAL"] }, payload: { $ref: "#/components/schemas/RejectTimeEntryPayload" } } }] },
         WorkOrderNonNegativeInt64MinorString: {
           type: "string",
-          pattern: "^(0|[1-9]\\\\d*)$",
+          pattern: "^(0|[1-9]\\d*)$",
           maxLength: 19,
           description: "Canonical non-negative decimal BIGINT minor-unit string from 0 through 9223372036854775807, inclusive; signed-64 range is enforced by the API.",
         },

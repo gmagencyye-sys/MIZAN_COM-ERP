@@ -199,6 +199,7 @@ describe("PR #27 — M41 cancellation cost and currency summary OpenAPI contract
     const payload = document.components.schemas.CancelWorkOrderPayload;
     assert.deepEqual(payload.required, ["cancellation_reason"]);
     assert.equal(payload.properties.actual_cost_minor.$ref, "#/components/schemas/WorkOrderNonNegativeInt64MinorString");
+    assert.equal(document.components.schemas.WorkOrderNonNegativeInt64MinorString.pattern, "^(0|[1-9]\\d*)$");
     assert.match(document.components.schemas.WorkOrderNonNegativeInt64MinorString.description, /9223372036854775807/);
 
     const responseSchema = (document.paths["/entities/{aeId}/work-orders"] as any).get.responses["200"].content["application/json"].schema;

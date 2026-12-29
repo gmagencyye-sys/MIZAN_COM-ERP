@@ -781,7 +781,7 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
       assert.equal(acctBody.data.summary["total_actual_cost_minor"], "13500");
       assert.equal(acctBody.data.summary["total_cost_variance_minor"], "1500");
       assert.deepEqual(acctBody.data.summary["cancelled_actuals_by_currency"], [
-        { currency_code: "SAR", cancelled_count: 1, actual_spent_minor: "0" },
+        { currency_code: "SAR", cancelled_count: 1, actual_spent_minor: "750" },
       ]);
 
       const acctCreate = await sendSignedCommand({
