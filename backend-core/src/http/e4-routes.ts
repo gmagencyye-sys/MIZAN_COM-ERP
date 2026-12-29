@@ -14,7 +14,7 @@ import {
   UpdateDimensionPayloadSchema,
 } from "../contracts/e4-m35-m36-schemas.js";
 import {
-  CreateBookingPayloadSchema, CreateBookingResourcePayloadSchema,
+  CreateBookingPayloadSchema, CreateBookingResourcePayloadSchema, CreateBookingDraftInvoicePayloadSchema,
   UpdateBookingPayloadSchema, UpdateBookingResourcePayloadSchema, BookingCancelPayloadSchema,
 } from "../contracts/m44-bookings-schemas.js";
 import { MizanApiError, type ResponseMeta } from "../contracts/error-catalog.js";
@@ -521,6 +521,15 @@ export function registerE4Routes(deps: {
     const cmd=await parseE4Command({c,schema:UpdateBookingPayloadSchema,method:"PATCH",path:`/api/v1/entities/${aeId}/bookings/${bookingId}`,aeId,label:"update booking",requireIdempotencyKeyHeader});
     if(cmd.expectedVersion===undefined)throw new MizanApiError("VALIDATION_FAILED","expected_version is required.");
     const out=await e4.updateBooking({ctx,bookingId,commandId:cmd.commandId,idempotencyKey:cmd.idempotencyKey,requestHash:cmd.requestHash,expectedVersion:cmd.expectedVersion,payload:cmd.payload,nowUtcIso:clock.nowUtcIso(),meta});
+    return c.json(out.body,out.statusCode);
+  });
+  app.post("/api/v1/entities/:aeId/bookings/:bookingId/draft-invoice",async(c)=>{
+    const meta=buildMeta(c);const bookingId=assertUuidParam(c.req.param("bookingId")??"","bookingId");
+    const {aeId,ctx,e4}=await authAndPerm(c,"booking.read");
+    assertPermission(ctx.actor.role_code,"sales_invoice.create");
+    if(!e4.createBookingDraftInvoice)throw new MizanApiError("DEPENDENCY_UNAVAILABLE","Atomic booking draft-invoice persistence is not configured.");
+    const cmd=await parseE4Command({c,schema:CreateBookingDraftInvoicePayloadSchema,method:"POST",path:`/api/v1/entities/${aeId}/bookings/${bookingId}/draft-invoice`,aeId,label:"create booking draft invoice",requireIdempotencyKeyHeader});
+    const out=await e4.createBookingDraftInvoice({ctx,bookingId,commandId:cmd.commandId,idempotencyKey:cmd.idempotencyKey,requestHash:cmd.requestHash,payload:cmd.payload,nowUtcIso:clock.nowUtcIso(),meta});
     return c.json(out.body,out.statusCode);
   });
   for(const action of ["check-in","check-out","cancel"] as const){

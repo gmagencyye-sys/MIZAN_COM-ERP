@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { computeTaxMinor } from "../accounting/money-engine.js";
-import type { CreateBookingPayload, CreateBookingResourcePayload, UpdateBookingPayload, UpdateBookingResourcePayload, BookingCancelPayload } from "../contracts/m44-bookings-schemas.js";
+import type { CreateBookingPayload, CreateBookingResourcePayload, UpdateBookingPayload, UpdateBookingResourcePayload, BookingCancelPayload, CreateBookingDraftInvoicePayload } from "../contracts/m44-bookings-schemas.js";
 import {
   computeBudgetVarianceMetrics,
   getAccountActualSign,
@@ -164,7 +164,7 @@ function mapE4PgError(err: unknown): never {
   throw err;
 }
 
-export function createPgE4PersistencePort(runner: PgSessionRunner): MizanE4PersistencePort {
+export function createPgE4PersistencePort(runner: PgSessionRunner, insertDraftSalesInvoiceInTx?: (tx: SqlExecutor, params: { readonly ctx: TrustedRequestContext; readonly commandId: string; readonly executionMode: string; readonly idempotencyKey: string; readonly requestHash: string; readonly payload: CreateSalesInvoicePayload; readonly nowUtcIso: string; readonly meta: ResponseMeta; readonly taxSnapshotOverride?: { readonly taxRateId: string | null; readonly taxCategory: string; readonly rateBps: number } }) => Promise<CommandExecutionResult>): MizanE4PersistencePort {
   async function loadBookingResourceSnapshot(tx: SqlExecutor, aeId: string, resourceId: string) {
     const res = await tx.query<Record<string, unknown>>(
       `SELECT r.id, r.resource_code, r.name, r.currency_code, r.slot_rate_minor::text AS slot_rate_minor,
@@ -210,6 +210,62 @@ export function createPgE4PersistencePort(runner: PgSessionRunner): MizanE4Persi
       taxAmountMinor: taxAmountMinor.toString(), totalMinor: (subtotalMinor + taxAmountMinor).toString(),
     };
   }
+
+    async createBookingDraftInvoice({ctx,bookingId,commandId,idempotencyKey,requestHash,payload,nowUtcIso,meta}) {
+      const aeId=ctx.entity.accounting_entity_id;
+      if(!insertDraftSalesInvoiceInTx)throw new MizanApiError("DEPENDENCY_UNAVAILABLE","Shared in-transaction O2C invoice helper is not configured.");
+      try{return await withTenantAppTransaction(runner,aeId,async(tx)=>{
+        const existing=await lookupE4Idem(tx,aeId,idempotencyKey);
+        if(existing){assertIdempotencyActorMatches(existing.actorPrincipalId??extractActorPrincipalIdFromBody(existing.responseBody),ctx.actor.user_id);assertIdempotencyHashMatches({storedHash:existing.requestHash,incomingHash:requestHash,requestHashVersion:existing.requestHashVersion});return {statusCode:200,body:existing.responseBody};}
+        const locked=await tx.query<Record<string,unknown>>(
+          `SELECT id,booking_resource_id,party_link_id,starts_at_utc,ends_at_utc,status,version,
+                  price_rate_minor::text AS price_rate_minor,price_currency_code,price_slot_minutes,
+                  billable_slots::text AS billable_slots,subtotal_minor::text AS subtotal_minor,
+                  tax_rate_id_snapshot,tax_category_snapshot,tax_rate_bps_snapshot,
+                  tax_amount_minor::text AS tax_amount_minor,total_minor::text AS total_minor,sales_invoice_id
+           FROM public.bookings WHERE accounting_entity_id=$1 AND id=$2 FOR UPDATE`,[aeId,bookingId]);
+        const booking=locked.rows[0];
+        if(!booking)throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN","Booking not found.");
+        if(booking["status"]!=="completed")throw new MizanApiError("CONFLICT","A draft invoice can only be created for a completed booking.",{conflict_reason:"BOOKING_NOT_COMPLETED"});
+        if(booking["sales_invoice_id"]!==null)throw new MizanApiError("CONFLICT","A draft invoice has already been linked to this booking.",{conflict_reason:"BOOKING_INVOICE_ALREADY_CREATED"});
+        if(!booking["party_link_id"])throw new MizanApiError("CONFLICT","Booking has no customer party link.",{conflict_reason:"BOOKING_CUSTOMER_REQUIRED"});
+        if(booking["price_rate_minor"]===null||booking["price_currency_code"]===null||booking["billable_slots"]===null||booking["tax_rate_bps_snapshot"]===null||((booking["tax_rate_id_snapshot"]===null)===(booking["tax_category_snapshot"]===null)))throw new MizanApiError("CONFLICT","Booking is missing a complete immutable price/tax snapshot.",{conflict_reason:"BOOKING_SNAPSHOT_MISSING"});
+        const issueDate=nowUtcIso.slice(0,10);
+        if(payload.due_date<issueDate)throw new MizanApiError("VALIDATION_FAILED","due_date cannot precede issue_date.",{field_errors:[{path:"payload.due_date",code:"DATE_ORDER",message:"due_date must be >= issue_date."}]});
+        const period=await tx.query<{id:string}>(`SELECT id FROM public.fiscal_periods WHERE accounting_entity_id=$1 AND status='open' AND start_date<=$2::date AND end_date>=$2::date ORDER BY start_date DESC LIMIT 1`,[aeId,issueDate]);
+        if(!period.rows[0])throw new MizanApiError("CONFLICT","No open fiscal period covers the invoice issue date.",{conflict_reason:"BOOKING_INVOICE_OPEN_PERIOD_REQUIRED"});
+        const currency=String(booking["price_currency_code"]);
+        const currencies=await tx.query<{code:string;minor_unit_scale:number;is_base:boolean}>(`SELECT code,minor_unit_scale,is_base FROM public.currencies WHERE accounting_entity_id=$1`,[aeId]);
+        const base=currencies.rows.filter(x=>x.is_base);
+        if(base.length!==1)throw new MizanApiError("CONFLICT","Accounting entity must have exactly one base currency.",{conflict_reason:"BASE_CURRENCY_NOT_CONFIGURED"});
+        const txn=currencies.rows.find(x=>x.code===currency);
+        if(!txn)throw new MizanApiError("CONFLICT","Booking currency is not configured for this entity.",{conflict_reason:"BOOKING_INVOICE_CURRENCY_MISSING"});
+        let exchangeRate="1.000000";
+        if(!txn.is_base){
+          const fx=await tx.query<{rate:string}>(`SELECT rate::text AS rate FROM public.exchange_rates WHERE accounting_entity_id=$1 AND from_currency=$2 AND to_currency=$3 AND effective_date<=$4::date ORDER BY effective_date DESC,revision DESC LIMIT 1`,[aeId,currency,base[0]!.code,issueDate]);
+          if(!fx.rows[0])throw new MizanApiError("CONFLICT","No exchange rate is available for the booking currency and invoice issue date.",{conflict_reason:"BOOKING_INVOICE_FX_REQUIRED"});
+          exchangeRate=fx.rows[0].rate;
+        }
+        const party=await tx.query<{id:string;party_kind:string;is_active:boolean}>(`SELECT id,party_kind,is_active FROM public.accounting_entity_party_links WHERE accounting_entity_id=$1 AND id=$2 FOR SHARE`,[aeId,booking["party_link_id"]]);
+        if(!party.rows[0]||!party.rows[0].is_active||(party.rows[0].party_kind!=="customer"&&party.rows[0].party_kind!=="both"))throw new MizanApiError("CONFLICT","Booking customer is not an active customer party link in this entity.",{conflict_reason:"BOOKING_CUSTOMER_INVALID"});
+        const rateId=booking["tax_rate_id_snapshot"] as string|null;
+        const taxCategory=rateId?(Number(booking["tax_rate_bps_snapshot"])===0?"zero_rated":"standard"):String(booking["tax_category_snapshot"]);
+        const invoicePayload:CreateSalesInvoicePayload={
+          party_id:String(booking["party_link_id"]),fiscal_period_id:period.rows[0].id,
+          issue_date:issueDate,due_date:payload.due_date,currency_code:currency,exchange_rate:exchangeRate,
+          notes:payload.notes??`Draft invoice for booking ${bookingId}`,
+          lines:[{description:`Booking ${bookingId}`,quantity_scaled:String(booking["billable_slots"]),unit_scale:0,unit_price_minor:String(booking["price_rate_minor"]),tax_category:taxCategory}],
+        };
+        const invoiceKey=`booking-invoice-${createHash("sha256").update(idempotencyKey).digest("hex").slice(0,40)}`;
+        const invoice=await insertDraftSalesInvoiceInTx(tx,{ctx,commandId,executionMode:"SERVER_ACCEPTED",idempotencyKey:invoiceKey,requestHash,payload:invoicePayload,nowUtcIso,meta,taxSnapshotOverride:{taxRateId:rateId,taxCategory,rateBps:Number(booking["tax_rate_bps_snapshot"])}});
+        const invoiceId=String(invoice.body["resource_id"]);
+        await tx.query(`UPDATE public.bookings SET sales_invoice_id=$3,version=version+1,updated_at_utc=$4,updated_by_user_id=$5 WHERE accounting_entity_id=$1 AND id=$2`,[aeId,bookingId,invoiceId,nowUtcIso,ctx.actor.user_id]);
+        await appendE4Audit(tx,{aeId,siteId:ctx.entity.site_id,actorUserId:ctx.actor.user_id,actorName:ctx.actor.display_name,actorRole:ctx.actor.role_code,action:"booking.draft_invoice.create",entityTable:"bookings",entityId:bookingId,documentNumber:bookingId,summary:`Linked draft sales invoice ${invoiceId} to completed booking`,requestId:meta.request_id});
+        const body={...invoice.body,booking_id:bookingId,data:{...(invoice.body["data"] as Record<string,unknown>),booking_id:bookingId,sales_invoice_id:invoiceId}};
+        await saveE4Idem(tx,{aeId,idempotencyKey,requestHash,resourceId:bookingId,actorUserId:ctx.actor.user_id,responseBody:body});
+        return {statusCode:201,body};
+      },ctx.actor.user_id);}catch(err){mapE4PgError(err);}
+    },
 
     // M44 Resource Bookings
     async listBookingResources({ ctx, includeInactive }) {
