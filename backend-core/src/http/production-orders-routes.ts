@@ -37,10 +37,10 @@ async function parseCommand<TSchema extends z.ZodType>(params: {
   if (parsed.data.execution_mode !== "CLOUD_LINKED_ONLINE_CENTRAL") {
     throw new MizanApiError("CONFLICT", "M43 Production Orders are Online-Only.", { conflict_reason: "OFFLINE_DRAFT_FORBIDDEN" });
   }
+  const payload = (parsed.data as unknown as { payload: z.infer<TSchema> }).payload;
   const { requestHash } = computeCanonicalRequestHash({
     method: params.method, path: params.path, accountingEntityId: params.accountingEntityId, payload,
   });
-  const payload = (parsed.data as unknown as { payload: z.infer<TSchema> }).payload;
   const suppliedHash = params.context.req.header("X-Request-Hash");
   if (suppliedHash !== undefined && suppliedHash.trim().toLowerCase() !== requestHash) {
     throw new MizanApiError("IDEMPOTENCY_CONFLICT", "X-Request-Hash does not match the canonical production order request hash.", { conflict_reason: "REQUEST_HASH_MISMATCH" });
