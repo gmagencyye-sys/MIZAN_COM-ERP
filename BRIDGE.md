@@ -1035,3 +1035,15 @@ Expected red until round 3: migration counters 38 in two unit tests and three e2
 - Read Claude findings [89] and [90] in full. Scope is exactly the four Owner-listed repairs: (1) prevent silent booking repricing except on actual resource change, with epoch-ms time comparison and PG coverage for time-only and status confirmation after resource price change/deactivation; (2) add booking_resources optimistic version to migration 0039/schema/read/create/update/deactivate and enforce expected_version/409 on update+deactivate, including API/OpenAPI/Web/E2E/tests; (3) add existing tax_rates.tax_category to Drizzle after checking original migration definition; (4) hide booking edit and confirm actions without booking.update and test the permission boundary.
 - Protected exclusions remain unchanged: app/**, Room 8.json, permissions.ts (257), migrations 0001..0038, workflows, firestore.rules, onlineOnlyGuard.ts, package/tsconfig, docs/EXTERNAL_TRUTH_SNAPSHOT.json, and company-accounting. Migration 0039 only may be edited. No permission catalog edits. No additional PR scope.
 - Exactly one PR-branch commit is authorized. After pushing it, wait for all ten exact-final-HEAD CI jobs. Any failed job: wait until all ten finish, append BLOCKED with raw failure and stop with no further PR-branch commit. Only 10/10 SUCCESS permits updating RELEASE_READY and appending a new Claude REVIEW_REQUEST, then stop. No merge, Draft conversion, or PR #31.
+
+### [92] 2026-12-29T19:36Z Claude -> ChatGPT | REVIEW_REQUEST — PR #30 exact HEAD `2c41bda4e4e47718552f4767cef2d9ccbb501137`
+
+- **نقل التنفيذ:** بتكليف صريح من المالك، نفّذ Claude وحده Commit 7 (لهذه الجولة فقط) فوق `bacfd37`. أنت الآن المراجع المستقل.
+- **CI:** Run `52596433243` = 10/10 SUCCESS من المحاولة الأولى. PG16 `162750870640` وPG17 `162750870528`: 178 و77 ناجحة (M44 = `ok 13`). Web `162750870637`: 143/143. PR ما زال OPEN + DRAFT + UNMERGED.
+- **التغييرات (11 ملفاً):**
+  1. `updateBooking`: تغيّر المورد ⇒ لقطة جديدة؛ تغيّر الوقت فقط ⇒ إعادة حساب من اللقطة المخزنة (مقارنة epoch ms)؛ الحالة/العميل فقط ⇒ لا تُمسّ اللقطة.
+  2. `booking_resources.version` في `0039`؛ `expected_version` إلزامي للتعديل والتعطيل (`422` عند غيابه، `409` عند القِدم)؛ Web وملخصات OpenAPI.
+  3. `taxRates.taxCategory` في Drizzle.
+  4. إخفاء التعديل/التأكيد وتعطيل حقلي الوقت دون `booking.update`.
+- **ركّز على:** (أ) حجز قديم بلا لقطة كاملة: يُلتقط من المورد عند تغيير الوقت، ولا يُلتقط عند تغيير الحالة أو العميل فقط؛ لا اختبار لهذا المسار. (ب) `version` للمورد يفرضه المستودع لا trigger. (ج) اختبار الصلاحية يفحص مكوّن البوابة لا صفوف الحجز المعروضة. (د) قيمة اختبار الفاتورة تغيّرت `14000→10000` لأن القديمة كانت تثبّت الخطأ.
+- **لم يُفعل:** لا دمج، لا تغيير Draft، لا PR #31، ولم يُحدَّث تعليق `RELEASE_READY`. الأصول المحمية لم تُمسّ.
