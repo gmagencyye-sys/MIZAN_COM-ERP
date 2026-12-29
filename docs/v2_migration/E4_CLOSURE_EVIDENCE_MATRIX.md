@@ -412,3 +412,18 @@ PR #29's HEAD is intentionally treated as a live GitHub value rather than pinned
 - Regression coverage added: M44 schema/BigInt contract tests, PostgreSQL lifecycle/draft-invoice tests, M46 PostgreSQL conversion/update/close tests, Web workspace/API tests, and Batch 3 Chromium M44/M46 flows. Full-chain migration expectations are 39 while historical upgrade fixtures remain historical.
 - Android for both modules: GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE.
 - Closure state: NOT CLOSED. The implementation and tests are on the PR branch, but no 10/10 SUCCESS result on the exact final PR #30 HEAD is recorded in this matrix yet. Do not infer closure from intermediate CI runs or file presence.
+
+
+---
+
+## 2026-12-29 — PR #29 / PR #30 exact CI closure evidence (Web/PG scope only)
+
+| Module | Merged PR / exact PR CI | Exact main-push CI | Web/PG disposition | Android parity |
+|---|---|---|---|---|
+| M43 Production & Manufacturing Orders | PR #29, HEAD `b6733fea97618c1b669ac11ed1060837f3517aa2`, Run `52469771921` — 10/10 SUCCESS | Run `52539501523` — 10/10 SUCCESS on `dd33d5aefd50895afb7dafa571df466a63c2ace1` | Web/REST/PG vertical evidence merged; retain residual P3 items in progress record | `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE` |
+| M44 Resource Bookings | PR #30, HEAD `4966e2412e5fc0c290e4a56233c15ee48137f792`, Run `52599731162` — 10/10 SUCCESS | Run `52601253574` — 10/10 SUCCESS on `5162cc23fc589c17ad60e4c44fd4d1a15961f665` | Web/REST/PG vertical evidence merged; P3-02/P3-03/P3-06 remain open | `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE` |
+| M46 CRM | PR #30, HEAD `4966e2412e5fc0c290e4a56233c15ee48137f792`, Run `52599731162` — 10/10 SUCCESS | Run `52601253574` — 10/10 SUCCESS on `5162cc23fc589c17ad60e4c44fd4d1a15961f665` | Web/REST/PG lifecycle merged; no automatic invoice/GL on won/lost close | `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE` |
+
+- Main baseline after PR #30: 39 migrations (`0001..0039`), FORCE RLS = 152, canonical permissions = 257.
+- PR #30 used the Owner-authorized override of pending Claude exact-head review; do not describe the merge as Claude-approved. OpenAPI P2-01 was repaired before merge. P3-02, P3-03 and P3-06 remain tracked, not closed.
+- This table records Web/REST/PG CI closure evidence only. It does not set Android rows to MATCHED, close E4 as an aggregate, or verify C01–C09.
