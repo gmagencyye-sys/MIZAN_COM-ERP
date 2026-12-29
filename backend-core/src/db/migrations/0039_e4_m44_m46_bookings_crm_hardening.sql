@@ -64,7 +64,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_currencies_ae_code
 ALTER TABLE public.booking_resources
   ADD COLUMN IF NOT EXISTS slot_minutes INTEGER NOT NULL DEFAULT 60,
   ADD COLUMN IF NOT EXISTS tax_rate_id UUID NULL,
-  ADD COLUMN IF NOT EXISTS tax_category TEXT NOT NULL DEFAULT 'exempt';
+  ADD COLUMN IF NOT EXISTS tax_category TEXT NULL DEFAULT 'exempt';
 
 ALTER TABLE public.booking_resources
   DROP CONSTRAINT IF EXISTS chk_booking_resources_slot_minutes,
@@ -154,6 +154,11 @@ ALTER TABLE public.crm_opportunities
 
 DO $$
 BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.booking_resources'::regclass AND conname='fk_booking_resources_ae_currency') THEN
+    ALTER TABLE public.booking_resources ADD CONSTRAINT fk_booking_resources_ae_currency
+      FOREIGN KEY (accounting_entity_id, currency_code)
+      REFERENCES public.currencies (accounting_entity_id, code);
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.booking_resources'::regclass AND conname='fk_booking_resources_ae_tax_rate') THEN
     ALTER TABLE public.booking_resources ADD CONSTRAINT fk_booking_resources_ae_tax_rate
       FOREIGN KEY (accounting_entity_id, tax_rate_id)
