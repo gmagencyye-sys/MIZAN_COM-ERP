@@ -42,7 +42,7 @@ interface WorkOrderRow {
   readonly scheduled_date: unknown;
   readonly currency_code: string;
   readonly estimated_cost_minor: string;
-  readonly actual_cost_minor: string;
+  readonly actual_cost_minor: string | null;
   readonly status: WorkOrderStatus;
   readonly fixed_asset_id: string | null;
   readonly assigned_employee_id: string | null;
@@ -79,8 +79,8 @@ function mapWorkOrderPgError(err: unknown): never {
 
 function mapWorkOrderRow(row: WorkOrderRow, includeCostMargin: boolean): WorkOrderRecord {
   const estimated = parseBigIntMinorString(String(row.estimated_cost_minor), "estimated_cost_minor");
-  const actual = parseBigIntMinorString(String(row.actual_cost_minor), "actual_cost_minor");
-  const variance = computeWorkOrderCostVarianceMinor(actual, estimated);
+  const actual = row.actual_cost_minor === null ? null : parseBigIntMinorString(String(row.actual_cost_minor), "actual_cost_minor");
+  const variance = actual === null ? null : computeWorkOrderCostVarianceMinor(actual, estimated);
 
   return {
     id: row.id,
@@ -94,8 +94,8 @@ function mapWorkOrderRow(row: WorkOrderRow, includeCostMargin: boolean): WorkOrd
     scheduled_date: normalizeDate(row.scheduled_date),
     currency_code: row.currency_code,
     estimated_cost_minor: includeCostMargin ? estimated.toString() : null,
-    actual_cost_minor: includeCostMargin ? actual.toString() : null,
-    cost_variance_minor: includeCostMargin ? variance.toString() : null,
+    actual_cost_minor: includeCostMargin ? actual?.toString() ?? null : null,
+    cost_variance_minor: includeCostMargin ? variance?.toString() ?? null : null,
     status: row.status,
     fixed_asset_id: row.fixed_asset_id,
     assigned_employee_id: row.assigned_employee_id,
@@ -326,6 +326,7 @@ export function createPgWorkOrdersPersistencePort(
         let openCount = 0;
         let inProgressCount = 0;
         let completedCount = 0;
+        let completedPendingPricingCount = 0;
         let cancelledCount = 0;
         // Official cost variance is restricted to completed work orders. Ongoing and
         // cancelled work is deliberately reported in separate, non-official buckets.
@@ -345,17 +346,21 @@ export function createPgWorkOrdersPersistencePort(
           else if (row.status === "completed") completedCount++;
           else if (row.status === "cancelled") cancelledCount++;
 
-          if (row.status === "completed") {
+          if (row.status === "completed" && row.actual_cost_minor !== null) {
             const bucket = completedCostByCurrency.get(row.currency_code) ?? { estimated: 0n, actual: 0n };
             if (options.includeCostMargin) {
               bucket.estimated = assertInt64Range(
                 bucket.estimated + parseBigIntMinorString(String(row.estimated_cost_minor), "estimated_cost_minor")
               );
-              bucket.actual = assertInt64Range(
-                bucket.actual + parseBigIntMinorString(String(row.actual_cost_minor), "actual_cost_minor")
-              );
+              if (row.actual_cost_minor !== null) {
+                bucket.actual = assertInt64Range(
+                  bucket.actual + parseBigIntMinorString(String(row.actual_cost_minor), "actual_cost_minor")
+                );
+              }
             }
             completedCostByCurrency.set(row.currency_code, bucket);
+          } else if (row.status === "completed") {
+            completedPendingPricingCount++;
           } else if (row.status === "open" || row.status === "in_progress") {
             const bucket = ongoingByCurrency.get(row.currency_code) ?? {
               openCount: 0, inProgressCount: 0, estimated: 0n, actual: 0n,
@@ -371,7 +376,7 @@ export function createPgWorkOrdersPersistencePort(
               );
             }
             ongoingByCurrency.set(row.currency_code, bucket);
-          } else if (row.status === "cancelled") {
+          } else if (row.status === "cancelled" && row.actual_cost_minor !== null) {
             const bucket = cancelledByCurrency.get(row.currency_code) ?? { count: 0, actual: 0n };
             bucket.count++;
             if (options.includeCostMargin) {
@@ -416,13 +421,14 @@ export function createPgWorkOrdersPersistencePort(
           }));
         const singleCurrency = totalsByCurrency.length === 1 ? totalsByCurrency[0] : undefined;
         // Zero orders -> "0"; mixed currencies -> null. Both stay null without cost permission.
-        const emptyTotal = totalsByCurrency.length === 0 && options.includeCostMargin ? "0" : null;
+        const emptyTotal = totalsByCurrency.length === 0 && completedPendingPricingCount === 0 && options.includeCostMargin ? "0" : null;
 
         const summary: WorkOrderSummary = {
           open_count: openCount,
           in_progress_count: inProgressCount,
           completed_count: completedCount,
           cancelled_count: cancelledCount,
+          completed_pending_pricing_count: completedPendingPricingCount,
           cost_currency_code: singleCurrency?.currency_code ?? null,
           totals_by_currency: totalsByCurrency,
           ongoing_totals_by_currency: ongoingTotalsByCurrency,
@@ -493,7 +499,7 @@ export function createPgWorkOrdersPersistencePort(
                ) VALUES (
                  $1, $2, $3, $4, $5,
                  $6, $7, $8, $9, $10,
-                 $11, 0, 'open',
+                 $11, NULL, 'open',
                  $12, $13, $14, $15,
                  $16, $17, $17,
                  $18, CASE WHEN $18::uuid IS NOT NULL THEN now() ELSE NULL END
@@ -911,14 +917,14 @@ export function createPgWorkOrdersPersistencePort(
               );
             }
 
-            const actualMinorStr = assertInt64Range(
-              parseBigIntMinorString(actualCostMinor, "actual_cost_minor")
-            ).toString();
+            const actualMinorStr = actualCostMinor === undefined
+              ? null
+              : assertInt64Range(parseBigIntMinorString(actualCostMinor, "actual_cost_minor")).toString();
 
             const upd = await tx.query<WorkOrderRow>(
               `UPDATE public.work_orders
                SET status = 'completed',
-                   actual_cost_minor = $3,
+                   actual_cost_minor = COALESCE($3::bigint, actual_cost_minor),
                    completion_notes = $4,
                    completed_by_user_id = $5,
                    completed_at_utc = now(),
