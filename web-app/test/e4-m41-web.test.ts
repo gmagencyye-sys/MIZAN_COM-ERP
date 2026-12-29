@@ -202,7 +202,7 @@ test("sends deferred finalized actual-cost pricing through the idempotent comman
   assert.equal(JSON.parse(requestBody).payload.actual_cost_minor, "5000");
 });
 
-test("optional cancel cost UI is gated by work_order.cancel, not by the read-only cost permission", () => {
+test("optional cancel actual-cost input requires both cancel and cost-read permissions", () => {
   const source = readFileSync(resolve(__dirname, "../src/components/e4/WorkOrdersView.tsx"), "utf8");
   assert.ok(source.includes("m41-cancel-actual-cost-input"));
   assert.ok(source.includes("canCancel &&"));
