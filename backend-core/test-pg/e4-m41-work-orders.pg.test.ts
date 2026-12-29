@@ -1001,6 +1001,47 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
       assert.deepEqual(redacted.cancelled_actuals_by_currency, [
         { currency_code: "SAR", cancelled_count: 1, actual_spent_minor: null },
       ]);
+
+      // Omitting actual_cost_minor at finalization must preserve a previously stored value.
+      const preserveCreate = await sendSignedCommand({
+        app, method: "POST", aeId: w.aeA, subPath: "/work-orders", token: "tok-m41-owner-a",
+        payload: { work_order_number: "WO-PRESERVE-COMPLETE", title: "Preserve actual on completion", scheduled_date: "2026-05-22", currency_code: "SAR", estimated_cost_minor: "1000" },
+      });
+      assert.equal(preserveCreate.status, 201);
+      const preserveId = String((preserveCreate.json["data"] as { work_order: Record<string, unknown> }).work_order["id"]);
+      const preservePatch = await sendSignedCommand({
+        app, method: "PATCH", aeId: w.aeA, subPath: `/work-orders/${preserveId}`, token: "tok-m41-owner-a",
+        payload: { actual_cost_minor: "500" },
+      });
+      assert.equal(preservePatch.status, 200);
+      const preserveStart = await sendSignedCommand({
+        app, method: "POST", aeId: w.aeA, subPath: `/work-orders/${preserveId}/start`, token: "tok-m41-op-a", payload: {},
+      });
+      assert.equal(preserveStart.status, 200);
+      const preserveComplete = await sendSignedCommand({
+        app, method: "POST", aeId: w.aeA, subPath: `/work-orders/${preserveId}/complete`, token: "tok-m41-op-a",
+        payload: { completion_notes: "Keep prior actual." },
+      });
+      assert.equal(preserveComplete.status, 200);
+      assert.equal((preserveComplete.json["data"] as { work_order: Record<string, unknown> }).work_order["actual_cost_minor"], "500");
+
+      const preserveCancelCreate = await sendSignedCommand({
+        app, method: "POST", aeId: w.aeA, subPath: "/work-orders", token: "tok-m41-owner-a",
+        payload: { work_order_number: "WO-PRESERVE-CANCEL", title: "Preserve actual on cancel", scheduled_date: "2026-05-22", currency_code: "SAR", estimated_cost_minor: "1000" },
+      });
+      assert.equal(preserveCancelCreate.status, 201);
+      const preserveCancelId = String((preserveCancelCreate.json["data"] as { work_order: Record<string, unknown> }).work_order["id"]);
+      const preserveCancelPatch = await sendSignedCommand({
+        app, method: "PATCH", aeId: w.aeA, subPath: `/work-orders/${preserveCancelId}`, token: "tok-m41-owner-a",
+        payload: { actual_cost_minor: "750" },
+      });
+      assert.equal(preserveCancelPatch.status, 200);
+      const preserveCancel = await sendSignedCommand({
+        app, method: "POST", aeId: w.aeA, subPath: `/work-orders/${preserveCancelId}/cancel`, token: "tok-m41-admin-a",
+        payload: { cancellation_reason: "Cancelled without changing saved actual." },
+      });
+      assert.equal(preserveCancel.status, 200);
+      assert.equal((preserveCancel.json["data"] as { work_order: Record<string, unknown> }).work_order["actual_cost_minor"], "750");
     } finally {
       await db.close();
     }
