@@ -4,6 +4,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MizanWebApiClient, type EntityContextData } from "../src/api/mizanApiClient";
 import { SitesAttachmentsView } from "../src/components/e4/SitesAttachmentsView";
+import { WEB_UNIVERSAL_60_MODULES } from "../src/domain/modulesCatalog";
 import { createEmptyTenantContext } from "../src/domain/onlineOnlyGuard";
 
 const AE = "11111111-1111-4111-8111-111111111111";
@@ -65,4 +66,14 @@ test("M47/M49 offline state fails closed and disables all mutations", () => {
   assert.match(markup, /data-testid="m49-upload"[^>]*disabled/);
   assert.equal(markup.includes("localStorage"), false);
   assert.equal(markup.includes("indexedDB"), false);
+});
+
+
+test("D8 keeps M47 and M49 implemented in the Web universal registry", () => {
+  const m47 = WEB_UNIVERSAL_60_MODULES.find((item) => item.code === "M47");
+  const m49 = WEB_UNIVERSAL_60_MODULES.find((item) => item.code === "M49");
+  assert.equal(m47?.isImplemented, true);
+  assert.equal(m47?.requiredReadPermission, "site.read");
+  assert.equal(m49?.isImplemented, true);
+  assert.equal(m49?.requiredReadPermission, "attachment.read");
 });

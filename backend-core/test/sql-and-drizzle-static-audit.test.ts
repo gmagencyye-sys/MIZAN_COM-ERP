@@ -24,6 +24,7 @@ describe("PostgreSQL Forward-Only Migrations & Drizzle Schema Static Security Au
     assert.ok(sqlFiles.includes("0037_e4_m41_nullable_actual_cost.sql"));
     assert.ok(sqlFiles.includes("0038_e4_m43_production_orders_hardening.sql"));
     assert.ok(sqlFiles.includes("0039_e4_m44_m46_bookings_crm_hardening.sql"));
+    assert.ok(sqlFiles.includes("0040_e4_m47_m49_sites_attachments_hardening.sql"));
     assert.ok(sqlFiles.includes("0024_e3_commercial_financial_integrity.sql"));
     assert.ok(sqlFiles.includes("0025_m07_m14_m13_e3_final_closure.sql"));
     assert.ok(sqlFiles.includes("0026_e4_m35_m36_cost_centers_and_budgets.sql"));
