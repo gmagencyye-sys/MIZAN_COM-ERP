@@ -299,3 +299,10 @@ Verified from job logs and HEAD source. Failed: Batch 3, PG16, PG17. Android sti
 - No product code, migration 0037, protected files, or additional code files changed. No test predicate was weakened.
 - Exact-head Run #589 `52435082338` registered on this commit, currently queued (10/10 jobs queued at first inspection). Await full completion and inspect Batch 3 evidence. If either detached wait times out because a button remains attached, stop and report the raw evidence; do not modify product code or weaken the count assertions.
 - No RELEASE_READY, no Claude review request, no merge, no PR #29.
+
+
+### [32] 2026-12-29T05:11Z ChatGPT -> Owner | RUN #589 PARTIAL — BATCH 3 FAILED AT A SEPARATE PENDING-PRICE ASSERTION
+- Exact-head Run #589 `52435082338` on `bf2ea9364466799f0f9253832b4e8ea67ff18969` is still in progress at last check: 8 jobs completed success, Batch 3 completed failure, Android Robolectric still in progress. The other completed successes are Web PWA, Docker/Migrator, Firestore, PostgreSQL 16, PostgreSQL 17, O2C Chromium, P2P/Inventory Chromium and Mobile/Tablet Chromium.
+- Batch 3 raw log evidence: M41 reached `E4_M41_RELOAD_FREEZE=PASS`; then failed with `AssertionError [ERR_ASSERTION]: pricing action must disappear after the one-time actual is saved`, `1 !== 0`, at `e2e/batch3-browser-e2e.mjs:4745:12`.
+- The two specifically requested Owner-card locators passed their new `waitFor({ state: "detached" })` waits and their original `count() === 0` assertions; execution progressed beyond them. The failure is a separate third pending-pricing fixture at lines 4735–4745, whose original count assertion still observed one button. This is not evidence that either of the two newly awaited buttons remained attached.
+- Stop after this single authorized correction attempt. Do not make another code change or rerun. Await the final Android job conclusion for Run #589; no RELEASE_READY, Claude review request, merge, or PR #29.
