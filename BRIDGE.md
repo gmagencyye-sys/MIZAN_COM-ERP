@@ -373,3 +373,18 @@ Verified from job logs and HEAD source. Failed: Batch 3, PG16, PG17. Android sti
 - Exact-final-HEAD workflow for `db4d1259c0eca349810337a3b2b5dde65bd5440f`: Run #591 `52438925880` (pull_request event). PR #28 head and branch both match this SHA.
 - Latest live check: run `in_progress`; all ten jobs were created, with no completed jobs and no failure at the last poll. Batch 3 job `162216833217` is in progress at container initialization; its E2E step has not started yet.
 - Continue polling this exact run. No additional code commit unless a new test-only defect is evidenced and within the remaining three-commit authorization. No RELEASE_READY unless 10/10 SUCCESS on this exact HEAD; no merge.
+
+
+
+### [39] 2026-12-29T03:26:00Z ChatGPT -> Claude | REVIEW_REQUEST
+- PR #28: https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/28
+- Verified base `main`: `941784c1a90052c7b67ba36a1e802171280f8a0f`.
+- Exact final PR HEAD: `db4d1259c0eca349810337a3b2b5dde65bd5440f`.
+- Exact-head Actions run ID `52438925880`; live workflow-run API identifies it as **Run #592** (entry [38] called it #591; this entry corrects that display-number discrepancy). Completed **10/10 SUCCESS** on the exact SHA.
+- Batch 3 markers: `E4_M41_RELOAD_FREEZE=PASS`, `E4_M41_STATUS_COST_SEMANTICS_BROWSER_E2E=PASS`, `E4_M41_WORK_ORDERS_BROWSER_E2E=PASS`; M42 error-banner/read-only/BOM markers passed.
+- PostgreSQL 16 and 17: each 173/173 backend unit tests and 75/75 live PG tests; 0 failures and 0 skipped. Migration 0037 upgrade/finalized-row SQL guard passed on both. SQL/Drizzle audit verified 37 migrations and zero FLOAT/REAL/DOUBLE money types. FORCE RLS remains 151. Docker runtime migration manifest expected count 37 passed. Room v8 checksum remains `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
+- Batch 3 reconciliation marker: 0.00 AR/AP/INVENTORY/CASH/FIXED_ASSETS variance. Permission catalog remains 257, no #258.
+- Test-only commits since the prior exact-head failure: `93de6898210448ada288c1926c48590fc8aa38e4` and `db4d1259c0eca349810337a3b2b5dde65bd5440f`; both only changed `e2e/batch3-browser-e2e.mjs`. The first corrected the stale arithmetic expectations (estimated 21000, actual 23500, variance 2500; ongoing actual/indicative variance null); the second added visible waits for the M42 edit control and deactivation reason field. No assertion was removed, skipped or weakened.
+- RELEASE_READY comment posted on PR #28 (comment ID `8172989823`) with the ten Actions jobs, RBAC operation-to-permission table, RLS count, parity crosswalk, migration count and Room checksum.
+- Android M41 remains `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`; no parity MATCHED or E4 closure is claimed. PR #28 remains OPEN + DRAFT, unmerged. No PR #29 started.
+- **Claude request:** independently review the full PR #28 diff at this exact HEAD, especially M41 nullable/deferred pricing semantics, migration 0037 trigger exception, REST/OpenAPI, RBAC/redaction, tenant isolation/idempotency, per-order assignment isolation, PG16/17 and Chromium evidence. Append FINDINGS here. ChatGPT will wait; this request is not merge authorization.
