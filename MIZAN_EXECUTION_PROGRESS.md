@@ -3554,3 +3554,23 @@ This is an append-only addendum. Prior execution history is retained without rew
 - PR #29's HEAD remains a live GitHub value while the initial build continues; this progress entry does not pin a stale SHA. Web Online-Only UI, REST/Zod/OpenAPI, PostgreSQL persistence, M43 regression coverage and independent Chromium flow have been added. They are **implementation evidence only** until all required CI jobs pass on one exact final HEAD.
 - M43 closure requirements remain: exact planned→released→completed lifecycle; cancellation only from planned/released by owner/admin; completion-only consumption and balanced inventory_control GL; zero-cost completion with NULL journal_entry_id; exact BOM precision; two finished FIFO layers reconciling exact BigInt minor units; full rollback on impossible split; unit_scale and batch/expiry rejection; five-role RBAC and cost redaction; Audit; PG16/17; Web; Chromium E2E; all five reconciliation variances exactly 0.00.
 - No CI run ID is recorded as M43 final evidence at this point. Do not issue RELEASE_READY until 10/10 SUCCESS on exact final HEAD. No merge and no PR #30 under the current mandate.
+
+
+## 2026-12-29 — PR #29 M43 merged; PR #30 M44/M46 implementation
+
+### PR #29 closure evidence
+- PR #29 (M43) is closed and merged. PR-head Run 52469771921 and main-push Run 52539501523 are the recorded closure runs.
+- Verified main SHA: dd33d5aefd50895afb7dafa571df466a63c2ace1; migration count: 38; FORCE RLS: 152.
+- M43 is included in the merged main baseline; this entry does not infer any E4 aggregate closure or live C01–C09 verification.
+
+### PR #30 — M44 and M46 (current implementation status)
+| Module | UI / REST / PostgreSQL implementation | Regression evidence added | Current closure state |
+|---|---|---|---|
+| M44 Resource Bookings | Online-Only bilingual resources/bookings workspace; whole-minute REST contracts; BigInt price/tax snapshots; resource/booking locks; half-open overlap exclusion; check-in/check-out→completed; one-time atomic Draft invoice + booking link using shared in-TX O2C helper | BigInt/schema tests; PostgreSQL lifecycle, repricing, overlap, adjacency, missing customer/tax/FX/period and idempotency tests; Chromium resource→booking→check-in→check-out→draft-invoice flow | NOT CLOSED — exact-head PG16/17, OpenAPI parity and Chromium CI still required |
+| M46 CRM | CRM lead update/stage, one-time existing/new party conversion, opportunity update, won/lost close; owner/admin write and viewer no-read; no automatic invoice/GL | PostgreSQL conversion/update/close + zero invoice/GL checks; Web API/workspace tests; Chromium full CRM lifecycle | NOT CLOSED — exact-head PG16/17, Web and Chromium CI still required |
+
+- PR #30 branch: feat/pr30-m44-bookings-m46-crm; migration 0039 advances the forward chain from 38 to 39 without adding public tables; FORCE RLS target remains 152.
+- Approved Workflow exception is limited to EXPECTED_COUNT and ACTUAL_COUNT changing 38→39. Historical migration-upgrade fixtures such as name < "0037" remain unchanged.
+- M44 draft-invoice permission pair is exactly booking.read + sales_invoice.create; the server selects issue date, open fiscal period and FX. The invoice and one-time sales_invoice_id booking link are committed atomically. Draft and CRM close effects must reconcile to 0.00.
+- Android parity remains GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE for M44 and M46. No app/**, Room v8 or permissions catalog change is authorized.
+- No final PR #30 Run ID is recorded in this progress entry until a complete 10/10 run finishes on the exact final HEAD. No RELEASE_READY, REVIEW_REQUEST, merge or PR #31 authorization is implied.
