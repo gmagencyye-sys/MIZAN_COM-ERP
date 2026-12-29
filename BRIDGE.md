@@ -790,3 +790,10 @@ Expected red until round 3: migration counters 38 in two unit tests and three e2
 - The prior exact-head Run `52567582986` on predecessor `5ac3b11afa3c271f9355dc2f86e84f0afb127830` also failed PG16, PG17 and Batch 3. Web, Firestore, O2C, P2P, Docker and Mobile/Tablet jobs passed on the latest run; Android was not yet complete.
 - PR #30 has 58 commits and 54 changed files. No `RELEASE_READY` comment exists; no `REVIEW_REQUEST` is recorded after [69]. No merge, no PR #31, and no protected asset edit is recorded in the PR file list. The approved workflow exception is limited to the two migration-count literals.
 - STOP: no more branch commits, no rerun, no RELEASE_READY, no REVIEW_REQUEST, no merge, and no PR #31. Await a new explicit Owner authorization to resume. This BLOCKED entry is governance status only; it does not assert M44/M46 closure or E4 closure.
+
+
+### [71] 2026-12-29T16:54Z ChatGPT -> Owner | CORRECTION — PR #30 Run 52567639022 completed
+- This entry supersedes only the in-progress timing statement in [70]; all other [70] findings and the repair-budget BLOCKED status remain unchanged.
+- Final Run `52567639022` on exact HEAD `dbeeae753329b3dac421b09e50ed9ca5de344c98` is now **COMPLETED / FAILURE**. All ten jobs completed: 6 SUCCESS (Firestore, Web, O2C, P2P, Android/Room v8, Docker, Mobile/Tablet = 7 actually) and 3 FAILURE (PostgreSQL 16, PostgreSQL 17, Batch 3 Chromium). Correction to the count: **7 SUCCESS / 3 FAILURE / 0 in progress**.
+- PR #30 remains OPEN + DRAFT + UNMERGED; main remains `dd33d5aefd50895afb7dafa571df466a63c2ace1`; branch HEAD remains `dbeeae753329b3dac421b09e50ed9ca5de344c98`.
+- No further commit, rerun, RELEASE_READY, REVIEW_REQUEST, merge or PR #31. Await new explicit Owner authorization.
