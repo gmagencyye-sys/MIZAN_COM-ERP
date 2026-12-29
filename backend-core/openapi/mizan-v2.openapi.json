@@ -28296,7 +28296,7 @@
         },
         "responses": {
           "200": {
-            "description": "Booking resource created"
+            "description": "Idempotent replay"
           },
           "201": {
             "description": "Booking resource created"
@@ -28653,7 +28653,7 @@
         },
         "responses": {
           "200": {
-            "description": "Booking created"
+            "description": "Idempotent replay"
           },
           "201": {
             "description": "Booking created"
