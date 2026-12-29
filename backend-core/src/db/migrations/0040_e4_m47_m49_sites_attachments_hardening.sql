@@ -108,9 +108,18 @@ BEGIN
   IF v_final IS NULL THEN
     RETURN NULL;
   END IF;
-  EXECUTE format(
-    'SELECT status::text FROM public.%I WHERE accounting_entity_id = $1 AND id = $2 FOR SHARE', p_table)
-    INTO v_status USING p_ae, p_id;
+  -- The app transaction locks the target in assertTargetOpen before file deletion.
+  -- The NOBYPASSRLS definer owner only reads the already-locked row; FOR SHARE would
+  -- require UPDATE privilege on every target table, which this owner must not have.
+  IF current_user IN ('mizan_app', 'mizan_internal') THEN
+    EXECUTE format(
+      'SELECT status::text FROM public.%I WHERE accounting_entity_id = $1 AND id = $2 FOR SHARE', p_table)
+      INTO v_status USING p_ae, p_id;
+  ELSE
+    EXECUTE format(
+      'SELECT status::text FROM public.%I WHERE accounting_entity_id = $1 AND id = $2', p_table)
+      INTO v_status USING p_ae, p_id;
+  END IF;
   IF v_status IS NULL THEN
     RETURN NULL;
   END IF;
@@ -158,7 +167,7 @@ BEGIN
           OR NEW.purged_at_utc IS NOT NULL OR NEW.purged_by_user_id IS NOT NULL) THEN
     RAISE EXCEPTION 'ATTACHMENT_PURGE_REQUIRES_RECLAIM_FUNCTION' USING ERRCODE = '42501';
   END IF;
-  IF public.fn_m49_target_is_final(OLD.accounting_entity_id, OLD.target_table, OLD.target_id) IS TRUE THEN
+  IF public.fn_m49_target_is_final(OLD.accounting_entity_id, OLD.target_table, OLD.target_id) IS DISTINCT FROM FALSE THEN
     RAISE EXCEPTION 'ATTACHMENT_TARGET_FINAL' USING ERRCODE = '23514';
   END IF;
   RETURN NEW;

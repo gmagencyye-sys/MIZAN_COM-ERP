@@ -302,7 +302,12 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       assert.equal((await command(app, "POST", `${base}/${finalId}/archive`, w.aeA, "owner-token", {}, 1)).status, 409);
 
       // --- archive keeps the quota, purge releases it exactly once ---
-      const archive = await command(app, "POST", `${base}/${attachmentId}/archive`, w.aeA, "owner-token", {}, 1);
+      await db.adminExec.query("UPDATE public.projects SET status='completed' WHERE id=$1", [w.openProject]);
+      const finalArchive = await command(app, "POST", `${base}/${attachmentId}/archive`, w.aeA, "owner-token", {}, 1, "m49-archive-final-target");
+      assert.equal(finalArchive.status, 409, "a final target must block archive");
+      await db.adminExec.query("UPDATE public.projects SET status='active' WHERE id=$1", [w.openProject]);
+
+      const archive = await command(app, "POST", `${base}/${attachmentId}/archive`, w.aeA, "owner-token", {}, 1, "m49-archive-pdf");
       assert.equal(archive.status, 200, JSON.stringify(archive.json));
       assert.equal(await used(), expectedUsed);
       assert.equal(
@@ -326,6 +331,17 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
         }),
         /QUOTA_STORAGE_COUNTER_REJECTED|permission denied/
       );
+
+      const attachmentStorageKey = await db.adminExec.query<{ storage_key: string }>(
+        "SELECT storage_key FROM public.document_attachments WHERE accounting_entity_id=$1 AND id=$2",
+        [w.aeA, attachmentId]
+      );
+      await db.adminExec.query("UPDATE public.projects SET status='completed' WHERE id=$1", [w.openProject]);
+      const blockedPurge = await command(app, "POST", `${base}/${attachmentId}/purge`, w.aeA, "owner-token", { immediate: true }, 2, "m49-purge-final-target");
+      assert.equal(blockedPurge.status, 409, "a final target must block purge");
+      assert.ok(await storage.getObject(attachmentStorageKey.rows[0]!.storage_key), "a rejected purge must not destroy the physical file");
+      assert.equal(await used(), expectedUsed, "a rejected purge must not reclaim quota");
+      await db.adminExec.query("UPDATE public.projects SET status='active' WHERE id=$1", [w.openProject]);
 
       const purge = () =>
         command(app, "POST", `${base}/${attachmentId}/purge`, w.aeA, "owner-token", { immediate: true }, 2, "m49-purge-pdf");
