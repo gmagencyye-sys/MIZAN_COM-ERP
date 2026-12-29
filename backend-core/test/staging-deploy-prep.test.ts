@@ -67,7 +67,7 @@ describe("Zero-Billing Staging Deployment Prep", () => {
     assert.doesNotMatch(res.stderr, /secret_pass/);
   });
 
-  it("copies all 37 SQL migrations verbatim into dist/db/migrations/ during build", () => {
+  it("copies all 38 SQL migrations verbatim into dist/db/migrations/ during build", () => {
     const srcDir = resolve(process.cwd(), "src/db/migrations");
     const distDir = resolve(process.cwd(), "dist/db/migrations");
     assert.ok(existsSync(distDir), "dist/db/migrations must exist after npm run build");
