@@ -184,7 +184,7 @@ export const BookingsWorkspaceView: React.FC<BookingsWorkspaceViewProps> = ({
         {loading ? <p className="p-4 text-sm text-slate-500">{isAr ? "جارٍ التحميل..." : "Loading..."}</p> : bookings.length===0 ? <p className="p-4 text-sm text-slate-500">{isAr ? "لا توجد حجوزات." : "No bookings yet."}</p> : (
           <table className="w-full min-w-[1050px] text-sm">
             <thead className="bg-slate-50 text-start dark:bg-slate-900"><tr>
-              <th className="p-2 text-start">{isAr ? "المورد" : "Resource"}</th><th className="p-2 text-start">{isAr ? "الفترة (UTC)" : "Period (UTC)"}</th><th className="p-2 text-start">{isAr ? "العميل" : "Customer"}</th><th className="p-2 text-start">{isAr ? "الحالة" : "Status"}</th><th className="p-2 text-end">{isAr ? "الإجمالي" : "Total"}</th><th className="p-2 text-start">{isAr ? "الإجراءات" : "Actions"}</th>
+              <th className="p-2 text-start">{isAr ? "المورد" : "Resource"}</th><th className="p-2 text-start">{isAr ? "الفترة (UTC)" : "Period (UTC)"}</th><th className="p-2 text-start">{isAr ? "العميل" : "Customer"}</th><th className="p-2 text-start">{isAr ? "الحالة" : "Status"}</th><th className="p-2 text-end">{isAr ? "السعر والضريبة" : "Price & Tax"}</th><th className="p-2 text-end">{isAr ? "الإجمالي" : "Total"}</th><th className="p-2 text-start">{isAr ? "حالة الفاتورة" : "Invoice Status"}</th><th className="p-2 text-start">{isAr ? "الإجراءات" : "Actions"}</th>
             </tr></thead>
             <tbody className="divide-y dark:divide-slate-800">{bookings.map((b) => {
               const resource=resources.find((x)=>x.id===b.booking_resource_id);
@@ -201,14 +201,15 @@ export const BookingsWorkspaceView: React.FC<BookingsWorkspaceViewProps> = ({
                 </div></td>
                 <td className="p-2">{customer?.display_name ?? "—"}</td>
                 <td className="p-2">{label(b.status)}</td>
+                <td className="p-2 text-end font-mono text-xs">{money(b.subtotal_minor,b.price_currency_code)}<div className="text-slate-500">{isAr?"ضريبة":"Tax"}: {money(b.tax_amount_minor,b.price_currency_code)} · {b.tax_rate_bps_snapshot ?? 0} bps</div></td>
                 <td className="p-2 text-end font-mono">{money(b.total_minor,b.price_currency_code)}</td>
+                <td className="p-2 text-xs">{b.sales_invoice_id ? <span>{isAr?"مسودة مرتبطة":"Draft linked"} · {b.sales_invoice_id.slice(0,8)}</span> : b.status==="completed" ? (isAr?"غير مفوتر":"Not invoiced") : "—"}</td>
                 <td className="p-2"><div className="flex flex-wrap gap-2">
                   {b.status==="tentative" && <button type="button" disabled={busyId!==null||!isOnline} onClick={()=>void mutate(b.id,()=>apiClient.updateBooking(aeId,b.id,{status:"confirmed"},b.version))} className="underline">{isAr?"تأكيد":"Confirm"}</button>}
                   {b.status==="confirmed" && <button type="button" disabled={busyId!==null||!isOnline} onClick={()=>void mutate(b.id,()=>apiClient.transitionBooking(aeId,b.id,"check-in",b.version))} className="underline">{isAr?"تسجيل الدخول":"Check in"}</button>}
                   {b.status==="checked_in" && <button type="button" disabled={busyId!==null||!isOnline} onClick={()=>void mutate(b.id,()=>apiClient.transitionBooking(aeId,b.id,"check-out",b.version))} className="underline">{isAr?"تسجيل الخروج":"Check out"}</button>}
                   {canCancelBooking && ["tentative","confirmed","checked_in"].includes(b.status) && <button type="button" disabled={busyId!==null||!isOnline} onClick={()=>void mutate(b.id,()=>apiClient.transitionBooking(aeId,b.id,"cancel",b.version,isAr?"إلغاء من الواجهة":"Cancelled from workspace"))} className="text-red-700 underline">{isAr?"إلغاء":"Cancel"}</button>}
                   {b.status==="completed" && !b.sales_invoice_id && <span className="flex items-center gap-1"><input aria-label={isAr?"تاريخ استحقاق الفاتورة":"Invoice due date"} type="date" min={new Date().toISOString().slice(0,10)} value={dueDates[b.id]??defaultDueDate()} onChange={(e)=>setDueDates((old)=>({...old,[b.id]:e.target.value}))} className="min-h-[32px] rounded border bg-transparent px-1" /><button type="button" disabled={busyId!==null||!isOnline} onClick={()=>void mutate(b.id,()=>apiClient.createBookingDraftInvoice(aeId,b.id,{due_date:dueDates[b.id]??defaultDueDate()}))} className="underline">{isAr?"فاتورة مسودة":"Draft invoice"}</button></span>}
-                  {b.sales_invoice_id && <span className="text-xs text-slate-500">{isAr?"فاتورة مسودة مرتبطة":"Draft invoice linked"} · {b.sales_invoice_id.slice(0,8)}</span>}
                 </div></td>
               </tr>;
             })}</tbody>
