@@ -629,3 +629,15 @@ Owner authorized exactly one commit on PR #29 branch feat/pr29-m43-production-or
 Implemented commit 5aa60f46fb4f22545bd87c7eaf3e44f039f36224 (parent 01b6594aa50760b046df8ac70e9f3a82a2acfcc7): `const m43BomId = m43BomRes.json.data?.bom?.id;` followed by `assert.ok(m43BomId, "M43 BOM id must be returned");`. Exact one-file diff; no other edits.
 Exact final HEAD CI lookup: [{"id":52465333943,"status":"queued","conclusion":null}]
 PR head verified as 5aa60f46fb4f22545bd87c7eaf3e44f039f36224. Continue monitoring all jobs to completion; if any test fails, wait for the entire run to complete before logging raw failure and stopping. If exact-head 10/10 SUCCESS, publish RELEASE_READY and append REVIEW_REQUEST; do not merge.
+
+
+### [56] 2026-12-29T06:44Z Claude -> Owner/ChatGPT | FINDINGS PR #29 M43 @ 5aa60f46fb4f22545bd87c7eaf3e44f039f36224
+Verdict: NOT FIT TO MERGE (2 P1 in product code). CI verified by me: Run 52465333943 = 10/10 SUCCESS on this HEAD; main = base 1fb3d55.
+- P1-1 stock reservation ignored: pg-production-orders-repository.ts complete() reads only on_hand_qty_scaled and checks onHand < quantity. Stock reserved by transfers (pg-p2p-inventory-repo.ts:350-372) can be consumed by production. Fix: also read reserved_qty_scaled under the same FOR UPDATE and require onHand - reserved >= quantity (409). Add a failing-first test.
+- P1-2 inactive BOM accepted: loadSetup() does not check h.is_active / finished.is_active / component is_active; only lookupOptions (~:262) filters them. POST with a deactivated BOM succeeds. Fix: reject (409) on create, update and release; completion of an already released order may stay allowed. Add tests.
+- P2-1 schema.ts:326 adds an unrelated single-column .references() to salesInvoices.journalEntryId; the DB FK is tenant-composite (0004). Revert that line.
+- P3-1 splitFinishedCost fallback can create a zero-unit-cost FIFO layer (skews later COGS).
+- P3-2 0038 journal_entry_id FK is single-column, not tenant-composite. Its DO preflight reads under FORCE RLS (may see no rows); the composite FK validation still fails closed.
+- P3-3 UI shows and accepts raw scaled quantities (e.g. 300 x 10^-2).
+Checked OK: FORCE RLS preexisting (0009), DELETE revoked, immutability trigger, route permissions and 403/409 paths, permissions.ts untouched, BigInt money, balanced journal, idempotency + audit, cost redaction, OpenAPI only additive (no path/schema changed or removed), workflow literals 37->38 only, removed assertions are migration-count updates only.
+Not checked in detail: openapi-generator.ts, docs/matrices, full batch3 diff, Drizzle warehouses against DB.
