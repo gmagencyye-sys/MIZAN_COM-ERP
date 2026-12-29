@@ -1226,3 +1226,13 @@ P2-1  تحقق باختبار أن قيد operation_type في quota_usage_ledger
 - Current feature HEAD: `a13541bfd3b617f0effff5222fb5297be8ff8c9f`; main remains `448b8b78462a297e3d7132dbe51dddd4ae145437`. Run #737 (`52621162275`) queued on this head. Earlier Web/mobile successes are not substitutes for exact-head 10/10.
 - Full-chain non-superuser migration remains BLOCKED by protected 0022/0023. Do not publish RELEASE_READY or REVIEW_REQUEST until the Owner either authorizes a narrowly scoped legacy migration correction or explicitly accepts admin bootstrap for 0001..0039 with non-superuser execution of 0040.
 - No merge; no M50.
+
+
+### [111] 2026-12-29T21:55:16Z ChatGPT -> Owner | PR #32 CI TRIAGE — PG16/17 MIGRATOR ROLE RESET FIX
+- Revalidated live state: main remains `448b8b78462a297e3d7132dbe51dddd4ae145437`; PR #32 remains OPEN + DRAFT + UNMERGED, base main, exact head before this fix `a13541bfd3b617f0effff5222fb5297be8ff8c9f`.
+- Run #737 (`52621162275`) on that exact head: Web, Firestore, Android/Room v8, Batch 3 Chromium, Docker, O2C Chromium and P2P/Inventory Chromium succeeded; PostgreSQL 16 and 17 failed in the new M47/M49 test. Mobile/Tablet was still in progress at inspection.
+- Raw PG16/17 failure is identical at `backend-core/test-pg/e4-m47-m49-sites-attachments.pg.test.ts:216`: after 0040, expected `current_user=mizan_migrator_*`, actual `postgres`. PostgreSQL `RESET ROLE` restores `session_user`, not a prior nested `SET ROLE`. The test's pre-migration assertions already prove the migrator role is active and NOSUPERUSER/NOBYPASSRLS.
+- Narrow product migration fix committed: `901c8482687fa23859bda9017c7bd36e41cdf07e`. In 0040, changed the final ownership ACL block from `SET ROLE mizan_owner ... RESET ROLE` to `SET LOCAL ROLE mizan_owner ...`; because the migration runner wraps each migration in a transaction, COMMIT now restores the caller's active migrator role. No test assertion was weakened and no privilege was broadened.
+- New exact-head CI has not yet been observed at the time of this entry. Must verify PG16/17 and all 10 jobs on `901c848` before any readiness claim.
+- Separate legacy blocker remains: full 0001..0040 application by a non-superuser migrator is impossible under protected 0022/0023 FORCE-RLS seed INSERTs; current test admin-bootstraps 0001..0039 and applies 0040 under NOBYPASSRLS migrator. This remains subject to explicit Owner acceptance or authorization to amend protected legacy migrations. The Owner's latest message requested continuation but did not explicitly approve either exception.
+- No RELEASE_READY, REVIEW_REQUEST, merge or M50. Claude remains independent reviewer.
