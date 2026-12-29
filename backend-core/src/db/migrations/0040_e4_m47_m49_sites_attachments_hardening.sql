@@ -176,6 +176,46 @@ REVOKE DELETE, TRUNCATE ON TABLE public.document_attachments FROM PUBLIC, mizan_
 CREATE POLICY p_m49_owner_membership_read
   ON public.accounting_entity_memberships FOR SELECT TO mizan_owner
   USING (accounting_entity_id = (SELECT public.fn_current_ae_id()));
+CREATE POLICY p_m49_owner_attachment_select
+  ON public.document_attachments FOR SELECT TO mizan_owner
+  USING (accounting_entity_id = (SELECT public.fn_current_ae_id()));
+CREATE POLICY p_m49_owner_attachment_update
+  ON public.document_attachments FOR UPDATE TO mizan_owner
+  USING (accounting_entity_id = (SELECT public.fn_current_ae_id()))
+  WITH CHECK (accounting_entity_id = (SELECT public.fn_current_ae_id()));
+
+CREATE POLICY p_m49_owner_quota_select
+  ON public.entity_quotas FOR SELECT TO mizan_owner
+  USING (accounting_entity_id = (SELECT public.fn_current_ae_id()));
+CREATE POLICY p_m49_owner_quota_update
+  ON public.entity_quotas FOR UPDATE TO mizan_owner
+  USING (accounting_entity_id = (SELECT public.fn_current_ae_id()))
+  WITH CHECK (accounting_entity_id = (SELECT public.fn_current_ae_id()));
+
+CREATE POLICY p_m49_owner_quota_ledger_select
+  ON public.quota_usage_ledger FOR SELECT TO mizan_owner
+  USING (accounting_entity_id = (SELECT public.fn_current_ae_id()));
+CREATE POLICY p_m49_owner_quota_ledger_insert
+  ON public.quota_usage_ledger FOR INSERT TO mizan_owner
+  WITH CHECK (accounting_entity_id = (SELECT public.fn_current_ae_id()));
+
+-- Final-state guards read only the target header; keep that visibility tenant-scoped.
+DO $m49_owner_target_read$
+DECLARE
+  v_table TEXT;
+BEGIN
+  FOREACH v_table IN ARRAY ARRAY[
+    'sales_invoices', 'supplier_invoices', 'sales_orders',
+    'purchase_orders', 'expenses', 'work_orders', 'projects'
+  ] LOOP
+    EXECUTE format(
+      'CREATE POLICY p_m49_owner_target_read ON public.%I FOR SELECT TO mizan_owner
+         USING (accounting_entity_id = (SELECT public.fn_current_ae_id()))',
+      v_table
+    );
+  END LOOP;
+END;
+$m49_owner_target_read$;
 
 -- Narrow reclaim channel above the 0033 monotonic/consume-only guards.
 -- The caller must already have destroyed the physical file.
