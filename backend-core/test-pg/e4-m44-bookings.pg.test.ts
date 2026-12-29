@@ -336,13 +336,29 @@ describe("PR #30 M44 — resource bookings, BigInt snapshots, atomic draft invoi
       const collision = await signedCommand({ app, method: "POST", path: bookingPath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { ...bookingPayload, ends_at_utc: "2026-12-30T12:00Z" }, idemKey: "m44-booking-create-1" });
       assert.equal(collision.status, 409);
 
+      const resourceUpdate = await signedCommand({
+        app, method: "PATCH", path: `${resourcePath}/${resourceId}`, aeId: world.aeA,
+        token: "tok-m39-owner-a", payload: { slot_rate_minor: "7000", slot_minutes: 30 },
+      });
+      assert.equal(resourceUpdate.status, 200);
+      const unchangedSnapshot = await db.adminExec.query<{ subtotal_minor: string; price_rate_minor: string }>(
+        "SELECT subtotal_minor::text AS subtotal_minor,price_rate_minor::text AS price_rate_minor FROM public.bookings WHERE accounting_entity_id=$1 AND id=$2",
+        [world.aeA,bookingId]
+      );
+      assert.equal(unchangedSnapshot.rows[0]?.subtotal_minor, "20000", "Changing a resource must not mutate an existing booking price snapshot.");
+      assert.equal(unchangedSnapshot.rows[0]?.price_rate_minor, "10000");
+
       const updatePath = `/api/v1/entities/${world.aeA}/bookings/${bookingId}`;
       const repriced = await signedCommand({ app, method: "PATCH", path: updatePath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { ends_at_utc: "2026-12-30T11:00Z" }, expectedVersion: 1 });
       assert.equal(repriced.status, 200);
       const repricedData = repriced.json["data"] as Record<string, unknown>;
-      assert.equal(repricedData["billable_slots"], "1");
-      assert.equal(repricedData["subtotal_minor"], "10000");
+      assert.equal(repricedData["billable_slots"], "2");
+      assert.equal(repricedData["price_rate_minor"], "7000");
+      assert.equal(repricedData["price_slot_minutes"], 30);
+      assert.equal(repricedData["subtotal_minor"], "14000");
       assert.equal(repricedData["version"], 2);
+      const staleUpdate = await signedCommand({ app, method: "PATCH", path: updatePath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { starts_at_utc: "2026-12-30T09:00Z" }, expectedVersion: 1 });
+      assert.equal(staleUpdate.status, 409, "A stale booking version must fail closed.");
 
       const checkInPath = `/api/v1/entities/${world.aeA}/bookings/${bookingId}/check-in`;
       const checkIn = await signedCommand({ app, method: "POST", path: checkInPath, aeId: world.aeA, token: "tok-m39-owner-a", payload: {}, expectedVersion: 2 });
@@ -360,7 +376,7 @@ describe("PR #30 M44 — resource bookings, BigInt snapshots, atomic draft invoi
       assert.equal(invoice.json["operation_state"], "SERVER_ACCEPTED");
       const invoiceData = invoice.json["data"] as Record<string, unknown>;
       assert.equal(invoiceData["status"], "draft");
-      assert.equal(invoiceData["grand_total_minor"], "10000");
+      assert.equal(invoiceData["grand_total_minor"], "14000");
       const invoiceId = String(invoice.json["resource_id"]);
       const linked = await db.adminExec.query<{ sales_invoice_id: string; status: string; version: string }>(
         "SELECT sales_invoice_id,status,version::text AS version FROM public.bookings WHERE accounting_entity_id=$1 AND id=$2", [world.aeA, bookingId]);
@@ -417,6 +433,10 @@ describe("PR #30 M44 — resource bookings, BigInt snapshots, atomic draft invoi
       assert.equal(overlap.status, 409);
       const adjacent = await signedCommand({ app, method: "POST", path: bookingPath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { ...bookingPayload, starts_at_utc: "2026-12-30T11:00Z", ends_at_utc: "2026-12-30T12:00Z" } });
       assert.equal(adjacent.status, 201);
+      const tentative = await signedCommand({ app, method: "POST", path: bookingPath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { ...bookingPayload, starts_at_utc: "2026-12-30T18:00Z", ends_at_utc: "2026-12-30T19:00Z", status: "tentative" } });
+      assert.equal(tentative.status, 201);
+      const tentativeOverlap = await signedCommand({ app, method: "POST", path: bookingPath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { ...bookingPayload, starts_at_utc: "2026-12-30T18:30Z", ends_at_utc: "2026-12-30T19:30Z" } });
+      assert.equal(tentativeOverlap.status, 409, "Tentative bookings must reserve the resource slot.");
 
       await assert.rejects(() => withTenantAppTransaction(db.runner, world.aeA, async (tx) => {
         await tx.query("DELETE FROM public.bookings WHERE accounting_entity_id=$1 AND id=$2", [world.aeA, bookingId]);
@@ -424,6 +444,9 @@ describe("PR #30 M44 — resource bookings, BigInt snapshots, atomic draft invoi
       await assert.rejects(() => withTenantAppTransaction(db.runner, world.aeA, async (tx) => {
         await tx.query("UPDATE public.bookings SET status='cancelled' WHERE accounting_entity_id=$1 AND id=$2", [world.aeA, bookingId]);
       }), /BOOKING_VERSION_MUST_INCREMENT|BOOKING_FINALIZED_IMMUTABLE/);
+      await assert.rejects(() => withTenantAppTransaction(db.runner, world.aeA, async (tx) => {
+        await tx.query("UPDATE public.bookings SET sales_invoice_id=NULL,version=version+1,updated_at_utc=now(),updated_by_user_id=$3 WHERE accounting_entity_id=$1 AND id=$2", [world.aeA,bookingId,world.ownerA]);
+      }), /BOOKING|invoice|immutable/i);
 
       const foreignList = await app.request(`/api/v1/entities/${world.aeB}/bookings`, { headers: { Authorization: "Bearer tok-m39-owner-b" } });
       assert.equal(foreignList.status, 200);
