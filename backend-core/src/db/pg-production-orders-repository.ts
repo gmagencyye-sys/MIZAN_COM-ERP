@@ -36,6 +36,7 @@ type ComponentRow = {
   valuation_method: "fifo" | "wavg";
   track_batches: boolean;
   track_expiry: boolean;
+  is_active: boolean;
 };
 type SetupRow = {
   finished_item_id: string;
@@ -43,6 +44,8 @@ type SetupRow = {
   output_qty_scaled: string;
   bom_unit_scale: number;
   finished_item_unit_scale: number;
+  bom_is_active: boolean;
+  finished_item_is_active: boolean;
   finished_track_batches: boolean;
   finished_track_expiry: boolean;
   warehouse_status: string;
@@ -121,12 +124,14 @@ async function loadSetup(
   bomId: string,
   warehouseId: string,
   orderUnitScale: number,
-  plannedQty: string
+  plannedQty: string,
+  allowInactive = false
 ): Promise<{ setup: SetupRow; components: readonly ComponentRow[] }> {
   const header = await tx.query<SetupRow>(
     `SELECT h.finished_item_id, finished.name AS finished_item_name,
             h.output_qty_scaled::text, h.unit_scale AS bom_unit_scale,
             finished_uom.unit_scale AS finished_item_unit_scale,
+            h.is_active AS bom_is_active, finished.is_active AS finished_item_is_active,
             finished.track_batches AS finished_track_batches,
             finished.track_expiry AS finished_track_expiry,
             w.status AS warehouse_status
@@ -138,12 +143,14 @@ async function loadSetup(
        JOIN public.warehouses w
          ON w.accounting_entity_id = h.accounting_entity_id AND w.id = $3
       WHERE h.accounting_entity_id = $1 AND h.id = $2
-      FOR KEY SHARE OF h, finished, w`,
+      FOR SHARE OF h, finished, w`,
     [aeId, bomId, warehouseId]
   );
   const setup = header.rows[0];
   if (!setup) throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "BOM or warehouse was not found in this accounting entity.");
   if (setup.warehouse_status !== "active") throw conflict("Production requires an active warehouse.", "PRODUCTION_WAREHOUSE_NOT_ACTIVE");
+  if (!allowInactive && !setup.bom_is_active) throw conflict("Production requires an active BOM.", "PRODUCTION_BOM_NOT_ACTIVE");
+  if (!allowInactive && !setup.finished_item_is_active) throw conflict("Production requires an active finished item.", "PRODUCTION_ITEM_NOT_ACTIVE");
   if (setup.bom_unit_scale !== orderUnitScale || setup.finished_item_unit_scale !== orderUnitScale) {
     throw conflict("Production order, BOM output and finished item unit_scale must match.", "PRODUCTION_UNIT_SCALE_MISMATCH");
   }
@@ -153,7 +160,7 @@ async function loadSetup(
   const lineResult = await tx.query<ComponentRow>(
     `SELECT l.component_item_id, l.required_qty_scaled::text, l.unit_scale,
             u.unit_scale AS item_unit_scale, i.valuation_method,
-            i.track_batches, i.track_expiry
+            i.track_batches, i.track_expiry, i.is_active
        FROM public.bom_lines l
        JOIN public.items i
          ON i.accounting_entity_id = l.accounting_entity_id AND i.id = l.component_item_id
@@ -161,11 +168,12 @@ async function loadSetup(
          ON u.accounting_entity_id = i.accounting_entity_id AND u.id = i.uom_id
       WHERE l.accounting_entity_id = $1 AND l.bom_header_id = $2
       ORDER BY l.component_item_id, l.line_no
-      FOR KEY SHARE OF l, i`,
+      FOR SHARE OF l, i`,
     [aeId, bomId]
   );
   if (lineResult.rows.length === 0) throw conflict("Production BOM has no component lines.", "PRODUCTION_BOM_EMPTY");
   for (const line of lineResult.rows) {
+    if (!allowInactive && !line.is_active) throw conflict("Production requires active BOM component items.", "PRODUCTION_ITEM_NOT_ACTIVE");
     if (line.unit_scale !== line.item_unit_scale) {
       throw conflict("BOM component and item unit_scale differ.", "PRODUCTION_UNIT_SCALE_MISMATCH");
     }
@@ -400,6 +408,7 @@ export function createPgProductionOrdersPersistencePort(runner: PgSessionRunner)
           const secondReplay = await lookupIdempotencyInTx(tx, aeId, idempotencyKey, requestHash, ctx.actor.user_id);
           if (secondReplay) { const replay = replayedOrder(secondReplay, includeCostMargin); if (replay) return replay; }
           if (current["status"] !== "planned") throw conflict("Only planned production orders can be released.", "PRODUCTION_ORDER_INVALID_TRANSITION");
+          await loadSetup(tx, aeId, String(current["bom_header_id"]), String(current["warehouse_id"]), Number(current["unit_scale"]), String(current["planned_qty_scaled"]));
           await tx.query(
             `UPDATE public.production_orders
                 SET status = 'released', released_at_utc = clock_timestamp(), released_by_user_id = $3,
@@ -447,21 +456,21 @@ export function createPgProductionOrdersPersistencePort(runner: PgSessionRunner)
           const plannedQty = String(current["planned_qty_scaled"]);
           const unitScale = Number(current["unit_scale"]);
           const warehouseId = String(current["warehouse_id"]);
-          const { setup, components } = await loadSetup(tx, aeId, String(current["bom_header_id"]), warehouseId, unitScale, plannedQty);
+          const { setup, components } = await loadSetup(tx, aeId, String(current["bom_header_id"]), warehouseId, unitScale, plannedQty, true);
           const baseCurrency = await getBaseCurrencyInTx(tx, aeId);
           const consumption: { itemId: string; quantity: bigint; unitScale: number; totalCost: bigint }[] = [];
           let materialCost = 0n;
 
           // Acquire stock and FIFO row locks in one deterministic item/time order before consuming.
           const inventoryItemIds = [...new Set([...components.map((line) => line.component_item_id), setup.finished_item_id])].sort();
-          const stockRows = await tx.query<{ item_id: string; on_hand_qty_scaled: string }>(
-            `SELECT item_id, on_hand_qty_scaled::text
+          const stockRows = await tx.query<{ item_id: string; on_hand_qty_scaled: string; reserved_qty_scaled: string }>(
+            `SELECT item_id, on_hand_qty_scaled::text, reserved_qty_scaled::text
                FROM public.warehouse_stock
               WHERE accounting_entity_id = $1 AND warehouse_id = $2 AND item_id = ANY($3::uuid[])
               ORDER BY item_id FOR UPDATE`,
             [aeId, warehouseId, inventoryItemIds]
           );
-          const onHandByItem = new Map<string, bigint>(stockRows.rows.map((row): [string, bigint] => [row.item_id, BigInt(row.on_hand_qty_scaled)]));
+          const stockByItem = new Map<string, { onHand: bigint; reserved: bigint }>(stockRows.rows.map((row): [string, { onHand: bigint; reserved: bigint }] => [row.item_id, { onHand: BigInt(row.on_hand_qty_scaled), reserved: BigInt(row.reserved_qty_scaled) }]));
           const layerRows = await tx.query<{ item_id: string; unit_scale: number }>(
             `SELECT item_id, unit_scale
                FROM public.inventory_fifo_layers
@@ -487,8 +496,9 @@ export function createPgProductionOrdersPersistencePort(runner: PgSessionRunner)
 
           for (const component of components) {
             const quantity = exactComponentQuantity(component.required_qty_scaled, plannedQty, setup.output_qty_scaled);
-            const onHand = onHandByItem.get(component.component_item_id) ?? 0n;
-            if (onHand < quantity) throw conflict(`Insufficient warehouse stock for component ${component.component_item_id}.`, "INSUFFICIENT_STOCK");
+            const stock = stockByItem.get(component.component_item_id) ?? { onHand: 0n, reserved: 0n };
+            const available = stock.onHand - stock.reserved;
+            if (available < quantity) throw conflict(`Insufficient unreserved warehouse stock for component ${component.component_item_id}.`, "INSUFFICIENT_STOCK");
             const consumed = await consumeInventoryCostLayersInTx(tx, {
               aeId, warehouseId, itemId: component.component_item_id, valuationMethod: component.valuation_method,
               quantityScaled: quantity, unitScale: component.unit_scale, allowNegativeStock: false, nowUtcIso,

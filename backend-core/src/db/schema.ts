@@ -323,7 +323,7 @@ export const salesInvoices = pgTable(
     grandTotalMinor: bigint("grand_total_minor", { mode: "bigint" }).notNull(),
     baseAmountMinor: bigint("base_amount_minor", { mode: "bigint" }),
     totalCostMinor: bigint("total_cost_minor", { mode: "bigint" }).notNull().default(0n),
-    journalEntryId: uuid("journal_entry_id").references(() => journalEntries.id),
+    journalEntryId: uuid("journal_entry_id"),
     reversalOfId: uuid("reversal_of_id"),
     idempotencyKey: text("idempotency_key").notNull(),
     requestHash: text("request_hash").notNull(),
