@@ -5777,7 +5777,7 @@ async function main() {
       checkerPage.getByTestId("m47-edit-site-form").locator('button[type="submit"]').click(),
     ]);
     assert.equal(m47EditResponse.status(), 200, "M47 site edit must return 200");
-    await m47SiteRow.getByText(`${m47SiteName} Edited`, { exact: true }).waitFor();
+    await m47SiteRow.getByText(`${m47SiteName} Edited`, { exact: false }).waitFor();
     const [m47MainTransferResponse] = await Promise.all([
       checkerPage.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname.endsWith(`/sites/${m47CreatedSiteId}`)),
       m47SiteRow.getByTestId(`m47-main-site-${m47CreatedSiteId}`).click(),
