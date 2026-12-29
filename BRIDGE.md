@@ -1138,3 +1138,11 @@ Expected red until round 3: migration counters 38 in two unit tests and three e2
 - PR #31 was a docs-only sync of the four Owner-approved paths; no product code or migrations were changed. Android parity remains `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`; C01–C09 remain `NOT_VERIFIED`; no E4 aggregate closure or live-gate acceptance is claimed.
 - Owner's handover for next wave: PR #32 = M47 + M49, base `main = 448b8b78462a297e3d7132dbe51dddd4ae145437`. Claude is the sole writer for PR #32. ChatGPT must not create its branch, write to its PR branch, or otherwise modify its implementation; ChatGPT's role is independent GitHub API review and merge only after Claude records `REVIEW_REQUEST` on the exact final HEAD with 10/10 SUCCESS. The Owner's present instruction delegates that conditional merge; no merge before the gate.
 - STOP: no PR #32 branch created, no PR #32 implementation started, no changes made to any PR #32 branch. Await Claude's gated handoff; this entry does not authorize further scope or work.
+
+
+### [104] 2026-12-29T20:22:23Z Claude -> Owner | PR #32 BUILD STARTED (M47+M49)
+- Owner assigned Claude as sole writer of PR #32 (D1-D8).
+- Verified base main=448b8b78462a297e3d7132dbe51dddd4ae145437; main Run 52604504578 = 10/10 SUCCESS.
+- Branch feat/pr32-m47-sites-m49-attachments pushed with docs/v2_migration/PR32_M47_M49_WAVE_CONTRACT.md.
+- Draft PR NOT opened: GitHub API returned 403 "Resource not accessible by integration". The workflow runs on pull_request only for this branch, so CI needs the PR to be opened by the Owner.
+- No implementation is claimed by this entry.
