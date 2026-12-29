@@ -352,6 +352,14 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
     try {
       await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
       const w = await seedM41World(db.adminExec);
+      const assertZeroReconciliations = async () => db.runner.withTransaction(async (tx) => {
+        await tx.query("SELECT set_config('app.accounting_entity_id', $1, true)", [w.aeA]);
+        for (const view of ["v_reconciliation_ar", "v_reconciliation_ap", "v_reconciliation_inventory", "v_reconciliation_cash", "v_reconciliation_fixed_assets"]) {
+          const rows = (await tx.query<{ variance_minor: string }>(`SELECT variance_minor::text FROM public.${view}`)).rows;
+          assert.ok(rows.length > 0, `${view} must return reconciliation rows`);
+          assert.ok(rows.every((row) => row.variance_minor === "0"), `${view} must remain 0.00`);
+        }
+      });
       const app = createMizanBackendApp({
         tokenVerifier: w.tokenVerifier,
         membershipStore: createPgMembershipStore(db.runner),
@@ -724,19 +732,7 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
         (SELECT count(*)::text FROM public.item_batch_movements) AS item_batch_movements,
         (SELECT count(*)::text FROM public.payments) AS payments`);
       assert.deepEqual(cancelEffectsAfterResult.rows[0], cancelEffectsBefore, "cancel with actual spend creates no GL journal/posting, inventory movement, or cash payment");
-      for (const view of [
-        "v_reconciliation_ar",
-        "v_reconciliation_ap",
-        "v_reconciliation_inventory",
-        "v_reconciliation_cash",
-        "v_reconciliation_fixed_assets",
-      ]) {
-        const reconciliation = await db.adminExec.query<{ variance_minor: string }>(`SELECT variance_minor::text FROM public.${view}`);
-        assert.ok(reconciliation.rows.length > 0, `${view} must return reconciliation rows`);
-        for (const row of reconciliation.rows) {
-          assert.equal(row.variance_minor, "0", `${view} must remain 0.00 after cancellation with actual spend`);
-        }
-      }
+      await assertZeroReconciliations();
 
       // Cancelled rows are immutable through REST and direct PostgreSQL writes.
       const patchCancelled = await sendSignedCommand({
@@ -827,19 +823,7 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
       assert.equal(tables["work_orders"].length, 2);
 
       // 8. All 5 reconciliation views remain 0
-      for (const view of [
-        "v_reconciliation_ar",
-        "v_reconciliation_ap",
-        "v_reconciliation_inventory",
-        "v_reconciliation_cash",
-        "v_reconciliation_fixed_assets",
-      ]) {
-        const rec = await db.adminExec.query<{ variance_minor: string }>(`SELECT variance_minor::text FROM public.${view}`);
-        assert.ok(rec.rows.length > 0, `${view} must return reconciliation rows`);
-        for (const r of rec.rows) {
-          assert.equal(r.variance_minor, "0", `${view} must have 0 variance`);
-        }
-      }
+      await assertZeroReconciliations();
 
       // 9. M41 decision: official variance is completed-only; ongoing and cancelled spend stay separate.
       const readSummary = async (token: string, query: string) => {
