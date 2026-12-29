@@ -2112,10 +2112,55 @@ export const sites = pgTable(
     isActive: boolean("is_active").notNull().default(true),
     createdAtUtc: timestamp("created_at_utc", { withTimezone: true }).notNull().defaultNow(),
     updatedAtUtc: timestamp("updated_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    version: integer("version").notNull().default(1),
+    updatedByUserId: uuid("updated_by_user_id").references(() => principals.id),
+    deactivatedAtUtc: timestamp("deactivated_at_utc", { withTimezone: true }),
+    deactivatedByUserId: uuid("deactivated_by_user_id").references(() => principals.id),
+    logoAssetId: uuid("logo_asset_id"),
   },
   (t) => [
     unique("uq_sites_ae_id").on(t.accountingEntityId, t.id),
     unique("uq_sites_ae_code").on(t.accountingEntityId, t.code),
+    foreignKey({
+      name: "sites_accounting_entity_id_parent_site_id_fkey",
+      columns: [t.accountingEntityId, t.parentSiteId],
+      foreignColumns: [t.accountingEntityId, t.id],
+    }),
+    uniqueIndex("uq_sites_one_main_per_entity").on(t.accountingEntityId).where(sql`${t.isMain}`),
+    check("chk_sites_parent_not_self", sql`${t.parentSiteId} IS NULL OR ${t.parentSiteId} <> ${t.id}`),
+    check("chk_sites_main_is_active", sql`NOT ${t.isMain} OR ${t.isActive}`),
+  ]
+);
+
+export const documentAttachments = pgTable(
+  "document_attachments",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountingEntityId: uuid("accounting_entity_id")
+      .notNull()
+      .references(() => accountingEntities.id),
+    targetTable: text("target_table").notNull(),
+    targetId: uuid("target_id").notNull(),
+    storageKey: text("storage_key").notNull(),
+    mimeType: text("mime_type").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "bigint" }).notNull(),
+    sha256Hex: text("sha256_hex").notNull(),
+    uploadedByUserId: uuid("uploaded_by_user_id").notNull().references(() => principals.id),
+    uploadedAtUtc: timestamp("uploaded_at_utc", { withTimezone: true }).notNull().defaultNow(),
+    fileName: text("file_name").notNull().default("attachment"),
+    status: text("status").notNull().default("active"),
+    version: integer("version").notNull().default(1),
+    archivedAtUtc: timestamp("archived_at_utc", { withTimezone: true }),
+    archivedByUserId: uuid("archived_by_user_id").references(() => principals.id),
+    purgeAfterUtc: timestamp("purge_after_utc", { withTimezone: true }),
+    purgedAtUtc: timestamp("purged_at_utc", { withTimezone: true }),
+    purgedByUserId: uuid("purged_by_user_id").references(() => principals.id),
+    quotaReclaimedAtUtc: timestamp("quota_reclaimed_at_utc", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("uq_document_attachments_storage_key").on(t.storageKey),
+    index("idx_document_attachments_target").on(t.accountingEntityId, t.targetTable, t.targetId, t.status),
+    check("chk_attachment_size", sql`${t.sizeBytes} <= 10485760`),
   ]
 );
 

@@ -73,7 +73,7 @@ describe("Zero-Billing Staging Deployment Prep", () => {
     assert.ok(existsSync(distDir), "dist/db/migrations must exist after npm run build");
     const srcFiles = readdirSync(srcDir).filter((f) => /^\d{4}_.+\.sql$/.test(f)).sort();
     const distFiles = readdirSync(distDir).filter((f) => /^\d{4}_.+\.sql$/.test(f)).sort();
-    assert.equal(srcFiles.length, 39);
+    assert.equal(srcFiles.length, 40);
     assert.ok(srcFiles.includes("0024_e3_commercial_financial_integrity.sql"));
     assert.ok(srcFiles.includes("0025_m07_m14_m13_e3_final_closure.sql"));
     assert.ok(srcFiles.includes("0026_e4_m35_m36_cost_centers_and_budgets.sql"));

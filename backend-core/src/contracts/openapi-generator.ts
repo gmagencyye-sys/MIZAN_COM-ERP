@@ -1,6 +1,7 @@
 import { SUPPORTED_ISO_4217_CODES } from "../accounting/iso-currencies.js";
 import { ERROR_CATALOG } from "./error-catalog.js";
 import { APPROVED_NOTIFICATION_CATEGORIES } from "./wave2b-schemas.js";
+import { buildSitesAttachmentsPaths } from "./openapi-m47-m49.js";
 
 /**
  * MIZANCOM ERP360 — Deterministic OpenAPI 3.1.0 Specification Generator
@@ -4880,6 +4881,7 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
             responses: { "200": { description: "BOM deactivated" }, "403": { description: "Forbidden" }, "409": { description: "Already inactive or referenced by production" } },
           },
         },
+      ...buildSitesAttachmentsPaths()
     },
     components: {
       securitySchemes: {

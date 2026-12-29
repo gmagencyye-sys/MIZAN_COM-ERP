@@ -185,7 +185,7 @@ CREATE FUNCTION public.fn_m49_reclaim_attachment(p_attachment_id UUID)
 RETURNS BIGINT
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public, pg_temp
+SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
   v_ae UUID := public.fn_current_ae_id();
