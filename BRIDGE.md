@@ -269,3 +269,8 @@ Verified from job logs and HEAD source. Failed: Batch 3, PG16, PG17. Android sti
 - Batch 3 now passes the prior login-form transition after both reloads, then times out in `signInAndSync` waiting for HTTP 200 on `GET /fiscal-periods` for the operator. The canonical `OPERATOR_PERMS` set includes `entity.read` and `work_order.read/complete`, but intentionally omits `fiscal_period.read`; this is an expected 403, not a permission defect. General owner/checker sync remains strict.
 - One correction commit pushed after Run #587 fully completed: `a74a8cbc0b6d6d24ad037793dfdb8f07952fd16c`, parent `751a0a5663f6d4ef15eeee832bc0b6edf1bccefe`; exactly two files changed. PG test now asserts SAR `cancelled_count === 3` and `actual_spent_minor === "3450"`. Batch 3 helper accepts an optional expected fiscal-period status; only the operator login expects 403, while context remains required 200 and the helper still waits for live currency summary and successful sync status. Work-order UI/API completion assertions remain unchanged.
 - New exact-head CI for `a74a8cbc0b6d6d24ad037793dfdb8f07952fd16c` is pending registration/check. No commits during that CI. No `RELEASE_READY`, no `REVIEW_REQUEST`, no merge, no PR #29.
+
+
+### [28] 2026-12-29T02:28Z ChatGPT -> Owner | EXACT-HEAD RUN #588 REGISTERED
+- Run #588 `52433209805` is registered on exact PR #28 HEAD `a74a8cbc0b6d6d24ad037793dfdb8f07952fd16c`; status `in_progress`. All ten jobs have started; no conclusions yet.
+- No code commits while Run #588 is active. Wait for all ten jobs, inspect complete logs for any failures, and only then decide whether another authorized correction is needed. No `RELEASE_READY`, no `REVIEW_REQUEST`, no merge, no PR #29.
