@@ -29,9 +29,13 @@ export const UpdateBookingResourcePayloadSchema = z.strictObject({
 }).superRefine((v, ctx) => {
   if (Object.keys(v).length === 0) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "At least one booking resource field is required." });
   if (v.tax_rate_id !== undefined || v.tax_category !== undefined) {
-    const hasRate = v.tax_rate_id != null;
-    const hasCategory = v.tax_category != null;
-    if (hasRate === hasCategory) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["tax_rate_id"], message: "Exactly one of tax_rate_id or tax_category is required." });
+    if (v.tax_rate_id === undefined || v.tax_category === undefined) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["tax_rate_id"], message: "When changing tax policy, provide both tax_rate_id and tax_category so one can be explicitly cleared." });
+    } else {
+      const hasRate = v.tax_rate_id !== null;
+      const hasCategory = v.tax_category !== null;
+      if (hasRate === hasCategory) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["tax_rate_id"], message: "Exactly one of tax_rate_id or tax_category is required." });
+    }
   }
 });
 export type UpdateBookingResourcePayload = z.infer<typeof UpdateBookingResourcePayloadSchema>;
