@@ -1155,7 +1155,7 @@ describe("PR #28 — M41 migration 0037 upgrade and finalized-row SQL guard", ()
           `UPDATE public.work_orders
            SET actual_cost_minor = 121, updated_by_user_id = $2, updated_at_utc = now()
            WHERE id = $1`,
-          [id, randomUUID()]
+          [id, world.ownerA]
         ),
         /WORK_ORDER_FINALIZED_IMMUTABLE/
       );
