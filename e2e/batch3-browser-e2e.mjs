@@ -1202,7 +1202,10 @@ async function main() {
       m46OpportunityRow.locator('[data-testid="crm-opportunity-update"]').click(),
     ]);
     assert.equal(m46OpportunityUpdateResponse.status(), 200, "CRM opportunity update must return 200");
-    await checkerPage.waitForFunction((title) => [...document.querySelectorAll('[data-testid="crm-opportunity-row"]')].some((row) => row.textContent?.includes(title) && row.textContent?.includes("negotiation")), `Updated ${e3OpportunityTitle}`);
+    await checkerPage.waitForFunction((title) => {
+      const row = [...document.querySelectorAll('[data-testid="crm-opportunity-row"]')].find((x) => x.textContent?.includes(title));
+      return row?.querySelector('select[aria-label="Opportunity stage"]')?.value === "negotiation";
+    }, `Updated ${e3OpportunityTitle}`);
     const m46OpportunityRowAfterUpdate = checkerPage.locator('[data-testid="crm-opportunity-row"]').filter({ hasText: `Updated ${e3OpportunityTitle}` });
     await checkerPage.waitForFunction((title) => {
       const row = [...document.querySelectorAll('[data-testid="crm-opportunity-row"]')].find((x) => x.textContent?.includes(title));
@@ -1214,7 +1217,10 @@ async function main() {
       m46OpportunityRowAfterUpdate.locator('[data-testid="crm-opportunity-close-won"]').click(),
     ]);
     assert.equal(m46CloseResponse.status(), 200, "CRM won/lost close must return 200 without creating an invoice");
-    await checkerPage.waitForFunction((title) => [...document.querySelectorAll('[data-testid="crm-opportunity-row"]')].some((row) => row.textContent?.includes(title) && row.textContent?.includes("won")), `Updated ${e3OpportunityTitle}`);
+    await checkerPage.waitForFunction((title) => {
+      const row = [...document.querySelectorAll('[data-testid="crm-opportunity-row"]')].find((x) => x.textContent?.includes(title));
+      return Boolean(row) && !row?.querySelector('[data-testid="crm-opportunity-close-won"]');
+    }, `Updated ${e3OpportunityTitle}`);
     const m46FinancialAfter = await asOwner(aeId, async (tx) => {
       const invoices = await tx.query("SELECT COUNT(*)::int AS count FROM public.sales_invoices WHERE accounting_entity_id=$1", [aeId]);
       const journals = await tx.query("SELECT COUNT(*)::int AS count FROM public.journal_entries WHERE accounting_entity_id=$1", [aeId]);
