@@ -5559,24 +5559,6 @@ export class MizanWebApiClient {
     );
   }
 
-}
-
-export type EntityProfileMode = "PERSONAL" | "SMALL_BUSINESS" | "ENTERPRISE";
-
-export interface OnboardBootstrapRequest {
-  readonly entity_name: string;
-  readonly entity_profile_mode: EntityProfileMode;
-  readonly base_currency_code: string;
-  readonly workspace_id?: string;
-  readonly workspace_name?: string;
-  readonly entity_timezone?: string;
-  readonly legal_name?: string;
-  readonly tax_number?: string;
-  readonly country_code?: string;
-  readonly fiscal_year_code?: string;
-  readonly fiscal_period_start_date?: string;
-  readonly fiscal_period_end_date?: string;
-  readonly display_name?: string;
   private async requestRaw(method: "GET" | "POST", path: string, headers: Record<string, string> = {}, body?: BodyInit): Promise<Response> {
     this.assertConfigured();
     assertOnlineForFinancialOperation(this.isOnline());
@@ -7577,6 +7559,25 @@ export interface TimeEntryItem {
   readonly rejection_reason: string | null;
   readonly created_at_utc: string;
   readonly updated_at_utc: string;
+
+}
+
+export type EntityProfileMode = "PERSONAL" | "SMALL_BUSINESS" | "ENTERPRISE";
+
+export interface OnboardBootstrapRequest {
+  readonly entity_name: string;
+  readonly entity_profile_mode: EntityProfileMode;
+  readonly base_currency_code: string;
+  readonly workspace_id?: string;
+  readonly workspace_name?: string;
+  readonly entity_timezone?: string;
+  readonly legal_name?: string;
+  readonly tax_number?: string;
+  readonly country_code?: string;
+  readonly fiscal_year_code?: string;
+  readonly fiscal_period_start_date?: string;
+  readonly fiscal_period_end_date?: string;
+  readonly display_name?: string;
 
 
 }
