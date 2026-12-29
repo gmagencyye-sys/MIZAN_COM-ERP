@@ -1155,12 +1155,18 @@ async function main() {
       const journals = await tx.query("SELECT COUNT(*)::int AS count FROM public.journal_entries WHERE accounting_entity_id=$1", [aeId]);
       return { invoices: invoices.rows[0]?.count ?? 0, journals: journals.rows[0]?.count ?? 0 };
     });
+    await checkerPage.waitForFunction(() => document.querySelector('[data-testid="crm-workspace"]')?.getAttribute("data-can-update-lead") === "true");
     const m46LeadRow = checkerPage.locator('[data-testid="crm-lead-row"]').filter({ hasText: e3LeadCode });
+    await checkerPage.waitForFunction((code) => {
+      const row = [...document.querySelectorAll('[data-testid="crm-lead-row"]')].find((x) => x.textContent?.includes(code));
+      const button = row?.querySelector('[data-testid="crm-lead-update"]');
+      return button instanceof HTMLButtonElement && !button.disabled;
+    }, e3LeadCode);
     await m46LeadRow.locator('input[aria-label="Lead contact name"]').fill(`Updated ${e3LeadContact}`);
     await m46LeadRow.locator('select[aria-label="Lead stage"]').selectOption("qualified");
     const [m46LeadUpdateResponse] = await Promise.all([
       checkerPage.waitForResponse((r) => r.request().method() === "PATCH" && r.url().includes(`/api/v1/entities/${aeId}/crm/leads/${e3LeadId}`)),
-      m46LeadRow.getByRole("button", { name: "Save lead changes" }).click(),
+      m46LeadRow.locator('[data-testid="crm-lead-update"]').click(),
     ]);
     assert.equal(m46LeadUpdateResponse.status(), 200, "CRM lead update must enforce optimistic version and return 200");
     await checkerPage.waitForFunction((id) => {
@@ -1169,27 +1175,43 @@ async function main() {
     }, e3LeadCode);
 
     const m46LeadRowAfterUpdate = checkerPage.locator('[data-testid="crm-lead-row"]').filter({ hasText: e3LeadCode });
+    await checkerPage.waitForFunction((code) => {
+      const row = [...document.querySelectorAll('[data-testid="crm-lead-row"]')].find((x) => x.textContent?.includes(code));
+      const button = row?.querySelector('[data-testid="crm-lead-convert"]');
+      return button instanceof HTMLButtonElement && !button.disabled;
+    }, e3LeadCode);
     await m46LeadRowAfterUpdate.locator('select[aria-label="Existing customer for conversion"]').selectOption(customerId);
     const [m46ConvertResponse] = await Promise.all([
       checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/crm/leads/${e3LeadId}/convert`)),
-      m46LeadRowAfterUpdate.getByRole("button", { name: "Convert lead" }).click(),
+      m46LeadRowAfterUpdate.locator('[data-testid="crm-lead-convert"]').click(),
     ]);
     assert.equal(m46ConvertResponse.status(), 200, "CRM lead conversion must be atomic and return 200");
     await checkerPage.waitForFunction((code) => [...document.querySelectorAll('[data-testid="crm-lead-row"]')].some((row) => row.textContent?.includes(code) && row.textContent?.includes("converted")), e3LeadCode);
 
+    await checkerPage.waitForFunction(() => document.querySelector('[data-testid="crm-workspace"]')?.getAttribute("data-can-update-opportunity") === "true");
     const m46OpportunityRow = checkerPage.locator('[data-testid="crm-opportunity-row"]').filter({ hasText: e3OpportunityTitle });
+    await checkerPage.waitForFunction((title) => {
+      const row = [...document.querySelectorAll('[data-testid="crm-opportunity-row"]')].find((x) => x.textContent?.includes(title));
+      const button = row?.querySelector('[data-testid="crm-opportunity-update"]');
+      return button instanceof HTMLButtonElement && !button.disabled;
+    }, e3OpportunityTitle);
     await m46OpportunityRow.locator('input[aria-label="Opportunity title"]').fill(`Updated ${e3OpportunityTitle}`);
     await m46OpportunityRow.locator('select[aria-label="Opportunity stage"]').selectOption("negotiation");
     const [m46OpportunityUpdateResponse] = await Promise.all([
       checkerPage.waitForResponse((r) => r.request().method() === "PATCH" && r.url().includes(`/api/v1/entities/${aeId}/crm/opportunities/${e3OpportunityId}`)),
-      m46OpportunityRow.getByRole("button", { name: "Save changes" }).click(),
+      m46OpportunityRow.locator('[data-testid="crm-opportunity-update"]').click(),
     ]);
     assert.equal(m46OpportunityUpdateResponse.status(), 200, "CRM opportunity update must return 200");
     await checkerPage.waitForFunction((title) => [...document.querySelectorAll('[data-testid="crm-opportunity-row"]')].some((row) => row.textContent?.includes(title) && row.textContent?.includes("negotiation")), `Updated ${e3OpportunityTitle}`);
     const m46OpportunityRowAfterUpdate = checkerPage.locator('[data-testid="crm-opportunity-row"]').filter({ hasText: `Updated ${e3OpportunityTitle}` });
+    await checkerPage.waitForFunction((title) => {
+      const row = [...document.querySelectorAll('[data-testid="crm-opportunity-row"]')].find((x) => x.textContent?.includes(title));
+      const button = row?.querySelector('[data-testid="crm-opportunity-close-won"]');
+      return button instanceof HTMLButtonElement && !button.disabled;
+    }, `Updated ${e3OpportunityTitle}`);
     const [m46CloseResponse] = await Promise.all([
       checkerPage.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/api/v1/entities/${aeId}/crm/opportunities/${e3OpportunityId}/close`)),
-      m46OpportunityRowAfterUpdate.getByRole("button", { name: "Won" }).click(),
+      m46OpportunityRowAfterUpdate.locator('[data-testid="crm-opportunity-close-won"]').click(),
     ]);
     assert.equal(m46CloseResponse.status(), 200, "CRM won/lost close must return 200 without creating an invoice");
     await checkerPage.waitForFunction((title) => [...document.querySelectorAll('[data-testid="crm-opportunity-row"]')].some((row) => row.textContent?.includes(title) && row.textContent?.includes("won")), `Updated ${e3OpportunityTitle}`);
