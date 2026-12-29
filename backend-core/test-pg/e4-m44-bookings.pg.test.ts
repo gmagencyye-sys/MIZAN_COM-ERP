@@ -417,6 +417,58 @@ describe("PR #30 M44 — resource bookings, BigInt snapshots, atomic draft invoi
       const noTaxInvoice = await signedCommand({ app, method: "POST", path: `/api/v1/bookings/${noTaxBooking}/draft-invoice?ae_id=${world.aeA}`, aeId: world.aeA, token: "tok-m39-op-a", payload: dueDate });
       assert.equal(noTaxInvoice.status, 409);
 
+      await db.adminExec.query(
+        `INSERT INTO public.currencies(accounting_entity_id,code,name,symbol,minor_unit_scale,display_scale,is_base)
+         VALUES($1,'USD','US Dollar','
+      assert.equal(usdResource.status, 201);
+      const usdResourceId = String(usdResource.json["resource_id"]);
+      const noFxBooking = await createCompleted(usdResourceId, "2026-12-30T15:00Z", "2026-12-30T16:00Z", world.tenantLinkA);
+      const noFxInvoice = await signedCommand({ app, method: "POST", path: `/api/v1/bookings/${noFxBooking}/draft-invoice?ae_id=${world.aeA}`, aeId: world.aeA, token: "tok-m39-op-a", payload: dueDate });
+      assert.equal(noFxInvoice.status, 409);
+
+      const noPeriodBooking = await createCompleted(resourceId, "2026-12-30T16:00Z", "2026-12-30T17:00Z", world.tenantLinkA);
+      await db.adminExec.query("UPDATE public.fiscal_periods SET status='closed' WHERE accounting_entity_id=$1 AND status='open'",[world.aeA]);
+      const noPeriodInvoice = await signedCommand({ app, method: "POST", path: `/api/v1/bookings/${noPeriodBooking}/draft-invoice?ae_id=${world.aeA}`, aeId: world.aeA, token: "tok-m39-op-a", payload: dueDate });
+      assert.equal(noPeriodInvoice.status, 409);
+
+      const overlap = await signedCommand({ app, method: "POST", path: bookingPath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { ...bookingPayload, starts_at_utc: "2026-12-30T10:30Z", ends_at_utc: "2026-12-30T11:30Z" } });
+      assert.equal(overlap.status, 409);
+      const adjacent = await signedCommand({ app, method: "POST", path: bookingPath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { ...bookingPayload, starts_at_utc: "2026-12-30T11:00Z", ends_at_utc: "2026-12-30T12:00Z" } });
+      assert.equal(adjacent.status, 201);
+      const tentative = await signedCommand({ app, method: "POST", path: bookingPath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { ...bookingPayload, starts_at_utc: "2026-12-30T18:00Z", ends_at_utc: "2026-12-30T19:00Z", status: "tentative" } });
+      assert.equal(tentative.status, 201);
+      const tentativeOverlap = await signedCommand({ app, method: "POST", path: bookingPath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { ...bookingPayload, starts_at_utc: "2026-12-30T18:30Z", ends_at_utc: "2026-12-30T19:30Z" } });
+      assert.equal(tentativeOverlap.status, 409, "Tentative bookings must reserve the resource slot.");
+
+      await assert.rejects(() => withTenantAppTransaction(db.runner, world.aeA, async (tx) => {
+        await tx.query("DELETE FROM public.bookings WHERE accounting_entity_id=$1 AND id=$2", [world.aeA, bookingId]);
+      }), /permission denied|BOOKING_DELETE_FORBIDDEN/);
+      await assert.rejects(() => withTenantAppTransaction(db.runner, world.aeA, async (tx) => {
+        await tx.query("UPDATE public.bookings SET status='cancelled' WHERE accounting_entity_id=$1 AND id=$2", [world.aeA, bookingId]);
+      }), /BOOKING_VERSION_MUST_INCREMENT|BOOKING_FINALIZED_IMMUTABLE/);
+      await assert.rejects(() => withTenantAppTransaction(db.runner, world.aeA, async (tx) => {
+        await tx.query("UPDATE public.bookings SET sales_invoice_id=NULL,version=version+1,updated_at_utc=now(),updated_by_user_id=$3 WHERE accounting_entity_id=$1 AND id=$2", [world.aeA,bookingId,world.ownerA]);
+      }), /BOOKING|invoice|immutable/i);
+
+      const foreignList = await app.request(`/api/v1/entities/${world.aeB}/bookings`, { headers: { Authorization: "Bearer tok-m39-owner-b" } });
+      assert.equal(foreignList.status, 200);
+      const foreignJson = await foreignList.json() as { data: { items: unknown[] } };
+      assert.equal(foreignJson.data.items.length, 0);
+
+      const reconciliation = await db.adminExec.query<{ variance: string }>(
+        `SELECT COALESCE(SUM(ABS(variance_minor)),0)::text AS variance FROM public.v_reconciliation_ar
+         UNION ALL SELECT COALESCE(SUM(ABS(variance_minor)),0)::text FROM public.v_reconciliation_ap
+         UNION ALL SELECT COALESCE(SUM(ABS(variance_minor)),0)::text FROM public.v_reconciliation_inventory
+         UNION ALL SELECT COALESCE(SUM(ABS(variance_minor)),0)::text FROM public.v_reconciliation_cash
+         UNION ALL SELECT COALESCE(SUM(ABS(variance_minor)),0)::text FROM public.v_reconciliation_fixed_assets`
+      );
+      assert.ok(reconciliation.rows.every((x) => x.variance === "0"));
+    } finally { await db.close(); }
+  });
+});
+,2,2,false) ON CONFLICT (accounting_entity_id,code) DO NOTHING`,
+        [world.aeA]
+      );
       const usdResource = await signedCommand({ app, method: "POST", path: resourcePath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { ...resourcePayload, resource_code: "ROOM-USD", currency_code: "USD" } });
       assert.equal(usdResource.status, 201);
       const usdResourceId = String(usdResource.json["resource_id"]);
