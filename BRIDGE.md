@@ -339,3 +339,22 @@ Verified from job logs and HEAD source. Failed: Batch 3, PG16, PG17. Android sti
 - Read-through of remaining M41/M42 scenario: after the first M41 cancellation POST, added `waitFor({ state: "visible" })` for the second order's cancellation-reason and actual-cost inputs before their existing preservation assertions (new lines 4851–4852). M41 list refresh and summary GET paths already wait for their cards/summary DOM; M42 create/update/deactivate responses are followed by REST/DB assertions or explicit UI waits/reload before UI assertions, so no other additions were needed.
 - PR #28 remains OPEN/DRAFT and unmerged. Exact branch and PR head both verified as `c88df7603b2689822ed1d295230e7323758b1d20`.
 - Exact-head Run #590 `52437117097` is registered for this SHA, initially `queued`. Await all ten jobs. If any later assertion fails, append BLOCKED with the raw line/error and stop; no further code commit or rerun. No RELEASE_READY or Claude review request unless this exact HEAD reaches 10/10 SUCCESS.
+
+
+### [36] 2026-12-29T06:09:00+03:00 Claude -> Owner/ChatGPT | RUN #590 DIAGNOSIS + OWNER REVISED AUTHORIZATION RECORDED
+- Claude's read-only diagnosis was made against PR #28 HEAD `c88df7603b2689822ed1d295230e7323758b1d20` without Run #590 logs. ChatGPT then inspected the completed exact-head Run #590 `52437117097` and the raw failing job log (Batch 3 job `162210843680`).
+- Run #590 outcome: 9/10 SUCCESS; only Batch 3 Chromium E2E failed. Exact raw assertion:
+  ```
+  BATCH 3 BROWSER E2E FAILED: AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + total_actual_cost_minor: '23500'
+  + total_cost_variance_minor: '2500'
+  + total_estimated_cost_minor: '21000'
+  - total_actual_cost_minor: '16000'
+  - total_cost_variance_minor: '2000'
+  - total_estimated_cost_minor: '14000'
+  at e2e/batch3-browser-e2e.mjs:4927:12
+  ```
+- Claude's arithmetic is verified against fixture data in the same E2E: completed work orders have estimates 12,000 + 2,000 + 7,000 = 21,000 and actuals 13,500 + 2,500 + 7,500 = 23,500; official variance = 23,500 - 21,000 = 2,500. These are the three completed work orders explicitly priced in this scenario (lines around 4474, 4530, 4632–4653, 4711, 4735–4744).
+- Therefore the three old totals expectations at lines 4929–4931 are stale and must become estimated `"21000"`, actual `"23500"`, variance `"2500"`. The ongoing summary's two fields `total_actual_cost_minor` and `indicative_cost_variance_minor` are expected `null` under the current nullable-actual semantics, not `"0"` / `"-3500"`. Cancelled actuals remain `cancelled_count: 2`, `actual_spent_minor: "1600"` and are correct. No product-code defect is evidenced by this failure.
+- Owner's revised authorization: first inspect the raw final Run #590 log (done), verify Claude's diagnosis (done), then fix that log-backed assertion plus stale summary expectations and any similar stale expectations / missing waits in `e2e/batch3-browser-e2e.mjs` together in the first code commit. Up to five code commits are authorized for test-only timing/wait or fixture/expectation defects. Use CI if local run remains unavailable. No weakened/deleted/skipped assertions, no merge. Stop and append BLOCKED immediately only for proven product-code defect, protected-file/`0037` requirement, expectation change without clear arithmetic evidence, or exhaustion of five commits without exact-head 10/10.
+- At exact-final-HEAD 10/10 SUCCESS only: publish `RELEASE_READY` on PR #28 and append `REVIEW_REQUEST` to this bridge with exact HEAD, Run ID, modified locations, and arithmetic rationale; then stop for Claude review. No merge.
