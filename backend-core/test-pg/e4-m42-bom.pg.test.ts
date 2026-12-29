@@ -1688,18 +1688,46 @@ describe("M43 Production & Manufacturing Orders — PostgreSQL / REST vertical c
       const fractionalInexactBom=await createBom({code:"M43-BOM-FRACTIONAL-INEXACT",finished:fractionalFinished,component:fractionalRaw,output:"1500",required:"500",scale:3});
       assert.equal((await createOrder({number:"M43-FRACTIONAL-INEXACT",bom:fractionalInexactBom,qty:"1000",scale:3})).status,409);
 
-      // One scaled tick cannot become two positive FIFO layers; completion rollback leaves raw stock intact.
-      await seedStock(fractionalRaw,[{qty:1n,unitCost:1n,totalCost:0n,scale:3}],null,"SPLIT-ROLLBACK");
-      const splitBom=await createBom({code:"M43-BOM-SPLIT-ROLLBACK",finished:fractionalFinished,component:fractionalRaw,output:"1",required:"1",scale:3});
-      const splitOrder=await createOrder({number:"M43-SPLIT-ROLLBACK",bom:splitBom,qty:"1",scale:3});
+      // A nonzero raw cost larger than two finished-unit precision ticks can represent must fail atomically.
+      const splitUom=randomUUID(),splitRaw=randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.units_of_measure (id,accounting_entity_id,code,name,unit_scale) VALUES ($1,$2,$3,'M43 Whole Unit',0)`,
+        [splitUom,world.aeA,`M43-UOM-${randomUUID().slice(0,6)}`]
+      );
+      await db.adminExec.query(
+        `INSERT INTO public.items (id,accounting_entity_id,sku,name,uom_id,valuation_method,inventory_account_id,cogs_account_id,revenue_account_id,is_active)
+         VALUES ($1,$2,$3,'M43 Split Raw', $4,'fifo',$5,$6,$7,true)`,
+        [splitRaw,world.aeA,`M43-RAW-${randomUUID().slice(0,6)}`,splitUom,template.rows[0]!.inventory_account_id,template.rows[0]!.cogs_account_id,template.rows[0]!.revenue_account_id]
+      );
+      const splitCost=9223372036854775607n;
+      const splitOpening=await seedOpeningJournal(splitCost,"SPLIT");
+      await seedStock(splitRaw,[{qty:1n,unitCost:splitCost,totalCost:splitCost,scale:0}],splitOpening,"SPLIT-ROLLBACK");
+      const splitBom=await createBom({code:"M43-BOM-SPLIT-ROLLBACK",finished:fractionalFinished,component:splitRaw,output:"2",required:"1",scale:3});
+      const splitOrder=await createOrder({number:"M43-SPLIT-ROLLBACK",bom:splitBom,qty:"2",scale:3});
       const splitId=String(orderFrom(splitOrder)["id"]);
       assert.equal((await action(operator,splitId,"release","m43-split-release-001")).status,200);
       assert.equal((await action(operator,splitId,"complete","m43-split-complete-001")).status,409);
       const splitStock=await db.adminExec.query<{qty:string}>(
         `SELECT on_hand_qty_scaled::text AS qty FROM public.warehouse_stock WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3`,
-        [world.aeA,world.warehouseA,fractionalRaw]
+        [world.aeA,world.warehouseA,splitRaw]
       );
       assert.equal(splitStock.rows[0]?.qty,"1");
+      const splitLayer=await db.adminExec.query<{qty:string;unit_cost:string}>(
+        `SELECT remaining_qty_scaled::text AS qty,unit_cost_minor::text AS unit_cost FROM public.inventory_fifo_layers
+          WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3 AND remaining_qty_scaled>0`,
+        [world.aeA,world.warehouseA,splitRaw]
+      );
+      assert.equal(splitLayer.rows[0]?.qty,"1");
+      assert.equal(splitLayer.rows[0]?.unit_cost,splitCost.toString());
+      const splitIssue=await db.adminExec.query<{count:number}>(
+        `SELECT count(*)::int AS count FROM public.stock_movements
+          WHERE accounting_entity_id=$1 AND document_number='M43-SPLIT-ROLLBACK' AND movement_type='issue'`,
+        [world.aeA]
+      );
+      assert.equal(splitIssue.rows[0]?.count,0,"impossible finished FIFO split must roll back issue movements");
+      const splitRead=(await readOrder(owner,world.aeA,splitId)).json["data"] as {production_order:Record<string,unknown>};
+      assert.equal(splitRead.production_order["status"],"released");
+      assert.equal(splitRead.production_order["journal_entry_id"],null);
 
       const auditRows=await db.adminExec.query<{action:string;entity_id:string}>(
         `SELECT action,entity_id FROM public.audit_logs
