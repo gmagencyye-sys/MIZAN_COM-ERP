@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { copyFile, mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Client } from "pg";
 import { describe, it } from "node:test";
 import { computeCanonicalRequestHash } from "../src/contracts/canonical-hash.js";
@@ -132,19 +135,58 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
     const db = await createIsolatedDb("e4_m47_m49", "lifecycle", { ensureRolesOnPglite: true, maxPoolSize: 10 });
     let migrationRoleName: string | undefined;
     let maintenanceConnectionString: string | undefined;
+    const temporaryMigrationDirs: string[] = [];
     try {
       let applied: Awaited<ReturnType<typeof runForwardOnlyMigrations>>;
       if (db.mode === "tcp-pg-pool" && db.pool) {
-        // Run all 0001..0040 migrations as a genuine NOSUPERUSER/NOBYPASSRLS role.
-        // The function owner remains separate and is never a table owner.
+        // Migrations 0022/0023 have protected legacy FORCE-RLS seed INSERTs;
+        // bootstrap 0001..0039 with the established admin runner, then apply
+        // the new 0040 migration as a NOSUPERUSER/NOBYPASSRLS migrator.
+        const migrationFiles = (await readdir(DEFAULT_MIGRATIONS_DIR))
+          .filter((name) => /^\\d{4}_.*\\.sql$/.test(name))
+          .sort();
+        const pre0040Dir = await mkdtemp(join(tmpdir(), "mizan-pr32-pre0040-"));
+        const only0040Dir = await mkdtemp(join(tmpdir(), "mizan-pr32-only0040-"));
+        temporaryMigrationDirs.push(pre0040Dir, only0040Dir);
+        for (const fileName of migrationFiles) {
+          await copyFile(
+            join(DEFAULT_MIGRATIONS_DIR, fileName),
+            join(fileName.startsWith("0040_") ? only0040Dir : pre0040Dir, fileName)
+          );
+        }
+        const pre0040 = await runForwardOnlyMigrations(db.adminExec, pre0040Dir);
+        assert.equal(pre0040.length, 39);
+
         migrationRoleName = `mizan_migrator_${randomUUID().replaceAll("-", "").slice(0, 10)}`;
         const quotedRole = `"${migrationRoleName}"`;
         const dbNameResult = await db.adminExec.query<{ db_name: string }>("SELECT current_database() AS db_name");
         const dbName = dbNameResult.rows[0]!.db_name;
-        await db.adminExec.exec(`CREATE ROLE ${quotedRole} NOLOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOBYPASSRLS`);
+        await db.adminExec.exec(`CREATE ROLE ${quotedRole} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`);
         await db.adminExec.exec(`ALTER DATABASE "${dbName}" OWNER TO ${quotedRole}`);
         await db.adminExec.exec(`ALTER SCHEMA public OWNER TO ${quotedRole}`);
-        await db.adminExec.exec(`GRANT mizan_owner, mizan_internal, mizan_app TO ${quotedRole}`);
+        await db.adminExec.exec(`GRANT mizan_owner TO ${quotedRole}`);
+        await db.adminExec.exec(`GRANT EXECUTE ON FUNCTION public.fn_ctx_claims() TO ${quotedRole} WITH GRANT OPTION`);
+        await db.adminExec.exec(`GRANT EXECUTE ON FUNCTION public.fn_current_ae_id() TO ${quotedRole} WITH GRANT OPTION`);
+        await db.adminExec.exec(`GRANT EXECUTE ON FUNCTION public.fn_current_principal_id() TO ${quotedRole} WITH GRANT OPTION`);
+        await db.adminExec.exec(`DO $migrator_owner$
+          DECLARE r record;
+          BEGIN
+            FOR r IN
+              SELECT c.relname
+              FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+            LOOP
+              EXECUTE format('ALTER TABLE public.%I OWNER TO %I', r.relname, '${migrationRoleName}');
+            END LOOP;
+            FOR r IN
+              SELECT c.relname
+              FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname = 'public' AND c.relkind = 'S'
+            LOOP
+              EXECUTE format('ALTER SEQUENCE public.%I OWNER TO %I', r.relname, '${migrationRoleName}');
+            END LOOP;
+          END
+        $migrator_owner$`);
 
         const databaseUrl = process.env["DATABASE_URL"];
         assert.ok(databaseUrl, "DATABASE_URL is required for the TCP PostgreSQL migration-owner test");
@@ -169,7 +211,8 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
             },
             exec: async (sql: string) => { await migrationClient.query(sql); },
           };
-          applied = await runForwardOnlyMigrations(migratorExec, DEFAULT_MIGRATIONS_DIR);
+          applied = await runForwardOnlyMigrations(migratorExec, only0040Dir);
+          assert.equal(applied.length, 1, "0040 must apply under the non-superuser migrator");
           const afterMigration = await migrationClient.query<{ role_name: string }>("SELECT current_user AS role_name");
           assert.equal(afterMigration.rows[0]?.role_name, migrationRoleName, "0040 must RESET ROLE back to the non-superuser migrator");
         } finally {
@@ -179,7 +222,7 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
       } else {
         applied = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
       }
-      assert.equal(applied.length, 40);
+      assert.equal(applied.length, db.mode === "tcp-pg-pool" ? 1 : 40);
       const reclaimOwner = await db.adminExec.query<{ role_name: string; rolsuper: boolean; rolbypassrls: boolean }>(
         `SELECT r.rolname AS role_name, r.rolsuper, r.rolbypassrls
            FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
@@ -439,12 +482,13 @@ describe("PR #32 M47 sites + M49 attachments on live PostgreSQL", () => {
         const cleanupClient = new Client({ connectionString: maintenanceConnectionString });
         await cleanupClient.connect();
         try {
-          await cleanupClient.query(`REVOKE mizan_owner, mizan_internal, mizan_app FROM "${migrationRoleName}"`);
+          await cleanupClient.query(`REVOKE mizan_owner FROM "${migrationRoleName}"`);
           await cleanupClient.query(`DROP ROLE IF EXISTS "${migrationRoleName}"`);
         } finally {
           await cleanupClient.end();
         }
       }
+      await Promise.all(temporaryMigrationDirs.map((dir) => rm(dir, { recursive: true, force: true })));
     }
   });
 });
