@@ -4543,18 +4543,23 @@ async function main() {
     assert.equal(await m41SecondAssignControl.inputValue(), m41SecondAssignBefore, "changing first work-order assignment must not alter second work-order selection");
     await m41FirstAssignControl.selectOption(m41FirstAssignBefore);
 
-    const m41ActualCostInput = checkerPage.getByTestId("m41-actual-cost-input-" + m41WorkOrderId);
-    const m41CompletionNotesInput = checkerPage.getByTestId("m41-completion-notes-input-" + m41WorkOrderId);
-    const m41SecondActualCostInput = checkerPage.getByTestId("m41-actual-cost-input-" + m41SecondWorkOrderId);
-    const m41SecondCompletionNotesInput = checkerPage.getByTestId("m41-completion-notes-input-" + m41SecondWorkOrderId);
-    await m41ActualCostInput.fill("13500");
-    await m41CompletionNotesInput.fill("First order completion notes.");
-    await m41SecondActualCostInput.fill("2500");
-    await m41SecondCompletionNotesInput.fill("Second order completion notes.");
-    assert.equal(await m41ActualCostInput.inputValue(), "13500", "First work order retains its own completion cost");
-    assert.equal(await m41CompletionNotesInput.inputValue(), "First order completion notes.", "First work order retains its own completion notes");
-    assert.equal(await m41SecondActualCostInput.inputValue(), "2500", "Second work order retains its own completion cost");
-    assert.equal(await m41SecondCompletionNotesInput.inputValue(), "Second order completion notes.", "Second work order retains its own completion notes");
+    // Operator can close work orders in the field without seeing or sending financial costs.
+    await signInAndSync(checkerPage, operatorEmail);
+    await clickNavTestId(checkerPage, "nav-operations");
+    await checkerPage.getByTestId("operations-tab-work-orders").click();
+    const m41OperatorFirstCard = checkerPage.getByTestId("m41-work-order-" + m41WorkOrderNumber);
+    const m41OperatorSecondCard = checkerPage.getByTestId("m41-work-order-" + m41SecondWorkOrderNumber);
+    await m41OperatorFirstCard.waitFor();
+    await m41OperatorSecondCard.waitFor();
+    assert.equal(await m41OperatorFirstCard.getByTestId("m41-actual-cost-input-" + m41WorkOrderId).count(), 0, "operator must not see actual-cost input");
+    assert.equal(await m41OperatorFirstCard.getByTestId("m41-complete-btn-" + m41WorkOrderId).count(), 1, "operator must retain field-completion action");
+    const m41CompletionNotesInput = m41OperatorFirstCard.getByTestId("m41-completion-notes-input-" + m41WorkOrderId);
+    const m41SecondCompletionNotesInput = m41OperatorSecondCard.getByTestId("m41-completion-notes-input-" + m41SecondWorkOrderId);
+    await m41CompletionNotesInput.fill("First order field completion notes.");
+    await m41SecondCompletionNotesInput.fill("Second order field completion notes.");
+    assert.equal(await m41CompletionNotesInput.inputValue(), "First order field completion notes.");
+    assert.equal(await m41SecondCompletionNotesInput.inputValue(), "Second order field completion notes.");
+
     const [m41CompleteRequest, m41CompleteResponse] = await Promise.all([
       checkerPage.waitForRequest((request) =>
         request.method() === "POST" &&
@@ -4565,18 +4570,16 @@ async function main() {
         response.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41WorkOrderId + "/complete") &&
         response.status() === 200
       ),
-      checkerPage.getByTestId("m41-complete-btn-" + m41WorkOrderId).click(),
+      m41OperatorFirstCard.getByTestId("m41-complete-btn-" + m41WorkOrderId).click(),
     ]).then(([request, response]) => [request, response]);
-    const m41CompleteRequestBody = m41CompleteRequest.postData() ?? "";
-    const m41CompletePayload = JSON.parse(m41CompleteRequestBody).payload;
-    assert.equal(m41CompletePayload.actual_cost_minor, "13500", "First completion request must carry only its own cost");
-    assert.equal(m41CompletePayload.completion_notes, "First order completion notes.", "First completion request must carry only its own notes");
+    const m41CompletePayload = JSON.parse(m41CompleteRequest.postData() ?? "").payload;
+    assert.equal("actual_cost_minor" in m41CompletePayload, false, "operator completion request must omit financial actual cost");
+    assert.equal(m41CompletePayload.completion_notes, "First order field completion notes.");
     const m41CompleteJson = await m41CompleteResponse.json();
     assert.equal(m41CompleteJson.data.work_order.status, "completed");
-    assert.equal(m41CompleteJson.data.work_order.actual_cost_minor, "13500");
-    assert.equal(m41CompleteJson.data.work_order.cost_variance_minor, "1500");
-    assert.equal(await m41SecondActualCostInput.inputValue(), "2500", "Completing the first order must not clear the second order cost");
-    assert.equal(await m41SecondCompletionNotesInput.inputValue(), "Second order completion notes.", "Completing the first order must not clear the second order notes");
+    assert.equal(m41CompleteJson.data.work_order.actual_cost_minor, null);
+    assert.equal(m41CompleteJson.data.work_order.actual_cost_recorded, false);
+
     const [m41SecondCompleteRequest, m41SecondCompleteResponse] = await Promise.all([
       checkerPage.waitForRequest((request) =>
         request.method() === "POST" &&
@@ -4587,12 +4590,47 @@ async function main() {
         response.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41SecondWorkOrderId + "/complete") &&
         response.status() === 200
       ),
-      checkerPage.getByTestId("m41-complete-btn-" + m41SecondWorkOrderId).click(),
+      m41OperatorSecondCard.getByTestId("m41-complete-btn-" + m41SecondWorkOrderId).click(),
     ]).then(([request, response]) => [request, response]);
     const m41SecondCompletePayload = JSON.parse(m41SecondCompleteRequest.postData() ?? "").payload;
-    assert.equal(m41SecondCompletePayload.actual_cost_minor, "2500", "Second completion request must carry its own cost, not the first order's cost");
-    assert.equal(m41SecondCompletePayload.completion_notes, "Second order completion notes.", "Second completion request must carry its own notes, not the first order's notes");
-    assert.equal((await m41SecondCompleteResponse.json()).data.work_order.status, "completed");
+    assert.equal("actual_cost_minor" in m41SecondCompletePayload, false, "second operator completion must also omit financial cost");
+    assert.equal(m41SecondCompletePayload.completion_notes, "Second order field completion notes.");
+    assert.equal((await m41SecondCompleteResponse.json()).data.work_order.actual_cost_minor, null);
+
+    // Owner returns to the same records and performs one-time financial pricing after field completion.
+    await signInAndSync(checkerPage, checkerEmail);
+    await clickNavTestId(checkerPage, "nav-operations");
+    await checkerPage.getByTestId("operations-tab-work-orders").click();
+    const m41OwnerFirstCard = checkerPage.getByTestId("m41-work-order-" + m41WorkOrderNumber);
+    const m41OwnerSecondCard = checkerPage.getByTestId("m41-work-order-" + m41SecondWorkOrderNumber);
+    await m41OwnerFirstCard.waitFor();
+    await m41OwnerSecondCard.waitFor();
+    await m41OwnerFirstCard.getByTestId("m41-pending-pricing-" + m41WorkOrderId).waitFor();
+    await m41OwnerSecondCard.getByTestId("m41-pending-pricing-" + m41SecondWorkOrderId).waitFor();
+    await m41OwnerFirstCard.getByTestId("m41-price-actual-cost-input-" + m41WorkOrderId).fill("13500");
+    await m41OwnerSecondCard.getByTestId("m41-price-actual-cost-input-" + m41SecondWorkOrderId).fill("2500");
+    const [m41PriceResponse] = await Promise.all([
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41WorkOrderId + "/actual-cost") &&
+        response.status() === 200
+      ),
+      m41OwnerFirstCard.getByTestId("m41-price-actual-cost-btn-" + m41WorkOrderId).click(),
+    ]);
+    const m41Priced = await m41PriceResponse.json();
+    assert.equal(m41Priced.data.work_order.actual_cost_minor, "13500");
+    assert.equal(m41Priced.data.work_order.cost_variance_minor, "1500");
+    const [m41SecondPriceResponse] = await Promise.all([
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41SecondWorkOrderId + "/actual-cost") &&
+        response.status() === 200
+      ),
+      m41OwnerSecondCard.getByTestId("m41-price-actual-cost-btn-" + m41SecondWorkOrderId).click(),
+    ]);
+    assert.equal((await m41SecondPriceResponse.json()).data.work_order.actual_cost_minor, "2500");
+    assert.equal(await m41OwnerFirstCard.getByTestId("m41-price-actual-cost-btn-" + m41WorkOrderId).count(), 0, "first one-time pricing action must disappear after saving");
+    assert.equal(await m41OwnerSecondCard.getByTestId("m41-price-actual-cost-btn-" + m41SecondWorkOrderId).count(), 0, "second one-time pricing action must disappear after saving");
 
     const m41PgProof = await asOwner(aeId, async (tx) => {
       const row = await tx.query(
