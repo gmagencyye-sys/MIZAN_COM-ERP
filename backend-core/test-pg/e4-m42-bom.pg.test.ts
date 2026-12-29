@@ -1347,14 +1347,36 @@ describe("M43 Production & Manufacturing Orders — PostgreSQL / REST vertical c
           WHERE relnamespace='public'::regnamespace AND relkind='r' AND relforcerowsecurity=true`
       );
       assert.equal(forceRls.rows[0]?.count, 152);
-      const grants = await db.adminExec.query<{ read_ok: boolean; insert_ok: boolean; update_ok: boolean; delete_ok: boolean; stock_update_ok: boolean }>(
-        `SELECT has_table_privilege('mizan_app','public.production_orders','SELECT') AS read_ok,
-                has_table_privilege('mizan_app','public.production_orders','INSERT') AS insert_ok,
-                has_table_privilege('mizan_app','public.production_orders','UPDATE') AS update_ok,
-                has_table_privilege('mizan_app','public.production_orders','DELETE') AS delete_ok,
-                has_table_privilege('mizan_app','public.warehouse_stock','UPDATE') AS stock_update_ok`
+      const grants = await db.adminExec.query<Record<string, boolean>>(
+        `SELECT
+          has_table_privilege('mizan_app','public.production_orders','SELECT') AS read_ok,
+          has_table_privilege('mizan_app','public.production_orders','INSERT') AS insert_ok,
+          has_table_privilege('mizan_app','public.production_orders','UPDATE') AS update_ok,
+          has_table_privilege('mizan_app','public.production_orders','DELETE') AS delete_ok,
+          has_table_privilege('mizan_app','public.stock_movements','SELECT') AS movements_select_ok,
+          has_table_privilege('mizan_app','public.stock_movements','INSERT') AS movements_insert_ok,
+          has_table_privilege('mizan_app','public.inventory_fifo_layers','SELECT') AS fifo_select_ok,
+          has_table_privilege('mizan_app','public.inventory_fifo_layers','INSERT') AS fifo_insert_ok,
+          has_table_privilege('mizan_app','public.inventory_fifo_layers','UPDATE') AS fifo_update_ok,
+          has_table_privilege('mizan_app','public.warehouse_stock','SELECT') AS stock_select_ok,
+          has_table_privilege('mizan_app','public.warehouse_stock','INSERT') AS stock_insert_ok,
+          has_table_privilege('mizan_app','public.warehouse_stock','UPDATE') AS stock_update_ok,
+          has_table_privilege('mizan_app','public.journal_entries','SELECT') AS journal_select_ok,
+          has_table_privilege('mizan_app','public.journal_entries','INSERT') AS journal_insert_ok,
+          has_table_privilege('mizan_app','public.postings','SELECT') AS postings_select_ok,
+          has_table_privilege('mizan_app','public.postings','INSERT') AS postings_insert_ok,
+          has_table_privilege('mizan_app','public.fiscal_periods','SELECT') AS period_select_ok,
+          has_table_privilege('mizan_app','public.document_state_events','INSERT') AS state_event_insert_ok,
+          has_function_privilege('mizan_app','public.fn_append_audit_log(uuid,uuid,uuid,text,text,text,text,uuid,text,text,text)','EXECUTE') AS audit_execute_ok`
       );
-      assert.deepEqual(grants.rows[0], { read_ok: true, insert_ok: true, update_ok: true, delete_ok: false, stock_update_ok: true });
+      assert.deepEqual(grants.rows[0], {
+        read_ok:true,insert_ok:true,update_ok:true,delete_ok:false,
+        movements_select_ok:true,movements_insert_ok:true,
+        fifo_select_ok:true,fifo_insert_ok:true,fifo_update_ok:true,
+        stock_select_ok:true,stock_insert_ok:true,stock_update_ok:true,
+        journal_select_ok:true,journal_insert_ok:true,postings_select_ok:true,postings_insert_ok:true,
+        period_select_ok:true,state_event_insert_ok:true,audit_execute_ok:true,
+      });
 
       const inventoryMap = await db.adminExec.query<{ account_id: string }>(
         `SELECT account_id FROM public.posting_maps WHERE accounting_entity_id=$1 AND mapping_key='inventory_control'`,
@@ -1562,7 +1584,8 @@ describe("M43 Production & Manufacturing Orders — PostgreSQL / REST vertical c
       await assert.rejects(()=>db.adminExec.query(`UPDATE public.production_orders SET order_number='M43-CLOSED-UPDATE' WHERE accounting_entity_id=$1 AND id=$2`,[world.aeA,operatorDraftId]));
       await assert.rejects(()=>db.adminExec.query(`DELETE FROM public.production_orders WHERE accounting_entity_id=$1 AND id=$2`,[world.aeA,operatorDraftId]));
       const plannedCancel=await createOrder({number:"M43-OWNER-PLANNED-CANCEL",bom:integerBom,qty:"3000",scale:3});
-      assert.equal((await action(owner,String(orderFrom(plannedCancel)["id"]),"cancel","m43-owner-cancel-001",{cancel_reason:"planned cancellation"})).status,200);
+      const plannedCancelId=String(orderFrom(plannedCancel)["id"]);
+      assert.equal((await action(owner,plannedCancelId,"cancel","m43-owner-cancel-001",{cancel_reason:"planned cancellation"})).status,200);
 
       // Exact component formula rejects a fractional tick instead of rounding.
       const inexactBom=await createBom({code:"M43-BOM-INEXACT",finished:world.itemA,component:world.itemC,output:"3000",required:"2000",scale:3});
@@ -1601,7 +1624,16 @@ describe("M43 Production & Manufacturing Orders — PostgreSQL / REST vertical c
       const shortOrder=await createOrder({number:"M43-SHORT-STOCK",bom:shortBom,qty:"1000",scale:3});
       const shortId=String(orderFrom(shortOrder)["id"]);
       assert.equal((await action(operator,shortId,"release","m43-short-release-001")).status,200);
+      const shortBefore=await db.adminExec.query<{qty:string}>(
+        `SELECT on_hand_qty_scaled::text AS qty FROM public.warehouse_stock WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3`,
+        [world.aeA,world.warehouseA,world.itemC]
+      );
       assert.equal((await action(operator,shortId,"complete","m43-short-complete-001")).status,409);
+      const shortAfter=await db.adminExec.query<{qty:string}>(
+        `SELECT on_hand_qty_scaled::text AS qty FROM public.warehouse_stock WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3`,
+        [world.aeA,world.warehouseA,world.itemC]
+      );
+      assert.equal(shortAfter.rows[0]?.qty,shortBefore.rows[0]?.qty,"insufficient stock must roll back every inventory write");
       const shortRead=(await readOrder(owner,world.aeA,shortId)).json["data"] as {production_order:Record<string,unknown>};
       assert.equal(shortRead.production_order["status"],"released");
       await seedStock(world.itemC,[{qty:1000n,unitCost:0n,totalCost:0n,scale:2}],null,"SCALE-MISMATCH");
@@ -1609,6 +1641,11 @@ describe("M43 Production & Manufacturing Orders — PostgreSQL / REST vertical c
       const scaleId=String(orderFrom(scaleOrder)["id"]);
       assert.equal((await action(operator,scaleId,"release","m43-scale-release-001")).status,200);
       assert.equal((await action(operator,scaleId,"complete","m43-scale-complete-001")).status,409);
+      const scaleAfter=await db.adminExec.query<{qty:string}>(
+        `SELECT on_hand_qty_scaled::text AS qty FROM public.warehouse_stock WHERE accounting_entity_id=$1 AND warehouse_id=$2 AND item_id=$3`,
+        [world.aeA,world.warehouseA,world.itemC]
+      );
+      assert.equal(scaleAfter.rows[0]?.qty,"1000","unit_scale mismatch must not change warehouse stock");
 
       // Fractional 1.500 units and a non-divisible 100-minor material cost still split exactly.
       const fractionalUom=randomUUID(),fractionalFinished=randomUUID(),fractionalRaw=randomUUID();
@@ -1654,6 +1691,17 @@ describe("M43 Production & Manufacturing Orders — PostgreSQL / REST vertical c
         [world.aeA,world.warehouseA,fractionalRaw]
       );
       assert.equal(splitStock.rows[0]?.qty,"1");
+
+      const auditRows=await db.adminExec.query<{action:string;entity_id:string}>(
+        `SELECT action,entity_id FROM public.audit_logs
+          WHERE accounting_entity_id=$1 AND entity_table='production_orders'
+            AND entity_id=ANY($2::uuid[])`,
+        [world.aeA,[orderId,operatorDraftId,plannedCancelId]]
+      );
+      const auditActions=new Set(auditRows.rows.map((row)=>row.action));
+      for(const expected of ["production_order.created","production_order.released","production_order.completed","production_order.updated","production_order.cancelled"]) {
+        assert.ok(auditActions.has(expected),`missing M43 audit action ${expected}`);
+      }
 
       const tenantBList=await app.request(`/api/v1/entities/${world.aeB}/production-orders`,{headers:{Authorization:`Bearer ${world.tokenByRole.owner_b}`}});
       assert.equal(tenantBList.status,200);
