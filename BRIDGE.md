@@ -488,3 +488,39 @@ Verified from job logs and HEAD source. Failed: Batch 3, PG16, PG17. Android sti
 - Claude [42] verdict: technically fit to merge; P0=0/P1=0/P2=0; P3-1 and P3-3 remain deferred debt. Android M41 parity remains `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`; C01–C09 remain NOT_VERIFIED; no E4 closure claim.
 - Posted `AUDIT_PASS_MERGED` on PR #28 (comment ID `8173947026`).
 - **PR #29 has NOT been created or started.** Await the Owner's separate explicit authorization. No Branch Protection change; no company-accounting access.
+
+---
+
+## [45] Claude — بطاقة فخاخ M43 (Production Orders) على main `1fb3d55` — 2026-12-29
+
+فحص ساكن فقط (لا تشغيل)، ليس تفويضاً. المسارات تحت `backend-core/src/`.
+
+### البطاقة (تُضمَّن في التفويض)
+1. **الجدول** `db/migrations/0009:370-383`: FK أحادية لـ BOM/المستودع (ليست مقيّدة بالمنشأة)، لا أعمدة تكلفة/إطلاق/إكمال/إلغاء، لا `completed<=planned`، لا trigger، و`DELETE` ممنوح لـ`mizan_app` (حلقة 0009). `FORCE RLS` موجود (`0035:311`). لا Drizzle ولا مستودع ولا مسارات. 0038: FK مركبة + أعمدة nullable/بقيمة افتراضية + آلة حالات بـ trigger + سحب DELETE؛ وأي backfill يحذر فخ 0037 (FORCE RLS).
+2. **BOM مجمّد** بأي أمر مهما كانت حالته (`0032` triggers؛ `db/pg-bom-repository.ts:185-200`).
+3. **الصرف** `consumeInventoryCostLayersInTx` (`db/pg-p2p-helpers.ts:740`) يعدّل الطبقات فقط؛ على المستدعي إدراج `stock_movements` بنوع `issue` وكمية وقيمة سالبتين (نمط `pg-o2c-repository.ts:~2828`) و`syncWarehouseStockDeltaInTx` (`:616`). حارس الرصيد السالب `0006:~100-145`.
+4. **`unit_scale`**: المحرك يجمع الكميات الخام دون تحويل بين المقاييس (`:765-790`). يجب توحيد مقياس BOM والأمر والطبقات أو الرفض `409`.
+5. **تقريب التام**: المصالحة تقيّم كل طبقة `round(qty*unit_cost/10^scale)` (`0010:~1238-1300`)، فقسمة كلفة المكونات على الكمية قد تترك فرقاً. قسّم التام إلى طبقتين (floor وfloor+1) أو قيّد الفرق على `inventory_variance`، واختبر كلفة لا تقبل القسمة (FIFO وWAVG).
+6. **GL**: المصالحة تقرأ حساب `posting_maps.inventory_control` وحده، لا `items.inventory_account_id`. قيد عبر `insertBalancedJournalEntryInTx` (`:503`) + `assertOpenFiscalPeriodInTx` (`:417`).
+7. **الدفعات/الصلاحية**: صنف `track_batches/track_expiry` يلزمه `consumeBatchesFefoInTx`/`receiveBatchInTx` (`pg-batch-fefo-helper.ts:323,159`) وإلا انفصلت الدفعات عن الطبقات.
+8. **ذرّية**: معاملة واحدة مع قفل صف الأمر، Idempotency وAudit وstate event.
+9. **عدّادات**: لا جدول جديد يعني بقاء `152`؛ جدول جديد يعني `153` وتعديل اختبارات كثيرة. الترحيلات `37→38` (استثناء Workflow القائم لـ #28–#32 يغطي العددين فقط).
+10. **اختبار قائم** `test-pg/e4-m42-bom.pg.test.ts:583` يُدرج في الجدول مباشرة؛ لا يكسره 0038.
+
+### الصلاحيات (`security/permissions.ts`)
+المفاتيح الستة موجودة (`:87`, `:144-149`)، ولا مفتاح ناقص للدورة الأساسية: `read` للأدوار الخمسة؛ `create/update/release/complete` لـ owner/admin/operator؛ `cancel` لـ owner/admin (`:303-333`). لا مفتاح للعكس أو الهالك. إظهار الكلفة يخضع لـ `canReadInventoryCost` (`pg-p2p-helpers.ts:89`).
+
+### قرارات المالك (التوصية بين قوسين)
+- ق1 توقيت الاستهلاك: الإكمال (موصى به) أم الإطلاق مع WIP. الثاني يلزمه مفتاح `wip_control` جديد في CHECK لـ`posting_maps` (`0015:~35`، غير موجود) ومصالحة WIP.
+- ق2 الإنتاج الجزئي: لا، إكمال كامل مرة واحدة (موصى به).
+- ق3 الهالك/استهلاك فعلي يخالف BOM: خارج النطاق (موصى به).
+- ق4 الإلغاء: من planned/released فقط، ولا عكس بعد الإكمال (موصى به). هل يحجز الإطلاق المخزون (`reserved_qty`)؟ (لا).
+- ق5 كلفة التام: المواد فقط دون عمالة/أعباء (موصى به).
+- ق6 الأصناف ذات الدفعات: دعمها أم رفضها `409` في هذه المرحلة.
+
+### 151 مقابل 152
+ليس تعارضاً: تعليقات ترحيلات قديمة (`149→151`، و`0032:6` "remains 151") تظهر في سجل الترحيل، ثم أضاف `0036:42` جدول `rental_maintenance_records` بـ FORCE RLS فصار `152`، وهو ما تؤكده الاختبارات.
+
+ملاحظة توثيقية: `docs/MIZANCOM_ERP360_LIVING_SPEC.md:104` يسمي M43 «الحجوزات» خلافاً لـ CROSSWALK `:237`.
+
+لم أفحص: صلاحيات `warehouse_stock`، متن `receiveBatchInTx/consumeBatchesFefoInTx`، واجهة الويب. الأسطر المسبوقة بـ`~` تقريبية.
