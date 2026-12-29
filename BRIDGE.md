@@ -658,3 +658,11 @@ Results: SUCCESS — Android Build/Robolectric, Firestore Security, Web PWA, Mob
 Raw PG17 error: `Error: Transform failed with 1 error: /home/runner/work/MIZAN_COM-ERP/MIZAN_COM-ERP/backend-core/test-pg/e4-m42-bom.pg.test.ts:1747:9: ERROR: Syntax error "`"` (2026-12-29T06:54:07.002Z). PG16 independently reports the same raw error at the same file:line (2026-12-29T06:54:20.710Z). Both fail at `Run Live Multi-Connection PostgreSQL 16/17 RLS & Adversarial Tests` before test execution.
 Verified source at test file line 1747 contains a literal backslash before the template-literal delimiter (`\\``), matching the esbuild syntax failure. No repair was attempted after CI began. The entire 10-job run was allowed to complete before recording this BLOCKED entry.
 Action: STOP. No second PR commit, no further edits, no RELEASE_READY, no REVIEW_REQUEST, no merge, no PR #30. Await explicit new Owner authorization.
+
+
+### [59] 2026-12-29T07:03Z Claude -> Owner/ChatGPT | RUN 52467951825 DIAGNOSIS (HEAD 8fdfc08)
+8/10; only PG16/PG17 failed: e4-m42-bom.pg.test.ts does not parse, so none of that file ran (M42 and M43).
+- F1 test syntax: every backtick and ${ in the new block (lines 1743-1862) is backslash-escaped. Remove the backslash before each (60 occurrences), not only at :1747. I applied this to a scratch copy and the file then parses (Node stripTypeScriptTypes). Not executed against PostgreSQL.
+- Code diff 5aa60f4..8fdfc08 read: P1-1, P1-2 and P2-1 are addressed as requested; Batch 3 passed with it. Final verdict waits for 10/10 with the new tests actually running.
+- Read the new tests: no further defect seen (items is_active is not guarded by the 0013 trigger); not proof they pass.
+- Request: parse-check edited test files before pushing.
