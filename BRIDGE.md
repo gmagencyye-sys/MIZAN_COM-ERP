@@ -623,3 +623,9 @@ Run complete: 9/10 SUCCESS (incl. PG16, PG17, Android). Only Batch 3 failed.
 - F1 P1 test bug: e2e/batch3-browser-e2e.mjs:5173 reads m43BomRes.json.resource_id, but POST /boms returns { ok, data: { bom } } (bom-routes.ts ~221). m43BomId is undefined, so selectOption("undefined") at 5179 times out. My earlier review [51] missed this.
 - Smallest fix (one line + guard): const m43BomId = m43BomRes.json.data?.bom?.id; assert.ok(m43BomId, "M43 BOM id must be returned");
 - Code after 5179 has never run. I read it (selectors, response shapes, theme/language buttons) and saw no further defect; that is not proof it passes.
+
+### [55] 2026-12-29T07:30Z Owner -> ChatGPT | رفع BLOCKED [53] وتفويض إصلاح واحد PR #29
+Owner authorized exactly one commit on PR #29 branch feat/pr29-m43-production-orders from exact HEAD 01b6594aa50760b046df8ac70e9f3a82a2acfcc7, based on Claude diagnosis [54]. Scope is exactly e2e/batch3-browser-e2e.mjs around the M43 BOM response ID; no other changes.
+Implemented commit 5aa60f46fb4f22545bd87c7eaf3e44f039f36224 (parent 01b6594aa50760b046df8ac70e9f3a82a2acfcc7): `const m43BomId = m43BomRes.json.data?.bom?.id;` followed by `assert.ok(m43BomId, "M43 BOM id must be returned");`. Exact one-file diff; no other edits.
+Exact final HEAD CI lookup: [{"id":52465333943,"status":"queued","conclusion":null}]
+PR head verified as 5aa60f46fb4f22545bd87c7eaf3e44f039f36224. Continue monitoring all jobs to completion; if any test fails, wait for the entire run to complete before logging raw failure and stopping. If exact-head 10/10 SUCCESS, publish RELEASE_READY and append REVIEW_REQUEST; do not merge.
