@@ -1175,23 +1175,7 @@ async function main() {
     }, e3LeadCode);
 
     await checkerPage.reload({ waitUntil: "domcontentloaded" });
-    await openDeveloperDiagnostics(checkerPage);
-    await checkerPage.fill('[data-testid="config-api-url"]', apiBaseUrl);
-    configuredApiOriginByPage.set(
-      checkerPage,
-      sanitizeDiagnosticUrl(await checkerPage.inputValue('[data-testid="config-api-url"]'))
-    );
-    await checkerPage.fill('[data-testid="config-entity-id"]', aeId);
-    await checkerPage.fill('[data-testid="config-period-id"]', aprilPeriodId);
-    await checkerPage.waitForSelector('[data-testid="connect-refresh-btn"]:not([disabled])');
-    const [reloadedContextResponse, reloadedFiscalPeriodResponse] = await Promise.all([
-      checkerPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${aeId}/context`) && r.status() === 200),
-      checkerPage.waitForResponse((r) => r.url().includes(`/api/v1/entities/${aeId}/fiscal-periods`) && r.status() === 200),
-      checkerPage.click('[data-testid="connect-refresh-btn"]'),
-    ]);
-    assert.equal(reloadedContextResponse.status(), 200, "Reloaded CRM context must reconnect successfully.");
-    assert.equal(reloadedFiscalPeriodResponse.status(), 200, "Reloaded CRM fiscal period must reconnect successfully.");
-    await checkerPage.waitForSelector('[data-testid="connect-refresh-btn"]:not([disabled])');
+    await signInAndSync(checkerPage, checkerEmail);
     await clickNavTestId(checkerPage, "nav-commercial");
     await checkerPage.waitForSelector('[data-testid="commercial-tab-crm"]');
     const [reloadedLeadListResponse] = await Promise.all([

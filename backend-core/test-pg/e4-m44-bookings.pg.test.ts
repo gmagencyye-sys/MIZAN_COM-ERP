@@ -477,4 +477,3 @@ describe("PR #30 M44 — resource bookings, BigInt snapshots, atomic draft invoi
     } finally { await db.close(); }
   });
 });
-});
