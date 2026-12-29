@@ -102,6 +102,17 @@ export const UpdateWorkOrderPayloadSchema = z
         });
       }
     }
+    if (val.actual_cost_minor !== undefined) {
+      try {
+        assertInt64Range(parseBigIntMinorString(val.actual_cost_minor, "actual_cost_minor"));
+      } catch (err) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["actual_cost_minor"],
+          message: err instanceof Error ? err.message : "Invalid actual_cost_minor.",
+        });
+      }
+    }
   });
 
 export const AssignWorkOrderPayloadSchema = z
