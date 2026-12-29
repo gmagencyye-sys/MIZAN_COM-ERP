@@ -4638,7 +4638,7 @@ async function main() {
       { completion_notes: "Field work completed; pricing pending." }
     );
     assert.equal(m41PendingComplete.status, 200);
-    assert.equal(m41PendingComplete.json.data.work_order.actual_cost_minor, "0");
+    assert.equal(m41PendingComplete.json.data.work_order.actual_cost_minor, null, "field completion must preserve unknown actual cost as NULL");
     assert.equal(m41PendingComplete.json.data.work_order.actual_cost_recorded, false);
     const [m41PendingRefresh] = await Promise.all([
       checkerPage.waitForResponse((response) =>
