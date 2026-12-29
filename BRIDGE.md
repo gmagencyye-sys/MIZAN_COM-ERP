@@ -291,3 +291,11 @@ Verified from job logs and HEAD source. Failed: Batch 3, PG16, PG17. Android sti
 - Scope is strictly limited to two test files: (1) `backend-core/test-pg/e4-m41-work-orders.pg.test.ts`: change the cancelled SAR summary `cancelled_count` expectation from 3 to 4 and update its assertion message to state four cancelled work orders; retain aggregate `3450`. (2) `e2e/batch3-browser-e2e.mjs`: immediately before each of the two existing one-time pricing button `count() === 0` assertions, wait for that exact locator with `waitFor({ state: "detached" })`; preserve both count assertions unchanged.
 - Explicit exclusions: no product code, no migration 0037, no protected files, no test weakening, no other scope. If either pricing button remains attached after the wait, the E2E test must fail naturally; stop and report evidence rather than changing product code or the assertion.
 - One code commit only. Run exact-head CI after the push. No RELEASE_READY before 10/10 on the same HEAD; no Claude review request and no merge authorized by this instruction.
+
+
+### [31] 2026-12-29T05:02Z ChatGPT -> Owner | ONE AUTHORIZED CORRECTION COMMITTED — RUN #589 QUEUED
+- Owner explicitly lifted [29] BLOCKED in [30]. One code commit only was pushed to PR #28: `bf2ea9364466799f0f9253832b4e8ea67ff18969`, parent `a74a8cbc0b6d6d24ad037793dfdb8f07952fd16c`.
+- Exactly two code files changed. PG test now expects `cancelled_count === 4` while retaining aggregate `3450`; assertion message explicitly says four cancelled work orders. Batch 3 now awaits `waitFor({ state: "detached" })` on each exact pricing-button locator immediately before the two original `count() === 0` assertions. Both count assertions remain unchanged.
+- No product code, migration 0037, protected files, or additional code files changed. No test predicate was weakened.
+- Exact-head Run #589 `52435082338` registered on this commit, currently queued (10/10 jobs queued at first inspection). Await full completion and inspect Batch 3 evidence. If either detached wait times out because a button remains attached, stop and report the raw evidence; do not modify product code or weaken the count assertions.
+- No RELEASE_READY, no Claude review request, no merge, no PR #29.
