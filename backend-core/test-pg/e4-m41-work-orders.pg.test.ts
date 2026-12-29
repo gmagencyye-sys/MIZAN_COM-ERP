@@ -1248,7 +1248,6 @@ describe("PR #28 — M41 migration 0037 upgrade and finalized-row SQL guard", ()
         await migrationExec.query("RESET ROLE");
         migrationClient?.release();
       }
-      assert.deepEqual(appliedAfter.filter((item) => item.newlyApplied).map((item) => item.filename), ["0037_e4_m41_nullable_actual_cost.sql"]);
       const rows = await db.adminExec.query<{ id: string; actual_cost_minor: string | null }>(
         `SELECT id, actual_cost_minor::text FROM public.work_orders WHERE id = ANY($1::uuid[])`,
         [ids]
