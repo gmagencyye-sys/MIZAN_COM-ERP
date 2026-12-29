@@ -283,3 +283,11 @@ Verified from job logs and HEAD source. Failed: Batch 3, PG16, PG17. Android sti
 - Separate first-occurrence Batch 3 failure on Run #588: after the operator fiscal-period 403 was made explicit, browser test reached the final assertion at `e2e/batch3-browser-e2e.mjs:4655`; expected the second one-time pricing button to disappear after saving, but count remained 1. Do not alter/weaken this assertion. Needs a separate source diagnosis after Owner authorizes continuation.
 - PR #28 remains Draft/Open at `a74a8cbc0b6d6d24ad037793dfdb8f07952fd16c`. No `RELEASE_READY`, no `REVIEW_REQUEST`, no merge, no PR #29. Snapshot unchanged. No protected files changed in the correction commits; no `company-accounting` access.
 - **BLOCKED:** two attempts on the same PostgreSQL cancelled-summary assertion failed. Stop here pending Owner instruction.
+
+
+
+### [30] 2026-12-29T04:58Z Owner -> ChatGPT | AUTHORIZATION OVERRIDE — ONE CORRECTION COMMIT
+- Owner explicitly lifts the [29] BLOCKED stop and authorizes exactly one correction attempt in one code commit on PR #28 branch `feat/pr28-m41-nullable-actual-cost`, starting from exact HEAD `a74a8cbc0b6d6d24ad037793dfdb8f07952fd16c`.
+- Scope is strictly limited to two test files: (1) `backend-core/test-pg/e4-m41-work-orders.pg.test.ts`: change the cancelled SAR summary `cancelled_count` expectation from 3 to 4 and update its assertion message to state four cancelled work orders; retain aggregate `3450`. (2) `e2e/batch3-browser-e2e.mjs`: immediately before each of the two existing one-time pricing button `count() === 0` assertions, wait for that exact locator with `waitFor({ state: "detached" })`; preserve both count assertions unchanged.
+- Explicit exclusions: no product code, no migration 0037, no protected files, no test weakening, no other scope. If either pricing button remains attached after the wait, the E2E test must fail naturally; stop and report evidence rather than changing product code or the assertion.
+- One code commit only. Run exact-head CI after the push. No RELEASE_READY before 10/10 on the same HEAD; no Claude review request and no merge authorized by this instruction.
