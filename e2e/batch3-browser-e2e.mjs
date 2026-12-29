@@ -4561,6 +4561,8 @@ async function main() {
     await m41FirstAssignControl.selectOption(m41FirstAssignBefore);
 
     // Operator can close work orders in the field without seeing or sending financial costs.
+    // Reload clears the prior checker session so the login form is available for the operator identity.
+    await checkerPage.reload({ waitUntil: "networkidle" });
     await signInAndSync(checkerPage, operatorEmail);
     await clickNavTestId(checkerPage, "nav-operations");
     await checkerPage.getByTestId("operations-tab-work-orders").click();
@@ -4615,6 +4617,7 @@ async function main() {
     assert.equal((await m41SecondCompleteResponse.json()).data.work_order.actual_cost_minor, null);
 
     // Owner returns to the same records and performs one-time financial pricing after field completion.
+    await checkerPage.reload({ waitUntil: "networkidle" });
     await signInAndSync(checkerPage, checkerEmail);
     await clickNavTestId(checkerPage, "nav-operations");
     await checkerPage.getByTestId("operations-tab-work-orders").click();

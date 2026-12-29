@@ -686,7 +686,7 @@ describe("PR #15 — Wave E4 Slice 5: M41 Work Orders & Maintenance (PostgreSQL 
         method: "POST",
         aeId: w.aeA,
         subPath: "/work-orders",
-        token: "tok-m41-op-a",
+        token: "tok-m41-admin-a",
         payload: {
           work_order_number: "WO-2026-002",
           title: "Inspection To Cancel",
@@ -1174,7 +1174,8 @@ describe("PR #28 — M41 migration 0037 upgrade and finalized-row SQL guard", ()
       );
       assert.equal(rls.rows[0]?.force_rls, true, "work_orders must remain FORCE ROW LEVEL SECURITY before upgrade");
       const appliedAfter = await runForwardOnlyMigrations(db.adminExec, DEFAULT_MIGRATIONS_DIR);
-      assert.deepEqual(appliedAfter.map((item) => item.filename), ["0037_e4_m41_nullable_actual_cost.sql"]);
+      assert.equal(appliedAfter.length, 37, "the upgraded database must contain the complete 37-migration history");
+      assert.deepEqual(appliedAfter.filter((item) => item.newlyApplied).map((item) => item.filename), ["0037_e4_m41_nullable_actual_cost.sql"]);
       const rows = await db.adminExec.query<{ id: string; actual_cost_minor: string | null }>(
         `SELECT id, actual_cost_minor::text FROM public.work_orders WHERE id = ANY($1::uuid[])`,
         [ids]
