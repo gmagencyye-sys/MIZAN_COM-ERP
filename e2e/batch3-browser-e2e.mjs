@@ -4485,10 +4485,45 @@ async function main() {
     ]);
     assert.equal((await m41StartResponse.json()).data.work_order.status, "in_progress");
 
+    const m41SecondWorkOrderNumber = "WO-M41-E2E-SECOND-" + suffix;
+    const m41SecondCreate = await signedApiRequest(checkerAuth.idToken, "POST", "/work-orders", {
+      work_order_number: m41SecondWorkOrderNumber,
+      title: "M41 second independent completion fixture",
+      work_order_type: "preventive",
+      scheduled_date: m41WorkOrderDate,
+      currency_code: "SAR",
+      estimated_cost_minor: "2000",
+    });
+    assert.equal(m41SecondCreate.status, 201);
+    const m41SecondWorkOrderId = m41SecondCreate.json?.data?.work_order?.id;
+    assert.ok(m41SecondWorkOrderId);
+    const m41SecondStart = await signedApiRequest(
+      checkerAuth.idToken, "POST", "/work-orders/" + m41SecondWorkOrderId + "/start", {}
+    );
+    assert.equal(m41SecondStart.status, 200);
+    const [m41SecondRefresh] = await Promise.all([
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "GET" &&
+        response.url().split("?")[0].endsWith("/api/v1/entities/" + aeId + "/work-orders")
+      ),
+      checkerPage.getByTestId("m41-refresh-btn").click(),
+    ]);
+    assert.equal(m41SecondRefresh.status(), 200);
+    const m41SecondCard = checkerPage.getByTestId("m41-work-order-" + m41SecondWorkOrderNumber);
+    await m41SecondCard.waitFor();
+
     const m41ActualCostInput = checkerPage.getByTestId("m41-actual-cost-input-" + m41WorkOrderId);
+    const m41CompletionNotesInput = checkerPage.getByTestId("m41-completion-notes-input-" + m41WorkOrderId);
+    const m41SecondActualCostInput = checkerPage.getByTestId("m41-actual-cost-input-" + m41SecondWorkOrderId);
+    const m41SecondCompletionNotesInput = checkerPage.getByTestId("m41-completion-notes-input-" + m41SecondWorkOrderId);
     await m41ActualCostInput.fill("13500");
-    assert.equal(await m41ActualCostInput.inputValue(), "13500", "M41 actual-cost input must retain the entered minor-unit value");
-    await checkerPage.getByTestId("m41-completion-notes-input-" + m41WorkOrderId).fill("Filters and oil replaced during M41 E2E.");
+    await m41CompletionNotesInput.fill("First order completion notes.");
+    await m41SecondActualCostInput.fill("2500");
+    await m41SecondCompletionNotesInput.fill("Second order completion notes.");
+    assert.equal(await m41ActualCostInput.inputValue(), "13500", "First work order retains its own completion cost");
+    assert.equal(await m41CompletionNotesInput.inputValue(), "First order completion notes.", "First work order retains its own completion notes");
+    assert.equal(await m41SecondActualCostInput.inputValue(), "2500", "Second work order retains its own completion cost");
+    assert.equal(await m41SecondCompletionNotesInput.inputValue(), "Second order completion notes.", "Second work order retains its own completion notes");
     const [m41CompleteRequest, m41CompleteResponse] = await Promise.all([
       checkerPage.waitForRequest((request) =>
         request.method() === "POST" &&
@@ -4502,11 +4537,31 @@ async function main() {
       checkerPage.getByTestId("m41-complete-btn-" + m41WorkOrderId).click(),
     ]).then(([request, response]) => [request, response]);
     const m41CompleteRequestBody = m41CompleteRequest.postData() ?? "";
-    assert.match(m41CompleteRequestBody, /13500/, "M41 completion REST payload must carry the entered actual minor-unit value");
+    const m41CompletePayload = JSON.parse(m41CompleteRequestBody).payload;
+    assert.equal(m41CompletePayload.actual_cost_minor, "13500", "First completion request must carry only its own cost");
+    assert.equal(m41CompletePayload.completion_notes, "First order completion notes.", "First completion request must carry only its own notes");
     const m41CompleteJson = await m41CompleteResponse.json();
     assert.equal(m41CompleteJson.data.work_order.status, "completed");
     assert.equal(m41CompleteJson.data.work_order.actual_cost_minor, "13500");
     assert.equal(m41CompleteJson.data.work_order.cost_variance_minor, "1500");
+    assert.equal(await m41SecondActualCostInput.inputValue(), "2500", "Completing the first order must not clear the second order cost");
+    assert.equal(await m41SecondCompletionNotesInput.inputValue(), "Second order completion notes.", "Completing the first order must not clear the second order notes");
+    const [m41SecondCompleteRequest, m41SecondCompleteResponse] = await Promise.all([
+      checkerPage.waitForRequest((request) =>
+        request.method() === "POST" &&
+        request.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41SecondWorkOrderId + "/complete")
+      ),
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41SecondWorkOrderId + "/complete") &&
+        response.status() === 200
+      ),
+      checkerPage.getByTestId("m41-complete-btn-" + m41SecondWorkOrderId).click(),
+    ]).then(([request, response]) => [request, response]);
+    const m41SecondCompletePayload = JSON.parse(m41SecondCompleteRequest.postData() ?? "").payload;
+    assert.equal(m41SecondCompletePayload.actual_cost_minor, "2500", "Second completion request must carry its own cost, not the first order's cost");
+    assert.equal(m41SecondCompletePayload.completion_notes, "Second order completion notes.", "Second completion request must carry its own notes, not the first order's notes");
+    assert.equal((await m41SecondCompleteResponse.json()).data.work_order.status, "completed");
 
     const m41PgProof = await asOwner(aeId, async (tx) => {
       const row = await tx.query(
@@ -4589,6 +4644,17 @@ async function main() {
     assert.equal(m41CancelledFixture.status, 201);
     const m41CancelledId = m41CancelledFixture.json?.data?.work_order?.id;
     assert.ok(m41CancelledId);
+    const m41CancelledSecondFixture = await signedApiRequest(checkerAuth.idToken, "POST", "/work-orders", {
+      work_order_number: "WO-M41-CANCELLED-SECOND-" + suffix,
+      title: "M41 second independent cancellation fixture",
+      work_order_type: "calibration",
+      scheduled_date: m41WorkOrderDate,
+      currency_code: "SAR",
+      estimated_cost_minor: "1000",
+    });
+    assert.equal(m41CancelledSecondFixture.status, 201);
+    const m41CancelledSecondId = m41CancelledSecondFixture.json?.data?.work_order?.id;
+    assert.ok(m41CancelledSecondId);
 
     const cancelEffectsBefore = await asOwner(aeId, async (tx) => {
       const result = await tx.query(
@@ -4609,9 +4675,21 @@ async function main() {
     ]);
     assert.equal(m41CancelListResponse.status(), 200);
     const cancelledCard = checkerPage.getByTestId("m41-work-order-WO-M41-CANCELLED-" + suffix);
+    const cancelledSecondCard = checkerPage.getByTestId("m41-work-order-WO-M41-CANCELLED-SECOND-" + suffix);
     await cancelledCard.waitFor();
-    await cancelledCard.getByTestId("m41-cancel-reason-" + m41CancelledId).fill("Cancelled after partial work spend.");
-    await cancelledCard.getByTestId("m41-cancel-actual-cost-input-" + m41CancelledId).fill("750");
+    await cancelledSecondCard.waitFor();
+    const firstCancelReasonInput = cancelledCard.getByTestId("m41-cancel-reason-" + m41CancelledId);
+    const firstCancelCostInput = cancelledCard.getByTestId("m41-cancel-actual-cost-input-" + m41CancelledId);
+    const secondCancelReasonInput = cancelledSecondCard.getByTestId("m41-cancel-reason-" + m41CancelledSecondId);
+    const secondCancelCostInput = cancelledSecondCard.getByTestId("m41-cancel-actual-cost-input-" + m41CancelledSecondId);
+    await firstCancelReasonInput.fill("First order cancellation reason.");
+    await firstCancelCostInput.fill("750");
+    await secondCancelReasonInput.fill("Second order cancellation reason.");
+    await secondCancelCostInput.fill("850");
+    assert.equal(await firstCancelReasonInput.inputValue(), "First order cancellation reason.");
+    assert.equal(await firstCancelCostInput.inputValue(), "750");
+    assert.equal(await secondCancelReasonInput.inputValue(), "Second order cancellation reason.");
+    assert.equal(await secondCancelCostInput.inputValue(), "850");
     const [m41CancelRequest, m41CancelResponse] = await Promise.all([
       checkerPage.waitForRequest((request) =>
         request.method() === "POST" &&
@@ -4624,10 +4702,31 @@ async function main() {
       ),
       cancelledCard.getByTestId("m41-cancel-btn-" + m41CancelledId).click(),
     ]).then(([request, response]) => [request, response]);
-    assert.match(m41CancelRequest.postData() ?? "", /"actual_cost_minor":"750"/);
+    const m41CancelPayload = JSON.parse(m41CancelRequest.postData() ?? "").payload;
+    assert.equal(m41CancelPayload.actual_cost_minor, "750", "First cancellation request must carry only its own actual spend");
+    assert.equal(m41CancelPayload.cancellation_reason, "First order cancellation reason.", "First cancellation request must carry only its own reason");
     const m41CancelJson = await m41CancelResponse.json();
     assert.equal(m41CancelJson.data.work_order.status, "cancelled");
     assert.equal(m41CancelJson.data.work_order.actual_cost_minor, "750");
+    assert.equal(await secondCancelReasonInput.inputValue(), "Second order cancellation reason.", "Cancelling the first order must not clear the second order reason");
+    assert.equal(await secondCancelCostInput.inputValue(), "850", "Cancelling the first order must not clear the second order actual spend");
+    const [m41SecondCancelRequest, m41SecondCancelResponse] = await Promise.all([
+      checkerPage.waitForRequest((request) =>
+        request.method() === "POST" &&
+        request.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41CancelledSecondId + "/cancel")
+      ),
+      checkerPage.waitForResponse((response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/api/v1/entities/" + aeId + "/work-orders/" + m41CancelledSecondId + "/cancel") &&
+        response.status() === 200
+      ),
+      cancelledSecondCard.getByTestId("m41-cancel-btn-" + m41CancelledSecondId).click(),
+    ]).then(([request, response]) => [request, response]);
+    const m41SecondCancelPayload = JSON.parse(m41SecondCancelRequest.postData() ?? "").payload;
+    assert.equal(m41SecondCancelPayload.actual_cost_minor, "850", "Second cancellation request must carry its own spend, not the first order's spend");
+    assert.equal(m41SecondCancelPayload.cancellation_reason, "Second order cancellation reason.", "Second cancellation request must carry its own reason, not the first order's reason");
+    const m41SecondCancelJson = await m41SecondCancelResponse.json();
+    assert.equal(m41SecondCancelJson.data.work_order.actual_cost_minor, "850");
 
     const cancelProof = await asOwner(aeId, async (tx) => {
       const row = await tx.query(
@@ -4685,9 +4784,9 @@ async function main() {
     const m41Summary = (await m41SummaryResponse.json()).data.summary;
     assert.deepEqual(m41Summary.totals_by_currency, [{
       currency_code: "SAR",
-      total_estimated_cost_minor: "12000",
-      total_actual_cost_minor: "13500",
-      total_cost_variance_minor: "1500",
+      total_estimated_cost_minor: "14000",
+      total_actual_cost_minor: "16000",
+      total_cost_variance_minor: "2000",
     }]);
     assert.deepEqual(m41Summary.ongoing_totals_by_currency, [{
       currency_code: "SAR",
@@ -4699,8 +4798,8 @@ async function main() {
     }]);
     assert.deepEqual(m41Summary.cancelled_actuals_by_currency, [{
       currency_code: "SAR",
-      cancelled_count: 1,
-      actual_spent_minor: "750",
+      cancelled_count: 2,
+      actual_spent_minor: "1600",
     }]);
     await checkerPage.getByTestId("m41-ongoing-cost-summary").waitFor();
     await checkerPage.getByTestId("m41-cancelled-actuals-summary").waitFor();
