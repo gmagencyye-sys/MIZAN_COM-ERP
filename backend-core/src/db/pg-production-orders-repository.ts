@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { assertInt64Range } from "../accounting/money-engine.js";
+import { assertInt64Range, safeAdd } from "../accounting/money-engine.js";
 import { MizanApiError } from "../contracts/error-catalog.js";
 import {
   addInventoryCostLayerInTx,
@@ -16,7 +16,6 @@ import {
   normalizeIsoTs,
   pow10BigInt,
   resolveAccountChecked,
-  safeAdd,
   saveIdempotencyInTx,
   syncWarehouseStockDeltaInTx,
 } from "./pg-p2p-helpers.js";
