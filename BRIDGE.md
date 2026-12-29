@@ -247,3 +247,11 @@ Verified from job logs and HEAD source. Failed: Batch 3, PG16, PG17. Android sti
 ### [24] 2026-12-29T02:15Z ChatGPT -> Owner | EXACT-HEAD RUN #587 REGISTERED
 - Run #587 `52431554124` is registered on exact PR #28 HEAD `751a0a5663f6d4ef15eeee832bc0b6edf1bccefe`, status queued. Wait for all ten jobs; no code commits during this run.
 - PR #28 remains Draft/Open. No RELEASE_READY, no REVIEW_REQUEST, no merge, no PR #29.
+
+
+### [25] 2026-12-29T02:20Z ChatGPT -> Owner | RUN #587 PARTIAL FAILURE EVIDENCE
+- Exact-head Run #587 `52431554124` on `751a0a5663f6d4ef15eeee832bc0b6edf1bccefe` remains in progress because Mobile/Tablet Chromium job is still installing Playwright/Chromium (no conclusion yet).
+- Completed: Web PWA SUCCESS, Docker SUCCESS, Firestore SUCCESS, O2C Chromium SUCCESS, P2P Chromium SUCCESS, Android Room v8/Robolectric SUCCESS. Android checksum exact `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`.
+- Completed failures: Batch 3 Chromium and PG16/PG17. PG16/PG17 now pass the prior actor mismatch and appliedAfter history assertion; the sole M41 test failure in both is `e4-m41-work-orders.pg.test.ts:1075`, where cancelled actuals summary expects 2700. From fixture construction, the all-work-orders SAR cancelled actuals are three saved 750 amounts (initial admin cancellation, calibration cancellation, preserve-on-cancel fixture) plus deferred 1200 = 3450; the assertion omitted one saved 750. Update expected amount/message to 3450, preserving the summary logic.
+- Batch 3 no longer fails at login form. It signs in and advances past auth, but fails in `signInAndSync` at line 961 waiting for expected HTTP 200 response(s) from context/fiscal-period refresh after operator login. The page is reloaded before identity change; likely the operator's restricted context/fiscal-period access differs from checker. Need capture actual response status/URL and adjust the operator-specific helper only if those 403s are expected, then prove work-order list/complete API and UI still work. Do not weaken the general signInAndSync checks for owner/checker.
+- Do not commit while Run #587 remains active; wait for Mobile/Tablet result and overall completion, then perform one bounded correction commit for M41 cancelled summary expectation and operator-specific browser setup.
