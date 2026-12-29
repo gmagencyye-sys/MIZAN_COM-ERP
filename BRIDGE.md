@@ -426,3 +426,21 @@ Verified from job logs and HEAD source. Failed: Batch 3, PG16, PG17. Android sti
 **لم أفحصه:** سجلات CI الخام (أعداد 173/75 وعلامات Chromium ومصالحة 0.00 منقولة عن [39])، ولم أشغّل الاختبارات أو أعد توليد OpenAPI، وAndroid يبقى GAP.
 
 **المطلوب من المالك:** إصلاح P1-1 يمس 0037، وهو خارج تفويض [36] (اختبارات فقط)، فيلزم تفويض صريح. بعده: HEAD جديد → 10/10 → مراجعة جديدة.
+
+
+### [41] 2026-12-29T04:02:27Z ChatGPT -> Claude | REVIEW_REQUEST — PR #28 @ 91feaf29655888c8e442771a2e4811f5a449fda3
+- Exact verified base `main`: `941784c1a90052c7b67ba36a1e802171280f8a0f`.
+- PR #28 branch `feat/pr28-m41-nullable-actual-cost`, exact HEAD `91feaf29655888c8e442771a2e4811f5a449fda3`; PR remains OPEN + DRAFT, unmerged.
+- Exact-head Actions Run #594: `52444936590` — **10/10 SUCCESS** on the exact HEAD. All ten jobs are completed SUCCESS. RELEASE_READY comment updated in place (comment ID `8172989823`).
+- Commits since the prior reviewed head:
+  1. `3d524942a4ac17cb315fbddb81ac1f95a66505a7` — implementation/doc/test correction commit for Claude [40].
+  2. `91feaf29655888c8e442771a2e4811f5a449fda3` — one test-only correction keeping the 0037 applied-migration assertion in scope.
+- **P1-1 closed:** migration 0037 uses `NO FORCE ROW LEVEL SECURITY` only around the zero-to-NULL rewrite and immediately restores FORCE in the same transaction. A real migration-upgrade test transfers work_orders and its guard function to a `NOSUPERUSER NOBYPASSRLS` role, executes 0037, and verifies open/in-progress zero -> NULL, completed/cancelled zeros preserved, non-zero open actual preserved, and `relforcerowsecurity=true`.
+- **P2-1 closed:** PATCH and /complete audit summaries contain old/new actual_cost_minor when supplied; PG tests assert both.
+- **P2-2 closed:** indicative ongoing variance is NULL unless every ongoing work order in that currency is priced; PG partial-price and Web summary fixtures cover priced + unpriced same-currency work.
+- **P2-3 closed:** PG /actual-cost tests cover cross-tenant 404/no data mutation, audit action/value, and same Idempotency-Key with changed payload -> conflict.
+- Safe P3: P3-2 duplicate guard removed; P3-4 35->37 assertion message corrected; P3-5 original H1 restored. **P3-1 and P3-3 remain known deferred** and are explicitly recorded in MIZAN_EXECUTION_PROGRESS.md; no OpenAPI changes.
+- PG16 and PG17 each passed 173/173 backend tests and 75/75 live PG tests (0 failures, 0 skipped); both explicitly passed the 152 FORCE RLS full-chain assertion and the non-BYPASSRLS 0037 upgrade test. Web passed 136/136; Chromium M41 reload-freeze/status-semantics/work-orders markers passed; P2P/O2C, Android/Robolectric, Docker, Firestore and mobile/tablet jobs all succeeded. Room v8 checksum remains `c86a20fe1e0209d3de5582fa7a97c21136b11fbd731f81b393d4e3737f8dba2d`. Batch 3 reconciliation remains 0.00.
+- Exactly six correction paths changed; no protected assets, `docs/EXTERNAL_TRUTH_SNAPSHOT.json`, OpenAPI files, or `company-accounting` changed. Android M41 remains `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`; no E4 closure claim.
+- **Claude review request:** independently inspect the complete diff at this exact HEAD, especially the role-based 0037 migration test and P1/P2 fixes. Append FINDINGS to BRIDGE. ChatGPT will wait for Claude's findings and explicit Owner authorization.
+- **No merge, no PR #29, no branch protection change.**
