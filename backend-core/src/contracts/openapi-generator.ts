@@ -2871,6 +2871,32 @@ export function buildMizanOpenApi31Document(): Record<string, unknown> {
           responses: { "200": { description: "CRM opportunity closed" }, ...standardErrorResponses },
         },
       },
+      "/entities/{ae_id}/booking-resources": {
+        get: { operationId: "listBookingResources", summary: "List bookable resources (M44)", parameters: [aeIdParam, { name: "include_inactive", in: "query", required: false, schema: { type: "boolean" } }], responses: { "200": { description: "Booking resources list" }, ...standardErrorResponses } },
+        post: { operationId: "createBookingResource", summary: "Create a booking resource with slot and tax policy (M44)", parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam], requestBody: commandRequestBody, responses: { "201": { description: "Booking resource created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses } },
+      },
+      "/entities/{ae_id}/booking-resources/{resource_id}": {
+        patch: { operationId: "updateBookingResource", summary: "Update booking resource pricing and tax policy (M44)", parameters: [aeIdParam, uuidPathParam("resource_id"), idempotencyHeaderParam, requestHashHeaderParam], requestBody: commandRequestBody, responses: { "200": { description: "Booking resource updated" }, ...standardErrorResponses } },
+      },
+      "/entities/{ae_id}/booking-resources/{resource_id}/deactivate": {
+        post: { operationId: "deactivateBookingResource", summary: "Deactivate a booking resource (M44)", parameters: [aeIdParam, uuidPathParam("resource_id"), idempotencyHeaderParam, requestHashHeaderParam], requestBody: commandRequestBody, responses: { "200": { description: "Booking resource deactivated" }, ...standardErrorResponses } },
+      },
+      "/entities/{ae_id}/bookings": {
+        get: { operationId: "listBookings", summary: "List bookings with optional time-window filters (M44)", parameters: [aeIdParam, { name: "from_utc", in: "query", required: false, schema: { type: "string", format: "date-time" } }, { name: "to_utc", in: "query", required: false, schema: { type: "string", format: "date-time" } }], responses: { "200": { description: "Bookings list" }, ...standardErrorResponses } },
+        post: { operationId: "createBooking", summary: "Create a resource booking with immutable BigInt price and tax snapshots (M44)", parameters: [aeIdParam, idempotencyHeaderParam, requestHashHeaderParam], requestBody: commandRequestBody, responses: { "201": { description: "Booking created" }, "200": { description: "Idempotent replay" }, ...standardErrorResponses } },
+      },
+      "/entities/{ae_id}/bookings/{booking_id}": {
+        patch: { operationId: "updateBooking", summary: "Update and atomically reprice an unfinished booking (M44)", parameters: [aeIdParam, uuidPathParam("booking_id"), idempotencyHeaderParam, requestHashHeaderParam], requestBody: commandRequestBody, responses: { "200": { description: "Booking updated" }, ...standardErrorResponses } },
+      },
+      "/entities/{ae_id}/bookings/{booking_id}/check-in": {
+        post: { operationId: "checkInBooking", summary: "Check in a confirmed booking (M44)", parameters: [aeIdParam, uuidPathParam("booking_id"), idempotencyHeaderParam, requestHashHeaderParam], requestBody: commandRequestBody, responses: { "200": { description: "Booking checked in" }, ...standardErrorResponses } },
+      },
+      "/entities/{ae_id}/bookings/{booking_id}/check-out": {
+        post: { operationId: "checkOutBooking", summary: "Check out a booking and transition it to completed (M44)", parameters: [aeIdParam, uuidPathParam("booking_id"), idempotencyHeaderParam, requestHashHeaderParam], requestBody: commandRequestBody, responses: { "200": { description: "Booking completed" }, ...standardErrorResponses } },
+      },
+      "/entities/{ae_id}/bookings/{booking_id}/cancel": {
+        post: { operationId: "cancelBooking", summary: "Cancel a non-final booking (M44)", parameters: [aeIdParam, uuidPathParam("booking_id"), idempotencyHeaderParam, requestHashHeaderParam], requestBody: commandRequestBody, responses: { "200": { description: "Booking cancelled" }, ...standardErrorResponses } },
+      },
       "/entities/{ae_id}/sales-orders": {
         get: {
           operationId: "listSalesOrders",

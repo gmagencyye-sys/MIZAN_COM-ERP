@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { CreateBookingPayload, CreateBookingResourcePayload, UpdateBookingPayload, UpdateBookingResourcePayload, BookingCancelPayload } from "../contracts/m44-bookings-schemas.js";
 import {
   computeBudgetVarianceMetrics,
   getAccountActualSign,
@@ -26,6 +27,15 @@ import {
  */
 
 export interface MizanE4PersistencePort {
+  listBookingResources?(params: { readonly ctx: TrustedRequestContext; readonly includeInactive?: boolean }): Promise<readonly Record<string, unknown>[]>;
+  createBookingResource?(params: { readonly ctx: TrustedRequestContext; readonly commandId: string; readonly idempotencyKey: string; readonly requestHash: string; readonly payload: CreateBookingResourcePayload; readonly nowUtcIso: string; readonly meta: ResponseMeta }): Promise<CommandExecutionResult>;
+  updateBookingResource?(params: { readonly ctx: TrustedRequestContext; readonly resourceId: string; readonly commandId: string; readonly idempotencyKey: string; readonly requestHash: string; readonly payload: UpdateBookingResourcePayload; readonly nowUtcIso: string; readonly meta: ResponseMeta }): Promise<CommandExecutionResult>;
+  deactivateBookingResource?(params: { readonly ctx: TrustedRequestContext; readonly resourceId: string; readonly commandId: string; readonly idempotencyKey: string; readonly requestHash: string; readonly meta: ResponseMeta }): Promise<CommandExecutionResult>;
+  listBookings?(params: { readonly ctx: TrustedRequestContext; readonly fromUtc?: string; readonly toUtc?: string }): Promise<readonly Record<string, unknown>[]>;
+  createBooking?(params: { readonly ctx: TrustedRequestContext; readonly commandId: string; readonly idempotencyKey: string; readonly requestHash: string; readonly payload: CreateBookingPayload; readonly nowUtcIso: string; readonly meta: ResponseMeta }): Promise<CommandExecutionResult>;
+  updateBooking?(params: { readonly ctx: TrustedRequestContext; readonly bookingId: string; readonly commandId: string; readonly idempotencyKey: string; readonly requestHash: string; readonly expectedVersion: number; readonly payload: UpdateBookingPayload; readonly nowUtcIso: string; readonly meta: ResponseMeta }): Promise<CommandExecutionResult>;
+  transitionBooking?(params: { readonly ctx: TrustedRequestContext; readonly bookingId: string; readonly action: "check_in" | "check_out" | "cancel"; readonly commandId: string; readonly idempotencyKey: string; readonly requestHash: string; readonly expectedVersion: number; readonly payload: BookingCancelPayload; readonly nowUtcIso: string; readonly meta: ResponseMeta }): Promise<CommandExecutionResult>;
+
   listDimensions(params: {
     readonly ctx: TrustedRequestContext;
     readonly includeInactive?: boolean;
