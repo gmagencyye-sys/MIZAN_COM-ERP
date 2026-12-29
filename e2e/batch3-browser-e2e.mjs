@@ -4926,17 +4926,17 @@ async function main() {
     const m41Summary = (await m41SummaryResponse.json()).data.summary;
     assert.deepEqual(m41Summary.totals_by_currency, [{
       currency_code: "SAR",
-      total_estimated_cost_minor: "14000",
-      total_actual_cost_minor: "16000",
-      total_cost_variance_minor: "2000",
+      total_estimated_cost_minor: "21000",
+      total_actual_cost_minor: "23500",
+      total_cost_variance_minor: "2500",
     }]);
     assert.deepEqual(m41Summary.ongoing_totals_by_currency, [{
       currency_code: "SAR",
       open_count: 1,
       in_progress_count: 1,
       total_estimated_cost_minor: "3500",
-      total_actual_cost_minor: "0",
-      indicative_cost_variance_minor: "-3500",
+      total_actual_cost_minor: null,
+      indicative_cost_variance_minor: null,
     }]);
     assert.deepEqual(m41Summary.cancelled_actuals_by_currency, [{
       currency_code: "SAR",
