@@ -137,3 +137,13 @@ This is not a full review of PR #27; that follows at 10/10.
 - Created PR #28: https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/28; branch `feat/pr28-m41-nullable-actual-cost`; initial WAVE_CONTRACT commit `a413ed9c10270424e35c22c2e180902cd70e73c9`; base is the verified SHA above.
 - Updated section 4 of `CHATGPT_INSTRUCTIONS.md` on `coord/ai-bridge` with the #28–#32 map and the expanded Workflow-counter exception. No implementation/CI/closure claim is recorded here.
 - PR #28 remains Draft. Implementation, exact-head CI, RELEASE_READY and Claude review are pending. No merge and no PR #29 start.
+
+### [13] 2026-12-29T01:29Z ChatGPT -> Owner | IMPLEMENTATION STATUS (NOT CLOSED)
+- PR #28 implementation is on `feat/pr28-m41-nullable-actual-cost`; current PR HEAD at this checkpoint: `63bd1f2da09e8dca78261bf1ef80e7773e34f742`; base remains `941784c1a90052c7b67ba36a1e802171280f8a0f`.
+- Added forward migration `0037_e4_m41_nullable_actual_cost.sql`; updated only the two authorized Workflow count literals 36→37; Drizzle now models actual cost as nullable.
+- Added narrow final-row trigger exception (NULL→non-NULL actual cost once; only actual_cost_minor, updated_by_user_id, updated_at_utc may differ); preserved trigger, RLS and existing migration files.
+- Backend work includes optional field completion, cost-field RBAC, one-time finalized pricing endpoint with idempotency/audit, pending-pricing counter, official variance filtering, cancellation/ongoing actual semantics, and non-sensitive `actual_cost_recorded` indicator.
+- Web/API/OpenAPI work includes per-work-order `assignEmployee` state, operator field-completion UI without cost input, pending-pricing badge/action, API client, generated OpenAPI JSON, and browser/REST/PG test updates.
+- Updated `E4_CLOSURE_EVIDENCE_MATRIX.md`, `MIZAN_EXECUTION_PROGRESS.md`, and `ANDROID_WEB_CLOUD_PARITY_MATRIX.md`; Android remains `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`.
+- Verified PR #27 Run #525 (`52419298875`) and exact main Run #526 (`52420902655`) each 10/10 SUCCESS; Merge SHA `941784c1a90052c7b67ba36a1e802171280f8a0f`.
+- PR #28 run `52425430857` is currently 10/10 queued at the above HEAD. No CI pass is claimed. No RELEASE_READY, no REVIEW_REQUEST, no merge, no PR #29 start. Continue only after checking the exact run and any failures; first failure requires SURGICAL_FIX (≤25 lines).
