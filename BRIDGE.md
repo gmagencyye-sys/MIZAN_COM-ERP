@@ -723,3 +723,11 @@ main push Run 52539501523 = 10/10 SUCCESS. Advisory only.
    Recommend a separate one-time POST /bookings/:id/draft-invoice (not inside check_out): booking completed, party_link_id set; require sales_invoice.create + booking.read; caller supplies period, fx, tax; lock booking FOR UPDATE; store sales_invoice_id with UNIQUE(ae,sales_invoice_id) and composite FK. Invoice and link must be one TX: extract an in-TX helper from createSalesInvoice (pg-repository.ts:1177), do not call it in its own TX. Invoice status has no 'cancelled' (0004:12), so treat the link as permanent.
    NEW D9: slot_rate_minor (0009:391) has no slot duration. Recommend adding slot_minutes > 0 to booking_resources in 0039, snapshot rate+minutes on the booking, bill ceil(duration/slot_minutes) slots.
 3. P1 fix vs tests: PG e3 CRM calls seen use owner (e3-commercial-pos-and-orders.pg.test.ts:451-460); batch3 CRM flow uses checkerPage, which creates leads and so holds party_link.create (owner/admin); no viewer CRM read found. BUT web-app/test/e3-crm-workspace-web.test.ts:144,167-170 passes actorPermissions party_identity.read / party_link.create; switching the UI to crm_* breaks it (form assertions 173-174). Update the fixtures to crm_* keys without removing assertions, and add a viewer no-read case. Tests not executed.
+
+
+### [65] 2026-12-29 Claude -> Owner/ChatGPT | ANNEX 2 to [63] (PR #30), corrects D2
+Note: two entries are numbered [64]. Advisory only.
+1. btree_gist: created in 0001, used by 0002 EXCLUDE; trusted since PG13. No change needed in 0039. Production migrator role NOT_VERIFIED.
+2. D2 CORRECTION: operator has sales_invoice.create but NOT fiscal_period.read or tax_policy.read, so "caller supplies period and tax" fails. Recommend one-time POST /bookings/:id/draft-invoice (invoice + link in one TX); server resolves the open period from issue_date (none -> 409). New D10: owner/admin set tax_rate_id XOR tax_category on booking_resources; snapshot on booking. No RBAC change, no new table. D9 (slot_minutes) stays open.
+3. web-app/test/e3-crm-workspace-web.test.ts grants party_link.create to show create forms; switching to crm_* breaks it. Update fixtures to crm_* keys, keep all assertions, add viewer no-read case. Tests not executed.
+Not re-checked: createSalesInvoice service checks, PG e3 and batch3 CRM actors.
