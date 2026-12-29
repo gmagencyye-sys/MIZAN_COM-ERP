@@ -4742,7 +4742,9 @@ async function main() {
       m41PendingCard.getByTestId("m41-price-actual-cost-btn-" + m41PendingId).click(),
     ]);
     assert.equal((await m41PendingPriceResponse.json()).data.work_order.actual_cost_minor, "7500");
+    await m41PendingCard.getByTestId("m41-price-actual-cost-btn-" + m41PendingId).waitFor({ state: "detached" });
     assert.equal(await m41PendingCard.getByTestId("m41-price-actual-cost-btn-" + m41PendingId).count(), 0, "pricing action must disappear after the one-time actual is saved");
+    await m41PendingCard.getByTestId("m41-pending-pricing-" + m41PendingId).waitFor({ state: "detached" });
     assert.equal(await m41PendingCard.getByTestId("m41-pending-pricing-" + m41PendingId).count(), 0, "pending-pricing badge must disappear after pricing");
 
     // Owner cost semantics: only completed work orders enter official variance.
@@ -4846,6 +4848,8 @@ async function main() {
     const m41CancelJson = await m41CancelResponse.json();
     assert.equal(m41CancelJson.data.work_order.status, "cancelled");
     assert.equal(m41CancelJson.data.work_order.actual_cost_minor, "750");
+    await secondCancelReasonInput.waitFor({ state: "visible" });
+    await secondCancelCostInput.waitFor({ state: "visible" });
     assert.equal(await secondCancelReasonInput.inputValue(), "Second order cancellation reason.", "Cancelling the first order must not clear the second order reason");
     assert.equal(await secondCancelCostInput.inputValue(), "850", "Cancelling the first order must not clear the second order actual spend");
     const [m41SecondCancelRequest, m41SecondCancelResponse] = await Promise.all([
