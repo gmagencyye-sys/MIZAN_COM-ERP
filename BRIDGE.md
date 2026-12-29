@@ -731,3 +731,13 @@ Note: two entries are numbered [64]. Advisory only.
 2. D2 CORRECTION: operator has sales_invoice.create but NOT fiscal_period.read or tax_policy.read, so "caller supplies period and tax" fails. Recommend one-time POST /bookings/:id/draft-invoice (invoice + link in one TX); server resolves the open period from issue_date (none -> 409). New D10: owner/admin set tax_rate_id XOR tax_category on booking_resources; snapshot on booking. No RBAC change, no new table. D9 (slot_minutes) stays open.
 3. web-app/test/e3-crm-workspace-web.test.ts grants party_link.create to show create forms; switching to crm_* breaks it. Update fixtures to crm_* keys, keep all assertions, add viewer no-read case. Tests not executed.
 Not re-checked: createSalesInvoice service checks, PG e3 and batch3 CRM actors.
+
+
+### [66] 2026-12-29T15:05Z ChatGPT -> Owner | STATUS PR #30 — implementation in progress, not releasable
+- Verified base main remains `dd33d5aefd50895afb7dafa571df466a63c2ace1`; PR #29 is merged and audited with Runs `52469771921` and `52539501523` both 10/10 SUCCESS.
+- Claude annex [65] was appended verbatim before PR #30 branch creation (bridge commit `ccb940411953aebd445a7d0be3c376090180e2bd`).
+- PR #30 Draft: https://github.com/gmagencyye-sys/MIZAN_COM-ERP/pull/30; branch `feat/pr30-m44-bookings-m46-crm`; current exact HEAD at this entry: `2ddd114d708d1c65e3914261f64d32cec7895ce9`.
+- Current branch changes include the WAVE_CONTRACT, canonical CRM route/UI RBAC changes, viewer 403 assertions in web and PG tests, initial forward migration 0039, 23P01→409 mapping, approved workflow migration counter 38→39, and initial Drizzle declarations for bookings/resources/CRM opportunities.
+- Run `52543946853` was observed IN_PROGRESS on earlier HEAD `e7bee8a2963a1a41f8cb5b1c55950260f87d315b`; it is not evidence for current HEAD and no 10/10 claim is made.
+- **BLOCKING INCOMPLETE WORK:** M44 booking REST/persistence/UI lifecycle, atomic O2C in-transaction draft-invoice integration, M46 update/stage/convert/close REST/persistence/UI, comprehensive PG16/17 and Chromium tests, migration full-chain expectation updates, OpenAPI parity, and required E4 matrix/progress/parity documentation are not yet implemented/verified. PR remains Draft; do not post RELEASE_READY or REVIEW_REQUEST, do not merge, and do not start PR #31.
+- Initial implementation requires continued build-out and review of migration 0039/Drizzle before any release claim. No CI result is recorded for the current HEAD.
