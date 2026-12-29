@@ -154,6 +154,21 @@ export const CancelWorkOrderPayloadSchema = z
     }
   });
 
+export const RecordWorkOrderActualCostPayloadSchema = z
+  .object({ actual_cost_minor: NonNegativeMinorStringSchema })
+  .strict()
+  .superRefine((val, ctx) => {
+    try {
+      assertInt64Range(parseBigIntMinorString(val.actual_cost_minor, "actual_cost_minor"));
+    } catch (err) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["actual_cost_minor"],
+        message: err instanceof Error ? err.message : "Invalid actual_cost_minor.",
+      });
+    }
+  });
+
 const CostTotalMinorSchema = z.string().regex(/^-?(0|[1-9]\d*)$/).nullable();
 
 /** Cost totals for one currency. Minor units of different currencies are never added together. */
