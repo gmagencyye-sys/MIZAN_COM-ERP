@@ -3523,3 +3523,14 @@ This is an append-only addendum. Prior execution history is retained without rew
 - P3 contract hardening: `ongoing_totals_by_currency` and `cancelled_actuals_by_currency` are now required in Zod/OpenAPI/Web API types. PostgreSQL coverage includes two completed work orders in SAR and USD, proving top-level single-currency totals are null and amounts remain separated in `totals_by_currency`.
 - Generated OpenAPI JSON was updated with the explicit cancel payload/command schemas. No migration, Workflow, permission catalog, Android source, Room v8, Firestore, production Online-Only guard, protected asset or `EXTERNAL_TRUTH_SNAPSHOT.json` was changed. Canonical permissions remain 257; no #258.
 - CI on the new exact HEAD: **not started at the time this documentation commit is authored**. No Run ID or result is recorded here; verify and record the exact-head 10/10 result separately after Actions starts.
+
+
+
+## 2026-12-29 — Owner-approved E4 re-sequencing and PR #28 execution
+
+- Verified PR #27 merge baseline: `main=941784c1a90052c7b67ba36a1e802171280f8a0f`, 36 migrations. Run #525 (`52419298875`) and exact main-push Run #526 (`52420902655`) each completed 10/10 SUCCESS; `AUDIT_PASS_MERGED` recorded.
+- New mandatory sequence: PR #28 M41 root closure → PR #29 M43 → PR #30 M44+M46 → PR #31 M47+M49 → PR #32 M50. Sequential; no next PR before the previous gate.
+- PR #28 branch: `feat/pr28-m41-nullable-actual-cost`. Forward migration `0037` is the only migration addition; only the two authorized workflow count literals may change 36→37.
+- Implementation scope includes nullable actual cost, field completion without financial cost, one-time pricing of completed/cancelled rows, official variance only for priced completed rows, independent pending-pricing count, role enforcement, REST/OpenAPI/Audit/Idempotency, per-order `assignEmployee`, and PG16/17 + Chromium evidence.
+- **Current state: PR #28 implementation in progress; no closure or merge claim.** Await exact-final-HEAD CI, then RELEASE_READY and Claude review. PR #29 must not start.
+- Android remains `GAP — OPEN_BLOCKED_BY_ANDROID_FREEZE`. Protected files and `company-accounting` remain untouched.
