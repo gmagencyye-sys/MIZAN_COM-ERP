@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { describe, it } from "node:test";
 import { computeCanonicalRequestHash } from "../src/contracts/canonical-hash.js";
 import { DEFAULT_MIGRATIONS_DIR, runForwardOnlyMigrations } from "../src/db/pg-migrator.js";
-import { createPgMembershipStore, createPgPersistencePort } from "../src/db/pg-repository.js";
+import { createPgMembershipStore, createPgPersistencePort, withTenantAppTransaction } from "../src/db/pg-repository.js";
 import { createMizanBackendApp } from "../src/http/app.js";
 import type { TokenVerifier, VerifiedTokenClaims } from "../src/security/trusted-context.js";
 import { createIsolatedDb as createSharedIsolatedDb } from "./isolated-db.js";
@@ -540,17 +540,26 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       const repeatedClose = await signedVersionedCommand({ app, method: "POST", path: closePath, aeId: aeA, token: "tok-e3-owner-a", payload: closePayload, expectedVersion: 3 });
       assert.equal(repeatedClose.status, 409, "Closed CRM opportunities cannot be closed or modified again.");
 
-      await db.adminExec.query(
-        `INSERT INTO public.posting_maps(id,accounting_entity_id,mapping_key,account_id,is_active,updated_by_user_id)
-         VALUES($1,$2,'ar_control',$3,true,$4) ON CONFLICT DO NOTHING`,
-        [randomUUID(), aeA, glArA, ownerA]
-      );
       const newPartyLead = await signedPost(app, "tok-e3-admin-a", aeA, "/crm/leads", { contact_name: "New Party Conversion", organization_name: "New Entity" });
       assert.equal(newPartyLead.status, 201, "Admin is permitted to create CRM leads.");
       const newPartyLeadId = ((await newPartyLead.json()) as any).resource_id as string;
       const newPartyConvertPath = `/api/v1/entities/${aeA}/crm/leads/${newPartyLeadId}/convert`;
       const newPartyPayload = { new_party: { display_name: "M46 Converted Customer" } };
-      const newPartyConvert = await signedVersionedCommand({ app, method: "POST", path: newPartyConvertPath, aeId: aeA, token: "tok-e3-admin-a", payload: newPartyPayload, expectedVersion: 1 });
+      await db.adminExec.query("DELETE FROM public.posting_maps WHERE accounting_entity_id=$1 AND mapping_key='ar_control'", [aeA]);
+      const noArControlMap = await signedVersionedCommand({ app, method: "POST", path: newPartyConvertPath, aeId: aeA, token: "tok-e3-admin-a", payload: newPartyPayload, expectedVersion: 1, idemKey: "m46-new-party-no-ar-map" });
+      assert.equal(noArControlMap.status, 409, "New-party conversion must fail closed without an active AR control mapping.");
+      const unchangedLead = await db.adminExec.query<{ stage: string; version: string }>(
+        "SELECT stage,version::text AS version FROM public.crm_leads WHERE accounting_entity_id=$1 AND id=$2",
+        [aeA,newPartyLeadId]
+      );
+      assert.equal(unchangedLead.rows[0]?.stage, "new");
+      assert.equal(unchangedLead.rows[0]?.version, "1");
+      await db.adminExec.query(
+        `INSERT INTO public.posting_maps(id,accounting_entity_id,mapping_key,account_id,is_active,updated_by_user_id)
+         VALUES($1,$2,'ar_control',$3,true,$4) ON CONFLICT DO NOTHING`,
+        [randomUUID(), aeA, glArA, ownerA]
+      );
+      const newPartyConvert = await signedVersionedCommand({ app, method: "POST", path: newPartyConvertPath, aeId: aeA, token: "tok-e3-admin-a", payload: newPartyPayload, expectedVersion: 1, idemKey: "m46-new-party-with-ar-map" });
       assert.equal(newPartyConvert.status, 200);
       const newPartyId = String(((await newPartyConvert.json()) as any).data.party_link_id);
       const newPartyLink = await db.adminExec.query<{ ar_account_id: string; currency_code: string; party_kind: string }>(
@@ -560,6 +569,16 @@ describe("Wave E3 — Commercial, Orders, POS, Delivery, Recurring & Purchase Or
       assert.equal(newPartyLink.rows[0]?.ar_account_id, glArA);
       assert.equal(newPartyLink.rows[0]?.currency_code, "SAR");
       assert.equal(newPartyLink.rows[0]?.party_kind, "customer");
+
+      const foreignCrmLeads = await app.request(`/api/v1/entities/${aeB}/crm/leads`, { headers: { Authorization: "Bearer tok-e3-owner-b" } });
+      assert.equal(foreignCrmLeads.status, 200);
+      assert.equal(((await foreignCrmLeads.json()) as any).data.items.length, 0, "CRM reads must remain accounting-entity isolated.");
+      await assert.rejects(() => withTenantAppTransaction(db.runner, aeA, async (tx) => {
+        await tx.query("DELETE FROM public.crm_opportunities WHERE accounting_entity_id=$1 AND id=$2", [aeA,convertedOpportunityId]);
+      }), /permission denied/i);
+      await assert.rejects(() => withTenantAppTransaction(db.runner, aeA, async (tx) => {
+        await tx.query("UPDATE public.crm_opportunities SET stage='proposal',version=version+1,updated_at_utc=now(),updated_by_user_id=$3 WHERE accounting_entity_id=$1 AND id=$2", [aeA,convertedOpportunityId,ownerA]);
+      }), /CRM|OPPORTUNITY|immutable|finalized/i);
 
       const crmInvoicesAfter = await db.adminExec.query<{ cnt: string }>("SELECT COUNT(*)::text AS cnt FROM public.sales_invoices WHERE accounting_entity_id=$1", [aeA]);
       const crmJournalsAfter = await db.adminExec.query<{ cnt: string }>("SELECT COUNT(*)::text AS cnt FROM public.journal_entries WHERE accounting_entity_id=$1", [aeA]);
