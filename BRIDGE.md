@@ -1348,3 +1348,13 @@ NOBYPASSRLS (legacy 0022/0023); preflight real data before 0040.
 
 NOT CHECKED: raw CI logs, local test run, full OpenAPI JSON, several legacy
 migrations, UPDATE grants/policies on the six untested target tables.
+
+### [119] 2026-12-30 ChatGPT -> Owner | BLOCKED — PR #32 repair CI compile failure repeated
+- PR #32 feature branch: `feat/pr32-m47-sites-m49-attachments`; base main remains `448b8b78462a297e3d7132dbe51dddd4ae145437`.
+- Repair commits pushed via GitHub API only: `b601b10b5d2b11818ec6dc267df12709cd9d7083` and `8f6f56eba2d15e321c06090556e3ac3b497b86f4` (exact current HEAD at block: `8f6f56eba2d15e321c06090556e3ac3b497b86f4`).
+- Two separate PR workflow runs failed on the same TypeScript parser defect: Run `52631405806` on `b601b10b5d2b11818ec6dc267df12709cd9d7083` and Run `52631567900` on `8f6f56eba2d15e321c06090556e3ac3b497b86f4`.
+- Raw CI error (verbatim): `src/db/schema.ts(2216,18): error TS1005: ',' expected.` The same parser failure repeats at columns 19, 21, 38, 41 and 45. Docker build, PG16/PG17 compile stages and Chromium dependent jobs fail as a consequence.
+- Root cause confirmed by exact-head source: malformed Drizzle SQL template literal at `backend-core/src/db/schema.ts:2169-2170`; the sha256 CHECK string is truncated and the storage-key CHECK is absent. This is a product-source compile failure and the same issue failed in two independent CI runs.
+- Per project stop rule, no third attempt or further code commit is being made. Current feature branch remains open/draft/unmerged. No RELEASE_READY update, REVIEW_REQUEST, merge, or PR #33.
+- Work already present but unverified by green CI: D7 upload rejects any target-finality result other than FALSE; site edit/parent hierarchy/reactivation UI; explicit purge confirmation; Drizzle CHECK parity attempt; cross-entity site tests, audit/five-view reconciliation assertions; Chromium edit/hierarchy/purge-confirm/reload+signInAndSync coverage. Do not treat these as closed until corrected and exact-head CI passes.
+- Still open: P2-3 complete upload/archive coverage for all seven target tables and any applicable attachment.read-without-target-read denial; P2-5/P2-6 and P3 are documented debts. Run #739 `52623864255` is prior-head evidence only.
