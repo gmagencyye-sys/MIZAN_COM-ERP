@@ -335,7 +335,6 @@ export function registerE3Routes(deps: {
     const { aeId, ctx, e3 } = await authAndPerm(c, "crm_lead.convert");
     const cmd = await parseE3Command({ c, schema: ConvertCrmLeadPayloadSchema, method: "POST", path: `/api/v1/entities/${aeId}/crm/leads/${leadId}/convert`, aeId, label: "CRM lead conversion", requireIdempotencyKeyHeader });
     if (cmd.expectedVersion === undefined) throw new MizanApiError("VALIDATION_FAILED", "expected_version is required.");
-    if (cmd.payload.new_party) assertPermission(ctx.actor.role_code, "party_link.create");
     const out = await e3.convertCrmLead({ ctx, ...cmd, leadId, expectedVersion: cmd.expectedVersion, nowUtcIso: clock.nowUtcIso(), meta });
     return c.json(out.body, out.statusCode);
   });

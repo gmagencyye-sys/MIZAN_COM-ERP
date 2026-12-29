@@ -121,8 +121,8 @@ ALTER TABLE public.bookings
     ),
   ADD CONSTRAINT chk_bookings_tax_snapshot
     CHECK (
-      (tax_rate_id_snapshot IS NOT NULL) <> (tax_category_snapshot IS NOT NULL)
-      OR (tax_rate_id_snapshot IS NULL AND tax_category_snapshot IS NULL)
+      (tax_rate_id_snapshot IS NULL AND tax_category_snapshot IS NULL)
+      OR (tax_category_snapshot IS NOT NULL AND tax_category_snapshot IN ('standard', 'zero_rated', 'exempt', 'out_of_scope'))
     );
 
 -- CRM lifecycle/version/audit fields on the two existing tables.

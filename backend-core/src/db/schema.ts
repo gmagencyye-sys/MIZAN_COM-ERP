@@ -1127,7 +1127,8 @@ export const bookings = pgTable(
     }),
     check("chk_bookings_status", sql`${t.status} IN ('tentative','confirmed','checked_in','completed','cancelled')`),
     check("chk_bookings_whole_minute", sql`date_trunc('minute', ${t.startsAtUtc}) = ${t.startsAtUtc} AND date_trunc('minute', ${t.endsAtUtc}) = ${t.endsAtUtc} AND ${t.endsAtUtc} > ${t.startsAtUtc}`),
-    check("chk_bookings_tax_snapshot", sql`(${t.taxRateIdSnapshot} IS NOT NULL) <> (${t.taxCategorySnapshot} IS NOT NULL) OR (${t.taxRateIdSnapshot} IS NULL AND ${t.taxCategorySnapshot} IS NULL)`),
+    check("chk_bookings_price_snapshot", sql`(${t.priceRateMinor} IS NULL OR ${t.priceRateMinor} >= 0) AND (${t.priceSlotMinutes} IS NULL OR ${t.priceSlotMinutes} > 0) AND (${t.billableSlots} IS NULL OR ${t.billableSlots} > 0) AND (${t.subtotalMinor} IS NULL OR ${t.subtotalMinor} >= 0) AND (${t.taxAmountMinor} IS NULL OR ${t.taxAmountMinor} >= 0) AND (${t.totalMinor} IS NULL OR ${t.totalMinor} >= 0)`),
+    check("chk_bookings_tax_snapshot", sql`(${t.taxRateIdSnapshot} IS NULL AND ${t.taxCategorySnapshot} IS NULL) OR (${t.taxCategorySnapshot} IS NOT NULL AND ${t.taxCategorySnapshot} IN ('standard','zero_rated','exempt','out_of_scope'))`),
   ]
 );
 

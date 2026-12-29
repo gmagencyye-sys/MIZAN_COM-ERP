@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { computeTaxMinor } from "../accounting/money-engine.js";
+import { assertInt64Range, computeTaxMinor, MoneyOverflowError, safeAdd } from "../accounting/money-engine.js";
 import { calculateBookingBillableSlots } from "../contracts/m44-bookings-schemas.js";
 
 import {
@@ -49,6 +49,7 @@ async function lookupE4Idem(
   aeId: string,
   idempotencyKey: string
 ): Promise<StoredIdempotencyRecord | null> {
+  await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, [aeId, idempotencyKey]);
   const res = await tx.query<{
     idempotency_key: string;
     request_hash: string;
@@ -144,6 +145,9 @@ function mapE4PgError(err: unknown): never {
   const pgErr = err as { code?: string; message?: string; constraint?: string };
   const msg = pgErr?.message ?? "PostgreSQL operation failed.";
   const code = pgErr?.code ?? "";
+  if (err instanceof MoneyOverflowError || code === "22003") {
+    throw new MizanApiError("VALIDATION_FAILED", "Booking monetary amount exceeds the signed 64-bit BIGINT range.", { sqlstate: code || "22003" });
+  }
   if (code === "23P01") throw new MizanApiError("CONFLICT", "The selected booking resource is already reserved for part of this time range.", { conflict_reason: "BOOKING_SLOT_UNAVAILABLE", sqlstate: code });
   if (code === "23514") throw new MizanApiError("VALIDATION_FAILED", "Booking database invariant was violated.", { sqlstate: code });
   if (code === "55000") throw new MizanApiError("CONFLICT", msg, { conflict_reason: "IMMUTABLE_RECORD", sqlstate: code });
@@ -173,7 +177,7 @@ export function createPgE4PersistencePort(runner: PgSessionRunner, insertDraftSa
     const res = await tx.query<Record<string, unknown>>(
       `SELECT r.id, r.resource_code, r.name, r.currency_code, r.slot_rate_minor::text AS slot_rate_minor,
               r.slot_minutes, r.tax_rate_id, r.tax_category, r.is_active,
-              tr.rate_bps, tr.is_active AS tax_rate_active
+              tr.rate_bps, tr.tax_category AS tax_rate_category, tr.is_active AS tax_rate_active
        FROM public.booking_resources r
        LEFT JOIN public.tax_rates tr ON tr.accounting_entity_id=r.accounting_entity_id AND tr.id=r.tax_rate_id
        WHERE r.accounting_entity_id=$1 AND r.id=$2 FOR UPDATE OF r`,
@@ -185,12 +189,17 @@ export function createPgE4PersistencePort(runner: PgSessionRunner, insertDraftSa
     const taxRateId = row["tax_rate_id"] as string | null;
     const taxCategory = row["tax_category"] as string | null;
     let taxRateBps = 0;
+    let taxCategorySnapshot = taxCategory;
     if (taxRateId) {
       if (row["tax_rate_active"] !== true) throw new MizanApiError("CONFLICT", "Booking resource tax rate is missing or inactive.", { conflict_reason: "BOOKING_TAX_POLICY_INVALID" });
+      if (typeof row["tax_rate_category"] !== "string") {
+        throw new MizanApiError("CONFLICT", "Configured tax rate must have an explicit tax_category before it can be booked.", { conflict_reason: "BOOKING_TAX_CATEGORY_REQUIRED" });
+      }
       taxRateBps = Number(row["rate_bps"]);
+      taxCategorySnapshot = row["tax_rate_category"];
     }
     return {
-      taxRateId, taxCategorySnapshot: taxRateId ? null : taxCategory, taxRateBps,
+      taxRateId, taxCategorySnapshot, taxRateBps,
       slotRateMinor: BigInt(String(row["slot_rate_minor"])),
       slotMinutes: BigInt(Number(row["slot_minutes"])),
       currencyCode: String(row["currency_code"]),
@@ -204,14 +213,15 @@ export function createPgE4PersistencePort(runner: PgSessionRunner, insertDraftSa
     }
     const durationMinutes = BigInt(durationMs / 60_000);
     const billableSlots = calculateBookingBillableSlots(durationMinutes, resource.slotMinutes);
-    const subtotalMinor = resource.slotRateMinor * billableSlots;
+    const subtotalMinor = assertInt64Range(resource.slotRateMinor * billableSlots);
     const taxAmountMinor = computeTaxMinor(subtotalMinor, resource.taxRateBps);
+    const totalMinor = safeAdd(subtotalMinor, taxAmountMinor);
     return {
       priceRateMinor: resource.slotRateMinor.toString(), priceCurrencyCode: resource.currencyCode,
       priceSlotMinutes: Number(resource.slotMinutes), billableSlots: billableSlots.toString(),
       subtotalMinor: subtotalMinor.toString(), taxRateIdSnapshot: resource.taxRateId,
       taxCategorySnapshot: resource.taxCategorySnapshot, taxRateBpsSnapshot: resource.taxRateBps,
-      taxAmountMinor: taxAmountMinor.toString(), totalMinor: (subtotalMinor + taxAmountMinor).toString(),
+      taxAmountMinor: taxAmountMinor.toString(), totalMinor: totalMinor.toString(),
     };
   }
 
@@ -235,7 +245,7 @@ export function createPgE4PersistencePort(runner: PgSessionRunner, insertDraftSa
         if(booking["status"]!=="completed")throw new MizanApiError("CONFLICT","A draft invoice can only be created for a completed booking.",{conflict_reason:"BOOKING_NOT_COMPLETED"});
         if(booking["sales_invoice_id"]!==null)throw new MizanApiError("CONFLICT","A draft invoice has already been linked to this booking.",{conflict_reason:"BOOKING_INVOICE_ALREADY_CREATED"});
         if(!booking["party_link_id"])throw new MizanApiError("CONFLICT","Booking has no customer party link.",{conflict_reason:"BOOKING_CUSTOMER_REQUIRED"});
-        if(booking["price_rate_minor"]===null||booking["price_currency_code"]===null||booking["billable_slots"]===null||booking["tax_rate_bps_snapshot"]===null||((booking["tax_rate_id_snapshot"]===null)===(booking["tax_category_snapshot"]===null)))throw new MizanApiError("CONFLICT","Booking is missing a complete immutable price/tax snapshot.",{conflict_reason:"BOOKING_SNAPSHOT_MISSING"});
+        if(booking["price_rate_minor"]===null||booking["price_currency_code"]===null||booking["billable_slots"]===null||booking["tax_rate_bps_snapshot"]===null||booking["tax_category_snapshot"]===null)throw new MizanApiError("CONFLICT","Booking is missing a complete immutable price/tax snapshot.",{conflict_reason:"BOOKING_SNAPSHOT_MISSING"});
         const issueDate=nowUtcIso.slice(0,10);
         if(payload.due_date<issueDate)throw new MizanApiError("VALIDATION_FAILED","due_date cannot precede issue_date.",{field_errors:[{path:"payload.due_date",code:"DATE_ORDER",message:"due_date must be >= issue_date."}]});
         const period=await tx.query<{id:string}>(`SELECT id FROM public.fiscal_periods WHERE accounting_entity_id=$1 AND status='open' AND start_date<=$2::date AND end_date>=$2::date ORDER BY start_date DESC LIMIT 1`,[aeId,issueDate]);
@@ -255,8 +265,8 @@ export function createPgE4PersistencePort(runner: PgSessionRunner, insertDraftSa
         const party=await tx.query<{id:string;party_kind:string;is_active:boolean}>(`SELECT id,party_kind,is_active FROM public.accounting_entity_party_links WHERE accounting_entity_id=$1 AND id=$2 FOR SHARE`,[aeId,booking["party_link_id"]]);
         if(!party.rows[0]||!party.rows[0].is_active||(party.rows[0].party_kind!=="customer"&&party.rows[0].party_kind!=="both"))throw new MizanApiError("CONFLICT","Booking customer is not an active customer party link in this entity.",{conflict_reason:"BOOKING_CUSTOMER_INVALID"});
         const rateId=booking["tax_rate_id_snapshot"] as string|null;
-        const taxCategory: string = rateId ? (Number(booking["tax_rate_bps_snapshot"])===0?"zero_rated":"standard") : String(booking["tax_category_snapshot"]);
-        const lineTaxCategory = booking["tax_category_snapshot"] as "exempt" | "zero_rated" | "out_of_scope";
+        const taxCategory = String(booking["tax_category_snapshot"]);
+        const lineTaxCategory = taxCategory as "exempt" | "zero_rated" | "out_of_scope";
         const invoicePayload:CreateSalesInvoicePayload={
           party_id:String(booking["party_link_id"]),fiscal_period_id:period.rows[0].id,
           issue_date:issueDate,due_date:payload.due_date,currency_code:currency,exchange_rate:exchangeRate,

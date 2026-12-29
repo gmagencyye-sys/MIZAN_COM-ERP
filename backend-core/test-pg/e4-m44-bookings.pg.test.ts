@@ -316,6 +316,16 @@ describe("PR #30 M44 — resource bookings, BigInt snapshots, atomic draft invoi
         persistence: createPgPersistencePort(db.runner),
       });
 
+      const exemptRateId = randomUUID();
+      const outOfScopeRateId = randomUUID();
+      const standardRateId = randomUUID();
+      await db.adminExec.query(
+        `INSERT INTO public.tax_rates(id,accounting_entity_id,code,name,rate_bps,tax_category,is_active,created_by_user_id)
+         VALUES($1,$4,'M44-EXEMPT','M44 Exempt',0,'exempt',true,$5),
+               ($2,$4,'M44-OOS','M44 Out of Scope',0,'out_of_scope',true,$5),
+               ($3,$4,'M44-STANDARD','M44 Standard',10000,'standard',true,$5)`,
+        [exemptRateId,outOfScopeRateId,standardRateId,world.aeA,world.ownerA]
+      );
       const resourcePayload = { resource_code: "ROOM-M44", name: "Meeting Room M44", currency_code: "SAR", slot_rate_minor: "10000", slot_minutes: 60, tax_category: "exempt" };
       const resourcePath = `/api/v1/entities/${world.aeA}/booking-resources`;
       const resourceRes = await signedCommand({ app, method: "POST", path: resourcePath, aeId: world.aeA, token: "tok-m39-owner-a", payload: resourcePayload });
@@ -341,6 +351,22 @@ describe("PR #30 M44 — resource bookings, BigInt snapshots, atomic draft invoi
       assert.equal(replay.status, 200);
       const collision = await signedCommand({ app, method: "POST", path: bookingPath, aeId: world.aeA, token: "tok-m39-owner-a", payload: { ...bookingPayload, ends_at_utc: "2026-12-30T12:00Z" }, idemKey: "m44-booking-create-1" });
       assert.equal(collision.status, 409);
+
+      const concurrentPayload = { ...bookingPayload, starts_at_utc: "2026-12-30T20:00Z", ends_at_utc: "2026-12-30T21:00Z" };
+      const concurrent = await Promise.all([
+        signedCommand({ app, method: "POST", path: bookingPath, aeId: world.aeA, token: "tok-m39-owner-a", payload: concurrentPayload, idemKey: "m44-booking-concurrent-1" }),
+        signedCommand({ app, method: "POST", path: bookingPath, aeId: world.aeA, token: "tok-m39-owner-a", payload: concurrentPayload, idemKey: "m44-booking-concurrent-1" }),
+      ]);
+      assert.deepEqual(concurrent.map((x) => x.status).sort(), [200, 201]);
+      assert.equal(concurrent[0]!.json["resource_id"], concurrent[1]!.json["resource_id"]);
+      const concurrentCounts = await db.adminExec.query<{ bookings: string; idem: string }>(
+        `SELECT
+           (SELECT COUNT(*)::text FROM public.bookings WHERE accounting_entity_id=$1 AND starts_at_utc='2026-12-30T20:00Z') AS bookings,
+           (SELECT COUNT(*)::text FROM public.idempotency_records WHERE accounting_entity_id=$1 AND idempotency_key='m44-booking-concurrent-1') AS idem`,
+        [world.aeA]
+      );
+      assert.equal(concurrentCounts.rows[0]?.bookings, "1");
+      assert.equal(concurrentCounts.rows[0]?.idem, "1");
 
       const resourceUpdate = await signedCommand({
         app, method: "PATCH", path: `${resourcePath}/${resourceId}`, aeId: world.aeA,
@@ -412,6 +438,61 @@ describe("PR #30 M44 — resource bookings, BigInt snapshots, atomic draft invoi
         return id;
       };
 
+      const taxCategoryCases = [
+        { category: "exempt", rateId: exemptRateId, resourceCode: "ROOM-TAX-EXEMPT", start: "2026-12-31T08:00Z", end: "2026-12-31T09:00Z" },
+        { category: "out_of_scope", rateId: outOfScopeRateId, resourceCode: "ROOM-TAX-OOS", start: "2026-12-31T09:00Z", end: "2026-12-31T10:00Z" },
+      ] as const;
+      for (const taxCase of taxCategoryCases) {
+        const taxResource = await signedCommand({
+          app, method: "POST", path: resourcePath, aeId: world.aeA, token: "tok-m39-owner-a",
+          payload: { ...resourcePayload, resource_code: taxCase.resourceCode, tax_category: undefined, tax_rate_id: taxCase.rateId },
+        });
+        assert.equal(taxResource.status, 201);
+        const taxBooking = await createCompleted(String(taxResource.json["resource_id"]), taxCase.start, taxCase.end, world.tenantLinkA);
+        const taxInvoice = await signedCommand({
+          app, method: "POST", path: `/api/v1/bookings/${taxBooking}/draft-invoice?ae_id=${world.aeA}`,
+          aeId: world.aeA, token: "tok-m39-op-a", payload: dueDate, idemKey: `m44-tax-${taxCase.category}`,
+        });
+        assert.equal(taxInvoice.status, 201);
+        const taxInvoiceId = String(taxInvoice.json["resource_id"]);
+        const invoiceTax = await db.adminExec.query<{ tax_category_snapshot: string }>(
+          "SELECT tax_category_snapshot FROM public.sales_invoice_lines WHERE accounting_entity_id=$1 AND sales_invoice_id=$2 AND line_no=1",
+          [world.aeA, taxInvoiceId]
+        );
+        assert.equal(invoiceTax.rows[0]?.tax_category_snapshot, taxCase.category);
+        const bookingTax = await db.adminExec.query<{ tax_category_snapshot: string }>(
+          "SELECT tax_category_snapshot FROM public.bookings WHERE accounting_entity_id=$1 AND id=$2",
+          [world.aeA, taxBooking]
+        );
+        assert.equal(bookingTax.rows[0]?.tax_category_snapshot, taxCase.category);
+      }
+
+      const overInt64Resource = await signedCommand({
+        app, method: "POST", path: resourcePath, aeId: world.aeA, token: "tok-m39-owner-a",
+        payload: { ...resourcePayload, resource_code: "ROOM-INT64-OVER", slot_rate_minor: "9223372036854775808" },
+      });
+      assert.equal(overInt64Resource.status, 422);
+      const maxInt64Resource = await signedCommand({
+        app, method: "POST", path: resourcePath, aeId: world.aeA, token: "tok-m39-owner-a",
+        payload: { ...resourcePayload, resource_code: "ROOM-INT64-MAX", slot_rate_minor: "9223372036854775807" },
+      });
+      assert.equal(maxInt64Resource.status, 201);
+      const multiplyOverflow = await signedCommand({
+        app, method: "POST", path: bookingPath, aeId: world.aeA, token: "tok-m39-owner-a",
+        payload: { booking_resource_id: String(maxInt64Resource.json["resource_id"]), starts_at_utc: "2026-12-31T11:00Z", ends_at_utc: "2026-12-31T13:00Z", status: "confirmed" },
+      });
+      assert.equal(multiplyOverflow.status, 422);
+      const addOverflowResource = await signedCommand({
+        app, method: "POST", path: resourcePath, aeId: world.aeA, token: "tok-m39-owner-a",
+        payload: { ...resourcePayload, resource_code: "ROOM-INT64-ADD", slot_rate_minor: "5000000000000000000", tax_category: undefined, tax_rate_id: standardRateId },
+      });
+      assert.equal(addOverflowResource.status, 201);
+      const addOverflow = await signedCommand({
+        app, method: "POST", path: bookingPath, aeId: world.aeA, token: "tok-m39-owner-a",
+        payload: { booking_resource_id: String(addOverflowResource.json["resource_id"]), starts_at_utc: "2026-12-31T14:00Z", ends_at_utc: "2026-12-31T15:00Z", status: "confirmed" },
+      });
+      assert.equal(addOverflow.status, 422);
+
       const invalidDueDateBooking = await createCompleted(resourceId, "2026-12-30T12:00Z", "2026-12-30T13:00Z", world.tenantLinkA);
       const earlyDueDate = await signedCommand({
         app,
@@ -422,6 +503,21 @@ describe("PR #30 M44 — resource bookings, BigInt snapshots, atomic draft invoi
         payload: { due_date: new Date(Date.now() - 86400000).toISOString().slice(0,10) },
       });
       assert.equal(earlyDueDate.status, 422);
+
+      const triggerAttackBooking = await createCompleted(resourceId, "2026-12-31T17:00Z", "2026-12-31T18:00Z", world.tenantLinkA);
+      await assert.rejects(
+        () => db.adminExec.query(
+          `UPDATE public.bookings
+           SET sales_invoice_id=$3, price_rate_minor=price_rate_minor+1,
+               tax_amount_minor=tax_amount_minor+1,
+               starts_at_utc=starts_at_utc+interval '1 hour',
+               ends_at_utc=ends_at_utc+interval '1 hour',
+               version=version+1,updated_at_utc=now(),updated_by_user_id=$4
+           WHERE accounting_entity_id=$1 AND id=$2`,
+          [world.aeA, triggerAttackBooking, invoiceId, world.ownerA]
+        ),
+        /BOOKING_FINALIZED_IMMUTABLE/
+      );
 
       const noCustomerBooking = await createCompleted(resourceId, "2026-12-30T13:00Z", "2026-12-30T14:00Z");
       const noCustomerInvoice = await signedCommand({ app, method: "POST", path: `/api/v1/bookings/${noCustomerBooking}/draft-invoice?ae_id=${world.aeA}`, aeId: world.aeA, token: "tok-m39-op-a", payload: dueDate });
@@ -488,6 +584,13 @@ describe("PR #30 M44 — resource bookings, BigInt snapshots, atomic draft invoi
          UNION ALL SELECT COALESCE(SUM(ABS(variance_minor)),0)::text FROM public.v_reconciliation_fixed_assets`
       );
       assert.ok(reconciliation.rows.every((x) => x.variance === "0"));
+      const forceRls = await db.adminExec.query<{ count: string }>(
+        `SELECT COUNT(*)::text AS count
+         FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+         WHERE n.nspname='public' AND c.relkind IN ('r','p')
+           AND c.relrowsecurity=true AND c.relforcerowsecurity=true`
+      );
+      assert.equal(forceRls.rows[0]?.count, "152");
     } finally { await db.close(); }
   });
 });

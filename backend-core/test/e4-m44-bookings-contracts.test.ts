@@ -40,6 +40,13 @@ describe("M44 booking contracts and BigInt slot billing", () => {
     }).success, false);
   });
 
+  it("rejects minor-unit values above the signed INT64 ceiling", () => {
+    const base = { resource_code: "ROOM-INT64", name: "INT64 Room", currency_code: "SAR", slot_minutes: 60, tax_category: "exempt" };
+    assert.equal(CreateBookingResourcePayloadSchema.safeParse({ ...base, slot_rate_minor: "9223372036854775807" }).success, true);
+    assert.equal(CreateBookingResourcePayloadSchema.safeParse({ ...base, slot_rate_minor: "9223372036854775808" }).success, false);
+    assert.equal(UpdateBookingResourcePayloadSchema.safeParse({ slot_rate_minor: "9223372036854775808" }).success, false);
+  });
+
   it("enforces exactly one tax source and positive slot_minutes", () => {
     const base = {
       resource_code: "ROOM-1", name: "Meeting Room", currency_code: "SAR",

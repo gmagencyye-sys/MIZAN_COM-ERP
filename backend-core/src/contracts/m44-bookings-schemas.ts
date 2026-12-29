@@ -1,6 +1,10 @@
 import { z } from "zod";
 
-const MinorStringSchema = z.string().regex(/^(0|[1-9][0-9]*)$/, "Must be a non-negative integer minor-unit string.");
+const MAX_INT64_MINOR = 9223372036854775807n;
+const MinorStringSchema = z.string()
+  .regex(/^(0|[1-9][0-9]*)$/, "Must be a non-negative integer minor-unit string.")
+  .refine((value) => /^(0|[1-9][0-9]*)$/.test(value) && BigInt(value) <= MAX_INT64_MINOR,
+    "Amount exceeds the signed 64-bit BIGINT maximum.");
 const UtcMinuteSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/, "Timestamp must be an ISO-8601 whole-minute timestamp without seconds.");
 const TaxCategorySchema = z.enum(["exempt", "zero_rated", "out_of_scope"]);
 
