@@ -1366,6 +1366,13 @@ describe("M43 Production & Manufacturing Orders — PostgreSQL / REST vertical c
           has_table_privilege('mizan_app','public.postings','SELECT') AS postings_select_ok,
           has_table_privilege('mizan_app','public.postings','INSERT') AS postings_insert_ok,
           has_table_privilege('mizan_app','public.fiscal_periods','SELECT') AS period_select_ok,
+          has_table_privilege('mizan_app','public.items','SELECT') AS items_select_ok,
+          has_table_privilege('mizan_app','public.units_of_measure','SELECT') AS uom_select_ok,
+          has_table_privilege('mizan_app','public.bom_headers','SELECT') AS bom_headers_select_ok,
+          has_table_privilege('mizan_app','public.bom_lines','SELECT') AS bom_lines_select_ok,
+          has_table_privilege('mizan_app','public.warehouses','SELECT') AS warehouses_select_ok,
+          has_table_privilege('mizan_app','public.posting_maps','SELECT') AS posting_maps_select_ok,
+          has_table_privilege('mizan_app','public.ledger_accounts','SELECT') AS ledger_accounts_select_ok,
           has_table_privilege('mizan_app','public.document_state_events','INSERT') AS state_event_insert_ok,
           has_function_privilege('mizan_app','public.fn_append_audit_log(uuid,uuid,uuid,text,text,text,text,uuid,text,text,text)','EXECUTE') AS audit_execute_ok`
       );
@@ -1375,7 +1382,7 @@ describe("M43 Production & Manufacturing Orders — PostgreSQL / REST vertical c
         fifo_select_ok:true,fifo_insert_ok:true,fifo_update_ok:true,
         stock_select_ok:true,stock_insert_ok:true,stock_update_ok:true,
         journal_select_ok:true,journal_insert_ok:true,postings_select_ok:true,postings_insert_ok:true,
-        period_select_ok:true,state_event_insert_ok:true,audit_execute_ok:true,
+        period_select_ok:true,items_select_ok:true,uom_select_ok:true,bom_headers_select_ok:true,bom_lines_select_ok:true,warehouses_select_ok:true,posting_maps_select_ok:true,ledger_accounts_select_ok:true,state_event_insert_ok:true,audit_execute_ok:true,
       });
 
       const inventoryMap = await db.adminExec.query<{ account_id: string }>(
