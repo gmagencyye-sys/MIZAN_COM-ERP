@@ -446,6 +446,384 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
     );
   }
 
+  async function insertDraftSalesInvoiceInTx(tx: SqlExecutor, params: {
+    readonly ctx: TrustedRequestContext;
+    readonly commandId: string;
+    readonly executionMode: string;
+    readonly idempotencyKey: string;
+    readonly requestHash: string;
+    readonly payload: CreateSalesInvoicePayload;
+    readonly nowUtcIso: string;
+    readonly meta: ResponseMeta;
+    readonly taxSnapshotOverride?: { readonly taxRateId: string | null; readonly taxCategory: string; readonly rateBps: number };
+  }): Promise<CommandExecutionResult> {
+    const { ctx, commandId, executionMode, idempotencyKey, requestHash, payload, nowUtcIso, meta, taxSnapshotOverride } = params;
+    const aeId = ctx.entity.accounting_entity_id;
+          if (payload.due_date < payload.issue_date) {
+            throw new MizanApiError("VALIDATION_FAILED", "due_date cannot precede issue_date.", {
+              field_errors: [{ path: "payload.due_date", code: "DATE_ORDER", message: "due_date must be >= issue_date." }],
+            });
+          }
+
+          const periodRes = await tx.query<{ id: string; status: string; start_date: string; end_date: string }>(
+            `SELECT id, status, start_date::text, end_date::text FROM public.fiscal_periods
+             WHERE accounting_entity_id = $1 AND id = $2
+             LIMIT 1`,
+            [aeId, payload.fiscal_period_id]
+          );
+          const period = periodRes.rows[0];
+          if (!period) {
+            throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Fiscal period not found within authorized entity scope.", {
+              resource_type: "fiscal_period",
+            });
+          }
+          if (period.status !== "open") {
+            throw new MizanApiError("PERIOD_CLOSED", `Fiscal period ${period.id} is '${period.status}' and closed for invoicing.`, {
+              fiscal_period_id: period.id,
+              period_status: period.status,
+            });
+          }
+          if (payload.issue_date < period.start_date || payload.issue_date > period.end_date) {
+            throw new MizanApiError("PERIOD_CLOSED", `Issue date ${payload.issue_date} falls outside fiscal period bounds.`, {
+              accounting_date: payload.issue_date,
+            });
+          }
+
+          const partyRes = await tx.query<{ id: string; is_active: boolean; party_kind: string }>(
+            `SELECT id, is_active, party_kind FROM public.accounting_entity_party_links
+             WHERE accounting_entity_id = $1 AND id = $2`,
+            [aeId, payload.party_id]
+          );
+          const party = partyRes.rows[0];
+          if (!party) {
+            throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Customer not found within authorized entity scope.", {
+              resource_type: "customer",
+            });
+          }
+          if (!party.is_active) {
+            throw new MizanApiError("VALIDATION_FAILED", "Customer is archived/inactive and cannot be invoiced.");
+          }
+          if (party.party_kind !== "customer" && party.party_kind !== "both") {
+            throw new MizanApiError("VALIDATION_FAILED", "Party link must have role 'customer' or 'both' for sales invoices.");
+          }
+
+          const currRes = await tx.query<{ code: string; minor_unit_scale: number; is_base: boolean }>(
+            `SELECT code, minor_unit_scale, is_base FROM public.currencies WHERE accounting_entity_id = $1`,
+            [aeId]
+          );
+          const baseCurrencies = currRes.rows.filter((c) => c.is_base);
+          if (baseCurrencies.length !== 1) {
+            throw new MizanApiError("CONFLICT", "Accounting entity must have exactly one configured base currency.", {
+              conflict_reason: "BASE_CURRENCY_NOT_CONFIGURED",
+            });
+          }
+          const txnCurrency = currRes.rows.find((c) => c.code === payload.currency_code);
+          if (!txnCurrency) {
+            throw new MizanApiError("CONFLICT", `Currency '${payload.currency_code}' is not configured for this accounting entity.`, {
+              conflict_reason: "CURRENCY_NOT_CONFIGURED",
+            });
+          }
+          const normalizedFx = normalizeExchangeRate(payload.exchange_rate);
+          if (txnCurrency.is_base && normalizedFx !== "1.000000") {
+            throw new MizanApiError("VALIDATION_FAILED", "Base currency invoices must have exchange_rate = 1.000000.");
+          }
+
+          let subtotal = 0n;
+          let taxTotal = 0n;
+          let totalCost = 0n;
+          const computedLines: {
+            readonly lineNo: number;
+            readonly itemId: string | null;
+            readonly warehouseId: string | null;
+            readonly itemBatchId: string | null;
+            readonly lotNumber: string | null;
+            readonly description: string;
+            readonly quantityScaled: bigint;
+            readonly unitScale: number;
+            readonly unitPriceMinor: bigint;
+            readonly lineGrossMinor: bigint;
+            readonly taxRateId: string | null;
+            readonly taxCategorySnapshot: string;
+            readonly taxRateBps: number;
+            readonly taxAmountMinor: bigint;
+            readonly unitCostMinor: bigint | null;
+            readonly lineCostMinor: bigint;
+          }[] = [];
+
+          for (let i = 0; i < payload.lines.length; i++) {
+            const line = payload.lines[i]!;
+            let itemId: string | null = line.item_id ?? null;
+            let warehouseId: string | null = line.warehouse_id ?? null;
+
+            if (itemId) {
+              const itemRes = await tx.query<{ id: string; is_active: boolean; item_type: string }>(
+                `SELECT id, is_active, item_type FROM public.items
+                 WHERE accounting_entity_id = $1 AND id = $2`,
+                [aeId, itemId]
+              );
+              const item = itemRes.rows[0];
+              if (!item) {
+                throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Item ${itemId} not found in entity.`, {
+                  resource_type: "item",
+                });
+              }
+              if (!item.is_active) {
+                throw new MizanApiError("VALIDATION_FAILED", `Item ${itemId} is deactivated and cannot be sold.`);
+              }
+              if (item.item_type === "stock" && !warehouseId) {
+                throw new MizanApiError("VALIDATION_FAILED", `Stock item line ${i + 1} requires a warehouse_id.`);
+              }
+            }
+            if (warehouseId) {
+              const whRes = await tx.query<{ id: string; status: string }>(
+                `SELECT id, status FROM public.warehouses
+                 WHERE accounting_entity_id = $1 AND id = $2`,
+                [aeId, warehouseId]
+              );
+              const wh = whRes.rows[0];
+              if (!wh) {
+                throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Warehouse ${warehouseId} not found in entity.`, {
+                  resource_type: "warehouse",
+                });
+              }
+              if (wh.status !== "active") {
+                throw new MizanApiError("CONFLICT", `Warehouse ${warehouseId} is '${wh.status}' and cannot be used for sales.`, {
+                  conflict_reason: "WAREHOUSE_NOT_ACTIVE",
+                });
+              }
+            }
+
+            const qtyScaled = parseBigIntMinorString(line.quantity_scaled, "quantity_scaled");
+            const unitPrice = parseBigIntMinorString(line.unit_price_minor, "unit_price_minor");
+            const lineGross = computeLineGrossMinor(qtyScaled, unitPrice, line.unit_scale);
+
+            let resolvedTaxRateId: string | null = null;
+            let resolvedTaxCategory: string;
+            let resolvedTaxBps = 0;
+            if (taxSnapshotOverride && i === 0) {
+              resolvedTaxRateId = taxSnapshotOverride.taxRateId;
+              resolvedTaxCategory = taxSnapshotOverride.taxCategory;
+              resolvedTaxBps = taxSnapshotOverride.rateBps;
+            } else if (line.tax_rate_id) {
+              const trRes = await tx.query<{
+                id: string;
+                rate_bps: number;
+                is_active: boolean;
+                tax_category: string | null;
+              }>(
+                `SELECT id, rate_bps, is_active, tax_category
+                 FROM public.tax_rates
+                 WHERE accounting_entity_id = $1 AND id = $2
+                 LIMIT 1`,
+                [aeId, line.tax_rate_id]
+              );
+              const tr = trRes.rows[0];
+              if (!tr || !tr.is_active) {
+                throw new MizanApiError("VALIDATION_FAILED", `Configured tax rate ${line.tax_rate_id} not found or inactive.`);
+              }
+              resolvedTaxRateId = tr.id;
+              resolvedTaxBps = Number(tr.rate_bps);
+              resolvedTaxCategory = tr.tax_category ?? (resolvedTaxBps === 0 ? "zero_rated" : "standard");
+            } else if (line.tax_category) {
+              resolvedTaxCategory = line.tax_category;
+              resolvedTaxBps = 0;
+            } else {
+              throw new MizanApiError("VALIDATION_FAILED", `Line ${i + 1} requires either tax_rate_id or tax_category.`);
+            }
+
+            const lineTax = computeTaxMinor(lineGross, resolvedTaxBps);
+            subtotal = safeAdd(subtotal, lineGross);
+            taxTotal = safeAdd(taxTotal, lineTax);
+            let unitCostMinor: bigint | null = null;
+            let lineCostMinor = 0n;
+            if (line.unit_cost_minor !== undefined) {
+              unitCostMinor = parseBigIntMinorString(line.unit_cost_minor, "unit_cost_minor");
+              lineCostMinor = computeLineGrossMinor(qtyScaled, unitCostMinor, line.unit_scale);
+              totalCost = safeAdd(totalCost, lineCostMinor);
+            }
+            computedLines.push({
+              lineNo: i + 1,
+              itemId,
+              warehouseId,
+              itemBatchId: line.item_batch_id ?? null,
+              lotNumber: line.lot_number?.trim() || null,
+              description: line.description.trim(),
+              quantityScaled: qtyScaled,
+              unitScale: line.unit_scale,
+              unitPriceMinor: unitPrice,
+              lineGrossMinor: lineGross,
+              taxRateId: resolvedTaxRateId,
+              taxCategorySnapshot: resolvedTaxCategory,
+              taxRateBps: resolvedTaxBps,
+              taxAmountMinor: lineTax,
+              unitCostMinor,
+              lineCostMinor,
+            });
+          }
+          const grandTotal = safeAdd(subtotal, taxTotal);
+          const grossMargin = safeSubtract(subtotal, totalCost);
+
+          const invoiceId = randomUUID();
+          const seq = await allocateSequenceInTx(tx, aeId, ctx.entity.site_code, "SINV");
+          const docNum = formatDocumentNumber("SINV", ctx.entity.site_code, seq);
+          const attribution = buildServerDocumentAttribution({
+            documentNumber: docNum,
+            entity: ctx.entity,
+            actor: ctx.actor,
+            nowUtcIso,
+          });
+          const isLocalDraft = executionMode === "CLOUD_LINKED_LOCAL_DRAFT";
+          const baseAmountMinor = convertMinorToBase(
+            grandTotal,
+            normalizedFx,
+            txnCurrency.minor_unit_scale,
+            baseCurrencies[0]!.minor_unit_scale
+          );
+
+          await tx.query(
+            `INSERT INTO public.sales_invoices (
+               id, accounting_entity_id, site_id, document_number, status,
+               party_link_id, fiscal_period_id, issue_date, due_date,
+               currency_code, exchange_rate, subtotal_minor, tax_total_minor,
+               grand_total_minor, base_amount_minor, total_cost_minor, notes, idempotency_key, request_hash,
+               entity_name_snapshot, legal_entity_id, legal_entity_name_snapshot,
+               site_code_snapshot, site_name_snapshot,
+               created_by_user_id, created_by_name, created_by_role, created_at_utc,
+               updated_by_user_id, updated_by_name, updated_at_utc
+             ) VALUES (
+               $1,$2,$3,$4,'draft',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
+               $19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30
+             )`,
+            [
+              invoiceId,
+              aeId,
+              ctx.entity.site_id,
+              docNum,
+              payload.party_id,
+              period.id,
+              payload.issue_date,
+              payload.due_date,
+              payload.currency_code,
+              normalizedFx,
+              subtotal.toString(),
+              taxTotal.toString(),
+              grandTotal.toString(),
+              baseAmountMinor.toString(),
+              totalCost.toString(),
+              payload.notes ?? null,
+              idempotencyKey,
+              requestHash,
+              ctx.entity.accounting_entity_name,
+              ctx.entity.legal_entity_id,
+              ctx.entity.legal_entity_name,
+              ctx.entity.site_code,
+              ctx.entity.site_name,
+              ctx.actor.user_id,
+              ctx.actor.display_name,
+              ctx.actor.role_code,
+              nowUtcIso,
+              ctx.actor.user_id,
+              ctx.actor.display_name,
+              nowUtcIso,
+            ]
+          );
+
+          for (const line of computedLines) {
+            await tx.query(
+              `INSERT INTO public.sales_invoice_lines (
+                 accounting_entity_id, sales_invoice_id, line_no, item_id, warehouse_id,
+                 item_batch_id, lot_number, description,
+                 quantity_scaled, unit_scale, unit_price_minor, line_gross_minor,
+                 tax_rate_id, tax_category_snapshot, tax_rate_bps, tax_amount_minor, unit_cost_minor, line_cost_minor
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+              [
+                aeId,
+                invoiceId,
+                line.lineNo,
+                line.itemId,
+                line.warehouseId,
+                line.itemBatchId,
+                line.lotNumber,
+                line.description,
+                line.quantityScaled.toString(),
+                line.unitScale,
+                line.unitPriceMinor.toString(),
+                line.lineGrossMinor.toString(),
+                line.taxRateId,
+                line.taxCategorySnapshot,
+                line.taxRateBps,
+                line.taxAmountMinor.toString(),
+                line.unitCostMinor !== null ? line.unitCostMinor.toString() : "0",
+                line.lineCostMinor.toString(),
+              ]
+            );
+          }
+
+          await appendAuditInTx(tx, {
+            aeId,
+            siteId: ctx.entity.site_id,
+            actorUserId: ctx.actor.user_id,
+            actorName: ctx.actor.display_name,
+            actorRole: ctx.actor.role_code,
+            action: "sales_invoice.create",
+            entityTable: "sales_invoices",
+            entityId: invoiceId,
+            documentNumber: docNum,
+            summary: `Created draft sales invoice ${docNum} total=${grandTotal.toString()} ${payload.currency_code}`,
+            requestId: meta.request_id,
+          });
+
+          const fullRecord: Record<string, unknown> = {
+            id: invoiceId,
+            document_number: docNum,
+            status: "draft",
+            party_id: payload.party_id,
+            issue_date: payload.issue_date,
+            due_date: payload.due_date,
+            currency_code: payload.currency_code,
+            subtotal_minor: subtotal.toString(),
+            tax_total_minor: taxTotal.toString(),
+            grand_total_minor: grandTotal.toString(),
+            total_cost_minor: totalCost.toString(),
+            gross_margin_minor: grossMargin.toString(),
+            attribution,
+            created_at_utc: nowUtcIso,
+          };
+
+          const projected = SalesInvoiceOutputSchema.parse(projectSensitiveFields(ctx.actor.role_code, fullRecord));
+          const responseBody: Record<string, unknown> = {
+            ok: true as const,
+            command_id: commandId,
+            resource_id: invoiceId,
+            result_version: 1,
+            operation_state: isLocalDraft ? ("LOCAL_DRAFT_STORED" as const) : ("SERVER_ACCEPTED" as const),
+            attribution,
+            data: projected,
+            effects: [{ type: "sales_invoice.draft_saved", resource_id: invoiceId }],
+            meta,
+          };
+
+          await tx.query(
+            `INSERT INTO public.idempotency_records (
+               accounting_entity_id, idempotency_key, request_hash, request_hash_version,
+               state, resource_id, actor_principal_id, response_digest, response_body
+             ) VALUES ($1,$2,$3,$4,'committed',$5,$6,$7,$8::jsonb)`,
+            [
+              aeId,
+              idempotencyKey,
+              requestHash,
+              REQUEST_HASH_VERSION,
+              invoiceId,
+              ctx.actor.user_id,
+              digestJson(responseBody),
+              JSON.stringify(responseBody),
+            ]
+          );
+
+          return { statusCode: 201, body: responseBody };
+  }
+
+
   return {
     async getIdempotencyRecord(accountingEntityId, idempotencyKey) {
       return withTenantAppTransaction(runner, accountingEntityId, (tx) =>
@@ -1180,376 +1558,11 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
         return await withTenantAppTransaction(runner, aeId, async (tx) => {
           const existing = await lookupIdempotencyInTx(tx, aeId, idempotencyKey);
           if (existing) {
-            assertIdempotencyActorMatches(
-              existing.actorPrincipalId ?? extractActorPrincipalIdFromBody(existing.responseBody),
-              ctx.actor.user_id
-            );
-            assertIdempotencyHashMatches({
-              storedHash: existing.requestHash,
-              incomingHash: requestHash,
-              requestHashVersion: existing.requestHashVersion,
-            });
+            assertIdempotencyActorMatches(existing.actorPrincipalId ?? extractActorPrincipalIdFromBody(existing.responseBody), ctx.actor.user_id);
+            assertIdempotencyHashMatches({ storedHash: existing.requestHash, incomingHash: requestHash, requestHashVersion: existing.requestHashVersion });
             return { statusCode: 200, body: existing.responseBody };
           }
-
-          if (payload.due_date < payload.issue_date) {
-            throw new MizanApiError("VALIDATION_FAILED", "due_date cannot precede issue_date.", {
-              field_errors: [{ path: "payload.due_date", code: "DATE_ORDER", message: "due_date must be >= issue_date." }],
-            });
-          }
-
-          const periodRes = await tx.query<{ id: string; status: string; start_date: string; end_date: string }>(
-            `SELECT id, status, start_date::text, end_date::text FROM public.fiscal_periods
-             WHERE accounting_entity_id = $1 AND id = $2
-             LIMIT 1`,
-            [aeId, payload.fiscal_period_id]
-          );
-          const period = periodRes.rows[0];
-          if (!period) {
-            throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Fiscal period not found within authorized entity scope.", {
-              resource_type: "fiscal_period",
-            });
-          }
-          if (period.status !== "open") {
-            throw new MizanApiError("PERIOD_CLOSED", `Fiscal period ${period.id} is '${period.status}' and closed for invoicing.`, {
-              fiscal_period_id: period.id,
-              period_status: period.status,
-            });
-          }
-          if (payload.issue_date < period.start_date || payload.issue_date > period.end_date) {
-            throw new MizanApiError("PERIOD_CLOSED", `Issue date ${payload.issue_date} falls outside fiscal period bounds.`, {
-              accounting_date: payload.issue_date,
-            });
-          }
-
-          const partyRes = await tx.query<{ id: string; is_active: boolean; party_kind: string }>(
-            `SELECT id, is_active, party_kind FROM public.accounting_entity_party_links
-             WHERE accounting_entity_id = $1 AND id = $2`,
-            [aeId, payload.party_id]
-          );
-          const party = partyRes.rows[0];
-          if (!party) {
-            throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", "Customer not found within authorized entity scope.", {
-              resource_type: "customer",
-            });
-          }
-          if (!party.is_active) {
-            throw new MizanApiError("VALIDATION_FAILED", "Customer is archived/inactive and cannot be invoiced.");
-          }
-          if (party.party_kind !== "customer" && party.party_kind !== "both") {
-            throw new MizanApiError("VALIDATION_FAILED", "Party link must have role 'customer' or 'both' for sales invoices.");
-          }
-
-          const currRes = await tx.query<{ code: string; minor_unit_scale: number; is_base: boolean }>(
-            `SELECT code, minor_unit_scale, is_base FROM public.currencies WHERE accounting_entity_id = $1`,
-            [aeId]
-          );
-          const baseCurrencies = currRes.rows.filter((c) => c.is_base);
-          if (baseCurrencies.length !== 1) {
-            throw new MizanApiError("CONFLICT", "Accounting entity must have exactly one configured base currency.", {
-              conflict_reason: "BASE_CURRENCY_NOT_CONFIGURED",
-            });
-          }
-          const txnCurrency = currRes.rows.find((c) => c.code === payload.currency_code);
-          if (!txnCurrency) {
-            throw new MizanApiError("CONFLICT", `Currency '${payload.currency_code}' is not configured for this accounting entity.`, {
-              conflict_reason: "CURRENCY_NOT_CONFIGURED",
-            });
-          }
-          const normalizedFx = normalizeExchangeRate(payload.exchange_rate);
-          if (txnCurrency.is_base && normalizedFx !== "1.000000") {
-            throw new MizanApiError("VALIDATION_FAILED", "Base currency invoices must have exchange_rate = 1.000000.");
-          }
-
-          let subtotal = 0n;
-          let taxTotal = 0n;
-          let totalCost = 0n;
-          const computedLines: {
-            readonly lineNo: number;
-            readonly itemId: string | null;
-            readonly warehouseId: string | null;
-            readonly itemBatchId: string | null;
-            readonly lotNumber: string | null;
-            readonly description: string;
-            readonly quantityScaled: bigint;
-            readonly unitScale: number;
-            readonly unitPriceMinor: bigint;
-            readonly lineGrossMinor: bigint;
-            readonly taxRateId: string | null;
-            readonly taxCategorySnapshot: string;
-            readonly taxRateBps: number;
-            readonly taxAmountMinor: bigint;
-            readonly unitCostMinor: bigint | null;
-            readonly lineCostMinor: bigint;
-          }[] = [];
-
-          for (let i = 0; i < payload.lines.length; i++) {
-            const line = payload.lines[i]!;
-            let itemId: string | null = line.item_id ?? null;
-            let warehouseId: string | null = line.warehouse_id ?? null;
-
-            if (itemId) {
-              const itemRes = await tx.query<{ id: string; is_active: boolean; item_type: string }>(
-                `SELECT id, is_active, item_type FROM public.items
-                 WHERE accounting_entity_id = $1 AND id = $2`,
-                [aeId, itemId]
-              );
-              const item = itemRes.rows[0];
-              if (!item) {
-                throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Item ${itemId} not found in entity.`, {
-                  resource_type: "item",
-                });
-              }
-              if (!item.is_active) {
-                throw new MizanApiError("VALIDATION_FAILED", `Item ${itemId} is deactivated and cannot be sold.`);
-              }
-              if (item.item_type === "stock" && !warehouseId) {
-                throw new MizanApiError("VALIDATION_FAILED", `Stock item line ${i + 1} requires a warehouse_id.`);
-              }
-            }
-            if (warehouseId) {
-              const whRes = await tx.query<{ id: string; status: string }>(
-                `SELECT id, status FROM public.warehouses
-                 WHERE accounting_entity_id = $1 AND id = $2`,
-                [aeId, warehouseId]
-              );
-              const wh = whRes.rows[0];
-              if (!wh) {
-                throw new MizanApiError("NOT_FOUND_OR_FORBIDDEN", `Warehouse ${warehouseId} not found in entity.`, {
-                  resource_type: "warehouse",
-                });
-              }
-              if (wh.status !== "active") {
-                throw new MizanApiError("CONFLICT", `Warehouse ${warehouseId} is '${wh.status}' and cannot be used for sales.`, {
-                  conflict_reason: "WAREHOUSE_NOT_ACTIVE",
-                });
-              }
-            }
-
-            const qtyScaled = parseBigIntMinorString(line.quantity_scaled, "quantity_scaled");
-            const unitPrice = parseBigIntMinorString(line.unit_price_minor, "unit_price_minor");
-            const lineGross = computeLineGrossMinor(qtyScaled, unitPrice, line.unit_scale);
-
-            let resolvedTaxRateId: string | null = null;
-            let resolvedTaxCategory: string;
-            let resolvedTaxBps = 0;
-            if (line.tax_rate_id) {
-              const trRes = await tx.query<{
-                id: string;
-                rate_bps: number;
-                is_active: boolean;
-                tax_category: string | null;
-              }>(
-                `SELECT id, rate_bps, is_active, tax_category
-                 FROM public.tax_rates
-                 WHERE accounting_entity_id = $1 AND id = $2
-                 LIMIT 1`,
-                [aeId, line.tax_rate_id]
-              );
-              const tr = trRes.rows[0];
-              if (!tr || !tr.is_active) {
-                throw new MizanApiError("VALIDATION_FAILED", `Configured tax rate ${line.tax_rate_id} not found or inactive.`);
-              }
-              resolvedTaxRateId = tr.id;
-              resolvedTaxBps = Number(tr.rate_bps);
-              resolvedTaxCategory = tr.tax_category ?? (resolvedTaxBps === 0 ? "zero_rated" : "standard");
-            } else if (line.tax_category) {
-              resolvedTaxCategory = line.tax_category;
-              resolvedTaxBps = 0;
-            } else {
-              throw new MizanApiError("VALIDATION_FAILED", `Line ${i + 1} requires either tax_rate_id or tax_category.`);
-            }
-
-            const lineTax = computeTaxMinor(lineGross, resolvedTaxBps);
-            subtotal = safeAdd(subtotal, lineGross);
-            taxTotal = safeAdd(taxTotal, lineTax);
-            let unitCostMinor: bigint | null = null;
-            let lineCostMinor = 0n;
-            if (line.unit_cost_minor !== undefined) {
-              unitCostMinor = parseBigIntMinorString(line.unit_cost_minor, "unit_cost_minor");
-              lineCostMinor = computeLineGrossMinor(qtyScaled, unitCostMinor, line.unit_scale);
-              totalCost = safeAdd(totalCost, lineCostMinor);
-            }
-            computedLines.push({
-              lineNo: i + 1,
-              itemId,
-              warehouseId,
-              itemBatchId: line.item_batch_id ?? null,
-              lotNumber: line.lot_number?.trim() || null,
-              description: line.description.trim(),
-              quantityScaled: qtyScaled,
-              unitScale: line.unit_scale,
-              unitPriceMinor: unitPrice,
-              lineGrossMinor: lineGross,
-              taxRateId: resolvedTaxRateId,
-              taxCategorySnapshot: resolvedTaxCategory,
-              taxRateBps: resolvedTaxBps,
-              taxAmountMinor: lineTax,
-              unitCostMinor,
-              lineCostMinor,
-            });
-          }
-          const grandTotal = safeAdd(subtotal, taxTotal);
-          const grossMargin = safeSubtract(subtotal, totalCost);
-
-          const invoiceId = randomUUID();
-          const seq = await allocateSequenceInTx(tx, aeId, ctx.entity.site_code, "SINV");
-          const docNum = formatDocumentNumber("SINV", ctx.entity.site_code, seq);
-          const attribution = buildServerDocumentAttribution({
-            documentNumber: docNum,
-            entity: ctx.entity,
-            actor: ctx.actor,
-            nowUtcIso,
-          });
-          const isLocalDraft = executionMode === "CLOUD_LINKED_LOCAL_DRAFT";
-          const baseAmountMinor = convertMinorToBase(
-            grandTotal,
-            normalizedFx,
-            txnCurrency.minor_unit_scale,
-            baseCurrencies[0]!.minor_unit_scale
-          );
-
-          await tx.query(
-            `INSERT INTO public.sales_invoices (
-               id, accounting_entity_id, site_id, document_number, status,
-               party_link_id, fiscal_period_id, issue_date, due_date,
-               currency_code, exchange_rate, subtotal_minor, tax_total_minor,
-               grand_total_minor, base_amount_minor, total_cost_minor, notes, idempotency_key, request_hash,
-               entity_name_snapshot, legal_entity_id, legal_entity_name_snapshot,
-               site_code_snapshot, site_name_snapshot,
-               created_by_user_id, created_by_name, created_by_role, created_at_utc,
-               updated_by_user_id, updated_by_name, updated_at_utc
-             ) VALUES (
-               $1,$2,$3,$4,'draft',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
-               $19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30
-             )`,
-            [
-              invoiceId,
-              aeId,
-              ctx.entity.site_id,
-              docNum,
-              payload.party_id,
-              period.id,
-              payload.issue_date,
-              payload.due_date,
-              payload.currency_code,
-              normalizedFx,
-              subtotal.toString(),
-              taxTotal.toString(),
-              grandTotal.toString(),
-              baseAmountMinor.toString(),
-              totalCost.toString(),
-              payload.notes ?? null,
-              idempotencyKey,
-              requestHash,
-              ctx.entity.accounting_entity_name,
-              ctx.entity.legal_entity_id,
-              ctx.entity.legal_entity_name,
-              ctx.entity.site_code,
-              ctx.entity.site_name,
-              ctx.actor.user_id,
-              ctx.actor.display_name,
-              ctx.actor.role_code,
-              nowUtcIso,
-              ctx.actor.user_id,
-              ctx.actor.display_name,
-              nowUtcIso,
-            ]
-          );
-
-          for (const line of computedLines) {
-            await tx.query(
-              `INSERT INTO public.sales_invoice_lines (
-                 accounting_entity_id, sales_invoice_id, line_no, item_id, warehouse_id,
-                 item_batch_id, lot_number, description,
-                 quantity_scaled, unit_scale, unit_price_minor, line_gross_minor,
-                 tax_rate_id, tax_category_snapshot, tax_rate_bps, tax_amount_minor, unit_cost_minor, line_cost_minor
-               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
-              [
-                aeId,
-                invoiceId,
-                line.lineNo,
-                line.itemId,
-                line.warehouseId,
-                line.itemBatchId,
-                line.lotNumber,
-                line.description,
-                line.quantityScaled.toString(),
-                line.unitScale,
-                line.unitPriceMinor.toString(),
-                line.lineGrossMinor.toString(),
-                line.taxRateId,
-                line.taxCategorySnapshot,
-                line.taxRateBps,
-                line.taxAmountMinor.toString(),
-                line.unitCostMinor !== null ? line.unitCostMinor.toString() : "0",
-                line.lineCostMinor.toString(),
-              ]
-            );
-          }
-
-          await appendAuditInTx(tx, {
-            aeId,
-            siteId: ctx.entity.site_id,
-            actorUserId: ctx.actor.user_id,
-            actorName: ctx.actor.display_name,
-            actorRole: ctx.actor.role_code,
-            action: "sales_invoice.create",
-            entityTable: "sales_invoices",
-            entityId: invoiceId,
-            documentNumber: docNum,
-            summary: `Created draft sales invoice ${docNum} total=${grandTotal.toString()} ${payload.currency_code}`,
-            requestId: meta.request_id,
-          });
-
-          const fullRecord: Record<string, unknown> = {
-            id: invoiceId,
-            document_number: docNum,
-            status: "draft",
-            party_id: payload.party_id,
-            issue_date: payload.issue_date,
-            due_date: payload.due_date,
-            currency_code: payload.currency_code,
-            subtotal_minor: subtotal.toString(),
-            tax_total_minor: taxTotal.toString(),
-            grand_total_minor: grandTotal.toString(),
-            total_cost_minor: totalCost.toString(),
-            gross_margin_minor: grossMargin.toString(),
-            attribution,
-            created_at_utc: nowUtcIso,
-          };
-
-          const projected = SalesInvoiceOutputSchema.parse(projectSensitiveFields(ctx.actor.role_code, fullRecord));
-          const responseBody: Record<string, unknown> = {
-            ok: true as const,
-            command_id: commandId,
-            resource_id: invoiceId,
-            result_version: 1,
-            operation_state: isLocalDraft ? ("LOCAL_DRAFT_STORED" as const) : ("SERVER_ACCEPTED" as const),
-            attribution,
-            data: projected,
-            effects: [{ type: "sales_invoice.draft_saved", resource_id: invoiceId }],
-            meta,
-          };
-
-          await tx.query(
-            `INSERT INTO public.idempotency_records (
-               accounting_entity_id, idempotency_key, request_hash, request_hash_version,
-               state, resource_id, actor_principal_id, response_digest, response_body
-             ) VALUES ($1,$2,$3,$4,'committed',$5,$6,$7,$8::jsonb)`,
-            [
-              aeId,
-              idempotencyKey,
-              requestHash,
-              REQUEST_HASH_VERSION,
-              invoiceId,
-              ctx.actor.user_id,
-              digestJson(responseBody),
-              JSON.stringify(responseBody),
-            ]
-          );
-
-          return { statusCode: 201, body: responseBody };
+          return insertDraftSalesInvoiceInTx(tx, { ctx, commandId, executionMode, idempotencyKey, requestHash, payload, nowUtcIso, meta });
         }, ctx.actor.user_id);
       } catch (err) {
         mapPgErrorToMizanApiError(err);
@@ -2247,7 +2260,7 @@ export function createPgPersistencePort(runner: PgSessionRunner): MizanPersisten
     }),
     e2: createPgE2PersistencePort(runner),
     e3: createPgE3PersistencePort(runner),
-    e4: createPgE4PersistencePort(runner),
+    e4: createPgE4PersistencePort(runner, insertDraftSalesInvoiceInTx),
     hrPayroll: createPgHrPayrollPersistencePort(runner),
     rentalLeases: createPgRentalLeasesPersistencePort(runner),
     projectsTimeTracking: createPgProjectsTimeTrackingPersistencePort(runner),
